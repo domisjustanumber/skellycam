@@ -142,14 +142,20 @@ class CameraGroupSharedMemory:
 
     def get_images_by_frame_number(self,
                                    frame_number: int,
-                                   frame_recarrays:dict[CameraIdString, np.recarray]|None=None) -> dict[CameraIdString, np.recarray]:
+                                   frame_recarrays: dict[CameraIdString, np.recarray | None] | None = None) -> dict[CameraIdString, np.recarray]:
+        """Read one multiframe from SHM by frame number.
+
+        ``frame_recarrays`` is an optional reuse cache: each value may be a previously
+        allocated recarray (will be filled in place) **or** ``None`` (a fresh recarray
+        will be allocated for that camera). Pass ``None`` to use the module-level cache.
+        """
         if not self.valid:
             raise ValueError("Shared memory instance has been invalidated, cannot read from it!")
         if not frame_recarrays:
             if not set(_frame_recarray_cache.keys()) == set(self.camera_shms.keys()):
                 frame_recarrays = {camera_id: None for camera_id in self.camera_shms.keys()}
             else:
-                frame_recarrays =  _frame_recarray_cache
+                frame_recarrays = _frame_recarray_cache
 
         for camera_id, camera_shared_memory in self.camera_shms.items():
             frame_recarrays[camera_id] = camera_shared_memory.get_data_by_index(index=frame_number,
