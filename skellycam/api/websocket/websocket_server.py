@@ -15,6 +15,8 @@ from skellylogs.handlers.websocket_log_queue_handler import get_websocket_log_qu
 from skellycam.api.websocket.websocket_message_types import WebsocketMessageType
 from skellycam.core.camera_group.camera_group_manager import CameraGroupManager, get_or_create_camera_group_manager
 from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import get_shm_writer as _get_shm_writer
+from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import get_shm_control_writer as _get_shm_control_writer
+from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import is_shm_active as _is_shm_active
 from skellycam.core.recorders.framerate_tracker import FramerateTracker, CurrentFramerate
 from skellycam.utilities.wait_functions import await_10ms
 from skellycam.core.types.type_overloads import CameraGroupIdString, FrameNumberInt, MultiframeTimestampFloat
@@ -206,10 +208,13 @@ class WebsocketServer:
                             display_image_sizes=self._display_image_sizes)
 
                         shm_writer = _get_shm_writer()
+                        shm_control_writer = _get_shm_control_writer()
+                        shm_is_only_consumer = shm_control_writer is not None and shm_control_writer.has_reader
                         for camera_group_id, (frame_number,
                                               multiframe_timestamp,
                                               payload_bytes) in new_frontend_payloads.items():
-                            await self._send_bytes(payload_bytes)
+                            if not shm_is_only_consumer:
+                                await self._send_bytes(payload_bytes)
                             self.last_sent_frame_number = int(frame_number)
 
                             if shm_writer is not None:
@@ -260,7 +265,39 @@ class WebsocketServer:
                                 backend_framerate=server_framerate,
                                 frontend_framerate=display_tracker.current_framerate,
                             )
-                            await self._send_msgspec_json(framerate_message)
+                            shm_ctrl = _get_shm_control_writer()
+                            shm_only = shm_ctrl is not None and shm_ctrl.has_reader
+                            if not shm_only:
+                                await self._send_msgspec_json(framerate_message)
+                            if shm_ctrl is not None:
+                                shm_ctrl.write_framerate({
+                                    "message_type": "framerate_update",
+                                    "camera_group_id": camera_group_id,
+                                    "backend_framerate": {
+                                        "mean_frame_duration_ms": server_framerate.mean_frame_duration_ms,
+                                        "mean_frames_per_second": server_framerate.mean_frames_per_second,
+                                        "frame_duration_max": server_framerate.frame_duration_max,
+                                        "frame_duration_min": server_framerate.frame_duration_min,
+                                        "frame_duration_mean": server_framerate.frame_duration_mean,
+                                        "frame_duration_stddev": server_framerate.frame_duration_stddev,
+                                        "frame_duration_median": server_framerate.frame_duration_median,
+                                        "frame_duration_coefficient_of_variation": server_framerate.frame_duration_coefficient_of_variation,
+                                        "calculation_window_size": server_framerate.calculation_window_size,
+                                        "framerate_source": server_framerate.framerate_source,
+                                    },
+                                    "frontend_framerate": {
+                                        "mean_frame_duration_ms": display_tracker.current_framerate.mean_frame_duration_ms,
+                                        "mean_frames_per_second": display_tracker.current_framerate.mean_frames_per_second,
+                                        "frame_duration_max": display_tracker.current_framerate.frame_duration_max,
+                                        "frame_duration_min": display_tracker.current_framerate.frame_duration_min,
+                                        "frame_duration_mean": display_tracker.current_framerate.frame_duration_mean,
+                                        "frame_duration_stddev": display_tracker.current_framerate.frame_duration_stddev,
+                                        "frame_duration_median": display_tracker.current_framerate.frame_duration_median,
+                                        "frame_duration_coefficient_of_variation": display_tracker.current_framerate.frame_duration_coefficient_of_variation,
+                                        "calculation_window_size": display_tracker.current_framerate.calculation_window_size,
+                                        "framerate_source": display_tracker.current_framerate.framerate_source,
+                                    },
+                                })
                             # Reset both trackers so the next report reflects only
                             # the interval since this report.
                             server_calc.clear()
@@ -293,7 +330,12 @@ class WebsocketServer:
                     if log_record.levelno < ws_log_level:
                         continue
                     log_data = log_record.model_dump()
-                    await self._send_msgspec_json(log_data)
+                    shm_ctrl = _get_shm_control_writer()
+                    shm_only = shm_ctrl is not None and shm_ctrl.has_reader
+                    if not shm_only:
+                        await self._send_msgspec_json(log_data)
+                    if shm_ctrl is not None:
+                        shm_ctrl.write_log_record(log_data)
                 else:
                     await await_10ms()
         except asyncio.CancelledError:
@@ -326,7 +368,12 @@ class WebsocketServer:
                         "message_type": WebsocketMessageType.APP_STATE,
                         "state": state_dict
                     }
-                    await self._send_msgspec_json(state_message)
+                    shm_ctrl = _get_shm_control_writer()
+                    shm_only = shm_ctrl is not None and shm_ctrl.has_reader
+                    if not shm_only:
+                        await self._send_msgspec_json(state_message)
+                    if shm_ctrl is not None:
+                        shm_ctrl.write_app_state(state_dict)
                 await asyncio.sleep(1.0)
                 previous_state = state_dict
         except asyncio.CancelledError:

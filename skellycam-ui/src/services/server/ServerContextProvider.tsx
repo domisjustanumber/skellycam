@@ -264,6 +264,79 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
         };
     }, []);
 
+    // SHM frame listener — raw frames from shared memory bypass WebSocket
+    useEffect(() => {
+        const api = (window as any).electronAPI;
+        if (!api?.onShmFrame) return;
+
+        const unlisten = api.onShmFrame(async (frame: {
+            cameraId: string;
+            frameNumber: number;
+            width: number;
+            height: number;
+            frameFormat: number;
+            data: ArrayBuffer;
+        }) => {
+            try {
+                let bitmap: ImageBitmap;
+                if (frame.frameFormat === 0) {
+                    const blob = new Blob([frame.data], { type: 'image/jpeg' });
+                    bitmap = await createImageBitmap(blob, {
+                        premultiplyAlpha: 'none',
+                        colorSpaceConversion: 'none',
+                        resizeQuality: 'pixelated',
+                    });
+                } else {
+                    const raw = new Uint8Array(frame.data);
+                    const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
+                    for (let i = 0; i < frame.width * frame.height; i++) {
+                        const srcOff = i * 3;
+                        const dstOff = i * 4;
+                        rgba[dstOff] = raw[srcOff + 2];
+                        rgba[dstOff + 1] = raw[srcOff + 1];
+                        rgba[dstOff] = raw[srcOff];
+                        rgba[dstOff + 3] = 255;
+                    }
+                    const imageData = new ImageData(rgba, frame.width, frame.height);
+                    bitmap = await createImageBitmap(imageData);
+                }
+                canvasManagerRef.current?.sendFrameToWorker(frame.cameraId, bitmap);
+            } catch (err) {
+                console.error('[SHM] Error processing frame:', err);
+            }
+        });
+
+        console.log('✔ SHM frame listener registered');
+        return () => { unlisten(); };
+    }, []);
+
+    // SHM control message listener — state/logs/framerate from shared memory
+    useEffect(() => {
+        const api = (window as any).electronAPI;
+        if (!api?.onShmControl) return;
+
+        const unlisten = api.onShmControl((msg: {
+            messageType: number;
+            text: string;
+        }) => {
+            try {
+                const jsonData = JSON.parse(msg.text);
+                if (isLogRecord(jsonData)) {
+                    logStoreRef.current.add(jsonData);
+                } else if (isFramerateUpdate(jsonData)) {
+                    serverFpsRef.current = jsonData.backend_framerate.mean_frames_per_second;
+                    framerateStoreRef.current.updateBackend(jsonData.backend_framerate);
+                    framerateStoreRef.current.updateFrontend(jsonData.frontend_framerate);
+                }
+            } catch (err) {
+                console.error('[SHM] Error parsing control message:', err);
+            }
+        });
+
+        console.log('✔ SHM control listener registered');
+        return () => { unlisten(); };
+    }, []);
+
     const connect = useCallback((): void => {
         wsConnectionRef.current?.connect();
     }, []);

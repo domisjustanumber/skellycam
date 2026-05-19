@@ -61,4 +61,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('shm-frame', handler);
         return () => { ipcRenderer.removeListener('shm-frame', handler); };
     },
+
+    // SHM control message delivery
+    onShmControl: (callback: (msg: {
+        messageType: number;
+        text: string;
+    }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, msg: any) => {
+            callback(msg);
+        };
+        ipcRenderer.on('shm-control', handler);
+        return () => { ipcRenderer.removeListener('shm-control', handler); };
+    },
 });

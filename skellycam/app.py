@@ -48,6 +48,9 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize anonymous telemetry (respects user opt-out preference)
     initialize_telemetry()
 
+    from skellycam.core.ipc.shared_memory.ui_shm.shm_relay import start_shm_relay
+    start_shm_relay(app)
+
     logger.success(
         f"SkellyCam API v{skellycam.__version__} started successfully 💀📸✨\n"
         f"||\n"
@@ -61,6 +64,9 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.api("SkellyCam API shutting down...")
 
     shutdown_telemetry()
+
+    from skellycam.core.ipc.shared_memory.ui_shm.shm_relay import stop_shm_relay
+    stop_shm_relay()
 
     from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import shutdown_shm_writer
     shutdown_shm_writer()
