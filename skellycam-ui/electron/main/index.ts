@@ -6,6 +6,7 @@ import { PythonServer } from './services/python-server';
 import { UpdateHandler } from './services/update-handler';
 import { LifecycleLogger } from './services/logger';
 import { buildApplicationMenu } from './services/menu-builder';
+import { ShmFrameReader } from './services/shm-frame-reader';
 // import os from 'node:os'; // Uncomment if needed for platform-specific checks
 
 // Export environment configuration
@@ -13,6 +14,9 @@ export const APP_ENVIRONMENT = {
     IS_DEV: process.env.NODE_ENV === 'development',
     VITE_DEV_SERVER_URL: process.env.VITE_DEV_SERVER_URL,
 };
+
+// Shared memory frame reader instance
+const shmFrameReader = new ShmFrameReader();
 
 
 // Platform config
@@ -62,6 +66,27 @@ if (!gotTheLock) {
             UpdateHandler.initialize(mainWindow);
         }
 
+        // Try to connect to the Python-side SHM ring buffer
+        const shmReady = shmFrameReader.open();
+        if (shmReady) {
+            shmFrameReader.onRestart = () => {
+                console.warn('⚡ Python server restart detected — reconnecting SHM reader...');
+                shmFrameReader.close();
+                setTimeout(() => {
+                    if (shmFrameReader.open()) {
+                        shmFrameReader.startPolling([mainWindow]);
+                        console.log('✔ SHM frame reader reconnected');
+                    } else {
+                        console.warn('ℹ SHM reconnection failed — WebSocket fallback active');
+                    }
+                }, 1000);
+            };
+            shmFrameReader.startPolling([mainWindow]);
+            console.log('✔ SHM frame reader connected and polling');
+        } else {
+            console.log('ℹ SHM frame reader not available — WebSocket fallback active');
+        }
+
     });
 
     app.on('window-all-closed', async () => {
@@ -79,6 +104,7 @@ if (!gotTheLock) {
     app.on('before-quit', async (event) => {
         event.preventDefault();
         console.log('App is quitting, cleaning up...');
+        shmFrameReader.close();
         UpdateHandler.shutdown();
         await PythonServer.shutdown();
         app.exit(0);

@@ -14,6 +14,7 @@ from skellylogs.handlers.websocket_log_queue_handler import get_websocket_log_qu
 
 from skellycam.api.websocket.websocket_message_types import WebsocketMessageType
 from skellycam.core.camera_group.camera_group_manager import CameraGroupManager, get_or_create_camera_group_manager
+from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import get_shm_writer as _get_shm_writer
 from skellycam.core.recorders.framerate_tracker import FramerateTracker, CurrentFramerate
 from skellycam.utilities.wait_functions import await_10ms
 from skellycam.core.types.type_overloads import CameraGroupIdString, FrameNumberInt, MultiframeTimestampFloat
@@ -204,11 +205,19 @@ class WebsocketServer:
                             if_newer_than=self.last_sent_frame_number,
                             display_image_sizes=self._display_image_sizes)
 
+                        shm_writer = _get_shm_writer()
                         for camera_group_id, (frame_number,
                                               multiframe_timestamp,
                                               payload_bytes) in new_frontend_payloads.items():
                             await self._send_bytes(payload_bytes)
                             self.last_sent_frame_number = int(frame_number)
+
+                            if shm_writer is not None:
+                                camera_group = self._cgm.get_camera_group(camera_group_id)
+                                shm_writer.write_frames_from_camera_group(
+                                    camera_group=camera_group,
+                                    frame_number=int(frame_number),
+                                )
 
                             # Server framerate: computed from frame_number + capture timestamp.
                             # frame_number increments by 1 per actual camera capture,

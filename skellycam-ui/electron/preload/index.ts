@@ -45,4 +45,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('update-error', handler);
         return () => { ipcRenderer.removeListener('update-error', handler); };
     },
+
+    // SHM frame delivery (shared memory from Python server)
+    onShmFrame: (callback: (frame: {
+        cameraId: string;
+        frameNumber: number;
+        width: number;
+        height: number;
+        frameFormat: number;
+        data: ArrayBuffer;
+    }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, frame: any) => {
+            callback(frame);
+        };
+        ipcRenderer.on('shm-frame', handler);
+        return () => { ipcRenderer.removeListener('shm-frame', handler); };
+    },
 });

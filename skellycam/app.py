@@ -62,6 +62,9 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     shutdown_telemetry()
 
+    from skellycam.core.ipc.shared_memory.ui_shm.ui_shm_integration import shutdown_shm_writer
+    shutdown_shm_writer()
+
     # Just set the flag — __main__ owns the WorkerRegistry and calls shutdown_all()
     app.state.global_kill_flag.value = True
 
