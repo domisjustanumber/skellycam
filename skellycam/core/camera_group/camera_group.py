@@ -56,6 +56,7 @@ class CameraGroup:
     shm: CameraGroupSharedMemory | None = None
     started: bool = False
     _audio_recorder: AudioRecorder | None = None
+    bundle_registry: object | None = None
 
     @property
     def id(self) -> CameraGroupIdString:
@@ -99,9 +100,33 @@ class CameraGroup:
             configs=camera_configs,
         )
 
+    def bind_bundle_registry_to_camera_workers(self) -> None:
+        """Pass the group's bundle registry into camera worker spawn kwargs (Windows)."""
+        if self.bundle_registry is None:
+            return
+        from skellycam.core.bundle.bundle_api import get_or_create_bundle_processing_slots
+
+        refcounts = getattr(self.bundle_registry, "_refcounts", None)
+        processing_slots = get_or_create_bundle_processing_slots(self.id)
+        for camera_worker in self.cameras.camera_workers.values():
+            camera_worker.worker.set_worker_kwarg(
+                "bundle_registry",
+                self.bundle_registry,
+            )
+            camera_worker.worker.set_worker_kwarg(
+                "bundle_processing_slots",
+                processing_slots,
+            )
+            if refcounts is not None:
+                camera_worker.worker.set_worker_kwarg(
+                    "bundle_refcounts",
+                    refcounts,
+                )
+
     async def start(self) -> CameraConfigs:
         self.started = True
         logger.info(f"Starting camera group ID: {self.id} with cameras: {list(self.configs.keys())}")
+        self.bind_bundle_registry_to_camera_workers()
         self.cameras.start()
         logger.debug("Awaiting extracted configs so we can create shared memory...")
         extracted_configs: CameraConfigs = await await_extracted_configs(
@@ -133,6 +158,10 @@ class CameraGroup:
         if_newer_than: int,
         display_image_sizes: dict[CameraIdString, dict[str, float]] | None = None,
     ) -> tuple[FrameNumberInt, MultiframeTimestampFloat, bytearray] | None:
+        if self.bundle_registry is not None and getattr(
+            self.bundle_registry, "realtime_pipeline_active", False
+        ):
+            return None
         if not self.cameras.all_ready:
             return None
         latest_frames = self.get_latest_frames()

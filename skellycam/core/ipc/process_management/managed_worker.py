@@ -236,6 +236,7 @@ class ManagedProcess(ManagedWorker):
     ) -> None:
         super().__init__(name=name, global_kill_flag=global_kill_flag)
         self._log_queue = log_queue
+        self._worker_kwargs = kwargs or {}
         self._process = multiprocessing.Process(
             target=_process_entry_point,
             name=name,
@@ -245,9 +246,13 @@ class ManagedProcess(ManagedWorker):
                 name=name,
                 global_kill_flag=global_kill_flag,
                 log_queue=log_queue,
-                worker_kwargs=kwargs or {},
+                worker_kwargs=self._worker_kwargs,
             ),
         )
+
+    def set_worker_kwarg(self, key: str, value: object) -> None:
+        """Inject spawn kwargs before ``start()`` (e.g. cross-process bundle registry)."""
+        self._worker_kwargs[key] = value
 
     def start(self) -> None:
         self._process.start()

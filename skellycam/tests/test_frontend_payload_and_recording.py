@@ -97,6 +97,34 @@ class TestFrontendPayloadProtocol:
         assert payload_bytes[jpeg_start] == 0xFF
         assert payload_bytes[jpeg_start + 1] == 0xD8
 
+    def test_display_image_sizes_sets_frame_header_dimensions(self) -> None:
+        frames = self._make_fake_frames(["cam0"], frame_number=7)
+        _, _, payload_bytes = create_frontend_payload(
+            latest_frames=frames,
+            display_image_sizes={"cam0": {"width": 32.0, "height": 24.0}},
+        )
+        header_size = FRONTEND_PAYLOAD_HEADER_FOOTER_DTYPE.itemsize
+        frame_header = np.frombuffer(
+            payload_bytes[header_size:header_size + FRONTEND_FRAME_HEADER_DTYPE.itemsize],
+            dtype=FRONTEND_FRAME_HEADER_DTYPE,
+        )
+        assert int(frame_header["image_width"][0]) == 32
+        assert int(frame_header["image_height"][0]) == 24
+
+    def test_multi_camera_parallel_payload_footer_matches_header(self) -> None:
+        frames = self._make_fake_frames(["cam0", "cam1", "cam2"], frame_number=55)
+        _, _, payload_bytes = create_frontend_payload(latest_frames=frames)
+
+        header_size = FRONTEND_PAYLOAD_HEADER_FOOTER_DTYPE.itemsize
+        header = np.frombuffer(payload_bytes[:header_size], dtype=FRONTEND_PAYLOAD_HEADER_FOOTER_DTYPE)
+        footer = np.frombuffer(
+            payload_bytes[len(payload_bytes) - header_size:],
+            dtype=FRONTEND_PAYLOAD_HEADER_FOOTER_DTYPE,
+        )
+        assert int(header["number_of_cameras"][0]) == 3
+        assert int(footer["number_of_cameras"][0]) == int(header["number_of_cameras"][0])
+        assert int(footer["frame_number"][0]) == int(header["frame_number"][0])
+
 
 # ---------------------------------------------------------------------------
 # Numpy Dtype Construction

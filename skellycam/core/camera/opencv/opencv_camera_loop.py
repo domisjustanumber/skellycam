@@ -11,6 +11,7 @@ from skellycam.core.camera.opencv.opencv_helpers.create_cv2_video_capture import
 from skellycam.core.camera.opencv.opencv_helpers.handle_recording_updates import finish_recording
 from skellycam.core.camera.opencv.opencv_helpers.handle_video_recording_loop import handle_video_recording
 from skellycam.core.camera.opencv.opencv_helpers.opencv_get_frame import opencv_get_frame
+from skellycam.core.camera_group.multiframe_promote import try_promote_multiframe_bundle
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_status import CameraStatus
@@ -110,10 +111,16 @@ def run_opencv_camera_loop(camera_shm: CameraSharedMemoryRingBuffer,
                                                                                 frame_rec_array=frame_rec_array,
                                                                                 number_of_frames_outside_acceptable_range=number_of_frames_outside_acceptable_range,
                                                                                 previous_tik=previous_tik)
+            frame_number = int(frame_rec_array.frame_metadata.frame_number[0])
             frame_rec_array = initialize_frame_recarray(frame_rec_array=frame_rec_array)
 
-            # Last camera to increment their frame count status triggers the next frame_grab
-            self_status.frame_count.value = frame_rec_array.frame_metadata.frame_number[0]
+            # Last camera to increment their frame_count closes the multiframe wave.
+            self_status.frame_count.value = frame_number
+            try_promote_multiframe_bundle(
+                ipc.group_id,
+                orchestrator=orchestrator,
+                frame_number=frame_number,
+            )
             previous_tik = time.perf_counter_ns()
 
     except Exception as e:

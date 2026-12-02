@@ -1175,6 +1175,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyturbojpeg"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d7/c6/efd96866c457f22d1e893f9ac67f17ff61a5661ad2a061da61657e9c4999/pyturbojpeg-2.2.0.tar.gz", hash = "sha256:aaf0305aa9627ce7fdb8f592eb5e0fce804e1bd87db49900bcf78d7d5138eb88", size = 32514, upload-time = "2026-02-21T02:49:46.505Z" }
+
+[[package]]
 name = "pytz"
 version = "2026.1.post1"
 source = { registry = "https://pypi.org/simple" }
@@ -1410,7 +1419,7 @@ wheels = [
 
 [[package]]
 name = "skellycam"
-version = "2.0.0a4"
+version = "2.0.0a5"
 source = { editable = "." }
 dependencies = [
     { name = "av" },
@@ -1436,6 +1445,11 @@ dependencies = [
     { name = "tzlocal" },
     { name = "uvicorn" },
     { name = "websockets" },
+]
+
+[package.optional-dependencies]
+jpeg-turbo = [
+    { name = "pyturbojpeg" },
 ]
 
 [package.dev-dependencies]
@@ -1464,6 +1478,7 @@ requires-dist = [
     { name = "pillow" },
     { name = "psutil", specifier = "==5.9.6" },
     { name = "pydantic", specifier = "==2.*" },
+    { name = "pyturbojpeg", marker = "extra == 'jpeg-turbo'" },
     { name = "scipy", specifier = ">=1.11.4" },
     { name = "setproctitle", specifier = "==1.3.3" },
     { name = "skellylogs", git = "https://github.com/freemocap/skellylogs" },
@@ -1474,6 +1489,7 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.30.6" },
     { name = "websockets", specifier = ">=13.1" },
 ]
+provides-extras = ["jpeg-turbo"]
 
 [package.metadata.requires-dev]
 dev = [

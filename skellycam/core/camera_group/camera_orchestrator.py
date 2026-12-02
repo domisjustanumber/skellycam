@@ -1,6 +1,6 @@
 import logging
 import multiprocessing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from copy import deepcopy
 from multiprocessing.sharedctypes import Synchronized
 
@@ -18,6 +18,10 @@ class CameraOrchestrator:
     camera_statuses: dict[CameraIdString, CameraStatus]
     first_recording_frame_number: Synchronized
     last_recording_frame_number: Synchronized
+    _last_promoted_multiframe_number: Synchronized = field(
+        default_factory=lambda: multiprocessing.Value("q", -1),
+        repr=False,
+    )
 
     @property
     def camera_ids(self) -> list[CameraIdString]:
@@ -25,9 +29,12 @@ class CameraOrchestrator:
 
     @classmethod
     def from_statuses(cls, camera_statuses: dict[CameraIdString, CameraStatus]) -> 'CameraOrchestrator':
-        return cls(camera_statuses=camera_statuses,
-                   first_recording_frame_number=multiprocessing.Value("q", -1),
-                   last_recording_frame_number=multiprocessing.Value("q", -1))
+        return cls(
+            camera_statuses=camera_statuses,
+            first_recording_frame_number=multiprocessing.Value("q", -1),
+            last_recording_frame_number=multiprocessing.Value("q", -1),
+            _last_promoted_multiframe_number=multiprocessing.Value("q", -1),
+        )
 
     @property
     def all_ready(self) -> bool:
@@ -53,6 +60,27 @@ class CameraOrchestrator:
     @property
     def camera_frame_counts(self) -> dict[CameraIdString, int]:
         return {camera_id: status.frame_count.value for camera_id, status in self.camera_statuses.items()}
+
+    @property
+    def multiframe_sync_complete(self) -> bool:
+        """True when every camera has the same non-negative frame_count."""
+        counts = list(self.camera_frame_counts.values())
+        if not counts or any(c < 0 for c in counts):
+            return False
+        return len(set(counts)) == 1
+
+    def try_claim_multiframe_promote(self, frame_number: int) -> bool:
+        """One promote per synchronized multiframe wave (cross-process)."""
+        if not self.multiframe_sync_complete:
+            return False
+        sync_frame = next(iter(self.camera_frame_counts.values()))
+        if sync_frame != frame_number:
+            return False
+        with self._last_promoted_multiframe_number.get_lock():
+            if frame_number <= self._last_promoted_multiframe_number.value:
+                return False
+            self._last_promoted_multiframe_number.value = frame_number
+            return True
 
 
     async def pause(self, await_paused: bool = True) -> None:

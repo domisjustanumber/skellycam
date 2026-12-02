@@ -6,6 +6,7 @@ import numpy as np
 from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera.opencv.opencv_helpers.create_cv2_video_capture import create_cv2_video_capture
 from skellycam.core.camera.opencv.opencv_helpers.create_initial_frame_recarray import create_initial_frame_rec_array
+from skellycam.core.bundle.bundle_api import sync_bundle_registry_shm_dto
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_status import CameraStatus
@@ -41,6 +42,11 @@ def setup_opencv_camera_loop(camera_shm: CameraSharedMemoryRingBuffer | None,
                     )
                 camera_shm_dto = shm_message.camera_group_shm_dto.camera_shm_dtos[config.camera_id]
                 logger.debug(f"Creating camera shared memory for camera {config.camera_id}...")
+                sync_bundle_registry_shm_dto(
+                    ipc.group_id,
+                    shm_message.camera_group_shm_dto,
+                    read_only=False,
+                )
                 camera_shm = CameraSharedMemoryRingBuffer.recreate(dto=camera_shm_dto,
                                                                    read_only=False)
         # Ensure camera_group_shm is properly initialized before proceeding

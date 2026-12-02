@@ -22,6 +22,11 @@ from skellycam.core.types.type_overloads import (
     TopicSubscriptionQueue,
 )
 from skellycam.core.timestamps.recording_timestamp_stats import RecordingTimestampsStats
+from skellycam.core.bundle.bundle_api import (
+    attach_bundle_registry,
+    detach_bundle_registry,
+    sync_bundle_registry_shm,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +53,9 @@ class CameraGroupManager:
             camera_group.ipc.pubsub.get_subscription(TopicTypes.FRAMERATE)
         )
         self.camera_groups[camera_group.id] = camera_group
+        attach_bundle_registry(camera_group)
         await self.camera_groups[camera_group.id].start()
+        sync_bundle_registry_shm(camera_group)
 
         logger.info(
             f"Creating camera group with ID: {camera_group.id} "
@@ -93,6 +100,7 @@ class CameraGroupManager:
             return
 
         for camera_group_id in list(self.camera_groups.keys()):
+            detach_bundle_registry(camera_group_id)
             await self.camera_groups[camera_group_id].close()
         logger.success(
             f"Successfully closed all camera groups ids - {list(self.camera_groups.keys())}"

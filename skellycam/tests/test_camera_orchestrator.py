@@ -124,6 +124,23 @@ class TestCameraOrchestratorSync:
         assert counts["cam0"] == 100
         assert counts["cam1"] == 102
 
+    def test_multiframe_sync_complete_when_counts_match(self) -> None:
+        orch = _make_orchestrator(["cam0", "cam1"])
+        assert orch.multiframe_sync_complete is False
+        orch.camera_statuses["cam0"].frame_count.value = 5
+        orch.camera_statuses["cam1"].frame_count.value = 5
+        assert orch.multiframe_sync_complete is True
+
+    def test_try_claim_multiframe_promote_once_per_frame(self) -> None:
+        orch = _make_orchestrator(["cam0", "cam1"])
+        orch.camera_statuses["cam0"].frame_count.value = 3
+        orch.camera_statuses["cam1"].frame_count.value = 3
+        assert orch.try_claim_multiframe_promote(3) is True
+        assert orch.try_claim_multiframe_promote(3) is False
+        orch.camera_statuses["cam0"].frame_count.value = 4
+        orch.camera_statuses["cam1"].frame_count.value = 4
+        assert orch.try_claim_multiframe_promote(4) is True
+
 
 # ---------------------------------------------------------------------------
 # CameraOrchestrator — Recording Flags

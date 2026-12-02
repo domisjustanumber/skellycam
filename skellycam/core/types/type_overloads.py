@@ -1,6 +1,8 @@
 import enum
+import multiprocessing
 import multiprocessing.sharedctypes
 import threading
+from multiprocessing.queues import Queue as MultiprocessingQueue
 
 import numpy as np
 
@@ -20,8 +22,8 @@ Base64JPEGImage = str  # Base64 encoded JPEG image
 RecordingManagerIdString = str
 
 
-TopicSubscriptionQueue = multiprocessing.queues.Queue
-TopicPublicationQueue = multiprocessing.queues.Queue
+TopicSubscriptionQueue = MultiprocessingQueue
+TopicPublicationQueue = MultiprocessingQueue
 
 
 

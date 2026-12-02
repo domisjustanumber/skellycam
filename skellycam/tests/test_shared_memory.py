@@ -199,6 +199,17 @@ class TestSharedMemoryRingBuffer:
         result = ring.get_data_by_index(index=1)
         assert float(result.x[0]) == pytest.approx(10.0)
 
+    def test_view_slot_at_index_reads_live_shm(self, ring: SharedMemoryRingBuffer) -> None:
+        ring.put_data(_make_record(7.0, 8.0, 9.0))
+        slot_view = ring.view_slot_at_index(index=0)
+        backing = ring.ring_shm.buffer[0]
+        original_x = float(backing["x"])
+        backing["x"] = 42.0
+        try:
+            assert float(slot_view["x"][0]) == pytest.approx(42.0)
+        finally:
+            backing["x"] = original_x
+
     def test_get_data_by_index_out_of_bounds_raises(self, ring: SharedMemoryRingBuffer) -> None:
         ring.put_data(_make_record(1.0, 2.0, 3.0))
         with pytest.raises(IndexError):

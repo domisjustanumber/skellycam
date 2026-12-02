@@ -201,6 +201,26 @@ class SharedMemoryRingBuffer:
         np.copyto(rec_array, self.ring_shm.buffer[ index % self.ring_buffer_length ])
         return rec_array
 
+    def view_slot_at_index(self, index: int) -> np.recarray:
+        """Zero-copy view of one ring slot (caller must hold bundle/view lease)."""
+        if not self.first_data_written:
+            raise ValueError("Ring buffer is not ready to read yet.")
+        if not self.valid:
+            raise ValueError("Shared memory instance has been invalidated, cannot read from it!")
+        current_write_head = self.last_written_index.value
+        if index < 0 or index > current_write_head:
+            raise IndexError(
+                f"Index {index} is out of bounds for the ring buffer (write head: {current_write_head})."
+            )
+        if current_write_head - index >= self.ring_buffer_length:
+            raise IndexError(
+                f"Index {index} has been overwritten by the ring buffer wrapping. "
+                f"Write head: {current_write_head}, ring length: {self.ring_buffer_length}"
+            )
+        physical = index % self.ring_buffer_length
+        slot_view = self.ring_shm.buffer[physical:physical + 1]
+        return slot_view.view(np.recarray)
+
     def close(self):
         self.last_written_index.close()
         self.last_read_index.close()

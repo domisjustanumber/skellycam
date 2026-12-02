@@ -4,7 +4,16 @@ from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera.opencv.opencv_camera_loop import run_opencv_camera_loop
 from skellycam.core.camera.opencv.opencv_helpers.setup_opencv_camera_loop import setup_opencv_camera_loop
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
+from skellycam.core.bundle.bundle_api import (
+    ensure_bundle_retention_configured,
+    register_process_bundle_registry,
+    sync_bundle_registry_shm_dto,
+)
+from skellycam.core.bundle.bundle_refcount import SharedBundleRefCounts
+from skellycam.core.bundle.bundle_registry import CameraGroupBundleRegistry
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
+from multiprocessing.sharedctypes import Synchronized
+
 from skellycam.core.types.type_overloads import CameraIdString, TopicSubscriptionQueue
 from skellycam.core.camera_group.camera_status import CameraStatus
 from skellycam.core.ipc.shared_memory.camera_shared_memory_ring_buffer import CameraSharedMemoryRingBuffer
@@ -20,9 +29,20 @@ def opencv_camera_worker_method(
     update_camera_settings_subscription: TopicSubscriptionQueue,
     shm_subscription: TopicSubscriptionQueue,
     recording_info_subscription: TopicSubscriptionQueue,
+    bundle_registry: CameraGroupBundleRegistry | None = None,
+    bundle_refcounts: SharedBundleRefCounts | None = None,
+    bundle_processing_slots: Synchronized | None = None,
 ) -> None:
 
     logger.trace(f"Camera {camera_id} worker started")
+    if bundle_registry is not None:
+        if bundle_refcounts is not None:
+            bundle_registry._refcounts = bundle_refcounts
+        register_process_bundle_registry(
+            bundle_registry,
+            processing_slots=bundle_processing_slots,
+        )
+        ensure_bundle_retention_configured(ipc.group_id)
     self_status: CameraStatus = orchestrator.camera_statuses[camera_id]
     camera_shm: CameraSharedMemoryRingBuffer | None = None
 
