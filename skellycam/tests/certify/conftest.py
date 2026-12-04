@@ -2,7 +2,7 @@
 (specs/certify.md 3.6.2, ADR-VTW3 item 15, ADR-E30T), and none lists the real camera interfaces (ADR-31CX item 3). The row `system:quick-sync` then has the values of a check that
 works, and the rows `system:quick-sync-rate:...` of full the values of an encoder that keeps up; T-CERT-152 and
 T-CERT-175 to T-CERT-178 replace the fakes. No certify test reads the firmware text of a real device (9.4 rule 4): the
-firmware text of a fake is its detection name, as for the two Logitech cameras of 9.4; T-CERT-94 and T-CERT-212 give
+firmware text of a fake is its detection name, as for the two Logitech cameras of 9.4; T-CERT-94 and T-CERT-216 give
 other texts. No certify test reads the login name or the host name of the machine (9.4 filter step 10): the default
 terms are none, and a test that needs terms gives `private_terms` itself."""
 
