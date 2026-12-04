@@ -87,10 +87,12 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority: a lane measures the
   wait of quick for the hash set (3.6.1), then removes it.
 - **Camera names of 9.4, built on `dom/name-filter`** ([ADR-XM55](entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md),
-  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Until that branch merges, a person
-  reads the camera names of each report before a public issue. Open: `name_usb` and `details.cameras` (T-CERT-95);
-  T-CERT-146 needs the contract file in the tests; the order of contract rule 16 (spec 3.6.14). Not verified: the
-  firmware text on a real camera (Windows, Linux, macOS).
+  [ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
+  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Q1205: after the fix round and a
+  green re-check, the supervisor merges the branch; until then a person reads the camera names of each report
+  before a public issue. Open: build the record-only check `<label>:firmware-text` of 9.4, which gives the [NV]
+  fact of the firmware read on each system; `name_usb` and `details.cameras` (T-CERT-95); T-CERT-146 needs the
+  contract file in the tests; the order of contract rule 16 (spec 3.6.14).
 - **Certify report fields, decided 2026-11-23, not built**
   ([ADR-F6C3](entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md)): spec 3.5 holds the fields and
   the kept logs, in the slim form of Q594, with the build order of 3.6.7 (Q626) and the tests T-CERT-77 to 90.
