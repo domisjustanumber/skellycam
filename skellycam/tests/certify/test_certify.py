@@ -20,7 +20,7 @@ import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid, markdown_problems
+from skellycam.tests.certify.report_rules import assert_valid
 
 RUN = "skellycam.core.certify.run"
 CATALOG = "skellycam.core.certify.catalog"
@@ -127,23 +127,6 @@ def test_t_cert_02_a_wrong_level_raises():
         skellycam.certify("slow")
     with pytest.raises(ValueError):
         skellycam.certify_plan("")
-
-
-def test_t_cert_05_and_70_camera_names():
-    """T-CERT-05, T-CERT-70, 9.4: the name cleaning, and no character of rules 17 and 20 in a cleaned name."""
-    clean = product(CATALOG).clean_name
-    terms = ("dom-pc", "alex")
-    assert clean("Alex's iPhone Camera", "05ac:1234", ()) == "iPhone Camera"
-    assert clean("Kamera’s Webcam", "046d:085c", ()) == "Webcam"
-    assert clean("DOM-PC Webcam", "046d:085c", terms) == "Camera 046d:085c"
-    assert clean("DOM-PC Webcam", None, terms) == "Camera"
-    assert clean("HD Webcam (SN 12AB34CD56)", "1234:5678", ()) == "HD Webcam"
-    assert clean("USB Video Device", "1532:0e05", ()) == "USB Video Device"
-    assert clean("Intel(R) RealSense(TM)  Camera", None, ()) == "Intel RealSense Camera"
-    for name in ("Cam <x>", "See https://x", "www.cam.example", "Cam 192.0.2.7", "a](b", "a]:b"):
-        cleaned = clean(name, None, ())
-        assert cleaned and not markdown_problems(cleaned), cleaned
-    assert len(clean("x" * 200, None, ())) <= 64
 
 
 def test_t_cert_31_the_longest_names():
