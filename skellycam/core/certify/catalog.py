@@ -1,6 +1,7 @@
 """The names, the check list, the summary item rule, the gate, the camera names and the local record of a certify
 run of skellycam (specs/certify.md 2.5, 3, 9.4, 11.3). Pure functions: no camera, no process. The one read of the
-system is the firmware product text of a camera (`firmware_text`, 9.4 rule 4), with no open of the camera.
+system is the firmware product text of a camera (`firmware_text`, 9.4 rule 4), with no open of the camera, and the
+read of the shipped list of known cameras.
 
 The plan and the run use the same check list (`planned_checks`), so `total` of the plan is the count of the checks
 that the run reports.
@@ -8,6 +9,7 @@ that the run reports.
 
 import functools
 import json
+import logging
 import os
 import platform
 import re
@@ -17,6 +19,8 @@ from pathlib import Path
 from skellycam.core.camera.capture import camera_checks
 from skellycam.core.device_detection import usb_connection
 from skellycam.core.camera.capture.modes import at_floor, auto_rate
+
+logger = logging.getLogger(__name__)
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$")  # C 3.4
 BACKENDS = {"Windows": "media-foundation", "Linux": "v4l2", "Darwin": "avfoundation"}
@@ -470,6 +474,15 @@ def write_record(path: Path, rows: list) -> None:
 NO_USB_ID = "Camera (no USB id)"  # rule 1
 KNOWN_CAMERAS = Path(__file__).resolve().parents[1] / "camera" / "known_cameras.json"  # rule 3
 _DIRECTION = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))  # filter step 2
+# step 2 [U Q1203]: Default_Ignorable_Code_Point of DerivedCoreProperties.txt, Unicode 15.1 (the version of
+# `unicodedata` of Python 3.13); the standard library has no such property. A text that holds one after the removal
+# of the direction controls is refused: most are Cf or Cn and step 2 refuses them already; this adds the variation
+# selectors, CGJ, the Mongolian selectors, the Khmer inherent vowels and the Hangul fillers.
+_IGNORABLE = ((0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+              (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+              (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+              (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+_APOSTROPHES = {0x2019: "'", 0x02BC: "'"}  # step 5 [U Q1202 for U+2019; U+02BC: ADR-51AH]
 _SIGNS = set(" .,:;_+=()'%/?·-")  # step 3: the set that the relay keeps (C 6 rule 18)
 _REFUSED = re.compile("|".join((  # step 8: the ASCII patterns of C 6 rules 1, 3, 4, 5, 7, 17, 20
     r"\b[A-Za-z]:[\\/]|\\\\[^\\\s]|/(?:home|Users|root)/|~[\\/]",
@@ -486,8 +499,18 @@ _REFUSED = re.compile("|".join((  # step 8: the ASCII patterns of C 6 rules 1, 3
 
 @functools.cache
 def known_cameras() -> dict:
-    """Rule 3: `{vvvv:pppp: {name, usb3_capable}}` of the shipped list (T-CERT-100 checks the file)."""
-    return json.loads(KNOWN_CAMERAS.read_text(encoding="utf-8"))["cameras"]
+    """Rule 3: `{vvvv:pppp: {name, usb3_capable}}` of the shipped list (T-CERT-100 checks the file). A missing,
+    damaged or wrongly formed file gives no list, so each camera gets the name of rule 4, and one log line with no
+    path [ADR-51AH]."""
+    try:
+        cameras = json.loads(KNOWN_CAMERAS.read_text(encoding="utf-8"))["cameras"]
+        if not isinstance(cameras, dict) or not all(
+                isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in cameras.values()):
+            raise ValueError("not the form of certify.md 9.4")
+        return cameras
+    except (OSError, ValueError, KeyError, TypeError) as error:  # json.JSONDecodeError is a ValueError
+        logger.warning(f"certify: the list of known cameras was not read ({type(error).__name__}); no list names")
+        return {}
 
 
 def firmware_text(device) -> str | None:
@@ -519,9 +542,11 @@ def name_filter(text: str | None, key: str, private_terms) -> str:
     if not text:
         return refused
     raw = unicodedata.normalize("NFKC", text).translate(_DIRECTION)  # 1, 2
-    if any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Cn") for c in raw):  # 2
+    if any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Cn")
+           or any(low <= ord(c) <= high for low, high in _IGNORABLE) for c in raw):  # 2
         return refused
-    name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " " for c in raw)  # 3
+    name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " "
+                   for c in raw.translate(_APOSTROPHES))  # 3 (the apostrophes of step 5 first)
     name = re.sub(r"^.*?'s ", "", " ".join(name.split()), count=1)  # 4, 5
     name = re.sub(r"[^\W_]{8,}", lambda m: "" if sum(c.isdigit() for c in m[0]) >= 4 else m[0], name)  # 6
     name = " ".join(re.sub(r"\(\s*\)", "", name).split())

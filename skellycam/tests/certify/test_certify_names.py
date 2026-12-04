@@ -1,6 +1,6 @@
 """The camera names of specs/certify.md 9.4 (Q628, Q1197): the four rules, the filter of 11 steps, the list of known
 cameras, the record key of a camera with no USB id, and a run that gives no private text to any output (T-CERT-94,
-T-CERT-100, T-CERT-127, T-CERT-186).
+T-CERT-100, T-CERT-127, T-CERT-212).
 
 Each test gives its own made-up user name and host name in `private_terms`; no test reads the names of the machine.
 The firmware product text is a fake: the seam `catalog.firmware_text`. No test opens or lists a real camera.
@@ -116,7 +116,7 @@ def test_t_cert_94_each_name_obeys_the_markdown_rules(firmware):
 
 
 # ---------------------------------------------------------------------------
-# T-CERT-186: the forms of the audit of 2026-12-04 in a firmware text
+# T-CERT-212: the forms of the audit of 2026-12-04 in a firmware text
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", [
@@ -139,8 +139,8 @@ def test_t_cert_94_each_name_obeys_the_markdown_rules(firmware):
     "Cam 192.0.2.7",
     "photo\u202egpj.mp4",  # a direction control does not hide a media extension
 ])
-def test_t_cert_186_a_path_an_address_or_a_device_id_is_refused(firmware, text):
-    """T-CERT-186, filter step 8: each of these forms gives `Camera vvvv:pppp`; nothing is removed to pass."""
+def test_t_cert_212_a_path_an_address_or_a_device_id_is_refused(firmware, text):
+    """T-CERT-212, filter step 8: each of these forms gives `Camera vvvv:pppp`; nothing is removed to pass."""
     assert name_of(text, terms=("nobody-here",)) == REFUSED
 
 
@@ -148,32 +148,102 @@ def test_t_cert_186_a_path_an_address_or_a_device_id_is_refused(firmware, text):
     "someoneCam", "someone-Cam", "Cam_someone", "SOMEONE cam", "Cam (SOMEONE)", "ｓｏｍｅｏｎｅ Cam",
     "box-42-cam", "Cam (BOX-42)", "Camera BOX-42",
 ])
-def test_t_cert_186_the_user_name_and_the_host_name_in_any_form(firmware, text):
-    """T-CERT-186, filter step 10: inside a longer word, with separators, in another case and in an NFKC form."""
+def test_t_cert_212_the_user_name_and_the_host_name_in_any_form(firmware, text):
+    """T-CERT-212, filter step 10: inside a longer word, with separators, in another case and in an NFKC form."""
     assert name_of(text) == REFUSED
 
 
-def test_t_cert_186_case_folding_and_nfkc_of_the_terms(firmware):
-    """T-CERT-186, filter step 10: both sides get NFKC and case folding."""
+def test_t_cert_212_case_folding_and_nfkc_of_the_terms(firmware):
+    """T-CERT-212, filter step 10: both sides get NFKC and case folding."""
     assert name_of("STRASSE-Cam", terms=("Straße",)) == REFUSED
     assert name_of("Cam JÜRGEN", terms=("jürgen",)) == REFUSED
     assert name_of("Cam someone", terms=("ｓｏｍｅｏｎｅ",)) == REFUSED
 
 
-def test_t_cert_186_direction_controls_and_mixed_scripts(firmware):
-    """T-CERT-186, filter steps 2 and 9."""
+def test_t_cert_212_direction_controls_and_mixed_scripts(firmware):
+    """T-CERT-212, filter steps 2 and 9."""
     assert name_of("Web\u2066cam\u2069 HD") == "Webcam HD"
     assert name_of("\u200fCam\u200e") == "Cam"
     assert name_of("R\u0430zer Cam") == REFUSED  # a Cyrillic a
     assert name_of("Cam\tHD") == REFUSED  # Cc
 
 
-def test_t_cert_186_what_the_filter_cannot_do(firmware):
-    """T-CERT-186, the limits of 9.4: a serial under 8 characters or with a separator, and a name of a person who is
+def test_t_cert_212_what_the_filter_cannot_do(firmware):
+    """T-CERT-212, the limits of 9.4: a serial under 8 characters or with a separator, and a name of a person who is
     not the user of the run, pass. Only the person who sends the report sees them there (9.4)."""
     assert name_of("Cam SN 1A2B3C") == "Cam SN 1A2B3C"
     assert name_of("Cam SN 1234-5678") == "Cam SN 1234-5678"
     assert name_of("Anna Beispiel Webcam", terms=("abeispiel", HOST)) == "Anna Beispiel Webcam"
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019", "\u02bc"])
+def test_t_cert_212_a_possessive_with_each_apostrophe(firmware, apostrophe):
+    """T-CERT-212, filter step 5 [ADR-51AH, awaiting the owner]: U+2019 and U+02BC count as `'`."""
+    assert name_of(f"Anna{apostrophe}s Webcam") == "Webcam"
+
+
+@pytest.mark.parametrize("mark", ["\ufe0f", "\ufe00", "\U000e0100", "\u034f", "\u180b", "\u17b4", "\u115f",
+                                  "\u3164", "\uffa0"])
+def test_t_cert_212_a_default_ignorable_code_point_is_refused(firmware, mark):
+    """T-CERT-212, filter step 2 [ADR-51AH, awaiting the owner]: a Default_Ignorable code point that step 2 does not
+    remove (a variation selector, CGJ, a Mongolian selector, a Khmer inherent vowel, a Hangul filler) is refused, so
+    `some<VS16>one` cannot show the user name and pass."""
+    assert name_of(f"some{mark}one Cam") == REFUSED
+    assert name_of(f"HD{mark} Cam", terms=()) == REFUSED
+
+
+def test_t_cert_212_steps_6_7_8_and_11(firmware):
+    """T-CERT-212: the brackets that step 6 empties go; the cut of step 7 leaves no space at the end; the PCI pattern of
+    step 8; step 11 on a text that becomes empty."""
+    assert name_of("HD Webcam (SN12AB34CD56)") == "HD Webcam"
+    assert name_of("x" * 59 + " " + "y" * 20) == "x" * 59
+    assert name_of("Cam 0000:00:14.0") == REFUSED
+    assert name_of("Cam 00:14.0") == REFUSED
+    assert name_of("SN12AB34CD56") == REFUSED
+    assert name_of("!!! ###") == REFUSED
+
+
+def test_t_cert_212_the_apple_class_comes_before_the_list(firmware, monkeypatch):
+    """T-CERT-212, 9.4: rule 2 before rule 3 for a listed USB id; `kind` `phone` from a firmware Apple word in the
+    OpenCV block, with no Apple word in the detection name."""
+    assert name_of("FaceTime HD Camera", vendor=0x046D, product_id=0x085C) == "Mac built-in camera"
+    units = product(CATALOG).opencv_units([device("USB Video Device", 0x05AC, 0x1234, "iPhone")], TERMS)
+    assert [(u["name"], u["kind"]) for u in units] == [("iPhone used as camera", "phone")]
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"format": 1}', '{"format": 1, "cameras": []}',
+                                  '{"format": 1, "cameras": {"046d:085c": "Logitech C922"}}',
+                                  '{"format": 1, "cameras": {"046d:085c": {"name": 3}}}'])
+def test_t_cert_100_a_bad_or_missing_list_gives_no_list(tmp_path, monkeypatch, caplog, text):
+    """T-CERT-100 [ADR-51AH]: a damaged or wrongly formed list gives no list and one log line with no path."""
+    catalog = product(CATALOG)
+    path = tmp_path / "list" / "known_cameras.json"
+    path.parent.mkdir()
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(catalog, "KNOWN_CAMERAS", path)
+    catalog.known_cameras.cache_clear()
+    try:
+        with caplog.at_level("INFO", logger=catalog.__name__):
+            assert catalog.known_cameras() == {}
+            assert catalog.known_cameras() == {}
+        lines = [r.getMessage() for r in caplog.records if r.name == catalog.__name__]
+        assert len(lines) == 1 and str(tmp_path) not in lines[0] and "list" in lines[0], lines
+    finally:
+        catalog.known_cameras.cache_clear()
+
+
+def test_t_cert_100_a_missing_list(tmp_path, monkeypatch, caplog, firmware):
+    """T-CERT-100 [ADR-51AH]: no file gives no list, one log line with no path, and the firmware name."""
+    catalog = product(CATALOG)
+    monkeypatch.setattr(catalog, "KNOWN_CAMERAS", tmp_path / "no-such-folder" / "known_cameras.json")
+    catalog.known_cameras.cache_clear()
+    try:
+        with caplog.at_level("INFO", logger=catalog.__name__):
+            assert name_of("USB Camera", vendor=0x046D, product_id=0x085C) == "USB Camera"
+        lines = [r.getMessage() for r in caplog.records if r.name == catalog.__name__]
+        assert len(lines) == 1 and str(tmp_path) not in lines[0] and "no-such-folder" not in lines[0], lines
+    finally:
+        catalog.known_cameras.cache_clear()
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +286,7 @@ def test_t_cert_100_the_list_of_known_cameras():
 
 
 # ---------------------------------------------------------------------------
-# T-CERT-127 and T-CERT-186: a run gives no private text to any output
+# T-CERT-127 and T-CERT-212: a run gives no private text to any output
 # ---------------------------------------------------------------------------
 
 # (vendor, product, display name of the OS, firmware text); each display name and each firmware text holds the user
@@ -224,7 +294,7 @@ def test_t_cert_100_the_list_of_known_cameras():
 CAMERAS = ((0x046D, 0x085C, "Kamera von someone", "USB Camera box-42"),
            (0x1234, 0x5678, r"C:\Users\user\cam someone.else@example.com", "someone's HD Webcam SN12AB34CD56"),
            (None, None, "someone's iPhone", "iPhone of box-42"),
-           (None, None, "BOX-42 Kamera", None))
+           (None, None, "李明的摄像头", None))  # T-CERT-127: a raw name in CJK
 NAMES = ["Logitech C922", "Camera 1234:5678", "Camera (no USB id)", "Camera (no USB id)"]
 
 
@@ -240,8 +310,8 @@ def leaks(value) -> list:
     return [w for w in words if w in text]
 
 
-def test_t_cert_127_and_186_a_run_gives_no_private_text_to_any_output(monkeypatch, tmp_path):
-    """T-CERT-127, T-CERT-186, 9.4: a quick run and its plan with four cameras whose display names and firmware texts
+def test_t_cert_127_and_212_a_run_gives_no_private_text_to_any_output(monkeypatch, tmp_path):
+    """T-CERT-127, T-CERT-212, 9.4: a quick run and its plan with four cameras whose display names and firmware texts
     hold the user name or the host name. No summary name, `module`, cleanup row, notice, plan item or progress message
     holds any of them; the names follow 9.4; the record keys a camera with no USB id by its raw display name."""
     firmware = {}
@@ -264,12 +334,12 @@ def test_t_cert_127_and_186_a_run_gives_no_private_text_to_any_output(monkeypatc
     record = json.loads((tmp_path / "camera_checks.json").read_text(encoding="utf-8"))["rows"]
     devices_of_rows = sorted(r["device"] for r in record)
     # 2.5: one row for each raw display name of a camera with no USB id; never `Camera (no USB id)`
-    assert devices_of_rows == ["046d:085c", "1234:5678", "nousb:BOX-42 Kamera", "nousb:someone's iPhone"], (
+    assert devices_of_rows == ["046d:085c", "1234:5678", "nousb:someone's iPhone", "nousb:李明的摄像头"], (
         devices_of_rows)
 
 
-def test_t_cert_186_the_opencv_block_gives_no_private_text(tmp_path, monkeypatch):
-    """T-CERT-186, 9.4, 10.8: the plan of the OpenCV block with the same cameras. `details.cameras` of the native
+def test_t_cert_212_the_opencv_block_gives_no_private_text(tmp_path, monkeypatch):
+    """T-CERT-212, 9.4, 10.8: the plan of the OpenCV block with the same cameras. `details.cameras` of the native
     path is empty, and the block names follow 9.4 with rule 2 before rule 1 on the detection name."""
     from skellycam.tests.certify.test_certify_opencv_rate import c922_like, fakes
 
