@@ -109,7 +109,7 @@ def _enumerate(backend: str) -> list:
 
 
 class _Context:
-    """The cameras of a run or a plan: labels, cleaned names, models, the record and the evidence file."""
+    """The cameras of a run or a plan: labels, names (9.4), models, the record and the evidence file."""
 
     def __init__(self, level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms):
         self.level, self.backend = level, backend
@@ -119,8 +119,8 @@ class _Context:
         self.cameras, self.models = [], {}
         for unit_label, device in catalog.camera_labels(devices, backend):
             key = catalog.device_key(device)
-            name = catalog.clean_name(device.name, key, terms)
-            record_key = key or f"nousb:{name}"
+            name = catalog.camera_name(device, terms)
+            record_key = key or f"nousb:{device.name}"  # 2.5: the raw display name; the record never leaves the system
             model = unit_label.rsplit(".", 1)[0]
             info = dict(label=unit_label, name=name, device=key, record_key=record_key, model=model, raw=device,
                         evidence=camera_checks.evidence_state(evidence, key, backend, self.os_key, self.abi)
@@ -1471,8 +1471,9 @@ def _write_record(rows, context, level, summary, checks_path):
         result = catalog.control_result(settings[0].get("result"), settings[1].get("result"),
                                         {"result": settings[2].get("result"), "reason": settings[2].get("reason")})
         controls = {"exposure": {path: result}} if path not in (None, "none") and result else {}
-        out.append(catalog.record_row(m["record_key"], context.backend, context.os_key, context.abi, level,
-                                      item["result"], _version(), date, gate, controls))
+        for record_key in dict.fromkeys(c["record_key"] for c in units):  # 2.5: one row for each raw name with no USB id
+            out.append(catalog.record_row(record_key, context.backend, context.os_key, context.abi, level,
+                                          item["result"], _version(), date, gate, controls))
     if out:
         catalog.write_record(checks_path, out)
 

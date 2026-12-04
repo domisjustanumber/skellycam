@@ -11,6 +11,10 @@ fails because of it.
 - macOS: the AVFoundation unique ID of a USB camera begins with its USB location ID, and the
   IOUSBHostDevice with that location ID reports its connection speed [@macosIOUSBHostSpeed].
   Not yet verified on Mac hardware.
+
+`usb_product_text` gives the product string in the firmware of the USB camera (iProduct), read with no open of
+the camera, or None (specs/certify.md 9.4 rule 4): Windows `DEVPKEY_Device_BusReportedDeviceDesc` of the USB
+device, Linux the sysfs file `product` of the USB device, macOS `USB Product Name` of the `IOUSBHostDevice`.
 """
 import logging
 import platform
@@ -80,17 +84,20 @@ def _linux_usb_link(device_path: str, sys_root: Path = Path("/sys")) -> str:
     return "unknown"
 
 
-def _macos_usb_link(device_path: str) -> str:
+def _macos_usb_device(device_path: str) -> dict | None:
+    """The IOUSBHostDevice of the AVFoundation unique ID, or None."""
     match = MACOS_USB_UNIQUE_ID.fullmatch(device_path)
     if not match:
-        return "unknown"  # not a USB camera (built-in, Continuity or virtual)
+        return None  # not a USB camera (built-in, Continuity or virtual)
     location = int(match.group("location"), 16)
     listing = subprocess.run(["ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-d", "1"],
                              capture_output=True, check=True, timeout=5).stdout
-    for device in plistlib.loads(listing):
-        if device.get("locationID") == location:
-            return usb_link_from_iokit_speed(device.get("USBSpeed"))
-    return "unknown"
+    return next((device for device in plistlib.loads(listing) if device.get("locationID") == location), None)
+
+
+def _macos_usb_link(device_path: str) -> str:
+    device = _macos_usb_device(device_path)
+    return "unknown" if device is None else usb_link_from_iokit_speed(device.get("USBSpeed"))
 
 
 def _windows_usb_link(device_path: str) -> str:
@@ -155,3 +162,79 @@ def _windows_usb_link(device_path: str) -> str:
         finally:
             kernel32.CloseHandle(hub)
     return "unknown"
+
+
+# ----- the product string in the firmware (certify.md 9.4 rule 4) -----
+
+DEVPROP_TYPE_STRING = 0x12
+# DEVPKEY_Device_BusReportedDeviceDesc: {540b947e-8b40-45bc-a8a2-6a0b894cbda2}, 4
+BUS_REPORTED_DEVICE_DESC = ("{540b947e-8b40-45bc-a8a2-6a0b894cbda2}", 4)
+
+
+def usb_product_text(device_path: str | None) -> str | None:
+    """The product string in the firmware of the USB camera at the detection `device_path`, or None when it cannot
+    be read. It opens no camera."""
+    if not device_path:
+        return None
+    try:
+        system = platform.system()
+        if system == "Windows":
+            return _windows_product_text(device_path)
+        if system == "Linux":
+            return _linux_product_text(device_path)
+        if system == "Darwin":
+            return _macos_product_text(device_path)
+    except Exception as error:  # a missing fact must not break certify
+        logger.debug(f"USB product text unknown: {type(error).__name__}")
+    return None
+
+
+def _windows_product_text(device_path: str) -> str | None:
+    match = WINDOWS_DEVICE_PATH.match(device_path)
+    if not match:
+        return None  # not a USB camera
+    import ctypes
+    import uuid
+    from ctypes import wintypes
+
+    class DevPropKey(ctypes.Structure):
+        _fields_ = [("fmtid", ctypes.c_byte * 16), ("pid", wintypes.ULONG)]
+
+    cfgmgr = ctypes.WinDLL("cfgmgr32")
+    instance = match.group("instance")
+    node = wintypes.DWORD()
+    if cfgmgr.CM_Locate_DevNodeW(ctypes.byref(node), instance.replace("#", "\\"), 0) != 0:
+        return None
+    if "&mi_" in instance.lower():  # an interface of a composite device: the iProduct string is on its USB device
+        parent = wintypes.DWORD()
+        if cfgmgr.CM_Get_Parent(ctypes.byref(parent), node, 0) != 0:
+            return None
+        node = parent
+    fmtid, pid = BUS_REPORTED_DEVICE_DESC
+    key = DevPropKey((ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(fmtid).bytes_le), pid)
+    kind, buffer = wintypes.ULONG(), ctypes.create_unicode_buffer(512)
+    size = wintypes.ULONG(ctypes.sizeof(buffer))
+    if cfgmgr.CM_Get_DevNode_PropertyW(node, ctypes.byref(key), ctypes.byref(kind), buffer, ctypes.byref(size),
+                                       0) != 0 or kind.value != DEVPROP_TYPE_STRING:
+        return None
+    return buffer.value or None
+
+
+def _linux_product_text(device_path: str, sys_root: Path = Path("/sys")) -> str | None:
+    # /sys/class/video4linux/videoN/device is the USB interface; the USB device above it has `idProduct` and `product`
+    device = sys_root / "class" / "video4linux" / Path(device_path).name / "device"
+    if not device.exists():
+        return None
+    resolved = device.resolve()
+    for directory in (resolved, *resolved.parents):
+        if (directory / "idProduct").is_file():
+            product = directory / "product"
+            return (product.read_text(encoding="utf-8", errors="replace").strip() or None) if product.is_file() else None
+        if directory == sys_root:
+            break
+    return None
+
+
+def _macos_product_text(device_path: str) -> str | None:
+    device = _macos_usb_device(device_path)
+    return None if device is None else device.get("USB Product Name") or None

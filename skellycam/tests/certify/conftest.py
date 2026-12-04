@@ -1,7 +1,9 @@
 """The set-up of each certify test: no certify test starts the real Quick Sync check or the real Quick Sync rate check
 (specs/certify.md 3.6.2, ADR-VTW3 item 15, ADR-E30T), and none lists the real camera interfaces (ADR-31CX item 3). The row `system:quick-sync` then has the values of a check that
 works, and the rows `system:quick-sync-rate:...` of full the values of an encoder that keeps up; T-CERT-152 and
-T-CERT-175 to T-CERT-178 replace the fakes."""
+T-CERT-175 to T-CERT-178 replace the fakes. No certify test reads the firmware text of a real device (9.4 rule 4): the
+firmware text of a fake is its detection name, as for the two Logitech cameras of 9.4; T-CERT-94 and T-CERT-186 give
+other texts."""
 
 import importlib
 from types import SimpleNamespace
@@ -52,3 +54,9 @@ def fake_camera_links(monkeypatch):
     real = notify.interface_links
     monkeypatch.setattr(notify, "interface_links", lambda: [])  # T-CERT-185 replaces it
     return real  # T-CERT-185 calls it with a fake API
+
+
+@pytest.fixture(autouse=True)
+def fake_firmware_text(monkeypatch):
+    catalog = importlib.import_module("skellycam.core.certify.catalog")
+    monkeypatch.setattr(catalog, "firmware_text", lambda device: device.name)  # a renamed product call fails each test

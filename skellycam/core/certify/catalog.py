@@ -1,10 +1,12 @@
-"""The names, the check list, the summary item rule, the gate, the name cleaning and the local record of a certify
-run of skellycam (specs/certify.md 2.5, 3, 9.4, 11.3). Pure functions: no camera, no process.
+"""The names, the check list, the summary item rule, the gate, the camera names and the local record of a certify
+run of skellycam (specs/certify.md 2.5, 3, 9.4, 11.3). Pure functions: no camera, no process. The one read of the
+system is the firmware product text of a camera (`firmware_text`, 9.4 rule 4), with no open of the camera.
 
 The plan and the run use the same check list (`planned_checks`), so `total` of the plan is the count of the checks
 that the run reports.
 """
 
+import functools
 import json
 import os
 import platform
@@ -13,6 +15,7 @@ import unicodedata
 from pathlib import Path
 
 from skellycam.core.camera.capture import camera_checks
+from skellycam.core.device_detection import usb_connection
 from skellycam.core.camera.capture.modes import at_floor, auto_rate
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$")  # C 3.4
@@ -265,7 +268,7 @@ def seconds_estimate(level: str, cameras: int, models: int) -> int:
 
 # ----- the block of the OpenCV source (10.8) -----
 
-def apple_class(name: str) -> str | None:
+def apple_class(name: str | None) -> str | None:
     """9.4 rule 2: the class text of a name with an Apple device word as a whole word (a run of letters or a run of
     digits, after NFKC and case folding), else None."""
     words = set(re.findall(r"[^\W\d_]+|\d+", unicodedata.normalize("NFKC", name or "").casefold()))
@@ -288,9 +291,8 @@ def opencv_units(devices, private_terms=(), keep=None) -> list:
         if (keep is not None and not keep(f"{model}.{n}", device)) or (key is not None and model in seen):
             continue
         seen.add(model)
-        apple = apple_class(device.name)  # before "no USB ids": the OpenCV detection of macOS often gives none
-        name = apple or ("Camera (no USB id)" if key is None else clean_name(device.name, key, private_terms))
-        out.append(dict(label=f"{model}.{n}", device=device, name=name, kind="phone" if apple in PHONE_CLASSES else "rate"))
+        name = camera_name(device, private_terms, detection_apple=True)
+        out.append(dict(label=f"{model}.{n}", device=device, name=name, kind="phone" if name in PHONE_CLASSES else "rate"))
     return sorted(out, key=lambda unit: kiyo_pro(unit["device"]))
 
 
@@ -465,21 +467,78 @@ def write_record(path: Path, rows: list) -> None:
 
 # ----- camera names (9.4) -----
 
-_SERIAL = re.compile(r"(?i)(?:\b(?:s/?n|serial)\b[\s:#]*)?\b([A-Za-z0-9]{8,})\b")
-_IPV4 = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b")
+NO_USB_ID = "Camera (no USB id)"  # rule 1
+KNOWN_CAMERAS = Path(__file__).resolve().parents[1] / "camera" / "known_cameras.json"  # rule 3
+_DIRECTION = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))  # filter step 2
+_SIGNS = set(" .,:;_+=()'%/?·-")  # step 3: the set that the relay keeps (C 6 rule 18)
+_REFUSED = re.compile("|".join((  # step 8: the ASCII patterns of C 6 rules 1, 3, 4, 5, 7, 17, 20
+    r"\b[A-Za-z]:[\\/]|\\\\[^\\\s]|/(?:home|Users|root)/|~[\\/]",
+    r"\b(?:[0-9a-fA-F]{4}:)?[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]\b",
+    r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b",
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+    r"(?i:\.(?:jpg|jpeg|png|bmp|tif|tiff|webp|mp4|avi|mkv|mov|webm|wav|mp3|flac))$",
+    r"<|\]\(|\]:|://|(?i:www\.)",
+    r"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b",
+    # the device paths, device instance ids and location paths that rule 1 does not catch [ADR-51AH]
+    r"(?i:/(?:dev|mnt|media|volumes|users|run|tmp|var|private|proc|sys)/)",
+    r"(?i:\b(?:usb|pci|hid|swd|root|acpi|usbstor)\\|\b(?:pciroot|usbroot|acpi)\(|\bvid_[0-9a-f]{4})")))
 
 
-def clean_name(name: str, device: str | None, private_terms) -> str:
-    """The name cleaning of 9.4, steps 1 to 5. Never empty."""
-    text = re.sub(r"^.*?['’]s\s+", "", name, count=1)  # 1: a possessive head
-    terms = {term.lower() for term in private_terms if term}
-    if any(word.strip("()[]{},.;:").lower() in terms for word in text.split()):  # 2: a user name or a host name
-        return f"Camera {device}" if device else "Camera"
-    text = _SERIAL.sub(lambda m: "" if sum(c.isdigit() for c in m.group(1)) >= 4 else m.group(0), text)  # 3
-    text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
-    text = re.sub(r"(?i)\((?:r|tm)\)", "", text)  # 4
-    for token in ("<", ">", "](", "]:", "://"):  # 5: the Markdown rules 17 and 20 of the contract
-        text = text.replace(token, "")
-    text = _IPV4.sub("", re.sub(r"(?i)www\.", "", text))
-    text = " ".join(text.split())[:64].strip()
-    return text or (f"Camera {device}" if device else "Camera")
+@functools.cache
+def known_cameras() -> dict:
+    """Rule 3: `{vvvv:pppp: {name, usb3_capable}}` of the shipped list (T-CERT-100 checks the file)."""
+    return json.loads(KNOWN_CAMERAS.read_text(encoding="utf-8"))["cameras"]
+
+
+def firmware_text(device) -> str | None:
+    """Rule 4: the product text in the firmware of the camera (iProduct), read with no open; None when it cannot be
+    read. The display name of the OS is never read here."""
+    return usb_connection.usb_product_text(device.path)
+
+
+def camera_name(device, private_terms, detection_apple=False) -> str:
+    """9.4: the name of a camera in each output of a run and a plan; the first rule that applies. With
+    `detection_apple` (the OpenCV block, 10.8) an Apple word in the name of the detection gives its class before
+    rule 1."""
+    key = device_key(device)
+    apple = apple_class(device.name) if detection_apple else None
+    if apple or key is None:
+        return apple or NO_USB_ID
+    text = firmware_text(device)
+    return apple_class(text) or known_cameras().get(key, {}).get("name") or name_filter(text, key, private_terms)
+
+
+def _words(text: str) -> list:
+    """The words of steps 9 and 10: each run of letters, marks and numbers."""
+    return "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text).split()
+
+
+def name_filter(text: str | None, key: str, private_terms) -> str:
+    """The filter of 9.4 (steps 1 to 11) on a firmware text: the filtered text, or `Camera vvvv:pppp`."""
+    refused = f"Camera {key}"
+    if not text:
+        return refused
+    raw = unicodedata.normalize("NFKC", text).translate(_DIRECTION)  # 1, 2
+    if any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Cn") for c in raw):  # 2
+        return refused
+    name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " " for c in raw)  # 3
+    name = re.sub(r"^.*?'s ", "", " ".join(name.split()), count=1)  # 4, 5
+    name = re.sub(r"[^\W_]{8,}", lambda m: "" if sum(c.isdigit() for c in m[0]) >= 4 else m[0], name)  # 6
+    name = " ".join(re.sub(r"\(\s*\)", "", name).split())
+    if len(name) > 60:  # 7: the cut moves back to the start of a base character with marks
+        cut = 60
+        while cut and unicodedata.category(name[cut])[0] == "M":
+            cut -= 1
+        name = name[:cut].strip()
+    # 8: also on the text before step 3, which would turn `<`, `\`, `@` and `~` into spaces [ADR-51AH]
+    if _REFUSED.search(raw) or _REFUSED.search(name):
+        return refused
+    for word in _words(name):  # 9: the script of a letter is the first word of its Unicode name
+        if len({unicodedata.name(c, "").split(" ")[0] for c in word if unicodedata.category(c)[0] == "L"}) > 1:
+            return refused
+    folded, whole = (raw.casefold(), name.casefold()), _words(name.casefold())
+    for term in private_terms:  # 10
+        term = unicodedata.normalize("NFKC", term or "").casefold().strip()
+        if (len(term) >= 3 and any(term in t for t in folded)) or (term and term in whole):
+            return refused
+    return name or refused  # 11
