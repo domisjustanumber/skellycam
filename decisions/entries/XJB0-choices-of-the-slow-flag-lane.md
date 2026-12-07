@@ -1,6 +1,6 @@
 # XJB0 — Choices of the slow flag lane
 
-**Status:** accepted, 2026-12-01 (user, Q1065, [ADR-V54P](V54P-opencv-block-decisions.md)); proposed, 2026-12-01 (agent of `dom/slow-flag-triage`).
+**Status:** absorbed into [`specs/windows-capture.md#101-at-start-up-d22`](../../specs/windows-capture.md#101-at-start-up-d22), [`specs/windows-capture.md#106-a-source-that-does-not-count-delivered-frames-the-opencv-source`](../../specs/windows-capture.md#106-a-source-that-does-not-count-delivered-frames-the-opencv-source), [`specs/windows-capture.md#107-the-line-of-a-window-outside-the-limit`](../../specs/windows-capture.md#107-the-line-of-a-window-outside-the-limit), [`specs/windows-capture.md#141-linux-and-macos-d46`](../../specs/windows-capture.md#141-linux-and-macos-d46), [`specs/camera-requests.md#13c-the-search-on-a-source-that-does-not-count-delivered-frames`](../../specs/camera-requests.md#13c-the-search-on-a-source-that-does-not-count-delivered-frames), [`specs/camera-requests.md#15a-the-texts-of-a-slow-camera`](../../specs/camera-requests.md#15a-the-texts-of-a-slow-camera), [`specs/camera-requests.md#17-linux-and-macos-the-opencv-source`](../../specs/camera-requests.md#17-linux-and-macos-the-opencv-source), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#111-tests`](../../specs/camera-requests.md#111-tests), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-12-01 (user, Q1065, [ADR-V54P](V54P-opencv-block-decisions.md)); proposed, 2026-12-01 (agent of `dom/slow-flag-triage`)).
 
 ## Decision
 

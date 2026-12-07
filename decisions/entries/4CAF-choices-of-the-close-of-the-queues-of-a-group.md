@@ -1,9 +1,9 @@
 # 4CAF — Choices of fix lane 8: the close of the queues of a camera group
 
-**Status:** accepted, 2026-11-25 (user: [ADR-ZT5F](ZT5F-acceptance-of-the-choices-of-fix-lane-8.md), "yes to all"; commit to dom/fix-lane-8; was proposed,
+**Status:** absorbed into [`specs/windows-capture.md#59-the-queues-of-a-closed-group`](../../specs/windows-capture.md#59-the-queues-of-a-closed-group), [`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list), [`specs/windows-capture.md#167-parity-of-the-systems-u22`](../../specs/windows-capture.md#167-parity-of-the-systems-u22), [`skellycam/tests/capture/test_states.py`](../../skellycam/tests/capture/test_states.py), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-25 (user: [ADR-ZT5F](ZT5F-acceptance-of-the-choices-of-fix-lane-8.md), "yes to all"; commit to dom/fix-lane-8; was proposed,
 2026-11-25 (agent; builds item 2 of
 [ADR-2SX2](2SX2-acceptance-of-the-choices-of-fix-lane-7-and-its-follow-ups.md) and item 4 of
-[ADR-R394](R394-choices-of-fix-lane-7.md))).
+[ADR-R394](R394-choices-of-fix-lane-7.md)))).
 
 ## Decision
 

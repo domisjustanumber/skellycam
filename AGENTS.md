@@ -22,6 +22,8 @@ package in `skellycam/`, the Electron UI in `skellycam-ui/` and the docs site in
 | `specs/` | The specifications. An accepted decision entry links each one. |
 | `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py` and `check_other_systems.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. Their tests are in `tools/tests/`. |
 | `kit.toml` | The values of this repository for the tools, and the kit commit that it took ([section 4](#4-project-rules)) |
+| `certify-tree-rule.toml` | The tree rule of certify: the paths whose change does not make the source tree modified. The `[shared]` block comes from the kit. `[repo]` holds the values of this repository ([specs/certify.md](specs/certify.md) 3.5.16). |
+| `certify-tree-rule-cases.toml` | The shared cases of the tree rule. T-CERT-186 runs each case ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `plans/` | A local working folder. Git ignores it. |
 | `.claude/skills/` | The skills ([section 2](#2-skills)) |
 | `.githooks/` | The git hooks of a worktree that adopts these rules ([section 3](#3-install-and-test)) |
@@ -105,6 +107,7 @@ A marker gives the condition under which a test runs, for example `pace`, `captu
 
 Pin each Python package, npm package, git revision, CI action and toolchain to one exact version.
 Use `==` for Python. Do not use a version range.
+Pin a CI action to its full commit SHA.
 Python is `==3.13.18` (`pyproject.toml`).
 Do not change code that your task does not need.
 SkellyCam must stay usable alone. No file in `skellycam/`, also a test, imports `freemocap`, `skellytracker` or
