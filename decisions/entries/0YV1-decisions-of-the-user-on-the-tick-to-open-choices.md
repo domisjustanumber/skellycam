@@ -1,6 +1,6 @@
 # 0YV1 — Decisions of the user on the tick-to-open choices, Q1077 to Q1081
 
-**Status:** accepted, 2026-12-01 (user, Q1077 to Q1081, relayed by the supervisor).
+**Status:** absorbed into [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/windows-capture.md#83-what-each-state-allows`](../../specs/windows-capture.md#83-what-each-state-allows), [`specs/windows-capture.md#113-auto-mode-at-record-start-d37`](../../specs/windows-capture.md#113-auto-mode-at-record-start-d37), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-12-01 (user, Q1077 to Q1081, relayed by the supervisor)).
 
 ## Decision
 

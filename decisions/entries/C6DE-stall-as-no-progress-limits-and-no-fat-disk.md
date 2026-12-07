@@ -1,6 +1,6 @@
 # C6DE — Stall as no progress, the two limits as starting values, no FAT disk
 
-**Status:** accepted, 2026-11-20 (user, relayed by the supervisor; commit to dom/recorder).
+**Status:** absorbed into [`specs/recorder.md#15-terms`](../../specs/recorder.md#15-terms), [`specs/recorder.md#42-take-level-main-process`](../../specs/recorder.md#42-take-level-main-process), [`specs/recorder.md#43-camera-level-camera-process`](../../specs/recorder.md#43-camera-level-camera-process), [`specs/recorder.md#53-the-stall-limit-and-a-disk-stall-c5-c6`](../../specs/recorder.md#53-the-stall-limit-and-a-disk-stall-c5-c6), [`specs/recorder.md#81-order-of-the-steps`](../../specs/recorder.md#81-order-of-the-steps), [`specs/recorder.md#10-connection-to-the-shared-loop-after-step-3a`](../../specs/recorder.md#10-connection-to-the-shared-loop-after-step-3a), [`specs/recorder.md#18-decisions-of-the-user`](../../specs/recorder.md#18-decisions-of-the-user), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-20 (user, relayed by the supervisor; commit to dom/recorder)).
 
 ## Decision
 

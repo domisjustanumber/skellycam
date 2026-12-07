@@ -1,6 +1,6 @@
 # EQY4 — Base the work on upstream sfn26 without Rust
 
-**Status:** accepted, 2026-11-20 (user).
+**Status:** absorbed into [`AGENTS.md#6-git-rules`](../../AGENTS.md#6-git-rules), [`specs/windows-capture.md#13-non-goals`](../../specs/windows-capture.md#13-non-goals), [`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5), [`specs/recorder.md#83-what-is-no-longer-written-and-the-code-that-goes`](../../specs/recorder.md#83-what-is-no-longer-written-and-the-code-that-goes), [`specs/windows-capture.md#94-wait-for-the-others-d21`](../../specs/windows-capture.md#94-wait-for-the-others-d21), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-20 (user)).
 
 ## Decision
 

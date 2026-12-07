@@ -1,6 +1,6 @@
 # GVC0 — Decisions of the user for the certify run of skellycam
 
-**Status:** accepted, 2026-11-20 (user, relayed by the supervisor).
+**Status:** absorbed into [`specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3`](../../specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3), [`specs/camera-requests.md#21-the-rule`](../../specs/camera-requests.md#21-the-rule), [`specs/windows-capture.md#71-detection-on-windows-d11`](../../specs/windows-capture.md#71-detection-on-windows-d11), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-20 (user, relayed by the supervisor)).
 
 ## Decision
 

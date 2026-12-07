@@ -1,6 +1,6 @@
 # 7YBD — Decisions of the user on the first public-API lane, Q1129 to Q1133, Q1139 to Q1142, Q1151 to Q1153 and Q1106 to Q1108
 
-**Status:** accepted, 2026-12-02 (user; relayed by the supervisor). Items 13 to 15: 2026-12-03.
+**Status:** absorbed into [`specs/host-api.md#1-purpose-and-scope`](../../specs/host-api.md#1-purpose-and-scope), [`specs/host-api.md#2-declared-names-of-this-lane-p14`](../../specs/host-api.md#2-declared-names-of-this-lane-p14), [`specs/host-api.md#3-find-the-rings-of-a-group-u-q1107-q1131`](../../specs/host-api.md#3-find-the-rings-of-a-group-u-q1107-q1131), [`specs/host-api.md#4-read-a-ring-the-probe-pattern-u-q1132`](../../specs/host-api.md#4-read-a-ring-the-probe-pattern-u-q1132), [`specs/host-api.md#5-pair-the-frames-of-the-cameras-of-a-group-u-q1130`](../../specs/host-api.md#5-pair-the-frames-of-the-cameras-of-a-group-u-q1130), [`specs/host-api.md#6-close-at-exit-u-q1129`](../../specs/host-api.md#6-close-at-exit-u-q1129), [`specs/host-api.md#7-later-lanes`](../../specs/host-api.md#7-later-lanes), [`specs/host-api.md#8-tests`](../../specs/host-api.md#8-tests), [`specs/frame-ring.md#79-the-group-frame-of-the-first-frame-u-q1130`](../../specs/frame-ring.md#79-the-group-frame-of-the-first-frame-u-q1130), [`specs/windows-capture.md#132-frames`](../../specs/windows-capture.md#132-frames), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-12-02 (user; relayed by the supervisor). Items 13 to 15: 2026-12-03).
 
 ## Decision
 
