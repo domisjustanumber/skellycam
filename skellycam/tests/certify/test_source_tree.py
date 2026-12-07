@@ -38,7 +38,8 @@ CALLS = [
     ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat", "-z",
      "--no-renames", "--no-abbrev", "--ignore-submodules=none"],
     ["ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", "skellycam/", "shared/",
-     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py"],
+     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py",
+     ":(top,glob,icase)**/.gitignore"],
 ]
 GITIGNORE = ("lib/\n*.py[cod]\n*.so\n__pycache__/\n*.log\n/skellycam/build_info.json\n/shadow.py\n/foo/\n/x.pth\n"
              "docs/*.py\n")
@@ -48,7 +49,7 @@ def tree():
     return importlib.import_module(TREE)
 
 
-def rule_text(repo_version=2):
+def rule_text(repo_version=3):
     """The kit block of the rule file of this repository, and a `[repo]` table with `repo_version`."""
     text = (REPO / "certify-tree-rule.toml").read_text(encoding="utf-8")
     block = text[text.index("# kit:certify-tree-rule"):text.index("# /kit") + len("# /kit\n")]
@@ -83,13 +84,13 @@ def test_t_cert_186_each_shared_case(case):
 
 
 def test_t_cert_186_the_cases_file_covers_each_row_of_the_spec():
-    """The cases file has the 39 case names of the table of 3.5.16, and version 1."""
+    """The cases file has the 41 case names of the table of 3.5.16, and version 2."""
     names = {case["name"] for case in CASES["case"]}
     spec = (REPO / "specs" / "certify.md").read_text(encoding="utf-8")
     table = spec[spec.index("| Case | Call 2 | Call 3 | Call 4 |"):spec.index("**The rule version**")]
     rows = {line.split("`")[1] for line in table.splitlines()[2:] if line.startswith("| `")}
-    assert len(rows) == 39 and names == rows, rows ^ names
-    assert CASES["version"] == 1
+    assert len(rows) == 41 and names == rows, rows ^ names
+    assert CASES["version"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +130,7 @@ def write(root, files):
 
 def make_repo(root, attributes=True, rule=True):
     """A source root with a package folder `skellycam/`, a folder `shared/`, the kit line-ends block, a rule file
-    (`[shared]` version 1, `[repo]` version 2) and one commit. Returns the commit."""
+    (`[shared]` version 2, `[repo]` version 3) and one commit. Returns the commit."""
     files = {"skellycam/__init__.py": "", "skellycam/a.py": "a = 1\nb = 2\n", "skellycam/b.py": "c = 3\n",
              "skellycam/x.bin": b"\x00\x01\x02\x03", "shared/s.txt": "s\n", "README.md": "r\n", "docs/a.md": "a\n",
              "uv.lock": "u\n", "skellycam-ui/package-lock.json": "{}\n", "skellycam-docs/package-lock.json": "{}\n",
@@ -137,7 +138,7 @@ def make_repo(root, attributes=True, rule=True):
     if attributes:
         files[".gitattributes"] = "* text=auto eol=lf\n"
     if rule:
-        files["certify-tree-rule.toml"] = rule_text(2)
+        files["certify-tree-rule.toml"] = rule_text(3)
     write(root, files)
     git(root, "init", "-q")
     git(root, "add", "-A")
@@ -164,11 +165,11 @@ def repo(clean_git):
 
 
 def test_t_cert_187_a_clean_checkout(repo):
-    """T-CERT-187: the commit of HEAD, `false`, `"1.2"` and `git`; a stale build file beside changes nothing."""
+    """T-CERT-187: the commit of HEAD, `false`, `"2.3"` and `git`; a stale build file beside changes nothing."""
     root, head = repo
     stale = write_build(root / "skellycam" / "build_info.json", commit=OTHER, tree_modified=True)
     run = product(RUN)
-    assert run.build_values(stale) == (head, False, "1.2", "git")
+    assert run.build_values(stale) == (head, False, "2.3", "git")
     assert not {"no-commit", "modified-tree"} & set(run.evidence_reasons("2.0.0", head, False, []))
 
 
@@ -263,6 +264,34 @@ def test_t_cert_190_settings_and_personal_excludes(repo, clean_git):
     assert modified(root) is False
 
 
+def test_t_cert_217_an_untracked_gitignore(repo):
+    """T-CERT-217 [U Q1212]: an untracked `.gitignore` is class A unless `allowed` matches its path, also when it
+    ignores itself; the files that it hides need no read."""
+    root, _ = repo
+    cases = [({"tools/.gitignore": "*\n", "tools/new.py": "x\n"}, True),
+             ({"tools/.gitignore": "new.py\n", "tools/new.py": "x\n"}, True),
+             ({"tools/.GITIGNORE": "*\n", "tools/new.py": "x\n"}, True),
+             ({"skellycam-ui/src/.gitignore": "*\n", "skellycam-ui/src/new.js": "x\n"}, True),
+             ({"skellycam/.gitignore": "*\n", "skellycam/new.py": "x\n"}, True),
+             ({"lib/sub/.gitignore": "*\n"}, True),
+             ({"docs/x/.gitignore": "*\n", "docs/x/b.md": "x\n"}, False),
+             ({".venv/.gitignore": "*\n", ".venv/a.py": "x\n"}, False),
+             # the marker of `uv build` in its output folder; the folder itself stays class A
+             ({"dist/.gitignore": "*\n", "dist/skellycam-1-py3-none-any.whl": "x\n"}, False),
+             ({"dist/new.py": "x\n"}, True),
+             ({"skellycam/dist/.gitignore": "*\n"}, True)]
+    for files, expected in cases:
+        write(root, files)
+        assert modified(root) is expected, files
+        restore(root)
+        assert modified(root) is False, files
+    git(root, "rm", "-q", "--cached", ".gitignore")  # the root `.gitignore` becomes untracked
+    git(root, "commit", "-q", "-m", "no root .gitignore")
+    assert modified(root) is True, "untracked root .gitignore"
+    write(root, {".gitignore": "*\n"})
+    assert modified(root) is True, "untracked root .gitignore that ignores itself"
+
+
 def test_t_cert_191_line_ends_and_mode_bits(repo, clean_git):
     """T-CERT-191 [U Q1194, Q1198]: a line-ends-only copy is not a change; a mode change never counts; a change of
     content counts, also with a mode change."""
@@ -317,11 +346,11 @@ def test_t_cert_192_other_checkouts(repo, clean_git):
     git(root, "commit", "-q", "-m", "b")
     second = git(root, "rev-parse", "HEAD")
     git(root, "worktree", "add", "-q", "--detach", str(clean_git / "wt"), head)
-    assert tree().read(clean_git / "wt") == (head, False, "1.2", "git")
+    assert tree().read(clean_git / "wt") == (head, False, "2.3", "git")
     git(clean_git, "clone", "-q", "--depth", "1", root.as_uri(), "shallow")
-    assert tree().read(clean_git / "shallow") == (second, False, "1.2", "git")
+    assert tree().read(clean_git / "shallow") == (second, False, "2.3", "git")
     git(root, "checkout", "-q", "--detach", head)
-    assert tree().read(root) == (head, False, "1.2", "git")
+    assert tree().read(root) == (head, False, "2.3", "git")
 
 
 def test_t_cert_193_not_the_top_and_no_commit(clean_git):
@@ -360,8 +389,8 @@ def test_t_cert_194_the_rule_file(repo, count_calls):
     rule file that allows itself gives `true`."""
     root, head = repo
     rule = root / "certify-tree-rule.toml"
-    bad = {"none": None, "does not parse": "[shared\n", "version is a string": rule_text(2).replace(
-        "version = 1", 'version = "1"', 1)}
+    bad = {"none": None, "does not parse": "[shared\n", "version is a string": rule_text(3).replace(
+        "version = 2", 'version = "2"', 1)}
     for name, text in bad.items():
         for notes in (False, True):
             restore(root)
@@ -375,9 +404,9 @@ def test_t_cert_194_the_rule_file(repo, count_calls):
             assert tree().read(root) == (head, True, None, "git"), (name, notes)
             assert len(count_calls) == 1, (name, notes, count_calls)
     restore(root)
-    rule.write_text(rule_text(2).replace("allowed = []", 'allowed = ["certify-tree-rule.toml"]'), encoding="utf-8")
+    rule.write_text(rule_text(3).replace("allowed = []", 'allowed = ["certify-tree-rule.toml"]'), encoding="utf-8")
     count_calls.clear()
-    assert tree().read(root) == (head, True, "1.2", "git")
+    assert tree().read(root) == (head, True, "2.3", "git")
     assert len(count_calls) == 4
 
 
@@ -443,7 +472,7 @@ def fake_root(tmp_path, rule=True):
     root = tmp_path / "src"
     root.mkdir()
     if rule:
-        (root / "certify-tree-rule.toml").write_text(rule_text(2), encoding="utf-8")
+        (root / "certify-tree-rule.toml").write_text(rule_text(3), encoding="utf-8")
     return root
 
 
@@ -453,7 +482,7 @@ def test_t_cert_196_a_name_that_does_not_decode(monkeypatch, tmp_path, clean_git
     root = fake_root(tmp_path)
     with monkeypatch.context() as patch:
         FakeGit(patch, [CLEAN[0], b"? skellycam/\xff.py\0", b"", b""])
-        assert tree().read(root) == (COMMIT, True, "1.2", "git")
+        assert tree().read(root) == (COMMIT, True, "2.3", "git")
     real = clean_git / "real"
     real.mkdir()
     make_repo(real)
@@ -494,7 +523,7 @@ def test_t_cert_198_the_form_of_the_calls(monkeypatch, tmp_path):
     root = fake_root(tmp_path)
     with monkeypatch.context() as patch:
         fake = FakeGit(patch, CLEAN, step=3.0)
-        assert tree().read(root) == (COMMIT, False, "1.2", "git")
+        assert tree().read(root) == (COMMIT, False, "2.3", "git")
     assert [args for args, _ in fake.calls] == [["git", *COMMON, *call] for call in CALLS]
     for _, options in fake.calls:
         assert not options.get("shell") and options["stdin"] == subprocess.DEVNULL
@@ -592,7 +621,7 @@ def test_t_cert_200_the_report_fields(monkeypatch, tmp_path, changed):
     assert_valid(report)
     assert report["package"] == {"name": "skellycam", "version": report["package"]["version"], "commit": COMMIT,
                                  "tree_modified": changed}
-    assert report["details"]["tree_rule"] == "1.2" and report["details"]["tree_read"] == "git"
+    assert report["details"]["tree_rule"] == "2.3" and report["details"]["tree_read"] == "git"
     text = json.dumps(report)
     assert "new_module" not in text and "skellycam/a.py" not in text
     reasons = report["evidence"]["reasons"]

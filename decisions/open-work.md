@@ -95,8 +95,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
 - **Git in a source checkout and the tree rule, built 2026-12-04**
   ([ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) proposed). Spec 3.5.16,
-  T-CERT-186 to 215. Q1212, decided by the user on 2026-12-07 ("yes"), not built: an untracked `.gitignore` outside
-  `allowed` makes the tree modified (M1). Code: give `git` as a resolved path on Windows (L1); `_call` can leak its
+  T-CERT-186 to 215, 217 (Q1212, built:
+  [ADR-1W8K](entries/1W8K-decision-of-the-user-an-untracked-gitignore-is-a-change-q1212.md),
+  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) proposed). Code: give `git` as a resolved path on Windows (L1); `_call` can leak its
   first temporary file (L5); four flags have only the exact-argument test (T-CERT-198, 208). The kit pin of
   skellycam is behind the kit: kit commit 5d041d8 has the units `certify-tree-rule.toml#certify-tree-rule` and
   `certify-tree-rule-cases.toml` and the sources and citations units; a later `tools/kit_sync.py pull` takes them.
