@@ -69,15 +69,17 @@ BUILD_INFO = Path(__file__).resolve().parents[2] / "build_info.json"  # 3.5.2: `
 # ---------------------------------------------------------------------------
 
 def certify(level: str, progress=None, cancel=None, *, cameras=None, recording_folder=None,
-            test_media_dir=None, abandon=None) -> dict:
+            test_media_dir=None, abandon=None, opencv_checks: bool = False) -> dict:
     """Run the certify checks of skellycam and return one module report. skellycam reads and writes nothing in
     `test_media_dir` (2.4). `abandon` (C 1.6.0 2.4) stops the run as a cancel does, and the run stores no result."""
-    return run(level, progress, cancel, cameras=cameras, recording_folder=recording_folder, abandon=abandon)
+    return run(level, progress, cancel, cameras=cameras, recording_folder=recording_folder, abandon=abandon,
+               opencv_checks=opencv_checks)
 
 
-def certify_plan(level: str, *, cameras=None, recording_folder=None, test_media_dir=None) -> dict:
+def certify_plan(level: str, *, cameras=None, recording_folder=None, test_media_dir=None,
+                 opencv_checks: bool = False) -> dict:
     """The plan of a run (9.1). It opens no camera and activates no device."""
-    return plan(level, cameras=cameras)
+    return plan(level, cameras=cameras, opencv_checks=opencv_checks)
 
 
 def _check_level(level):
@@ -147,11 +149,11 @@ class _Context:
 
 
 def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=camera_checks.EVIDENCE_PATH,
-         os_key=None, abi=None, private_terms=None, opencv=None) -> dict:
+         os_key=None, abi=None, private_terms=None, opencv=None, opencv_checks=False) -> dict:
     """`opencv`: the seam of the block of 10.8 for a test (`devices`); see `run`."""
     _check_level(level)
     backend = catalog.system_backend()
-    block = opencv_on(level, backend, devices, opencv)
+    block = opencv_on(level, opencv_checks, devices, opencv)
     if devices is None:
         devices = _enumerate(backend)
     context = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms)
@@ -689,11 +691,11 @@ def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) 
 OPENCV_BASE = catalog.DEFAULT_BASE  # 10.8: the OpenCV detection reads no mode list
 
 
-def opencv_on(level, backend, devices, seam) -> bool:
-    """10.8 [U Q1066, Q1073]: `full` on Linux and macOS, and on Windows with `SKELLYCAM_WINDOWS_CAPTURE=opencv`. A
-    test that gives `devices` and no seam `opencv` has no block, so that no test enumerates a real camera (G770)."""
-    on = level == "full" and (backend != "media-foundation" or os.environ.get("SKELLYCAM_WINDOWS_CAPTURE") == "opencv")
-    return on and (devices is None or seam is not None)
+def opencv_on(level, requested, devices, seam) -> bool:
+    """10.8 [U Q1224]: `full` with `opencv_checks=True`, on each system; no environment variable turns it on, and
+    `quick` ignores the request (5PD7). A test that gives `devices` and no seam `opencv` has no block, so that no
+    test enumerates a real camera (G770)."""
+    return level == "full" and bool(requested) and (devices is None or seam is not None)
 
 
 def _opencv_planned(units) -> list:
@@ -1131,11 +1133,12 @@ def _host() -> dict:
 def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=None, abandon=None, devices=None,
         manager=None, source_factory=None, sleep=time.sleep, checks_path=None,
         evidence_path=camera_checks.EVIDENCE_PATH, os_key=None, abi=None, budget_s=None, private_terms=None,
-        opencv=None) -> dict:
+        opencv=None, opencv_checks=False) -> dict:
     """`certify()` with the seams of the tests: `devices` (the detection result), `manager` (a session in a thread
     of this process), `source_factory` (the fakes of a session child), the paths of the record and the evidence
     file, the OS key and the ABI, `budget_s` (the budget of quick, or the session limit of full), and `opencv` (the
-    block of 10.8: `devices`, `factory`, `thread`, `limit_s`)."""
+    block of 10.8: `devices`, `factory`, `thread`, `limit_s`). The seam does not request the block: only
+    `opencv_checks` does (10.8, Q1224)."""
     _check_level(level)
     start = time.monotonic()
     created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1157,7 +1160,7 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
                 work = _work_folder(recording_folder)
             _run(out, level, reporter, stops, cameras, devices, manager, source_factory, sleep, checks_path,
                  evidence_path, os_key, abi, private_terms, backend, work, refused, start + limit,
-                 "over-budget" if level == "quick" else "timed-out", opencv)
+                 "over-budget" if level == "quick" else "timed-out", opencv, opencv_checks)
         finally:
             reporter.ended = True
             reporter.send("cleaning-up", out["rows"])
@@ -1175,11 +1178,11 @@ def _unit_of(name, units):
 
 
 def _run(out, level, reporter, stops, cameras, devices, manager, source_factory, sleep, checks_path, evidence_path,
-         os_key, abi, private_terms, backend, work, refused, deadline, over, opencv=None):
+         os_key, abi, private_terms, backend, work, refused, deadline, over, opencv=None, opencv_checks=False):
     unix = backend != "media-foundation"
     refused = refused or ("cameras-busy" if _group_open() else None)
     busy = refused is not None
-    block = opencv_on(level, backend, devices, opencv)
+    block = opencv_on(level, opencv_checks, devices, opencv)
     reporter.send("running", out["rows"], step="detect")
     t0 = time.monotonic()
     detect_row = None
