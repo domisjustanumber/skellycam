@@ -220,15 +220,20 @@ def test_review2_n11_the_next_run_deletes_a_left_work_folder(monkeypatch, tmp_pa
                     reason="the method for Linux and macOS is not decided: question Q1220 of ADR-5PZ6")
 def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_see(monkeypatch, tmp_path):
     """T-CERT-218, 9.3, 9.5: the crash of N4 with `remember` a no-op. The stop finds the camera process below the dead
-    session child and ends it, so the work folder goes. A child of the test process is not touched."""
+    session child and ends it, so the work folder goes. A child of the test process that starts after the session child
+    (so rule 1, the parent pid, protects it, not rule 2) is not touched."""
     run = product(RUN)
     monkeypatch.setattr(run._ChildSession, "remember", lambda self: None)  # the caller sees no camera process
     factory = FakeSourceFactory([good(open_delay_s=4.0)])
     (label,) = labels(factory.device_infos())
     known = {child.pid for child in psutil.Process().children()}
-    kept, killed = [], []
+    kept, killed, others = [], [], []
 
     def kill_session_child():
+        other = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(300,), daemon=True)
+        other.start()  # after the session child: its create time passes rule 2
+        others.append(other)
+        known.add(other.pid)
         for child in psutil.Process().children():
             try:
                 if child.pid not in known and "spawn_main" in " ".join(child.cmdline()):
@@ -237,9 +242,6 @@ def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_se
                     killed.append(child.pid)
             except psutil.Error:
                 continue
-    other = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(300,), daemon=True)
-    other.start()
-    known.add(other.pid)
     try:
         at_open = AtOpen(factory.logs[factory.camera_ids[0]], label, kill_session_child)
         report = run.run("quick", at_open.progress, devices=factory.device_infos(), source_factory=factory,
@@ -250,13 +252,14 @@ def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_se
         # (the kept processes that still run, the cleanup reasons): today's code gave ([<camera pid>], [..., "not-deleted"])
         assert (left, [c["reason"] for c in report["cleanup"]]) == ([], ["camera-not-restored"])
         assert not list((tmp_path / "recordings").glob("skellycam-certify-*"))
-        assert other.is_alive()
+        assert len(others) == 1 and others[0].is_alive()
     finally:
         for process in kept:
             with contextlib.suppress(psutil.Error):
                 process.kill()
-        other.kill()
-        other.join(5)
+        for other in others:
+            other.kill()
+            other.join(5)
 
 
 class _FakeProcess:
@@ -273,7 +276,8 @@ class _FakeProcess:
         return self.table[self.pid][1]
 
     def children(self, recursive=False):
-        return [_FakeProcess(self.table, self.killed, pid) for pid in self.table[self.pid][2]]
+        direct = [_FakeProcess(self.table, self.killed, pid) for pid in self.table[self.pid][2]]
+        return direct + [g for c in direct for g in c.children(True)] if recursive else direct
 
     def is_running(self):
         return True
@@ -290,15 +294,19 @@ class _Closed:
     sentinel = pid
 
 
-def _lookup_session(monkeypatch, process=None, born=500.0, ppid_map=None):
+class _D:
+    pid, sentinel = 1000, 5
+
+
+def _lookup_session(monkeypatch, process=None, born=500.0, ppid_map=None, waited=True):
     """A `_ChildSession` of a session child D (pid 1000, created at T = 500.0) with no spawn, over a fake table."""
     run = product(RUN)
     table = {1000: (1, 500.0, []),
              1001: (1000, 499.0, []),  # an old orphan of a reused pid D
-             1002: (1000, 500.1, [1005]),  # a camera process that the caller did not see, and its child
-             1005: (1002, 500.2, []),
-             1003: (7, 501.0, []),  # another parent
-             1004: (1000, None, [])}  # ends before the lookup reads its create time
+             1004: (1000, None, []),  # ends before the lookup reads its create time; before 1002, so an error of it
+             1002: (1000, 500.1, [1005]),  # must not end the lookup. A camera process that the caller did not see
+             1005: (1002, 500.2, []),  # and its child
+             1003: (7, 501.0, [])}  # another parent
     killed, calls = [], []
 
     def snapshot():
@@ -308,8 +316,8 @@ def _lookup_session(monkeypatch, process=None, born=500.0, ppid_map=None):
     monkeypatch.setattr(psutil, "Process", lambda pid: _FakeProcess(table, killed, pid))
     monkeypatch.setattr(psutil, "wait_procs", lambda processes, timeout=None: ([], list(processes)))
     session = object.__new__(run._ChildSession)
-    session.process = process or type("D", (), {"pid": 1000})()
-    session.tree, session.born, session.waited, session.closed = {}, born, True, False
+    session.process = process or _D()
+    session.tree, session.born, session.waited, session.closed = {}, born, waited, False
     monkeypatch.setattr(session, "alive", lambda: False)
     return session, table, killed, calls
 
@@ -342,6 +350,18 @@ def test_t_cert_219_an_error_of_the_snapshot_does_not_stop_the_stop(monkeypatch)
     session.stop("kill")
     assert calls, "the stop made no lookup"
     assert killed == [1010]
+
+
+def test_t_cert_219_a_session_waits_one_time_for_the_main_process(monkeypatch):
+    """T-CERT-219, 9.3: three stops of one session make one wait on the sentinel, with the limit EXIT_LIMIT_S."""
+    import multiprocessing.connection
+    waits = []
+    monkeypatch.setattr(multiprocessing.connection, "wait",
+                        lambda objects, timeout=None: waits.append((list(objects), timeout)) or [])
+    session, *_ = _lookup_session(monkeypatch, waited=False)
+    for mode in ("grace", "kill", "kill"):
+        session.stop(mode)
+    assert waits == [([_D.sentinel], product(RUN).EXIT_LIMIT_S)]
 
 
 def test_t_cert_219_the_snapshot_of_the_pinned_psutil():
