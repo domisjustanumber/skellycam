@@ -108,6 +108,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) | Git identity and tree rule spec: four calls, one 10 s limit, `details.tree_read`, `"S.R"` rule version | `certify` | proposed |
 | [F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) | Q1212 build: `.gitignore` pathspec in call 4, no case, `dist/.gitignore` allowed, shared v2 | `certify` | proposed |
 | [V9YH](entries/V9YH-choices-of-the-n4-kill-trigger-lane.md) | N4 and review 2/5 tests: the stop waits for the fake open (`opens`), not a timer; budget 120 s | `certify` | proposed |
+| [5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) | Design of Q1218: a lookup by parent pid at each stop, Windows identity rules, `_ppid_map`, test seam; Linux and macOS method open | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
