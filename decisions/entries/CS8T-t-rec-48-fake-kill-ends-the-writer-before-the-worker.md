@@ -38,7 +38,7 @@ the test (times in ms after the entry to `_end_stuck_camera`):
 - The margin was about 2 ms at `Take.finish` and about 40 ms at the assertion. A writer thread that waits
   longer for the CPU fails the test.
 - With `KILL_DELAY_S` and no harness change, the test failed 2 of 2 runs. With the harness change, it
-  passes (see the commit body for the repeat count).
+  passes (10 of 10 runs).
 
 ## Alternatives rejected
 
