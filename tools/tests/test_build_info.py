@@ -21,7 +21,8 @@ CALLS = [
     ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat", "-z",
      "--no-renames", "--no-abbrev", "--ignore-submodules=none"],
     ["ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", "skellycam/", "shared/",
-     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py"],
+     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py",
+     ":(top,glob,icase)**/.gitignore"],
 ]
 
 
@@ -256,8 +257,10 @@ def test_t_cert_203_real_git(tmp_path, clean_git):
     path = build_info.write(tmp_path / "lib", root)
     assert json.loads(path.read_text(encoding="utf-8")) == {"commit": commit, "tree_modified": False,
                                                             "tree_rule": "1.2"}
-    for name, expected in (("NOTES.md", False), ("notes.txt", True), ("skellycam/x.pyd", True)):
-        (root / name).write_text("x\n", encoding="utf-8")
+    for name, expected in (("NOTES.md", False), ("notes.txt", True), ("skellycam/x.pyd", True),
+                           ("tools/.gitignore", True), ("docs/.gitignore", False)):  # T-CERT-217
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("*\n" if name.endswith(".gitignore") else "x\n", encoding="utf-8")
         assert state()["tree_modified"] is expected, name
         reset()
     real_git(root, "config", "status.showUntrackedFiles", "no")

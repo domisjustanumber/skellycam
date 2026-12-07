@@ -988,9 +988,11 @@ The user decided this on 2026-12-04: Q1178, Q1180, Q1181, Q1195 and Q1196
 Q1183 to Q1188, Q1190 and Q1193
 ([ADR-Y80S](../decisions/entries/Y80S-decisions-of-the-user-on-the-tree-rule.md)), and Q1194, Q1198 and Q1199
 ([ADR-3WYP](../decisions/entries/3WYP-decisions-of-the-user-on-the-review-of-the-tree-rule.md)), and Q1201
-([ADR-G8ZC](../decisions/entries/G8ZC-decision-of-the-user-personal-ignore-files-do-not-count-q1201.md)). [P] marks a
-choice of the lane that the user did not decide
-([ADR-QW2Z](../decisions/entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md), proposed).
+([ADR-G8ZC](../decisions/entries/G8ZC-decision-of-the-user-personal-ignore-files-do-not-count-q1201.md)), and on
+2026-12-07 Q1212 ([ADR-1W8K](../decisions/entries/1W8K-decision-of-the-user-an-untracked-gitignore-is-a-change-q1212.md)). [P] marks a
+choice of a lane that the user did not decide
+([ADR-QW2Z](../decisions/entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and, for rule 9,
+[ADR-F1AB](../decisions/entries/F1AB-choices-of-the-untracked-gitignore-lane.md), proposed).
 Built on 2026-12-04 (`skellycam/core/certify/source_tree.py`, `run.py`, `tools/build_info.py`); the kit does not hold the two kit units yet (T-CERT-206 waits). [O] is a fact read in the code at commit `f72c031bd` or run on the Windows system of the lane (git
 2.43.0.windows.1, Python 3.13.18), [I] is inferred, and [NV] is not verified.
 
@@ -1039,8 +1041,10 @@ The calls write nothing in the repository: T-CERT-195 checks `.git/index`.
    [O]. `--no-replace-objects` is necessary: a replace reference can hide a change [O]. `--no-ext-diff` and
    `--no-textconv` are not in the call: `diff.external` and a textconv change neither `--raw` nor `--numstat` [O].
 4. Ignored files in code: `ls-files -z --others --ignored --exclude-per-directory=.gitignore -- <each code root>
-   ":(top,glob)*.py" ":(top,glob)*.pyc" ":(top,glob)*.pyd" ":(top,glob)*.so" ":(top,glob)*/__init__.py"`. It
-   gives each ignored file in the code roots of `[repo]`, and each ignored file in the source root that
+   ":(top,glob)*.py" ":(top,glob)*.pyc" ":(top,glob)*.pyd" ":(top,glob)*.so" ":(top,glob)*/__init__.py"
+   ":(top,glob,icase)**/.gitignore"`. It
+   gives each ignored file in the code roots of `[repo]`, each ignored untracked `.gitignore` file at each depth
+   (rule 9) [U Q1212], and each ignored file in the source root that
    `python -m skellycam` can import, because Python puts the source root on `sys.path` [I]. A `.pth` file in the
    source root does nothing: Python reads `.pth` files only in a site folder [I]. A `.gitignore` line decides what
    git shows, not what Python imports: `lib/`, `var/`, `*.so` and `*.py[cod]` (`*.pyd`) of `.gitignore` can hide
@@ -1048,17 +1052,19 @@ The calls write nothing in the repository: T-CERT-195 checks `.git/index`.
    `skellycam/x.pyd` in a temporary repository with these lines [O]. The root patterns make git walk into the
    ignored folders: on the worktree of the lane call 4 took 45 ms with the code roots only and 127 to 176 ms with
    the root patterns, warm [O]; the reviewer measured about 300 ms on the main checkout (3826 folders). No
-   cheaper git form was found; the cost stays inside the deadline.
+   cheaper git form was found; the cost stays inside the deadline. The pathspec of rule 9 adds no measurable time:
+   277 to 309 ms without it and 278 to 289 ms with it on the main checkout, warm, three runs each [O, 2026-12-07].
 
 The ignore files of the person (`core.excludesFile`, `.git/info/exclude`) do not apply in calls 2 and 4: they use
 `--exclude-per-directory=.gitignore`, not `--exclude-standard` [U Q1201,
 [ADR-G8ZC](../decisions/entries/G8ZC-decision-of-the-user-personal-ignore-files-do-not-count-q1201.md)]. Thus a
 personal ignore line cannot hide an unknown file outside the code roots (for example `notes.txt` or `uv.toml`), as
-Q1183 needs [O]. The tracked `.gitignore` files apply. An untracked `.gitignore` also applies [O; P, a choice of
-the lane and a known limit, not under U Q1201]: `.venv/.gitignore` with `*` keeps `.venv/` class B, but an
-untracked `tools/.gitignore` with `*` hides `tools/new.py`, and the same in `skellycam-ui/src/` (the build
-review). This is narrower than the words of Q1201 ("only the `.gitignore` files committed in the repo"). The
-question to the owner is open work. A file that only a personal ignore line hides, for example `*.swp` or
+Q1183 needs [O]. The tracked `.gitignore` files apply. An untracked `.gitignore` file also applies in calls 2 and
+4, but the file itself is a change: it is class A unless its path matches `allowed` (rule 9) [U Q1212,
+[ADR-1W8K](../decisions/entries/1W8K-decision-of-the-user-an-untracked-gitignore-is-a-change-q1212.md)]. Thus `.venv/.gitignore` with `*` keeps `.venv/` class B,
+and an untracked `tools/.gitignore` with `*` makes the tree modified, although it hides itself and `tools/new.py`
+from call 2 [O]. On Windows git also obeys `tools/.GITIGNORE` [O], so the pathspec of call 4 has `icase`. A file
+that only a personal ignore line hides, for example `*.swp` or
 `.env`, gives `modified-tree` unless `allowed` names it [U Q1201]. A harmless pattern of that kind goes into
 `allowed` of `[shared]` through the kit when it comes up.
 
@@ -1135,7 +1141,7 @@ holds:
    counts. A binary file whose content changed gives `-\t-` and counts. The status `T` (a type change, for example
    a file that became a symbolic link) counts.
 3. Call 4: a path is class B when it matches a pattern of `ignored_in_code` of `[shared]` or of `[repo]`; else it
-   is class A [U Q1184].
+   is class A [U Q1184]. A `.gitignore` file of call 4 follows rule 9.
 4. The rule file `certify-tree-rule.toml` is always class A, also when the file allows itself [P].
 5. `tree_modified` is true when one path is class A. It is false when no path is class A.
 6. A pattern matches by `PurePosixPath(path).full_match(pattern, case_sensitive=False)` (Python 3.13). A final `/`
@@ -1151,6 +1157,11 @@ holds:
    `allowed` or `ignored_in_code` [P]. `code` is optional; with no key it is empty. Call 4 lists only the code
    roots and the root patterns, so a file of `code` that a `.gitignore` line can hide needs its folder in
    `code_roots` too.
+9. An untracked `.gitignore` file is class A, unless its path matches a pattern of `allowed` [U Q1212]. The name
+   matches with no case (`.GITIGNORE`). The file can be in call 2 (tag `?`) or, when a `.gitignore` line ignores
+   it, in call 4. In call 4 it is judged with `allowed`, not with `ignored_in_code`. The files that it hides need no
+   rule: the file itself already makes the tree modified. Under an allowed folder it can hide only files of that
+   folder, which are class B, or a file of `code`, which rule 8 covers [P].
 
 What follows from the rule:
 
@@ -1242,7 +1253,7 @@ Each case has a name, the records of call 2 (`<tag> <path>`), the changes of cal
 change is written `<status> <added> <deleted> <path>`, with its modes and ids when they are not the defaults. Unless a case
 says otherwise, `[shared]` is the block above and `[repo]` is `code_roots = ["pkg/"]`, `allowed = []`,
 `ignored_in_code = ["pkg/build_info.json"]`. The product tests and the tools tests both run each case. The cases,
-version 1:
+version 2 (version 1 had no case `untracked-gitignore`):
 
 | Case | Call 2 | Call 3 | Call 4 | `tree_modified` |
 |---|---|---|---|---|
@@ -1282,6 +1293,7 @@ version 1:
 | `ignored-binary-in-code` | none | none | `pkg/x.pyd` | `true` |
 | `ignored-noise-and-build-file` | none | none | `pkg/__pycache__/a.pyc`, `pkg/run.log`, `pkg/build_info.json` | `false` |
 | `ignored-importable-in-root` | none | none | each of `shadow.py`, `a.pyc`, `a.pyd`, `a.so`, `foo/__init__.py` alone | `true` each |
+| `untracked-gitignore` | `? tools/.gitignore`; then none; then none; then none; then `? docs/.gitignore` | none | none; then `tools/.gitignore`; then `tools/.GITIGNORE`; then `pkg/.gitignore`; then `.venv/.gitignore`, `docs/x/.gitignore`, `pkg/__pycache__/.gitignore` | `true` four times, then `false` |
 | `repo-additions` | `? models/m.onnx` | none | `pkg/zoo/a/m.onnx` | `false`, with `[repo] allowed = ["models/**"]` and `[repo] ignored_in_code = ["pkg/zoo/**/*.onnx"]` |
 | `code-under-allowed` | `? docs/model.json`; then none | none; then `M 1 0 docs/data.json` | none; then `docs/cache.json` | `true` each, with `[repo] code = ["docs/*.json"]` and `[repo] ignored_in_code = ["docs/*.json"]` |
 | `no-rule` | none | `M 1 0 docs/guide.md`, with no rule; then nothing, with no rule | none | `true` each |
@@ -1320,8 +1332,9 @@ Blender add-on waits (Q1190, open work).
 
 **Not verified on other systems** [NV]. A fresh clone of a pushed commit gives `tree_modified` false; git is on
 `PATH`; the git versions of the testers accept `ls-files -v`, `diff --raw --numstat -z`, `diff.autoRefreshIndex`
-and `:(top,glob)`; a line-ends-only copy gives no `--numstat` record; `full_match(..., case_sensitive=False)` on
-each OS [I: pure Python]; macOS names in NFD form (`core.precomposeUnicode`) can show as untracked; the kill of the
+and `:(top,glob)` and `:(top,glob,icase)`; a line-ends-only copy gives no `--numstat` record; `full_match(...,
+case_sensitive=False)` on each OS [I: pure Python]; whether git on macOS (`core.ignorecase=true`) obeys a
+`.GITIGNORE` file (rule 9 judges it in each case); macOS names in NFD form (`core.precomposeUnicode`) can show as untracked; the kill of the
 process tree on Linux and macOS; the time of the calls on a cold or large tree; how often git refuses a folder
 ("dubious ownership"). No new check gives these facts. `package` and `details.tree_read` of each quick report from
 a clean source checkout of a pushed commit give them, on each system [P]. A check row would only repeat these
@@ -4306,7 +4319,7 @@ Draft 3 changes T-CERT-01, 03, 06 to 10, 12 to 14, 16, 17, 19, 20, 22 to 26, 30,
 adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 13, 16, 17, 24, 38,
 41, 44, 45, 47, 48, 52 and 65, and adds T-CERT-68 to 71. The report fields of 3.5 add T-CERT-77 to
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
-(built; T-CERT-206 waits for the kit units). The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
+(built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
@@ -4532,6 +4545,7 @@ tests only the self-check.
 | T-CERT-213 | 3 OS, real git [P QW2Z]. A changed tracked file whose committed object a `git replace` reference maps to the new content. | `true`: the call keeps `--no-replace-objects`. |
 | T-CERT-214 | 3 OS, real git [U Q1183]. A merge that stops with a conflict in `docs/a.md`. | `true` (tag `M` of call 2, although `docs/` is class B). |
 | T-CERT-215 | tools test, no git [P QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
+| T-CERT-217 | 3 OS, real git [U Q1212; P F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`. The tool: `tools/.gitignore` and `docs/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/` and `.venv/`; `false` after each restore. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:

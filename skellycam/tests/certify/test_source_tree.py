@@ -38,7 +38,8 @@ CALLS = [
     ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat", "-z",
      "--no-renames", "--no-abbrev", "--ignore-submodules=none"],
     ["ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", "skellycam/", "shared/",
-     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py"],
+     ":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so", ":(top,glob)*/__init__.py",
+     ":(top,glob,icase)**/.gitignore"],
 ]
 GITIGNORE = ("lib/\n*.py[cod]\n*.so\n__pycache__/\n*.log\n/skellycam/build_info.json\n/shadow.py\n/foo/\n/x.pth\n"
              "docs/*.py\n")
@@ -83,13 +84,13 @@ def test_t_cert_186_each_shared_case(case):
 
 
 def test_t_cert_186_the_cases_file_covers_each_row_of_the_spec():
-    """The cases file has the 39 case names of the table of 3.5.16, and version 1."""
+    """The cases file has the 40 case names of the table of 3.5.16, and version 2."""
     names = {case["name"] for case in CASES["case"]}
     spec = (REPO / "specs" / "certify.md").read_text(encoding="utf-8")
     table = spec[spec.index("| Case | Call 2 | Call 3 | Call 4 |"):spec.index("**The rule version**")]
     rows = {line.split("`")[1] for line in table.splitlines()[2:] if line.startswith("| `")}
-    assert len(rows) == 39 and names == rows, rows ^ names
-    assert CASES["version"] == 1
+    assert len(rows) == 40 and names == rows, rows ^ names
+    assert CASES["version"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -261,6 +262,25 @@ def test_t_cert_190_settings_and_personal_excludes(repo, clean_git):
             write(root, {".git/info/exclude": ""})
     write(root, {".venv/.gitignore": "*\n", ".venv/a.py": "x\n"})
     assert modified(root) is False
+
+
+def test_t_cert_217_an_untracked_gitignore(repo):
+    """T-CERT-217 [U Q1212]: an untracked `.gitignore` is class A unless `allowed` matches its path, also when it
+    ignores itself; the files that it hides need no read."""
+    root, _ = repo
+    cases = [({"tools/.gitignore": "*\n", "tools/new.py": "x\n"}, True),
+             ({"tools/.gitignore": "new.py\n", "tools/new.py": "x\n"}, True),
+             ({"tools/.GITIGNORE": "*\n", "tools/new.py": "x\n"}, True),
+             ({"skellycam-ui/src/.gitignore": "*\n", "skellycam-ui/src/new.js": "x\n"}, True),
+             ({"skellycam/.gitignore": "*\n", "skellycam/new.py": "x\n"}, True),
+             ({"lib/sub/.gitignore": "*\n"}, True),
+             ({"docs/x/.gitignore": "*\n", "docs/x/b.md": "x\n"}, False),
+             ({".venv/.gitignore": "*\n", ".venv/a.py": "x\n"}, False)]
+    for files, expected in cases:
+        write(root, files)
+        assert modified(root) is expected, files
+        restore(root)
+        assert modified(root) is False, files
 
 
 def test_t_cert_191_line_ends_and_mode_bits(repo, clean_git):

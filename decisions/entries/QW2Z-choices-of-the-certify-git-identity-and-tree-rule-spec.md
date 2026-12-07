@@ -12,7 +12,8 @@ accepts it.
    `rev-parse --show-prefix HEAD`; `ls-files -v` (listing); `diff HEAD --raw --numstat` (changes); `ls-files` of
    the ignored files in the code roots and of the importable files in the root.
 2. **The listing replaces `git status`** and is the call of Q1199: `ls-files -v` gives untracked (`?`), unmerged
-   (`M`) and marked (lower case, `S`) files. Calls 2 and 4 use `--exclude-per-directory=.gitignore` (Q1201); an untracked `.gitignore` also applies (3.5.16, a limit).
+   (`M`) and marked (lower case, `S`) files. Calls 2 and 4 use `--exclude-per-directory=.gitignore` (Q1201); an untracked `.gitignore` also applies (3.5.16, a limit; Q1212 closed it,
+   [ADR-1W8K](1W8K-decision-of-the-user-an-untracked-gitignore-is-a-change-q1212.md)).
 3. **The comparison of Q1194**: `diff HEAD --raw --numstat -z --no-abbrev` with `diff.autoRefreshIndex=false`. A
    path counts only with a `--numstat` record. Mode-only (Q1198): status `M`, two different modes of `100644` and
    `100755`, and `0 0` or equal non-zero ids.
