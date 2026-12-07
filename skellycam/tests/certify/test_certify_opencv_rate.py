@@ -1,7 +1,8 @@
 """T-CERT-154 to T-CERT-162: the block of the OpenCV source of specs/certify.md 10.8 (Q1065 to Q1076, ADR-V54P,
 ADR-G770). Each test uses pull fakes (`PullFakeSource`) on the virtual clock in a thread of the test process, or a
 picklable fake in a probe child; the backend is patched, so each test runs on the three systems. No test enumerates
-or opens a real camera: each run gives the seam `opencv` with its own devices and factory."""
+or opens a real camera: each run gives the seam `opencv` with its own devices and factory. The seam does not
+request the block: a test that wants the block passes `opencv_checks=True` (Q1224, ADR-V87Y)."""
 
 import sys
 import threading
@@ -79,6 +80,7 @@ def block(level, tmp_path, factory, devices, **options):
     (tmp_path / "recordings").mkdir(exist_ok=True)
     seam = dict(devices=devices, factory=factory, thread=True)
     seam.update(options.pop("seam", {}))
+    options.setdefault("opencv_checks", True)  # Q1224: the block runs only on request
     return product(RUN).run(level, devices=[], opencv=seam, **paths(tmp_path), **options)
 
 
@@ -134,7 +136,7 @@ def test_t_cert_154_the_full_plan_on_linux_and_macos(tmp_path, backend, system):
     backend(system)
     factory, devices = plan_devices()
     plan = product(RUN).plan("full", devices=[], opencv=dict(devices=devices, factory=factory),
-                             checks_path=tmp_path / "camera_checks.json")
+                             checks_path=tmp_path / "camera_checks.json", opencv_checks=True)
     names = [n for n in plan["details"]["checks"] if n.startswith(("opencv:", "cam.opencv."))]
     assert names == expected_names(), names
     assert plan["total"] == len(plan["details"]["checks"])
@@ -142,13 +144,14 @@ def test_t_cert_154_the_full_plan_on_linux_and_macos(tmp_path, backend, system):
     assert plan["seconds_estimate"] == base + 40 * 4
     assert not factory.sources
     quick = product(RUN).plan("quick", devices=[], opencv=dict(devices=devices, factory=factory),
-                              checks_path=tmp_path / "camera_checks.json")
+                              checks_path=tmp_path / "camera_checks.json", opencv_checks=True)
     assert not [n for n in quick["details"]["checks"] if "opencv" in n]
 
 
 @pytest.mark.parametrize("setting", [None, "media_foundation", "opencv"])
-def test_t_cert_154_windows_runs_the_block_only_with_the_setting(monkeypatch, tmp_path, backend, setting):
-    """T-CERT-154, Q1073: on Windows the full plan has the block only with `SKELLYCAM_WINDOWS_CAPTURE=opencv`."""
+def test_t_cert_154_windows_runs_the_block_on_request_with_each_setting(monkeypatch, tmp_path, backend, setting):
+    """T-CERT-154, Q1224 (changes Q1073): on Windows the full plan with `opencv_checks=True` has the block with each
+    value of `SKELLYCAM_WINDOWS_CAPTURE`. T-CERT-220 has the plan with no request."""
     backend("media-foundation")
     if setting is None:
         monkeypatch.delenv("SKELLYCAM_WINDOWS_CAPTURE", raising=False)
@@ -156,15 +159,15 @@ def test_t_cert_154_windows_runs_the_block_only_with_the_setting(monkeypatch, tm
         monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", setting)
     factory, devices = plan_devices()
     plan = product(RUN).plan("full", devices=[], opencv=dict(devices=devices, factory=factory),
-                             checks_path=tmp_path / "camera_checks.json")
+                             checks_path=tmp_path / "camera_checks.json", opencv_checks=True)
     names = [n for n in plan["details"]["checks"] if n.startswith(("opencv:", "cam.opencv."))]
-    assert names == (expected_names() if setting == "opencv" else []), names
+    assert names == expected_names(), names
 
 
 def test_t_cert_154_a_test_with_devices_and_no_seam_has_no_block(tmp_path, backend):
     """G770 item 9: a plan or a run of a test that gives `devices` and no `opencv` has no block, so no test
-    enumerates a real camera."""
-    plan = product(RUN).plan("full", devices=[], checks_path=tmp_path / "camera_checks.json")
+    enumerates a real camera, also with `opencv_checks=True`."""
+    plan = product(RUN).plan("full", devices=[], checks_path=tmp_path / "camera_checks.json", opencv_checks=True)
     assert not [n for n in plan["details"]["checks"] if "opencv" in n]
 
 
@@ -553,7 +556,8 @@ def test_t_cert_163_the_plan_and_the_run_take_only_the_named_cameras(tmp_path, b
     catalog = product(CATALOG)
     native = [label for label, _ in catalog.camera_labels(devices, "v4l2")]
     block_labels = [opencv_label(d) for d in devices]
-    options = dict(checks_path=tmp_path / "camera_checks.json", opencv=dict(devices=devices, factory=factory))
+    options = dict(checks_path=tmp_path / "camera_checks.json", opencv=dict(devices=devices, factory=factory),
+                   opencv_checks=True)
     plan = product(RUN).plan("full", devices=devices, cameras=[native[0], block_labels[2]], **options)
     names = [n for n in plan["details"]["checks"] if n.startswith("cam.opencv.")]
     assert {n.split(":", 1)[0] for n in names} == {block_labels[0], block_labels[2]}, names
@@ -630,7 +634,7 @@ def test_t_cert_164_a_stopped_run_starts_no_probe(monkeypatch, tmp_path, backend
     with capture_app(monkeypatch, [good()]) as app:
         devices = app.factory.device_infos()
         seam = dict(devices=devices, thread=True, factory=lambda config: created.append(config) or app.factory(config))
-        report = run_with(app, tmp_path, level="full", budget_s=0.0, opencv=seam)
+        report = run_with(app, tmp_path, level="full", budget_s=0.0, opencv=seam, opencv_checks=True)
     assert not created
     rows = [c for c in report["checks"] if c["name"].startswith("cam.opencv.")]
     assert rows and all(c["result"] == "not-run" for c in rows), rows
@@ -641,7 +645,6 @@ def test_t_cert_164_a_stopped_run_starts_no_probe(monkeypatch, tmp_path, backend
 def test_t_cert_164_a_camera_wedged_in_the_session_is_not_opened(monkeypatch, tmp_path, backend):
     """T-CERT-164, review r5, 2.3: a camera that hung in the session is never opened again by the block."""
     backend("media-foundation")
-    monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", "opencv")
     with capture_app(monkeypatch, [good(hang_at="set_controls"), good()], workers="process") as app:
         hung, fine = labels(app.factory.device_infos())
         log = app.factory.logs[app.factory.camera_ids[0]]
@@ -652,7 +655,7 @@ def test_t_cert_164_a_camera_wedged_in_the_session_is_not_opened(monkeypatch, tm
                 log.arm_hang()
         seam = dict(devices=app.factory.device_infos(), thread=True,
                     factory=lambda config: block_opens.append(config.camera_id) or app.factory(config))
-        report = run_with(app, tmp_path, level="full", progress=progress, opencv=seam)
+        report = run_with(app, tmp_path, level="full", progress=progress, opencv=seam, opencv_checks=True)
     assert app.factory.camera_ids[0] not in block_opens, block_opens
     rows = by_name(report)
     hung_block = next(c["label"] for c in report["details"]["opencv"]["cameras"] if c["device"] == "feed:0000")
@@ -994,7 +997,7 @@ def test_t_cert_172_a_camera_that_stalled_in_the_session_is_not_opened(monkeypat
     seam = dict(devices=devices, thread=True, factory=lambda config: created.append(config.camera_id) or factory(config))
     (tmp_path / "recordings").mkdir()
     report = run.run("full", devices=devices, manager=SimpleNamespace(source_factory=factory), opencv=seam,
-                     **paths(tmp_path))
+                     opencv_checks=True, **paths(tmp_path))
     assert not created, created
     rows = [c for c in report["checks"] if c["name"].startswith("cam.opencv.")]
     assert rows and all((c["result"], c["reason"]) == ("not-run", "prior-failure") for c in rows), rows
@@ -1128,3 +1131,98 @@ def test_t_cert_170_a_product_source_with_no_open_retries_is_not_opened(monkeypa
     assert NoFrameCapture.made == 0, NoFrameCapture.made
     assert (rows[f"{label}:opencv-rate:auto"]["result"], rows[f"{label}:opencv-rate:auto"]["reason"]) == (
         "fail", "AttributeError")
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-220 to T-CERT-223: the block runs only on the request of `opencv_checks` (Q1224, ADR-V87Y, ADR-5PD7)
+# ---------------------------------------------------------------------------
+
+SYSTEMS = [("v4l2", None), ("avfoundation", None), ("media-foundation", None),
+           ("media-foundation", "media_foundation"), ("media-foundation", "opencv")]
+
+
+def block_names(names):
+    return [n for n in names if n.startswith(("opencv:", "cam.opencv."))]
+
+
+def one_camera(system):
+    factory = fakes(c922_like(LINUX_UNITS if system == "v4l2" else VALUES))
+    return factory, devices_of(factory, (0xFEED, 1, "Cam"))
+
+
+def plan_and_run(monkeypatch, tmp_path, backend, system, setting, level, **options):
+    backend(system)
+    if setting is None:
+        monkeypatch.delenv("SKELLYCAM_WINDOWS_CAPTURE", raising=False)
+    else:
+        monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", setting)
+    factory, devices = one_camera(system)
+    seam = dict(devices=devices, factory=factory, thread=True)
+    (tmp_path / "recordings").mkdir(exist_ok=True)
+    plan = product(RUN).plan(level, devices=[], opencv=seam, checks_path=tmp_path / "camera_checks.json", **options)
+    report = product(RUN).run(level, devices=[], opencv=seam, **paths(tmp_path), **options)
+    return factory, devices, plan, report
+
+
+@pytest.mark.parametrize("system, setting", SYSTEMS)
+def test_t_cert_220_no_block_by_default(monkeypatch, tmp_path, backend, system, setting):
+    """T-CERT-220, Q1224 rules 2 and 3: `full` with no `opencv_checks` has no block on any system, also on Windows
+    with `SKELLYCAM_WINDOWS_CAPTURE=opencv`; the seam gives the devices and the factory, so only the request is
+    missing."""
+    factory, _, plan, report = plan_and_run(monkeypatch, tmp_path, backend, system, setting, "full")
+    assert block_names(plan["details"]["checks"]) == [], plan["details"]["checks"]
+    assert plan["total"] == len(plan["details"]["checks"])
+    assert block_names(c["name"] for c in report["checks"]) == []
+    assert "opencv" not in report["details"]
+    assert "partial-run" not in report["evidence"]["reasons"]  # contract 2.2: full with no block is complete
+    assert not factory.sources
+
+
+@pytest.mark.parametrize("system, setting", SYSTEMS)
+def test_t_cert_221_the_request_runs_the_block_on_each_system(monkeypatch, tmp_path, backend, system, setting):
+    """T-CERT-221, Q1224: `full` with `opencv_checks=True` runs the block on Windows, Linux and macOS, on Windows with
+    each value of `SKELLYCAM_WINDOWS_CAPTURE`; the plan names the same checks of the block in the same order."""
+    factory, devices, plan, report = plan_and_run(monkeypatch, tmp_path, backend, system, setting, "full",
+                                                  opencv_checks=True)
+    assert_valid(report)
+    label = opencv_label(devices[0])
+    names = block_names(c["name"] for c in report["checks"])
+    assert names == ["opencv:detect"] + [f"{label}:{row}" for row in ROWS], names
+    assert block_names(plan["details"]["checks"]) == names
+    rows = by_name(report)
+    assert all(rows[n]["result"] in ("pass", "fail", "record-only") for n in names), [rows[n] for n in names]
+    assert [c["label"] for c in report["details"]["opencv"]["cameras"]] == [label]
+    assert "partial-run" not in report["evidence"]["reasons"]  # contract 2.2: the option adds checks
+    assert list(factory.sources) == [devices[0].camera_id]
+
+
+@pytest.mark.parametrize("system, setting", SYSTEMS)
+def test_t_cert_222_the_request_has_no_effect_in_quick(monkeypatch, tmp_path, backend, system, setting):
+    """T-CERT-222, ADR-5PD7: `quick` with `opencv_checks=True` raises no error and has no block, as `long_take`."""
+    factory, _, plan, report = plan_and_run(monkeypatch, tmp_path, backend, system, setting, "quick",
+                                            opencv_checks=True)
+    assert block_names(plan["details"]["checks"]) == []
+    assert block_names(c["name"] for c in report["checks"]) == []
+    assert "opencv" not in report["details"]
+    assert not factory.sources
+
+
+def test_t_cert_223_the_public_functions_pass_the_request(monkeypatch):
+    """T-CERT-223, Q1224: `opencv_checks` is keyword-only with the default `False` on `skellycam.certify`,
+    `skellycam.certify_plan` and the functions of `run.py`; each call gives its value to `run` or `plan`."""
+    import inspect
+
+    import skellycam
+    run = product(RUN)
+    for function in (skellycam.certify, skellycam.certify_plan, run.certify, run.certify_plan):
+        parameter = inspect.signature(function).parameters["opencv_checks"]
+        assert (parameter.kind, parameter.default) == (inspect.Parameter.KEYWORD_ONLY, False), function
+    calls = []
+    monkeypatch.setattr(run, "run", lambda level, *args, **options: calls.append(("run", options["opencv_checks"]))
+                        or {})
+    monkeypatch.setattr(run, "plan", lambda level, **options: calls.append(("plan", options["opencv_checks"])) or {})
+    skellycam.certify("full")
+    skellycam.certify("full", opencv_checks=True)
+    skellycam.certify_plan("full")
+    skellycam.certify_plan("full", opencv_checks=True)
+    assert calls == [("run", False), ("run", True), ("plan", False), ("plan", True)], calls

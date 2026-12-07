@@ -12,8 +12,9 @@ Status: draft 3 for the user, 2026-11-20; the first code step on 2026-11-21. The
 (3.6.1, Q646 [ADR-056Z](../decisions/entries/056Z-decisions-of-the-user-on-a-late-camera-failure-the-release-build-file-and-the-open-rows.md)); `group:take:finished`,
 `:csv-rows`, `:no-missing`, `:frame-count`, `:rate`; `<model>:units`; in full the roll-up checks
 `<model>:gate:<step>` and `<model>:gate` and the check `<model>:gate:no-hang`; the cleanup rows `release:<label>`,
-`delete-work-folder` and `write-record`; `session:exit`; and in `full` on Linux and macOS (on Windows only with
-`SKELLYCAM_WINDOWS_CAPTURE=opencv`) the block of the OpenCV source of 10.8: `opencv:detect`,
+`delete-work-folder` and `write-record`; `session:exit`; and in `full`, only when the caller passes `opencv_checks=True`
+(2.4) [U Q1224, ADR-V87Y; C 2.2], the block of the OpenCV source of 10.8 (an addition to the check set of `full`; a `full` run without it is
+complete, 10.8): `opencv:detect`,
 `<label>:opencv-rate:auto`, `:opencv-rate:sweep`, `:opencv-rate:chosen` and `<label>:opencv-controls`. The six camera checks that Q593 moves to full
 (`:native-jpeg:not-reencoded`, `:native-jpeg:size`, `:native-jpeg:ring-equals-mkv`, `:native-jpeg:source-equals-ring`,
 `:settings-stick:image-effect`, `:records:gaps-explained`) are in `full` only: a quick run leaves them out (3.6.1,
@@ -119,7 +120,8 @@ The user stated the aim: "the aim of this is to use certify to test out the nati
 and see if they work. OpenCV is already fairly proven to work, so no need to test here." [U] Thus
 certify tests native capture only. OpenCV needs no test, and certify has no check of the OpenCV
 source [U]. The one exception is the block of 10.8: the rate of each camera alone on the OpenCV source, in
-`full`, until a native source replaces OpenCV on that OS [U Q1065, Q1066].
+`full`, until a native source replaces OpenCV on that OS [U Q1065, Q1066]. It runs only when the caller requests it
+with `opencv_checks=True` (2.4), on no system by default [U Q1224, ADR-V87Y].
 
 Each check answers one part of the start question. A check that cannot judge (a camera with no 1080p
 mode, a dark room) says so with `not-run` or `record-only` and a reason. It never gives `fail` for a
@@ -156,8 +158,9 @@ folder. It opens no camera for this.
 - Each child starts with the `spawn` method of `multiprocessing` [C 2.5].
 - Certify always uses the native source. The settings `SKELLYCAM_WINDOWS_CAPTURE` (cap 14.2),
   `SKELLYCAM_LINUX_CAPTURE` and `SKELLYCAM_MACOS_CAPTURE` [ux 4.9] do not change it [U: native only]. The
-  one exception: the probe children of the block of 10.8 use the OpenCV source, and on Windows
-  `SKELLYCAM_WINDOWS_CAPTURE=opencv` turns that block on in `full` [U Q1066, Q1073].
+  one exception: the probe children of the block of 10.8 use the OpenCV source. Only the option
+  `opencv_checks=True` (2.4) turns that block on, in `full`, on each system. `SKELLYCAM_WINDOWS_CAPTURE=opencv`
+  does not turn it on [U Q1224, ADR-V87Y].
 - The caller ends a child after its time limit or a cancel in the order of 9.3, and at last kills the
   whole process tree (`psutil`, pinned `==7.2.2`) [C 2.4, C 2.5].
 - Each session child gets the detection result of the run (`CameraGroupManager.detected_cameras`).
@@ -226,6 +229,7 @@ gives it the state `replug` (8.3).
 | `cameras` | `None` (each real camera) | A list of labels of section 3.1. Only these cameras are checked. A run of a part of the cameras is complete for each camera that it checks, so it is not `partial-run`. The run lists the cameras with no activation first and reads the modes only of these cameras, so a camera that the list leaves out is never activated (3.6.6 item 9) [U Q627, MEE1 25]. |
 | `test_media_dir` | `None` | The shared test media folder of the app [C 2.8]. Both functions accept it. skellycam needs no test media: the full level makes its synthetic frames. Thus skellycam reads and writes nothing in this folder [A]. The disk checks write in the work folder inside `recording_folder`, because the user decided that the benchmark runs in the recording folder [U]. |
 | `long_take` | `False` | `full` only: add the take of 5 minutes of 3.6.11 [U Q618]. |
+| `opencv_checks` | `False` | `full` only: add the block of the OpenCV source of 10.8, on Windows, Linux and macOS. The words of the user: "opencv checks must be opt-in, off by default. So opencv_checks=True" [U Q1224, ADR-V87Y]. No environment variable requests the block [U Q1224, ADR-V87Y]. In `quick` the option has no effect, as `long_take` is `full` only: no check of the block runs, none is in the plan, and no error is raised [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The option adds checks to `full`; the check set of `full` does not include them, and a `full` run without them is complete, not `partial-run` (10.8) [U Q1224, ADR-V87Y; C 2.2]. Only the rows of the block and `details.opencv` show the request in the report; there is no report field for the option [U Q1224, ADR-V87Y; C 2.2]. |
 | `recording_folder` | `None` (the temporary folder of the system) | The folder where the person records. The app passes its data folder. The quick take, the disk check and the disk benchmark write in a new work folder inside it, and certify deletes it (9.5). No path is in the report. |
 
 The record of checked models (2.5) does not change which cameras `certify()` checks. Without the
@@ -1582,8 +1586,8 @@ sections 6 and 7 are not built: their names are in `details.not_built`.
 | `probe:<model>:hog-mode` (macOS) | `hog_set`, `second_refused`, `hog_released` | `hog-not-settable`, `hog-not-exclusive` (20.4) |
 | `<label>:control-read:gaps` (phase D, the first unit of each model) | `reads`, `read_ms_p50`, `read_ms_max`, `gap_at_read_max_ms`, `gap_no_read_max_ms`, `reads_over_limit` | `read-gap`, `hung` (20.9) |
 
-**Full, the OpenCV block (10.8) [U Q1065 to Q1076].** On Linux and macOS, and on Windows with
-`SKELLYCAM_WINDOWS_CAPTURE=opencv`: `opencv:detect`, and for each camera of the block `<label>:opencv-rate:auto`,
+**Full, the OpenCV block (10.8) [U Q1065 to Q1076].** Only with the option `opencv_checks=True` (2.4), on each
+system [U Q1224, ADR-V87Y]: `opencv:detect`, and for each camera of the block `<label>:opencv-rate:auto`,
 `:opencv-rate:sweep`, `:opencv-rate:chosen` and `<label>:opencv-controls`, or only `<label>:opencv-controls` for an
 iPhone or an iPad. 10.8 gives
 their rules and numbers. They are "no verdict" checks (3.6.10) with no `module`.
@@ -2984,7 +2988,9 @@ quick run has an empty `risks` list [C 2.6].
 
 ### 9.1 `certify_plan(level)` [A]
 
-The function is `certify_plan(level, *, cameras=None, recording_folder=None, test_media_dir=None)`.
+The function is `certify_plan(level, *, cameras=None, recording_folder=None, test_media_dir=None,
+opencv_checks=False)`. The plan lists the checks of the block of 10.8 exactly when `certify()` with the same `level`,
+`cameras` and `opencv_checks` runs the block [U Q1224, ADR-V87Y]; [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)].
 The keyword options are an extension of `certify_plan(level)` of [C 2.6], as [C 2.8] shows for
 `test_media_dir`: an app that calls `certify_plan(level)` gets the defaults, and the options have the
 meaning of 2.4.
@@ -3653,10 +3659,21 @@ What is true today (code at `dom/integration` a677a33bd):
 The block answers: alone, does the camera keep its mode rate at its own auto exposure? At each search value, which
 rate does it keep? Does the value that the search of 1.3c would choose keep the rate? [U Q1067]
 
-**When it runs [U Q1066, Q1073].** Level `full` only. On Linux and macOS always. On Windows only when
-`SKELLYCAM_WINDOWS_CAPTURE` is `opencv` at the call, so that the development machine can compare the block with
-the numbers of cap 10.5 (validation). The setting changes nothing else in the run: the session uses the native
-source (2.1).
+**When it runs [U Q1066, Q1073; changed by U Q1224].** Level `full` only, and only when the caller passes
+`opencv_checks=True` (2.4), on Windows, Linux and macOS. By default the block runs on no system, and no check of the
+block is in the plan [U Q1224, ADR-V87Y]. No environment variable requests the block, and `SKELLYCAM_WINDOWS_CAPTURE=opencv` alone
+does not request it [U Q1224, ADR-V87Y]. On Windows the block runs on the request also with the product on Media Foundation: it
+takes the cameras of the detection of the run, and the session uses the native source (2.1) [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. In `quick`
+the option has no effect (2.4) [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)].
+
+**The check set of `full` [U Q1224, ADR-V87Y; C 2.2].** The rules for the partial-run rule of the contract (C 2.2):
+
+- The check set of level `full` does not include the rows of the block.
+- `opencv_checks=True` adds the rows `opencv:detect`, `<label>:opencv-rate:auto`, `<label>:opencv-rate:sweep`,
+  `<label>:opencv-rate:chosen` and `<label>:opencv-controls`, and the field `details.opencv`.
+- A `full` run without these rows is complete: it is not a partial run, and it has no reason `partial-run`. A `full`
+  run with them has no reason `partial-run` either.
+- No report field records the option. The rows of the block show whether the block ran.
 
 **Its place in the run [A, G770].** The block runs after the session child ended, so that no other stream of the
 run is open. A run that stopped (a cancel, a crash, the end of the time) does not start the block: its rows are
@@ -4317,8 +4334,8 @@ cameras at once would share a USB domain and change each other's results. On Lin
 assumption checks of 10.2 come mostly from the same opens; they add about 10 s for each camera, from
 the 12 to 15 and 20 to 30 minutes of the research runbooks for four cameras [M `research/usb_cameras/suite/linux/RUNBOOK_PLAN.md`,
 `suite/macos/RUNBOOK_PLAN.md`]. On macOS the approach probes of 10.7 add about 230 s for each model
-(10.7 gives the full times on macOS). The OpenCV block of 10.8 adds about 40 s for each of its cameras on Linux
-and macOS (and on Windows with `SKELLYCAM_WINDOWS_CAPTURE=opencv`). All figures are [NV] until the first run.
+(10.7 gives the full times on macOS). The OpenCV block of 10.8, when `opencv_checks=True`
+requests it, adds about 40 s for each of its cameras on each system [U Q1224, ADR-V87Y]. All figures are [NV] until the first run.
 
 ## 17. Test list of the certify code
 
@@ -4371,7 +4388,7 @@ tests only the self-check.
 | T-CERT-29 | Search the report, and the files that the run wrote outside the work folder. | No media file, no string that ends with a media extension, no frame bytes, no path. |
 | T-CERT-30 | 3 OS. Each reason code, each notice code and each `limits` code that the code can emit, against `skellycam/REASON_CODES.md`. | Each is in the file with one sentence; each notice code also has its text for the person [C 5.4]. |
 | T-CERT-31 | 3 OS. Each check name that the code can emit, with the longest backend, `nousb-nousb`, index 9, rate 29.97, the longest group and condition, and the longest probe and control; also the names of section 20 (`<label>:in-use:other-program`, `<label>:in-use-mid-take`, `probe:<model>:hog-mode`, `<label>:control-read:gaps`). | Each matches the pattern; the longest has 75 characters. |
-| T-CERT-32 | 3 OS. Patch the rate limit of `rate_check.py` and the stall limit of the take; spy on `CameraGroupManager`, `start_take` and the source factory; set `SKELLYCAM_WINDOWS_CAPTURE`, `SKELLYCAM_LINUX_CAPTURE` and `SKELLYCAM_MACOS_CAPTURE` to `opencv`. | The result follows the patched product limits; each open goes through the calls of 2.2; the native source is used; the session never creates the OpenCV source. In `full` with `SKELLYCAM_WINDOWS_CAPTURE=opencv`, only the block of 10.8 creates a source of its own, and the session opens stay native [U Q1066]; after the block, the re-check of 8.3 runs for each camera with "before" values, and its result is in the report. |
+| T-CERT-32 | 3 OS. Patch the rate limit of `rate_check.py` and the stall limit of the take; spy on `CameraGroupManager`, `start_take` and the source factory; set `SKELLYCAM_WINDOWS_CAPTURE`, `SKELLYCAM_LINUX_CAPTURE` and `SKELLYCAM_MACOS_CAPTURE` to `opencv`. | The result follows the patched product limits; each open goes through the calls of 2.2; the native source is used; the session never creates the OpenCV source. In `full` with `SKELLYCAM_WINDOWS_CAPTURE=opencv` and the option `opencv_checks=True` [U Q1224], only the block of 10.8 creates a source of its own, and the session opens stay native [U Q1066]; after the block, the re-check of 8.3 runs for each camera with "before" values, and its result is in the report. |
 | T-CERT-33 | Quick and full with fakes; list the sockets of the process tree. | No listening socket. |
 | T-CERT-34 | 3 OS. Phase G with fake sources that keep the "before" values and restore them at each close: a fake whose controls were manual -6 and auto focus before the run; a fake whose restore at the close reports `restore_ok` false; a fake whose second open reports other "before" values than the first; a fake that fails the plain open of `full`; each case at `quick` and at `full`. | Quick: `healthy`, `camera-not-restored`, `camera-not-restored`, and no extra open in phase G. Full: `healthy`; `camera-not-restored`, or `restored` when the plain open sets the value back with a good read-back; `restored`; `camera-wedged`. |
 | T-CERT-35 | The disk benchmark with a fake file object at 50 MB/s, one that stalls 2 s, and a folder with too little space. | `write_mb_per_s` 50 ±5 %, `cameras_1080p30_typical` 8, `worst` 2; `fsync_ms_max` ≥ 2000; `not-run` `disk-full`; the file is gone. |
@@ -4493,13 +4510,13 @@ tests only the self-check.
 | T-CERT-151 | 3 OS, fakes (4.4) [ADR-2HW5]. (1) Quick and full, PROCESS workers: one camera hangs at the open (5 s), one good camera waits for it in `waiting`; no ring look of the session comes between the open of the rings and the judge of the open. (2) Quick and full: one good camera whose ring watch cannot attach. | (1) The good camera has its rows of the ready step, the settings step and the take (`native-jpeg:format`, `settings-stick:readback`, `records:rows-complete` `pass`; in full also `native-jpeg:source-equals-ring` `pass`) and no `not-reached` row. (2) The camera goes on to the settings step and the take; in full `native-jpeg:source-equals-ring` is `not-run` `ring-lapped`, and quick has no such row (3.6.1, Q902); no `not-reached` row. |
 | T-CERT-152 | 3 OS, a fake `check_quick_sync` and a patched backend [U Q879] [ADR-VTW3]. A quick and a full run with no camera, with each answer of cap 22.7 item 4: works; `no-jpeg`; `RuntimeError`; `timed-out`; `crashed` with exit code 3. A quick run with one fake camera, with works and with `crashed`. A cancel during the check; a refused run (`cameras-busy`); the runs and the plan with the backends of Linux and macOS; the plan on Windows. | Each answer gives one row `system:quick-sync`, right after `detect`, `record-only` with no `reason` and no `module`, and the five `numbers` of 3.6.2 with the values of the fake; with works and with `crashed` the item of the camera, which passes each check, stays `pass`; the cancel gives `not-run` `cancelled` while the fake check still runs, and the run returns within 2 s; the refused run gives `not-run` `cameras-busy` and calls no check; Linux and macOS have no such row, call no check and do not plan it; the plan on Windows lists it right after `detect`. |
 | T-CERT-153 | 3 OS, fakes [U Q902] [ADR-KXQ9]. The plans of quick and full on each backend; a quick and a full run with two good fakes of two models, one whose image does not get darker at -8; a quick run with a camera that fails `rate` beside a good one; the first check with no result of a quick session (the B1 row) at each point of the ready, settings and take steps; a quick run where the code of `gaps-explained` or of `image-effect` raises; two cameras where the image rule raises for camera 0 only; a settings apply that raises. | Quick: the camera checks of the quick plan are the camera checks of the full plan less the six of 3.6.1 and less the clock checks that quick does not have (10.6); no name of the six is in the plan, in `checks` (also not `not-run`), in `details.not_built` or in a progress message; `total` and `done` agree; the `not-reached` row counts none of the six; the B1 row is never one of the six; when the code of `gaps-explained` (take step) or of `image-effect` (settings step) raises, the next quick check of that camera is the first row of the camera that does not pass, `not-run` with the class name of the error, and the camera gets `release:<label>` `camera-not-restored` with its notice; with two cameras the error is on camera 0 only, camera 1 has the rows of full less the six, and both get `camera-not-restored` as in full; a failed settings apply gives each camera the rows of full less the six, with no extra row; the two items are `pass`, and the quick record gives `controls.exposure` `unproven`. Full: each of the six has its row; the camera whose image does not change has `image-effect` `fail` `no-image-effect` and its item `partial`. `seconds_estimate` of quick is that of 4.7. |
-| T-CERT-154 | 3 OS, fakes, the backend patched [U Q1066, Q1071, Q1073, Q1074]. The plans of quick and full on Linux, macOS and Windows with a fake OpenCV enumeration: two units of one model, a camera with no USB ids, a virtual camera, a Kiyo Pro listed first, an iPhone; Windows with and without `SKELLYCAM_WINDOWS_CAPTURE=opencv`. | Full on Linux and macOS, and on Windows with the setting: `opencv:detect`, then the three rows of each first unit of a model and of the camera with no USB ids, the Kiyo Pro last, one `opencv-controls` row for the iPhone, no row for the virtual camera and the second unit; `total` counts them; `seconds_estimate` adds 40 s for each camera of the block. Quick, and Windows with no setting: no such name. The plan creates no source. |
+| T-CERT-154 | 3 OS, fakes, the backend patched [U Q1066, Q1071, Q1073, Q1074]. The plans of quick and full on Linux, macOS and Windows with a fake OpenCV enumeration: two units of one model, a camera with no USB ids, a virtual camera, a Kiyo Pro listed first, an iPhone; Windows with and without `SKELLYCAM_WINDOWS_CAPTURE=opencv`; each with the option `opencv_checks=True` [U Q1224]. | Full on Linux, macOS and Windows, with or without the setting: `opencv:detect`, then the three rows of each first unit of a model and of the camera with no USB ids, the Kiyo Pro last, one `opencv-controls` row for the iPhone, no row for the virtual camera and the second unit; `total` counts them; `seconds_estimate` adds 40 s for each camera of the block. Quick: no such name. The plan creates no source. |
 | T-CERT-155 | 3 OS, pull fakes on the virtual clock (10.8). The measure of one camera alone: 30.00 fps; -6 at 28.7 fps and -5 at 23.1 fps; a camera whose rate changes at the set; the value table of each OS. | Each rate is within 0.1 fps of the fake; the frames from before the set do not count; the brightness is that of the 10th frame after the set; the Linux values are 2, 5, 10, 20, 39, 78, 156, 313, and Windows and macOS give v. |
 | T-CERT-156 | 3 OS, fakes. Full runs on Linux with a fake shaped like the Kiyo Pro (the brightness makes -6 the choice) and one shaped like the C922. | Kiyo Pro: `auto` `pass`; `sweep` `record-only` with `fps_at_m12` to `fps_at_m5`, `brightness_at_*`, `readback_at_*` and `values_set` 8; `chosen` `fail` `rate-low` with `chosen` -6 and `measured_fps` about 28.7. C922: `chosen` `pass`. No row has a `module`; no summary item, no gate row and no record row come from the block; `details.opencv` has the cameras, the unit and the limits; the report obeys the rules of the contract. |
 | T-CERT-157 | 3 OS, fakes. A camera that refuses each manual set (as macOS); a camera whose read-back of one value differs. | `values_set` 0, no `fps_at_*`, `chosen` `not-run` `no-manual-exposure`, `auto` still judged; the differing value has no `fps_at_*` and takes no part in the choice. |
 | T-CERT-158 | 3 OS, fakes [U Q1070]. `auto` at 25.74 fps, at 31.5 fps, and at 15 fps with a brightness of 10. | `fail` `rate-low`; `fail` `rate-high`; `fail` `rate-low` with `brightness` 10, never `not-run` `too-dark`; `startup_fps`, `interval_max_ms` and `retrieve_ms_p95` are in the row. |
 | T-CERT-159 | 3 OS, fakes. An open that fails; a stall at -8; an open that hangs in a probe child with a short limit (a picklable fake). | The failed open: `auto` `not-run` `open-failed`, the two other rows `not-run` `prior-check-failed`. The stall: `sweep` `fail` `stalled` with `stage` and `value` -8, `chosen` `not-run` `prior-failure`, `release:<label>` `camera-wedged` with its notice, one open only, no restore set. The hang: `auto` `fail` `timed-out`, the child tree killed, `camera-wedged`, no process left. |
-| T-CERT-160 | 3 OS, fakes [U Q1075]. The restore on Linux; a restore whose read-back stays manual; Windows with the setting and the "before" values of the session. | The last set of the fake is `auto` true; a failed restore gives `release:<label>` `camera-not-restored` with its notice; on Windows the re-check of 8.3 runs with the first "before" values. |
+| T-CERT-160 | 3 OS, fakes [U Q1075]. The restore on Linux; a restore whose read-back stays manual; Windows with the "before" values of the session. | The last set of the fake is `auto` true; a failed restore gives `release:<label>` `camera-not-restored` with its notice; on Windows the re-check of 8.3 runs with the first "before" values. |
 | T-CERT-161 | 3 OS, fakes. A cancel during the sweep; an abandon; a cancel during a stall that is not yet declared; Windows with "before" values. | The running row and the later rows are `not-run` `cancelled`; the camera is not opened again, also not by the re-check of 8.3 (8.3 item 14); `release:<label>` `camera-not-restored` with its notice; the run returns within 2 s of the cancel (plus a margin for CI); the abandon writes no record row. |
 | T-CERT-163 | 3 OS, fakes [U Q627]. Plans and runs with the option `cameras`: one label of the block; one native label whose device the block also has; a label of another model. | Only the named cameras have rows of the block, and only their sources are created; a camera that the list leaves out is never created. |
 | T-CERT-164 | 3 OS, fakes (2.3). A camera that wedged in the session; a camera of the same model with no `camera_id` match; a camera that the block itself wedges on Windows with "before" values; a run that stopped in the session. | The wedged camera and the unsure camera get `not-run` `prior-failure` and are never created; the block's own wedge gets no re-check and its code goes to phase G with the session label (one row, one notice); a stopped run starts no probe. |
@@ -4554,6 +4571,10 @@ tests only the self-check.
 | T-CERT-214 | 3 OS, real git [U Q1183]. A merge that stops with a conflict in `docs/a.md`. | `true` (tag `M` of call 2, although `docs/` is class B). |
 | T-CERT-215 | tools test, no git [P QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
 | T-CERT-217 | 3 OS, real git [U Q1212; P F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
+| T-CERT-220 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]. The plan and the run of `full` with no option `opencv_checks`, through the seam of the block (its devices and factory); on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | No name of the block in `details.checks`, in `total` or in the rows of the run; no `details.opencv`; no reason `partial-run`; the block creates no source. |
+| T-CERT-221 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]; [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `full` with `opencv_checks=True` and one camera; on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | The run has `opencv:detect` and the four rows of the camera, each with a result, and `details.opencv`; no reason `partial-run`; the block creates the source of the camera; the names of the block in the plan are the names of the block in the run, in the same order. |
+| T-CERT-222 | 3 OS, fakes [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `quick` with `opencv_checks=True`. | No error; no name of the block in the plan or in the run; no `details.opencv`; the block creates no source. |
+| T-CERT-223 | No camera [U Q1224, ADR-V87Y]. `skellycam.certify`, `skellycam.certify_plan` and the two functions of `run.py` that they call; `run` and `plan` replaced by spies. | Each of the four has the keyword-only option `opencv_checks` with the default `False`; a call with no option gives `opencv_checks=False` to `run` or `plan`, and a call with `opencv_checks=True` gives `True`. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
