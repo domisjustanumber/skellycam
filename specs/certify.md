@@ -3094,25 +3094,34 @@ Quick: section 4.7. Full: section 16.
   P [ADR-5PZ6](../decisions/entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md)]. The caller
   reads the tree of the session child (`remember()`) at most one time each second. A camera process that starts
   in that interval is not in the tree when the session child ends. Thus each stop (each mode, also after a crash)
-  does a lookup when the main process of the session child has ended. It waits for that end on the sentinel of
-  the child, at most 5 s (`EXIT_LIMIT_S`); this wait adds time only when the main process does not end at its
-  kill. The lookup adds each found process and its descendants to the tree. Then the wait and the kill of that
-  stop apply to them, as to the processes that the caller saw. A camera process that ends at its heartbeat limit
-  restores its controls; a killed one does not. The report does not change: each rule of 8.3 and 19.2 for a
-  camera after a stop stays. The lookup is not in `remember()` (T-CERT-218 replaces it).
+  does a lookup after the end of the main process of the session child. The first stop of a session waits for
+  that end on the sentinel of the child, at most 5 s (`EXIT_LIMIT_S`). The wait runs one time for each session,
+  not in each of the up to three `stop()` calls. It adds time only when the main process does not end at its kill.
+  After the wait, the lookup runs also when the main process still lives: the caller still holds its handle, so
+  the identity rules below stay valid. The lookup adds each found process and its descendants to the tree. Then
+  the wait and the kill of that stop apply to them, as to the processes that the caller saw. A camera process that
+  ends at its heartbeat limit restores its controls; a killed one does not. The report does not change: each rule
+  of 8.3 and 19.2 for a camera after a stop stays. The lookup is not in `remember()` (T-CERT-218 replaces it).
+  The lookup catches each of its errors, as `remember()` does: for example an `OSError` of the snapshot, or
+  `AccessDenied` or `NoSuchProcess` of `psutil.Process(pid)`. The stop then goes on with the processes that the
+  caller saw and those that the lookup found before the error. `stop()` runs in a `finally`: an error of the
+  lookup never stops the grace wait, the kill, phase G or the report.
   - Windows: a process keeps the pid of its dead parent as its parent pid [M ADR-5PZ6]. The lookup reads the
     parent pids from one snapshot of the process table (`psutil._ppid_map()`, which `Process.children()` also
     uses). A process is a process of the session child only when each of these is true: (1) its parent pid is the
     pid of the session child; (2) its create time is not before the create time of the session child, which the
     caller reads just after the start; (3) the caller still holds the handle of the session child (its
-    `multiprocessing.Process` is not closed). Rule 3 keeps the pid of the session child from reuse. Thus a process
-    that passes rules 1 and 2 is a child of this session child, and an older process whose parent had the same pid
-    fails rule 2. With no create time from the start, the lookup finds nothing. The caller keeps each found
-    process as a `psutil.Process`: its `kill()` and `is_running()` compare the create time again, so the caller
-    does not kill a process that got a found pid after the lookup.
+    `multiprocessing.Process` is not closed). Rule 3 keeps the pid of the session child from reuse. It is a check
+    in the code: with a closed `multiprocessing.Process`, the lookup finds nothing. Thus a process that passes
+    rules 1 and 2 is a child of this session child, and an older process whose parent had the same pid fails
+    rule 2. With no create time from the start, the lookup finds nothing. The caller keeps each found process as a
+    `psutil.Process`: its `kill()` and `is_running()` compare the create time again, so the caller does not kill a
+    process that got a found pid after the lookup. A known gap: when the system clock steps back between the start
+    of the session child and the start of a camera process, rule 2 refuses that process and the lookup misses it.
+    This fails safe: a miss, never a wrong kill.
   - Linux and macOS: an orphan goes to pid 1 or to a subreaper when its parent ends [NV]. A lookup by the parent pid
     after the death then finds nothing, so option (b) of Q1218 as worded does not end these processes there. The
-    method on Linux and macOS waits for a decision of the user (ADR-5PZ6, open question). Until then the lookup
+    method on Linux and macOS waits for the answer of the user (Q1220, ADR-5PZ6 item 7). Until then the lookup
     runs there too and finds nothing. On Linux and macOS an open file does not stop the delete of the work folder
     [NV]; the camera process ends at its heartbeat limit, about 10 s after the crash.
 - Ctrl+C in a console reaches each process of the console. The camera processes ignore it; the session child ends,
@@ -4583,8 +4592,8 @@ tests only the self-check.
 | T-CERT-214 | 3 OS, real git [U Q1183]. A merge that stops with a conflict in `docs/a.md`. | `true` (tag `M` of call 2, although `docs/` is class B). |
 | T-CERT-215 | tools test, no git [P QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
 | T-CERT-217 | 3 OS, real git [U Q1212; P F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
-| T-CERT-218 | Windows, fakes; on Linux and macOS `xfail(strict=True)` until the user decides the method there [U Q1218; P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The crash of the N4 test (`AtOpen`, the kill of the main process of the session child during the open of one fake), with `_ChildSession.remember` replaced by a no-op: the caller sees no camera process, with no timing and no sleep. Before the kill, the action of `AtOpen` keeps each process below the session child (`children(recursive=True)`). A spawn child of the test process that starts before the run and runs for the whole test. | When `run()` returns, no kept process runs; the cleanup is `["camera-not-restored"]`, with no `not-deleted`; the work folder is gone; the spawn child of the test still runs. Today's code fails: the camera process runs for about 10 s, and on Windows the cleanup has `not-deleted` (the diagnosis of ADR-8V1N). On Linux and macOS a pass (XPASS) shows that the lookup by the parent pid works there, against the [NV] fact of 9.3. |
-| T-CERT-219 | 3 OS, no session child [P 5PZ6]. The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time; a lookup with no create time of D from the start. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process and the lookup with no create time give no error and add nothing. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
+| T-CERT-218 | Windows, fakes. Linux and macOS: not decided, waits for the answer of the user (Q1220) [U Q1218; P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The crash of the N4 test (`AtOpen`, the kill of the main process of the session child during the open of one fake), with `_ChildSession.remember` replaced by a no-op: the caller sees no camera process, with no timing and no sleep. Before the kill, the action of `AtOpen` keeps each process below the session child (`children(recursive=True)`). A spawn child of the test process that starts before the run and runs for the whole test. A `finally` of the test kills each kept process, so no fake camera process lives after the test, also on today's code. | When `run()` returns, no kept process runs; the cleanup is `["camera-not-restored"]`, with no `not-deleted`; the work folder is gone; the spawn child of the test still runs. Today's code fails: the camera process runs for about 10 s, and the cleanup has `not-deleted` (the diagnosis of ADR-8V1N). |
+| T-CERT-219 | 3 OS, no session child [P 5PZ6]. The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time; a lookup with no create time of D from the start; a lookup after the `multiprocessing.Process` of D is closed; a stop whose `_ppid_map` raises `OSError`, with one seen process in the tree. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process, the lookup with no create time and the lookup with a closed handle give no error and add nothing; the stop with the `OSError` completes, and the seen process is still waited for or killed. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
