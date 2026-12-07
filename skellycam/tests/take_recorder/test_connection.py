@@ -50,6 +50,11 @@ def stop(app):
     return stopped.json()[0]
 
 
+# The fake kill ends the held writer thread this late, so that the order of T-REC-48 case 3 does not depend on
+# which thread the OS runs first (the CI failure of e6d18341b on windows-2025).
+KILL_DELAY_S = 0.2
+
+
 class _Killed(BaseException):
     """The end of a held writer thread when the main process ends its camera (THREAD workers)."""
 
@@ -60,28 +65,46 @@ class WriterHold:
 
     With `kill_flag` (the stop flag of the camera), a held writer thread ends as a killed process ends when
     the flag is set: its file handles close with no write, and the thread ends. A THREAD worker cannot be
-    killed, so else the take level would complete the files while the writer thread lives (review item 15)."""
+    killed, so else the take level would complete the files while the writer thread lives (review item 15).
+    The worker thread of the camera (its "process") ends only after each held writer thread ended, as a
+    process ends with all its threads: the join of the main process then covers the writer thread."""
 
     def __init__(self, monkeypatch, camera_id):
+        from skellycam.core.ipc.process_management.managed_worker import ManagedThread
         from skellycam.core.take_recorder import CameraTakeWriter, RecorderStalled
 
         self.camera_id = camera_id
         self.held, self.release, self.stalled = threading.Event(), threading.Event(), threading.Event()
         self.in_give = False
         self.kill_flag = None
+        self.held_threads = set()
         take, give = CameraTakeWriter._take, CameraTakeWriter.give
+        run = ManagedThread._run_wrapper
         hook = threading.excepthook
         hold = self
 
         def held_take(writer, item):
             if writer.spec.camera_id == hold.camera_id and hold.held.is_set():
-                deadline = time.monotonic() + 120
-                while not hold.release.wait(0.001) and time.monotonic() < deadline:
-                    if hold.kill_flag is not None and hold.kill_flag.value:
-                        writer._mkv.raw.close()
-                        writer._csv.close()
-                        raise _Killed()
+                hold.held_threads.add(threading.current_thread())
+                try:
+                    deadline = time.monotonic() + 120
+                    while not hold.release.wait(0.001) and time.monotonic() < deadline:
+                        if hold.kill_flag is not None and hold.kill_flag.value:
+                            time.sleep(KILL_DELAY_S)
+                            writer._mkv.raw.close()
+                            writer._csv.close()
+                            raise _Killed()
+                finally:
+                    hold.held_threads.discard(threading.current_thread())
             return take(writer, item)
+
+        def process_run(worker):
+            try:
+                run(worker)
+            finally:
+                if worker.name.endswith(f"-{hold.camera_id}-Worker"):
+                    for thread in list(hold.held_threads):
+                        thread.join()
 
         def quiet_kill(args):
             if not issubclass(args.exc_type, _Killed):
@@ -104,6 +127,7 @@ class WriterHold:
         monkeypatch.setattr(CameraTakeWriter, "_take", held_take)
         monkeypatch.setattr(CameraTakeWriter, "give", watched_give)
         monkeypatch.setattr(threading, "excepthook", quiet_kill)
+        monkeypatch.setattr(ManagedThread, "_run_wrapper", process_run)
 
     def start(self):
         self.release.clear()
