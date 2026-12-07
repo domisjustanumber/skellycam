@@ -3089,6 +3089,41 @@ Quick: section 4.7. Full: section 16.
 - The grace of 12 s at a time-out is 2 s more than the heartbeat limit of 10 s of a camera process: a camera
   process sees the dead server after 10 s and has about 2 s to finish its files and restore its camera before the
   rest of the tree is killed. Phase G then judges that camera again.
+- The camera processes that the caller did not see [U Q1218,
+  [ADR-8V1N](../decisions/entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md);
+  P [ADR-5PZ6](../decisions/entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md)]. The caller
+  reads the tree of the session child (`remember()`) at most one time each second. A camera process that starts
+  in that interval is not in the tree when the session child ends. Thus each stop (each mode, also after a crash)
+  does a lookup after the end of the main process of the session child. The first stop of a session waits for
+  that end on the sentinel of the child, at most 5 s (`EXIT_LIMIT_S`). The wait runs one time for each session,
+  not in each of the up to three `stop()` calls. It adds time only when the main process does not end at its kill.
+  After the wait, the lookup runs also when the main process still lives: the caller still holds its handle, so
+  the identity rules below stay valid. The lookup adds each found process and its descendants to the tree. Then
+  the wait and the kill of that stop apply to them, as to the processes that the caller saw. A camera process that
+  ends at its heartbeat limit restores its controls; a killed one does not. The report does not change: each rule
+  of 8.3 and 19.2 for a camera after a stop stays. The lookup is not in `remember()` (T-CERT-218 replaces it).
+  The lookup catches each of its errors, as `remember()` does: for example an `OSError` of the snapshot, or
+  `AccessDenied` or `NoSuchProcess` of `psutil.Process(pid)`. The stop then goes on with the processes that the
+  caller saw and those that the lookup found before the error. `stop()` runs in a `finally`: an error of the
+  lookup never stops the grace wait, the kill, phase G or the report.
+  - Windows: a process keeps the pid of its dead parent as its parent pid [M ADR-5PZ6]. The lookup reads the
+    parent pids from one snapshot of the process table (`psutil._ppid_map()`, which `Process.children()` also
+    uses). A process is a process of the session child only when each of these is true: (1) its parent pid is the
+    pid of the session child; (2) its create time is not before the create time of the session child, which the
+    caller reads just after the start; (3) the caller still holds the handle of the session child (its
+    `multiprocessing.Process` is not closed). Rule 3 keeps the pid of the session child from reuse. It is a check
+    in the code: with a closed `multiprocessing.Process`, the lookup finds nothing. Thus a process that passes
+    rules 1 and 2 is a child of this session child, and an older process whose parent had the same pid fails
+    rule 2. With no create time from the start, the lookup finds nothing. The caller keeps each found process as a
+    `psutil.Process`: its `kill()` and `is_running()` compare the create time again, so the caller does not kill a
+    process that got a found pid after the lookup. A known gap: when the system clock steps back between the start
+    of the session child and the start of a camera process, rule 2 refuses that process and the lookup misses it.
+    This fails safe: a miss, never a wrong kill.
+  - Linux and macOS: an orphan goes to pid 1 or to a subreaper when its parent ends [NV]. A lookup by the parent pid
+    after the death then finds nothing, so option (b) of Q1218 as worded does not end these processes there.
+    Certify does not change on Linux and macOS for such a process [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md)]. The lookup runs there too and
+    finds nothing. The camera process ends at its heartbeat limit, about 10 s after the crash, and holds the camera
+    until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
 - Ctrl+C in a console reaches each process of the console. The camera processes ignore it; the session child ends,
   and the camera processes restore their cameras through the heartbeat path within about 12 s. The caller then
   stops the session and gives no report.
@@ -3252,7 +3287,9 @@ package:
 - The work folder is `skellycam-certify-<uuid4>/` in `recording_folder`, or in the temporary folder of
   the system. The take, the disk check and the benchmark write only there.
 - Certify deletes the work folder at the end, also after a cancel, a crash or a time-out [C 2.5]. A
-  folder that does not go gives the cleanup row `delete-work-folder` with `not-deleted`.
+  folder that does not go gives the cleanup row `delete-work-folder` with `not-deleted`. The stop of the session
+  child comes before the delete, and it also ends the camera processes that the caller did not see (9.3). Certify
+  does not retry the delete [U Q1218].
 - At the start, certify deletes earlier `skellycam-certify-*` folders that hold the marker file
   `.skellycam-certify`. It deletes nothing else.
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
@@ -4327,7 +4364,8 @@ Draft 3 changes T-CERT-01, 03, 06 to 10, 12 to 14, 16, 17, 19, 20, 22 to 26, 30,
 adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 13, 16, 17, 24, 38,
 41, 44, 45, 47, 48, 52 and 65, and adds T-CERT-68 to 71. The report fields of 3.5 add T-CERT-77 to
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
-(built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
+(built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
+did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
@@ -4554,6 +4592,8 @@ tests only the self-check.
 | T-CERT-214 | 3 OS, real git [U Q1183]. A merge that stops with a conflict in `docs/a.md`. | `true` (tag `M` of call 2, although `docs/` is class B). |
 | T-CERT-215 | tools test, no git [P QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
 | T-CERT-217 | 3 OS, real git [U Q1212; P F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
+| T-CERT-218 | 3 OS, fakes, no skip [U Q1218; U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md); P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The crash of the N4 test (`AtOpen`, the kill of the main process of the session child during the open of one fake), with `_ChildSession.remember` replaced by a no-op: the caller sees no camera process, with no timing and no sleep. Before the kill, the action of `AtOpen` keeps each process below the session child (`children(recursive=True)`). A spawn child of the test process that the action of `AtOpen` starts after the session child and before the kill, so that rule 1 (the parent pid) protects it and not rule 2; it runs for the whole test. A `finally` of the test kills each kept process, so no fake camera process lives after the test, also on today's code. | Windows: when `run()` returns, no kept process runs. Linux and macOS (rule 1 of ADR-Y49B): a kept process can still run when `run()` returns; each kept process ends within 30 s of the crash (the open delay of 4 s, the heartbeat limit of 10 s and the close, with margin), by a poll; a zombie counts as ended [NV]. Each system: when `run()` returns, the cleanup is `["camera-not-restored"]`, with no `not-deleted`, and the work folder is gone [NV on Linux and macOS]; the spawn child of the test still runs. The code before the lookup failed on Windows: the camera process runs for about 10 s, and the cleanup has `not-deleted` (the diagnosis of ADR-8V1N). |
+| T-CERT-219 | 3 OS, no session child [P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time (in the table before the process created at T + 0.1 s); a lookup with no create time of D from the start; a lookup after the `multiprocessing.Process` of D is closed; a stop whose `_ppid_map` raises `OSError`, with one seen process in the tree; three stops of one session with `multiprocessing.connection.wait` replaced by a recorder. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process, the lookup with no create time and the lookup with a closed handle give no error and add nothing; the stop with the `OSError` completes, and the seen process is still waited for or killed; the three stops make one wait on the sentinel, with the limit `EXIT_LIMIT_S`. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -4721,7 +4761,8 @@ summary item); item 16 (the commit, the tree state and the schema 1.7.0 are writ
    also after a `BaseException` from the progress callable (9.3).
 6. A time-out ends the main process of the child, waits up to 12 s, then kills the rest. A cancel, an
    abandon and the end of the budget kill the tree. After a crash, the caller waits up to 12 s for the
-   camera processes that it saw (9.3).
+   camera processes that it saw (9.3). Each stop also finds the camera processes that the caller did not see,
+   and treats them in the same way (9.3) [U Q1218].
 7. At a stop, the events already in the queue keep their results.
 8. After a time-out or a `bad-output`, a running check is `fail` only when the checks that ran belong
    to one camera or to the group and are not the open; else each is `not-run` with the cause, and

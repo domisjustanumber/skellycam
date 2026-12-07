@@ -85,8 +85,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Fixed waits, not checked under load (n4 lane): `skellycam/tests/certify/test_certify.py` about lines 909 and
     935, `test_certify_opencv_rate.py` about line 505.
   - Camera processes that the caller did not see (Q1218,
-    [ADR-8V1N](entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)): not
-    built. The order is the design, its review, a test that fails first, then the fix.
+    [ADR-8V1N](entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)): built
+    ([ADR-5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) proposed).
   - The OpenCV block runs only on request, by an argument of `skellycam.certify`
     ([ADR-V87Y](entries/V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)):
     not built. The skellycertify contract and FreeMoCap must learn the argument. After 2.0.0 pre: the native
