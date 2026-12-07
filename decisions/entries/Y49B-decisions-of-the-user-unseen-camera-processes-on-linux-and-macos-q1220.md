@@ -40,6 +40,8 @@ The rules:
 3. OpenCV is not a part of the certify tests. The words are those of the user. The supervisor reads "the certify
    tests" as the checks that `skellycam.certify` runs. The user did not confirm this reading. What this rule
    removes is not decided: the supervisor lists the OpenCV parts of certify and asks the user.
+   [ADR-V87Y](V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)
+   holds his answer: the block stays, and it runs only on request.
 4. The full level of certify gets the native control tests. They are written after the release 2.0.0 pre, not
    before.
 
