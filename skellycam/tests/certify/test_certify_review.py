@@ -39,6 +39,39 @@ def record(tmp_path):
     return json.loads(path.read_text(encoding="utf-8"))["rows"] if path.exists() else []
 
 
+class AtOpen:
+    """A stop in the middle of the open of a fake with `open_delay_s`, made by an event, not by a timer (ADR-V9YH): a
+    loaded machine starts the camera process late. `progress` starts a thread at `<label>:modes:granted`; the thread
+    runs `action` when the fake open has begun (its shared count `opens` is 1 or more). Give the run `budget_s=
+    BUDGET_S`, so that the quick budget of 30 s does not end it before the open. Call `check()` after the run."""
+
+    BUDGET_S = 120.0
+
+    def __init__(self, log, label, action):
+        self.log, self.label, self.action = log, label, action
+        self.ended, self.during = threading.Event(), []
+        self.thread = threading.Thread(target=self._wait, daemon=True)
+
+    def _wait(self):
+        while self.log.opens.value < 1:
+            if self.ended.wait(0.01):  # the run returned: the open never began
+                return
+        self.action()
+        self.during.append(self.log.first_read_sample_ns.value == 0)  # 0: the open had not passed its wait
+
+    def progress(self, message):
+        if (message.get("step") or {}).get("name", "").startswith(f"{self.label}:modes:granted") \
+                and not self.thread.ident:
+            self.thread.start()
+
+    def check(self):
+        self.ended.set()
+        assert self.thread.ident, f"no progress message of {self.label}:modes:granted"
+        self.thread.join()
+        assert self.log.opens.value >= 1, "the open of the camera did not begin before the run ended: no stop came"
+        assert self.during == [True], "the stop came after the open"
+
+
 # ---------------------------------------------------------------------------
 # Finding 4: the record is keyed by model
 # ---------------------------------------------------------------------------
@@ -98,13 +131,11 @@ def test_review_2_and_5_a_cancel_during_the_open_in_a_session_child(tmp_path):
     cancel = threading.Event()
     factory = FakeSourceFactory([good(open_delay_s=1.0)])
     (label,) = labels(factory.device_infos())
-
-    def progress(message):
-        if (message.get("step") or {}).get("name", "").startswith(f"{label}:modes:granted"):
-            threading.Timer(2.0, cancel.set).start()
+    at_open = AtOpen(factory.logs[factory.camera_ids[0]], label, cancel.set)
     before = descendants()
-    report = product(RUN).run("quick", progress, cancel, devices=factory.device_infos(), source_factory=factory,
-                              **paths(tmp_path))
+    report = product(RUN).run("quick", at_open.progress, cancel, devices=factory.device_infos(),
+                              source_factory=factory, budget_s=AtOpen.BUDGET_S, **paths(tmp_path))
+    at_open.check()
     assert_valid(report)
     assert by_name(report)[f"{label}:opens"]["reason"] == "cancelled"
     assert factory.logs[factory.camera_ids[0]].opens.value == 1

@@ -115,6 +115,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) | Camera names of 9.4: device-id forms, ignorable list, U+02BC, firmware readers, one `camera_name`, raw record key, list fallback, firmware-text check spec | `skellycam.core.certify` | proposed |
 | [PAV9](entries/PAV9-choices-of-the-session-exit-lane.md) | Choices of the Q1200 lane: a real session child case in T-CERT-103; the fix line after `configure_logging`; the 2.1 bullet | `certify` | proposed |
 | [QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) | Git identity and tree rule spec: four calls, one 10 s limit, `details.tree_read`, `"S.R"` rule version | `certify` | proposed |
+| [V9YH](entries/V9YH-choices-of-the-n4-kill-trigger-lane.md) | N4 and review 2/5 tests: the stop waits for the fake open (`opens`), not a timer; budget 120 s | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

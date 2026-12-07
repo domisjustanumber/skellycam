@@ -11,7 +11,7 @@ from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeSourceFactory
 from skellycam.tests.certify.report_rules import assert_valid
 from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, labels, paths, product, run_with
-from skellycam.tests.certify.test_certify_review import assert_no_new_process, descendants, record
+from skellycam.tests.certify.test_certify_review import AtOpen, assert_no_new_process, descendants, record
 
 
 def last_camera_check(label, base=(640, 480, 30.0)):
@@ -131,14 +131,12 @@ def test_review2_n4_a_crash_of_the_session_child_during_the_open(tmp_path):
                     killed.append(child.pid)
             except psutil.Error:
                 continue
-
-    def progress(message):
-        if (message.get("step") or {}).get("name", "").startswith(f"{label}:modes:granted"):
-            threading.Timer(1.5, kill_session_child).start()
+    at_open = AtOpen(factory.logs[factory.camera_ids[0]], label, kill_session_child)
     before = descendants()
-    report = product(RUN).run("quick", progress, devices=factory.device_infos(), source_factory=factory,
-                              **paths(tmp_path))
-    assert len(killed) == 1, killed  # the crash happened, during the open (the open takes 4 s)
+    report = product(RUN).run("quick", at_open.progress, devices=factory.device_infos(), source_factory=factory,
+                              budget_s=AtOpen.BUDGET_S, **paths(tmp_path))
+    at_open.check()  # the kill came after the open began and before its 4 s wait ended
+    assert len(killed) == 1, killed  # the crash happened
     assert_valid(report)
     assert by_name(report)[f"{label}:opens"] == {**by_name(report)[f"{label}:opens"], "result": "not-run"}
     assert not [c for c in report["checks"] if c["result"] == "fail"]
