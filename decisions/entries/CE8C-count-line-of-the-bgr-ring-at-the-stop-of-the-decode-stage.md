@@ -1,6 +1,6 @@
 # CE8C — Count line of the BGR ring at the stop of the decode stage
 
-**Status:** accepted, 2026-11-19 (user; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/frame-ring.md#82-the-decode-stage`](../../specs/frame-ring.md#82-the-decode-stage), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-19 (user; commit to dom/native-jpeg)).
 
 ## Decision
 

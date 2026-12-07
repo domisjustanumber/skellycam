@@ -1,6 +1,6 @@
 # 3M79 — Decisions of the user on the merge of upstream development, Q1098 to Q1104
 
-**Status:** accepted, 2026-12-02 (user, Q1098, Q1099, Q1100, Q1102 and Q1104, relayed by the supervisor).
+**Status:** absorbed into [`AGENTS.md#4-project-rules`](../../AGENTS.md#4-project-rules), [`AGENTS.md#6-git-rules`](../../AGENTS.md#6-git-rules), [`specs/recorder.md#94-the-import-of-the-server-and-the-close-name-of-freemocap`](../../specs/recorder.md#94-the-import-of-the-server-and-the-close-name-of-freemocap), [`specs/windows-capture.md#13-non-goals`](../../specs/windows-capture.md#13-non-goals), [`tools/tests/test_product_imports_no_other_app.py`](../../tools/tests/test_product_imports_no_other_app.py), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-12-02 (user, Q1098, Q1099, Q1100, Q1102 and Q1104, relayed by the supervisor)).
 
 ## Decision
 

@@ -3088,6 +3088,7 @@ The contract rules 1 to 16 apply [C 6]. In addition:
 - The failure text of the product (cap 12) is mapped to a reason code and never copied.
 - `host` [C 3.3]: a field whose value skellycam does not know is left out or `null`. The module report
   has no key two times in one object [C 6 rule 19].
+- Each text of the report says "system", never "machine" [U, [ADR-GVC0](../decisions/entries/GVC0-certify-decisions-of-the-user.md) item 3].
 
 **Camera names [U Q596; point 5 withdrawn; the any-language rule U Q628].** The user decided the rule on
 2026-11-23. His reason: "we need to know the names of the cameras, so if we find one that does or does not work,

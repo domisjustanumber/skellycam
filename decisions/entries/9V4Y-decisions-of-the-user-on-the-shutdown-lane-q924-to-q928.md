@@ -1,6 +1,6 @@
 # 9V4Y — Decisions of the user on the shutdown lane, Q924 to Q928
 
-**Status:** accepted, 2026-11-27 (user, Q924 to Q928).
+**Status:** absorbed into [`specs/recorder.md#91-the-end-of-the-server-process`](../../specs/recorder.md#91-the-end-of-the-server-process), [`specs/recorder.md#92-the-electron-app-at-a-slow-end-and-at-a-failed-start-of-the-server`](../../specs/recorder.md#92-the-electron-app-at-a-slow-end-and-at-a-failed-start-of-the-server), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-27 (user, Q924 to Q928)).
 
 ## Decision
 

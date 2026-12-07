@@ -1,6 +1,6 @@
 # X1T8 — Two-way sync with the agents and ADR kit: skellycam is the pilot
 
-**Status:** accepted, 2026-11-23 (user, relayed by the supervisor).
+**Status:** absorbed into [`AGENTS.md#1-purpose`](../../AGENTS.md#1-purpose), [`AGENTS.md#3-install-and-test`](../../AGENTS.md#3-install-and-test), [`AGENTS.md#4-project-rules`](../../AGENTS.md#4-project-rules), [`AGENTS.md#5-decision-log`](../../AGENTS.md#5-decision-log), [`AGENTS.md#8-private-data`](../../AGENTS.md#8-private-data), [`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules), [`.claude/skills/commit-files/SKILL.md#before-the-commit`](../../.claude/skills/commit-files/SKILL.md#before-the-commit), [`specs/player-legacy.md#18-the-rules-and-answers-of-the-owner-2026-11-24-and-2026-11-25`](../../specs/player-legacy.md#18-the-rules-and-answers-of-the-owner-2026-11-24-and-2026-11-25), [`tools/kit_sync.py`](../../tools/kit_sync.py), [`tools/check_decision_log.py`](../../tools/check_decision_log.py), [`tools/check_private_data.py`](../../tools/check_private_data.py), [`tools/check_line_ends.py`](../../tools/check_line_ends.py), [`tools/tests/test_workflows.py`](../../tools/tests/test_workflows.py), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-23 (user, relayed by the supervisor)).
 
 ## Decision
 

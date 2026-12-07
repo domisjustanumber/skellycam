@@ -729,6 +729,9 @@ although no real camera uses it before phase 3 (item 64, item 42).
 - It runs after the frame has gone to the recorder queue and the JPEG ring [D N:60, N:77].
 - The camera process calls `cv2.setNumThreads(1)` one time [D N:60].
 - It is the only writer of the BGR ring.
+- At `DecodeStage.stop()`, the decode stage logs one line at level INFO for its BGR ring: the name of
+  the ring, the frames committed, the frames skipped and the decode errors. It is not a largest-frame
+  log line (5.8) ([ADR-CE8C](../decisions/entries/CE8C-count-line-of-the-bgr-ring-at-the-stop-of-the-decode-stage.md)).
 
 ### 8.3 The waiting place [D N:78] [A40]
 

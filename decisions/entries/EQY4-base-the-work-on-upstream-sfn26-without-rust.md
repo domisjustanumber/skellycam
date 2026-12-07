@@ -1,6 +1,6 @@
 # EQY4 — Base the work on upstream sfn26 without Rust
 
-**Status:** accepted, 2026-11-20 (user).
+**Status:** absorbed into [`AGENTS.md#6-git-rules`](../../AGENTS.md#6-git-rules), [`specs/windows-capture.md#13-non-goals`](../../specs/windows-capture.md#13-non-goals), 2026-12-07 (commit to dom/housekeeping-5; was accepted, 2026-11-20 (user)).
 
 ## Decision
 

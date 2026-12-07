@@ -417,6 +417,12 @@ Without this rule, each group kept its queues, their pipes and their feeder thre
 - The close removes the manager of the group from `CAMERA_GROUP_PUB_SUB_MANAGERS` and closes each subscription
   of each topic, and the queue of the setup failures (`CameraGroupIPC.setup_failures`). A queue that never had a `put` has no feeder thread, so its close also closes its two pipe ends.
   The end of the process does not wait for a feeder thread of a closed queue.
+- Before it closes a subscription, the close reads its unread messages (at most 10,000), so that a feeder thread
+  that waits on a full pipe can end. The close has no fixed wait. `close_camera_group_pubsub_manager(group_id)`
+  removes the manager of the group from the registry and closes it. A second call does nothing.
+- `CameraGroup.close` waits at most 2 s for the end of its watch thread. If the watch thread does not end, the
+  queues stay open, and the close logs an error line
+  ([ADR-4CAF](../decisions/entries/4CAF-choices-of-the-close-of-the-queues-of-a-group.md) item 3).
 - A close that raises, for example for a camera that cannot be killed, keeps the queues. A later close closes
   them.
   Such a close still closes and unlinks the rings of each camera, and a ring that fails to close does not stop
@@ -1423,7 +1429,9 @@ source that gives no verdict (10.6). The start-up check of 10.1 does not give it
 - `<d>`: from the arrival of frame a to the end of the window: the arrival of the frame that ends it, or the time
   of the decision when no frame came.
 - `<g>`: the time that the loop waited at the gate (5.1 step 1) in the same span. `<w>`: the time of its
-  `read_frame` calls in the same span.
+  `read_frame` calls in the same span. The loop measures both waits in each pass with its own clock
+  (`camera_loop.perf_counter_ns`), always, also when the capture timings are off: one read before the gate, one
+  before and one after the read ([ADR-XJB0](../decisions/entries/XJB0-choices-of-the-slow-flag-lane.md) item 6).
 - `<gap>`: the longest time between the arrival times of two taken frames that follow each other in the window;
   when the window ends with no frame, also the time from the last taken frame to the decision.
 - A large `<g>` tells that the camera waited for the group. A large `<w>` with a large `<gap>` tells that the
