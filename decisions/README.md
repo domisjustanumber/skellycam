@@ -49,6 +49,7 @@ These entries are `accepted`.
 | [8MTY](entries/8MTY-answers-v1-to-v7-of-the-user-to-the-3b-and-3c-tests.md) | Answers V1 to V7: `capture_modes` in 3b, auto rate of a raw format, `jpeg_encoder`, OpenCV parity, range tests | accepted |
 | [C47T](entries/C47T-choices-of-the-ci-lane.md) | Choices of the CI lane: uv from `doc-checks.yml`, `test_workflows.py`, `tsconfig.tests.json`, one type fix, uv steps in `player.yml`, D: drive try | accepted |
 | [S1RR](entries/S1RR-decisions-of-the-user-on-the-speed-rules-q1213-to-q1216.md) | Q1213 to Q1216, speed rules: one full run before a push; reviewers read the run log; UI-only lanes in one run; the kept rules of Q930 to Q941 | accepted |
+| [5Q8B](entries/5Q8B-decision-of-the-user-the-full-run-before-a-push-covers-q841-q1217.md) | Q1217: the one full run before a push covers the tests that no CI job runs (Q841) | accepted |
 | [V7TV](entries/V7TV-decisions-of-the-user-on-the-name-of-the-product-branch.md) | Q1094 to Q1097, Q1134: the product branch is `dom/native-jpeg` in the main folder; `dom/integration` retired; old entries keep their mentions | accepted |
 
 ### Proposed
