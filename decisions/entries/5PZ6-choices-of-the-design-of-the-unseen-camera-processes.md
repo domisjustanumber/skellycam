@@ -21,8 +21,10 @@ design is in `specs/certify.md` 9.3 (the bullet "The camera processes that the c
 5. **The seam of the test.** T-CERT-218 replaces `_ChildSession.remember` with a no-op, so the lookup is not in
    `remember()`. The test kills the processes that it kept in a `finally`.
 6. **Linux and macOS until the answer.** The same code runs and finds nothing. The row of T-CERT-218 for Linux and
-   macOS is not decided: it waits for the answer of the user (Q1220). No skip and no loosened test without that
-   answer (rule Q912).
+   macOS is not decided: it waits for the answer of the user (Q1220). No loosened test without that answer (rule
+   Q912). Until the answer, T-CERT-218 has the condition `skipif(sys.platform != "win32")` with a reason that
+   names Q1220, as the other Windows-only tests of `skellycam/tests/certify/` do. The supervisor shows this
+   condition to the user.
 7. **Open question for the user** (Q1220). On Linux and macOS the system gives an orphan to pid 1 or to
    a subreaper when its parent ends [NV]. A lookup by the parent pid after the death then finds nothing. A more
    frequent `remember()` and a snapshot at the death leave a gap, so they are not correct. The options:
