@@ -87,6 +87,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Camera processes that the caller did not see (Q1218,
     [ADR-8V1N](entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)): not
     built. The order is the design, its review, a test that fails first, then the fix.
+  - [ADR-Y49B](entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md): list the
+    OpenCV parts of certify and ask the user what goes (rule 3). After 2.0.0 pre: the native control tests of
+    the full level (rule 4).
 - **Camera names of 9.4** (merged from `dom/name-filter`;
   [ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
   [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Open: build the record-only check
