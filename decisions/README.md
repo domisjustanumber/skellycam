@@ -111,6 +111,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) | Q1212 build: `.gitignore` pathspec in call 4, no case, `dist/.gitignore` allowed, shared v2 | `certify` | proposed |
 | [V9YH](entries/V9YH-choices-of-the-n4-kill-trigger-lane.md) | N4 and review 2/5 tests: the stop waits for the fake open (`opens`), not a timer; budget 120 s | `certify` | proposed |
 | [5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) | Design of Q1218: a lookup by parent pid at each stop, Windows identity rules, `_ppid_map`, test seam; Linux and macOS method open | `certify` | proposed |
+| [5PD7](entries/5PD7-choices-of-the-opencv-checks-argument-lane.md) | `opencv_checks` lane: no effect in `quick`, the plan agrees with the run, Windows needs no variable, no report field | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

@@ -584,8 +584,8 @@ def test_t_cert_32_certify_uses_the_native_source_of_the_product_factory(monkeyp
     `SKELLYCAM_MACOS_CAPTURE` set to `opencv` and no source factory of the test (the real factory of the product),
     each open of the session creates the native source, and the session never creates the OpenCV source. The
     native source is a fake in place of `MediaFoundationSource`, so no camera opens. In `full` the block of 10.8
-    (Q1066, Q1073) creates its own sources, through the seam `opencv` here, only after the last open of the
-    session."""
+    (Q1066; requested with `opencv_checks=True`, Q1224) creates its own sources, through the seam `opencv` here, only
+    after the last open of the session."""
     if sys.platform != "win32":
         pytest.skip("Linux and macOS have no native source before phase 7 (Q777, session Q49)")
     for name in ("SKELLYCAM_WINDOWS_CAPTURE", "SKELLYCAM_LINUX_CAPTURE", "SKELLYCAM_MACOS_CAPTURE"):
@@ -612,7 +612,8 @@ def test_t_cert_32_certify_uses_the_native_source_of_the_product_factory(monkeyp
         rechecks = []  # the re-check of 8.3 after the block: Media Foundation in a child, which a test cannot open
         monkeypatch.setattr(product(RUN), "_recheck", lambda unit, before, *args: rechecks.append(
             (unit.camera_id, sorted(before))) or "healthy")
-        report = run_with(app, tmp_path, level=level, opencv=block)  # quick: the seam is given, the level decides
+        report = run_with(app, tmp_path, level=level, opencv=block,
+                          opencv_checks=True)  # quick: the seam and the request are given, the level decides
     assert_valid(report)
     session = [c for c in created if c != "block"]
     assert session and set(session) == {"native"}, created

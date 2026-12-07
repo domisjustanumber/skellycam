@@ -354,6 +354,6 @@ def test_t_cert_216_the_opencv_block_gives_no_private_text(tmp_path, monkeypatch
                                           "Camera (no USB id)"]
     assert [u["kind"] for u in units] == ["rate", "rate", "phone", "rate"]
     plan = product(RUN).plan("full", devices=[], opencv=dict(devices=devices, factory=factory), private_terms=TERMS,
-                             checks_path=tmp_path / "camera_checks.json")
+                             checks_path=tmp_path / "camera_checks.json", opencv_checks=True)
     assert leaks([u["name"] for u in units]) == ["iphone"]  # the fixed class text only
     assert leaks(plan) == [], leaks(plan)

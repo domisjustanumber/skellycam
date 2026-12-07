@@ -87,9 +87,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Camera processes that the caller did not see (Q1218,
     [ADR-8V1N](entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)): built
     ([ADR-5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) proposed).
-  - The OpenCV block runs only on request, by an argument of `skellycam.certify`
+  - The OpenCV block runs only on request
     ([ADR-V87Y](entries/V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)):
-    not built. The skellycertify contract and FreeMoCap must learn the argument. After 2.0.0 pre: the native
+    built as `opencv_checks=True`. FreeMoCap must learn it. After 2.0.0 pre: the native
     control tests of the full level
     ([ADR-Y49B](entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md) rule 4).
 - **Camera names of 9.4** (merged from `dom/name-filter`;
