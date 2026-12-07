@@ -26,7 +26,7 @@ CALLS = [
 ]
 
 
-def rule_text(repo_version=2):
+def rule_text(repo_version=3):
     text = (REPO / "certify-tree-rule.toml").read_text(encoding="utf-8")
     block = text[text.index("# kit:certify-tree-rule"):text.index("# /kit") + len("# /kit\n")]
     return (block + f'\n[repo]\nversion = {repo_version}\ncode_roots = ["skellycam/", "shared/"]\nallowed = []\n'
@@ -90,14 +90,14 @@ def real_git(folder, *args):
 
 
 def repository(folder, rule=True):
-    """A source root with a rule file (`[shared]` version 1, `[repo]` version 2), the kit line-ends block and one
+    """A source root with a rule file (`[shared]` version 2, `[repo]` version 3), the kit line-ends block and one
     commit. Returns the commit."""
     folder.mkdir(parents=True, exist_ok=True)
     real_git(folder, "init", "-q")
     files = {"a.txt": b"a", "skellycam/a.py": b"a = 1\n", ".gitattributes": b"* text=auto eol=lf\n",
              ".gitignore": b"*.py[cod]\n"}
     if rule:
-        files["certify-tree-rule.toml"] = rule_text(2).encode()
+        files["certify-tree-rule.toml"] = rule_text(3).encode()
     for name, content in files.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(content)
@@ -108,11 +108,11 @@ def repository(folder, rule=True):
 
 @pytest.mark.parametrize("listing, modified", [(b"", False), (b"? skellycam/app.py\0", True)])
 def test_the_build_file_holds_the_commit_and_the_tree_state(tmp_path, listing, modified):
-    (tmp_path / "certify-tree-rule.toml").write_text(rule_text(2), encoding="utf-8")
+    (tmp_path / "certify-tree-rule.toml").write_text(rule_text(3), encoding="utf-8")
     path = build_info.write(tmp_path / "lib", tmp_path, popen=answers(listing))
     assert path == tmp_path / "lib" / "skellycam" / "build_info.json"
     assert json.loads(path.read_text(encoding="utf-8")) == {"commit": COMMIT, "tree_modified": modified,
-                                                            "tree_rule": "1.2"}
+                                                            "tree_rule": "2.3"}
 
 
 def test_no_git_answer_writes_no_file(tmp_path):
@@ -127,7 +127,7 @@ def test_a_name_that_does_not_decode_never_fails_the_build(tmp_path, clean_git):
     commit = repository(tmp_path / "repo")
     real_git(tmp_path / "repo", "config", "core.quotepath", "false")
     (tmp_path / "repo" / "LŁodz.txt").write_text("x", encoding="utf-8")
-    assert build_info.build_info(tmp_path / "repo") == {"commit": commit, "tree_modified": True, "tree_rule": "1.2"}
+    assert build_info.build_info(tmp_path / "repo") == {"commit": commit, "tree_modified": True, "tree_rule": "2.3"}
     assert build_info.build_info(tmp_path, popen=Fake(b"\xff\xfe\n")) is None
 
 
@@ -191,7 +191,7 @@ def test_an_sdist_from_a_clean_checkout_says_the_tree_is_not_modified(monkeypatc
     monkeypatch.setattr(build_info._sdist, "make_release_tree", release_tree)
     build_info.Sdist(Distribution()).make_release_tree(str(base), [])
     assert json.loads((base / "skellycam" / "build_info.json").read_text(encoding="utf-8")) == {
-        "commit": commit, "tree_modified": False, "tree_rule": "1.2"}
+        "commit": commit, "tree_modified": False, "tree_rule": "2.3"}
 
 
 def test_the_commands_are_wired_in_pyproject():
@@ -256,9 +256,10 @@ def test_t_cert_203_real_git(tmp_path, clean_git):
         real_git(root, "clean", "-q", "-fdx")
     path = build_info.write(tmp_path / "lib", root)
     assert json.loads(path.read_text(encoding="utf-8")) == {"commit": commit, "tree_modified": False,
-                                                            "tree_rule": "1.2"}
+                                                            "tree_rule": "2.3"}
     for name, expected in (("NOTES.md", False), ("notes.txt", True), ("skellycam/x.pyd", True),
-                           ("tools/.gitignore", True), ("docs/.gitignore", False)):  # T-CERT-217
+                           ("tools/.gitignore", True), ("docs/.gitignore", False),
+                           ("dist/.gitignore", False)):  # T-CERT-217; `uv build` writes `dist/.gitignore`
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text("*\n" if name.endswith(".gitignore") else "x\n", encoding="utf-8")
         assert state()["tree_modified"] is expected, name
@@ -330,10 +331,10 @@ def test_t_cert_208_the_form_of_the_calls(monkeypatch, tmp_path):
     for name, value in kept.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("SKELLYCAM_TEST_OTHER", "stays")
-    (tmp_path / "certify-tree-rule.toml").write_text(rule_text(2), encoding="utf-8")
+    (tmp_path / "certify-tree-rule.toml").write_text(rule_text(3), encoding="utf-8")
     fake = answers()
     assert build_info.build_info(tmp_path, popen=fake) == {"commit": COMMIT, "tree_modified": False,
-                                                           "tree_rule": "1.2"}
+                                                           "tree_rule": "2.3"}
     assert [args for args, _ in fake.calls] == [["git", *COMMON, *call] for call in CALLS]
     assert fake.waits == [60, 60, 60, 60]
     for _, options in fake.calls:

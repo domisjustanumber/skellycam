@@ -276,6 +276,31 @@ ignored = [".venv/.gitignore", "docs/x/.gitignore", "pkg/__pycache__/.gitignore"
 expected = false
 
 [[case]]
+name = "untracked-gitignore"
+listing = ["? .gitignore"]
+expected = true
+
+[[case]]
+name = "untracked-gitignore"
+ignored = [".gitignore"]
+expected = true
+
+[[case]]
+name = "build-output-marker"
+ignored = ["dist/.gitignore"]
+expected = false
+
+[[case]]
+name = "build-output-marker"
+ignored = ["pkg/dist/.gitignore"]
+expected = true
+
+[[case]]
+name = "build-output-marker"
+listing = ["? dist/new.py"]
+expected = true
+
+[[case]]
 name = "repo-additions"
 listing = ["? models/m.onnx"]
 ignored = ["pkg/zoo/a/m.onnx"]
