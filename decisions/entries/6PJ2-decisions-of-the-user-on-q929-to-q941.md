@@ -1,6 +1,7 @@
 # 6PJ2 — Decisions of the user on Q929 to Q941
 
-**Status:** accepted, 2026-11-27 (user, Q929 to Q941; commit to dom/answers-q929).
+**Status:** superseded by [S1RR](S1RR-decisions-of-the-user-on-the-speed-rules-q1213-to-q1216.md), 2026-12-07 (commit to
+dom/speed-rules; was accepted, 2026-11-27 (user, Q929 to Q941; commit to dom/answers-q929)).
 
 ## Decision
 
