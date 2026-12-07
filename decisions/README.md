@@ -112,6 +112,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [W5TP](entries/W5TP-choices-of-the-ring-close-ui-lane.md) | Ring close UI: after a close error the reopen needs a live state with no group (3 s); close `detail` in the error line; button usable; ring note only adds | `skellycam_ui` | proposed |
 | [86M0](entries/86M0-choices-of-the-review-6-timeline-lane.md) | `test_review_6` timeline: printed in `finally`, loop steps through `cause`, a watch with one sleep that dumps all stacks after 1.5 s | none | proposed |
 | [X6JW](entries/X6JW-choices-of-the-close-dict-order-lane.md) | Choices of the Q1176 lane: `_stop_decode` after `source.close`, inside `if not hung`; no bound on `DecodeStage.stop`; the order tests T-UNX-111, T-UNX-112 | none | proposed |
+| [51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) | Camera names of 9.4: device-id forms, ignorable list, U+02BC, firmware readers, one `camera_name`, raw record key, list fallback, firmware-text check spec | `skellycam.core.certify` | proposed |
 | [PAV9](entries/PAV9-choices-of-the-session-exit-lane.md) | Choices of the Q1200 lane: a real session child case in T-CERT-103; the fix line after `configure_logging`; the 2.1 bullet | `certify` | proposed |
 | [QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) | Git identity and tree rule spec: four calls, one 10 s limit, `details.tree_read`, `"S.R"` rule version | `certify` | proposed |
 

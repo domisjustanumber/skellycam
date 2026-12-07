@@ -30,7 +30,9 @@ and 7 of ADR-8CP7 differ from later text of this spec (the raw name of `nousb:` 
 in 3.6.11, a progress message before each check in 9.6), the later text wins (Q940 of
 [ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md)). Section
 14 holds the questions for the user. Section 18 answers the Linux and macOS capture spec and lists the
-differences to it. Section 10.7 holds the macOS approach probes.
+differences to it. Section 10.7 holds the macOS approach probes. The camera names of 9.4 are built (Q1197,
+[ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)), without `name_usb`
+and `details.cameras` (9.4, "The code").
 
 On 2026-11-23 the user decided the report shape of quick and full (Q591 to Q599,
 [ADR-H2A0](../decisions/entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md); Q608 to Q618,
@@ -1828,7 +1830,7 @@ step on, and a part of a test that needs a later step joins at that step (the co
 | 5 | Quick with eleven checks for each camera (with `live-at-close`, Q646, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 15), full with the six (this part is built first, alone: Q902, 3.6.1, T-CERT-153); `group:take` with two rows; `system:recording-space` and `group:in-step`; no `<label>:detect`, no `<model>:units` | T-CERT-07, T-CERT-99, T-CERT-26, T-CERT-110, T-CERT-111 | T-CERT-07: the pipeline item at step 6; T-CERT-26: `details.cameras` at step 8; T-CERT-99: the cases of a rate 1.5 % off at step 11; T-CERT-111: `details.limits.in_step_ms` at step 9 [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) |
 | 6 | The two verdicts of 3.6.10: the pipeline item, the kind and the `module` of each check, the count of the models, the B1 and wedge rules, no `module` with no item, `details.pipeline`, the pipeline row of the record | T-CERT-105 to T-CERT-109, T-CERT-123, T-CERT-125, T-CERT-126, T-CERT-44 | |
 | 7 | The gates: two rows for each model and `pipeline:gate`, each wired by `module`; `details.gates`; "gate not complete" with `not-built`, `partial` items and `"sign-off": "not-built"` in the record; the plan of full | T-CERT-65, T-CERT-98, T-CERT-47, T-CERT-124 | |
-| 8 | `details.cameras` with the verdict and the names of 9.4; the list of known cameras; the record key with no USB id | T-CERT-94, T-CERT-95, T-CERT-100, T-CERT-127 | |
+| 8 | `details.cameras` with the verdict and the names of 9.4; the list of known cameras; the record key with no USB id | T-CERT-94, T-CERT-95, T-CERT-100, T-CERT-127 | Built first (Q1197): the names of 9.4, the list and the record key, with T-CERT-94 (not `name_usb`), T-CERT-100, T-CERT-127 and T-CERT-216. Not built: `details.cameras` (T-CERT-95) and `name_usb` |
 | 9 | One number, one row; no zero counts on a `pass` row; `details.limits`; the rounding; no `clock:base` on Media Foundation; one row of the sequence pair; `report:rules` with the validator in the package | T-CERT-96, T-CERT-87, T-CERT-128, T-CERT-117 | |
 | 10 | The product changes P3, P1, P2, P4 of 3.5.15, then the rest of 3.5.15 in its order, in the slim form | the tests of 3.5.15 | |
 | 11 | The fixes 3.6.6 items 4 to 7 and 9 | T-CERT-82, T-CERT-101 to T-CERT-104 | |
@@ -2417,9 +2419,10 @@ Decided on 2026-11-23, not built. The open work of the root log points here
 [ADR-BW5M](../decisions/entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)).
 A point that another section of this spec already states has a pointer here, and no second statement.
 
-- **The name rule of Q596 waits for the contract owner.** The name rule waits until the contract owner changes the
-  wording of rule 16 of section 6 of the contract: the name of the list of known cameras, the fixed class texts,
-  and a name in any script. The relay already keeps a name in any script (the answer of the contract owner, 9.4).
+- **The name rule of Q596 and the contract.** Rule 16 of the contract now has the name of the list of known
+  cameras, the fixed class texts and a name in any script (skellycertify ADR-PS04). The user decided to build the
+  rule of 9.4 (Q1197, [ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)).
+  Open: the order of rule 16 of the contract differs from the order of 9.4 (9.4, "The code").
 - **Not verified [NV].** The Windows hub flag on hardware (a Kiyo Pro on a USB 2 port), the Linux kernel release of
   `bos_descriptors`, and each macOS method of 3.6.13. The trial `<label>:usb3-trial` at the end of a full run on
   macOS and Linux reports each method (Q629, 3.6.13). When the reports show that the camera request is safe or not safe, the user
@@ -3127,14 +3130,24 @@ format needs no change.
 1. Normalise with Unicode NFKC.
 2. Remove the direction control characters U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069, so that a name
    cannot reorder the text around it in the Markdown part. When another character of the categories Cf, Cc, Co,
-   Cs or Cn is left, the result is `Camera vvvv:pppp`.
+   Cs or Cn is left, the result is `Camera vvvv:pppp`. When a code point with the Unicode property
+   `Default_Ignorable_Code_Point` is left, the result is also `Camera vvvv:pppp`, so that an invisible character
+   cannot make a name display as the user name and pass step 10 [U Q1203,
+   [ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md)]. The
+   standard library has no such property, so the code holds the ranges of `DerivedCoreProperties.txt` of Unicode
+   15.1 (the version of `unicodedata` of Python 3.13). Most are Cf or Cn; the rule adds the variation selectors
+   U+FE00 to U+FE0F and U+E0100 to U+E01EF, U+034F (CGJ), U+180B to U+180D and U+180F (Mongolian), U+17B4 and
+   U+17B5 (Khmer) and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0 (T-CERT-216).
 3. Keep exactly the set that the relay keeps in an issue [C 6 rule 18, the answer of the contract owner]: each
    letter (category L) and each mark (category M, with Mn and Mc, so that Devanagari, Thai and decomposed accents
    keep their characters) and each number (category N) of any script, the space, and `.` `,` `:` `;` `_` `+` `=`
    `(` `)` `'` `%` `/` `?` `·` `-`. Each other character becomes a space. The earlier stricter set (with no `:`
    `/` `;` `=` `%` `?`) is not needed: step 8 refuses each path, URL and email form [U Q628].
 4. Join each run of spaces into one space, and remove the spaces at the ends.
-5. Remove a possessive head: the text up to and with `'s ` (`Bob's Webcam` gives `Webcam`) [C 6 rule 16].
+5. Remove a possessive head: the text up to and with `'s ` (`Bob's Webcam` gives `Webcam`) [C 6 rule 16]. Before
+   step 3, U+2019 (`’`) becomes `'`, so `Anna’s Webcam` also gives `Webcam` [U Q1202,
+   [ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md)]; so does
+   U+02BC [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
 6. Remove a group of 8 or more letters and digits that has at least 4 digits (a serial number), and brackets that
    become empty.
 7. Cut to at most 60 code points (as Python `len`; the limit of a summary `name` is 80 [C 3.7]). The cut never
@@ -3143,7 +3156,15 @@ format needs no change.
 8. Test the result with the ASCII patterns of the contract rules 1, 3, 4, 5, 7, 17 and 20 [C 6]: a path, a PCI
    bus address, a MAC address (also with `-`), an email address, a final extension of a media file, `<`, `](`,
    `]:`, `://`, `www.` (any case), an IPv4 address. On any hit, the result is `Camera vvvv:pppp`. Nothing is
-   removed to pass a test.
+   removed to pass a test. The test also reads the text after step 2, because step 3 turns `<`, `\`, `@` and `~`
+   into spaces (T-CERT-94: `Cam <x>` is refused). It also refuses a device path (`/dev/`, `/mnt/`, `/media/`,
+   `/Volumes/` and other system folders, any case), a Windows device instance id (`USB\`, `PCI\`, `HID\`, ...,
+   `VID_vvvv`) and a location path (`PCIROOT(`, `USBROOT(`, `ACPI(`), which the patterns of the contract do not
+   catch (T-CERT-216) [U Q1204,
+   [ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md); the
+   list of forms: A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
+   After steps 5, 6 and 7 the spaces are joined again and removed at the ends [A,
+   [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
 9. A word that mixes letters of two scripts (a spoof, for example a Latin word with one Cyrillic letter) gives
    `Camera vvvv:pppp`. The script of a letter is the first word of its Unicode name in `unicodedata` (`LATIN`,
    `CYRILLIC`, `CJK`, `ARABIC`, ...), so no extra library is needed; digits, marks and signs belong to no script
@@ -3158,9 +3179,29 @@ format needs no change.
 When the filter gives `Camera vvvv:pppp`, `name_usb` is `null`. A name of a person in any script, for example
 `Kamera von Jürgen`, can pass the filter. Only the person who sends the report sees it there, in the exact file
 [C 4.1]. The firmware text of a USB camera rarely holds such a name, and a camera with no USB id never has its
-text copied. Rule 16 of the contract says today that the package takes the name from the model string of the
-device; the contract owner decides a change of its wording for the list name, the fixed class texts and any
-script (3.6.14).
+text copied. Rule 16 of the contract now gives the list name, the fixed class texts and the filter of a product
+text in any script (skellycertify ADR-PS04). Its order differs from the rules above: the list name comes before the
+class text, and no USB id comes after the product text (3.6.14).
+
+**The code.** The user decided to build the rule (Q1197,
+[ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)). The rest of this
+paragraph is [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
+`catalog.camera_name` gives each name of a run and a plan, at one place: the native path and the OpenCV block
+call it. `catalog.firmware_text` reads the firmware text through `usb_connection.usb_product_text` (Windows, Linux,
+macOS) with no open of the camera; on Linux and macOS the native detection is not built, so only the OpenCV
+block reads it there [NV]. A missing or damaged list of known cameras gives no list names and one log line with no
+path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
+`details.cameras` (3.6.3, 3.6.7 step 8, T-CERT-95).
+
+**The check of the firmware read (specified, not built) [A,
+[ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].** The read of rule 4 is not
+verified on a camera on any system [NV]: the node of the Windows read (the USB device above an `&MI_` interface),
+the sysfs folder on Linux and the `IOUSBHostDevice` on macOS. A `record-only` row `<label>:firmware-text`, one for
+each camera with a USB id, both levels, before `<label>:opens`, gives the fact in each report. Its numbers:
+`read` (`true` or `false`), `source` (`bus-reported`, `sysfs` or `ioreg`) and, for a USB id of the list of known
+cameras, `matches_list` (`true` when the filtered text equals the list name, else `false`; `null` for a USB id not
+in the list). The row never holds the text. It opens no camera. It is not in the catalogue of 3.6.2 until it is
+built.
 
 **The list of known cameras [U Q596; the path and the form are A; the seed list is U Q627, DBF8 10].** One small data file in the
 package:
@@ -4282,7 +4323,7 @@ tests only the self-check.
 | T-CERT-02 | `certify("slow")`, `certify_plan("")`. | `ValueError` [C 2.2]. |
 | T-CERT-03 | 3 OS. Quick with 4 fake cameras of 3 models. Validate the report. | Each required field of C 3.1; the schema id `skellycertify.report/1.6.0`; `kind` = level; each name matches C 3.4 and is unique; each check has one result, never `partial`; each `fail` and `not-run` has a reason of C 5.2; each `numbers` value has an allowed type; each summary item has a `group` of C 3.7, a `name` of 1 to 80 characters, a `device` of at most 40 characters or `null`, a `reason` only for `skipped`; the `module` of each camera check equals the `name` of its summary item [C 3.4]. |
 | T-CERT-04 | Fakes with planted values: a host name and a user name in a camera name, a path, a MAC-like string, a serial, `take.mkv`, a long string. | C 6 rules 1 to 11 hold; the planted values are gone. |
-| T-CERT-05 | Camera names: `Alex's iPhone Camera`, `Kamera’s Webcam`, a name with the host name, `HD Webcam (SN 12AB34CD56)`, `USB Video Device`. | `iPhone Camera`, `Webcam`, `Camera vvvv:pppp`, `HD Webcam`, `USB Video Device`. |
+| T-CERT-05 (replaced by T-CERT-94) | Camera names: `Alex's iPhone Camera`, `Kamera’s Webcam`, a name with the host name, `HD Webcam (SN 12AB34CD56)`, `USB Video Device`. | `iPhone Camera`, `Webcam`, `Camera vvvv:pppp`, `HD Webcam`, `USB Video Device`. |
 | T-CERT-06 | 3 OS. No camera attached. | `detect` `pass` with `cameras` 0; each check that needs a camera `not-run` `no-camera`; no `fail` in the report; the self-checks run; no `camera` summary item; `no-camera` in `evidence.reasons`; no row written to the record of checked models. |
 | T-CERT-07 | 3 OS. Quick with 4 good fakes of 4 models. | Each check of the five groups (3.4) `pass`; 4 summary items `pass` in detection order; no row in `Checks that did not pass:`; the work folder is gone; each camera is `healthy` or `restored` with no cleanup row and no notice. |
 | T-CERT-08 | 3 OS. The generic-camera pattern (T-CAP-17), bright frames. | `rate` `fail` `rate-low`; summary item `fail`. |
@@ -4318,7 +4359,7 @@ tests only the self-check.
 | T-CERT-38 | Hardware, Windows: quick on the four test cameras (C922, C930e, Kiyo Pro, generic). | Three summary items `pass` (or `partial` with the reason), the generic `fail` with `<label>:rate` `fail` `rate-low`, each `group:take` check `pass`; the quick part within 30 s; each camera `healthy` or `restored`. |
 | T-CERT-39 | Hardware, Windows: full on the four test cameras. | The facts agree with the measurements of sections 5 and 8 (the Kiyo Pro 60 mode `fail` `rate-low`, the C922 60 mode `pass` with `ok_at_m7`); the risky checks run last; each camera ends `healthy`, `restored` or with `camera-wedged`. |
 | T-CERT-40 | Hardware, Linux and macOS: full on the test cameras through the native sources. | Each check of 10.2 has a result and its numbers; the report agrees with the `--plan` runs of the research suites on the same system. |
-| T-CERT-41 | 3 OS. `camera_checks.json`: quick runs with fakes whose items end `pass`, `partial` (too dark), `fail`, `skipped` (busy) and `partial` with no unit that judged `opens` (cancelled; no access); two fakes of one model; a fake with no USB ids; then a change of the OS key; then a new skellycam version; a file that does not parse; a row with a missing field. | One row for each model by the rule of 2.5 (`pass`, `fail`, and `partial` with a judged `opens`), with the fields of 2.5 and `controls` keyed by `control_path`; `device` `nousb:<cleaned name>`; after the OS key change, each model in `details.unchecked`; after the new version, no model in it; the bad file and the bad row count as no row, certify writes a new file and does not raise; no row holds a serial, a path or a `camera_id`; the file is not in the work folder and stays after the cleanup. |
+| T-CERT-41 | 3 OS. `camera_checks.json`: quick runs with fakes whose items end `pass`, `partial` (too dark), `fail`, `skipped` (busy) and `partial` with no unit that judged `opens` (cancelled; no access); two fakes of one model; a fake with no USB ids; then a change of the OS key; then a new skellycam version; a file that does not parse; a row with a missing field. | One row for each model by the rule of 2.5 (`pass`, `fail`, and `partial` with a judged `opens`), with the fields of 2.5 and `controls` keyed by `control_path`; `device` `nousb:<raw name>` (2.5, T-CERT-127); after the OS key change, each model in `details.unchecked`; after the new version, no model in it; the bad file and the bad row count as no row, certify writes a new file and does not raise; no row holds a serial, a path or a `camera_id`; the file is not in the work folder and stays after the cleanup. |
 | T-CERT-42 | 3 OS. The pop-up flow: a fake enumeration with three cameras, two of one model; the record holds the third model; `certify_plan("quick")`, then `certify("quick", cameras=details.unchecked labels)`. | `details.unchecked` has one item (the first camera of the unchecked model); the run checks only that camera; no `partial-run` in `evidence.reasons`; after the run, `certify_plan("quick")` gives an empty `details.unchecked`. |
 | T-CERT-43 | 3 OS. Cameras busy: an open camera group in the app state of skellycam in the calling process; then a fake camera that a second process holds. | First case: each check `not-run` `cameras-busy`, `cameras-busy` in `evidence.reasons`, no source created. Second case: only that camera is busy (its checks `not-run` `camera-in-use`); the run continues and is not refused. |
 | T-CERT-44 | 3 OS. The summary item rule of 3.4, as a table test over the results and reasons of the checks of the five groups for one and two units of a model; a model with no sequence number; a failed check of the full camera block; a failed probe; a `full` and a `quick` report. | Each case gives the item of the first of the four rules that applies (`skipped`, `fail`, `pass`, `partial`); no item is `record-only`; `time-gaps` takes the place of `sequence` for the model with no sequence number; a failed full block check or probe never changes the item; no check holds the item; the `full` items have `gate` `<model>:gate`, and the `quick` items have no `gate` field. |
@@ -4347,7 +4388,7 @@ tests only the self-check.
 | T-CERT-67 | 3 OS. `notices` [C 3.8]: two wedged cameras and one camera not restored. | Three notices with the codes and `values.camera` the cleaned names; at most 8 keys each; no free text; each code is in `skellycam/REASON_CODES.md` with its text. |
 | T-CERT-68 | 3 OS. The gate on a fake source with no sequence number (`sequence_available` false): a run with no long interval; a run with one interval of 3 periods; a fake with sequence numbers and a gap with no sequence gap. | First: `<label>:sequence` `not-run` `no-sequence`, `<label>:time-gaps` `pass`, `<model>:gate:sequence` and `<model>:gate` `pass`; second: `time-gaps` `fail` `frame-gaps`, the gate `fail` `gate-check-failed`; third: `sequence` `fail` `sequence-unreliable`, the gate does not pass. |
 | T-CERT-69 | 3 OS. Certify and the record: a fake model with a local `full` row whose exposure is `{"v4l2": "no"}` and a shipped row that says the same; a full run. | Certify tries exposure again: the settings checks run and judge; no check is `not-run` because of the row; the new row holds the new results. |
-| T-CERT-70 | 3 OS. Report privacy for the Markdown part: camera names `Cam <x>`, `See https://x`, `www.cam.example`, `Cam 192.0.2.7` (a documentation address); a `host` with unknown fields. | The cleaned names hold no `<`, `>`, `](`, `]:`, `://`, `www.` or IPv4 address; the unknown `host` fields are left out or `null`; no object has a key two times [C 6 rules 17, 19, 20, C 3.3]. |
+| T-CERT-70 (replaced by T-CERT-94) | 3 OS. Report privacy for the Markdown part: camera names `Cam <x>`, `See https://x`, `www.cam.example`, `Cam 192.0.2.7` (a documentation address); a `host` with unknown fields. | The cleaned names hold no `<`, `>`, `](`, `]:`, `://`, `www.` or IPv4 address; the unknown `host` fields are left out or `null`; no object has a key two times [C 6 rules 17, 19, 20, C 3.3]. |
 | T-CERT-71 | 3 OS. A `full` run with a fake model whose `settings-stick:image-effect` fails and whose gate passes; the proposal tool of 11.5 with that report from a maintainer. | The summary item is `partial` with `gate` `<model>:gate`; the tool proposes `verified` with `not_passed` holding `settings-stick:image-effect`, `fail`, `no-image-effect`; a `skipped` item gives no row [C 7.2]. |
 | T-CERT-72 | 3 OS. Two models with one cleaned name, one `fail` and one `pass`. | Each model gets the row of its own summary item (2.5). |
 | T-CERT-73 | 3 OS. A fake that hangs at the live change (8.3), in a full run. | The running check `fail` `hung`; the later checks of that camera `not-run` `prior-failure`; `<model>:gate:no-hang` `fail`; `release:<label>` `camera-wedged` and its notice; no second open. |
@@ -4458,6 +4499,7 @@ tests only the self-check.
 | T-CERT-177 | 3 OS. A full run of one fake camera that passes each check, with the rate answer `timed-out` (each rate row `fail` or `not-run`). | The item of the camera stays `pass`: each rate row is a "no verdict" check (3.6.10). |
 | T-CERT-178 | 3 OS. A cancel while the fake rate call of the second case still runs; a refused run. | The rows of the first case keep their results; each other rate row is `not-run` `cancelled`; the run returns within 2 s of the cancel. The refused run gives `not-run` `cameras-busy` on each rate row and calls no check. |
 | T-CERT-185 | 3 OS, a fake `interface_links` and the backend patched to `media-foundation`. Quick and full with two links of the detection (virtual devices), one of them an interface link in another case; a list that raises; the backends `v4l2` and `avfoundation`; `interface_links` with a fake API of the two list functions. | The row follows `system:quick-sync`, `record-only` with no reason and no `module`, numbers `interfaces` 2, `devices` 2, `matched` 1, and no link in the row; a list that raises gives `not-run` `crashed`; no row on Linux and macOS; the list call asks for the present interfaces of the class (flag 0) and gives the lower-case links (3.6.2) [31CX 3]. |
+| T-CERT-216 | 3 OS, fakes [U Q1202 to Q1204, P 51AH; the audit and the review of 2026-12-04]. Firmware texts that hold a user folder of Windows, Linux or macOS, or `~/`; a `\\?\usb#` link; an email address; a media extension; `PCIROOT(0)#...`; a PCI address; a MAC address; a Windows device instance id; `/dev/video0`; `/Volumes/...`; `/mnt/c/users/...`; an IPv4 address; the user name or the host name inside a word, with separators, in another case or in an NFKC form; direction controls; each kind of `Default_Ignorable_Code_Point` of step 2; mixed scripts; a possessive with `'`, `’` and U+02BC; a bracketed serial; 59 letters, a space and 20 letters; a text that becomes empty; a listed USB id with `FaceTime HD Camera`; an OpenCV unit with an Apple word only in its firmware text; a short serial; a serial with a separator; the name of a person; a missing, damaged or wrongly formed list of known cameras. Then a quick run and its plan with four fakes whose display names and firmware texts hold the user name or the host name (one raw name in CJK), and the OpenCV block names and plan of the same fakes. Each test gives `private_terms` with made-up names; the autouse fixture gives no terms of the machine. | Each path, address, device id, ignorable code point and form of the user name or the host name gives `Camera vvvv:pppp`; the direction controls go; each possessive goes; the empty brackets go; the cut leaves no space at the end; the empty text gives `Camera vvvv:pppp`; the listed id gives `Mac built-in camera`; the OpenCV unit is `phone`; the short serial, the serial with a separator and the name of a person pass (the limits of 9.4); a bad list gives no list and one log line with no path; no summary name, `module`, cleanup row, notice, plan item, progress message or OpenCV block name holds a display name or a private text; the record has one row `nousb:<raw name>` for each camera with no USB id. |
 | T-CERT-168 | 3 OS, fakes [U Q1082]. A camera of the rate rows whose capture reads and accepts controls; a camera whose capture gives none; the plan. | Each has the four rows `auto`, `sweep`, `chosen`, `opencv-controls` in this order; the controls row is `record-only` with the control numbers and no auto numbers; each change is back; the last set is the camera's own auto exposure; an iPhone still has only its one row. |
 | T-CERT-162 | 3 OS, fakes [U Q1076]. A macOS run with a fake iPhone: one control that changes and comes back, one that refuses the change, one that cannot be read, one whose old value does not come back. | One `opencv-controls` row, `record-only`, with `measured_fps` and `brightness`; for each control `<c>_read`, `<c>_accepted`, `<c>_restored` as the fake gives them; `null` for the control that cannot be read and no set of it; each changed control was set back; the control that did not come back gives `release:<label>` `camera-not-restored`; the camera ends on its own auto exposure. |
 | T-CERT-186 | 3 OS, no git [U Q1183 to Q1187, Q1194, Q1198, Q1199] (3.5.16; `skellycam/tests/certify/test_source_tree.py`). Each case of `certify-tree-rule-cases.toml` through `source_tree.judge(listing, changes, ignored, rule)`, with the shared block of the rule file and the `[repo]` values of the case. | Each case gives its expected `tree_modified`. The test reads the cases file and holds no copy of a case. |

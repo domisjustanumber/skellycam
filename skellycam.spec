@@ -35,6 +35,9 @@ build_file = os.path.join('skellycam', 'build_info.json')
 if os.path.isfile(build_file):
     datas.append((build_file, 'skellycam'))
 
+# ── The list of known cameras of the camera names (specs/certify.md 9.4) ──
+datas.append((os.path.join('skellycam', 'core', 'camera', 'known_cameras.json'), os.path.join('skellycam', 'core', 'camera')))
+
 a = Analysis(
     ['skellycam/__main__.py'],
     binaries=binaries,

@@ -50,6 +50,35 @@ def test_lookup_failures_report_unknown_instead_of_raising(monkeypatch):
     assert connection.usb_link(None) == "unknown"
 
 
+def test_linux_reads_the_product_text_of_the_usb_device_above_the_video_interface(tmp_path):
+    """certify.md 9.4 rule 4: the sysfs file `product` of the USB device (the folder with `idProduct`)."""
+    camera = tmp_path / "class" / "video4linux" / "video2"
+    (camera / "device").mkdir(parents=True)
+    (camera / "idProduct").write_text("085c\n")
+    (camera / "product").write_text("C922 Pro Stream Webcam\n")
+    assert connection._linux_product_text("/dev/video2", sys_root=tmp_path) == "C922 Pro Stream Webcam"
+    assert connection._linux_product_text("/dev/video9", sys_root=tmp_path) is None
+
+
+def test_macos_reads_the_usb_product_name_by_the_location_id(monkeypatch):
+    """certify.md 9.4 rule 4: the IORegistry property `USB Product Name` of the `IOUSBHostDevice`."""
+    listing = plistlib.dumps([{"locationID": 0x14100000, "USB Product Name": "C922 Pro Stream Webcam"},
+                              {"locationID": 0x14200000}])
+    monkeypatch.setattr(connection.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=listing))
+    assert connection._macos_product_text("0x14100000046d0825") == "C922 Pro Stream Webcam"
+    assert connection._macos_product_text("0x14200000046d0825") is None
+    assert connection._macos_product_text("FaceTime HD Camera") is None
+
+
+def test_the_product_text_is_none_when_it_cannot_be_read(monkeypatch):
+    """certify.md 9.4 rule 4: a text that cannot be read is None, never an error."""
+    monkeypatch.setattr(connection.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(connection, "_linux_product_text", lambda path: (_ for _ in ()).throw(OSError("no sysfs")))
+    assert connection.usb_product_text("/dev/video0") is None
+    assert connection.usb_product_text(None) is None
+    assert connection._windows_product_text(r"\\?\root#image#0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}") is None
+
+
 def test_a_media_foundation_link_parses():
     """Detection on Windows gives the Media Foundation link as the path (windows-capture.md 7.2)."""
     match = connection.WINDOWS_DEVICE_PATH.match(
