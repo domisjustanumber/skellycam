@@ -363,6 +363,10 @@ class _ChildSession:
         self.process.start()
         self.tree: dict[int, psutil.Process] = {}  # each process of the tree that the caller has seen
         self.closed = False
+        self.waited = False  # the one wait of a stop for the end of the main process (9.3)
+        self.born = None  # the create time of the main process: rule 2 of the lookup (9.3)
+        with contextlib.suppress(psutil.Error):
+            self.born = psutil.Process(self.process.pid).create_time()
 
     def alive(self):
         # The sentinel, not `is_alive()`: `kill_tree` reaps the child with psutil, and on POSIX `is_alive()` of a child
@@ -375,6 +379,26 @@ class _ChildSession:
         with contextlib.suppress(psutil.Error):
             for process in psutil.Process(self.process.pid).children(recursive=True):
                 self.tree.setdefault(process.pid, process)
+
+    def _find_unseen(self):
+        """9.3: add the processes of the session child that `remember()` did not see, and their children. Windows keeps
+        the pid of a dead parent as the parent pid; on Linux and macOS this finds nothing after the death (Q1220)."""
+        try:
+            pid = self.process.pid  # rule 3: ValueError when the handle is closed, so the pid can be reused
+        except ValueError:
+            return
+        if self.born is None:
+            return
+        with contextlib.suppress(psutil.Error, OSError):
+            parents = psutil._ppid_map()  # private: one snapshot, held by the pin psutil==7.2.2 and T-CERT-219
+            for child, parent in parents.items():
+                if parent != pid or child in self.tree:  # rule 1
+                    continue
+                with contextlib.suppress(psutil.Error):
+                    process = psutil.Process(child)
+                    if process.create_time() >= self.born:  # rule 2: not an older orphan of a reused pid
+                        for found in [process, *process.children(recursive=True)]:
+                            self.tree.setdefault(found.pid, found)
 
     def ack(self, ok):
         self.acks.put(ok)
@@ -392,6 +416,12 @@ class _ChildSession:
                 kill_tree(self.process.pid)
             else:
                 self.process.kill()
+        if not self.waited:  # one wait for each session, not in each stop
+            self.waited = True
+            from multiprocessing.connection import wait
+            with contextlib.suppress(ValueError):  # a closed handle: the lookup finds nothing
+                wait([self.process.sentinel], timeout=EXIT_LIMIT_S)
+        self._find_unseen()
         if mode == "grace":
             with contextlib.suppress(psutil.Error):
                 psutil.wait_procs(self._left(), timeout=GRACE_S)
