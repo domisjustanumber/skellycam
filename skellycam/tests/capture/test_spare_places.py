@@ -88,7 +88,10 @@ def test_t_cap_183_an_unselect_and_a_select_do_not_reopen_a_dead_camera(monkeypa
     `retry_camera_ids` opens it again."""
     with capture_app(monkeypatch, [FakeScript(), FakeScript(removed_after_frame=120)]) as app:
         first, second = app.factory.camera_ids
-        ready_app_steps(app)
+        app.detect()
+        assert app.apply([app.config(first), app.config(second)]).status_code == 200
+        app.wait_state(first, "ready")
+        # no wait for `ready` of the second camera: on the virtual clock its time in `ready` can be shorter than one poll
         app.wait_state(second, "dead")
         def opens_now():
             return {camera_id: app.factory.logs[camera_id].opens.value for camera_id in (first, second)}
