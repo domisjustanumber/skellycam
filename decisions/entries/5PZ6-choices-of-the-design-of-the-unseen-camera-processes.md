@@ -20,12 +20,10 @@ design is in `specs/certify.md` 9.3 (the bullet "The camera processes that the c
    processes: an error never stops the grace wait, the kill, phase G or the report.
 5. **The seam of the test.** T-CERT-218 replaces `_ChildSession.remember` with a no-op, so the lookup is not in
    `remember()`. The test kills the processes that it kept in a `finally`.
-6. **Linux and macOS until the answer.** The same code runs and finds nothing. The row of T-CERT-218 for Linux and
-   macOS is not decided: it waits for the answer of the user (Q1220). No loosened test without that answer (rule
-   Q912). Until the answer, T-CERT-218 has the condition `skipif(sys.platform != "win32")` with a reason that
-   names Q1220, as the other Windows-only tests of `skellycam/tests/certify/` do. The supervisor shows this
-   condition to the user.
-7. **Open question for the user** (Q1220). On Linux and macOS the system gives an orphan to pid 1 or to
+6. **Linux and macOS.** The same code runs and finds nothing. The user answered Q1220 with option (C)
+   ([ADR-Y49B](Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md)). T-CERT-218 has no skip and no expected-fail mark. On Linux and macOS it asserts rule 1 of
+   ADR-Y49B: the camera process ends at its heartbeat limit, within 30 s of the crash.
+7. **Question for the user** (Q1220, answered with (C) by [ADR-Y49B](Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md); (A) and (B) are not built). On Linux and macOS the system gives an orphan to pid 1 or to
    a subreaper when its parent ends [NV]. A lookup by the parent pid after the death then finds nothing. A more
    frequent `remember()` and a snapshot at the death leave a gap, so they are not correct. The options:
    - (A) The session child calls `os.setsid()` at its start, before it starts a camera process. Each camera

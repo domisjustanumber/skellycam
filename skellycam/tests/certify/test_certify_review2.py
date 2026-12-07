@@ -216,18 +216,29 @@ def test_review2_n11_the_next_run_deletes_a_left_work_folder(monkeypatch, tmp_pa
 # 9.3: the camera processes that the caller did not see (Q1218, ADR-8V1N, ADR-5PZ6)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skipif(sys.platform != "win32",
-                    reason="the method for Linux and macOS is not decided: question Q1220 of ADR-5PZ6")
+UNSEEN_END_LIMIT_S = 30.0  # POSIX: the open delay of 4 s + the heartbeat limit of 10 s + the close, with margin
+
+
+def _runs(process):
+    """A zombie counts as ended: on POSIX a dead process stays in the table until its parent reaps it."""
+    try:
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.Error:
+        return False
+
+
 def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_see(monkeypatch, tmp_path):
-    """T-CERT-218, 9.3, 9.5: the crash of N4 with `remember` a no-op. The stop finds the camera process below the dead
-    session child and ends it, so the work folder goes. A child of the test process that starts after the session child
-    (so rule 1, the parent pid, protects it, not rule 2) is not touched."""
+    """T-CERT-218, 9.3, 9.5: the crash of N4 with `remember` a no-op. Windows: the stop finds the camera process below
+    the dead session child and ends it before `run()` returns. Linux and macOS (ADR-Y49B rule 1): no change; the
+    orphan gets a new parent, the camera process can still run at the return and ends at its heartbeat limit. On
+    each system the work folder goes, and a child of the test process that starts after the session child (so rule 1
+    of the lookup, the parent pid, protects it, not rule 2) is not touched."""
     run = product(RUN)
     monkeypatch.setattr(run._ChildSession, "remember", lambda self: None)  # the caller sees no camera process
     factory = FakeSourceFactory([good(open_delay_s=4.0)])
     (label,) = labels(factory.device_infos())
     known = {child.pid for child in psutil.Process().children()}
-    kept, killed, others = [], [], []
+    kept, killed, others, crashed = [], [], [], []
 
     def kill_session_child():
         other = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(300,), daemon=True)
@@ -238,6 +249,7 @@ def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_se
             try:
                 if child.pid not in known and "spawn_main" in " ".join(child.cmdline()):
                     kept.extend(child.children(recursive=True))
+                    crashed.append(time.monotonic())
                     child.kill()
                     killed.append(child.pid)
             except psutil.Error:
@@ -246,12 +258,21 @@ def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_se
         at_open = AtOpen(factory.logs[factory.camera_ids[0]], label, kill_session_child)
         report = run.run("quick", at_open.progress, devices=factory.device_infos(), source_factory=factory,
                          budget_s=AtOpen.BUDGET_S, **paths(tmp_path))
-        left = [p.pid for p in kept if p.is_running()]
+        left = [p.pid for p in kept if _runs(p)]
+        folders = list((tmp_path / "recordings").glob("skellycam-certify-*"))
         at_open.check()
         assert len(killed) == 1 and kept, (killed, kept)
-        # (the kept processes that still run, the cleanup reasons): today's code gave ([<camera pid>], [..., "not-deleted"])
-        assert (left, [c["reason"] for c in report["cleanup"]]) == ([], ["camera-not-restored"])
-        assert not list((tmp_path / "recordings").glob("skellycam-certify-*"))
+        reasons = [c["reason"] for c in report["cleanup"]]
+        if sys.platform == "win32":
+            # (the kept processes that still run, the cleanup reasons): the code before the lookup gave
+            # ([<camera pid>], [..., "not-deleted"])
+            assert (left, reasons) == ([], ["camera-not-restored"])
+        else:
+            assert reasons == ["camera-not-restored"]
+            while (left := [p.pid for p in kept if _runs(p)]) and time.monotonic() < crashed[0] + UNSEEN_END_LIMIT_S:
+                time.sleep(0.2)
+            assert left == [], f"kept processes run {UNSEEN_END_LIMIT_S} s after the crash: {left}"
+        assert folders == []
         assert len(others) == 1 and others[0].is_alive()
     finally:
         for process in kept:
