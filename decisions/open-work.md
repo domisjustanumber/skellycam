@@ -86,8 +86,10 @@ task. Delete an item when its work is done. The PR that closes an item records t
     935, `test_certify_opencv_rate.py` about line 505.
   - Camera processes that the caller did not see (Q1218,
     [ADR-8V1N](entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)): built
-    for Windows ([ADR-5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) proposed).
-    Open: Linux and macOS, Q1220 (its item 7).
+    ([ADR-5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) proposed).
+  - [ADR-Y49B](entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md): list the
+    OpenCV parts of certify and ask the user what goes (rule 3). After 2.0.0 pre: the native control tests of
+    the full level (rule 4).
 - **Camera names of 9.4** (merged from `dom/name-filter`;
   [ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
   [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Open: build the record-only check
