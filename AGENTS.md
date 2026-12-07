@@ -107,6 +107,7 @@ A marker gives the condition under which a test runs, for example `pace`, `captu
 
 Pin each Python package, npm package, git revision, CI action and toolchain to one exact version.
 Use `==` for Python. Do not use a version range.
+Pin a CI action to its full commit SHA.
 Python is `==3.13.18` (`pyproject.toml`).
 Do not change code that your task does not need.
 SkellyCam must stay usable alone. No file in `skellycam/`, also a test, imports `freemocap`, `skellytracker` or

@@ -167,7 +167,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
   front matter `description` of the streaming page and the feature text of `content.config` (`preview-4b.md` 5.9).
   `docs/core/generic-usb-cameras.mdx` and the technical pages of skellycam-docs still describe OpenCV; Media
   Foundation is the Windows default, with the translations (ADR-EK5S item 7).
-- **Recently opened folders** (`player.md` 5.10): by hand, not done: the dialog start folder, the `api.ts` wiring, the
+- **Recently opened folders** (`player.md` 5.10; Q946 is decided in
+  [ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): by hand, not done: the dialog start folder, the `api.ts` wiring, the
   section, an offline drive on Linux and macOS. The user answers [ADR-FHP6](entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md).
 - **The user decides** these UI gaps: Q1092 ([ADR-60YZ](entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)
   item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079

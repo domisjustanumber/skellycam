@@ -214,7 +214,12 @@ summary = take.finish(results, *, frame_count, ended_by_error=None) -> TakeSumma
 - Added on 2026-11-20 [C6DE D3]: `start_take` refuses a take folder on a file system with a file size
   limit of 4 GiB (FAT12, FAT16, FAT32: `FAT…` on Windows, `vfat` or `msdos` on Linux, `msdos` on
   macOS). exFAT is accepted. The text names the file system and the limit. When the file system
-  cannot be found, `start_take` logs a warning and goes on.
+  cannot be found, `start_take` logs a warning and goes on. The refused types are `fat`, `fat12`, `fat16`,
+  `fat32`, `vfat`, `msdos` and `umsdos`, in any letter case. A FUSE mount (`fuseblk`) is not refused, because its
+  file system is not known. The detection uses the standard library only: `ctypes` on Windows
+  (`GetVolumePathNameW`, `GetVolumeInformationW`) and on macOS (`f_fstypename` of `statfs`), and on Linux the
+  mount point of the longest prefix in `/proc/self/mountinfo`
+  ([ADR-C6DE](../decisions/entries/C6DE-stall-as-no-progress-limits-and-no-fat-disk.md)).
 - `camera_spec` gives the picklable `CameraTakeSpec` of one camera: the paths of its MKV and CSV,
   the header values of 6.5, the mode size, the layout, the queue size and the stall limit.
 - `finish` takes one `CameraTakeResult` or `None` for each camera, and the frame count of the take.

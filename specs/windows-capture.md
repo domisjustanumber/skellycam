@@ -1909,6 +1909,9 @@ Run rules [agent 2]:
 - T-CAP-179 runs only before the last commit of phase 3. That commit deletes it with the setting.
   T-CAP-43 is replaced by T-CAP-179 on 2026-12-01; its row stays for the record.
 - T-CAP-76 comes in the last commit of phase 3. It runs only after that commit.
+- A test that raises on purpose inside a thread has the narrow mark
+  `filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")`, only on the test or on its parameter
+  [U Q950] ([ADR-318R](../decisions/entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 9).
 
 The pass thresholds that this table adds to the decisions (for example the times of T-CAP-03 and
 T-CAP-36) are [agent 41]. They can be changed when the tests are written.
