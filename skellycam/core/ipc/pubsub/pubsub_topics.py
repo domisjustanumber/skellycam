@@ -14,6 +14,7 @@ from skellycam.core.types.type_overloads import TopicPublicationQueue, CameraIdS
 class DeviceExtractedConfigMessage(TopicMessageABC):
     extracted_config: CameraConfig
     control_change_failed: str | None = None  # the text of a failed live change (11.2, U14)
+    warnings: list | None = None  # the focus and gain items of a live change, for the response (11.5.4)
 
 
 @dataclass

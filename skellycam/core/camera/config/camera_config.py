@@ -111,6 +111,18 @@ class CameraConfig(BaseModel):
                     "a value yet (specs/camera-requests.md 1.3a).",
     )
 
+    focus: int | None = Field(
+        default=None,
+        description="The manual focus. None: the open turns auto focus off at the value that the camera reads "
+                    "(specs/windows-capture.md 11.5.2, 11.5.4). The config stores the read-back of each open.",
+    )
+
+    gain: int | None = Field(
+        default=None,
+        description="MANUAL: the gain to set; None leaves the gain as the camera reads it. AUTO: the held gain of the "
+                    "exposure search (specs/windows-capture.md 11.5.5). The config stores the read-back of each open.",
+    )
+
     framerate: float = Field(default=DEFAULT_FRAMERATE,
                              description="The frame rate of the camera (in frames per second), default to `0` to use camera's default framerate and run frame loop as quick as it'll go. ")
 

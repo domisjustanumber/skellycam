@@ -44,6 +44,7 @@ class OpenCVSource:
     timing_steps = OPENCV_STEPS  # capture-timings.md 5.4; the loop writes `jpeg_encode`
     timing_set = OFF_SET  # the loop gives each open source its own set (5.1)
     open_retries = OPEN_RETRIES  # the retries of a failed open or first read; certify.md 10.8 sets 0 on its source
+    takes_focus_gain = False  # windows-capture.md 11.5.1, 11.5.7 [8KWZ 24]: no focus or gain write in step 3c
 
     def __init__(self, config: CameraConfig):
         self.config = config
