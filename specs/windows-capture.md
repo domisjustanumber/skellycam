@@ -2231,8 +2231,8 @@ Limits produced by the fake source:
 
 - The first-frame limit (6.4) and the bounded-call limit (6.6) are inside the `open` and the calls of
   each source. With the fake source, the fake produces them: it waits `FIRST_FRAME_TIMEOUT_S` and
-  `BOUNDED_CALL_LIMIT_S` as a source does, then raises its failure. Thus T-CAP-80, T-CAP-40, T-CAP-82
-  and T-CAP-85 check how the loop, the camera process and the main process handle the failure.
+  `BOUNDED_CALL_LIMIT_S` as a source does, then raises its failure. Thus T-CAP-80, T-CAP-40, T-CAP-82,
+  T-CAP-85 and T-CAP-302 check how the loop, the camera process and the main process handle the failure.
   This handling does not depend on the length of the wait. Thus the tests of `test_hangs.py` give the fake a
   hang of 1.5 s (`FakeScript.hang_s`), and T-CAP-80 gives it a first-frame limit of 0.5 s and checks that
   `FIRST_FRAME_TIMEOUT_S` is 5.0 [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) [ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md).
@@ -2459,6 +2459,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-266 | 3a | fake | As T-CAP-264: an apply that opens P waits in a stand-in open; a rescan; an automatic Detect. Then P in `opening_camera_ids` (one group runs at a time, so the test puts it there) and an apply that needs a detection. Prevents: a camera that is being opened is read by a detection that is not the Detect of the user (review of the fix round, item 2). | The rescan, the automatic Detect and the detection of the apply each hold P (7.6 items 13, 17) [31CX 6]. |
 | T-CAP-267 | 3a | fake | A stand-in group with A `too_slow`, F `failed`, H `failed` and in `hung_camera_ids`; the real `fall_back` with A, F and H as `slow`, then the real start of the fall back of the watch; the apply records its retry list. Prevents: a fall back that starts a hung camera, or a camera that no detection holds (review of the fix round, item 3). | The fall back inside an apply retries A and F, not H; the fall back of the watch retries no camera (7.6 items 17, 19; `camera-requests.md` 2.4a items 3, 5) [31CX 6]. |
 | T-CAP-268 | 3a | fake | A real `CameraGroupManager`; its `_create_and_start` makes a real `CameraGroup` (no IPC, no camera process) with A and H `failed`; then a Detect of the user whose first pass hangs on H; a removal of H; a second hang of H; `fall_back` with A and H after each step. Prevents: a group that does not see a later hang, because the manager rebinds the set or the group has its own set (review of the fix round, item 1). | The retry list is A, then A and H after the release, then A after the second hang (7.6 items 16, 18, 19) [31CX 6]. |
+| T-CAP-302 | 3a | fake | One fake camera in a PROCESS worker with `hang_at="set_controls"`, `hang_s` 1.5 s and `hold_first_change`. The main-process stall watch is off. A live exposure change holds the next read of the loop thread for 60 s. Then the periodic control read hangs on the control thread (6.6, 11.4) [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) section 5, Q1288. | The control thread ends the process: the exit code is 1 within 15 s, and the loop thread makes no pass from the arm of the hang to the exit. The status has `hung` true and a failure with stage `streaming` and code `hung`. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -2532,7 +2533,7 @@ sharpness before (16.8, [AP5N 12]).
 | D7 | T-CAP-45, T-CAP-46 |
 | D8 | T-CAP-76, T-CAP-179 (T-CAP-43 until 2026-12-01) |
 | D9 | T-CAP-09, T-CAP-10, T-CAP-67 |
-| D10 | T-CAP-40, T-CAP-48, T-CAP-80, T-CAP-82, T-CAP-85 |
+| D10 | T-CAP-40, T-CAP-48, T-CAP-80, T-CAP-82, T-CAP-85, T-CAP-302 |
 | D11 | T-CAP-24, T-CAP-51 |
 | D12 | T-CAP-52 (opens by path); no index call exists in the source |
 | D13 | T-CAP-19, T-CAP-22, T-CAP-23, T-CAP-56 |
@@ -2845,6 +2846,7 @@ Reasons:
 | T-CAP-266 | runs | runs | runs |
 | T-CAP-267 | runs | runs | runs |
 | T-CAP-268 | runs | runs | runs |
+| T-CAP-302 | runs | runs | runs |
 
 Short form: Windows runs 107 tests, Linux 89 and macOS 89. 7 Windows hardware tests have a counterpart
 on Linux and macOS. 14 tests have no counterpart there until phase 7 (reasons a, b, d, e), and 4 tests
