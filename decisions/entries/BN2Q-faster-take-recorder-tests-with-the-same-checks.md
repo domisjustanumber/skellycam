@@ -24,9 +24,7 @@ change.
    the last beat was 0 s to 1 s before the stop, so the age at the end was 9.0 s to 15.0 s. The new bound is
    stronger on the two sides. The time for the end after the timeout is 4.0 s, as in the worst case before.
 3. `warm_up_frames=20` (approved "20-frame warm-up") in the tests of `test_connection.py` that start cameras in
-   real time: T-REC-44, the shutdown endpoint with PROCESS workers, the dead server (two cases), the busy main
-   process, the stop that costs no source frame, the slow stop, the kept last frame, the lost heartbeat, the stale
-   request, the heartbeat that comes back at once, and the shutdown within its bound. Each script is a plain
+   real time: T-REC-44 and 11 more (the shutdown endpoint only with PROCESS workers). Each script is a plain
    `FakeScript()` or an MJPG mode. None is on the list beside `FakeSourceFactory.warm_up_frames`. The test of a
    camera that loses the heartbeat at its start (0.05 s, it fails at the first read) and the THREAD tests on the
    virtual clock do not change.
@@ -38,8 +36,7 @@ change.
 6. `jpeg_tools.pattern` keeps the gradient of each size as a read-only uint8 array (`_gradient`) and adds the index
    term with uint8 addition, which is `(a + b) % 256`. `synthetic_jpeg` has `functools.lru_cache(maxsize=256)`. The
    bytes do not change. The repeat check of `test_helpers.py` compares the cached bytes with bytes made again
-   (`__wrapped__`). A new test, `test_pattern_equals_its_first_formula`, compares `pattern` with its first formula
-   (channels 1 and 3, sizes 640x480, 1278x719, 64x48 and 9x7, index up to 10000), two calls each.
+   (`__wrapped__`). A new test, `test_pattern_equals_its_first_formula`, compares `pattern` with its first formula.
 7. `_wait_for_rows` in `test_take_end_cancel.py` replaces the fixed wait of 1.5 s after the record start, in
    `test_take_end_cancel.py` and in `_run` of `test_second_ctrl_c.py`. It waits until exactly 2 timing sidecars
    in the take have 10 rows or more each. Before, no check showed that the take recorded before the stop.
@@ -62,9 +59,8 @@ change.
   4896 arrays equal the first formula (8 sizes, from 1x1 to 1920x1080; indices 0 to 299 and 511 to 123457; 1 and 3
   channels), and 120 JPEGs of `synthetic_jpeg` are byte-equal (6 layouts, 4 sizes). Time of one 640x480 frame:
   13.2 ms before, 2.0 ms after.
-- Code facts at 1b52275b8: the writer of the heartbeat is the one thread `WorkerRegistry-Heartbeat`
-  (`worker_registry.py`, `_heartbeat_loop`); the CSV of a camera opens with `buffering=0` (`camera_writer.py`); the
-  paced mode of `child_writer.py` makes its frame pool before the timed loop, so the benchmarks do not change.
+- Code facts at 1b52275b8: one thread writes the heartbeat (`worker_registry.py`); the CSV opens with
+  `buffering=0` (`camera_writer.py`); `child_writer.py` makes its frame pool before its timed loop.
 
 ## Alternatives rejected
 
@@ -78,7 +74,6 @@ change.
    about 10 s more. They are not built.
 2. `recorder_slow` on `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished`
    (21 s) and on T-REC-31 (12 s). The approved item names only `test_second_ctrl_c.py`.
-3. No test shows that the control thread ends a hung camera process itself. A mutant without its `hard_end` call
-   (`camera_loop.py`, the hung branch of the control thread) passes T-REC-44, before and after this entry: the
-   fake hangs only `set_controls`, so the next pass of the loop ends the process. A fake hang that also blocks
-   the reads would cover it.
+3. No test shows that the control thread ends a hung camera process itself. Without its `hard_end` call, T-REC-44
+   still passes (before and after this entry): the next pass of the loop ends the process. A fake hang that also
+   blocks the reads would cover it.
