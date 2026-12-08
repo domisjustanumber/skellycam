@@ -170,6 +170,9 @@ repeat them:
 - The commit: `fd41818e472f93325f833eed15184bb4c51d879b`. These links resolve only after the
   owner approves the push of the skellyspecs branch `dom/v1-player-rules`.
 
+A text of skellyspecs that tells of the conversion of old recordings names only skellysync as the converter
+[U Q848, [ADR-88HQ](../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) item 7].
+
 These rules left this spec in revision 6. Revision 5 had them in its sections 2.1 to 2.4, 6.1, 6.3,
 6.4, the edit-list row of 3.7 and rows of 8.1:
 

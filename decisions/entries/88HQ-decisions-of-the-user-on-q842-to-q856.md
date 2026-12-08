@@ -1,7 +1,7 @@
 # 88HQ — Decisions of the user on Q842 to Q856
 
-**Status:** accepted, 2026-11-26 (user; the coordinator asked the questions and relayed the answers; commit to
-dom/answers-q842).
+**Status:** absorbed into [`specs/certify.md#209-the-control-read-during-a-take-q811-q843-q844`](../../specs/certify.md#209-the-control-read-during-a-take-q811-q843-q844), [`specs/windows-capture.md#222-rules-of-step-3b`](../../specs/windows-capture.md#222-rules-of-step-3b), [`specs/player-legacy.md#21-the-v1-file-rules-are-in-skellyspecs`](../../specs/player-legacy.md#21-the-v1-file-rules-are-in-skellyspecs), [`specs/player-legacy.md#52-what-goes-and-when-agent-12-q800-a-agent-53`](../../specs/player-legacy.md#52-what-goes-and-when-agent-12-q800-a-agent-53), [`specs/unix-capture.md#410-main-process-stall-watch-u`](../../specs/unix-capture.md#410-main-process-stall-watch-u), [`specs/player.md#53-which-folders-open-l7-agent-6`](../../specs/player.md#53-which-folders-open-l7-agent-6), [`specs/player.md#84-the-label-and-the-overlay-e6-agent-24`](../../specs/player.md#84-the-label-and-the-overlay-e6-agent-24), [`.claude/skills/supervise-lanes/SKILL.md#merge-and-push`](../../.claude/skills/supervise-lanes/SKILL.md#merge-and-push), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-26 (user; the coordinator asked the questions and relayed the answers; commit to
+dom/answers-q842).)
 
 ## Decision
 
