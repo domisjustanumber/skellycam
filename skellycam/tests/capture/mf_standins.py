@@ -13,7 +13,8 @@ Cases: `diagnostics`; `restore` (the restore at the close, on by default); `rest
 HRESULT in `OnReadSample` before the close); `after-hang` (the `Set` of gain does not return); `restore-hangs`
 (the restore `Set` of gain does not return); `loop-failed` (the close of a camera whose loop failed); `timings`
 (the bracket `camera_sample_copy` of the callback, specs/capture-timings.md 3.1, on a clock that adds 1000 ns at
-each read).
+each read); `focus-gain` and `focus-fails` (T-CAP-286: focus and gain in auto at the open; in `focus-fails` the
+`Set` of focus at the open gives `E_FAIL`).
 """
 
 import ctypes
@@ -34,9 +35,9 @@ class Calls(list):
 class Control:
     """IAMCameraControl or IAMVideoProcAmp: {property: [value, flags]}."""
 
-    def __init__(self, calls, kind, values, fail_sets=(), hang_sets=(), ranges=None):
+    def __init__(self, calls, kind, values, fail_sets=(), hang_sets=(), ranges=None, log_gets=False):
         self.calls, self.kind, self.values, self.fail_sets, self.sets = calls, kind, values, fail_sets, 0
-        self.hang_sets, self.ranges = hang_sets, ranges or {}
+        self.hang_sets, self.ranges, self.log_gets = hang_sets, ranges or {}, log_gets
 
     def GetRange(self, prop, low, high, step, default, caps):  # noqa: N802
         if prop not in self.ranges:
@@ -46,6 +47,8 @@ class Control:
         return 0
 
     def Get(self, prop, value, flags):  # noqa: N802 - COM name
+        if self.log_gets:
+            self.calls.add("get", self.kind, prop)
         if prop not in self.values:
             return E_FAIL
         value._obj.value, flags._obj.value = self.values[prop]
@@ -135,6 +138,10 @@ def install(case):
     hang = {"after-hang": ((9, 1),), "restore-hangs": ((9, 2),)}.get(case, ())
     procamp = Control(calls, "procamp", {9: [10, 2]}, fail_sets=((9, 2),) if case == "restore-fails" else (),
                       hang_sets=hang)
+    if case.startswith("focus"):  # T-CAP-286: focus (6) auto at 30 and gain (9) auto at 12; "focus-fails": E_FAIL
+        camera = Control(calls, "camera", {4: [-6, 1], 6: [30, 1]}, ranges={4: (-13, -1, 1, -6, 3), 6: (0, 250, 5, 30, 3)},
+                         fail_sets=((6, 2),) if case == "focus-fails" else (), log_gets=True)
+        procamp = Control(calls, "procamp", {9: [12, 1]}, ranges={9: (0, 255, 1, 128, 3)}, log_gets=True)
     reader = {}
 
     def create_reader(media_source, callback, stage):
@@ -169,6 +176,8 @@ def run(case):
                                                             set_restore_record=lambda record: store.update(r=record))
     if case.startswith("auto-open"):
         return auto_open(mf, camera_id, calls, int(case.split(":")[1]))
+    if case.startswith("focus"):
+        return focus_open(mf, camera_id, calls)
     source = mf.MediaFoundationSource()
     if case == "timings":
         import itertools
@@ -228,6 +237,37 @@ def auto_open(mf, camera_id, calls, held):
     source.close()
     return dict(error=error, exposure=loop.config.exposure, exposure_range=source.exposure_range(),
                 sets=[call[1:] for call in calls if call[0] == "set"])
+
+
+def focus_open(mf, camera_id, calls):
+    """T-CAP-286: the calls of an open of the shared loop (windows-capture.md 9.1 step 5, 11.5.2, 11.5.5) on the real
+    Media Foundation source over the stand-ins: the read, the exposure set, then focus and gain with auto off and no
+    value. A restore keeper adds each record that the source writes to the calls ("record")."""
+    from types import SimpleNamespace
+
+    from skellycam.core.camera.capture import source as shared
+    from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest, ControlSetting
+
+    store = {"r": {}}
+
+    def keep(record):
+        store["r"] = record
+        calls.add("record", record)
+    shared.RESTORE_RECORDS[camera_id] = SimpleNamespace(restore_record=lambda: store["r"], set_restore_record=keep)
+    source = mf.MediaFoundationSource()
+    source.open(CaptureRequest(camera_id=camera_id, width=640, height=480, framerate=30.0))
+    source.set_controls({})
+    source.set_controls({"exposure": ControlSetting(auto=False, value=-7)})
+    result = {}
+    for name in ("focus", "gain"):
+        try:
+            source.set_controls({name: ControlSetting(auto=False, value=None)})
+        except CaptureFailure as failure:
+            result[f"{name}_failure"] = failure.code
+    result["ranges"] = getattr(source, "control_ranges", lambda: None)()
+    calls.add("close")
+    source.close()
+    return dict(calls=calls, diagnostics=source.diagnostics(), record=store["r"], **result)
 
 
 if __name__ == "__main__":

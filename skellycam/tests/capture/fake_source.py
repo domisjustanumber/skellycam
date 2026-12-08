@@ -324,7 +324,15 @@ class FakeScript:
     burst: tuple | None = None  # (first, last): put together at the arrival time of `last`
     cut_off_frames: tuple = ()  # frames whose JPEG has no EOI
     sample_offset_ms: float | None = -4.0  # sample time = arrival + offset; None: no sample time
-    controls: tuple = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 30))
+    # focus reads auto off by default: an open with `focus: None` then makes no focus write (16.8 item 9) [8KWZ 31]
+    controls: tuple = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30))
+    control_ranges: tuple = ()  # (name, min, max, step, default, auto_supported) items of `control_ranges()` (11.5.1)
+    refuse_auto_off: tuple = ()  # control names whose set with auto=False raises; (name, n): only the n-th such set
+    sticky_auto: tuple = ()  # control names whose set with auto=False succeeds, and whose read still gives auto on
+    hang_on_control: str | None = None  # a set that names it hangs when the hang is armed, after `changed()` (16.8 item 5)
+    exit_on_control: str | None = None  # the first set that names it ends the process with os._exit(3) after `changed()`
+    moves_before_write: tuple | None = None  # (name, value): the read before `changed()` of the first write of name gives value
+    takes_focus_gain: bool = True  # the attribute of 11.5.1
     reset_on_stream: tuple = ()  # (name, value): the camera sets this when the stream starts (C930e)
     keeps_controls: bool = False  # the camera keeps its control values from one open to the next (THREAD workers)
     reopen_shift: tuple = ()  # (name, delta): with keeps_controls, a later open reads a manual value moved by delta (C930e)
@@ -350,7 +358,7 @@ class FakeScript:
     # - T-CERT-133: the hang at the close must outlast the 3.0 s join of the group close (the product then ends the
     #   process); a short hang takes the hard_end path.
     # - T-CERT-159: the 2.0 s silence limit of the probe child must end the hang.
-    # - review2 N2: its cancel 1.5 s after the hang must come while the hang runs.
+    # - review2 N2: the cancel must come while the hang runs.
     # - T-REQ-63 and test_helpers.py (the 5 s hang of the fake): virtual clock, nothing to gain.
     # - T-CAP-80: the first-frame limit, not a hang.
     hang_s: float | int | None = None  # int too: beartype refuses an int for a float
@@ -392,6 +400,9 @@ class FakeLog:
         self.taken = []  # frame numbers that read_frame returned, of the last open
         self.first_sfn_after_readback = None  # the next frame number at the first set with changes
         self.device_controls = None  # the controls that a camera with `keeps_controls` keeps between opens
+        self.exited = multiprocessing.Value("b", 0)  # `FakeScript.exit_on_control` ended a process of this camera
+        self.moved = set()  # the names of `FakeScript.moves_before_write` that moved
+        self.auto_off_sets = {}  # name -> the count of sets with auto=False (`FakeScript.refuse_auto_off`)
 
     def arm_hang(self):
         self.hang_armed.value = 1
@@ -609,13 +620,40 @@ class FakeSource:
                     self.slow_finished_ns = None
                 faults = self.script.live_set_faults
                 fault = faults[self._live_changes - 1] if self._live_changes <= len(faults) else None
+            moves = self.script.moves_before_write
+            if moves and moves[0] in changes and moves[0] not in self.log.moved:
+                self.log.moved.add(moves[0])
+                self._controls[moves[0]][2] = moves[1]  # a lens that hunts with auto focus on
+            # 11.5.3 item 5: one read resolves a None value before `changed()`, and the write uses that same value
+            changes = {name: type(setting)(auto=setting.auto, value=self._controls[name][2])
+                       if setting.value is None and name in self._controls else setting
+                       for name, setting in changes.items()}
             if self._restore is not None:
                 exposure = self.exposure_range()
-                self._restore.read(self._read_back(), {"exposure": (exposure or (0, 0, None))[2]},
-                                   {"exposure": exposure[:2]} if exposure else None)
+                ranges = self.control_ranges()
+                lows = {**({"exposure": exposure[:2]} if exposure else {}), **{n: r[:2] for n, r in ranges.items()}}
+                self._restore.read(self._read_back(), {"exposure": (exposure or (0, 0, None))[2],
+                                                       **{n: r[2] for n, r in ranges.items()}}, lows or None)
                 self._restore.changed(changes)
+            if self.script.exit_on_control in changes and not self.log.exited.value:
+                self.log.exited.value = 1
+                os._exit(3)  # a kill between the ask and the read-back (16.8 item 7)
+        if self.script.hang_on_control in changes and (self.script.hang_armed or self.log.hang_armed.value):
+            self._hang("set_controls", "set controls")  # after `changed()`, before the write; outside the lock
+        with self._lock:
             if fault == "error":
                 raise types.CaptureFailure("set controls", "the camera refused the value")
+            for name, setting in changes.items():
+                if not setting.auto and name in {item if isinstance(item, str) else item[0]
+                                                 for item in self.script.refuse_auto_off}:
+                    count = self.log.auto_off_sets[name] = self.log.auto_off_sets.get(name, 0) + 1
+                    if name in self.script.refuse_auto_off or (name, count) in self.script.refuse_auto_off:
+                        raise types.CaptureFailure("set controls", f"the camera refused auto off for {name}")
+            for name, low, high, step, *_ in self.script.control_ranges:
+                setting = changes.get(name)
+                if setting is not None and setting.value is not None and (
+                        not low <= setting.value <= high or step > 0 and (setting.value - low) % step):
+                    raise types.CaptureFailure("set controls", f"{name} {setting.value} is out of range")
             low, high = (self.script.exposure_range or (None, None))[:2]
             setting = changes.get("exposure")
             if setting is not None and setting.value is not None and self.script.raise_on_set:
@@ -631,7 +669,8 @@ class FakeSource:
                 control = self._controls.get(name)
                 if control is None or not control[0]:
                     raise types.CaptureFailure("set controls", f"no {name} control")
-                control[1] = bool(setting.auto)
+                if setting.auto or name not in self.script.sticky_auto:
+                    control[1] = bool(setting.auto)
                 if setting.value is not None:
                     control[2] = int(setting.value)
                 if fault and fault.startswith("readback:"):
@@ -650,7 +689,8 @@ class FakeSource:
                 self._restore.after_set(state)
             return state
 
-    def close(self, restore=True):
+    def close(self, restore=True, keep=()):
+        """`keep`: control names that the restore leaves as they are (a reopen, windows-capture.md 11.5.3 item 6)."""
         self._event("close", None)
         t0 = time.perf_counter_ns()
         with self._lock:
@@ -661,7 +701,10 @@ class FakeSource:
         # the restore of 4.7, before the stream stops; never after a wedge (as Media Foundation) [Z7F3]
         if restore and self._restore is not None and self._opened and (
                 not self._ended or self._error_code not in WEDGE_CODES):
-            self._restore.restore(self.set_controls)
+            if keep:
+                self._restore.restore(self.set_controls, keep)
+            else:
+                self._restore.restore(self.set_controls)
         if self.script.close_delay_s:
             self._wait(self.script.close_delay_s)
         self._stop.set()
@@ -685,6 +728,14 @@ class FakeSource:
             return None
         low, high, *step = self.script.exposure_range
         return (low, high, step[0] if step else 1)
+
+    def control_ranges(self):
+        """name -> (min, max, step, default, auto_supported) of `FakeScript.control_ranges` (11.5.1)."""
+        return {name: tuple(values) for name, *values in self.script.control_ranges}
+
+    @property
+    def takes_focus_gain(self):
+        return self.script.takes_focus_gain
 
     @property
     def replaced_count(self):
@@ -756,6 +807,9 @@ class FakeSource:
     def _maybe_hang(self, call, stage):
         if self.script.hang_at != call or not (self.script.hang_armed or self.log.hang_armed.value):
             return
+        self._hang(call, stage)
+
+    def _hang(self, call, stage):
         self.log.hang_armed.value = 0
         self.log.hang_started_ns.value = time.perf_counter_ns()
         self._event("hang", call)

@@ -189,6 +189,36 @@ def test_t_req_15_no_auto_set_outside_the_close_and_the_exposure_range():
 
 
 
+@pytest.mark.parametrize("case", ["focus-gain", "focus-fails"])
+def test_t_cap_286_focus_and_gain_auto_off_at_the_open_and_their_restore(case):
+    """T-CAP-286, windows-capture.md 11.5.2, 11.5.3 items 4 and 5, 11.5.5: focus reads auto 30 and gain reads auto 12.
+    The open sets `Set(CameraControl_Focus, 30, Flags_Manual)` and `Set(VideoProcAmp_Gain, 12, Flags_Manual)` after the
+    exposure `Set`, each after a `Get` of the same control. The record holds the ask of focus with the value of that
+    `Get`, and no other `Get` of focus comes between the record and the `Set` (one read). The close sets focus, gain,
+    then exposure back to auto, before the flush. With `E_FAIL` at the focus `Set`, the open goes on, and the close
+    sets the state found of focus (auto, 30). `control_ranges()` gives the range of each control."""
+    result = run_case(case)
+    calls = result["calls"]
+    close = calls.index(["close"])
+    steps = [call for call in calls[:close] if call[0] != "record"]
+    opened = [call[1:] for call in steps if call[0] == "set"]
+    assert opened == [["camera", 4, -7, 2], ["camera", 6, 30, 2], ["procamp", 9, 12, 2]], calls
+    for item in opened[1:]:
+        at = steps.index(["set", *item])
+        assert steps[at - 1] == ["get", *item[:2]], steps
+    focus_set = calls.index(["set", "camera", 6, 30, 2])
+    record_at = max(i for i, call in enumerate(calls[:focus_set]) if call[0] == "record")
+    assert calls[record_at][1]["ask"]["focus"] == [False, 30], calls[record_at]
+    assert ["get", "camera", 6] not in calls[record_at:focus_set], calls
+    sets, flush_at, after = restore_sets(result)
+    assert sets == [["camera", 6, 30, 1], ["procamp", 9, 12, 1], ["camera", 4, -6, 1]], after
+    assert all(after.index(["set", *item]) < flush_at for item in sets), after
+    assert result["diagnostics"]["restore_ok"] is True
+    assert ("focus_failure" in result) == (case == "focus-fails")
+    assert result["ranges"] == {"exposure": [-13, -1, 1, -6, True], "focus": [0, 250, 5, 30, True],
+                                "gain": [0, 255, 1, 128, True]}
+
+
 @pytest.mark.parametrize(("held", "opened"), [(-9, -9), (-15, -12), (0, -5)])
 def test_an_auto_open_on_media_foundation_sets_the_held_value_inside_the_range(held, opened):
     """camera-requests.md 1.3a [GEH0, fix lane E] (the fault of the real-camera run of 2026-11-21): the open steps of
