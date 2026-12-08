@@ -11,6 +11,7 @@ The answers of the user, word for word:
 
 - "Otherwise Q1243-1252 agree"
 - "Q1261 yes"
+- "Q1291 b" (a later answer of the same day; rule 4)
 
 The rules:
 
@@ -27,6 +28,12 @@ The rules:
    spec change and a check against skellyfileformat before any code. The work comes after items 1 and 2 of step
    3c, with the same-frame pause of the preview
    ([ADR-7HA2](7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md)).
+
+4. **Q1291.** Two tests show that the stall watch does not end a camera. The options were: (a) the two tests run
+   on the test clock, (b) only F9 does, (c) neither does. The user chose (b). F9 (the watch is off in a close from
+   the group flag) runs on the virtual clock, with the check that the watch makes at least 30 rounds in the close
+   ([ADR-F4TX](F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)). The OpenCV stall-watch test that streams
+   for 10 s stays in real time.
 
 ## Reason
 
