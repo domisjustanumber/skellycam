@@ -1,4 +1,4 @@
-"""T-CAP-40, T-CAP-80, T-CAP-82, T-CAP-109 and T-CAP-110: a hung call, the hard end of a camera process,
+"""T-CAP-40, T-CAP-80, T-CAP-82, T-CAP-109, T-CAP-110 and T-CAP-302: a hung call, the hard end of a camera process,
 the files of a take after a hang, a camera process that ends without unwinding, and the first-frame
 limit (specs/windows-capture.md, sections 6.4, 6.6, 8.2 and 12). T-CAP-85 is replaced by T-REC-44
 (specs/recorder.md section 14), in `skellycam/tests/take_recorder/test_connection.py`.
@@ -9,7 +9,7 @@ after `HANG_S` (`FakeScript.hang_s`; the product limit `BOUNDED_CALL_LIMIT_S` st
 stays (see `fake_source`). The cameras start with a warm-up of 20 frames (`warm_up_frames`), except where a
 script ends the process at frame 300 [ADR-J0T5, ADR-HS5Q].
 T-CAP-40 and T-CAP-82 measure real gaps of 100 ms (U16): they have the marker `capture_timing`. Each is a blocking
-test and a `pace` test on one run (16.1; Q669 of the user [ADR-F4N7]).
+test and a `pace` test on one run (16.1; Q669 of the user [ADR-F4N7]). T-CAP-302 has a real-time exit bound of 15 s.
 """
 
 import threading
@@ -199,6 +199,44 @@ def test_t_cap_82_the_other_camera_has_no_gap_above_100_ms():
     45401541234)."""
     facts = one_run("T-CAP-82", _t_cap_82_run)
     assert facts["gap_s"] <= bound(FRAME_S, 0.1), f"the other camera had a gap of {facts['gap_s'] * 1000:.0f} ms"
+
+
+@pytest.mark.capture_timing  # real time: a PROCESS worker and an exit bound of 15 s
+def test_t_cap_302_the_control_thread_ends_a_hung_process(monkeypatch):
+    """T-CAP-302, sections 6.6 and 11.4 [ADR-J0T5 section 5, Q1288]: the loop thread is held in a read (the fake holds
+    the first read after a live change for 60 s), and then the periodic control read hangs. Only the control thread
+    can then end the process: the exit code is 1 within 10 times the hang, and the loop makes no pass from the arm
+    to the exit. The main-process stall watch is off, because it would end the held process first."""
+    monkeypatch.setenv("SKELLYCAM_STALL_WATCH", "0")
+    script = FakeScript(hang_at="set_controls", hang_s=HANG_S, hold_first_change=True)
+    with capture_app(monkeypatch, [script], workers="process", warm_up_frames=WARM_UP) as app:
+        ready_app_steps(app)
+        camera_id = app.factory.camera_ids[0]
+        status = app.group.cameras.orchestrator.camera_statuses[camera_id]
+        worker, log = app.worker(camera_id), app.factory.logs[camera_id]
+        # the fake makes a set live only 90 frames after its first set with changes
+        app.wait(lambda: status.frame_count.value >= 100, "100 frames")
+        response = app.apply([app.config(camera_id, exposure=-5)])  # `checking` is settled: no wait for the check
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "checking")
+        held = {"count": status.alive_count.value, "since": time.monotonic()}
+
+        def quiet():
+            count = status.alive_count.value
+            if count != held["count"]:
+                held.update(count=count, since=time.monotonic())
+            return time.monotonic() - held["since"] >= 0.3
+
+        app.wait(quiet, "the loop thread is not held", timeout=5.0)
+        log.arm_hang()
+        app.wait(lambda: log.hang_started_ns.value > 0, "the periodic control read hangs")
+        wait_exit(worker, timeout=10 * HANG_S)
+        assert worker.worker.exitcode == 1, f"exit code {worker.worker.exitcode}"
+        assert status.alive_count.value == held["count"], "the loop thread made a pass: it could end the process"
+        assert status.info_dict().get("hung") is True
+        failure = status.info_dict()["failure"]
+        assert (failure["code"], failure["stage"], failure["reason"]) == (
+            "hung", "streaming", f"set_controls did not return in {HANG_S:g} s"), failure
 
 
 @pytest.mark.parametrize("state", ["starting", "recording"])
