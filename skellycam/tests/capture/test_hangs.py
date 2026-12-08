@@ -5,28 +5,30 @@ limit (specs/windows-capture.md, sections 6.4, 6.6, 8.2 and 12). T-CAP-85 is rep
 
 These tests run PROCESS workers in real time: a hard end (`os._exit`) of a camera thread would end
 the test process. The fake simulates a hung bounded call: it raises `CaptureFailure(..., hung=True)`
-after `BOUNDED_CALL_LIMIT_S`, and a stuck thread stays (see `fake_source`). Each test takes 10 to 30 s.
+after `HANG_S` (`FakeScript.hang_s`; the product limit `BOUNDED_CALL_LIMIT_S` stays 5 s), and a stuck thread
+stays (see `fake_source`). The cameras start with a warm-up of 20 frames (`warm_up_frames`), except where a
+script ends the process at frame 300 [ADR-J0T5, ADR-HS5Q].
 T-CAP-40 and T-CAP-82 measure real gaps of 100 ms (U16): they have the marker `capture_timing`. Each is a blocking
 test and a `pace` test on one run (16.1; Q669 of the user [ADR-F4N7]).
 """
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from skellycam.tests.capture.capture_session import (
     SOURCE_MODULE, RingWatcher, StateWatcher, camera_key_of, capture_app, product, ready_app_steps, ring_exists,
     take_rows, take_warnings, wait_exit)
-from skellycam.tests.capture.fake_source import FakeScript
+from skellycam.tests.capture.fake_source import FakeScript, product_types
 from skellycam.tests.pace import bound, one_run
 
 MODES = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))  # above the size floor (Q887)
 FRAME_S = 1 / 30  # the nominal gap between two frames of one camera (16.1) [ADR-B7YV]
-
-
-def limit_s():
-    return product(SOURCE_MODULE).BOUNDED_CALL_LIMIT_S
+HANG_S = 1.5  # the fake hang [ADR-J0T5]: above the 1 s gap bound of T-CAP-40 and T-CAP-82 (ADR-HS5Q item 2)
+FIRST_FRAME_S = 0.5  # the first-frame limit that the fake waits in T-CAP-80; the product limit is 5.0 [ADR-J0T5]
+WARM_UP = 20  # `warm_up_frames` of the tests that start cameras in real time [ADR-J0T5, ADR-HS5Q]
 
 
 def apply_in_thread(app, configs):
@@ -38,12 +40,15 @@ def apply_in_thread(app, configs):
 
 def test_t_cap_80_first_frame_limit_without_a_hard_end(monkeypatch):
     """T-CAP-80, sections 6.4 and 9.3 [D10, agent 14]: a fake whose first frame comes 6 s after the first
-    `ReadSample`. Failed, stage `first frame`, 5.0 to 5.25 s after the first `ReadSample`; the close
-    runs with its bounded steps; the process does not end hard (exit code 0).
+    `ReadSample`. Failed, stage `first frame`, within the first-frame limit of the fake plus 0.25 s after the
+    first `ReadSample`; the close runs with its bounded steps; the process does not end hard (exit code 0).
 
-    The 5 s wait is in the open of each source (6.4); the fake does it as a source does. The test
-    checks how the loop and the process handle the failure."""
-    with capture_app(monkeypatch, [FakeScript(first_frame_delay_s=6.0)], workers="process") as app:
+    The wait is in the open of each source (6.4); the fake does it as a source does. The test checks how the
+    loop and the process handle the failure, so the fake waits `FIRST_FRAME_S` (its `types`, one camera), and the
+    test checks that the product limit `FIRST_FRAME_TIMEOUT_S` is 5.0 [ADR-J0T5]."""
+    assert product(SOURCE_MODULE).FIRST_FRAME_TIMEOUT_S == 5.0
+    types = SimpleNamespace(**{**vars(product_types()), "FIRST_FRAME_TIMEOUT_S": FIRST_FRAME_S})
+    with capture_app(monkeypatch, [FakeScript(first_frame_delay_s=6.0)], workers="process", types=types) as app:
         app.detect()
         camera_id = app.factory.camera_ids[0]
         watcher = StateWatcher(app, camera_id)
@@ -52,7 +57,7 @@ def test_t_cap_80_first_frame_limit_without_a_hard_end(monkeypatch):
             app.wait(lambda: "failed" in watcher.first, "the camera fails")
             log = app.factory.logs[camera_id]
             elapsed = (watcher.first["failed"] - log.first_read_sample_ns.value) / 1e9
-            assert 5.0 <= elapsed <= 5.25, f"failed {elapsed:.3f} s after the first ReadSample"
+            assert FIRST_FRAME_S <= elapsed <= FIRST_FRAME_S + 0.25, f"failed {elapsed:.3f} s after the first ReadSample"
             assert watcher.failure["stage"] == "first frame"
             worker = watcher.worker
             wait_exit(worker)
@@ -67,8 +72,9 @@ def test_t_cap_80_first_frame_limit_without_a_hard_end(monkeypatch):
 def _t_cap_40_run():
     """The run of T-CAP-40: the hang in `open` at the reopen of a resolution change, while a second camera streams.
     Gives the facts that the blocking test and the `pace` test check (no live object)."""
-    scripts = [FakeScript(modes=MODES, hang_at="open"), FakeScript(modes=MODES)]
-    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, scripts, workers="process") as app:
+    scripts = [FakeScript(modes=MODES, hang_at="open", hang_s=HANG_S), FakeScript(modes=MODES)]
+    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, scripts, workers="process",
+                                                                  warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         hung, streaming = app.factory.camera_ids
         old_ring, streaming_ring = app.ring_name(hung), app.ring_name(streaming)
@@ -109,12 +115,12 @@ def test_t_cap_40_hang_in_open_ends_only_that_process():
     exits; the main process cleans up only that camera; the second camera streams on.
 
     The hang is at the reopen of a resolution change, so that the second camera streams in `ready`. Blocking: the
-    exit within 10 times the limit and no gap above 1 s (a camera that the hang holds stops for the 5 s of the
-    limit); `test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance` holds the bounds of the spec (16.1)
+    exit within 10 times the hang and no gap above 1 s (a camera that the hang holds stops for the `HANG_S` of the
+    fake hang); `test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance` holds the bounds of the spec (16.1)
     [ADR-F4N7]."""
     facts = one_run("T-CAP-40", _t_cap_40_run)
     assert facts["stage"] == "open"
-    assert facts["exit_s"] <= 10 * limit_s(), f"exit {facts['exit_s']:.2f} s after the hang"
+    assert facts["exit_s"] <= 10 * HANG_S, f"exit {facts['exit_s']:.2f} s after the hang"
     assert facts["exitcode"] not in (0, None)
     assert facts["state"] == "failed"
     assert not facts["old_ring"] and not facts["new_ring"]
@@ -126,18 +132,19 @@ def test_t_cap_40_hang_in_open_ends_only_that_process():
 @pytest.mark.capture_timing
 def test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance():
     """T-CAP-40, the bounds of time: the process exits within the limit plus 2 s (times the margin) after the hang
-    starts, and the streaming camera has no gap above 100 ms. The nominal gap is one frame period (1/30 s); the
+    starts (the limit here is the fake hang `HANG_S`), and the streaming camera has no gap above 100 ms. The nominal gap is one frame period (1/30 s); the
     margin multiplies the 67 ms past it [ADR-B7YV]. A CI run on macOS: 167 ms (CI run 45401541234)."""
     facts = one_run("T-CAP-40", _t_cap_40_run)
-    assert facts["exit_s"] <= bound(limit_s(), limit_s() + 2.0), f"exit {facts['exit_s']:.2f} s after the hang"
+    assert facts["exit_s"] <= bound(HANG_S, HANG_S + 2.0), f"exit {facts['exit_s']:.2f} s after the hang"
     assert facts["gap_s"] <= bound(FRAME_S, 0.1), f"the streaming camera had a gap of {facts['gap_s'] * 1000:.0f} ms"
 
 
 def _t_cap_82_run():
     """The run of T-CAP-82: the periodic control read of one camera hangs while both are `ready`. Gives the facts
     that the blocking test and the `pace` test check (no live object)."""
-    scripts = [FakeScript(hang_at="set_controls"), FakeScript()]
-    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, scripts, workers="process") as app:
+    scripts = [FakeScript(hang_at="set_controls", hang_s=HANG_S), FakeScript()]
+    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, scripts, workers="process",
+                                                                  warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         hung, other = app.factory.camera_ids
         hung_ring, other_ring = app.ring_name(hung), app.ring_name(other)
@@ -174,7 +181,7 @@ def test_t_cap_82_hung_control_read_while_ready():
     The periodic control read runs on the control thread of the camera process [U16], so the hung
     call does not hold the gate. The fake raises its failure from `set_controls` with stage `set
     controls`; the camera process reports `streaming` for a failure after the start-up (ADR-HP7D). Blocking: no gap
-    above 1 s (a hung read on the loop thread holds the gate for the 5 s of the limit);
+    above 1 s (a hung read on the loop thread holds the gate for the `HANG_S` of the fake hang);
     `test_t_cap_82_the_other_camera_has_no_gap_above_100_ms` holds the limit of U16 (16.1) [ADR-F4N7]."""
     facts = one_run("T-CAP-82", _t_cap_82_run)
     assert facts["stage"] == "streaming"
@@ -203,7 +210,9 @@ def test_t_cap_109_a_camera_process_that_ends_without_unwinding(monkeypatch, tmp
     and the stop of the recording returns 200; the manifest has `camera_dead` for the camera with the
     exit code, and its files are completed to the frame count of the take (recorder.md 7.4) [M5, M8]."""
     ending = FakeScript(exit_at="open") if state == "starting" else FakeScript(exit_at="frame:300")
-    with capture_app(monkeypatch, [ending, FakeScript()], workers="process") as app:
+    # frame 300 comes 10 s after the open: a short warm-up would only make the take before the end longer
+    warm_up = WARM_UP if state == "starting" else None
+    with capture_app(monkeypatch, [ending, FakeScript()], workers="process", warm_up_frames=warm_up) as app:
         app.detect()
         ended, other = app.factory.camera_ids
         response = app.apply([app.config(ended), app.config(other)])
@@ -236,9 +245,9 @@ def test_t_cap_109_a_camera_process_that_ends_without_unwinding(monkeypatch, tmp
     assert [len(take_rows(tmp_path, cid)) for cid in (ended, other)] == [frame_count, frame_count]
 
 
-@pytest.mark.capture_timing  # real time: a take of 10 s
+@pytest.mark.capture_timing  # real time: a take of 2 s
 def test_t_cap_110_files_after_a_hang(monkeypatch, tmp_path):
-    """T-CAP-110, section 6.6 [ADR-PDD3], changed by step 5a [R4, M5, M8]: during a recording of 10 s, the
+    """T-CAP-110, section 6.6 [ADR-PDD3], changed by step 5a [R4, M5, M8]: during a recording of 2 s, the
     control read of one fake hangs; its process ends at once. After the stop, the take level completed its
     files: the manifest names the camera in `camera_dead` with the reason "hang" and the `last_frame` of
     the last row of its sidecar with a block, not `none`; `camera_file_short` names it; its sidecar has
@@ -247,16 +256,17 @@ def test_t_cap_110_files_after_a_hang(monkeypatch, tmp_path):
 
     The last row with a block is not before the row of the frame count that the test reads when it arms the hang
     (Q671): each frame that the camera took before the arm is in its file. No fixed count of rows: on a slow CI
-    runner the last row with a block was 188 after 10 s (CI run 45401541234, macOS) [ADR-F4N7]."""
+    runner the last row with a block was 188 after 10 s (CI run 45401541234, macOS) [ADR-F4N7]. The take was 10 s
+    until the end of the take was shown not to depend on its length [ADR-J0T5]."""
     from skellycam.core.take_recorder.sidecar import MISSING
 
-    scripts = [FakeScript(hang_at="set_controls"), FakeScript()]
-    with capture_app(monkeypatch, scripts, workers="process") as app:
+    scripts = [FakeScript(hang_at="set_controls", hang_s=HANG_S), FakeScript()]
+    with capture_app(monkeypatch, scripts, workers="process", warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         hung, other = app.factory.camera_ids
         worker = app.worker(hung)
         assert app.record_start(tmp_path).status_code == 200
-        time.sleep(10.0)
+        time.sleep(2.0)
         orchestrator = app.group.cameras.orchestrator
         armed_row = orchestrator.camera_statuses[hung].frame_count.value - orchestrator.first_recording_frame_number.value
         app.factory.logs[hung].arm_hang()
@@ -283,8 +293,8 @@ def test_record_stop_after_a_hang_then_close(monkeypatch, tmp_path):
     hard left its recording flag set, and the second stop set a last frame that recorded again. Now the
     close stops only a take that runs, and no frame is recorded with no take
     (`test_no_recording_after_the_take_ended`). The other camera ends with no failure."""
-    scripts = [FakeScript(hang_at="set_controls"), FakeScript()]
-    with capture_app(monkeypatch, scripts, workers="process") as app:
+    scripts = [FakeScript(hang_at="set_controls", hang_s=HANG_S), FakeScript()]
+    with capture_app(monkeypatch, scripts, workers="process", warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         hung, other = app.factory.camera_ids
         worker = app.worker(hung)
@@ -305,8 +315,9 @@ def test_apply_and_a_new_take_after_a_hard_end_during_a_take(monkeypatch, tmp_pa
     or `os._exit(3)` as after a native crash) left its recording flag set, so each later apply and record
     start got 409 "A recording runs" (D36). After the stop, an apply that unselects that camera is
     accepted, and a new take of the other camera starts and stops."""
-    ending = FakeScript(hang_at="set_controls") if end == "hang" else FakeScript(exit_at="frame:300")
-    with capture_app(monkeypatch, [ending, FakeScript()], workers="process") as app:
+    ending = FakeScript(hang_at="set_controls", hang_s=HANG_S) if end == "hang" else FakeScript(exit_at="frame:300")
+    warm_up = WARM_UP if end == "hang" else None  # frame 300 comes 10 s after the open (as T-CAP-109)
+    with capture_app(monkeypatch, [ending, FakeScript()], workers="process", warm_up_frames=warm_up) as app:
         ready_app_steps(app)
         ended, other = app.factory.camera_ids
         worker = app.worker(ended)

@@ -11,8 +11,8 @@ slow close of a reopen, the OpenCV fake (a pull source), and cameras under a loa
 T-UNX-18 and T-UNX-45 (the in-process stall rule of W 9.5 with the V4L2 and AVFoundation fakes) wait for
 steps 7a and 7b; T-CAP-36 checks that rule with the fake source.
 
-Each test has the marker `capture_timing`. Most run in real time; T-UNX-109 runs on the virtual clock of
-`capture_session`.
+Each test has the marker `capture_timing`. Most run in real time; T-UNX-109 and F9 run on the virtual clock of
+`capture_session`, with the watch on that clock.
 """
 
 import asyncio
@@ -31,6 +31,7 @@ from skellycam.tests.capture.fake_source import FakeScript
 from skellycam.tests.pace import bound, one_run
 
 pytestmark = pytest.mark.capture_timing
+WARM_UP = 20  # `warm_up_frames` of the tests that start cameras in real time [ADR-J0T5, ADR-HS5Q]
 
 
 def status_of(app, camera_id):
@@ -71,7 +72,8 @@ def test_t_unx_75_a_suspended_camera_process_ends_as_stalled(monkeypatch):
     `suspend()`), so it runs no loop pass. The main process removes it from the gate and ends it 2.5 to
     3.0 s after its last loop pass: `dead`, `stalled`. The third camera has no gap longer than 3.0 s; the
     second stays `ready`."""
-    with capture_app(monkeypatch, [FakeScript(), FakeScript(), FakeScript()], workers="process") as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript(), FakeScript()], workers="process",
+                     warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         stalled, second, third = app.factory.camera_ids
         ring = RingWatcher(app.ring_name(third))
@@ -105,7 +107,7 @@ def test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing(monkeypatch):
     close takes 3 s. No camera ends; no failure."""
     scripts = [FakeScript(modes=((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG")), close_delay_s=3.0),
                FakeScript(), FakeScript(open_delay_s=4.0)]
-    with capture_app(monkeypatch, scripts, workers="process") as app:
+    with capture_app(monkeypatch, scripts, workers="process", warm_up_frames=WARM_UP) as app:
         reopened = app.factory.camera_ids[0]
         app.detect()
         watchers = {cid: StateWatcher(app, cid) for cid in app.factory.camera_ids}  # they wait for the group
@@ -198,8 +200,10 @@ def busy(stop):
 
 def _under_load_run(workers):
     """The run of the risk guard under load: two fake cameras stream for 12 s on the real clock while four threads of
-    the main process run Python with no pause. Gives the facts that the blocking test and the `pace` test check."""
-    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers, virtual=False) as app:
+    the main process run Python with no pause. Gives the facts that the blocking test and the `pace` test check. The
+    load and the counts start after `ready`, so the warm-up of 20 frames changes no check [ADR-J0T5]."""
+    with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers,
+                                                                  virtual=False, warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         watchers = {cid: StateWatcher(app, cid) for cid in app.factory.camera_ids}
         counts = {cid: status_of(app, cid).alive_count.value for cid in app.factory.camera_ids}
@@ -342,7 +346,8 @@ def test_f1_a_trip_during_a_take(monkeypatch, tmp_path, writer_delay_s):
     from skellycam.core.camera_group.camera_group import STALL_REASON
 
     on_read = functools.partial(slow_writer, writer_delay_s) if writer_delay_s else None
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process", on_read=on_read) as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process", on_read=on_read,
+                     warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         stalled, healthy = app.factory.camera_ids
         worker = app.worker(stalled)
@@ -533,13 +538,21 @@ def test_f2_the_setting_turns_the_watch_off_and_is_logged(monkeypatch):
 
 def test_f9_the_watch_is_off_in_a_close_from_the_group_flag(monkeypatch):
     """F9: the group flag ends the cameras (no `close()`), and the close of the source takes 4 s: the watch does
-    not end the camera in its close."""
-    with capture_app(monkeypatch, [FakeScript(close_delay_s=4.0)], virtual=False) as app:
+    not end the camera in its close.
+
+    The close and the watch run on one clock, the virtual clock of the camera loop (`watch_on_the_clock`): the 4 s
+    close and the 5 s wait are clock time. The watch must make its rounds in the close (at least 30 reads in its
+    first 4 s), so a watch that does not run cannot pass the test [ADR-J0T5]."""
+    with capture_app(monkeypatch, [FakeScript(close_delay_s=4.0)]) as app:
+        reads = watch_on_the_clock(monkeypatch, app.clock)
         ready_app_steps(app)
         camera_id = app.factory.camera_ids[0]
+        start = app.clock.now_ns() / 1e9
         app.group.ipc.should_continue = False
-        time.sleep(5.0)
+        app.wait_clock(5.0)
         assert (app.status(camera_id)["failure"] or {}).get("code") != "stalled", app.status(camera_id)
+    rounds = [t for t in reads if start <= t <= start + 4.0]
+    assert len(rounds) >= 30, f"the watch made {len(rounds)} rounds on the clock in the 4 s close"
 
 
 class TimedCounter:

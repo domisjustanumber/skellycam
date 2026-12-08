@@ -63,8 +63,9 @@ def test_capture_matches_video_frames_and_stops_at_eof(reference, camera_index, 
             assert frame.source_frame_number == index and frame.format == "BGR"
             assert frame.payload.shape == expected.shape
             assert frame.payload.dtype == np.uint8
-            # The whole image, exactly: the source stamps no text (U2).
-            np.testing.assert_array_equal(frame.payload, expected)
+            # The whole image, exactly: the source stamps no text (U2). The same compare, fast; the diff text on a fault.
+            if not np.array_equal(frame.payload, expected):
+                np.testing.assert_array_equal(frame.payload, expected)
             pre_retrieve, post_retrieve = source.retrieve_ns
             # windows-capture.md 10.6 (Q1044, ADR-N5HR): the stamp comes after retrieve()
             assert previous_end <= start <= pre_retrieve <= post_retrieve <= frame.arrival_ns <= end
