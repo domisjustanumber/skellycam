@@ -5,6 +5,7 @@ its media to its pytest `tmp_path`. This file imports no code of `skellycam.core
 is an independent check of the product.
 """
 
+import functools
 import struct
 from dataclasses import dataclass
 
@@ -53,10 +54,18 @@ class Sof:
     table_selectors: tuple
 
 
+@functools.lru_cache(maxsize=None)
+def _gradient(width, height):
+    """The part of `pattern` that does not depend on the index, as uint8, made once for each size. Read-only."""
+    y, x = np.mgrid[0:height, 0:width]
+    gradient = ((x * 255 // max(width - 1, 1) + y * 128 // max(height - 1, 1)) % 256).astype(np.uint8)
+    gradient.flags.writeable = False
+    return gradient
+
+
 def pattern(index, width, height, channels=3):
     """A moving test pattern: a gradient with a bright square whose place depends on `index`."""
-    y, x = np.mgrid[0:height, 0:width]
-    base = ((x * 255 // max(width - 1, 1) + y * 128 // max(height - 1, 1) + index * 7) % 256).astype(np.uint8)
+    base = _gradient(width, height) + np.uint8(index * 7 % 256)  # a new array; uint8 wraps: (a + b) % 256
     side = max(8, min(width, height) // 6)
     px = (index * 13) % max(width - side, 1)
     py = (index * 5) % max(height - side, 1)
@@ -67,6 +76,7 @@ def pattern(index, width, height, channels=3):
     return np.ascontiguousarray(image)
 
 
+@functools.lru_cache(maxsize=256)  # the same bytes for the same arguments; at most about 33 MB at 1080p
 def synthetic_jpeg(index, width=640, height=480, layout="422", quality=90):
     """A synthetic JPEG of `pattern(index)` with the chroma layout `layout` (a key of LAYOUTS)."""
     if layout == "grey":
