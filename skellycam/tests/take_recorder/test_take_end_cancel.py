@@ -308,6 +308,7 @@ def _signal_the_server(server):
         os.kill(server.pid, signal.SIGINT)
 
 
+@pytest.mark.recorder_slow
 def test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished(tmp_path):
     """Q928: the real server of `__main__` with two fake cameras records; a take stop waits for its cameras for
     `SLOW_STOP_S`; then the server gets a real Ctrl-Break (Windows) or SIGINT. The take end must span the shutdown
