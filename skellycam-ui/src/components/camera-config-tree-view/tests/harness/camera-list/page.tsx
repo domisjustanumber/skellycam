@@ -1,4 +1,4 @@
-// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159
+// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-174 to T-REQ-176
 // (specs/camera-requests.md 0, 1.8, 2.10, 3.9). It mounts the real CameraConfigSidebarPanel in the sidebar of the app (the same panel group, sizes and
 // classes as BasePanelLayout.tsx), with fake detected cameras in the store of the app. It mounts no server
 // connection: the provider never connects. The tests call `window['camera-list']`.
@@ -21,7 +21,8 @@ import {detectCameras} from '@/store/slices/cameras/cameras-thunks';
 import {startRecording, stopRecording} from '@/store/slices/recording/recording-thunks';
 import {serverDisconnected, serverStateReceived} from '@/store/slices/connection/connection-slice';
 import {createDefaultCameraConfig} from '@/store/slices/cameras/cameras-types';
-import type {Camera} from '@/store/slices/cameras/cameras-types';
+import type {Camera, CameraConfig} from '@/store/slices/cameras/cameras-types';
+import {cameraDesiredConfigUpdated} from '@/store/slices/cameras/cameras-slice';
 import type {AppStateMessage} from '@/store/slices/connection/connection-types';
 
 export interface StartOptions {
@@ -132,6 +133,22 @@ const cameraList = {
         // the group of the fake server is the group of this live state
         cameraList.server = {configs: {...configs}, failures: Object.fromEntries(Object.entries(cameras)
             .filter(([, camera]) => 'failure' in camera.status).map(([id, camera]) => [id, (camera.status as {failure: unknown}).failure]))};
+    },
+
+    /** T-REQ-174 to T-REQ-176: a live state with one group of all cameras, each `ready`, with the status fields of
+     * `statuses[id]` over it (`controls`, `warnings`, `state`). `recording`: a take runs. */
+    liveStatus(statuses: Record<string, Record<string, unknown>>, options: {recording?: boolean} = {}): void {
+        const cams = store.getState().cameras.cameras;
+        const configs = Object.fromEntries(cams.map(c => [c.id, c.desiredConfig]));
+        const cameras = Object.fromEntries(cams.map(c => [c.id, {status: {state: 'ready', warnings: [], ...statuses[c.id]}}]));
+        const group = {id: 'g', configs, cameras, alive: true, recording_in_progress: Boolean(options.recording)};
+        store.dispatch(serverStateReceived({message_type: 'app_state', server_pid: 1, state: {camera_groups: {g: group}}} as unknown as AppStateMessage));
+        cameraList.server = {configs: {...configs}, failures: {}};
+    },
+
+    /** T-REQ-175: a change of the desired config of a camera, as the settings box makes it. */
+    desire(cameraId: string, config: Partial<CameraConfig>): void {
+        store.dispatch(cameraDesiredConfigUpdated({cameraId, config}));
     },
 
     /** T-REQ-142: a live state with no camera group and `device_changes` set. */
