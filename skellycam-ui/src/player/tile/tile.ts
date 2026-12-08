@@ -70,6 +70,7 @@ const TEXTS: TileTexts = {
 
 const FONT_PX = 12;
 const PAD = 4;
+const STATE_LEFT = 28;   // CSS px: the state box starts right of the X of a preview tile (specs/player.md 8.4)
 
 /** ImageDecoder, with the EXIF orientation undone: the tile shows the stored pixels (8.1). */
 export async function decodeJpeg(jpeg: Uint8Array): Promise<DecodedImage> {
@@ -258,11 +259,11 @@ export class Tile {
             ctx.fillText(text, left + pad, y + line / 2);
         };
         const o = this.overlay;
-        box(o.state, 0, 0, 'left');
+        box(o.state, STATE_LEFT * dpr, 0, 'left');
         box(o.frame, w, 0, 'right', '#00ff88');
-        // the rate text is under the camera part, so the camera part moves up one line when it shows
-        box(o.camera, 0, h - line * (o.rate ? 2 : 1), 'left');
-        box(o.rate, 0, h - line, 'left');
+        box(o.camera, 0, h - line, 'left');
+        // the rate text is at the bottom right (2026-12-08), one line above the time part when that shows
+        box(o.rate, w, h - line * (o.time ? 2 : 1), 'right');
         box(o.time, w, h - line, 'right');
         box(o.mark, w / 2, h / 2 - line / 2, 'center', '#ffcc00');
     }

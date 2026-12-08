@@ -815,7 +815,9 @@ What the OpenCV source can do:
   [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. The row text "Found at
   30 fps: search again" of the earlier draft goes, because each change of the rate searches again
   (1.3a) [B9].
-- A camera in `adjusting` shows "Setting exposure…" over its preview [G2].
+- A camera in `adjusting` shows the text box "Auto setting exposure..." over its preview. The image keeps its full
+  brightness (the request of the owner of 2026-12-08; `preview-4b.md` 5.6) [G2]
+  [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md).
 - The record button is disabled while a camera is `adjusting`, with the tooltip "Setting exposure…"
   [G2, B14].
 - Pause [K1]: the pause button, the menu item and Shift+Space freeze the image of each tile. They
@@ -841,7 +843,9 @@ What the OpenCV source can do:
   when a ticked camera is `failed` or `dead` (Q1052 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); it replaces the adds and the closes of
   [ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md) ruling 2, which the next bullet does). It does not reopen the other cameras. It
   names the failed cameras in `retry_camera_ids` of the apply request: only that list opens a `failed`
-  or `dead` camera again [cap 8.3]. Each other apply of the UI (a settings change, the rate selector,
+  or `dead` camera again [cap 8.3]. The Retry button of the tile of a failed camera sends the same request for
+  that one camera (the request of the owner of 2026-12-08; `preview-4b.md` 5.6)
+  [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md). Each other apply of the UI (a settings change, the rate selector,
   Connect, a tick) sends no retry list (a decision of the user of 2026-11-21) [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
   After such an apply, a failed camera stays at "error" (the answer gives its failure [cap 8.3]): the
   "Update Cameras" button stays, and the answer does not replace the desired config of a camera that it
@@ -869,14 +873,14 @@ What the OpenCV source can do:
     request that fails in another way is not sent again: the error line shows the reason
     [U Q1077].
   - A failed open keeps the failure of the row, and the camera stays ticked. No request sends it again
-    by itself: "Update Cameras" retries it. A tick never retries a `failed` or `dead` camera [cap 8.3].
+    by itself: "Update Cameras", or the Retry button of its tile (the same request), retries it. A tick never retries a `failed` or `dead` camera [cap 8.3].
   - The server adds a camera that was never in the group through a spare place, with no reopen of the
     others, and only that camera searches (1.3b) [cap 11.3]. When the response leaves the camera out
     (no spare place: the warning `cameras_left_out`), the UI closes each camera and opens the selected
     cameras again, as before, and shows, in the warning colour, the warning line "No spare camera place was left: each camera
     opened again." until the next tick, detection or close (Q1055; the text and when it clears: [U Q1081]).
     A ticked camera that is `failed` or `dead` does not open again in this way, and later no tick opens it:
-    only "Update Cameras" does [U Q1078]. The server holds this memory, not the UI: the connect of the reopen
+    only "Update Cameras" does [U Q1078], or the Retry button of its tile with the same request (2026-12-08). The server holds this memory, not the UI: the connect of the reopen
     sends each selected camera, the failed ones too, with `carry_failures` true, and the server puts each
     camera that was `failed` or `dead` in the group it closed last into the new group in that state, with
     its failure and no process [cap 11.3]. Thus the camera is in the live state after the reopen, also after
@@ -1862,7 +1866,8 @@ The answers [Hn] of section 5b decided some of them. Each such choice has its ma
     1.11, 2.10).
 13. The default of `CameraConfig()` in the API is also `AUTO` (1.5). **Accepted by [H7].**
 14. The UI takes the result of a search at an open from the live state (`copyHeldValues`); the tile
-    and the record button show "Setting exposure…" while a camera is `adjusting` (1.3b, 1.8).
+    and the record button show "Setting exposure…" while a camera is `adjusting` (1.3b, 1.8). Since
+    2026-12-08 the tile shows "Auto setting exposure..." (1.8).
 15. A client with no websocket reads the same state from the new route `GET /camera/group/state`
     (1.3b, 1.5).
 16. Withdrawn: the pause rules during a search. [K1] makes them moot.

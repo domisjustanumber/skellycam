@@ -1,8 +1,14 @@
 import React, { useState, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/store';
-import { selectCameraById } from '@/store/slices/cameras/cameras-selectors';
+import { selectCameraById, selectCameras } from '@/store/slices/cameras/cameras-selectors';
+import { cameraSelectionToggled } from '@/store/slices/cameras/cameras-slice';
+import { camerasConnectOrUpdate } from '@/store/slices/cameras/cameras-thunks';
+import { tileControls } from '@/store/slices/cameras/camera-state';
+import { updateRequestConfigs } from '@/store/slices/cameras/camera-updates';
+import { cameraLabel, labelText } from '@/store/slices/cameras/camera-labels';
 import { openCameraSettings, closeCameraSettings } from '@/store/slices/ui/ui-slice';
 import { CameraView } from './CameraView';
 import { CameraGridSettingsModal } from './CameraGridSettingsModal';
@@ -12,15 +18,28 @@ interface CameraGridCellProps {
     cameraId: string;
 }
 
+const stop = (e: React.MouseEvent) => e.stopPropagation();  // a click on a control does not start a drag of the cell
+
 export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const dispatch = useAppDispatch();
+    const { t } = useTranslation();
     const camera = useAppSelector(state => selectCameraById(state, cameraId));
+    const cameras = useAppSelector(selectCameras);
+    const groups = useAppSelector(state => state.connection.cameraGroups);
+    const isRecording = useAppSelector(state => state.recording.isRecording);
     // one camera settings box at a time, from a row or a tile (camera-requests.md 1.8, preview-4b.md 5.6)
     const settingsOpen = useAppSelector(state => state.ui.openCameraSettingsId === cameraId && state.ui.openCameraSettingsFrom === 'tile');
     const [modalPos, setModalPos] = useState<{ top: number; left: number }>({ top: 80, left: 40 });
+    const [retrying, setRetrying] = useState(false);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
 
+    // shortcut: a camera with no row has no untick, so its tile has no X; it leaves at the next detection
     if (!camera) return <CameraView cameraId={cameraId} />;
+
+    const { searching, failed, canClose, canRetry } = tileControls(camera, isRecording);
+    const label = cameraLabel(camera);
+    const closeName = t('closeCameraLabel', { label });
+    const busyText = isRecording ? t('stopRecordingFirst') : undefined;
 
     const handleOpenSettings = () => {
         if (settingsOpen) {
@@ -37,9 +56,64 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
         dispatch(openCameraSettings({ id: cameraId, from: 'tile' }));
     };
 
+    // Close is an untick of the camera list: the panel sends it at once (camera-requests.md 1.8)
+    const handleClose = () => {
+        if (canClose) dispatch(cameraSelectionToggled(cameraId));
+    };
+
+    // Retry is the "Update Cameras" request for this one camera (handleUpdateCameras of CameraConfigSidebarPanel)
+    const handleRetry = async () => {
+        if (!canRetry || retrying) return;
+        setRetrying(true);
+        try {
+            const groupConfigs = Object.assign({}, ...groups.map(group => group.configs));
+            const configs = updateRequestConfigs(cameras, { retry: [cameraId], close: [], add: [], renumber: [] }, groupConfigs);
+            await dispatch(camerasConnectOrUpdate({ configs, kind: 'update-cameras', retry: [cameraId] })).unwrap();
+        } catch {
+            // the store keeps the error; the error line of the camera list shows it
+        } finally {
+            setRetrying(false);
+        }
+    };
+
     return (
-        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        <div data-tile={cameraId} style={{ position: 'relative', width: '100%', height: '100%' }}>
             <CameraView cameraId={cameraId} />
+
+            {/* The X at the top left closes the camera, in each state (preview-4b.md 5.6, 2026-12-08) */}
+            <button
+                type="button"
+                className="button icon-button camera-tile-close"
+                aria-label={closeName}
+                title={busyText ?? closeName}
+                disabled={!canClose}
+                onClick={handleClose}
+                onMouseDown={stop}
+            >
+                <span className="icon close-icon icon-size-12" />
+            </button>
+
+            {/* The search of this camera: a text box over the image, at full brightness */}
+            {searching && (
+                <div className="camera-tile-search" role="status">{t('autoSettingExposure')}</div>
+            )}
+
+            {/* A failed or dead camera: its reason, with Retry and Close, in the middle */}
+            {failed && (
+                <div className="camera-tile-error" role="alert" onMouseDown={stop}>
+                    <p>{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
+                    <div className="camera-tile-error-buttons">
+                        <button type="button" className="button sm br-1" aria-label={t('retryCameraLabel', { label })}
+                                title={busyText} disabled={!canRetry || retrying} onClick={handleRetry}>
+                            {t('retryCamera')}
+                        </button>
+                        <button type="button" className="button sm br-1" aria-label={closeName}
+                                title={busyText} disabled={!canClose} onClick={handleClose}>
+                            {t('closeCamera')}
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Overlay header — fades in on hover; a camera is selected only in the camera list (preview-4b.md 5.6) */}
             <div className="camera-cell-overlay p-1">

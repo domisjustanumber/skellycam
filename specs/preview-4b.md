@@ -447,8 +447,9 @@ What a tile shows:
 | Before the first frame | Black, with the state (for example `starting`) and the label with no frame part [Q1]. |
 | A frame | The image, turned by its rotation, with the label, the rate text and the state [player 8.4]. |
 | A flagged frame | The last image stays. The mark "flagged frame" shows. The frame part is the number of the flagged frame. The next good frame removes the mark [P4, 4a 10 item 4]. |
-| `failed` before any frame | Black, with `failed` and the label with no frame part [Q1]. |
-| `dead`, or `failed` after frames | The last image stays, with `dead` or `failed`. The rate text goes away when `delivered_framerate` becomes `null`. |
+| `adjusting` (the exposure search of the camera) | The image at full brightness. Nothing dims it. The search box "Auto setting exposure..." of 5.6 shows in the middle until the state changes (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)). |
+| `failed` before any frame | Black, with `failed`, the label with no frame part [Q1] and the red error box of 5.6 in the middle [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md). |
+| `dead`, or `failed` after frames | The last image stays, with `dead` or `failed` and the red error box of 5.6 in the middle [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md). The rate text goes away when `delivered_framerate` becomes `null`. |
 | A ring recreated (a mode change, "apply again", "Update Cameras" [demo]) | The frames of the new ring show. Their frame numbers start again at 0 [4a 4.4]. |
 | The camera leaves `app_state` | The tile leaves the grid and closes. |
 | The connection drops; `WebSocketConnection` tries again (`RECONNECTING`) | Each tile keeps its last image and overlay. |
@@ -487,9 +488,38 @@ The functions of `server-messages.ts` [Q824]: `appStateValues(message, cameraLis
 The grid, the settings modal and the layout code stay: `CameraViewsGrid.tsx`,
 `CameraGridCell.tsx`, `CameraGridSettingsModal.tsx`, the tiling, the drag swap and the resize.
 `ResizableCameraView.tsx` stays (nothing imports it today).
-The overlay of a tile has no select checkbox. A camera is selected only in the camera list. The settings
+The overlay of a tile has no select checkbox. A camera is ticked only in the camera list. The X of a tile
+(below) only unticks its camera. The settings
 button of the overlay follows `camera-requests.md` 1.8: it keeps its icon, it has the pressed shade
 while its box is open, and one settings box is open at a time [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). T-PRV-55 tests it.
+
+**The tile controls.** The owner asked for these on 2026-12-08 after a test of the standalone app. His words: "Show a
+"Auto setting exposure..." overlay on each camera preview, do not dim the image while it happens, just add a text
+box and overlay"; "A camera that fails to open should have a more prominent red error in the middle of preview
+window area with Retry and Close buttons."; "All camera previews must have an X at the top left to close them.";
+"FPS figure must be on the bottom-right of the preview windows". `CameraGridCell.tsx` draws the first three in the
+DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The way is
+[ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md) (proposed).
+
+- **The X.** Each tile of a camera of the camera list has a button with an X at its top left corner, in each state.
+  It is 20 x 20 CSS px, one overlay line high, and it shows with no hover. Its accessible name is
+  `Close <camera list label>` (`closeCameraLabel`). A click, or Enter or Space when it has the focus, unticks the
+  camera, with the same action as an untick of its row (`cameraSelectionToggled`). The panel then sends the close
+  at once (`camera-requests.md` 1.8). The X is disabled when the tick box of the row is disabled (a recording, with
+  the tooltip "Stop the recording first"; a hung camera) and while its untick waits or runs. A tile of a camera
+  with no row has no X: no untick exists for it.
+- **The search box.** While the camera is `adjusting`, a text box with the text "Auto setting exposure..."
+  (`autoSettingExposure`) shows in the middle of its tile, with `role="status"`. The image keeps its full
+  brightness: no layer covers the tile. The box goes when the state changes.
+- **The error box.** A `failed` or `dead` camera (`connectionStatus` `error`) shows a red box
+  (`--color-danger`) in the middle of its tile, with `role="alert"`. It holds the reason text of its row
+  ("Failed: <stage>: <reason>", `cameraFailed`) and two buttons. **Retry** (`retryCamera`, accessible name
+  `Retry <camera list label>`) sends the request of "Update Cameras" for this one camera: `camera_configs` with
+  only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It is enabled when the
+  row shows the hint "Click Update Cameras to retry.": the camera is ticked and no recording runs. **Close**
+  (`closeCamera`, accessible name `Close <camera list label>`) does what the X does.
+- The new keys are only in `en-english.json`. The other locale files fall back to English [Q8].
+- T-PRV-56 to T-PRV-61 test the tile controls.
 
 One rule forces one change. Today, `connectedCameraIds` holds the cameras of the last group message.
 A camera in `starting` or `failed` sends no frame, so it would get no tile, and the tile could not
@@ -1106,6 +1136,32 @@ order [Q5, Q7].
   stays empty; after the 1 s with no drawn frame, Displayed of A is 0 [Q864].
 - Must not: use a real clock.
 
+**T-PRV-56** (unit). `tileControls` of the tile controls (5.6) [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md).
+
+- File: `skellycam-ui/src/store/slices/cameras/tests/unit/tile-controls.test.ts` (also in `npm run test:cameras`).
+- Steps: `tileControls(camera, isRecording)` for each state, for `connectionStatus` `error`, during a recording,
+  for an unticked camera, a hung camera and a camera with no row.
+- Pass: `searching` only in `adjusting`; `failed` for a `failed` or `dead` camera, not for `too_slow`;
+  `canRetry` only for a ticked failed camera with no recording; `canClose` in each state for a ticked camera, and
+  not during a recording, not for a hung or an unticked camera, not with no row.
+
+**T-PRV-57** (unit). The texts of the tile controls (5.6).
+
+- File: `skellycam-ui/src/store/slices/cameras/tests/unit/ui-texts.test.ts`.
+- Pass: in `en-english.json`, `autoSettingExposure` is "Auto setting exposure..." to the character (the text
+  of the owner), `retryCamera` "Retry", `closeCamera` "Close", `retryCameraLabel` "Retry {{label}}" and
+  `closeCameraLabel` "Close {{label}}".
+
+**T-PRV-58** (unit). The places of the overlay parts of the tile (5.4, [player 8.4]).
+
+- File: `skellycam-ui/src/player/tests/unit/tile-places.test.ts`.
+- Set-up: a real `Tile` on the fake canvas of `helpers.ts`, which records the draw calls. No canvas read back.
+- Steps: an update with a label with no time part, a rate text and the state `ready`; then a tile with a time part
+  and a rate text.
+- Pass: the rate text ends at the right edge on the bottom line; the camera part is on the bottom line at the
+  left; the state box starts 28 CSS px from the left edge; with a time part, the time part keeps the bottom
+  right and the rate text is one line above it, at the right.
+
 #### UI component tests
 
 Each component test runs with `npm run test:player:browser` in `player-windows`, `player-linux`
@@ -1212,6 +1268,37 @@ test falls back to a pixel read-back.
   one camera settings box is open, and the button of A has `aria-expanded="false"`; the last click closes
   the box and sets `aria-expanded="false"`.
 
+The next three component tests are in `skellycam-ui/src/components/camera-views/tests/browser/tile-controls.spec.ts`,
+with the page `preview`, fake rings and cameras A and B that stream. `ui_server.py` scripts the states with
+`set_state` (which also takes `adjusting` and a `failure`). Each one tests a request of the owner of 2026-12-08
+(5.6) [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md).
+
+**T-PRV-59** (component). The search box over the full image.
+
+- Steps: set A to `adjusting`; observe A for 1 s; set A to `checking`.
+- Pass: the tile of A shows a box with the text "Auto setting exposure..." and `role="status"`; the tile of B has
+  none; the box is smaller than a quarter of the tile; at three points of the image outside the box,
+  `elementFromPoint` gives the canvas (no layer covers or dims the image); the observer reads the camera of A
+  during the search; the box goes at `checking`.
+
+**T-PRV-60** (component). The error box of a failed camera, with Retry and Close.
+
+- Set-up: the page answers the apply requests itself and keeps their bodies (`captureApplies`).
+- Steps: set B to `failed` with a failure; click Retry; set B to `failed` again with another reason; click Close.
+- Pass: the tile of B shows a box with `role="alert"` and the text "Failed: open: <reason>", in the middle of the
+  tile (within 5 % across and down) and red (the red part of its background is more than 60 above the other two);
+  A has none; the buttons have the accessible names `Retry <label>` and `Close <label>`; Retry sends one apply
+  request whose `camera_configs` holds only B, with `use_this_camera` true, and whose `retry_camera_ids` is
+  `[B]`; Close unticks B (not ticked, its untick pending), and A stays ticked.
+
+**T-PRV-61** (component). The X of each tile.
+
+- Steps: set A to `ready`, `checking`, `too_slow`, `adjusting`, `starting` (with its writer stopped) and `failed`;
+  then focus the X of B and press Enter; then click the X of A.
+- Pass: in each state, the X of A is visible, has the accessible name `Close <label>`, is within 8 px of the top
+  left corner of the tile, is the top element at its centre and has the opacity 1 with no hover; Enter unticks B;
+  the click unticks A.
+
 #### Benchmarks
 
 Each benchmark runs by hand on the Windows test machine with
@@ -1304,9 +1391,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc): 7.
-- UI: T-PRV-32 to T-PRV-42 and T-PRV-53 (unit): 12. T-PRV-43, T-PRV-44, T-PRV-47 to T-PRV-50 and
-  T-PRV-55 (component): 7.
-- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 28. T-PRV-45 and T-PRV-46 are cut.
+- UI: T-PRV-32 to T-PRV-42, T-PRV-53 and T-PRV-56 to T-PRV-58 (unit): 15. T-PRV-43, T-PRV-44, T-PRV-47 to
+  T-PRV-50, T-PRV-55 and T-PRV-59 to T-PRV-61 (component): 10.
+- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 34. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).
 - The npm script `test:player:unit` adds the globs
