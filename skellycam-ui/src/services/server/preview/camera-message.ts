@@ -1,8 +1,8 @@
 // The parser of the camera message (specs/preview-4b.md 5.2; layout: table 3.2 of specs/preview.md). No import:
 // the Node unit tests load this file directly.
 
-export const CAMERA_FRAME_VERSION = 1;
-export const CAMERA_FRAME_HEADER_SIZE = 48;
+export const CAMERA_FRAME_VERSION = 2;   // 2 since `group_frame` (ADR-AV1N)
+export const CAMERA_FRAME_HEADER_SIZE = 56;
 
 export interface CameraMessage {
     flags: number;
@@ -10,6 +10,7 @@ export interface CameraMessage {
     arrivalNs: bigint;
     rotationCwDeg: 0 | 90 | 180 | 270;
     cameraId: string;
+    groupFrame: bigint;        // -1: not yet known (specs/preview.md 3.3)
     jpeg: Uint8Array | null;   // a view of the bytes after the header; null when flags & 0x0F
 }
 
@@ -25,7 +26,7 @@ export function parseCameraMessage(data: ArrayBuffer): CameraMessage {
     }
     const jpegLen = view.getUint32(28, true);
     if (data.byteLength !== CAMERA_FRAME_HEADER_SIZE + jpegLen) {
-        throw new Error('camera message: the length is not 48 + jpeg_len');
+        throw new Error(`camera message: the length is not ${CAMERA_FRAME_HEADER_SIZE} + jpeg_len`);
     }
     const rotation = view.getUint32(24, true);
     if (rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270) {
@@ -42,6 +43,7 @@ export function parseCameraMessage(data: ArrayBuffer): CameraMessage {
         arrivalNs: view.getBigInt64(16, true),
         rotationCwDeg: rotation,
         cameraId,
+        groupFrame: view.getBigInt64(48, true),
         jpeg: (flags & 0x0f) !== 0 ? null : new Uint8Array(data, CAMERA_FRAME_HEADER_SIZE, jpegLen),
     };
 }
