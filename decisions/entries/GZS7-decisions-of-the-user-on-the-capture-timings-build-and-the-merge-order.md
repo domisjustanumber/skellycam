@@ -1,7 +1,7 @@
 # GZS7 — Decisions of the user on the capture timings build, the merge order and the test branches
 
-**Status:** accepted, 2026-11-25 (user; Q800 to Q841, to which the user answered "otherwise agree to all" with
-Q811 apart; this entry holds Q814 to Q816 and Q837 to Q841; commit to dom/capture-timings-build).
+**Status:** absorbed into [`specs/capture-timings.md#2-the-switch-u-q578-q581-q582`](../../specs/capture-timings.md#2-the-switch-u-q578-q581-q582), [`specs/capture-timings.md#52-window-and-statistics-u-q568-u-q587-8`](../../specs/capture-timings.md#52-window-and-statistics-u-q568-u-q587-8), [`specs/capture-timings.md#53-cost-budget-of-the-measurement-u-q587-9`](../../specs/capture-timings.md#53-cost-budget-of-the-measurement-u-q587-9), [`specs/capture-timings.md#65-the-preview-sender-u-q587-11`](../../specs/capture-timings.md#65-the-preview-sender-u-q587-11), [`.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions`](../../.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions), [`.claude/skills/supervise-lanes/SKILL.md#merge-and-push`](../../.claude/skills/supervise-lanes/SKILL.md#merge-and-push), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-25 (user; Q800 to Q841, to which the user answered "otherwise agree to all" with
+Q811 apart; this entry holds Q814 to Q816 and Q837 to Q841; commit to dom/capture-timings-build).)
 
 ## Decision
 

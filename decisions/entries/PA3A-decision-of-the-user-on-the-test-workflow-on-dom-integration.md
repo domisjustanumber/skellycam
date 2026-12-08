@@ -1,6 +1,6 @@
 # PA3A — Decision of the user on the test workflow on dom/integration
 
-**Status:** accepted, 2026-11-26 (user; the coordinator asked the question and relayed the answer).
+**Status:** absorbed into [`specs/windows-capture.md#15-ci-d47`](../../specs/windows-capture.md#15-ci-d47), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-26 (user; the coordinator asked the question and relayed the answer).)
 
 ## Decision
 

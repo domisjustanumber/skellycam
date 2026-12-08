@@ -1,7 +1,6 @@
 # V87Y — Decisions of the user: the OpenCV block of certify runs only on request, Q1221 to Q1224
 
-**Status:** accepted, 2026-12-07 (user, two statements of 2026-12-07 after Q1221 to Q1224; commit to
-dom/native-jpeg).
+**Status:** absorbed into [`specs/certify.md#1-purpose-and-the-start-question`](../../specs/certify.md#1-purpose-and-the-start-question), [`specs/certify.md#21-processes-a`](../../specs/certify.md#21-processes-a), [`specs/certify.md#22-the-product-path-a`](../../specs/certify.md#22-the-product-path-a), [`specs/certify.md#24-package-options-a`](../../specs/certify.md#24-package-options-a), [`specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076`](../../specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-07 (user, two statements of 2026-12-07 after Q1221 to Q1224; commit to dom/native-jpeg)).
 
 ## Decision
 

@@ -1761,6 +1761,14 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
 - The hosted runners do not run the tests with the marker `capture_local` (T-CAP-49, T-CAP-50).
   They need the Windows development machine [D48] [agent 2].
 - The arm64 job stays as it is (ring tests only) [D47].
+- The workflow `.github/workflows/test.yml` runs on each push to `dom/native-jpeg`: ruff on `skellycam/`, the
+  test suite of `skellycam/tests/` and the typecheck of the UI
+  ([ADR-PA3A](../decisions/entries/PA3A-decision-of-the-user-on-the-test-workflow-on-dom-integration.md)). A push
+  that changes only files under `decisions/`, `specs/` or `skellycam-docs/` does not run it (`paths-ignore`). It
+  also runs by hand. On a push, its test job runs on `ubuntu-24.04` and `windows-2025`; a pull request and a run by
+  hand add `macos-15`. The Linux job installs `libportaudio2=19.6.0-1.2build3`. Both pytest steps leave out the
+  marker `capture_local`. The job has `fail-fast: false` and a time limit of 60 minutes
+  ([ADR-QF7V](../decisions/entries/QF7V-choices-of-the-test-workflow-on-dom-integration.md)).
 - The workflow does not raise the open-file limit of its runner (item 2 of [ADR-N14T](../decisions/entries/N14T-decisions-of-the-user-on-the-ci-review-of-2026-11-25.md)).
 - The Media Foundation module loads `mfplat.dll` at the first Media Foundation call, not at import.
   Whether a hosted Windows runner has Media Foundation is [NV]. T-CAP-46 passes without it
@@ -1856,6 +1864,10 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
   does not come back cannot stop it
   [ADR-7GC1](../decisions/entries/7GC1-choices-of-the-gate-on-the-test-clock-and-the-end-of-t-cap-05.md)
   ([ADR-B1DE](../decisions/entries/B1DE-decisions-of-the-user-on-the-share-level-and-the-test-clock.md), Q692).
+  In a test with two apps, the gate probe of the second app wraps the product probe, not the gate probe of the first
+  app, so the check of a shut gate never calls the clock. The camera worker thread stays a non-daemon thread, and
+  pytest has no exit time-out: each of them would hide a camera thread that never ends
+  [ADR-JC4X](../decisions/entries/JC4X-choices-of-the-gate-probe-of-a-second-app-on-the-test-clock.md).
   A test thread that reads a ring in real time on a virtual clock holds the clock while the head of the ring is a
   set number of frames past its last read (`capture_session.hold_clock_while_behind`; by default half of the slots
   of the ring): the ring watch of certify 8 frames (its ring holds 1 s), the reader of T-RING-40 the default. The

@@ -1,0 +1,85 @@
+---
+name: supervise-lanes
+description: Use this skill when you supervise lanes (agents that build, test or review on their own branches), and before you start a lane, run a test set, review a lane, merge a lane or push the product branch.
+---
+
+# Supervise lanes
+
+This skill uses ASD-STE100 Simplified Technical English.
+The rules of [`AGENTS.md`](../../../AGENTS.md) also apply.
+
+These are the rules of the user for the supervision of lanes
+([ADR-16ZV](../../../decisions/entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md)
+rule 1). Each rule cites the entry that decided it.
+
+## Lanes and questions
+
+- A lane does not stop for a question. It builds on its recommended answer and records the answer as a
+  `proposed` entry. A lane stops and asks first only for camera safety, data loss, or a change of behaviour that a
+  user can see (Q1216,
+  [ADR-S1RR](../../../decisions/entries/S1RR-decisions-of-the-user-on-the-speed-rules-q1213-to-q1216.md) rule 4).
+- A UI-only lane has no camera code. One lane run does the spec change, the test list, the tests and the code. The
+  lane runs the UI suites and `uv run pytest tools/tests`. It gets one independent review round and merges on
+  green. A low finding goes on the follow-up list. The choices of the lane go in the commit body. Such a lane adds
+  an entry only when it changes a rule of a spec (Q1215, ADR-S1RR rule 3).
+- A branch of failing tests stays unmerged. Each code lane builds on its test branch. The tests and the code merge
+  together when they pass (Q815,
+  [ADR-GZS7](../../../decisions/entries/GZS7-decisions-of-the-user-on-the-capture-timings-build-and-the-merge-order.md)
+  item 7).
+
+## Test runs
+
+- A test run uses the smallest set of tests that covers the change. The quick Python set (no timed marker) can run
+  beside two other such runs. Timed tests and the full run take the test lock of the machine alone (ADR-S1RR
+  rule 5). Thus timed tests run in one lane at a time (Q750,
+  [ADR-N6X6](../../../decisions/entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 1).
+- The supervisor tells the user before it runs performance tests. The words of the user in Q750 were: "Let me know
+  when you want to run performance tests, as I am currently connected over sunshine" (ADR-N6X6 item 1; ADR-16ZV
+  rule 5, Q1229).
+
+## Reviews
+
+- A reviewer does not run the suite again when the head commit is the commit of the run of the lane. The reviewer
+  reads the run log of the lane and checks its commit hash. The reviewer runs only the tests for the code that it
+  doubts (Q1214, ADR-S1RR rule 2).
+- Mutation runs are only for a camera-safety lane: the open, the read or the close of a camera, the detection, the
+  capture, the recording, the frame ring. A certify, docs, tools or UI lane has no mutation run (ADR-S1RR rule 2).
+- A change to how certify ends the camera processes that its caller did not see gets a design review before the
+  build. A test that fails without the fix comes before the fix (Q1218,
+  [ADR-8V1N](../../../decisions/entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md)
+  rule 2).
+
+## Merge and push
+
+- The supervisor merges each lane that a review calls "safe to merge", with its findings fixed. Then it makes one
+  full run on the merged product branch: all of pytest, all UI suites and both type checks. Then it pushes that
+  branch to the fork with no question each time: no PR, never a force-push. There is no full run after each merge.
+  The rule holds also while the user is away, until he says otherwise (Q1213, ADR-S1RR rule 1). This rule replaces
+  the push after each yes of the user of item 15 (Q856) of
+  [ADR-88HQ](../../../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) (Q1232,
+  [ADR-4E1M](../../../decisions/entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md) rule 1). It also replaces
+  item 1 (Q929) of ADR-6PJ2 (ADR-S1RR).
+- The full run before a push runs pytest with no marker filter. It includes the tests with the marker `pace` and
+  the tests with the marker `capture_local`. On the development machine of the user, the `pace` tests are strict
+  (Q1217,
+  [ADR-5Q8B](../../../decisions/entries/5Q8B-decision-of-the-user-the-full-run-before-a-push-covers-q841-q1217.md)
+  rule 1).
+- The full run before a push runs the tests that no CI job runs on a push. A merge does not run those tests by
+  itself. This is the rule of Q841 (ADR-GZS7 item 5) as ADR-5Q8B rule 2 changes it.
+- The user opens the skellylogs PR himself. The supervisor pushes nothing to skellylogs (Q936, ADR-S1RR).
+
+## Branches
+
+- The product branch is `dom/native-jpeg`. The main folder `skellycam` has it checked out. FreeMoCap pins it, and
+  its PR goes to upstream `development`
+  ([ADR-V7TV](../../../decisions/entries/V7TV-decisions-of-the-user-on-the-name-of-the-product-branch.md) item 1).
+- The research checkout is in `../skellycam-research`, on `dom/research` (Q1096, ADR-V7TV item 3).
+- The name `dom/integration` is retired. The copy on the fork stays until the user says (Q1097, ADR-V7TV item 4).
+- Pushed decision entries keep their old mentions of `dom/integration` (ADR-V7TV item 5).
+
+## Kit text
+
+- A change of kit text goes only through `uv run python tools/kit_sync.py propose`. The session of the kit
+  repository reviews the result and commits it there. A skellycam agent makes no other change in the kit checkout
+  (Q657, [ADR-0AMX](../../../decisions/entries/0AMX-propose-from-skellycam-and-review-in-the-kit.md)). No
+  exemption from this rule is in force (Q1233, ADR-4E1M rule 2).

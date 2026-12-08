@@ -1,6 +1,6 @@
 # 8V1N — Decisions of the user: certify ends the camera processes that it did not see, Q1218 and Q1219
 
-**Status:** accepted, 2026-12-07 (user, Q1218 and Q1219 of 2026-12-07; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/certify.md#93-cancel-and-time-limits-a`](../../specs/certify.md#93-cancel-and-time-limits-a), [`specs/certify.md#95-cleanup-a`](../../specs/certify.md#95-cleanup-a), [`.claude/skills/supervise-lanes/SKILL.md#reviews`](../../.claude/skills/supervise-lanes/SKILL.md#reviews), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-07 (user, Q1218 and Q1219 of 2026-12-07; commit to dom/native-jpeg).)
 
 ## Decision
 

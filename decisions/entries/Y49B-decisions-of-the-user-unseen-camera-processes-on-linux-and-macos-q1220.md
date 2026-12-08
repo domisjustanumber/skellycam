@@ -1,7 +1,6 @@
 # Y49B — Decisions of the user: unseen camera processes on Linux and macOS, OpenCV and control tests in certify, Q1220
 
-**Status:** accepted, 2026-12-07 (user, Q1220 of 2026-12-07 and two statements of the same message; commit to
-dom/native-jpeg).
+**Status:** absorbed into [`specs/certify.md#1-purpose-and-the-start-question`](../../specs/certify.md#1-purpose-and-the-start-question), [`specs/certify.md#54-controls`](../../specs/certify.md#54-controls), [`specs/certify.md#93-cancel-and-time-limits-a`](../../specs/certify.md#93-cancel-and-time-limits-a), [`specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076`](../../specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-07 (user, Q1220 of 2026-12-07 and two statements of the same message; commit to dom/native-jpeg)).
 
 ## Decision
 
