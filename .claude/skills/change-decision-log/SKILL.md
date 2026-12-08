@@ -109,3 +109,6 @@ the clean-up ([open-work.md](../../../decisions/open-work.md)). Do not make one 
 Do not move the Rules text or the Proposed table out of the index. These two rules stay until the
 index fills again (item 4 of
 [ADR-N2NH](../../../decisions/entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md)).
+Rule 7 of
+[ADR-16ZV](../../../decisions/entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md)
+ends this for the Proposed table: it moves to its own file through `tools/kit_sync.py propose`.
