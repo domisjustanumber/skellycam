@@ -91,7 +91,8 @@ def test_t_unx_27_a_failed_restore_is_logged_and_the_close_goes_on(monkeypatch):
     assert (data["restore_ok"], data["restore_failed"]) == (False, 1)
     assert source._stop.is_set() and log.closes.value == 1
     lines = [m for m in logs.messages(logging.WARNING) if "restore" in m and camera_id in m]
-    assert len(lines) == 1 and "exposure" in lines[0], lines
+    # W 11.5.3 item 4: the restore sets focus first (AUTO_BEFORE has auto focus on), so the failed set names focus
+    assert len(lines) == 1 and "the restore of focus" in lines[0], lines
 
 
 def test_f7_no_restore_when_the_loop_failed(monkeypatch):

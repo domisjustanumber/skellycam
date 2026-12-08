@@ -237,7 +237,8 @@ def test_t_cap_12_controls_after_the_first_frame_and_read_back(monkeypatch):
         assert log.first_sfn_after_readback == 1, "a frame after frame 0 was taken before the controls were set"
         config = response.json()["camera_configs"][camera_id]
         assert (config["exposure_mode"], config["exposure"]) == ("MANUAL", -7)
-        assert app.status(camera_id)["controls"]["exposure"] == {"present": True, "auto": False, "value": -7}
+        assert app.status(camera_id)["controls"]["exposure"] == {  # W 11.5.4: the range fields, null with no range
+                "present": True, "auto": False, "value": -7, "min": None, "max": None, "step": None, "default": None}
 
 
 # ---------------------------------------------------------------------------
