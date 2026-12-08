@@ -1,4 +1,5 @@
-// ui-browser tests of the camera list: T-REQ-101 (the 30/60 fps selector, specs/camera-requests.md 2.8) and
+// ui-browser tests of the camera list: T-REQ-101 (the 30/60 fps selector, specs/camera-requests.md 2.8), T-REQ-160
+// (60 fps disabled since 2026-12-08, 2.5) and
 // T-REQ-102 (the classes of the row, 3.6). The harness page `camera-list` mounts the real CameraConfigSidebarPanel
 // in the sidebar of the app with fake cameras in the store, and no server. Each window size is set with
 // setViewportSize, so the test does not depend on the size of the screen.
@@ -72,9 +73,10 @@ test('T-REQ-101 the 30/60 fps selector covers no other item and stays inside the
                     await page.setViewportSize({width, height});
                     await page.waitForTimeout(100);
                     const g = await geometry(page);
-                    const at = `${width}x${height}, ${can60 ? 'no reason text' : 'reason text'}`;
+                    const at = `${width}x${height}, ${can60 ? 'cameras with 60 fps' : 'cameras without 60 fps'}`;
                     const reasonShown = g.others.some(o => o.what.includes('has no 60 fps'));
-                    expect(reasonShown, `${at}: the reason text shows exactly when no camera has 60 fps`).toBe(!can60);
+                    // since 2026-12-08 the UI offers no 60 fps and shows no reason text (camera-requests.md 2.5)
+                    expect(reasonShown, `${at}: no reason text`).toBe(false);
                     for (const o of g.others) if (overlap(g.selector, o)) faults.push(`${at}: the selector covers "${o.what}"`);
                     const s = g.selector, p = g.panel;
                     if (s.left < p.left - 0.5 || s.right > p.right + 0.5 || s.top < p.top - 0.5 || s.bottom > p.bottom + 0.5) {
@@ -85,6 +87,29 @@ test('T-REQ-101 the 30/60 fps selector covers no other item and stays inside the
             }
         }
         expect(faults, 'the faults of the selector').toEqual([]);
+    });
+});
+
+test('T-REQ-160 the 60 fps option is disabled for each camera set; 30 fps is the choice; no reason text', async () => {
+    await withPage(async page => {
+        for (const can60 of [true, false]) {
+            // a saved config at 60 fps: the store loads it at 30 fps, the rate that the next request sends
+            await start(page, {cameras: 4, can60, framerate: 60});
+            expect(await page.evaluate(() => window['camera-list'].desiredRates()), 'a stored 60 ends at 30').toEqual([30, 30, 30, 30]);
+            const selector = page.locator('.camera-group-header [role="group"]');
+            const [thirty, sixty] = [selector.getByRole('button', {name: '30 fps'}), selector.getByRole('button', {name: '60 fps'})];
+            const at = can60 ? 'each camera has a 60 fps mode' : 'no camera has a 60 fps mode';
+            await expect(sixty, `${at}: 60 fps is disabled`).toBeDisabled();
+            await expect(thirty, `${at}: 30 fps is the choice`).toHaveClass(/\bactive\b/);
+            await sixty.dispatchEvent('click');
+            await expect(thirty, `${at}: a click on 60 fps leaves 30 fps`).toHaveClass(/\bactive\b/);
+            const texts = await page.evaluate(() => [
+                ...[...document.querySelectorAll('.camera-config-sidebar-panel p')].map(p => p.textContent ?? ''),
+                ...[...document.querySelectorAll('.camera-group-header [title]')].map(e => e.getAttribute('title') ?? ''),
+            ]);
+            expect(texts.filter(t => /60 fps mode|59\.94/.test(t)), `${at}: no reason text and no tooltip about 60 fps`).toEqual([]);
+            expect(await selector.getAttribute('aria-describedby'), `${at}: the selector has no description`).toBeNull();
+        }
     });
 });
 

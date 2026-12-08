@@ -29,16 +29,17 @@ export interface StartOptions {
     can60: boolean;       // each camera has a 60 fps mode at its size: no reason text under the selector
     names?: Record<number, string>;  // T-REQ-129: the name of camera i in place of its default name
     indexes?: Record<number, number>;  // T-REQ-129: the index of camera i in place of i
+    framerate?: number;   // T-REQ-160: the desired rate of each detected camera, as a saved config gives it
 }
 
 const NAMES = ['Logitech BRIO', 'Razer Kiyo Pro', 'HD Pro Webcam C920', 'USB Camera'];
 
-function seedCamera(i: number, can60: boolean, names: Record<number, string> = {}, indexes: Record<number, number> = {}): Camera {
+function seedCamera(i: number, can60: boolean, names: Record<number, string> = {}, indexes: Record<number, number> = {}, framerate?: number): Camera {
     const id = `cam${i}`, name = names[i] ?? NAMES[i % NAMES.length], index = indexes[i] ?? i;
     const config = createDefaultCameraConfig(id, index, name);
     const {width, height} = config.resolution;
     return {
-        id, index, name, actualConfig: config, desiredConfig: {...config}, hasConfigMismatch: false,
+        id, index, name, actualConfig: config, desiredConfig: {...config, framerate: framerate ?? config.framerate}, hasConfigMismatch: false,
         connectionStatus: 'available', selected: true,
         deviceInfo: {usbLink: i % 2 ? 'USB 2' : 'USB 3', supportedModes: can60 ? [{width, height, framerates: [30, 60]}] : []},
     };
@@ -91,13 +92,16 @@ const cameraList = {
     /** Seed the camera list and mount the page (once). */
     async start(options: StartOptions): Promise<void> {
         await i18n.changeLanguage('en');
-        const cameras = Array.from({length: options.cameras}, (_, i) => seedCamera(i, options.can60, options.names, options.indexes));
+        const cameras = Array.from({length: options.cameras}, (_, i) => seedCamera(i, options.can60, options.names, options.indexes, options.framerate));
         store.dispatch(detectCameras.fulfilled(cameras, 'camera-list-harness-seed', undefined));
         root ??= ReactDOM.createRoot(document.getElementById('root')!);
         root.render(<Page/>);
         for (let i = 0; i < 200 && !mounted; i++) await sleep(10);
         if (!mounted) throw new Error('the page did not mount');
     },
+
+    /** The desired rate of each camera of the store: the rate that the next request sends (T-REQ-160). */
+    desiredRates: () => store.getState().cameras.cameras.map(c => c.desiredConfig.framerate),
 
     /** A live state with one group of all cameras, each `ready`; the camera `warnId` has an `add_light` warning. */
     addLight(warnId: string): void {
