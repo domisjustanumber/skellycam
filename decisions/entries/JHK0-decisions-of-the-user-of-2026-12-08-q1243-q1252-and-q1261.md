@@ -1,0 +1,37 @@
+# JHK0 — Decisions of the user of 2026-12-08: Q1243, Q1252 and Q1261
+
+**Status:** accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg-next).
+
+## Decision
+
+The supervisor asked the user these questions. Each had a recommendation, and "yes" accepted it. This entry gives
+each question in short form, not word for word.
+
+The answers of the user, word for word:
+
+- "Otherwise Q1243-1252 agree"
+- "Q1261 yes"
+
+The rules:
+
+1. **Q1243.** The user confirms the three test changes of
+   [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md). His first answer to them ended with
+   a question mark.
+2. **Q1252.** The branch `dom/native-jpeg` in the main folder moves by a fast-forward to the commit that holds the
+   tile draw callback of [ADR-ASB7](ASB7-choices-of-the-tile-draw-callback-lane.md). FreeMoCap copies
+   `skellycam-ui/src/player/` from that folder. Each later move of that branch needs a new word of the user.
+3. **Q1261.** When the player is paused, stepped or moved to a frame, each camera shows row k of that frame.
+   During play, the choice of the image stays by time (`specs/player.md` 7.3). The reason of the question: on a
+   real take, a paused player showed row k+1 of one camera at frame k, and the 3D data of FreeMoCap for frame k
+   comes from row k of each camera. This changes a rule that comes from the file format (SFF-783). It needs a
+   spec change and a check against skellyfileformat before any code. The work comes after items 1 and 2 of step
+   3c, with the same-frame pause of the preview
+   ([ADR-7HA2](7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md)).
+
+## Reason
+
+These are the answers of the user.
+
+## Open work
+
+[open-work.md](../open-work.md)

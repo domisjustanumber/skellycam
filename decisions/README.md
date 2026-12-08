@@ -44,6 +44,8 @@ These entries are `accepted`.
 | [2FCD](entries/2FCD-decisions-of-the-user-after-the-standalone-test-q1234-to-q1236.md) | Q1234 to Q1236, after the standalone test: four changes of the preview tiles; the OpenCV times show in FreeMoCap; the UI gets no separate camera name | accepted |
 | [4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md) | Step 3c: auto focus off at open, on at close, manual focus in the UI; gain in the UI and in the exposure search; the OpenCV deletion is a later stage | accepted |
 | [7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md) | Q1238 to Q1242: a draw callback in the tile; no Ready label; the legacy reader waits; the same group frame on each tile at a pause, after step 3c | accepted |
+| [AP5N](entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) | Q1244 to Q1260: focus and gain of step 3c; the Kiyo Pro as each other camera; gain only in low light; a reopen keeps focus and gain | accepted |
+| [JHK0](entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) | Q1243, Q1252, Q1261: the test changes of J0T5 stand; the main folder gets the callback; a paused player shows row k of each camera | accepted |
 | [J0T5](entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) | Test speed review: Q912 answers for the Phase 2 test lanes (three trade-offs in, three out; five ticked options); the Phase 3 test classifier | accepted |
 
 ### Proposed
