@@ -1,4 +1,4 @@
-// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-174 to T-REQ-176
+// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-172, T-REQ-174 to T-REQ-177, T-REQ-181
 // (specs/camera-requests.md 0, 1.8, 2.10, 3.9). It mounts the real CameraConfigSidebarPanel in the sidebar of the app (the same panel group, sizes and
 // classes as BasePanelLayout.tsx), with fake detected cameras in the store of the app. It mounts no server
 // connection: the provider never connects. The tests call `window['camera-list']`.
@@ -18,6 +18,7 @@ import {SidebarPanel} from '@/layout/SidebarPanel';
 import PromptTooltip from '@/components/ui-components/promptTooltip';
 import {CameraGridCell} from '@/components/camera-views/CameraGridCell';
 import {detectCameras} from '@/store/slices/cameras/cameras-thunks';
+import {USER_DETECT} from '@/store/slices/cameras/camera-updates';
 import {startRecording, stopRecording} from '@/store/slices/recording/recording-thunks';
 import {serverDisconnected, serverStateReceived} from '@/store/slices/connection/connection-slice';
 import {createDefaultCameraConfig} from '@/store/slices/cameras/cameras-types';
@@ -90,11 +91,12 @@ function Page() {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 const cameraList = {
-    /** Seed the camera list and mount the page (once). */
+    /** Seed the camera list and mount the page (once). With `cameras: 0` it only mounts the page. */
     async start(options: StartOptions): Promise<void> {
         await i18n.changeLanguage('en');
         const cameras = Array.from({length: options.cameras}, (_, i) => seedCamera(i, options.can60, options.names, options.indexes, options.framerate));
-        store.dispatch(detectCameras.fulfilled(cameras, 'camera-list-harness-seed', undefined));
+        // no seed with 0 cameras: a seed saves the empty list over the stored settings, which a reload must keep (T-REQ-177)
+        if (cameras.length > 0) store.dispatch(detectCameras.fulfilled(cameras, 'camera-list-harness-seed', undefined));
         root ??= ReactDOM.createRoot(document.getElementById('root')!);
         root.render(<Page/>);
         for (let i = 0; i < 200 && !mounted; i++) await sleep(10);
@@ -151,6 +153,17 @@ const cameraList = {
         store.dispatch(cameraDesiredConfigUpdated({cameraId, config}));
     },
 
+    /** T-REQ-172, T-REQ-177: the desired config, the actual config and the mismatch flag of a camera of the store. */
+    camera(cameraId: string): {desired: CameraConfig; actual: CameraConfig; mismatch: boolean} | null {
+        const camera = store.getState().cameras.cameras.find(c => c.id === cameraId);
+        return camera ? {desired: camera.desiredConfig, actual: camera.actualConfig, mismatch: camera.hasConfigMismatch} : null;
+    },
+
+    /** T-REQ-177: a Detect of the user through the real thunk (it loads the stored settings); `holdApplies` answers it. */
+    detect(): void {
+        void store.dispatch(detectCameras(USER_DETECT));
+    },
+
     /** T-REQ-142: a live state with no camera group and `device_changes` set. */
     noGroup(deviceChanges: number, detectedChanges: number): void {
         const message = {message_type: 'app_state', server_pid: 1, state: {camera_groups: {}, device_changes: deviceChanges, detected_changes: detectedChanges}};
@@ -182,8 +195,9 @@ const cameraList = {
     },
     /** `closeStatus` 500: Close All answers 500 and the group stays, as after a camera that did not close (host-api.md 6);
      * with `closeLeaves` the group goes first and a live state with no group comes before the answer, as after a close
-     * whose only failure is a ring (T-REQ-158). */
-    holdApplies(options: {leaveOut?: string[]; closeStatus?: number; closeLeaves?: boolean} = {}): void {
+     * whose only failure is a ring (T-REQ-158).
+     * `dropControls`: the answer configs have no `focus` and no `gain` key, as from a server before step 3c (T-REQ-177). */
+    holdApplies(options: {leaveOut?: string[]; closeStatus?: number; closeLeaves?: boolean; dropControls?: boolean} = {}): void {
         const real = window.fetch.bind(window);
         window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
             if (String(input).split('?')[0].endsWith('/skellycam/camera/detect')) {
@@ -248,7 +262,11 @@ const cameraList = {
                     cameraList.server = {configs, failures};
                 }
                 const named = Object.fromEntries(Object.entries(failures).filter(([id]) => id in body.camera_configs));
-                const json = status === 200 ? {camera_configs: configs, camera_failures: named, warnings} : {detail: `refused ${status}`};
+                const answered = options.dropControls ? Object.fromEntries(Object.entries(configs).map(([id, config]) => {
+                    const {focus: _focus, gain: _gain, ...rest} = config as Record<string, unknown>;
+                    return [id, rest];
+                })) : configs;
+                const json = status === 200 ? {camera_configs: answered, camera_failures: named, warnings} : {detail: `refused ${status}`};
                 resolve(new Response(JSON.stringify(json), {status, headers: {'Content-Type': 'application/json'}}));
             }}));
         };

@@ -62,6 +62,33 @@ export function controlRow(
     };
 }
 
+/**
+ * `config` with focus and gain clamped to the grid of the ranges of `controls` (null and an unknown range stay). The
+ * same object when nothing changes. The store fits the desired config with it at each live state, so that a stored
+ * value outside the range does not differ from the value that the camera holds (camera-requests.md 1.8).
+ */
+export function clampControls<C extends ControlConfig>(config: C, controls: Record<string, ControlStatus> | null | undefined): C {
+    let result = config;
+    for (const name of ['focus', 'gain'] as const) {
+        const control = controls?.[name];
+        const value = config[name];
+        if (!control || control.present === false || value == null) continue;
+        const clamped = clampToRange(value, control);
+        if (clamped !== value) result = { ...result, [name]: clamped };
+    }
+    return result;
+}
+
+/**
+ * The desired config that an apply answer gives: the config of the answer, with the remembered focus and gain of
+ * `desired` for a key that the answer does not have (an older server) [AP5N 7].
+ */
+export function keepControls<C extends ControlConfig>(answer: C, desired: ControlConfig): C {
+    const result = { ...answer };
+    for (const name of ['focus', 'gain'] as const) if (!(name in answer)) result[name] = desired[name] ?? null;
+    return result;
+}
+
 interface GroupWithControls {
     configs: Record<string, unknown>;
     cameras?: Record<string, { status?: { controls?: Record<string, ControlStatus> | null } | null }>;

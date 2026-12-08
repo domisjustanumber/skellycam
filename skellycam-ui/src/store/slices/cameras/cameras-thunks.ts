@@ -16,13 +16,12 @@ import { selectSelectedCameraConfigs } from './cameras-selectors';
 import { applyRequestBody } from './camera-number';
 import { ApplyKind, closeAllAndConnect, detectQuery, reopenConfigs, selectedAfterDetect } from './camera-updates';
 import { cameraStatesFromAppState, NOT_IN_GROUP } from './camera-state';
-import { normalizeExposureMode } from './exposure-row';
-import { dropOldControlFields, withControlRanges } from './control-row';
-import { normalizeFramerate } from './rate-choice';
+import { withControlRanges } from './control-row';
 import { errorDetail } from '../error-detail';
 import {
     loadPersistedCameraSettings,
     savePersistedCameraSettings,
+    storedDesiredConfig,
     PersistedCameraSettingsMap,
 } from './camera-settings-storage';
 
@@ -86,7 +85,7 @@ export const detectCameras = createAsyncThunk<
 
             // Priority: existing in-memory state > persisted localStorage > defaults
             const desiredConfig: CameraConfig = existing?.desiredConfig
-                ?? (saved ? { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(dropOldControlFields(saved.desiredConfig))) } : { ...defaultConfig });
+                ?? (saved ? storedDesiredConfig(defaultConfig, saved.desiredConfig) : { ...defaultConfig });
 
             // A virtual camera (e.g. NDI) is never ticked, also over a stored selection: the server refuses it.
             // While cameras are open, a new camera is listed unticked: a tick would open it (camera-requests.md 1.8, Q1061)

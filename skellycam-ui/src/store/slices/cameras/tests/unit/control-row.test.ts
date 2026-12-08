@@ -1,12 +1,13 @@
 // Run: node --experimental-strip-types --test src/store/slices/cameras/tests/unit/control-row.test.ts
 // The focus and gain rows of step 3c (specs/camera-requests.md 1.8): T-REQ-170 to T-REQ-173, T-REQ-177 and T-REQ-181.
+// The reducer and the thunk parts of T-REQ-172, T-REQ-177 and T-REQ-181 are in camera-list-controls.spec.ts.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { controlChips, controlRow, dropOldControlFields, withControlRanges } from '../../control-row.ts';
+import { clampControls, controlChips, controlRow, dropOldControlFields, keepControls, withControlRanges } from '../../control-row.ts';
 import { areConfigsEqual, createDefaultCameraConfig, extractConfigSettings } from '../../cameras-types.ts';
 import { copyHeldValues } from '../../exposure-row.ts';
-import { buildPersistedEntry } from '../../camera-settings-storage.ts';
+import { buildPersistedEntry, storedDesiredConfig } from '../../camera-settings-storage.ts';
 import { applyRequestBody } from '../../camera-number.ts';
 
 const source = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), 'utf8');
@@ -74,6 +75,8 @@ test('T-REQ-171: areConfigsEqual takes a desired focus or gain of null as each a
     assert.equal(areConfigsEqual(actual, { ...actual, gain: 40 }), false);
     const auto = { ...actual, exposure_mode: 'AUTO' as const, gain: 32 };
     assert.equal(areConfigsEqual(auto, { ...auto, gain: 10 }), true);
+    const { focus: _f, gain: _g, ...older } = actual;  // the answer of an older server has no focus and no gain
+    assert.equal(areConfigsEqual(older, { ...actual, focus: 120, gain: 8 }), true, 'an actual value that is not known');
 });
 
 test('T-REQ-172: copyHeldValues copies the held gain; configCopiedToAll leaves out focus and gain', () => {
@@ -88,29 +91,29 @@ test('T-REQ-172: copyHeldValues copies the held gain; configCopiedToAll leaves o
     const copied = extractConfigSettings(from);
     assert.equal('focus' in copied, false, 'the copy has no focus');
     assert.equal('gain' in copied, false, 'the copy has no gain');
-    const slice = source('store/slices/cameras/cameras-slice.ts');
-    assert.match(slice, /configCopiedToAll:[\s\S]*?const settings = extractConfigSettings\(sourceCamera\.desiredConfig\);/,
-        'configCopiedToAll copies the settings of extractConfigSettings');
 });
 
 test('T-REQ-173: stored settings with focus_auto and gain_auto, or with no focus or gain, load', () => {
     const base = createDefaultCameraConfig('a', 0, 'A');
-    const old = { exposure: -8, focus_auto: true, gain_auto: false };
-    const loaded = { ...base, ...dropOldControlFields(old) };
+    // the load path of a detection (detectCameras): storedDesiredConfig of the defaults and the stored entry
+    const old = JSON.parse('{"exposure": -8, "focus_auto": true, "gain_auto": false}');
+    const loaded = storedDesiredConfig(base, old);
     assert.equal('focus_auto' in loaded, false);
     assert.equal('gain_auto' in loaded, false);
     assert.equal(loaded.exposure, -8);
-    const missing = { ...base, ...dropOldControlFields({ exposure: -8 }) };
+    const missing = storedDesiredConfig(base, JSON.parse('{"exposure": -8, "exposure_mode": "RECOMMEND"}'));
     assert.equal(missing.focus, null);
     assert.equal(missing.gain, null);
-    assert.match(source('store/slices/cameras/cameras-thunks.ts'), /dropOldControlFields\(saved\.desiredConfig\)/,
-        'the load of the stored settings drops the old fields');
+    assert.equal(missing.exposure_mode, 'AUTO', 'the other normalizations still run');
+    assert.equal(dropOldControlFields({ focus: 4 }).focus, 4);
+    assert.match(source('store/slices/cameras/cameras-thunks.ts'), /storedDesiredConfig\(defaultConfig, saved\.desiredConfig\)/,
+        'a detection loads the stored settings with storedDesiredConfig');
 });
 
 test('T-REQ-177: the stored settings keep the focus and the gain of a camera, and the connect request sends them', () => {
     const config = { ...createDefaultCameraConfig('a', 0, 'A'), exposure_mode: 'MANUAL' as const, focus: 120, gain: 8 };
     const stored = JSON.parse(JSON.stringify({ a: buildPersistedEntry(config, true) }));
-    const loaded = { ...createDefaultCameraConfig('a', 0, 'A'), ...dropOldControlFields(stored.a.desiredConfig) };
+    const loaded = storedDesiredConfig(createDefaultCameraConfig('a', 0, 'A'), stored.a.desiredConfig);
     assert.equal(loaded.focus, 120);
     assert.equal(loaded.gain, 8);
     const body = applyRequestBody(withControlRanges({ a: loaded }, []), [{ id: 'a', index: 0, name: 'A' }]);
@@ -135,11 +138,24 @@ test('T-REQ-181: before it sends, the UI clamps a value to the range of the stat
     const offGrid = withControlRanges({ a: { focus: 254 } },
         [{ configs: { a: {} }, cameras: { a: { status: { controls: { focus: { ...range, max: 254 } } } } } }]);
     assert.equal(offGrid.a.focus, 250, 'a max off the grid: the nearest value of the grid inside the range');
-    const thunks = source('store/slices/cameras/cameras-thunks.ts');
-    assert.match(thunks, /const configs = withControlRanges\(onlyConfigs \?\? selectSelectedCameraConfigs\(getState\(\)\), getState\(\)\.connection\.cameraGroups\);/,
-        'each apply clamps before it sends');
-    assert.match(thunks, /reopenConfigs\(withControlRanges\(selectSelectedCameraConfigs\(getState\(\)\), getState\(\)\.connection\.cameraGroups\)/,
-        'the reopen of all cameras clamps too');
+    // the reopen of all cameras (a group with no spare place) has no browser test: its wiring stays a text check
+    assert.match(source('store/slices/cameras/cameras-thunks.ts'),
+        /reopenConfigs\(withControlRanges\(selectSelectedCameraConfigs\(getState\(\)\), getState\(\)\.connection\.cameraGroups\)/);
+});
+
+test('item 2 of the review: clampControls fits a desired value to the range; an apply answer keeps the remembered values', () => {
+    const config = { exposure_mode: 'MANUAL', focus: 300, gain: 8 };
+    assert.deepEqual(clampControls(config, { focus: range, gain: { present: false } }), { exposure_mode: 'MANUAL', focus: 250, gain: 8 },
+        'a value outside the range is clamped; an absent control keeps its remembered value');
+    const inside = { ...config, focus: 120 };
+    assert.equal(clampControls(inside, { focus: range }), inside, 'no change: the same object');
+    assert.equal(clampControls(config, undefined), config);
+    assert.equal(clampControls(config, { focus: { ...range, min: null, max: null } }), config, 'no range: no clamp');
+    const desired = { exposure_mode: 'MANUAL', focus: 120, gain: 8 };
+    assert.deepEqual(keepControls({ exposure_mode: 'MANUAL', exposure: -6 }, desired), { exposure_mode: 'MANUAL', exposure: -6, focus: 120, gain: 8 },
+        'an answer with no focus and no gain key (an older server)');
+    assert.deepEqual(keepControls({ exposure_mode: 'MANUAL', focus: 125, gain: null }, desired), { exposure_mode: 'MANUAL', focus: 125, gain: null },
+        'an answer with the keys (the server of step 3c) gives its values');
 });
 
 test('T-REQ-176: the chips of the warnings of focus and gain, each with its text', () => {
