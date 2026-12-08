@@ -7,7 +7,7 @@ import type {ElectronApplication, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {launch} from '../../../../player/tests/browser/harness.ts';
+import {launch, runLogged} from '../../../../player/tests/browser/harness.ts';
 
 // twelve rows overflow the list of the harness page at 600 px high and less
 const N = 12;
@@ -19,7 +19,7 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
     try {
         const launched = await launch(path.join(root, 'recordings'), 'camera-list');
         app = launched.app;
-        await run(launched.page);
+        await runLogged('camera-list', launched.page, run);
     } finally {
         await app?.close();
         rmSync(root, {recursive: true, force: true});
