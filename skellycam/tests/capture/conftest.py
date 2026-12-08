@@ -31,10 +31,10 @@ def no_camera_auto_exposure(monkeypatch):
             seen.append((source.camera_id, setting))
         return set_controls(source, changes)
 
-    def spy_close(source, restore=True):
+    def spy_close(source, restore=True, keep=()):
         in_close.on = True
         try:
-            return close(source, restore)
+            return close(source, restore, keep)
         finally:
             in_close.on = False
 

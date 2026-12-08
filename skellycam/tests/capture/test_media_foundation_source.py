@@ -90,7 +90,7 @@ def test_t_unx_78_the_restore_at_the_close_is_on_by_default():
     (exposure with the auto flag), before the flush, and read back: `restore_ok` true, `restore_failed` 0."""
     result = run_case("restore")
     sets, flush_at, calls = restore_sets(result)
-    assert sets == [["camera", 4, -6, 1], ["procamp", 9, 10, 2]], calls  # sorted by name: exposure, gain
+    assert sets == [["procamp", 9, 10, 2], ["camera", 4, -6, 1]], calls  # 11.5.3 item 4: gain, then exposure
     assert all(calls.index(["set", *item]) < flush_at for item in sets), calls
     data = result["diagnostics"]
     assert (data["restore_ok"], data["restore_failed"]) == (True, 0)
@@ -108,7 +108,7 @@ def test_t_unx_78_a_failed_restore_is_recorded_and_the_close_goes_on():
     (the flush and both shutdowns come)."""
     result = run_case("restore-fails")
     sets, _, calls = restore_sets(result)
-    assert sets == [["camera", 4, -6, 1], ["procamp", 9, 10, 2]], calls
+    assert sets == [["procamp", 9, 10, 2], ["camera", 4, -6, 1]], calls  # 11.5.3 item 4: gain, then exposure
     assert ["flush"] in calls and ["shutdown"] in calls and ["shutdown-object"] in calls
     data = result["diagnostics"]
     assert (data["restore_ok"], data["restore_failed"]) == (False, 1)
@@ -187,6 +187,53 @@ def test_t_req_15_no_auto_set_outside_the_close_and_the_exposure_range():
     assert auto and all(i > close for i in auto), calls
     assert result["exposure_range"] == [-13, -1, 1]
 
+
+
+@pytest.mark.parametrize("case", ["focus-gain", "focus-fails"])
+def test_t_cap_286_focus_and_gain_auto_off_at_the_open_and_their_restore(case):
+    """T-CAP-286, windows-capture.md 11.5.2, 11.5.3 items 4 and 5, 11.5.5: focus reads auto 30 and gain reads auto 12.
+    The open sets `Set(CameraControl_Focus, 30, Flags_Manual)` and `Set(VideoProcAmp_Gain, 12, Flags_Manual)` after the
+    exposure `Set`, each after a `Get` of the same control. The record holds the ask of focus with the value of that
+    `Get`, and no other `Get` of focus comes between the record and the `Set` (one read). The close sets focus, gain,
+    then exposure back to auto, before the flush. With `E_FAIL` at the focus `Set`, the open goes on, and the close
+    sets the state found of focus (auto, 30). `control_ranges()` gives the range of each control."""
+    result = run_case(case)
+    calls = result["calls"]
+    close = calls.index(["close"])
+    steps = [call for call in calls[:close] if call[0] != "record"]
+    opened = [call[1:] for call in steps if call[0] == "set"]
+    assert opened == [["camera", 4, -7, 2], ["camera", 6, 30, 2], ["procamp", 9, 12, 2]], calls
+    for item in opened[1:]:
+        at = steps.index(["set", *item])
+        assert steps[at - 1] == ["get", *item[:2]], steps
+    focus_set = calls.index(["set", "camera", 6, 30, 2])
+    record_at = max(i for i, call in enumerate(calls[:focus_set]) if call[0] == "record")
+    assert calls[record_at][1]["ask"]["focus"] == [False, 30], calls[record_at]
+    assert ["get", "camera", 6] not in calls[record_at:focus_set], calls
+    sets, flush_at, after = restore_sets(result)
+    assert sets == [["camera", 6, 30, 1], ["procamp", 9, 12, 1], ["camera", 4, -6, 1]], after
+    assert all(after.index(["set", *item]) < flush_at for item in sets), after
+    assert result["diagnostics"]["restore_ok"] is True
+    assert ("focus_failure" in result) == (case == "focus-fails")
+    assert result["ranges"] == {"exposure": [-13, -1, 1, -6, True], "focus": [0, 250, 5, 30, True],
+                                "gain": [0, 255, 1, 128, True]}
+
+
+def test_t_cap_286_the_ask_holds_the_value_that_the_write_of_a_moving_lens_used():
+    """T-CAP-286 and T-CAP-300 on Media Foundation, windows-capture.md 11.5.3 item 5: the focus value grows at each `Get`
+    while auto focus is on (a lens that hunts). The open writes focus with auto off and no value. The ask in the record
+    is the value of the `Set`, from the one read just before `changed()`; it is not the value of an earlier read. The
+    close sets the state found (auto, 30)."""
+    result = run_case("focus-moves")
+    calls = result["calls"]
+    close = calls.index(["close"])
+    focus_sets = [call for call in calls[:close] if call[:3] == ["set", "camera", 6]]
+    assert len(focus_sets) == 1 and focus_sets[0][3] != 30 and focus_sets[0][4] == 2, calls
+    at = calls.index(focus_sets[0])
+    record_at = max(i for i, call in enumerate(calls[:at]) if call[0] == "record")
+    assert calls[record_at][1]["ask"]["focus"] == [False, focus_sets[0][3]], (calls[record_at], focus_sets)
+    sets, _, after = restore_sets(result)
+    assert sets[0] == ["camera", 6, 30, 1], after
 
 
 @pytest.mark.parametrize(("held", "opened"), [(-9, -9), (-15, -12), (0, -5)])

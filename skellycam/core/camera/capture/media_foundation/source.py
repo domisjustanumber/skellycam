@@ -146,9 +146,18 @@ class MediaFoundationSource:
             self._restore.read({name: _read_control(interfaces, name)[0] for name in CONTROLS},
                                {name: values[2] for name, values in self._ranges.items() if values is not None},
                                {name: (values[0], values[1]) for name, values in self._ranges.items() if values is not None})
+        # windows-capture.md 11.5.3 item 5: one read of each control before `changed()`; a None value takes the value of
+        # that read, and the write uses that same value and the interface that answered (no second read)
+        found = {}
+        for name in changes:
+            found[name] = _read_control(interfaces, name) if name in CONTROLS else (ABSENT, None)
+            if not found[name][0].present:
+                raise CaptureFailure("set controls", f"no {name} control", code="control-failed")
+        changes = {name: setting if setting.value is not None else ControlSetting(setting.auto, found[name][0].value)
+                   for name, setting in changes.items()}
         self._restore.changed(changes)
         for name, setting in changes.items():
-            _set_control(interfaces, name, setting)
+            _set_control(interfaces, name, setting, found[name][1])
         read = {name: _read_control(interfaces, name) for name in CONTROLS}
         self._restore.after_set({name: value for name, (value, _) in read.items()})
         self._controls = {name: (value, None if via is None else "ks" if via is interfaces[2] else "iam")
@@ -161,13 +170,19 @@ class MediaFoundationSource:
         values = self._ranges.get("exposure")
         return (values[0], values[1], values[2]) if values is not None else None
 
-    def close(self, restore: bool = True) -> None:
-        """Close in the order of 6.9. Each step is bounded; a hung step stops the close there."""
+    def control_ranges(self) -> dict:
+        """name -> (min, max, step, default, auto supported) of `GetRange`, read at the first read of the open; no key
+        when the camera gives no range (windows-capture.md 11.5.1)."""
+        return {name: values for name, values in dict(self._ranges).items() if values is not None}
+
+    def close(self, restore: bool = True, keep: tuple = ()) -> None:
+        """Close in the order of 6.9. Each step is bounded; a hung step stops the close there. `keep`: the control names
+        that the restore leaves as they are (a reopen, windows-capture.md 11.5.3 item 6)."""
         if self._hung:
             return  # a hung call can still use these objects; the camera process ends hard (6.6)
         t0 = time.perf_counter_ns()
         try:
-            self._close(restore)
+            self._close(restore, keep)
         finally:
             self._times["t_close_ms"] = (time.perf_counter_ns() - t0) / 1e6
 
@@ -206,7 +221,7 @@ class MediaFoundationSource:
                         native_code=getattr(failure, "native_code", None))
         return data
 
-    def _close(self, restore: bool) -> None:
+    def _close(self, restore: bool, keep: tuple = ()) -> None:
         with self._lock:
             self._closing = True
             interfaces, self._interfaces = self._interfaces, (None, None, None)
@@ -220,7 +235,7 @@ class MediaFoundationSource:
         # 4.7: between step 1 and step 2; never after a wedge (a source error that is no wedge restores) [Z7F3]
         if restore and (self._error is None or self._error.code not in WEDGE_CODES):
             self._restore.restore(lambda changes: self._call(
-                "close", "a control call", lambda: self._set_and_read(interfaces, changes)))
+                "close", "a control call", lambda: self._set_and_read(interfaces, changes)), keep)
         if self._reader is not None:
             self._flushed.clear()
             reader = com.ref(self._reader, com.IMFSourceReader)
@@ -502,14 +517,10 @@ def _read_control(interfaces, name):
     return ABSENT, None
 
 
-def _set_control(interfaces, name, setting):
-    """Set one control through the interface that read it. The read-back follows in `set_controls`."""
-    if name not in CONTROLS:
-        raise CaptureFailure("set controls", f"no {name} control", code="control-failed")
-    before, via = _read_control(interfaces, name)
-    if not before.present:
-        raise CaptureFailure("set controls", f"no {name} control", code="control-failed")
-    value = before.value if setting.value is None else setting.value
+def _set_control(interfaces, name, setting, via):
+    """Set one control to `setting.value` through `via`, the interface that read it just before `changed()`. The
+    read-back follows in `set_controls`."""
+    value = setting.value
     flags = FLAGS_AUTO if setting.auto else FLAGS_MANUAL
     kind, prop = CONTROLS[name]
     if via is interfaces[2]:
