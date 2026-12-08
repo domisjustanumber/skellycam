@@ -1,6 +1,11 @@
 """The exposure search of specs/camera-requests.md 1.3: the values, the frame feed, the choice and the flag
 `add_light`; with a gain range, the gain floor and the gain walk of 1.3d. Pure: no camera and no clock. The shared loop gives it each frame and each set result, and it does
 each set that `pending` names on the control thread (1.3 "Who does what").
+
+For the loop (1.3d [8KWZ]): `pending` is an int (an exposure set, as before) or a dict (a gain set). The control thread
+applies a dict set in one call, the exposure first and then the gain, and reads back both. The loop compares only the
+keys that it sent: a read-back with more keys is not a failure. `take_pending` must always get `now`, because the
+first set starts the limit of 20 s and the first set of phase 2 starts the limit of 5 s.
 """
 import logging
 import math
@@ -70,8 +75,11 @@ class ExposureSearch:
         is skipped (1.3 item 6). `rate_verdict`: false on a source that does not count delivered frames: each value
         keeps the rate, none is measured again, and `add_light` is false (1.3c). `gain_range`: (min, max, step) of
         a camera with a gain control (1.3d), else None: the search of 1.3 with no change [8KWZ 18]. `gain_before`: the
-        gain of the read just before the floor; a failed search sets it again (1.3d item 8)."""
-        assert gain_range is None or gain_before is not None, "1.3d item 8: a failed search sets gain_before again"
+        gain of the read just before the floor; a failed search sets it again (1.3d item 8). A camera has no gain
+        control when its range is not valid (maximum below minimum, or step 0 or less), when `gain_before` is None,
+        and on a source with no rate verdict (1.3d item 12) [8KWZ]."""
+        valid = gain_range is not None and gain_range[1] >= gain_range[0] and (gain_range[2] or 0) > 0
+        gain_range = gain_range if valid and gain_before is not None and rate_verdict else None
         self.mode_rate = mode_rate
         self.rate_verdict = rate_verdict
         # windows-capture.md 10.7: called with (value, s_a, measured, end_ns) for the window that decides a value
@@ -233,7 +241,8 @@ class ExposureSearch:
         """1.3d items 1, 3 and 8: the set of the gain floor, or a set of phase 2 (the chosen exposure and a gain)."""
         differs = [name for name in value if readback is not None and readback.get(name) != value[name]]
         if error is not None:
-            self._gain_failed("set-failed", f"the camera refused gain {value['gain']} ({error})")
+            controls = " and ".join(f"{name} {setting}" for name, setting in value.items())
+            self._gain_failed("set-failed", f"the camera refused the set of {controls} ({error})")
         elif differs:
             name = "gain" if "gain" in differs else differs[0]
             self._gain_failed("readback-differs", f"{name} {value[name]} read back as {readback.get(name)}")
@@ -287,13 +296,14 @@ class ExposureSearch:
 
     def final_set(self, held_exposure: int) -> int | dict:
         """The last set of the search after its end (1.3 items 6 and 8, 1.3d items 5 and 8): the result, or the held
-        exposure after a failure. With the gain floor set, one call that also holds the chosen gain (done), or
-        gain_before (failed), so that the camera is not left at the floor."""
+        exposure after a failure. After a set of the gain floor, one call that also holds the chosen gain (done, with
+        the floor held), or gain_before (failed, or a failed floor), so that the camera is not left at the floor or at
+        the gain of a failed set [8KWZ]."""
         done = self.result["state"] == "done"
         exposure = self.result["chosen"] if done else held_exposure
-        if not self.gain_floor:
+        if self.gain_range is None or not self.values:  # no set of the gain floor
             return exposure
-        return {"exposure": exposure, "gain": self.result["gain"] if done else self.gain_before}
+        return {"exposure": exposure, "gain": self.result["gain"] if done and self.gain_floor else self.gain_before}
 
     def final_gain_readback(self, gain: int) -> None:
         """1.3d item 5 [8KWZ 32]: the last set read back the chosen exposure but another gain. The exposure result
