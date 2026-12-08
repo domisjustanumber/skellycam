@@ -1,6 +1,6 @@
 # HDC9 — Measurements M-PRV-1 to M-PRV-5 of the preview sender
 
-**Status:** evidence, 2026-11-20 (agent; commit to dom/preview).
+**Status:** evidence; used by [G651](G651-phase-4-live-preview-decisions-p1-to-p7.md), 2026-12-08 (commit to dom/log-absorb; was evidence, 2026-11-20 (agent; commit to dom/preview)).
 
 ## Evidence
 

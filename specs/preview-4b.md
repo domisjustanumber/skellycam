@@ -459,7 +459,10 @@ The update of rule 3 of 5.3:
   `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. One function,
   `cameraLabel({ id, index, name })` in `camera-labels.ts`, makes it [Q825]. The separator is
   `" · "` (U+00B7 with one space on each side). This replaces the label `camera_name` of [4a 6.1]
-  for the UI; the 4a spec does not change.
+  for the UI; the 4a spec does not change. The UI does not get a separate display name of a camera. It shows
+  the name that Media Foundation gives, so the Kiyo Pro stays "USB Video Device". Do not ask this question again
+  (Q1236, [ADR-2FCD](../decisions/entries/2FCD-decisions-of-the-user-after-the-standalone-test-q1234-to-q1236.md)
+  rule 4).
 - **One label form everywhere** [Q13]. `labelText(text, cameras)` of `camera-labels.ts`
   (`camera-requests.md` 1.8) also uses `cameraLabel` [Q825]. Thus a server reason text says `Camera 1 · USB Camera`, not
   `Camera 1 (USB Camera)`.

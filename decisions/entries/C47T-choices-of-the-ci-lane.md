@@ -1,6 +1,6 @@
 # C47T — Choices of the CI lane
 
-**Status:** accepted, 2026-11-27 (user, Q952 of [ADR-318R](318R-decisions-of-the-user-on-q942-to-q955.md); commit to dom/answers-q929; was proposed, 2026-11-27 (agent, CI lane; waits for the user)).
+**Status:** absorbed into [`tools/tests/test_workflows.py`](../../tools/tests/test_workflows.py), [`specs/windows-capture.md#15-ci-d47`](../../specs/windows-capture.md#15-ci-d47), [`specs/player.md#126-ci-agent-35`](../../specs/player.md#126-ci-agent-35), [`specs/preview-4b.md#78-counts-and-ci-agent-12`](../../specs/preview-4b.md#78-counts-and-ci-agent-12), [`specs/recorder.md#121-kinds-markers-workflow-and-parity`](../../specs/recorder.md#121-kinds-markers-workflow-and-parity), [`specs/frame-ring.md#14-accepted-decisions`](../../specs/frame-ring.md#14-accepted-decisions), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-11-27 (user, Q952 of [ADR-318R](318R-decisions-of-the-user-on-q942-to-q955.md); commit to dom/answers-q929; was proposed, 2026-11-27 (agent, CI lane; waits for the user))).
 
 ## Decision
 

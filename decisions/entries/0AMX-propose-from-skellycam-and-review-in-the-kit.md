@@ -1,6 +1,6 @@
 # 0AMX — A skellycam agent runs propose; the kit session reviews and commits
 
-**Status:** accepted, 2026-11-23 (user, relayed by the supervisor).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#kit-text`](../../.claude/skills/supervise-lanes/SKILL.md#kit-text), [`AGENTS.md#4-project-rules`](../../AGENTS.md#4-project-rules), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-11-23 (user, relayed by the supervisor)).
 
 ## Decision
 

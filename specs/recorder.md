@@ -1385,7 +1385,8 @@ commit, with the connection tests of 12.2, does these steps:
 5. **Start and end.** The recording-info message to the camera processes carries the
    `CameraTakeSpec`. The camera process calls `start` when it gets it. After the last group frame of
    the take, it calls `end(frame_count)` with the frame count of 7.6. The finished message carries the
-   `CameraTakeResult`.
+   `CameraTakeResult`. Record start pauses the cameras for up to 10 s until each camera has started its writer,
+   then unpauses (C of [ADR-JMS0](../decisions/entries/JMS0-review-decisions.md)).
 6. **The interim decode goes** [D9]: the decode of [cap 5.5] for the old recorder, and the BGR
    conversion of [cap 13.2] for the old recorder. A camera with a BGR ring keeps one decode, in the
    decode stage on its own thread [ring 8.2 to 8.4]. Item 5 of [cap 17.2] then no longer applies.
@@ -1576,7 +1577,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-41 | connection | Record with and without a BGR ring; count `cv2.imdecode` calls on the loop thread and on the decode thread. | No decode for the recorder; one decode per frame on the decode thread only when a BGR ring exists [D9, ring 8.2]. |
 | T-REC-42 | connection | The fake delivers a cut-off JPEG during a take. | A placeholder on a `missing` row; the previous image is not stored again; no decode call [R3, M1]. |
 | T-REC-43 | connection | Three fakes record; one gives device removed at frame 300. | That camera is `dead`; its process runs to the end of the take and writes placeholders; its MKV is closed normally; every CSV and MKV has the same rows and blocks; `camera_dead` in the manifest; no recording info JSON [R2, M1, D38]. |
-| T-REC-44 | connection | A bounded call of one fake hangs during a take. | The failure is reported; the process ends within 1 s of the report; the take level completes its short file after the join; the others record to the stop [R4, M5]. |
+| T-REC-44 | connection | A bounded call of one fake hangs during a take. | The failure is reported; the process ends within 1 s of the report; the take level completes its short file after the join; the others record to the stop [R4, M5]: each other camera has no gap above 100 ms in its ring from the start of the take to the stop (the 100 ms promise of U16, G of [ADR-JMS0](../decisions/entries/JMS0-review-decisions.md)). |
 | T-REC-45 | connection | Start and stop a take over HTTP with fake sources (not port 53117); then a start request with `mic_device_index` 0. | The stop response has each field of `StopRecordingResponse` with the values of 8.2 [R5]; the second start gets HTTP 422 with the text of section 10 item 13 [C1]. |
 | T-REC-46 | connection | A fake sends a JPEG with no DHT. | The ring slot and the MKV block hold the same bytes, with the inserted DHT; the row has no flag for it [M6]. |
 | T-REC-47 | connection | Two fakes start a take at gate count 100. | Row 0 of each camera is group frame 103 [review B4, M7]. |
