@@ -183,7 +183,11 @@ def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open
     """T-CAP-292: focus and gain are auto on before; the close of a reopen keeps them (`keep`). (1) The new open fails
     before its first control read: no restore of focus or gain runs; the record keeps both with "before" auto on, and
     a new group takes them from the record, and its close sets both auto on. (2) The new open fails after its first
-    read (`rate-low`): its close restores both auto on (the last close) and clears the record."""
+    read: its close restores both auto on (the last close) and clears the record.
+
+    At this level the failure of (2) is a stream error of the source (`stream-error`), which is no wedge, so the close
+    restores (4.7). The row names `rate-low`: that failure comes from the start-up rate check of the camera loop, so
+    lane B tests it through the loop. The source gets the same close (`close()` with the restore) for both."""
     before_read = new_open == "fails before its first read"
     script = FakeScript(controls=FOCUS_GAIN_AUTO, keeps_controls=True, fail_opens=(2,) if before_read else ())
     camera = Camera(script, tmp_path)
@@ -205,9 +209,14 @@ def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open
         open_like_the_loop(third)
         closing = close_settings(camera, third)
     else:
+        second = camera.source(replace(script, removed_after_frame=5, removed_code="stream-error"))
         open_like_the_loop(second)
         assert getattr(keeper, "kept_before", None) is None  # the first read took it
-        closing = close_settings(camera, second)  # `rate-low` is no wedge: the close restores (4.7)
+        with pytest.raises(CaptureFailure) as failed:
+            for _ in range(100):
+                second.read_frame(1.0)
+        assert failed.value.code == "stream-error"
+        closing = close_settings(camera, second)  # `stream-error` is no wedge: the close restores (4.7)
     assert closing[:2] == [{"focus": ControlSetting(auto=True, value=30)}, {"gain": ControlSetting(auto=True, value=12)}]
     assert not camera.path().exists()
 
@@ -244,8 +253,8 @@ def stand_in_keeper(record=None):
 
 
 def test_t_cap_294_the_record_of_version_2(monkeypatch, tmp_path):
-    """T-CAP-294, unix-capture.md 4.7 and 4.7.1: (1) `changed()` with a None value after a read of 30 writes the ask
-    `[false, 30]` and leaves "set last"; (2) `after_set` makes the read-back "set last" and removes the ask, with no
+    """T-CAP-294, unix-capture.md 4.7 and 4.7.1: (1) `changed()` with the value that the source resolved from a read of
+    30 writes the ask `[false, 30]` and leaves "set last" (a None value is refused: see the test after this one); (2) `after_set` makes the read-back "set last" and removes the ask, with no
     second write when the read-back equals the ask; (3) a version 1 record with no ask reads as today; (4) a record
     with an ask and no "set last" is valid, and a read that matches the ask takes "before"; (5) an ask with a null
     value is not valid; (6) the record that a first read saves after it matched only the ask is valid."""
@@ -253,7 +262,7 @@ def test_t_cap_294_the_record_of_version_2(monkeypatch, tmp_path):
     monkeypatch.setitem(shared.RESTORE_RECORDS, "cam", keeper)
     restore = ControlRestore("cam")
     restore.read({"focus": ControlValue(True, True, 30)})
-    restore.changed({"focus": ControlSetting(auto=False, value=None)})  # (1)
+    restore.changed({"focus": ControlSetting(auto=False, value=30)})  # (1) the setting that the source resolved
     assert keeper.record["ask"]["focus"] == [False, 30] and "focus" not in keeper.record["set"], keeper.record
     writes = keeper.writes
     restore.after_set({"focus": ControlValue(True, False, 30)})  # (2) the read-back equals the ask
@@ -340,3 +349,121 @@ def test_t_cap_301_a_reopen_takes_before_from_kept_before_and_not_from_a_drifted
     assert close_settings(camera, second)[:2] == [{"focus": ControlSetting(auto=True, value=30)},
                                                   {"gain": ControlSetting(auto=True, value=12)}]
     assert not camera.path().exists()
+
+
+def test_t_cap_294_an_ask_with_no_value_is_refused_before_the_write(monkeypatch):
+    """T-CAP-294 (1), windows-capture.md 11.5.3 item 5: the source resolves each None value before `changed()`. A None
+    value that reaches `changed()` raises `control-failed` before the write, and the record does not change: no write
+    to the camera with no ask in the record, and no ask from an earlier read."""
+    keeper = stand_in_keeper()
+    monkeypatch.setitem(shared.RESTORE_RECORDS, "cam", keeper)
+    restore = ControlRestore("cam")
+    restore.read({"exposure": ControlValue(True, True, -6), "focus": ControlValue(True, True, 30)})
+    with pytest.raises(CaptureFailure) as refused:
+        restore.changed({"exposure": ControlSetting(auto=False, value=-7), "focus": ControlSetting(auto=False, value=None)})
+    assert refused.value.code == "control-failed"
+    assert keeper.writes == 0 and keeper.record == {} and not restore.names
+
+
+def test_a_restore_with_no_keeper_ignores_keep(monkeypatch):
+    """windows-capture.md 11.5.3 item 6: a source with no keeper (outside a camera process of the app) has no reopen.
+    Its restore ignores `keep`: it sets focus back too, in the order focus, exposure."""
+    monkeypatch.delitem(shared.RESTORE_RECORDS, "alone", raising=False)
+    device = {"exposure": ControlValue(True, True, -6), "focus": ControlValue(True, True, 30)}
+
+    def set_controls(changes):
+        for name, setting in changes.items():
+            device[name] = ControlValue(True, setting.auto, setting.value)
+        return dict(device)
+
+    restore = ControlRestore("alone")
+    restore.read(dict(device))
+    for change in ({"exposure": ControlSetting(False, -7)}, {"focus": ControlSetting(False, 30)}):
+        restore.changed(change)
+        restore.after_set(set_controls(change))
+    sets = []
+    restore.restore(lambda changes: (sets.append(changes), set_controls(changes))[1], keep=("focus", "gain"))
+    assert sets == [{"focus": ControlSetting(True, 30)}, {"exposure": ControlSetting(True, -6)}]
+    assert restore.ok is True
+
+
+def test_a_bad_record_in_memory_keeps_kept_before(monkeypatch):
+    """4.7.1 and windows-capture.md 11.5.3 item 6: the record in memory is bad, and the reopen of this process left
+    `kept_before`. The open drops the record but still takes "before" of focus from `kept_before`, not the manual value
+    that the camera reads now."""
+    keeper = stand_in_keeper({"names": 5})
+    keeper.kept_before = {"focus": [True, True, 30]}
+    monkeypatch.setitem(shared.RESTORE_RECORDS, "cam", keeper)
+    restore = ControlRestore("cam")
+    restore.read({"focus": ControlValue(True, False, 90)})
+    assert restore.before["focus"] == ControlValue(True, True, 30) and restore.names == {"focus"}
+    assert keeper.kept_before is None and keeper.record["names"] == ["focus"]
+
+
+def test_an_absent_control_fails_before_changed(monkeypatch, tmp_path):
+    """windows-capture.md 16.8 ("the same order" as Media Foundation): a set of a control that the camera does not have
+    raises before `changed()`, so the record never names it."""
+    absent = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", False, False, None))
+    camera = Camera(FakeScript(controls=absent), tmp_path)
+    keeper = camera.keeper(monkeypatch)
+    source = camera.source()
+    source.open(CaptureRequest(camera_id=camera.camera_id, width=640, height=480, framerate=30.0))
+    source.set_controls({})
+    with pytest.raises(CaptureFailure, match="no focus control"):
+        source.set_controls({"focus": ControlSetting(auto=False, value=40)})
+    assert "focus" not in (keeper.record.get("names") or []) and keeper.writes == 0
+    source.close()
+
+
+def test_a_read_back_removes_only_the_ask_of_its_own_set(monkeypatch):
+    """unix-capture.md 4.7: the restore set of focus fails (no read-back), then the restore set of exposure reads back.
+    The ask of focus stays in the record until a read-back of its own set, also when a later write of the record
+    comes. A read-back of exposure that equals its ask, while focus reads its "set last" value, writes nothing: the
+    pending ask of focus is not the value that this read-back is compared with. That second rule changes only the count
+    of writes (the record then matches the same camera states), so the test asserts the count."""
+    keeper = stand_in_keeper()
+    monkeypatch.setitem(shared.RESTORE_RECORDS, "cam", keeper)
+    restore = ControlRestore("cam")
+    restore.read({"exposure": ControlValue(True, True, -6), "focus": ControlValue(True, True, 30)})
+    restore.changed({"exposure": ControlSetting(False, -7)})
+    restore.after_set({"exposure": ControlValue(True, False, -7), "focus": ControlValue(True, True, 30)})
+    restore.changed({"focus": ControlSetting(False, 30)})
+    restore.after_set({"exposure": ControlValue(True, False, -7), "focus": ControlValue(True, False, 30)})
+    restore.changed({"focus": ControlSetting(True, 30)})  # the restore set of focus fails: no read-back
+    restore.changed({"exposure": ControlSetting(True, -6)})
+    writes = keeper.writes
+    restore.after_set({"exposure": ControlValue(True, True, -6), "focus": ControlValue(True, False, 30)})
+    assert keeper.writes == writes, keeper.record
+    assert keeper.record["ask"]["focus"] == [True, 30]
+    restore.changed({"exposure": ControlSetting(False, -8)})
+    restore.after_set({"exposure": ControlValue(True, False, -9), "focus": ControlValue(True, False, 30)})
+    assert keeper.record["ask"]["focus"] == [True, 30] and keeper.record["set"]["exposure"] == [False, -9], keeper.record
+
+
+def test_a_version_1_file_with_an_ask_is_damaged(monkeypatch, tmp_path):
+    """4.7.1: a file of version 1 has no `ask`. A version 1 file with an ask is damaged: the main process drops it and
+    removes the file. The same record is valid in a file of version 2."""
+    record = {"names": ["focus"], "before": {"focus": [True, True, 30]}, "set": {"focus": [False, 30]},
+              "ask": {"focus": [False, 30]}}
+    assert restore_store.valid_record(record) and not restore_store.valid_record(record, version=1)
+    camera = Camera(FakeScript(), tmp_path)
+    camera.path().write_text(json.dumps({"version": 1, "key": camera.ident["key"], "vendor_id": camera.device.vendor_id,
+                                         "product_id": camera.device.product_id, "written_utc": "2026-12-08T00:00:00+00:00",
+                                         "record": record}), encoding="utf-8")
+    assert camera.keeper(monkeypatch).record == {}
+    assert not camera.path().exists()
+
+
+def test_each_source_close_takes_keep():
+    """windows-capture.md 11.5.3 item 6: the reopen of the camera loop calls `close(keep=("focus", "gain"))`. Each
+    source and each test double of a source takes `keep` (OpenCV and the doubles ignore it), so that call cannot raise
+    a TypeError."""
+    import inspect
+
+    from skellycam.core.camera.capture.opencv_source import OpenCVSource
+    from skellycam.tests.capture_timings.loop_harness import ScriptSource
+    from skellycam.tests.certify.test_certify_opencv_rate import CloseRaises
+
+    for close in (shared.CaptureSource.close, OpenCVSource.close, FakeSource.close, ScriptSource.close,
+                  CloseRaises.close):
+        assert inspect.signature(close).parameters["keep"].default == (), close.__qualname__

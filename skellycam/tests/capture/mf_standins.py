@@ -14,7 +14,7 @@ HRESULT in `OnReadSample` before the close); `after-hang` (the `Set` of gain doe
 (the restore `Set` of gain does not return); `loop-failed` (the close of a camera whose loop failed); `timings`
 (the bracket `camera_sample_copy` of the callback, specs/capture-timings.md 3.1, on a clock that adds 1000 ns at
 each read); `focus-gain` and `focus-fails` (T-CAP-286: focus and gain in auto at the open; in `focus-fails` the
-`Set` of focus at the open gives `E_FAIL`).
+`Set` of focus at the open gives `E_FAIL`; in `focus-moves` each `Get` of focus in auto gives a value 5 higher).
 """
 
 import ctypes
@@ -35,9 +35,9 @@ class Calls(list):
 class Control:
     """IAMCameraControl or IAMVideoProcAmp: {property: [value, flags]}."""
 
-    def __init__(self, calls, kind, values, fail_sets=(), hang_sets=(), ranges=None, log_gets=False):
+    def __init__(self, calls, kind, values, fail_sets=(), hang_sets=(), ranges=None, log_gets=False, moves=None):
         self.calls, self.kind, self.values, self.fail_sets, self.sets = calls, kind, values, fail_sets, 0
-        self.hang_sets, self.ranges, self.log_gets = hang_sets, ranges or {}, log_gets
+        self.hang_sets, self.ranges, self.log_gets, self.moves = hang_sets, ranges or {}, log_gets, moves or {}
 
     def GetRange(self, prop, low, high, step, default, caps):  # noqa: N802
         if prop not in self.ranges:
@@ -52,6 +52,8 @@ class Control:
         if prop not in self.values:
             return E_FAIL
         value._obj.value, flags._obj.value = self.values[prop]
+        if prop in self.moves and self.values[prop][1] & 1:  # a lens that hunts in auto: each Get gives another value
+            self.values[prop] = [self.values[prop][0] + self.moves[prop], self.values[prop][1]]
         return 0
 
     def Set(self, prop, value, flags):  # noqa: N802
@@ -138,9 +140,11 @@ def install(case):
     hang = {"after-hang": ((9, 1),), "restore-hangs": ((9, 2),)}.get(case, ())
     procamp = Control(calls, "procamp", {9: [10, 2]}, fail_sets=((9, 2),) if case == "restore-fails" else (),
                       hang_sets=hang)
-    if case.startswith("focus"):  # T-CAP-286: focus (6) auto at 30 and gain (9) auto at 12; "focus-fails": E_FAIL
+    if case.startswith("focus"):  # T-CAP-286: focus (6) auto at 30 and gain (9) auto at 12; "focus-fails": E_FAIL;
+        # "focus-moves": the focus value grows by 5 at each Get while auto focus is on (a lens that hunts)
         camera = Control(calls, "camera", {4: [-6, 1], 6: [30, 1]}, ranges={4: (-13, -1, 1, -6, 3), 6: (0, 250, 5, 30, 3)},
-                         fail_sets=((6, 2),) if case == "focus-fails" else (), log_gets=True)
+                         fail_sets=((6, 2),) if case == "focus-fails" else (), log_gets=True,
+                         moves={6: 5} if case == "focus-moves" else None)
         procamp = Control(calls, "procamp", {9: [12, 1]}, ranges={9: (0, 255, 1, 128, 3)}, log_gets=True)
     reader = {}
 

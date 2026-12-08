@@ -219,6 +219,23 @@ def test_t_cap_286_focus_and_gain_auto_off_at_the_open_and_their_restore(case):
                                 "gain": [0, 255, 1, 128, True]}
 
 
+def test_t_cap_286_the_ask_holds_the_value_that_the_write_of_a_moving_lens_used():
+    """T-CAP-286 and T-CAP-300 on Media Foundation, windows-capture.md 11.5.3 item 5: the focus value grows at each `Get`
+    while auto focus is on (a lens that hunts). The open writes focus with auto off and no value. The ask in the record
+    is the value of the `Set`, from the one read just before `changed()`; it is not the value of an earlier read. The
+    close sets the state found (auto, 30)."""
+    result = run_case("focus-moves")
+    calls = result["calls"]
+    close = calls.index(["close"])
+    focus_sets = [call for call in calls[:close] if call[:3] == ["set", "camera", 6]]
+    assert len(focus_sets) == 1 and focus_sets[0][3] != 30 and focus_sets[0][4] == 2, calls
+    at = calls.index(focus_sets[0])
+    record_at = max(i for i, call in enumerate(calls[:at]) if call[0] == "record")
+    assert calls[record_at][1]["ask"]["focus"] == [False, focus_sets[0][3]], (calls[record_at], focus_sets)
+    sets, _, after = restore_sets(result)
+    assert sets[0] == ["camera", 6, 30, 1], after
+
+
 @pytest.mark.parametrize(("held", "opened"), [(-9, -9), (-15, -12), (0, -5)])
 def test_an_auto_open_on_media_foundation_sets_the_held_value_inside_the_range(held, opened):
     """camera-requests.md 1.3a [GEH0, fix lane E] (the fault of the real-camera run of 2026-11-21): the open steps of
