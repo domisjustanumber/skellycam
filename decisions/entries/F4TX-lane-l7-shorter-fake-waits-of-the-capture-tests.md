@@ -15,10 +15,10 @@ This entry applies the answers of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-t
    blocking exit bound is `10 * HANG_S` (15 s, was 50 s), and the `pace` exit bound is `HANG_S + 2` s times the
    margin (3.5 s, was 7 s). The 2 s for the product reaction does not change. The 1 s gap bounds stay. A camera
    that the hang holds stops for 1.5 s, so they still catch it.
-2. T-CAP-80 (item 4 of part 1 of ADR-J0T5). The fake waits a first-frame limit of 0.5 s. The test gives it
+2. T-CAP-80 (item 4 of part 1 of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md)). The fake waits a first-frame limit of 0.5 s. The test gives it
    through `FakeSourceFactory(types=...)`: a copy of `product_types()` with `FIRST_FRAME_TIMEOUT_S = 0.5`. The test
    has one camera. The bound is 0.5 to 0.75 s. The test asserts that the product `FIRST_FRAME_TIMEOUT_S` is 5.0.
-3. T-CAP-110 (item 4 of part 1 of ADR-J0T5). The take is 2 s, not 10 s. The end of the take does not depend on
+3. T-CAP-110 (item 4 of part 1 of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md)). The take is 2 s, not 10 s. The end of the take does not depend on
    the take length (Evidence).
 4. "20-frame warm-up" (`warm_up_frames=20`). These tests get it: T-CAP-40, T-CAP-82, T-CAP-110,
    T-CAP-109 `[starting]`, `test_record_stop_after_a_hang_then_close`,
@@ -29,7 +29,7 @@ This entry applies the answers of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-t
    - T-CAP-109 `[recording]` and `[crash]` of the apply test: `exit_at="frame:300"` comes 10 s after the open. A
      short warm-up only makes the take before the end longer.
    - T-CAP-80: it fails before the warm-up.
-   - F6: its stop frames are fixed. A change of them is out (ADR-J0T5).
+   - F6: its stop frames are fixed. A change of them is out ([ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md)).
    - The tests with `OpenCVFakeFactory`: they run on the virtual clock and have no `warm_up_frames`.
 5. F9 runs on one clock. The camera loop and the watch of the group run on the virtual clock
    (`watch_on_the_clock`). The 4 s close and the 5 s wait are clock time. A new check: the watch makes at least 30
@@ -58,25 +58,15 @@ For the owner:
   the length of the wait: a hung failure calls `hard_end()` at once (`camera_loop.py`, `_end` and the control
   thread). No product timer between 1.5 s and 5 s is on these paths.
 - `types=` needs no change in `fake_source.py`. The other lane owns that file now. With one camera, the reason of
-  HS5Q against `types=` for the hang (one value for each camera of the factory) does not apply.
+  [ADR-HS5Q](HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) against `types=` for the hang (one value for each camera of the factory) does not apply.
 - In F9 the close and the watch had the same clock (real time) before. They have the same clock (virtual time)
   now. The windows and the assert are the same. The new rounds check is stronger.
 
 ## Evidence
 
-Code facts at 1b52275b8, for item 3:
-
-- `CameraTakeResult` (`camera_writer.py`) has only scalar fields. The files message of U12, the reason for the
-  10 s take, is gone since step 5a.
-- `MkvFile` (`mkv.py`) opens the file with `buffering=0` and muxes with `flush_packets=1` and
-  `cluster_size_limit=1`. The sidecar opens with `buffering=0` (`CameraTakeWriter`). Each block and each row is
-  with the OS before the next one. An `os._exit` loses no block, for each take length.
-- `complete_pair` (`completion.py`) keeps `min(rows, blocks)` and adds `missing` rows to `frame_count`.
-- `_end_take` and `_collect_results` (`camera_group.py`) get the frame count from the counters, and the reason
-  "hang" from `info["hung"]` after `GIVE_UP_AFTER_EXIT_S`.
-- Only `armed_row > 0` and `last >= armed_row` need rows. At 2 s and 30 fps, `armed_row` is about 60.
-
-The mutation runs at 82c71b883 are in [the evidence file](../evidence/F4TX-lane-l7-mutation-runs.md).
+The code facts for item 3 (the end of the take does not depend on its length) and the mutation runs are in
+[the evidence file](../evidence/F4TX-lane-l7-mutation-runs.md). The mutation runs used the test files of 9c612df5c
+(82c71b883 before the rebase).
 
 ## Alternatives rejected
 
