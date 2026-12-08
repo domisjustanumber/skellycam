@@ -14,14 +14,15 @@ T0 = 1_000_000_000_000
 MODEL = {-12: 10, -11: 20, -10: 40, -9: 70, -8: 110, -7: 150, -6: 190, -5: 230}  # T-REQ-01
 
 
-def simulate(brightness, rates=None, mode_rate=30.0, lag=0, until_s=60.0, exposure_range=None, late=None):
+def simulate(brightness, rates=None, mode_rate=30.0, lag=0, until_s=60.0, exposure_range=None, late=None, **options):
     """Run one search. Returns (search, the sets in order, the frames of each trial as (sfn, brightness)).
     `late`: {value: (n, seconds)}: the frame n (from 0) after the set of that value arrives late by that time; the
-    camera keeps its cadence, so the next frames come at their times (or just after the late frame)."""
+    camera keeps its cadence, so the next frames come at their times (or just after the late frame). `options` go to
+    `ExposureSearch` (T-REQ-161)."""
     from skellycam.core.camera.capture.exposure_search import ExposureSearch
 
     rates, late = rates or {}, late or {}
-    search = ExposureSearch(mode_rate, T0, exposure_range)
+    search = ExposureSearch(mode_rate, T0, exposure_range, **options)
     now, sfn, value, sets, set_at = T0, 0, -7, [], []  # set_at: (sfn of the first frame after the set, value)
     seen, cadence, last = [], T0, T0  # a wake of the search moves no frame of the camera
     while search.result is None and now < T0 + until_s * 1e9:
@@ -356,3 +357,225 @@ def test_with_a_range_a_refused_value_inside_it_still_fails_and_the_step_grid_is
     search.set_done(search.take_pending(), T0, error="refused")
     assert search.result["reason"] == "set-failed"
     assert ExposureSearch(30.0, T0, (-11, -2, 2)).values == (-11, -9, -7, -5)
+
+
+# ----- Step 3c: gain in the search (camera-requests.md 1.3d) -----
+
+C922 = {-12: 5, -11: 10, -10: 20, -9: 40, -8: 70, -7: 100, -6: 128, -5: 200}  # T-REQ-03
+EVERY = range(-12, -4)
+FIXTURES = {  # the calls of `simulate` in the tests above
+    "t01": dict(brightness=MODEL),
+    "t02": dict(brightness=MODEL, rates={-6: 15.0, -5: 15.0}),
+    "t03": dict(brightness=C922, rates={v: 29.7 for v in EVERY if v != -7}, mode_rate=60.0),
+    "t04": dict(brightness={v: 50 - 5 * (-5 - v) for v in EVERY}),
+    "t05": dict(brightness=MODEL, rates={v: 25.76 for v in EVERY}),
+    "t07": dict(brightness=MODEL, lag=2),
+    "t09": dict(brightness=MODEL, rates={v: 5.0 for v in EVERY}),
+    "t77": dict(brightness=MODEL, late={-8: (39, 0.05)}),
+    "t77b": dict(brightness=MODEL, rates={-8: 28.1}),
+    "t77c": dict(brightness=MODEL, rates={-8: 25.0}),
+    "r11": dict(brightness=MODEL_WIDE, exposure_range=(-11, -2, 1)),
+    "r7": dict(brightness=MODEL_WIDE, exposure_range=(-7, 3, 1)),
+}
+K30 = (True, 30.0, None)
+# The results of the code before step 3c (commit 0ddd0140a): (sets, state, chosen, add_light, reason, end time in ns
+# from T0, the trials as (kept_rate, measured_fps to 3 decimals, first_fps to 3 decimals)).
+BEFORE_3C = {
+    "t01": (list(EVERY), "done", -9, False, None, 10666666560, [K30] * 8),
+    "t02": (list(EVERY), "done", -9, False, None, 11364261100, [K30] * 6 + [(False, 14.55, None)] * 2),
+    "t03": (list(EVERY), "done", -7, False, None, 6569336038,
+            [(False, 29.1, None)] * 5 + [(True, 60.0, None)] + [(False, 29.1, None)] * 2),
+    "t04": (list(EVERY), "done", -6, True, None, 10666666560, [K30] * 8),
+    "t05": (list(EVERY), "failed", None, False, "no-value-kept-rate", 11201735347, [(False, 25.22, None)] * 8),
+    "t07": (list(EVERY), "done", -9, False, None, 10666666560, [K30] * 8),
+    "t09": (list(range(-12, -5)), "failed", None, False, "timed-out", 20000000000, [(False, 4.85, None)] * 6),
+    "t77": (list(EVERY), "done", -9, False, None, 11666666550, [K30] * 4 + [(True, 30.0, 28.13)] + [K30] * 3),
+    "t77b": (list(EVERY), "done", -7, False, None, 11751008236, [K30] * 4 + [(False, 27.645, 27.16)] + [K30] * 3),
+    "t77c": (list(EVERY), "done", -7, False, None, 10733333240, [K30] * 4 + [(False, 24.25, None)] + [K30] * 3),
+    "r11": (list(range(-11, -4)), "done", -9, False, None, 9333333240, [K30] * 7),
+    "r7": ([-7, -6, -5], "done", -7, False, None, 3999999960, [K30] * 3),
+}
+
+
+@pytest.mark.parametrize("options", [{}, dict(gain_range=None), dict(gain_range=None, gain_before=20)],
+                         ids=["the-call-of-today", "gain-absent", "no-gain-range"])
+@pytest.mark.parametrize("name", list(FIXTURES))
+def test_t_req_161_a_camera_with_no_gain_control_keeps_the_search_of_today(name, options):
+    """T-REQ-161, 1.3d [8KWZ 18]: each fixture of the tests above, with no gain range: the sets, the trials, the
+    choice, `add_light`, the reason and the end time are those of the code before step 3c; `gain` null, `gain_trials`
+    `[]`, `gain_reason` null, no gain set, and the last set is the exposure alone."""
+    search, sets, _ = simulate(**FIXTURES[name], **options)
+    result = search.result
+    trials = [(t["kept_rate"], round(t["measured_fps"], 3), t["first_fps"] and round(t["first_fps"], 3))
+              for t in result["trials"]]
+    assert (sets, result["state"], result["chosen"], result["add_light"], result["reason"], search.ended_ns - T0,
+            trials) == BEFORE_3C[name]
+    assert all(isinstance(value, int) for value in sets)
+    assert (result["gain"], result["gain_trials"], result["gain_reason"]) == (None, [], None)
+    assert search.final_set(-7) == (result["chosen"] if result["state"] == "done" else -7)
+
+
+DARK = {-12: 2, -11: 5, -10: 10, -9: 30, -8: 60, -7: 120, -6: 200, -5: 250}  # -7 to -5 are slow (SLOW)
+NORMAL = {**DARK, -9: 45, -8: 90}
+SLOW = {-7: 15.0, -6: 15.0, -5: 15.0}
+
+
+def simulate_gain(base, slope=1.0, gain_range=(0, 255, 1), gain_before=20, fault=None, until_s=60.0):
+    """Run one search of a camera with a gain control (1.3d), with a virtual clock. The image of the frame has the
+    brightness `base[exposure] + slope x gain`; each value of SLOW gives 15 fps, the others 30 fps; each set returns
+    at once. `fault`: (kind, n) at the n-th set of phase 2 (from 1): "error" (the set returns an error), "readback"
+    (the gain reads back 4 lower and is not set) or "stall" (no frame comes after that set). Returns (search, the
+    sets in order, the time of the first set of phase 2)."""
+    from skellycam.core.camera.capture.exposure_search import ExposureSearch
+
+    search = ExposureSearch(30.0, None, (-11, -2, 1), gain_range=gain_range, gain_before=gain_before)
+    now, sfn, exposure, gain, sets, walk, walk_start, stalled = T0, 0, -7, gain_before, [], 0, None, False
+    while search.result is None and now < T0 + until_s * 1e9:
+        pending = search.take_pending(now)
+        if pending is not None:
+            sets.append(pending)
+            error = readback = None
+            if isinstance(pending, dict) and "exposure" in pending:  # a set of phase 2
+                walk += 1
+                walk_start = walk_start or now
+                if fault and fault[1] == walk:
+                    error = "refused" if fault[0] == "error" else None
+                    readback = {**pending, "gain": pending["gain"] - 4} if fault[0] == "readback" else None
+                    stalled = fault[0] == "stall"
+            if error is None and readback is None:
+                exposure = pending.get("exposure", exposure) if isinstance(pending, dict) else pending
+                gain = pending.get("gain", gain) if isinstance(pending, dict) else gain
+            search.set_done(pending, now, error, readback)
+            continue
+        due = now + round(1e9 / SLOW.get(exposure, 30.0))
+        if stalled or (search.wake_ns is not None and search.wake_ns < due):
+            now = max(now, search.wake_ns)
+            search.no_frame(now)
+            continue
+        now = due
+        search.frame(sfn, now, lambda gray=base[exposure] + slope * gain: gray)
+        search.tick(now)
+        sfn += 1
+    search.ended_ns = now
+    return search, sets, walk_start
+
+
+def test_t_req_162_the_gain_walk_stops_at_the_target_and_takes_the_nearer_value():
+    """T-REQ-162, 1.3d items 1 to 5: gain 0 to 255, step 1; phase 1 chooses -9 with `b_e` 30, and the longest kept
+    value (-8) gives 60, so `walk_gain` is true. The cap is 127; the walk sets 16, 32, 48, 64, 79, 95, 111
+    (brightness 46 to 141), stops at 111 (141 is 127.5 or more) and chooses 95 (125 is 2.5 from the target, 141 is
+    13.5). The last set holds -9 and gain 95."""
+    search, sets, _ = simulate_gain(DARK)
+    result = search.result
+    assert sets[0] == {"gain": 0}, "the gain floor comes before the first exposure value"
+    assert sets[1:8] == list(range(-11, -4))
+    assert [s["gain"] for s in sets[8:]] == [16, 32, 48, 64, 79, 95, 111]
+    assert all(s["exposure"] == -9 for s in sets[8:]), "the walk measures at the chosen exposure"
+    assert (result["state"], result["chosen"], result["gain"], result["gain_reason"]) == ("done", -9, 95, None)
+    assert result["gain_trials"] == [dict(gain=g, brightness=30.0 + g) for g in (16, 32, 48, 64, 79, 95, 111)]
+    assert not result["add_light"]
+    assert search.final_set(-8) == {"exposure": -9, "gain": 95}
+
+
+def test_t_req_163_in_normal_light_the_gain_stays_at_its_floor():
+    """T-REQ-163, 1.3d items 3, 4 and 6 [AP5N 11]: phase 1 chooses -9 with `b_e` 45, and the longest kept value (-8)
+    gives 90, so `walk_gain` is false: no set of phase 2, the chosen gain is 0, and `add_light` is false (the rule of
+    today, from the longest kept value, not from `b_e`)."""
+    search, sets, _ = simulate_gain(NORMAL)
+    result = search.result
+    assert sets == [{"gain": 0}] + list(range(-11, -4))
+    assert (result["state"], result["chosen"], result["gain"], result["gain_trials"], result["add_light"]) == (
+        "done", -9, 0, [], False)
+    assert search.final_set(-8) == {"exposure": -9, "gain": 0}
+
+
+@pytest.mark.parametrize(("at_cap", "add_light"), [(60, True), (100, False)])
+def test_t_req_164_no_value_reaches_the_target_the_gain_is_the_cap(at_cap, add_light):
+    """T-REQ-164, 1.3d items 3 and 6: `walk_gain` true; the brightness at the cap (127) is 60, then 100. The chosen
+    gain is the cap; `add_light` is true at 60 and false at 100 (the brightness at the chosen exposure and gain). No
+    value is above the cap."""
+    search, sets, _ = simulate_gain(DARK, slope=(at_cap - DARK[-9]) / 127)
+    result = search.result
+    assert (result["state"], result["chosen"], result["gain"], result["add_light"]) == ("done", -9, 127, add_light)
+    assert len(result["gain_trials"]) == 8 and abs(result["gain_trials"][-1]["brightness"] - at_cap) < 1e-9
+    assert max(s["gain"] for s in sets if isinstance(s, dict)) == 127
+
+
+@pytest.mark.parametrize(("fault", "reason", "detail"), [
+    (("error", 3), "set-failed", "the camera refused gain 48 (refused)"),
+    (("readback", 3), "readback-differs", "gain 48 read back as 44"),
+    (("stall", 1), "timed-out", "it took more than 5 s")])
+def test_t_req_165_a_failed_gain_walk_keeps_the_exposure_and_the_gain_floor(fault, reason, detail):
+    """T-REQ-165, 1.3d item 8: phase 2 with a set error at the third gain value, a read-back that differs, and no
+    10th frame within 5 s of the first gain set (a virtual clock). The state is `done` with the exposure of phase 1;
+    the last set holds that exposure and gain 0; `gain_reason` names the failure; the warning `gain_search_failed`
+    has the text of 1.5."""
+    from skellycam.core.camera.capture.exposure_search import gain_failed_text
+
+    search, sets, walk_start = simulate_gain(DARK, fault=fault)
+    result = search.result
+    assert (result["state"], result["chosen"], result["gain"], result["gain_reason"]) == ("done", -9, 0, reason)
+    assert search.final_set(-8) == {"exposure": -9, "gain": 0}
+    assert gain_failed_text("a1b2", search.gain_detail, 0) == (
+        f"Camera a1b2: the gain search failed: {detail}. The gain is 0.")
+    assert len([s for s in sets if isinstance(s, dict) and "exposure" in s]) == fault[1], "no set after the failure"
+    if reason == "timed-out":
+        assert search.ended_ns - walk_start == 5_000_000_000
+
+
+def test_t_req_180_the_last_set_reads_back_another_gain():
+    """T-REQ-180, 1.3d item 5 [8KWZ 32]: the last set reads back the chosen exposure (-9) and a gain 4 away from the
+    chosen gain (95). The state stays `done` with -9; `gain_reason` is `readback-differs`; the warning
+    `gain_search_failed`; the config holds the gain of the read-back."""
+    from skellycam.core.camera.capture.exposure_search import gain_failed_text
+
+    search, _, _ = simulate_gain(DARK)
+    search.final_gain_readback(99)
+    result = search.result
+    assert (result["state"], result["chosen"], result["gain"], result["gain_reason"]) == (
+        "done", -9, 99, "readback-differs")
+    assert gain_failed_text("a1b2", search.gain_detail, result["gain"]) == (
+        "Camera a1b2: the gain search failed: gain 95 read back as 99. The gain is 99.")
+
+
+@pytest.mark.parametrize("fault", ["error", "readback"])
+def test_a_failed_gain_floor_leaves_the_search_of_a_camera_with_no_gain(fault):
+    """camera-requests.md 1.3d item 8, 1.5 [8KWZ 21]: the set of the gain floor fails. The exposure search goes on as
+    for a camera with no gain control (no other gain set, the last set is the exposure alone); `gain` null and
+    `gain_reason` names the failure."""
+    from skellycam.core.camera.capture.exposure_search import ExposureSearch
+
+    search = ExposureSearch(30.0, T0, (-11, -2, 1), gain_range=(0, 255, 1), gain_before=20)
+    assert search.take_pending() == {"gain": 0}
+    search.set_done({"gain": 0}, T0, "refused" if fault == "error" else None,
+                    {"gain": 3} if fault == "readback" else None)
+    assert search.result is None and search.pending == -11
+    assert search.gain_detail == ("the camera refused gain 0 (refused)" if fault == "error" else
+                                  "gain 0 read back as 3")
+    search.cancel()
+    assert (search.result["gain"], search.result["gain_reason"]) == (
+        None, "set-failed" if fault == "error" else "readback-differs")
+    assert search.final_set(-8) == -8
+
+
+def test_a_failed_phase_1_gives_back_the_held_exposure_and_gain_before():
+    """camera-requests.md 1.3d item 8 [8KWZ 26] (the pure part of T-REQ-178): the floor was set and phase 1 fails
+    (each value slow): no phase 2, and the last set holds the held exposure and `gain_before`, not the floor."""
+    from skellycam.core.camera.capture import exposure_search as es
+
+    search = es.ExposureSearch(30.0, T0, (-11, -2, 1), gain_range=(0, 255, 1), gain_before=20)
+    search.set_done(search.take_pending(), T0)
+    search.tick(T0 + es.LIMIT_NS)
+    assert (search.result["state"], search.result["reason"], search.result["gain"]) == ("failed", "timed-out", None)
+    assert search.final_set(-8) == {"exposure": -8, "gain": 20}
+
+
+@pytest.mark.parametrize(("gain_range", "walk"), [((0, 255, 1), (16, 32, 48, 64, 79, 95, 111, 127)),
+                                                  ((0, 250, 5), (15, 30, 45, 65, 80, 95, 110, 125)),
+                                                  ((10, 12, 1), (10, 11))])
+def test_the_values_of_the_gain_walk(gain_range, walk):
+    """camera-requests.md 1.3d item 3 [AP5N 5]: the cap is half of the range, down to the step grid; the values are
+    the 8 steps up to it, each at the nearest value of the grid, with no repeat, in rising order."""
+    from skellycam.core.camera.capture.exposure_search import gain_walk
+
+    assert gain_walk(gain_range) == walk
