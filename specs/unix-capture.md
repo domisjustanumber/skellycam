@@ -854,6 +854,12 @@ back [W D20, W 6.8].
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
 - A control with the flag `inactive` or `disabled` at a set gives `control-failed` [A].
+- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed) replaces the `focus` row with `auto: true`: the camera's own auto focus is never set, except by the
+  restore at the close (4.7). At each open the source sets `V4L2_CID_FOCUS_AUTO` = 0. With `focus` null it then keeps
+  the current `V4L2_CID_FOCUS_ABSOLUTE`; with a value it sets that value. The same rule applies to
+  `V4L2_CID_AUTOGAIN` and `V4L2_CID_GAIN`. This is [NV]: phase 7 builds it, T-UNX-24 takes the cases, and the
+  certify checks `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
 
 #### 4.3.6 Errors
 
@@ -996,6 +1002,11 @@ holds one value. The source maps each value onto the ordered scale of the route:
   again [R macctl §1 item 3] [W D20].
 - `fcam` = 1 for exposure is never set, except by the restore at the close (4.7) [U].
 - Each set and get records its `OSStatus` (D-4).
+- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed) replaces the `focus` row with `auto: true`: `fcam` = 1 for focus is never set, except by the restore at
+  the close (4.7). At each open the source sets focus `fcam` = 0 and keeps the current value when `focus` is null.
+  The same rule applies to gain. This is [NV]: phase 7 builds it, T-UNX-48 takes the cases, and the certify checks
+  `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
 
 #### 4.4.7 Close (M-17)
 
@@ -1331,6 +1342,11 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   whose process ended: the rule above forbids an open only to restore. The camera process finds the
   record through `RESTORE_RECORDS` of `capture/source.py` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
   The record is also on disk (4.7.1), so that a restart of the app keeps it.
+- Step 3c ([W 11.5.3], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed): the auto focus off and the camera's own auto gain off at each open are changes under this rule. The
+  close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
+  restore is the one call that may turn them on again. When the auto focus was off before the open, the close
+  restores the state that the first read found (item 5 of ADR-8KWZ waits for an answer of the user).
 
 #### 4.7.1 The restore record on disk [U Q608]
 

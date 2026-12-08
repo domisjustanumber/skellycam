@@ -43,6 +43,14 @@ UI gets gain controls, and the exposure search uses gain. Sections 1.2, 2.3 and 
 the tests T-CAP-72 to T-CAP-78 keep the old text until the spec of the two items replaces them. That spec comes
 before the code.
 
+Note of 2026-12-08 (the spec of step 3c items 1 and 2, [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
+[ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 11.5 is
+replaced (focus off at the open and on again at the close, manual focus, gain). The changed sections are 2.3, 8.4,
+9.1, 11.5, 16.2 (the rows T-CAP-72 to T-CAP-78) and 20 (a note under D43). Section 16.8 is new: the tests T-CAP-269
+to T-CAP-288. The gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3d, and the UI in its
+1.8. The design review of the camera-safety lane comes before the code. The items of ADR-8KWZ that wait for an
+answer of the user are marked "question".
+
 Note of 2026-12-01 (the Windows default, [ADR-8KZZ](../decisions/entries/8KZZ-decision-of-the-user-media-foundation-is-the-default-on-windows.md)):
 Media Foundation is the default source on Windows (Q1042). This replaces "OpenCV stays the default" of D8 and the
 words "While OpenCV is the default" of U1; section 20 keeps their text. The changed sections are 14.2, 16.1, 16.2,
@@ -194,7 +202,9 @@ Step 3c is done when:
 1. All fake-source tests of 3a, 3b and 3c pass on the three platforms of 2.1 item 1.
 2. The 3c hardware test of D49 (T-CAP-77) runs on the C922, the C930e and the Kiyo Pro, and its
    results are recorded (16.3). Gain and focus set and read back on each camera that has them. White
-   balance and power line frequency are read; step 5d writes them to the capture info.
+   balance and power line frequency are read; step 5d writes them to the capture info. (2026-12-08.) The
+   hardware tests of 16.8 (T-CAP-77, T-CAP-78 changed; T-CAP-287 and T-CAP-288 new) run on the word of the
+   user, and the fake, UI and Windows tests of 16.8 and of [`camera-requests.md`](camera-requests.md) 1.11 pass.
 3. The full mode list of each of the four test cameras agrees with the descriptor list of the
    prototype for the same camera.
 4. (Changed on 2026-12-08, ADR-4RBJ.) The deletion of the OpenCV source on Windows and of the source setting is
@@ -1176,12 +1186,17 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   "measured_fps": 28.71,
   "warnings": [],
   "controls": {
-    "exposure": {"present": true, "auto": false, "value": -6},
-    "gain": {"present": true, "auto": false, "value": 0},
-    "focus": {"present": true, "auto": true, "value": 30}
+    "exposure": {"present": true, "auto": false, "value": -6, "min": -11, "max": -2, "step": 1, "default": -5},
+    "gain": {"present": true, "auto": false, "value": 0, "min": 0, "max": 255, "step": 1, "default": 0},
+    "focus": {"present": true, "auto": false, "value": 30, "min": 0, "max": 250, "step": 5, "default": 0}
   }
 }
 ```
+
+(Step 3c, 2026-12-08.) Each control also gives its range: `min`, `max`, `step` and `default` from
+`control_ranges()` (11.5.1), or null when the source does not know the range. The UI takes the range of its
+focus and gain controls from them ([`camera-requests.md`](camera-requests.md) 1.8). The numbers above are an
+example, not a measurement.
 
 - `failure` is null or the object of section 12.
 - `measured_fps` is the result of the last rate check, or null. It is not rounded [U17].
@@ -1190,7 +1205,7 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   [W4].
 - `state` is one of the states of 8.1.
 - `controls` holds `exposure`, `gain` and `focus` from 3a, read only. skellycam sets gain and focus
-  through the config from 3c [D30, D43] [agent 31].
+  through the config from 3c [D30, D43] [agent 31]. The rules are in 11.5.
 - `warnings` holds the items of 11.3 for the recording that runs [agent 33].
 - `exposure_search` is null or the result object of [`camera-requests.md`](camera-requests.md) 1.5. `warnings` also holds the items
   of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`) and the items of
@@ -1212,6 +1227,9 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
 4. Wait for the first frame (6.4).
 5. Set every control of the config (section 11). A camera in `AUTO` sets its held value as a manual
    value. Its exposure search runs after the warm-up, in the state `adjusting` ([`camera-requests.md`](camera-requests.md) 1.3b).
+   (Step 3c, 2026-12-08.) The order is: the exposure call, then the focus call (auto focus off, 11.5.2), then
+   the gain call (11.5.5). Each is one bounded call. A focus or gain call that fails with no hang does not stop
+   the open (11.5.2 item 6).
 6. Read each control back. The config stores the read-back values, as today: the config comes from
    `extract_config_from_cv2_capture`, which reads the device [agent 44].
 7. Count the warm-up frames (9.2).
@@ -1554,19 +1572,174 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   [ADR-J1HD](../decisions/entries/J1HD-choices-of-the-control-read-check.md)). Not built.
 - Whether a camera in auto mode reports its true current value is not known (section 17.3).
 
-### 11.5 Gain, focus, white balance, power line frequency (3c) [D43, D44]
+### 11.5 Focus, gain, white balance, power line frequency (step 3c) [D43, D44, ADR-4RBJ]
 
-- `CameraConfig` gets `gain: int | None = None`, `gain_auto: bool = False`, `focus: int | None =
-  None` and `focus_auto: bool = False` [D43] [agent 30]. `None` means that skellycam does not set the
-  value.
-- A control that a camera lacks is reported as absent (`present: false`). A request to set it gets HTTP
-  422 with a clear message: `Camera {camera_id} has no {control} control` [D43] [agent 48].
-- A request that names an exposure for a camera with no working exposure control is not refused. The
-  value is ignored, and the warning `no_manual_exposure` comes ([`camera-requests.md`](camera-requests.md) 1.9). The HTTP 422 stays for
-  gain and focus.
+Changed on 2026-12-08. This section replaces the old text of 11.5 (the fields `gain_auto` and `focus_auto`, never
+built). It is the spec of items 1 and 2 of step 3c
+([ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)). A
+mark [8KWZ n] is item n of [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+a proposed choice of the agent. A mark [8KWZ n, question] is a choice that waits for an answer of the user. The
+gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3d. The tests are in 16.8.
+
+#### 11.5.1 The controls
+
+- `focus` is `CameraControl_Focus` of `IAMCameraControl`. `gain` is `VideoProcAmp_Gain` of `IAMVideoProcAmp`.
+  The KS route of 6.8 applies to both. `CONTROLS` of `media_foundation/source.py` holds both today.
+- A control is present when its read gives `present: true`. Its range is (min, max, step, default, auto
+  supported) of `GetRange`, read at the first read of the open (`_read_range`). The KS route gives no range.
+- The source gives the range of each control through the optional call `control_ranges()`: a dict from the
+  control name to `(min, max, step, default, auto_supported)`, or no key when the range is not known. The loop
+  uses `getattr`, as for `exposure_range()` [8KWZ 1].
+
+#### 11.5.2 Focus at the open (item 1)
+
+1. The product sets the auto focus of each camera to off at each open (ADR-4RBJ rule 2). Each open is each
+   start-up of 9.1: a connect, a tick, "apply again", a reopen for a size or rate change, and the fall back of
+   [`camera-requests.md`](camera-requests.md) 2.4.
+2. The time: 9.1 step 5, on the loop thread, after the first frame and after the call that sets the exposure.
+   The focus set is one bounded call of its own (6.6). Thus the lens settles during the 90 warm-up frames
+   (9.2). The warm-up, the start-up rate check (10.1), the state `waiting`, the exposure search (`adjusting`)
+   and the rings all get frames with a fixed focus [8KWZ 2].
+3. The state found: the first read of the open (`set_controls({})`, before each set) gives the auto flag and
+   the value of focus. `ControlRestore` keeps it as the "before" state, and the restore record keeps it after
+   the camera process ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1). This spec adds no store.
+4. The write:
+
+   | Found, and `focus` of the config | The call |
+   |---|---|
+   | auto on, `focus: None` | `{"focus": ControlSetting(auto=False, value=None)}`. The source writes the value of its read just before the set, with the manual flag: `IAMCameraControl::Set(CameraControl_Focus, <value read>, CameraControl_Flags_Manual)` (`_set_control`). `Set` takes a value and a flag together, so on Windows the source must write a value. |
+   | auto on or off, `focus: <n>` | `{"focus": ControlSetting(auto=False, value=<n>)}`. A value outside the range, or off its step grid, is set at the nearest value of the grid in the range, with one log line, as the held exposure ([`camera-requests.md`](camera-requests.md) 1.3a). With no range, the source writes `<n>`. |
+   | auto off, `focus: None` | No call. The lens keeps its position [8KWZ 3]. |
+   | present, auto not supported, reads auto off | As "auto off". |
+   | absent (`present: false`) | No call. The value of the config is ignored, with the log line `Camera <id> has no focus control. SkellyCam does not set its focus.` No warning item. |
+   | a fixed-focus lens: no focus control, or a range with min equal to max | As "absent", or as "auto off". |
+
+5. The read-back of 9.1 step 6 gives the focus value. The config stores it in `focus`, as for the exposure
+   [agent 44]. The diagnostics key `af_off_ok` ([`unix-capture.md`](unix-capture.md) 4.6.2, D-4) is true when the read-back of
+   the open gives focus present with `auto: false`, false when it gives `auto: true`, and null when focus is
+   absent.
+6. A failure with no hang (the set returns an error, the read-back still gives `auto: true`, or the read-back of
+   a value of the config differs from it by more than one step): the open goes on [8KWZ 4]. The camera process writes the item `control_change_failed` with the control `focus` into
+   `camera_warnings` ([`camera-requests.md`](camera-requests.md) 1.5): `Camera a1b2: the focus could not be fixed: <reason>. Auto
+   focus can still be on.` The item clears at the next open and at the next focus change that succeeds. A
+   record start then gives `auto_control` for focus (11.3, D37). Reason: the camera does not need the focus to
+   deliver frames, and D37 already tells a take that a control is in auto. A failure that stops the open would
+   close the camera at each open, and each retry adds a stream start on a camera that can wedge (the Kiyo Pro
+   wedge rule, 8.2).
+7. A hang of the focus call is a hang of 6.6: stage `set controls`, code `hung`, state `failed`, and the
+   process ends hard. The source does not touch the interfaces again (6.8), so no restore runs. The restore
+   record on disk keeps the "before" state (11.5.3 item 5).
+8. Exclusive access (section 21): the focus set is a set of the own process. The control monitor ignores a change
+   of a control that the source set in the last 1 s [X 8]. The read of 11.4 and the read-back at the take start
+   (21.6) compare focus by its value, because it is in manual. No new rule.
+
+#### 11.5.3 Focus at the close
+
+1. The restore of [`unix-capture.md`](unix-capture.md) 4.7 runs in each close of an open camera, between step 1 and step 2 of 6.9.
+   Focus is a changed control when the open wrote it (11.5.2 item 4). The restore sets the state found again and
+   reads it back.
+2. Auto focus on before the open: the restore sets `auto: true` ("re-enabled on close", ADR-4RBJ).
+3. Auto focus off before the open: the restore sets the manual value of before, with auto off, when the product
+   wrote focus. With `focus: None` the product wrote nothing, and the restore writes nothing. The words of the
+   user say "re-enabled on close". The proposed rule keeps the state found [8KWZ 5, question].
+4. A close after a failure: the rule of 4.7. A failure with a wedge code (`hung`, `stalled`, `device-removed`)
+   gets no restore (`close(restore=False)`). Each other failure (`rate-low`, `not-ready`, `open-failed`, a lost
+   heartbeat) gets the restore.
+5. A kill or a crash of the process: no restore runs. The restore record on disk holds focus: "before"
+   `[true, true, <v>]` and "set" `[false, <v'>]`. At the next open, the first read finds auto off and a value
+   not more than one step from `<v'>`. Thus the "before" state comes from the record (auto on), and the next
+   close turns auto focus on again. The product does not store "off" as the state found. When the read differs
+   (a replug reset the camera, or another program changed it), the record drops focus, and the read is the
+   state found. The record is the marker of a write with no restore; this spec adds no rule [8KWZ 6].
+6. A reopen for a size or rate change (`CameraLoop._reopen`), and the fall back of 2.4: the close restores (auto
+   on), then the new open sets auto off again with the `focus` of the config, which holds the read-back of the
+   earlier open. Thus the lens goes back to its value [8KWZ 7].
+7. A camera that is unplugged: `device-removed` is a wedge code. No restore runs, and the record stays. A replug
+   resets most cameras, and the value rule then drops the record (4.7.1).
+8. `SKELLYCAM_RESTORE_CONTROLS=0` also turns this restore off (a debug run only).
+
+#### 11.5.4 Manual focus: config, API and status
+
+- `CameraConfig.focus: int | None = None`. `None` means "leave the lens where it is": the open turns auto
+  focus off at the value that the camera reads (11.5.2). There is no field `focus_auto`: auto focus is off
+  while the product holds a camera (ADR-4RBJ). A stored config with `focus_auto` or `gain_auto` loads, and the
+  field is dropped (pydantic ignores an unknown field) [8KWZ 8].
+- A request with `focus: None` is the same as each current focus value: `same_config` (`camera_group.py`)
+  takes the current `focus` for it. Thus the read-back that the server config stores never makes a change
+  [8KWZ 9].
+- Validation in the main process, by the whole-request check of 8.3. For a camera whose status shows its
+  controls: focus absent gives HTTP 422 `Camera {camera_id} has no focus control` [D43]; a value outside the
+  range gives HTTP 422 `Camera {camera_id}: focus {value} is outside the range {min} to {max}`; a value off the
+  step grid gives HTTP 422 `Camera {camera_id}: focus {value} is not on the step {step} from {min}`. For a camera
+  that is not open, the main process does not check the range; the open clamps (11.5.2 item 4) [8KWZ 10].
+- A focus change of a camera in `ready`, `too_slow` or `checking` is a live change on the control thread
+  (11.2), with no reopen [D31]. The read-back that differs by more than one step is a failed change (U14):
+  the camera keeps its earlier value, and the item `control_change_failed` (control `focus`) goes into the
+  response `warnings` and into `camera_warnings`.
+- After a live focus change, the camera goes to `checking`, and the check of 10.2 runs: this is the rule of D31
+  and D32 for a change of exposure, gain or focus. The user decides if focus keeps it [8KWZ 11, question].
+- During a recording, each setting change is refused (HTTP 409) [D36]. This holds for focus and gain
+  [8KWZ 12, question].
+- The status (8.4) gives `controls.focus` with `present`, `auto`, `value` and the range fields `min`, `max`,
+  `step` and `default` (null when not known).
+- The capture info stores `controls.focus` (value and auto flag) from the read-back ([`recorder.md`](recorder.md) 6.7). No change.
+- The UI keeps the manual value of each camera in its stored settings and sends it at the next open
+  ([`camera-requests.md`](camera-requests.md) 1.8) [8KWZ 13, question].
+
+#### 11.5.5 Gain (item 2)
+
+- `CameraConfig.gain: int | None = None`. One mode governs exposure and gain: `exposure_mode` [8KWZ 14,
+  question]. In `MANUAL`, `gain` is the value to set, and `None` leaves the gain as the camera reads it. In
+  `AUTO`, `gain` is the held gain of the exposure search, beside `exposure` ([`camera-requests.md`](camera-requests.md) 1.3a, 1.3d).
+  There is no field `gain_auto`.
+- The camera's own auto gain: at each open, when the read gives gain with `auto: true`, the open sets
+  `{"gain": ControlSetting(auto=False, value=<config gain, or None>)}`, in one bounded call of its own after the
+  focus call. The restore at the close turns it on again (4.7) [8KWZ 15, question]. Reason: the exposure search
+  sets gain values, and an auto gain would change them; the image of a take must not change by itself. The rows
+  of 11.5.2 item 4 and the rules of 11.5.2 items 5 to 8 and of 11.5.3 apply to gain in the same way, with these
+  changes: the diagnostics key is not `af_off_ok` (gain has no such key); a failed gain set gives
+  `control_change_failed` with the control `gain` and the text `Camera a1b2: the gain could not be set:
+  <reason>.`
+- A request with `gain: None`, or a camera in `AUTO`, takes the current `gain` in `same_config` [8KWZ 9].
+- Validation, live change, `checking`, the refusal during a recording and the status: as for focus (11.5.4),
+  with the texts `Camera {camera_id} has no gain control`, `Camera {camera_id}: gain {value} is outside the range
+  {min} to {max}` and `Camera {camera_id}: gain {value} is not on the step {step} from {min}`. A camera in `AUTO`
+  ignores a `gain` of a request, as it ignores an `exposure` [A8 of camera-requests.md].
+- The capture info stores `controls.gain` (value and auto flag). No change.
+
+#### 11.5.6 White balance and power line frequency (read only)
+
 - White balance is read only. Its value and auto flag go to the capture info (step 5d) [D43].
-- The power line frequency control is never set in phase 3. Step 3c reads it; it goes to the
-  capture info (step 5d) [D44].
+- The power line frequency control is never set in phase 3. Step 3c reads it; it goes to the capture info
+  (step 5d) [D44].
+- The source reads both with `VideoProcAmp_WhiteBalance` and `VideoProcAmp_PowerLineFrequency` (6.8) and never
+  sets them. The restore never names them, because the product never changes them. T-CAP-74 holds the rule.
+- The control names are `white_balance` and `power_line` (`CONTROL_NAMES` of `capture/source.py`). Item 11 of
+  22.6 names `power_line_frequency`. The code name `power_line` wins [8KWZ 16].
+- A request that names an exposure for a camera with no working exposure control is not refused. The value is
+  ignored, and the warning `no_manual_exposure` comes ([`camera-requests.md`](camera-requests.md) 1.9). The HTTP 422 stays for
+  gain and focus.
+
+#### 11.5.7 Sources, systems and facts not verified
+
+- Media Foundation (Windows, the default source): this section.
+- The fake source: the same rules, with the additions of 16.8.
+- The OpenCV source (Linux and macOS today; Windows with `SKELLYCAM_WINDOWS_CAPTURE=opencv`): no change in step
+  3c. It reads focus and gain and sets neither. A request that sets them gets the 422 text of 11.5.4 (its
+  `set_controls` raises `no <name> control`). It cannot restore (4.7). This defers V5 for gain and focus
+  [8KWZ 17, question].
+- V4L2 and AVFoundation (phase 7): [`unix-capture.md`](unix-capture.md) 4.3.5 and 4.4.6 hold the calls. Each fact there is [NV]
+  on this Windows machine.
+- Not verified ([NV]), and the test that settles each:
+
+  | Fact | Test |
+  |---|---|
+  | After `Set(CameraControl_Focus, <value read>, Flags_Manual)` the lens holds its position (the value read with auto on is the true position, M-CAP-7) | T-CAP-77 |
+  | Each test camera reports a focus control with an auto flag (C922, C930e, Kiyo Pro, the generic camera) | T-CAP-287 |
+  | Which test camera reports gain with an auto flag | T-CAP-287 |
+  | A focus or gain set does not change the frame rate | T-CAP-78 (the check of 10.2 after each set) |
+  | The restore turns auto focus on again, and the camera then focuses | T-CAP-287 |
+  | Linux and macOS: auto focus off, the restore, and the gain set | the certify checks `<label>:auto-off:af`, `<label>:control:focus`, `<label>:control:gain` and `release:<label>` ([`certify.md`](certify.md) 5.4, 8.3, 10.2) |
 
 ### 11.6 Capture data of a recording [agent 32]
 
@@ -2018,13 +2191,13 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-69 | 3b | hardware | The 3b recording of 2.2 item 3. | 2.2 item 3. |
 | T-CAP-70 | 3b | fake | A group with one fake in YUY2 at a mode rate of 30 and one in MJPG at 60. | The apply fails and opens no camera (D18 with D19). |
 | T-CAP-71 | 3c | fake | Build `capture_modes` from the native types of T-CAP-25. | The JSON of 7.4: MJPG and YUY2 both listed, MJPG first; H.264 and RAW `selectable: false` with "never opened"; modes below 29.97 fps `selectable: false` with "below 30 fps"; synthesized NV12 left out. |
-| T-CAP-72 | 3c | fake | Set gain and focus, manual and auto, live. | Each value is set and read back; no reopen; state `checking`. |
-| T-CAP-73 | 3c | fake | A fake without focus; config with `focus: 40`. | Status `present: false`; the set returns the error text of 11.5. |
+| T-CAP-72 | 3c | fake | Retired on 2026-12-08: replaced by T-CAP-279 and T-CAP-282 (16.8). Focus and gain have no auto setting now (11.5). | — |
+| T-CAP-73 | 3c | fake | Retired on 2026-12-08: replaced by T-CAP-272 (16.8), which also checks that the open makes no focus call. | — |
 | T-CAP-74 | 3c | fake | Record with white balance and power line frequency values in the fake. | Both are in the capture info (step 5d); the fake gets no set call for either (note of 2026-11-20). |
-| T-CAP-75 | 3c | fake | Gain and focus in auto; the fake changes their values. | The status shows the new values with `auto: true`. |
+| T-CAP-75 | 3c | fake | Retired on 2026-12-08: focus and gain are never in auto while the product holds a camera (11.5). T-CAP-42 keeps the read of a value that the camera changes; T-CAP-274 covers a focus that stays in auto after a failed set. | — |
 | T-CAP-76 | 3c | fake | Comes in the last commit of phase 3 and runs only after it: import the OpenCV source on Windows; search for `SKELLYCAM_WINDOWS_CAPTURE`, `check_framerate_reset`, `draw_doubled_text`. | The import fails on Windows; no name is left outside history documents. |
-| T-CAP-77 | 3c | hardware | With auto focus on, read the reported focus value; set manual focus with that value; compare the image before and after [D49]. Exposure is not in this test: no config sets the auto exposure of the camera now. | For each camera: whether the reported value is true, and the image difference, are recorded. |
-| T-CAP-78 | 3c | hardware | Set and read back gain and focus; read white balance and power line frequency, on four cameras. | Each control that a camera has reads back the set value; absent ones show `present: false`; the read-only values are recorded. |
+| T-CAP-77 | 3c | hardware | Changed on 2026-12-08 (16.8): with auto focus on, read the reported focus value; set manual focus with no value, as the open of 11.5.2 does (the source writes the value that it read); compare the image before and after [D49]. Exposure is not in this test: no config sets the auto exposure of the camera now. | For each camera: whether the reported value is true, and the image difference, are recorded. 16.8 gives the steps. |
+| T-CAP-78 | 3c | hardware | Changed on 2026-12-08 (16.8): live sets of focus and gain through the product, and the read of white balance and power line frequency, on four cameras. | Each control that a camera has reads back the set value; absent ones show `present: false`; the read-only values are recorded. 16.8 gives the steps. |
 | T-CAP-79 | 3c | hardware | Detect the four cameras. | `capture_modes` agrees with the descriptor list of the prototype for each camera. |
 | T-CAP-80 | 3a | fake | A fake whose first frame comes 6 s after the first `ReadSample`. | Failed, stage `first frame`, 5.0 to 5.25 s after the first `ReadSample`; the close runs with its bounded steps; the process does not end hard. |
 | T-CAP-81 | 3a | fake | Two fakes, no recording; one stops delivering. | It is `dead` and treated as `failed` [U6]: a record start returns 409; an apply reopens only it. |
@@ -2530,6 +2703,76 @@ Short form: Windows runs 107 tests, Linux 89 and macOS 89. 7 Windows hardware te
 on Linux and macOS. 14 tests have no counterpart there until phase 7 (reasons a, b, d, e), and 4 tests
 are not applicable there (reasons c, f, g).
 
+### 16.8 Tests of step 3c items 1 and 2 (focus and gain)
+
+Added on 2026-12-08 ([ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+proposed). These tests come before the code. The tests of the gain of the exposure search and of the UI are
+T-REQ-161 to T-REQ-177 of [`camera-requests.md`](camera-requests.md) 1.11. The IDs continue after T-CAP-268. When a
+lane lands first with the same numbers, it keeps them, and this list moves up.
+
+Helpers: the fake tests use `FakeSource` and `FakeScript` of `skellycam/tests/capture/fake_source.py`, with the
+setting `warm_up_frames` and the short fake hangs through `FakeSourceFactory(types=...)` that another lane adds.
+The tests of the kind "windows" use the stand-ins of `skellycam/tests/capture/mf_standins.py` and run on Windows
+only (16.1, U18). The hardware tests use `capture_hardware.py` (`GOOD`, `LABELS`, `kiyo_pro_rule`).
+
+The additions to the fake that focus and gain need (nothing more):
+
+1. `FakeScript.control_ranges`: `(name, min, max, step, default, auto_supported)` items. The fake gives them
+   through `control_ranges()` (11.5.1). A control with no item has no range.
+2. A set outside the range or off the step grid of a control with a range is refused (`CaptureFailure`), as the
+   exposure set of today (`out_of_range` "refuse").
+3. `FakeScript.refuse_auto_off`: control names whose set with `auto=False` returns an error.
+4. `FakeScript.sticky_auto`: control names whose set with `auto=False` returns success, and whose read still gives
+   `auto: true`.
+5. `FakeScript.hang_on_control`: a control name. A `set_controls` whose `changes` name it hangs when the hang is
+   armed (as `hang_at` "set_controls", for that control only).
+6. `ControlSetting(auto=False, value=None)` keeps the value of the control. The fake does this today (the set
+   writes the value only when it is not None).
+
+| ID | Step | Kind | What it does | Pass criterion |
+|---|---|---|---|---|
+| T-CAP-269 | 3c | fake | Open a fake whose focus reads auto on, value 30, range 0 to 250, step 5; config `focus: None`. | The settings are, in order: the read `{}`, the exposure call, then `{"focus": ControlSetting(auto=False, value=None)}`, each before warm-up frame 1. The status gives focus `auto: false`, `value: 30`, and the range fields. The config holds `focus: 30`. The restore record names focus, with "before" `[true, true, 30]`. `af_off_ok` is true. |
+| T-CAP-270 | 3c | fake | Close the camera of T-CAP-269 with no failure. | The restore sets `{"focus": ControlSetting(auto=True, value=30)}` one time, before the stream stops, and reads it back; `restore_ok` is true; the restore record is empty, and its file is removed (4.7.1). |
+| T-CAP-271 | 3c | fake | A fake whose focus reads auto off, value 50: (1) config `focus: None`; (2) config `focus: 80`. Open, then close. | (1) No focus set at the open; the restore names no focus. (2) The open sets manual 80; the close sets manual 50 with auto off (the state found, 11.5.3 item 3; this case changes with the answer of the user to item 5 of ADR-8KWZ). |
+| T-CAP-272 | 3c | fake | A fake with no focus control (`present: false`): (1) config `focus: None`; (2) config `focus: 40` at the open; (3) a live apply with `focus: 40` while it is `ready`. | (1) and (2): no set call names focus; the camera is `ready`; no warning item; (2) logs the line of 11.5.2 item 4 one time. (3) HTTP 422 `Camera <id> has no focus control`; nothing changes. |
+| T-CAP-273 | 3c | fake | A fake whose focus range has `auto_supported` false and whose focus reads auto off; config `focus: None`. | No set call names focus; `af_off_ok` is true. |
+| T-CAP-274 | 3c | fake | (1) `refuse_auto_off` holds focus; (2) `sticky_auto` holds focus. Open; then start a recording. | The camera is `ready`. `camera_warnings` has one `control_change_failed` with the control `focus` and the text of 11.5.2 item 6. `af_off_ok` is false in (2). The record start gives `auto_control` for focus (D37) in (2). The next open clears the item when the set works. |
+| T-CAP-275 | 3c | fake | `hang_on_control` focus, armed: the focus call at the open hangs. A second case: the hang comes at a live focus change while `ready`. | Open case: `failed`, stage `set controls`, code `hung`, and the process ends hard. Live case: `dead`, stage `streaming`, code `hung`. In both: after the hang, no call of the source comes (no restore set, no read, no close step); the restore record still names focus with its "before" state. |
+| T-CAP-276 | 3c | fake | A camera process that ends with `os._exit` after the focus call (`exit_at` `frame:100`), with a restore folder. Then a new group opens the same fake: (1) with `keeps_controls`, so the fake still reads auto off at 30; (2) a fake whose focus reads auto on again (a replug). | (1) The second open takes "before" `[true, true, 30]` from the record file, not "auto off"; its close sets focus auto on. (2) The record drops focus; the second open keeps the read as the state found; its close sets auto on. |
+| T-CAP-277 | 3c | fake | A camera of T-CAP-269 is `ready`; an apply changes its resolution (a reopen). | The focus settings are, in order: auto off (open 1), auto on with 30 (the restore of the close), auto off with 30 (open 2: the `focus` of the config). The status gives `value: 30` after the reopen. |
+| T-CAP-278 | 3c | fake | A camera of T-CAP-269 is `ready`; the fake gives device removed (`removed_after_frame`). | `dead` with `device-removed`; no restore set; the restore record still names focus. |
+| T-CAP-279 | 3c | fake | A camera of T-CAP-269 is `ready`. Live applies: (1) `focus: 60`; (2) `focus: 300`; (3) `focus: 62`; (4) `focus: 60` while a recording runs; (5) `focus: None`. | (1) No reopen; the set `{"focus": ControlSetting(auto=False, value=60)}`; the state `checking`, then `ready`; the config and the status give 60. (2) HTTP 422 with the range text of 11.5.4. (3) HTTP 422 with the step text. (4) HTTP 409 (D36). (5) The same config: no set, no `checking`. Each refusal changes nothing. |
+| T-CAP-280 | 3c | fake | A camera of T-CAP-269 is `ready`; a live focus change to 60: (1) the set returns an error (`live_set_faults` "error"); (2) the read-back is 40. | The camera stays `ready` with focus 30 in its config; the response `warnings` and `camera_warnings` have `control_change_failed` with the control `focus` (U14). |
+| T-CAP-281 | 3c | fake | A fake whose gain reads auto on, value 12, range 0 to 255; config `MANUAL`, `gain: None`. Open, then close. A second fake with no gain control. | The open sets `{"gain": ControlSetting(auto=False, value=None)}` after the focus call; the status gives gain `auto: false`, 12; the close sets gain auto on with 12. The second fake gets no call that names gain and opens `ready`. (This test changes with the answer of the user to item 15 of ADR-8KWZ.) |
+| T-CAP-282 | 3c | fake | A fake whose gain reads auto off, 0; config `MANUAL`, `gain: 4`. Open; then a live apply with `gain: 8`; then `gain: 999`. | The open sets manual 4; the live change sets manual 8, with no reopen, `checking`, then `ready`; 999 gets HTTP 422 with the range text. |
+| T-CAP-283 | 3c | fake | A camera in `AUTO` with the held gain 32 is `ready`; apply requests with `gain: None`, with `gain: 10`, and with `focus: None`. | Each is the same config (`same_config` true): no set, no `checking`, no 409 in `checking`. The config keeps gain 32. |
+| T-CAP-284 | 3c | fake | Fakes with `control_ranges` and with none. | The status `controls.<name>` gives `min`, `max`, `step` and `default` from the range, and null for a control with no range; the diagnostics D-4 keys agree. |
+| T-CAP-285 | 3c | fake | A take of 3 s of a camera of T-CAP-269 with `MANUAL`, `gain: 4`. | The capture info has `controls.focus` (value 30, `auto: false`) and `controls.gain` (value 4, `auto: false`) from the read-back ([`recorder.md`](recorder.md) 6.7); no `auto_control` warning. |
+| T-CAP-286 | 3c | windows | The stand-ins of `mf_standins.py`: a focus that reads auto on, value 30; a gain that reads auto on, value 12. Open, then close. A second case: the `Set` of focus returns `E_FAIL`. | The calls are `IAMCameraControl::Set(CameraControl_Focus, 30, CameraControl_Flags_Manual)` and `IAMVideoProcAmp::Set(VideoProcAmp_Gain, 12, Flags_Manual)` at the open, after the exposure `Set`, each after a `Get` of the same control; the close gives `Set(..., 30, Flags_Auto)` and `Set(..., 12, Flags_Auto)` before the flush. With `E_FAIL`: the open goes on, and the close sets the "before" state of focus (auto on, 30). |
+| T-CAP-77 | 3c | hardware | Changed. In the test process, on `MediaFoundationSource` of each camera of `GOOD` (the generic camera: its status only, V7): open; read focus (auto on, as found); the sharpness (variance of a Laplacian of the 1/8 frame) and the mean of 30 frames; then `set_controls({"focus": ControlSetting(auto=False, value=None)})`; wait 30 frames; the same two numbers of 30 frames; close (the restore). Lights on, a fixed scene. `kiyo_pro_rule` applies. | No pass value (16.3). Recorded for each camera: the focus value read with auto on, the read-back after the set, both sharpness numbers and both means, and whether the restore read back auto on. |
+| T-CAP-78 | 3c | hardware | Changed. Through the product, each camera of `GOOD` (the generic camera: its status only, V7): open with `MANUAL` -7; live focus changes to the range minimum and to the default; live gain changes to the minimum and to the default; read white balance and power line frequency. `kiyo_pro_rule` applies. | Each control that a camera has reads back the set value, and each change ends `ready` (the check of 10.2 passes); absent controls show `present: false`; the read-only values are recorded. |
+| T-CAP-287 | 3c | hardware | Through the product, each camera of `GOOD` (the generic camera: its status only): before the open, the test reads the state of focus and gain with a source in the test process and closes it; the product opens the camera with `focus: None`, `gain: None`, `MANUAL` -7; the status is read; the group closes; the test reads the state again. `kiyo_pro_rule` applies: on a wedge the test records the diagnostics and marks the camera dead, with no retry. | Pass for each camera with a focus control: the status gives focus `auto: false` while open, and the read after the close equals the state of before (auto and, with auto off, the value). Recorded: `focus` and `gain` present, `auto_supported`, and the auto flag of gain before, during and after. |
+| T-CAP-288 | 3c | hardware | Through the product, each camera of `GOOD` in `AUTO` at 30 fps, lights on; then with `SKELLYCAM_HARDWARE_DARK=1` in a dim room. `kiyo_pro_rule` applies. | Pass: the search ends `done`, or with a reason of 1.5 of [`camera-requests.md`](camera-requests.md), in its time limits; the chosen gain is not above the cap of 1.3d; the camera ends `ready` or `too_slow`. Recorded: the trials, the gain trials, the chosen exposure and gain, `add_light`, the search time. The run sets the starting values `GAIN_TARGET` and `GAIN_CAP_SHARE`. |
+
+Mutation targets of the camera-safety review: T-CAP-270 (the restore at the close), T-CAP-271 (the state found),
+T-CAP-272 (no focus control: no write), T-CAP-275 (no call after a hang), T-CAP-276 (the record after a kill),
+T-CAP-278 (no restore after a removal), T-CAP-281 (the restore of gain), and T-REQ-161 and T-REQ-167 of
+[`camera-requests.md`](camera-requests.md) (no change for a camera with no gain).
+
+Systems: the fake tests run on Windows, Linux and macOS (16.1, U20). T-CAP-286 runs on Windows only. The hardware
+tests run on the Windows development machine with the cameras of the user, on his word (`SKELLYCAM_HARDWARE=1`).
+On Linux and macOS the certify checks of 11.5.7 give the facts. [`certify.md`](certify.md) 5.4 says that the
+native control tests of the level `full` come after the release 2.0.0 pre. Until a report of that system gives
+a result, each fact of 11.5.7 is [NV] there.
+
+Old tests: T-CAP-72, T-CAP-73 and T-CAP-75 are retired; T-CAP-77 and T-CAP-78 change (above); T-CAP-74 (white
+balance and power line read only) stays as it is; T-CAP-76 goes with the later OpenCV stage (2.3). The 3c tests
+on the branch `dom/3bc-tests` (2026-11-19) are replaced by this list and are not ported.
+
+Decisions to tests: D31 by T-CAP-279 and T-CAP-282; D36 by T-CAP-279; D37 by T-CAP-274; D43 by T-CAP-272,
+T-CAP-279 and T-CAP-282; D44 by T-CAP-74 and T-CAP-78; D49 by T-CAP-77; U14 by T-CAP-280; ADR-4RBJ rule 2 by
+T-CAP-269, T-CAP-270 and T-CAP-287; ADR-4RBJ rule 4 by T-CAP-288 and T-REQ-161 to T-REQ-169.
+
 ## 17. Measurements, open points, weak points
 
 ### 17.1 Measurements still to make
@@ -2918,6 +3161,9 @@ and D38 replace the two older plan statements of 1.4.
 - D43: Step 3c adds gain and focus to the camera config (each a manual value and the camera's auto
   flag). White balance is read only and written to the capture info. A control that a camera lacks is
   reported as absent; setting it is an error with a clear message.
+  - Note: ADR-4RBJ (2026-12-08) turns auto focus off while the product holds a camera, so focus has no auto flag
+    in the config. The proposed design of 11.5 also turns the camera's own auto gain off ([ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)
+    items 8 and 15, a question to the user).
 - D44: The UVC power line frequency control is not changed in phase 3. Step 3c reads it and writes it
   to the capture info. A flicker measurement and exposure advice are a later item outside phase 3.
   (Note: the "Add light" advice of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.5, [ADR-JK79](../decisions/entries/JK79-exposure-search-at-each-open-and-camera-requests.md).)
