@@ -1,6 +1,7 @@
 import { CameraConfig } from '@/store/slices/cameras/cameras-types';
 import type { GroupTakeState } from '@/store/slices/recording/ended-take';
 import type { CameraFailure } from '@/store/slices/cameras/camera-state';
+import type { ControlStatus } from '@/store/slices/cameras/control-row';
 
 /** One camera process in a group snapshot (server CameraState; `status` is CameraStatus.serialize()). */
 export interface CameraProcessSnapshot {
@@ -8,10 +9,11 @@ export interface CameraProcessSnapshot {
     status?: {
         state?: string;
         failure?: CameraFailure | null;  // windows-capture.md 12
-        warnings?: { kind: string; camera_ids: string[]; text: string }[];  // 8.4, camera-requests.md 1.5
+        warnings?: { kind: string; camera_ids: string[]; text: string; control?: string | null }[];  // 8.4, camera-requests.md 1.5
         measured_fps?: number | null;
         mode?: { fps_num: number; fps_den: number } | null;
         exposure_search?: { state: string; count?: number } | null;  // camera-requests.md 1.5
+        controls?: Record<string, ControlStatus> | null;  // windows-capture.md 8.4, 11.5.4: focus and gain with their ranges
     };
 }
 

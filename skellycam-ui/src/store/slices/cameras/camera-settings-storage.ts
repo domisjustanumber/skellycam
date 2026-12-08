@@ -1,4 +1,4 @@
-import { CameraConfig, extractConfigSettings } from './cameras-types';
+import { type CameraConfig, extractConfigSettings } from './cameras-types.ts';
 
 const STORAGE_KEY = 'skellycam-camera-settings';
 
@@ -43,6 +43,7 @@ export function buildPersistedEntry(
 ): PersistedCameraSettings {
     return {
         selected,
-        desiredConfig: extractConfigSettings(desiredConfig),
+        // the focus and the gain of each camera go to its next open (camera-requests.md 1.8) [AP5N 7]
+        desiredConfig: { ...extractConfigSettings(desiredConfig), focus: desiredConfig.focus ?? null, gain: desiredConfig.gain ?? null },
     };
 }

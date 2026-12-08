@@ -1,0 +1,61 @@
+import React, { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { ControlRowView } from '@/store/slices/cameras/control-row';
+import { installTooltipLayer } from '@/components/ui-components/tooltip-layer';
+
+installTooltipLayer();  // the disabled reason shows in the one tooltip layer (camera-requests.md 1.8)
+
+interface CameraConfigControlProps {
+    label: string;          // the name of the control: the accessible name of the slider
+    row: ControlRowView;    // controlRow() of control-row.ts
+    onChange: (value: number) => void;
+    showLabel?: boolean;    // the panel shows the name above; the settings box shows it in its row
+}
+
+/**
+ * One focus or gain control (camera-requests.md 1.8): a range input with the min, the max and the step of the camera,
+ * the ends and the value under it as in CameraConfigExposure.tsx, or the text of a control that cannot be set.
+ */
+export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onChange, showLabel = false }) => {
+    const { t } = useTranslation();
+    const reasonId = useId();
+    if (row.kind === 'hidden') return null;
+
+    return (
+        <div className="flex flex-col gap-1">
+            {showLabel && <p className="text sm text-gray text-nowrap">{label}</p>}
+            {row.kind === 'text' ? (
+                <p className="text sm text-gray">
+                    {t(row.key, { value: row.value })}{row.value != null && row.key !== 'gainAutoValue' ? `: ${row.value}` : ''}
+                </p>
+            ) : (
+                <div className="camera-control tooltip-wrapper pos-rel flex flex-col gap-1" style={{ minWidth: 160 }}>
+                    <input
+                        type="range"
+                        className="range-input"
+                        aria-label={label}
+                        aria-describedby={row.disabledReason ? reasonId : undefined}
+                        min={row.min}
+                        max={row.max}
+                        step={row.step}
+                        value={row.value}
+                        disabled={row.disabledReason !== null}
+                        onChange={(e) => onChange(Number(e.target.value))}
+                    />
+                    <div className="flex justify-content-space-between">
+                        <p className="text sm text-darkgray">{row.min}</p>
+                        <p className="text sm text-gray">{row.value}</p>
+                        <p className="text sm text-darkgray">{row.max}</p>
+                    </div>
+                    {row.disabledReason && (
+                        <div id={reasonId} className="tooltip-container elevated-sharp pos-top p-01 br-2 bg-dark">
+                            <div className="tooltip-inner br-1 pl-2 pr-2 pt-1 pb-1 border-1 border-mid-black border-solid">
+                                <p className="text-white text md">{t(row.disabledReason)}</p>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};

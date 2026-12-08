@@ -66,7 +66,7 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
         const described = await during.getAttribute('aria-describedby');
         const reason = await page.evaluate(id => document.getElementById(id ?? '')?.textContent ?? '', described);
         expect(reason, 'the slider names its reason').toBe('Stop the recording first');
-        await modal(page).locator('.camera-control', {has: during}).locator('p').first().hover();
+        await modal(page).locator('.camera-control', {has: page.getByRole('slider', {name: 'Focus'})}).locator('p').first().hover();
         await expect(page.locator('.tooltip-layer'), 'the reason shows as the tooltip').toHaveText('Stop the recording first');
     });
 });
