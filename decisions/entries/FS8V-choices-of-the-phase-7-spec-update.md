@@ -14,12 +14,11 @@ turn-on steps.
 1. Source selection (unix-capture.md 4.9): one table of states, one of failures; the main process fixes the
    source at the group creation and hands it down (required in the camera process); no camera process reads the
    files; a system on OpenCV keeps the detection and `camera_id` of today; a full pass on this machine wins over a
-   shipped `known-bad`; `pipeline:gate` `fail` is `failed-locally`; a wedge only before the first `ready`
-   (`process-ended` only with no error report); a model of a failed check (not a wedge) gets its try at each open
-   (the reading of the supervisor); the code `wedge-recorded`; the UI setting in `capture_choice.json`, below the
-   environment setting; `WEDGE_CODES` stays; wedge rows only, a damaged file renamed aside, rows lost at a restart
-   give one more open; T-UNX-114 and 116 retired.
-2. Data (certify.md 2.5, 11.2, 11.3, 11.5): the local rows get `turn_on`, `turn_on_utc` and `wedge`, and a
+   shipped `known-bad`; `pipeline:gate` `fail` is `failed-locally`; the exception of YR30 rule 1 applies only to
+   `no-model-passed`; a model of a failed check gets its try at each open (the reading of the supervisor); the UI
+   setting in `capture_choice.json`, below the environment setting; a wedge follows the Windows sections, and
+   `WEDGE_CODES` stays; T-UNX-114, 116 and 118 retired.
+2. Data (certify.md 2.5, 11.2, 11.3, 11.5): the local rows get `turn_on` and `turn_on_utc`, and a
    `not-run` never replaces a judged result; one list of system checks for the `pipeline` row; a shipped `systems`
    row has the key (OS key, ABI, backend), `report_utc` and `failing_models`; `known-bad` only for a failed system
    check, and `no-model-passed` when no model passed; one full report from a machine of the owner verifies a system.
@@ -27,9 +26,9 @@ turn-on steps.
    quick list uses only checks that quick has, with `settings-stick:readback`; a `not-run` gives `not-run`; a quick
    run checks a reviewed model while the system is off; no manual exposure route gives `fail`.
 4. The alternatives (certify.md 10.9): phase P after the gate checks, then phase R re-checks the probed cameras,
-   then H; a probe that hangs, wedges or crashes makes the model failing; each probe in its own child (30 s with
-   no message, 120 s in all), no `module`, no record row; the failure facts `call_ms`, `ioctl_request`, `ioctl_size`, `native_selector` and the key
-   `driver_version`; `details.native` for each model, also a model whose open failed; the owner passes
+   then H; a probe failure after a passed gate is only a fact (`probe_failed`); each probe in its own child (30 s
+   with no message, 120 s in all), no `module`, no record row; the failure facts `call_ms`, `ioctl_request`,
+   `ioctl_size`, `native_selector` and the key `driver_version`; `details.native` for each model, also a model whose open failed; the owner passes
    `opencv_checks=True`; the Linux probes run `V4L2Source` with `memory` and `buffer_count`; device classes.
 5. Decided by YR30 rule 5.
 6. macOS: step 2 of the probes runs each variant at 720p30 and at 1080p30; a take of 5 s through the product
@@ -38,10 +37,9 @@ turn-on steps.
 8. The time budget of certify.md 10.9 with four models, an estimate [NV]: Linux 1755 s (about 29 min), macOS
    2805 s (about 47 min, over the 45 minutes of J83M 11 by about 2 min); no probe is cut; the prune follows the
    first reports.
-9. The status fields `native_capture` and `native_failure`, and the table of app texts of unix-capture.md 4.9.
+9. The status field `native_capture`, and the table of app texts of unix-capture.md 4.9.
 10. Contract questions (certify.md 11.6): a record type for a capture system with no camera model; a read-only
-    probe of a node that the product does not read (`v4l2-time-sources`) under item 3 of 5.6; an experimental probe
-    whose failure changes a model result, against 5.6.
+    probe of a node that the product does not read (`v4l2-time-sources`) under item 3 of 5.6.
 11. Focus and gain on V4L2: the auto controls set to 0 with no value; the ranges from `VIDIOC_QUERY_EXT_CTRL`. On
     macOS: `fcam` of the chosen route; the range from `fcnr`, `fcar` or `fcdr`.
 12. Decided by YR30 rule 7.
@@ -50,9 +48,7 @@ turn-on steps.
 14. The build order of unix-capture.md 4.15: the lanes L0 to L10; L10 builds the checks that the turn-on needs; L4
     after L6, L7, L0 and L10; L8 for the UI texts and the UI setting; L9, the handoff and the detection choice,
     last. The 60 fps lane of YR30 rule 11 is not in this spec.
-15. Open for the owner: the app texts; phase P for each person, and a probe hang after a passed gate; a hang after
-    the first `ready`, and `too_slow`; the automatic quick check of a wedged model; a quick pass of a new model
-    after a full `no-model-passed`. Open for the contract: item 10.
+15. Open for the owner: the app texts of unix-capture.md 4.9. Open for the contract: item 10.
 
 ## Reason
 
