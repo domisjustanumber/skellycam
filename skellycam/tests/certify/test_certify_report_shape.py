@@ -317,9 +317,11 @@ def test_t_cert_92_17_one_not_reached_row_for_a_camera_that_cannot_go_on(monkeyp
 
 @pytest.mark.capture_timing
 def test_t_cert_92_a_hang_at_the_open(monkeypatch, tmp_path):
-    """T-CERT-92, 3.6.1: a camera that hangs at the open has one `not-reached` row with `prior-failure`."""
+    """T-CERT-92, 3.6.1: a camera that hangs at the open has one `not-reached` row with `prior-failure`. The hang of
+    the fake is 1 s (ADR-J0T5 "Shorter fake hangs", ADR-HS5Q)."""
     messages = []
-    with capture_app(monkeypatch, [good(hang_at="open", hang_armed=True), good()], workers="process") as app:
+    scripts = [good(hang_at="open", hang_armed=True, hang_s=1.0), good()]
+    with capture_app(monkeypatch, scripts, workers="process") as app:
         devices = app.factory.device_infos()
         plan = product(RUN).plan("quick", devices=devices, **plan_options(tmp_path))
         report = run_with(app, tmp_path, progress=messages.append)

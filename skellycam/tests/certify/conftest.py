@@ -4,7 +4,8 @@ works, and the rows `system:quick-sync-rate:...` of full the values of an encode
 T-CERT-175 to T-CERT-178 replace the fakes. No certify test reads the firmware text of a real device (9.4 rule 4): the
 firmware text of a fake is its detection name, as for the two Logitech cameras of 9.4; T-CERT-94 and T-CERT-216 give
 other texts. No certify test reads the login name or the host name of the machine (9.4 filter step 10): the default
-terms are none, and a test that needs terms gives `private_terms` itself."""
+terms are none, and a test that needs terms gives `private_terms` itself. No certify test waits the gap of 9.6 between two progress
+messages, except T-CERT-17."""
 
 import importlib
 from types import SimpleNamespace
@@ -78,3 +79,13 @@ def fake_firmware_text(monkeypatch):
 def no_private_terms_of_the_machine(monkeypatch):
     run = importlib.import_module("skellycam.core.certify.run")
     monkeypatch.setattr(run, "_private_terms", lambda: ())  # a renamed product call fails each test
+
+
+@pytest.fixture(autouse=True)
+def no_progress_gap(monkeypatch):
+    """9.6: no certify test waits the real gap between two progress messages (`PROGRESS_GAP_S`). T-CERT-17 sets the
+    real value back. The fixture gives the real value."""
+    run = importlib.import_module("skellycam.core.certify.run")
+    real = run.PROGRESS_GAP_S
+    monkeypatch.setattr(run, "PROGRESS_GAP_S", 0.0)
+    return real

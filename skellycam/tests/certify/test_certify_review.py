@@ -261,15 +261,40 @@ def test_same_finds_a_live_process_across_a_tick_of_the_boot_time():
 # Finding 9: a time-out ends the main process of the session child, and the cameras restore
 # ---------------------------------------------------------------------------
 
-def test_review_9_a_time_out_lets_the_camera_processes_restore(tmp_path):
+class JumpingClock:
+    """`time` for run.py: `monotonic` is the real clock plus `offset`, so a test can end the session limit at an
+    event, with the real compare of the limit."""
+
+    def __init__(self):
+        self.offset = 0.0
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def monotonic(self):
+        return time.monotonic() + self.offset
+
+
+def test_review_9_a_time_out_lets_the_camera_processes_restore(monkeypatch, tmp_path):
     """9.3: at a time-out, the caller ends the main process of the session child only; each camera process sees
-    the dead server, closes its source (with the restore) and ends; then the rest of the tree is killed."""
+    the dead server, closes its source (with the restore) and ends; then the rest of the tree is killed. The time-out
+    comes at an event, not at a fixed time: at the first step after the result of `<label>:opens`, the clock of run.py
+    jumps past the session limit, so the limit ends while a step of the open camera runs."""
+    run, clock, limit_s = product(RUN), JumpingClock(), 600.0
+    monkeypatch.setattr(run, "time", clock)
     factory = FakeSourceFactory([good()])
     (label,) = labels(factory.device_infos())
+
+    def progress(message):
+        opened = any(c["name"] == f"{label}:opens" and c["result"] is not None for c in message["checks"])
+        if opened and message.get("step") and not clock.offset:
+            clock.offset = limit_s
     before = descendants()
-    report = product(RUN).run("full", devices=factory.device_infos(), source_factory=factory, budget_s=10.0,
-                              **paths(tmp_path))
+    report = run.run("full", progress, devices=factory.device_infos(), source_factory=factory, budget_s=limit_s,
+                     **paths(tmp_path))
+    assert clock.offset, "the open did not end"
     assert_valid(report)
+    assert any(c["reason"] == "timed-out" for c in report["checks"]), "no time-out stop"
     timed_out = [c for c in report["checks"] if c["reason"] == "timed-out" and c["result"] == "fail"]
     assert len(timed_out) <= 1
     assert by_name(report)[f"{label}:opens"]["result"] == "pass"
