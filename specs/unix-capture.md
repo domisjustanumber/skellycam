@@ -1352,7 +1352,8 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   set, the source writes the value that it asks for" above. Before each set, the record holds the ask of each
   control in `ask` (`[auto, value]`). A value of None in the ask is resolved to the value of the read just before
   the set, so the ask never holds null. The "set last" value (`set`) changes only from the read-back after a set,
-  and that read-back removes the ask. A restore set is an ask too: it does not change `set` before its read-back.
+  and that read-back removes the ask. A read-back removes only the ask of its own set: the ask of an earlier set that
+  failed stays until a read-back of its own set. A restore set is an ask too: it does not change `set` before its read-back.
   At the first read of a later open, a control takes its "before" value from the record when its current read
   matches `set` or `ask` by the rule above (the same auto flag; with auto off, not more than one step). Reason: a
   hang or a kill between the ask and the read-back, a failed restore set and a hung restore set each left a "set
@@ -1405,7 +1406,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   `{"version": 2, "key": "<64 hex>", "vendor_id": <int or null>, "product_id": <int or null>,
   "written_utc": "<ISO 8601>", "record": {"before": ..., "names": [...], "set": ..., "ask": ...}}`. The record is
   the record of 4.7. Version 2 adds `ask` (step 3c, 2026-12-08); a file of version 1 is read as a record with no
-  ask.
+  ask. A file of version 1 that holds an ask is damaged.
 - **Write (the camera process).** Each write of a record with names also writes the file: the first
   set of a control, each later set and each read-back that changes the record. The camera process
   writes it, in the call that writes `controls_before`. The write goes to a temporary file
