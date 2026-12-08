@@ -44,6 +44,7 @@ The rules in this file also apply.
 | [`commit-files`](.claude/skills/commit-files/SKILL.md) | Make a commit, or add a recording, a camera frame, an image or another large file |
 | [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md) | Add a decision entry, change a status, absorb or supersede an entry, or move a row of a log |
 | [`verify-on-other-systems`](.claude/skills/verify-on-other-systems/SKILL.md) | Get a fact from another system: another OS, or hardware that the system that you work on does not have |
+| [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md) | Supervise lanes: start, test, review and merge them, and push the product branch |
 
 ## 3. Install and Test
 
