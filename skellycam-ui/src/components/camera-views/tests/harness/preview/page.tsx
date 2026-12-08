@@ -179,6 +179,23 @@ const preview = {
 
     setViewer: (mode: ViewerMode) => setViewerMode(mode),
 
+    /** The tick and the pending tick of each camera of the store (T-PRV-60, T-PRV-61). */
+    selection: () => store.getState().cameras.cameras.map(c => ({
+        id: c.id, selected: c.selected, pending: store.getState().cameras.selectionPending.includes(c.id),
+    })),
+
+    /** The apply requests of the page, answered here with the sent configs, so no server route is needed (T-PRV-60). */
+    applies: [] as {camera_configs: Record<string, {use_this_camera: boolean}>; retry_camera_ids: string[]}[],
+    captureApplies(): void {
+        const real = window.fetch.bind(window);
+        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+            if (!String(input).endsWith('/skellycam/camera/group/apply')) return real(input, init);
+            const body = JSON.parse(String(init?.body));
+            preview.applies.push(body);
+            return Promise.resolve(new Response(JSON.stringify({camera_configs: body.camera_configs}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+        };
+    },
+
     /** The DOM and SVG of the frame rate viewer (specs/preview-4b.md 5.8). No tile. */
     viewer() {
         const box = document.getElementById('viewer');

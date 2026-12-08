@@ -1179,8 +1179,8 @@ overlay [SFF-737].
 | Frame | top right | `F` and `frame` with leading zeros to `frameDigits` digits (F4); none when `frame` is `null` |
 | Camera | bottom left | `camera` (F5) |
 | Time | bottom right | `timeNs` as seconds with 3 decimals (`1.234s`), or as `HH:MM:SS:FF`, with FF = ⌊fraction of the second × `nominalFps`⌋ (F6, F8) |
-| Rate text | under the camera part | `rateText` as given |
-| Camera state | top left | the state text |
+| Rate text | bottom right; one line above the time part when the time part shows (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)) | `rateText` as given |
+| Camera state | top left, 28 CSS px from the left edge: the X of a preview tile is in the corner (`preview-4b.md` 5.6) | the state text |
 | Mark | middle, clearly visible | the mark text (Y4) |
 
 - `showLabel` turns the frame, camera and time parts on or off (F7). The rate text, the state and the

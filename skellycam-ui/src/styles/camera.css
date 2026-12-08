@@ -615,6 +615,79 @@
   background-color: var(--overlay-75);
 }
 
+/* The tile controls (preview-4b.md 5.6, the request of the owner of 2026-12-08). The X is one overlay line high
+   (20 px), so it stays above the image rows that the overlay lines keep clear. */
+.camera-tile-close {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 11;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 0 0 4px 0;
+  background-color: rgba(0, 0, 0, 0.75);
+}
+
+.camera-tile-close:disabled {
+  cursor: not-allowed;
+}
+
+.camera-tile-close:disabled > .icon {
+  opacity: 0.4;
+}
+
+.camera-tile-search,
+.camera-tile-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 11;
+  max-width: 90%;
+  text-align: center;
+  color: #fff;
+}
+
+/* a text box only: the image around it keeps its full brightness */
+.camera-tile-search {
+  padding: 4px 8px;
+  background-color: rgba(0, 0, 0, 0.75);
+  font: 13px monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.camera-tile-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  background-color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.camera-tile-error-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.camera-tile-error-buttons > .button {
+  padding: 2px 12px;
+  color: #fff;
+  background-color: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+.camera-tile-error-buttons > .button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ============================================================
    Config Panel Layout Helpers
    ============================================================ */

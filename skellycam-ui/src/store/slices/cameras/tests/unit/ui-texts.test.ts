@@ -10,3 +10,11 @@ test('the English texts that the user ruled, to the character (ADR-F2KY, camera-
     assert.equal(en.stopRecordingFirst, 'Stop the recording first');
     assert.equal(en.audioNotAvailableYet, 'Audio recording is not available yet.');
 });
+
+test('T-PRV-57 the texts of the tile controls; the search text is the text of the owner of 2026-12-08, to the character', () => {
+    assert.equal(en.autoSettingExposure, 'Auto setting exposure...');
+    assert.equal(en.retryCamera, 'Retry');
+    assert.equal(en.closeCamera, 'Close');
+    assert.equal(en.retryCameraLabel, 'Retry {{label}}');
+    assert.equal(en.closeCameraLabel, 'Close {{label}}');
+});

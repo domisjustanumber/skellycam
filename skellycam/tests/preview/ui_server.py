@@ -51,7 +51,7 @@ HOST = "127.0.0.1"
 PRODUCT_PORT = 53117
 WRITER_TIMEOUT_S = 180.0  # the writer makes 60 JPEGs for each new camera; 1080p takes seconds
 RING_INDEX_BASE = 70  # the camera_index of a fake ring (the ring name); away from the other tests
-STATES = ("starting", "waiting", "failed", "checking", "too_slow", "ready", "recording", "dead")
+STATES = ("starting", "waiting", "adjusting", "failed", "checking", "too_slow", "ready", "recording", "dead")
 
 _print_lock = threading.Lock()
 
@@ -320,7 +320,7 @@ def scripted_manager(width, height, fps):
                                                framerate=float(fps)).model_dump(mode="json")
                        for camera_id, s in self.scripted.items()}
             cameras = {camera_id: {"pid": os.getpid(), "name": f"fake ring {camera_id}", "alive": True, "status": {
-                "state": s["state"], "replaced_count": s["replaced_count"], "failure": None, "warnings": [],
+                "state": s["state"], "replaced_count": s["replaced_count"], "failure": s.get("failure"), "warnings": [],
                 "measured_fps": None, "mode": None, "exposure_search": None}} for camera_id, s in self.scripted.items()}
             # ADR-NYT6 (camera-requests.md 1.5): alive while at least one camera lives (not `failed` or `dead`)
             alive = any(s["state"] not in ("failed", "dead") for s in self.scripted.values())
@@ -411,6 +411,7 @@ class FakeRingsMode:
         if name == "set_state":
             assert cmd["state"] in STATES, cmd["state"]
             self.manager.scripted[camera_id]["state"] = cmd["state"]
+            self.manager.scripted[camera_id]["failure"] = cmd.get("failure")  # {"stage", "reason"} or None
             return {}
         if name == "set_replaced":
             self.manager.scripted[camera_id]["replaced_count"] = int(cmd["count"])

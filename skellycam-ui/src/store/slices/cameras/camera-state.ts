@@ -37,6 +37,24 @@ export function cameraStatesFromAppState(groups: GroupForStatus[]): Record<strin
     return result;
 }
 
+/**
+ * What the tile of a camera shows over its image, and whether its buttons act (preview-4b.md 5.6, the request of the
+ * owner of 2026-12-08). The X is an untick, so it follows the tick box of the row (disabled during a recording, Q1054,
+ * and for a hung camera); Retry is "Update Cameras" for this camera, so it follows the retry hint of the row.
+ */
+export function tileControls(
+    camera: { selected: boolean; connectionStatus: string; state?: string; deviceInfo?: { hung?: boolean; virtual?: boolean } } | undefined,
+    isRecording: boolean,
+): { searching: boolean; failed: boolean; canClose: boolean; canRetry: boolean } {
+    const failed = camera?.connectionStatus === 'error';
+    return {
+        searching: camera?.state === 'adjusting',
+        failed,
+        canClose: !!camera?.selected && !isRecording && !camera.deviceInfo?.hung && !camera.deviceInfo?.virtual,
+        canRetry: failed && !!camera?.selected && !isRecording,
+    };
+}
+
 const RESTARTING: LiveCameraStatus = { inGroup: true, connectionStatus: 'available', failure: undefined, state: undefined };
 
 /**
