@@ -2751,7 +2751,8 @@ camera process) and across "apply again" (a new camera process) [req 1.5]. Certi
 route (it is removed [U]).
 
 Certify waits until the state of the camera is neither `adjusting` nor `checking`, at most 25 s from
-the apply response at 30 fps and at 60 fps, and 45 s more after a fall back starts (when the live
+the apply response at 30 fps and at 60 fps, and 45 s more after a fall back starts (30 s and 50 s for a camera
+with a gain control, [req 1.3d], step 3c) (when the live
 state first holds the `rate_fallback` item) [req 1.3b, 2.4]. It reads `exposure` from the config and
 `exposure_search.state`, `chosen`, `add_light` and `count` from the status.
 
@@ -4678,7 +4679,7 @@ names and `camera_checks.json`.
 | 2 | Drop rules and `approaches` per control | Applied: 10.7, 11.2. |
 | 3 | The `full` row holds each turn-on check and, for exposure, gain and focus, the route and its result | Applied: 2.5 (`gate`, `controls` with `route` and `result`). |
 | 4 | Named turn-on checks | Applied: 11.3, roll-up checks `<model>:gate:<step>`. |
-| 5 | `exposure`, `exposure_found_at_fps`, `exposure_search`; wait through `adjusting` and `checking` | Applied: 5.3, with `exposure_search.count`, `search_exposure()` and 25 s [req 1.3b, 1.5]. |
+| 5 | `exposure`, `exposure_found_at_fps`, `exposure_search`; wait through `adjusting` and `checking` | Applied: 5.3, with `exposure_search.count`, `search_exposure()` and 25 s (30 s with a gain control) [req 1.3b, 1.3d, 1.5]. |
 | 6 | Restore keys | Applied: 8.3, 10.3 read `restore_ok`, `restore_failed`. |
 | 7 | Long-interval counters | Applied: 10.2 `<label>:sequence` reads `long_intervals`, `long_intervals_with_seq_gap`. |
 | 8 | Warning kind `no_manual_exposure` | Applied: 4.3, 5.3 read the snake_case kind; the reason code stays `no-manual-exposure`. |
@@ -4691,7 +4692,7 @@ names and `camera_checks.json`.
 | Item | What the review asked | Done |
 |---|---|---|
 | C2 | Read `exposure` and `exposure_search` (`state`, `chosen`, `add_light`); `at_range_end` becomes `add_light` | Applied (5.3). |
-| C3 | Wait until neither `adjusting` nor `checking`, 25 s; the search count | Applied (5.3) with `exposure_search.count` [req 1.5]. |
+| C3 | Wait until neither `adjusting` nor `checking`, 25 s (30 s with a gain control); the search count | Applied (5.3) with `exposure_search.count` [req 1.5]. |
 | C4 | One file name and key; say whether an upgrade makes a row stale | Applied (2.5, 13, T-CERT-41, T-CERT-47); an upgrade does not, question 2. |
 | C8 | The 60 fps fall back | Applied (8.2, 5.3, T-CERT-58). |
 | C9 | A camera with no manual exposure gets the value ignored and the warning | Applied (4.3, 5.3). |

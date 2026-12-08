@@ -1347,6 +1347,17 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
   restore is the one call that may turn them on again. When the auto focus was off before the open, the close
   restores the state that the first read found (item 5 of ADR-8KWZ waits for an answer of the user).
+- The ask and the read-back (changed on 2026-12-08, step 3c, item 23 of
+  [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed). This replaces "Before each
+  set, the source writes the value that it asks for" above. Before each set, the record holds the ask of each
+  control in `ask` (`[auto, value]`). A value of None in the ask is resolved to the value of the read just before
+  the set, so the ask never holds null. The "set last" value (`set`) changes only from the read-back after a set,
+  and that read-back removes the ask. A restore set is an ask too: it does not change `set` before its read-back.
+  At the first read of a later open, a control takes its "before" value from the record when its current read
+  matches `set` or `ask` by the rule above (the same auto flag; with auto off, not more than one step). Reason: a
+  hang or a kill between the ask and the read-back, a failed restore set and a hung restore set each left a "set
+  last" value that the camera did not hold, and the next open then dropped the control: auto focus or the camera's
+  own auto exposure then stayed off ([W 11.5.3] item 5 gives each path and its test).
 
 #### 4.7.1 The restore record on disk [U Q608]
 
@@ -1386,9 +1397,10 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   or written.
 - **Mode.** On POSIX, `.salt` and each entry file have the mode 0600 (the user only).
 - **Name and form.** `<key>.json`, UTF-8 JSON:
-  `{"version": 1, "key": "<64 hex>", "vendor_id": <int or null>, "product_id": <int or null>,
-  "written_utc": "<ISO 8601>", "record": {"before": ..., "names": [...], "set": ...}}`. The record is
-  the record of 4.7.
+  `{"version": 2, "key": "<64 hex>", "vendor_id": <int or null>, "product_id": <int or null>,
+  "written_utc": "<ISO 8601>", "record": {"before": ..., "names": [...], "set": ..., "ask": ...}}`. The record is
+  the record of 4.7. Version 2 adds `ask` (step 3c, 2026-12-08); a file of version 1 is read as a record with no
+  ask.
 - **Write (the camera process).** Each write of a record with names also writes the file: the first
   set of a control, each later set and each read-back that changes the record. The camera process
   writes it, in the call that writes `controls_before`. The write goes to a temporary file
@@ -1410,7 +1422,8 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
 - **A valid record.** `names` is a list of names of `CONTROL_NAMES` (4.2); `before[name]` is
   `[present, auto, value]` with two booleans and an integer or null; `set[name]` is `[auto, value]`
-  with a boolean and an integer or null. A boolean is not an integer here. Each other form is a
+  with a boolean and an integer or null; `ask[name]` (version 2) is `[auto, value]` with a boolean and an integer.
+  Each name has `set[name]`, `ask[name]` or both. A boolean is not an integer here. Each other form is a
   damaged file. At the first read of an open, a "before" value with auto off that is outside the range
   of that control at this open (when the source knows the range) drops that control from the record.
   A fault in the use of the record at the first read drops the whole record; it never fails the open.
@@ -1419,7 +1432,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   number that change ports between two servers. A replug resets most cameras to their own values;
   then the value rule drops the entry.
 - **A damaged file.** A file that cannot be read, that is not JSON, or that has no valid record of
-  version 1 is dropped: one log line, and the file is removed. A file of a later `version` is left as
+  version 1 or 2 is dropped: one log line, and the file is removed. A file of a later `version` is left as
   it is and not used (a later version of the app wrote it). A damaged file never fails a group
   creation or an open.
 - **Age.** No age limit. The value rule is the guard: an old entry applies only when the camera still

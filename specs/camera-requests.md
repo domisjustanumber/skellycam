@@ -22,7 +22,7 @@ those specs (1.10, 2.9, 3.7, 8.2) [ADR-FC1C](../decisions/entries/FC1C-choices-o
 Note of 2026-12-08 (gain in the search and the focus and gain controls of the UI, step 3c,
 [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
 [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 1.3d is
-new (gain in the search). Sections 1.3b, 1.5 and 1.8 are changed. The tests T-REQ-161 to T-REQ-177 are new (1.11).
+new (gain in the search). Sections 1.3b, 1.5 and 1.8 are changed. The tests T-REQ-161 to T-REQ-181 are new (1.11).
 The camera side of focus and gain is in [`windows-capture.md`](windows-capture.md) 11.5. A mark [8KWZ n] is item n
 of ADR-8KWZ, and [8KWZ n, question] waits for an answer of the user.
 
@@ -470,20 +470,29 @@ The details are proposed choices of the agent: a mark [8KWZ n] is item n of
 an answer of the user. The gain field, the camera's own auto gain and the live gain change are in
 [cap 11.5.5].
 
-A camera with a gain control is a camera whose read gives gain present and whose source gives a gain range
-(`control_ranges()`, [cap 11.5.1]). Each other camera keeps the search of 1.3 with no change: the same sets, the
+A camera with a gain control is a camera whose read gives gain present, whose source gives a gain range
+(`control_ranges()`, [cap 11.5.1]) and whose source takes the gain writes (`takes_focus_gain`, [cap 11.5.1]). Each other camera keeps the search of 1.3 with no change: the same sets, the
 same frames, the same choice, the same `add_light` and the same failures [8KWZ 18].
 
 The search of a camera with a gain control:
 
-1. **The gain floor.** Before the first exposure value, the search sets the gain to the low end of its range
+1. **The gain floor.** The search keeps `gain_before`, the gain of the read just before the floor. Before the
+   first exposure value, the search sets the gain to the low end of its range
    (`gain_min`) as a manual value, in one set of its own on the control thread. Thus each exposure trial
    measures the light at the lowest gain. The limit of 20 s of 1.3 item 6 starts at this set [8KWZ 19].
 2. **Phase 1: exposure.** Items 1 to 4, 6 and 7 of 1.3, with no change. The result is the chosen exposure. Its
    trial gives `b_e`, the brightness at the chosen exposure and `gain_min`. Item 5 (`add_light`) moves to item 6
    below.
-3. **Phase 2: the gain walk.** It runs only when phase 1 found a value (state `done`) and `b_e` is below
-   `GAIN_TARGET`. `GAIN_TARGET` is 127.5, the target of 1.3 item 4, a starting value that T-CAP-288 confirms.
+3. **Phase 2: the gain walk.** It runs only when phase 1 found a value (state `done`) and the condition
+   `walk_gain` holds. `GAIN_TARGET` is 127.5, the target of 1.3 item 4, a starting value that T-CAP-288 confirms.
+   - `walk_gain` waits for the owner [8KWZ 35, question]. Fact: `choose()` (`exposure_search.py`) takes one value
+     darker than the value nearest to the target (`OFFSET` -1, [E6]), so `b_e` is below `GAIN_TARGET` on almost
+     each camera in normal light. Option (a): `walk_gain` is `b_e < GAIN_TARGET`; the walk then raises the gain on
+     almost each camera (a brighter image, more noise). Option (b), the proposed choice: `walk_gain` is "the
+     brightness of the longest kept value is below `ADD_LIGHT_BELOW` (64)", the condition of `add_light` of today
+     (1.3 item 5): exposure alone cannot light the image at this rate, and only then does the gain add light. The
+     floor is 64 because T-REQ-25 already sets that value. Either answer changes only this line and the tests
+     T-REQ-162 to T-REQ-164.
    - The cap: `gain_cap = gain_min + GAIN_CAP_SHARE x (gain_max - gain_min)`, rounded down to the step grid of
      the range. `GAIN_CAP_SHARE` is 0.5, a starting value that T-CAP-288 sets. It limits the noise of the image
      [8KWZ 20, question].
@@ -497,9 +506,12 @@ The search of a camera with a gain control:
      that value or of the value before it (`gain_min` with `b_e` for the first value), whichever brightness is
      nearer to `GAIN_TARGET`. On a tie, the lower gain wins.
    - When no value reaches `GAIN_TARGET`, the chosen gain is `gain_cap`.
-4. When phase 2 does not run because `b_e` is `GAIN_TARGET` or more, the chosen gain is `gain_min`.
+4. When phase 2 does not run because `walk_gain` is false, the chosen gain is `gain_min`.
 5. **The end.** The last set of the search (1.3 item 8) sets the chosen exposure and the chosen gain in one
    call. The config stores `exposure_mode: "AUTO"`, `exposure`, `gain` and `exposure_found_at_fps`.
+   When the read-back of that set gives the chosen exposure but another gain, the search keeps its exposure
+   result, `gain_reason` is `readback-differs`, the warning `gain_search_failed` comes, and the config stores the
+   gain of the read-back [8KWZ 32].
 6. **`add_light`.** For a camera with a gain control, the flag is true when the brightness at the chosen
    exposure and the chosen gain is below `ADD_LIGHT_BELOW` (64). With no phase 2, that brightness is `b_e`.
    The text of the warning stays the text of 1.5.
@@ -512,12 +524,15 @@ The search of a camera with a gain control:
    - A set of phase 2 returns an error, its read-back differs, or phase 2 passes `GAIN_LIMIT_S`: the search keeps
      its exposure result, and its last set sets the chosen exposure with `gain_min`. The warning
      `gain_search_failed` comes. `exposure_search.state` stays `done`, and `gain_reason` names the failure.
-   - Phase 1 fails (a reason of 1.3 item 6): the search sets the held exposure and the held gain again, with the
-     warning `exposure_search_failed`. Phase 2 does not run.
+   - Phase 1 fails (a reason of 1.3 item 6, also `timed-out`), or the last set fails: the search sets the held
+     exposure and `gain_before` (item 1), with the warning `exposure_search_failed`, so that the camera is not left
+     at the gain floor [8KWZ 26]. Phase 2 does not run. `gain_before` is the held gain when the open set it.
+   - A phase 2 failure keeps `gain_min`, not `gain_before`: the exposure of phase 1 was chosen at `gain_min`.
    - A hang of a set: 1.3 item 7 ([cap 6.6]).
 9. **The held values** (1.3a). `exposure` and `gain` are held together. `HELD_FIELDS` of `camera_loop.py` gets
    `gain`. An open in `AUTO` sets the held gain as a manual value at step 5 of [cap 9.1], after the held
-   exposure. A held gain of `None` (no search found one) leaves the gain as the open finds it [cap 11.5.5]. A
+   exposure. The config stores the read-back gain at each open [cap 11.5.5], so a held gain is `None` only before
+   the first open; the open then leaves the gain as it finds it. A
    held gain outside the range, or off its grid, is set at the nearest value of the grid. A reopen for a size or
    rate change uses the held gain of the current config, as for the exposure [A8].
 10. **`MANUAL`.** No search. The exposure and the gain are the values of the config [cap 11.5.5]. A switch from
@@ -580,7 +595,7 @@ POST /camera/group/exposure/auto
   `{"camera_ids": ["a1b2"]}` limits it to those cameras ("Search again"). A camera ID that is not
   selected gets HTTP 422.
 - It sets each camera to `AUTO` and runs the search on each, at the same time. It returns when each
-  search has ended, and it waits at most `SEARCH_WAIT_LIMIT_S` (35 s) for that (1.3b) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
+  search has ended, and it waits at most `SEARCH_WAIT_LIMIT_S` (35 s; 40 s with the gain phase of 1.3d) for that (1.3b) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
 - Response 200:
 
   ```json
@@ -665,6 +680,9 @@ camera, so they stay [H5]:
   details are `gain 64 read back as 60` and `it took more than 5 s`. The last number is `gain_min`.
 - `control_change_failed`, control `focus` or `gain` (step 3c, [cap 11.5.2] item 6, 11.5.4, 11.5.5): the texts of
   [cap 11.5]. A live change of exposure keeps its item of [cap 11.2] in the response only.
+- `control_value_clamped`, control `focus` or `gain` (step 3c, [cap 11.5.4], [8KWZ 10, question]):
+  `Camera a1b2: focus 300 is outside the range 0 to 250. SkellyCam set 250.` It has the lifetime of
+  `control_change_failed`.
 
 The text of `exposure_search_failed` names the reason: `no exposure from -12 to -5 is in the range of
 the camera (-4 to 3)` or `no exposure from -12 to -5 could be set on the camera` (`no-value-in-range`) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md), `no exposure from -11 to -5 keeps 30 fps` with the first and
@@ -679,7 +697,7 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
 
 - The camera process owns `add_light`, `exposure_search_failed` and `no_manual_exposure`. It writes
   them into a new array `CameraStatus.camera_warnings`. (Step 3c, 2026-12-08.) It also owns `gain_search_failed`,
-  which has the lifetime of `exposure_search_failed`, and `control_change_failed` of focus or gain, which clears at
+  which has the lifetime of `exposure_search_failed`, and `control_change_failed` and `control_value_clamped` of focus or gain, which clear at
   the next open and at the next change of that control that succeeds [8KWZ 21]. `add_light` and `exposure_search_failed`
   clear at the next search or the next exposure change of that camera. `no_manual_exposure` comes
   again at each open.
@@ -809,16 +827,18 @@ What the OpenCV source can do:
     The row "Focus" has a slider and no mode choice: auto focus is off while the camera is open
     ([ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)). The
     row "Gain" follows the exposure mode: in `MANUAL` a slider; in `AUTO` the text "Auto: gain 32" (`gainAutoValue`)
-    with the held gain, or "Auto: set by the exposure search" (`gainAutoNoValue`) with no held gain, and no
-    slider. "Search again" stays the one link of the search.
+    with the held gain, or "Auto: set by the exposure search" (`gainAutoNoValue`) before the first open (the held
+    gain is null only then, [cap 11.5.5]), and no slider. "Search again" stays the one link of the search.
   - Each slider takes `min`, `max` and `step` from `controls.<name>` of the live status ([cap 8.4]). Its value is
     the desired value, or the value of the status when the desired value is null. The ends and the value show
     under it, as `CameraConfigExposure.tsx` does.
   - The row shows a text and no slider for a camera with no such control: "No focus control on this camera"
-    (`noFocusControl`), "No gain control on this camera" (`noGainControl`); and "Fixed focus" (`fixedFocus`) for
-    a focus range whose `min` equals its `max`.
+    (`noFocusControl`), "No gain control on this camera" (`noGainControl`); "Fixed focus" (`fixedFocus`) for
+    a focus range whose `min` equals its `max`; "This camera gives no range for this control" (`noControlRange`),
+    with the value of the status, for a streaming camera whose control has no range; and "This capture backend
+    does not set this control" (`controlNotSettable`), with the value, when the status gives `settable: false`.
   - The slider is disabled, with its reason as the tooltip: "Open the camera to set this control"
-    (`controlNeedsOpenCamera`) while the camera does not stream or its range is not known; "Stop the recording
+    (`controlNeedsOpenCamera`) while the camera does not stream; "Stop the recording
     first" (`stopRecordingFirst`) during a recording ([cap 11.5.4], D36).
   - A change goes into the desired config, and "Update Settings" sends the apply, as for the exposure. The camera
     then goes to `checking`, and its row shows the state as today.
@@ -837,7 +857,11 @@ What the OpenCV source can do:
   - `copyHeldValues` copies `gain` with `exposure` and `exposure_found_at_fps`.
   - `configCopiedToAll` leaves out `focus` and `gain`: each belongs to one camera and its range.
   - The stored settings keep the desired `focus` and `gain` of each camera, and the next connect sends them
-    ([cap 11.5.4]) [8KWZ 13, question].
+    ([cap 11.5.4]) [8KWZ 13, question]. Before it sends, the UI clamps a desired value to the range of the status
+    (the nearest value of the grid) and sets it to null for a control that the status gives as absent or not
+    settable ([cap 11.5.4], [8KWZ 10, question]).
+  - The warning `control_value_clamped` shows as the chip "Focus changed" (`focusClamped`) or "Gain changed"
+    (`gainClamped`), with its text as the tooltip.
   - The English texts go into `en-english.json`. The other locale files fall back to English (Q948 of
     ADR-318R), as for `cameraSettings`.
   - No auto focus of the app: it is a later item (ADR-4RBJ rule 3). A button "focus once" (the camera's own
@@ -1406,15 +1430,15 @@ the text of a slow camera.
 | T-REQ-158 | ui-browser | The page `camera-list` with four cameras, three in a group; an untick of camera 2, answered with `ring_not_closed`; a tick of camera 3 that the answer leaves out (no spare place); Close All answers 500. (A) The fake server removes the group and sends a live state with no group before the answer. (B) The group stays; a live state with cameras 0 and 1 comes after the answer. (C) In a new page: four cameras, a live state with no group, then Connect Cameras; the answer leaves out camera 3, Close All answers 500 and the group stays, and no live state comes after the close request. Prevents: a reopen that opens a camera that did not close, a reopen that fails when only a ring did not close, and a reopen that counts the live state from before the close. | (A) The third request holds cameras 0, 1 and 3 with `carry_failures` true; the error line (`role="alert"`) shows the `detail` text of the close; the ring warning stays. (B) No third request, before and after the live state with cameras 0 and 1; the error line shows the `detail` text of the close. (C) After 3.5 s, no second request; the error line shows the `detail` text of the close (1.8) [U Q1174] [[ADR-W5TP](../decisions/entries/W5TP-choices-of-the-ring-close-ui-lane.md), proposed] |
 | T-REQ-159 | ui-browser | The page `camera-list` with three cameras in a group; Close All answers 500 and the group stays. Prevents: a Close All button that stays disabled, and a close error that does not show. | The button "Close all cameras" is enabled after the answer; the error line shows the `detail` text of the close (1.8) [U Q1174] [[ADR-W5TP](../decisions/entries/W5TP-choices-of-the-ring-close-ui-lane.md), proposed] |
 | T-REQ-161 | unit | Step 3c, 1.3d. Each existing fixture of `test_exposure_search.py` (the trials of T-REQ-01 to T-REQ-09 and the others), run with no gain range and again with a source whose gain is absent. Prevents: the gain change alters the search of a camera with no gain. | The sets, the trials, the chosen value, `add_light`, the reason and the warnings are equal to the result of the same fixture before step 3c; `gain` null, `gain_trials` `[]`, `gain_reason` null. A mutation target of the camera-safety review. |
-| T-REQ-162 | unit | Step 3c, 1.3d. Gain range 0 to 255, step 1; brightness at gain 0 as T-REQ-01 (chosen -9, `b_e` 70); brightness at the chosen exposure rises 0.5 per gain step. | The first set is gain 0; phase 1 gives -9; phase 2 sets 16, 32, 48, 64 (the values of 1.3d with `gain_cap` 127); it stops at the first brightness of 127.5 or more and chooses the nearer of that value and the one before; the last set holds -9 and the chosen gain; `gain_trials` lists each value in order. |
-| T-REQ-163 | unit | Step 3c, 1.3d. As T-REQ-162, but `b_e` is 140. | No set of phase 2; the chosen gain is 0; `add_light` false. |
+| T-REQ-162 | unit | Step 3c, 1.3d. Gain range 0 to 255, step 1; brightness at gain 0 as T-REQ-01 (chosen -9, `b_e` 70); brightness at the chosen exposure rises 1.0 per gain step; `walk_gain` true (with option (b) of 1.3d item 3, the longest kept value is below 64). | The first set is gain 0; phase 1 gives -9; phase 2 sets 16, 32, 48, 64 (the values of 1.3d with `gain_cap` 127; brightness 86, 102, 118, 134); it stops at 64 (134 is 127.5 or more) and chooses 64 (134 is 6.5 from the target, 118 is 9.5); the last set holds -9 and gain 64; `gain_trials` lists the four values in order. |
+| T-REQ-163 | unit | Step 3c, 1.3d. As T-REQ-162, but `walk_gain` is false (option (a): `b_e` 140; option (b): the longest kept value is 90). | No set of phase 2; the chosen gain is 0; `add_light` false. |
 | T-REQ-164 | unit | Step 3c, 1.3d. (1) Brightness at the cap 60; (2) brightness at the cap 100. | (1) The chosen gain is the cap; `add_light` true. (2) The chosen gain is the cap; `add_light` false. Neither value is above the cap. |
 | T-REQ-165 | unit | Step 3c, 1.3d. Phase 2 with (1) a set error at the third gain value; (2) a read-back that differs; (3) no 10th frame within 5 s of the first gain set (a virtual clock). | `state` `done` with the exposure of phase 1; the last set holds that exposure and gain 0; `gain_reason` `set-failed`, `readback-differs`, `timed-out`; the warning `gain_search_failed` with the text of 1.5. |
 | T-REQ-166 | fake | Step 3c, 1.3d. One fake with a gain range, in `AUTO`, held exposure -8 and held gain 20; connect. | Step 5 of [cap 9.1] sets -8, then gain 20; the search sets gain 0 first; each gain trial takes the 10th frame after its set returned; at the end the live state holds `exposure`, `gain` and `exposure_found_at_fps`, and the status `exposure_search` has `gain` and `gain_trials`. A second fake whose search fails (each value slow) sets -8 and gain 20 again. |
 | T-REQ-167 | fake | Step 3c, 1.3d. A fake with a gain range whose set of the gain floor returns an error. Prevents: a gain failure that changes the exposure search. | The exposure sets and the choice are those of the same fake with no gain control; the warning `gain_search_failed`; `gain_reason` `set-failed`; no other gain set. A mutation target of the camera-safety review. |
 | T-REQ-168 | fake | Step 3c, 1.3d. A fake with a gain range in `MANUAL` -7, `gain: 4`; then a switch to `AUTO`; then a switch back to `MANUAL`. | `MANUAL`: no search, gain 4. `AUTO`: the search with gain runs. Back to `MANUAL`: one live set of the exposure and the gain of the held values; no search. |
 | T-REQ-169 | fake | Step 3c, 1.3d. As T-REQ-03 (the C922 pattern at 60 fps) with a gain range; then a fake whose search keeps no value at 60. | First: the result -7, then the gain walk; the check of [cap 10.2] runs after it. Second: the fall back of 2.4 as before; the text of `rate_fallback` has no gain. |
-| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; no range; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`; the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. |
+| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. |
 | T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32. | Equal, not equal, equal. |
 | T-REQ-172 | ui-unit | Step 3c, 1.8. `copyHeldValues` with a done search that holds -8 and gain 32; `configCopiedToAll` from a camera with focus 120 and gain 8. | The desired config gets -8, the found rate and gain 32; the other cameras keep their own `focus` and `gain`. |
 | T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. |
@@ -1422,6 +1446,10 @@ the text of a slow camera.
 | T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". |
 | T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the chip "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
 | T-REQ-177 | ui-unit | Step 3c, 1.8 (this test follows the answer of the user to item 13 of ADR-8KWZ). Persist and load the settings of a camera with `focus: 120` and `gain: 8`; build the connect request. | The loaded desired config holds 120 and 8, and the connect request sends them for that camera. |
+| T-REQ-178 | fake | Step 3c, 1.3d item 8. A fake with a gain range, gain read 20 before the search, `AUTO` with held exposure -8 and held gain 20; (1) each exposure value is slow (phase 1 `no-value-kept-rate`); (2) phase 1 passes the limit of 20 s (`timed-out`, a virtual clock). Prevents: a camera left dark at the gain floor. | The search sets gain 0 first; after the failure the last set holds -8 and gain 20 (`gain_before`); the warning `exposure_search_failed`; the status gives gain 20. A mutation target of the camera-safety review. |
+| T-REQ-179 | fake | Step 3c, 1.3d item 8. As T-REQ-178 with a good phase 1, but the last set of the search returns an error. | The camera gets the held exposure -8 and gain 20 again; the warning `exposure_search_failed`; the gain is not left at 0. A mutation target of the camera-safety review. |
+| T-REQ-180 | unit | Step 3c, 1.3d item 5. The last set of the search reads back the chosen exposure and a gain 4 away from the chosen gain. | `state` `done` with the chosen exposure; `gain_reason` `readback-differs`; the warning `gain_search_failed`; the config holds the gain of the read-back. |
+| T-REQ-181 | ui-unit | Step 3c, 1.8. The connect request of stored settings with `focus: 300` for a camera whose status gives focus 0 to 250, step 5, and with `gain: 8` for a camera whose status gives gain absent. | The request sends `focus: 250` and `gain: null`. |
 
 ## 2. Part 2: one frame rate for all cameras
 
@@ -1475,7 +1503,8 @@ to it. In short:
    60 fps: in the apply response for a failure at the start-up, else in the status `warnings` of the
    live state [B17]. Thus a client that asked for 60 fps reads `framerate` 30 and the
    `rate_fallback` item, not a `rate-low` failure. The time limits of a client that waits are in
-   1.3b: 25 s from the apply response, and 45 s more after the `rate_fallback` item appears.
+   1.3b: 25 s from the apply response, and 45 s more after the `rate_fallback` item appears (30 s and 50 s with
+   the gain phase of 1.3d).
 4. No fall back: a failure at another stage (`open`, for example), a request at 30 fps, or a second
    failure at 30 fps (that camera stays `failed`).
 
