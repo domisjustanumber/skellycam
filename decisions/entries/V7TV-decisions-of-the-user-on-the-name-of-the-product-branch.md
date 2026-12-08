@@ -1,6 +1,6 @@
 # V7TV — Decisions of the user on the name of the product branch, Q1094 to Q1097 and Q1134
 
-**Status:** accepted, 2026-12-02 (user, Q1094 to Q1097 and Q1134, relayed by the supervisor).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#branches`](../../.claude/skills/supervise-lanes/SKILL.md#branches), [`tools/tests/test_workflows.py`](../../tools/tests/test_workflows.py), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-02 (user, Q1094 to Q1097 and Q1134, relayed by the supervisor).)
 
 ## Decision
 
