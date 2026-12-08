@@ -13,7 +13,8 @@ This entry records the choices of the lane that makes the certify tests faster
 1. The autouse fixture `no_progress_gap` of `skellycam/tests/certify/conftest.py` sets `run.PROGRESS_GAP_S` to 0.
    It gives the real value. T-CERT-17 (`test_t_cert_03_07_17_26_...`) sets the real value back and keeps its gap
    check. The new unit test `test_t_cert_17_the_progress_waits_the_gap` sends 3 messages through `_Progress` with
-   the real value: each gap is 0.095 s or more, and a progress with no callable does not wait.
+   the real value: each gap is 0.095 s or more, and a progress with no callable does not wait. The owner accepted
+   this patch ([ADR-J0T5, part Q1282](J0T5-decisions-of-the-user-on-the-test-speed-review.md)).
 2. `_std_caller` (T-CERT-01) is a spawn child, so the autouse fakes do not reach it. The old T-CERT-01 thus started
    the real Quick Sync checks, against item 15 of
    [ADR-VTW3](VTW3-choices-of-the-quick-sync-check-in-a-child-process.md) ("no certify test starts a real check"). It puts the same fakes in place
@@ -24,10 +25,9 @@ This entry records the choices of the lane that makes the certify tests faster
    (`skellycam/tests/capture/test_quick_sync_child.py`).
 3. `GRACE_S` is 0.5 in review2 N4 and T-CERT-218. No assert of these tests needs the camera process to end by
    itself. On Windows, T-CERT-218 becomes stronger: only the lookup can end the camera process before the return.
-   `test_review_9` keeps the real grace of 12 s.
-4. In T-CERT-15, `ChildFault` sets `HEARTBEAT_TIMEOUT_SECONDS` to 5.0 s in each camera process (process name
-   `Camera...`). The asserts do not change. The real limit of 10 s stays tested: `test_review_9` (the camera process
-   closes its source within the grace of 12 s) and the stale heartbeat test of `test_connection.py` (age above 10 s).
+   `test_review_9` keeps the real grace of 12 s. The owner accepted this patch ([ADR-J0T5, part Q1282](J0T5-decisions-of-the-user-on-the-test-speed-review.md)).
+4. T-CERT-15 keeps the real heartbeat limit of 10 s in its camera processes. The owner refused a shorter limit
+   through `ChildFault` in his answer to Q1282 ([ADR-J0T5, part Q1282](J0T5-decisions-of-the-user-on-the-test-speed-review.md)).
 5. T-CERT-12 and T-CERT-92 use `hang_s=1.0` ("Shorter fake hangs"). The hung camera then fails during the start-up
    of the other camera. Neither test asserts the order of the two cameras: T-CERT-12 asserts the own rows of the
    hung camera, and `assert_not_reached` reads rows and counts only.
@@ -52,7 +52,7 @@ This entry records the choices of the lane that makes the certify tests faster
 
 ## Reason
 
-- Items 1 to 4 and 7 keep each check at the same strength or make it stronger. Items 5, 6, 8 and 9 are owner
+- Items 1 to 3 and 7 keep each check at the same strength or make it stronger. Items 5, 6, 8 and 9 are owner
   answers of ADR-J0T5.
 - Item 10: the review said that `install_control_clock` puts the 1 s control read on the virtual clock. The code
   does not agree. `ClockQueue.get` (`capture_session.py`) calls `idle_if`, then the real `Queue.get` with the real

@@ -473,11 +473,7 @@ def test_t_cert_23_in_part_the_dark_rule_of_a_rate_check():
 class ChildFault(FakeSourceFactory):
     """A picklable fake factory that, when it is unpickled in the session child (and only there), plants one fault
     of T-CERT-15: `exit` ends the child with `os._exit(5)` right after the take starts; `no-exit` keeps the child
-    alive after its result; `bad-output` sends a value that is not a result right after the take starts. In a camera
-    process it sets the heartbeat limit to `HEARTBEAT_S`: after the end of the session child, the camera process ends
-    sooner. The real limit of 10 s stays tested (test_review_9, and the stale heartbeat test of test_connection.py)."""
-
-    HEARTBEAT_S = 5.0  # the writer beats each 1 s, so 5 beats of margin, also under the load of shared test runs
+    alive after its result; `bad-output` sends a value that is not a result right after the take starts."""
 
     def __init__(self, scripts, fault):
         super().__init__(scripts)
@@ -485,10 +481,6 @@ class ChildFault(FakeSourceFactory):
 
     def __setstate__(self, state):
         self.__dict__.update(state)
-        if multiprocessing.current_process().name.startswith("Camera"):  # camera_worker.py: "Camera<index>-..."
-            from skellycam.utilities import check_main_processs_heartbeat as heartbeat
-            heartbeat.HEARTBEAT_TIMEOUT_SECONDS = self.HEARTBEAT_S
-            return
         if multiprocessing.current_process().name != SESSION_CHILD:
             return
         if self.fault == "no-exit":
