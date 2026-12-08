@@ -78,7 +78,8 @@ Before a push, run these one time: the full `uv run pytest` with no marker filte
 suites and the two type checks.
 The tests of each row and the tests before a push must pass.
 The full run takes the test lock of the machine alone. A run of a test with a marker that the quick set
-leaves out also takes it alone. A quick-set run, or a run of tests with no such marker, can share the lock
+leaves out also takes it alone. A run with `SKELLYCAM_BENCH=1` or `SKELLYCAM_HARDWARE=1` also takes it alone.
+A quick-set run, or a run of tests with no such marker, can share the lock
 with two other such runs (skill [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md#test-runs)).
 
 | Changed files | Tests to run |
