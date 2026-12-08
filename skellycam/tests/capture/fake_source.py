@@ -343,6 +343,17 @@ class FakeScript:
     brightness: tuple = ()  # (exposure, mean gray) pairs: the image follows the exposure
     hang_at: str | None = None  # "open", "set_controls" or "close": hangs when the hang is armed
     hang_armed: bool = False  # armed from the start; else FakeLog.arm_hang()
+    # hang_s: the hang raises after this many seconds; None: the product BOUNDED_CALL_LIMIT_S (5.0). The product
+    # limits do not change (ADR-J0T5). A test with a 1 s gap bound uses at least 1.5 s, so that a camera that the
+    # hang holds still makes a gap above the bound. These tests keep the 5 s hang:
+    # - T-CERT-151: the good camera must wait in `waiting` for the hung camera; a hang of about 4 s or less loses it.
+    # - T-CERT-133: the hang at the close must outlast the 3.0 s join of the group close (the product then ends the
+    #   process); a short hang takes the hard_end path.
+    # - T-CERT-159: the 2.0 s silence limit of the probe child must end the hang.
+    # - review2 N2: its cancel 1.5 s after the hang must come while the hang runs.
+    # - T-REQ-63 and test_helpers.py (the 5 s hang of the fake): virtual clock, nothing to gain.
+    # - T-CAP-80: the first-frame limit, not a hang.
+    hang_s: float | None = None
     align_ms: float | None = None  # frame 0 comes at the next multiple of this on the clock (a common grid)
     stop_at_s: float | None = None  # no frame after this clock time (s from VirtualClock.START_NS)
     rate_windows: tuple = ()  # (from_s, to_s, rate): the delivered rate between two clock times
@@ -357,6 +368,9 @@ class FakeScript:
     os_range: str | None = None  # YUY2, NV12: the range flag of the OS ("limited", "full"; None: not set)
     y_outside: tuple = ()  # YUY2, NV12: (from frame, share of Y outside 16 to 235) pairs; else 0
     short_frames: tuple = ()  # YUY2, NV12: frames that are 100 bytes short
+
+    def __post_init__(self):
+        assert self.hang_s is None or self.hang_s > 0, f"hang_s {self.hang_s}: give None or a time above 0"
 
 
 class FakeLog:
@@ -746,7 +760,7 @@ class FakeSource:
         self.log.hang_started_ns.value = time.perf_counter_ns()
         self._event("hang", call)
         threading.Thread(target=threading.Event().wait, name="stuck call", daemon=True).start()
-        limit = self.types.BOUNDED_CALL_LIMIT_S
+        limit = self.types.BOUNDED_CALL_LIMIT_S if self.script.hang_s is None else self.script.hang_s
         self._wait(limit)
         raise self.types.CaptureFailure(stage, f"{call} did not return in {limit:g} s", hung=True)
 
@@ -1011,8 +1025,24 @@ class FakeSourceFactory:
     source_class: type = FakeSource  # `PullFakeSource` for the OpenCV-like pull read (10.6)
     logs: dict = field(default_factory=dict)
     sources: dict = field(default_factory=dict)
+    # warm_up_frames: the warm-up of the camera loop (rate_check.WARM_UP_FRAMES) in frames; None: the product
+    # value (90). Only for tests that start cameras in real time (ADR-J0T5). The fake arrival times come from a
+    # schedule, so the start-up rate check stays exact. The factory call sets it only in a child process (a camera
+    # process); `capture_app` sets it for THREAD workers with a monkeypatch. A factory that goes to
+    # product(RUN).run (the certify session child) must not use it: that child also passes the guard and would set
+    # the value for the whole session. Do not use it with:
+    # - a script that shapes the start: intervals_ms, rate_windows, rate=, burst, drop_before_frames, slow_period;
+    # - a script with a fault at a frame number or a clock time that can fall in frames 21 to 90 or the first 3 s:
+    #   stop_after_frame, removed_after_frame, cut_off_frames, discontinuity_frames, exit_at="frame:N", stop_at_s,
+    #   align_ms;
+    # - a YUY2 or NV12 mode (the Y range count runs over the warm-up frames);
+    # - the tests of rule 9.2 and of the rate check.
+    warm_up_frames: int | None = None
 
     def __post_init__(self):
+        if self.warm_up_frames is not None:
+            window_first = importlib.import_module("skellycam.core.camera.capture.rate_check").WINDOW_FIRST
+            assert self.warm_up_frames > window_first, f"warm_up_frames must be above WINDOW_FIRST ({window_first})"
         self.links = [fake_link(index) for index in range(len(self.scripts))]
         self.camera_ids = [spec_camera_id(link) for link in self.links]
         self.by_id = dict(zip(self.camera_ids, range(len(self.scripts))))
@@ -1025,6 +1055,9 @@ class FakeSourceFactory:
 
     def __call__(self, config):
         index = self.by_id[config.camera_id]
+        if self.warm_up_frames is not None and multiprocessing.parent_process() is not None:
+            # a child process only: in the test process the value would stay for the whole session
+            importlib.import_module("skellycam.core.camera.capture.rate_check").WARM_UP_FRAMES = self.warm_up_frames
         source = self.source_class(self.scripts[index], camera_id=config.camera_id, link=self.links[index],
                             clock=self.clock or RealClock(), types=self.types, log=self.logs[config.camera_id],
                             on_read=self.on_read)

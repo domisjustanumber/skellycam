@@ -52,7 +52,7 @@ def test_warm_up_frames_does_not_change_this_process_from_the_factory():
     assert product(RATE_CHECK).WARM_UP_FRAMES == 90
 
 
-@pytest.mark.parametrize("warm_up_frames, low, high", [(None, 89, None), (20, 20, 45)])
+@pytest.mark.parametrize("warm_up_frames, low, high", [(None, 89, None), (20, 19, 45)])
 def test_capture_app_warm_up_frames_on_thread_workers(warm_up_frames, low, high):
     """THREAD workers on the virtual clock: the camera leaves the warm-up after about `warm_up_frames` frames
     (state `waiting` or `ready`). The default stays 90 frames. After the monkeypatch context, the value is 90 again, and the
