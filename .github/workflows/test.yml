@@ -1,6 +1,6 @@
 name: Tests
 
-# The whole test suite of the package, ruff and the typecheck of the UI. A pull request to main or development
+# The whole test suite of the package and ruff. The typecheck of the UI is in frontend-typecheck.yml. A pull request to main or development
 # runs them on Windows, Linux and macOS. A push to dom/native-jpeg runs them on Windows and Linux [ADR-PA3A]: on a
 # push, the macOS job runs only by hand, as in capture.yml (ADR-N14T) [ADR-QF7V].
 on:
@@ -12,6 +12,7 @@ on:
       - "decisions/**"
       - "specs/**"
       - "skellycam-docs/**"
+      - "skellycam-ui/**"
   workflow_dispatch:
 
 concurrency:
@@ -57,9 +58,10 @@ jobs:
       - name: Run linter (ruff)
         run: uv run ruff check skellycam/
 
-      # The tests with the marker capture_local need the Windows development machine (windows-capture.md 15).
+      # The tests with the marker capture_local need the Windows development machine (windows-capture.md 15). The tests with the
+      # marker sample_data (the 1108-frame sample recording) run only in the full local run before a push (ADR-J0T5).
       - name: Run tests
-        run: uv run pytest skellycam/tests/ -m "not pace and not capture_local" -v --tb=short
+        run: uv run pytest skellycam/tests/ -m "not pace and not capture_local and not sample_data" -v --tb=short
 
       # Q619 of the user ("A red workflow should mean a real fault"): the tests with the marker `pace` run here with
       # wide margins. A failure shows as a failed step, a warning and lines in the job summary; the job stays green.
@@ -77,33 +79,3 @@ jobs:
           { echo "### Pace tests (reported, not blocking: Q619)"; echo '```'; grep -E '^(FAILED|ERROR)|(passed|failed|error)' pace.log | tail -n 20 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then echo "::warning title=Pace tests::pace tests failed on this runner (reported, not blocking: Q619)"; fi
           exit "$status"
-
-  frontend-typecheck:
-    name: Frontend Typecheck
-    runs-on: ubuntu-24.04
-
-    defaults:
-      run:
-        working-directory: skellycam-ui
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26.13.1'
-          cache: npm
-          cache-dependency-path: skellycam-ui/package-lock.json
-
-      - name: Install dependencies
-        id: deps
-        run: npm ci --ignore-scripts
-
-      - name: Typecheck
-        run: npx tsc --noEmit
-
-      # Q897 [ADR-S1DJ]: the root tsconfig.json leaves out the test folders; this config adds them.
-      - name: Typecheck the test code
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npx tsc -p tsconfig.tests.json --noEmit
