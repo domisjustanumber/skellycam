@@ -11,18 +11,19 @@ draft 2 with the choices of [ADR-AT04](AT04-choices-of-the-linux-and-macos-captu
 as [FS8V n]. YR30 decides what this entry first proposed for the step back, the wedges, phase P, the rate and the
 turn-on steps.
 
-1. Source selection (unix-capture.md 4.9), the readings of YR30: the pure function `system_state` with nine rules;
-   the main process chooses one source for each open and gives it to each camera process (L9); no camera process
-   reads `camera_checks.json` or `native_failures.json`; an open is a group creation or an apply that changes the
-   selected cameras; a newer local pass ends a record of a quick run, of an open or of kind `after-start`; YR30
-   rule 2 applies before the first `ready`, rule 6 after it; `first-frame-timeout` joins `WEDGE_CODES` (also on
-   Windows: no restore after it), and the wedge list is `WEDGE_CODES` without `device-removed`; a `dead` camera
-   opens again only by the rule of windows-capture.md 8.3; only a native failure makes a row; the row key includes
-   `kind`; a damaged file is renamed aside with a warning; an unwritable file keeps the rows in memory with a warning.
-2. Data (certify.md 2.5, 11.2, 11.3, 11.5): the local rows get `turn_on` and `turn_on_utc`, and a `not-run` never
-   replaces a judged result; one list of system checks for the `pipeline` row; a shipped `systems` row has the key
-   (OS key, ABI, backend), `report_utc` and `failing_models`; `known-bad` only for a failed system check, and
-   `no-model-passed` when no model passed; one full report from a machine of the owner verifies a system.
+1. Source selection (unix-capture.md 4.9), the readings of YR30: one table of states and one table of failures;
+   the main process chooses the source for each open and gives it to each camera process (L9); no camera process
+   reads `camera_checks.json` or `native_failures.json`; a passing model counts after a full fail only by a full
+   pass; a wedge counts only before the first `ready`; after it, each failure gives its message each time; a model
+   of a failed certify check (not a wedge) gets its try at each open and is shown as "failed the camera check on
+   this system" (the reading of the supervisor, not ruled by the user); the refusal code `wedge-recorded`; the
+   environment setting wins over the UI setting; `WEDGE_CODES` stays, and the Linux and macOS sources read the
+   "before" values after the first frame; `native_failures.json` holds wedge rows only, a damaged file is renamed
+   aside, an unwritable file keeps the rows in memory; tests T-UNX-114 and 116 are retired.
+2. Data (certify.md 2.5, 11.2, 11.3, 11.5): the local rows get `turn_on`, `turn_on_utc` and `wedge`, and a
+   `not-run` never replaces a judged result; one list of system checks for the `pipeline` row; a shipped `systems`
+   row has the key (OS key, ABI, backend), `report_utc` and `failing_models`; `known-bad` only for a failed system
+   check, and `no-model-passed` when no model passed; one full report from a machine of the owner verifies a system.
 3. The turn-on lists of certify.md 11.3: a model of a full run needs its gate and `exposure:<base>:readback`; the
    quick list uses only checks that quick has, with `settings-stick:readback`; a `not-run` gives `not-run`; a quick
    run checks a reviewed model while the system is off; no manual exposure route gives `fail`.
@@ -31,10 +32,10 @@ turn-on steps.
    `module`, no record row; the failure facts `call_ms`, `ioctl_request`, `ioctl_size`, `native_selector` and the key
    `driver_version`; `details.native` for each model, also a model whose open failed; the owner passes
    `opencv_checks=True`; the Linux probes run `V4L2Source` with `memory` and `buffer_count`; device classes.
-5. Decided by YR30 rule 1.
+5. Decided by YR30 rule 5.
 6. macOS: step 2 of the probes runs each variant at 720p30 and at 1080p30; a take of 5 s through the product
    recorder for each JPEG route that works or appears (up to 7 for each model).
-7. Decided by YR30 rule 11.
+7. Decided by YR30 rule 9.
 8. The time budget of certify.md 10.9 with four models, an estimate [NV]: Linux 1715 s (about 29 min), macOS
    2765 s (about 46 min, over the 45 minutes of J83M 11 by about 1 min); no probe is cut; the prune follows the
    first reports.
@@ -44,21 +45,20 @@ turn-on steps.
     whose failure changes a model result, against 5.6.
 11. Focus and gain on V4L2: the auto controls set to 0 with no value; the ranges from `VIDIOC_QUERY_EXT_CTRL`. On
     macOS: `fcam` of the chosen route; the range from `fcnr`, `fcar` or `fcdr`.
-12. Decided by YR30 rule 8.
+12. Decided by YR30 rule 7.
 13. The table of unix-capture.md 4.14: the features of the product after draft 2 on Linux and macOS; a hung camera
     is released by a Detect whose listing no longer has it.
 14. The build order of unix-capture.md 4.15: the lanes L0 to L10; L10 builds the checks that the turn-on needs; L4
-    after L2, L3, L0 and L10; L8 for the UI texts; L9, the handoff of the source, last.
-15. Open for the owner: the app texts of unix-capture.md 4.9; a failing model added to a running native group; one
-    group or several; what ends a failing record; `too_slow` in `AUTO`, "apply again" and `rate-high`; a failed
-    exposure set at an open. Open for the contract: item 10.
+    after L2, L3, L0 and L10; L8 for the UI texts and the UI setting; L9, the handoff of the source, last. The 60 fps
+    lane of YR30 rule 11 is not in this spec; certify.md 8.2 points to it.
+15. Open for the owner: the app texts of unix-capture.md 4.9. Open for the contract: item 10.
 
 ## Reason
 
 - Item 1: YR30 gives the rules; these choices make one state from them that a test can check.
-- Items 2, 3: J83M rules 5 to 7 and YR30 rules 7 and 9 work on rows that certify already writes.
+- Items 2, 3: J83M rules 5 to 7 and YR30 rules 6 and 8 work on rows that certify already writes.
 - Items 4, 6, 8: J83M rules 9 to 11 ask one run for all facts, with no spoil of later blocks ([C 5.6] item 5).
-- Item 14: YR30 rule 7 asks one turn-on step; the last lane turns it on.
+- Item 14: YR30 rule 6 asks one turn-on step; the last lane turns it on.
 
 ## Alternatives rejected
 
