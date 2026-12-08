@@ -294,6 +294,7 @@ def test_review_9_a_time_out_lets_the_camera_processes_restore(monkeypatch, tmp_
                      **paths(tmp_path))
     assert clock.offset, "the open did not end"
     assert_valid(report)
+    assert any(c["reason"] == "timed-out" for c in report["checks"]), "no time-out stop"
     timed_out = [c for c in report["checks"] if c["reason"] == "timed-out" and c["result"] == "fail"]
     assert len(timed_out) <= 1
     assert by_name(report)[f"{label}:opens"]["result"] == "pass"

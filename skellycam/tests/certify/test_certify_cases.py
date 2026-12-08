@@ -477,7 +477,7 @@ class ChildFault(FakeSourceFactory):
     process it sets the heartbeat limit to `HEARTBEAT_S`: after the end of the session child, the camera process ends
     sooner. The real limit of 10 s stays tested (test_review_9, and the stale heartbeat test of test_connection.py)."""
 
-    HEARTBEAT_S = 3.0  # the writer beats each 1 s, so 3 beats of margin
+    HEARTBEAT_S = 5.0  # the writer beats each 1 s, so 5 beats of margin, also under the load of shared test runs
 
     def __init__(self, scripts, fault):
         super().__init__(scripts)

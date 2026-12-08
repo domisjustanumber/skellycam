@@ -14,15 +14,18 @@ This entry records the choices of the lane that makes the certify tests faster
    It gives the real value. T-CERT-17 (`test_t_cert_03_07_17_26_...`) sets the real value back and keeps its gap
    check. The new unit test `test_t_cert_17_the_progress_waits_the_gap` sends 3 messages through `_Progress` with
    the real value: each gap is 0.095 s or more, and a progress with no callable does not wait.
-2. `_std_caller` (T-CERT-01) is a spawn child, so the autouse fakes do not reach it. It puts the same fakes in place
+2. `_std_caller` (T-CERT-01) is a spawn child, so the autouse fakes do not reach it. The old T-CERT-01 thus started
+   the real Quick Sync checks, against item 15 of
+   [ADR-VTW3](VTW3-choices-of-the-quick-sync-check-in-a-child-process.md) ("no certify test starts a real check"). It puts the same fakes in place
    itself: `check_quick_sync`, `check_quick_sync_rate`, `interface_links`, `firmware_text`, `_private_terms`, and
    `PROGRESS_GAP_S` 0. The real `encoder` module is still imported, so a module-level `comtypes` import is still
    found. On Windows, a new assert checks that the row `system:quick-sync` has the `check_ms` of the fake.
-   T-CAP-244 tests the real Quick Sync check.
+   T-CAP-171 runs the real encode of the Quick Sync check, and T-CAP-244 the real rate check
+   (`skellycam/tests/capture/test_quick_sync_child.py`).
 3. `GRACE_S` is 0.5 in review2 N4 and T-CERT-218. No assert of these tests needs the camera process to end by
    itself. On Windows, T-CERT-218 becomes stronger: only the lookup can end the camera process before the return.
    `test_review_9` keeps the real grace of 12 s.
-4. In T-CERT-15, `ChildFault` sets `HEARTBEAT_TIMEOUT_SECONDS` to 3.0 s in each camera process (process name
+4. In T-CERT-15, `ChildFault` sets `HEARTBEAT_TIMEOUT_SECONDS` to 5.0 s in each camera process (process name
    `Camera...`). The asserts do not change. The real limit of 10 s stays tested: `test_review_9` (the camera process
    closes its source within the grace of 12 s) and the stale heartbeat test of `test_connection.py` (age above 10 s).
 5. T-CERT-12 and T-CERT-92 use `hang_s=1.0` ("Shorter fake hangs"). The hung camera then fails during the start-up
@@ -41,6 +44,7 @@ This entry records the choices of the lane that makes the certify tests faster
    - `test_review_9`: at the first step after the result of `<label>:opens`, the clock of `run.py` (`JumpingClock`)
      jumps past the session limit. The real compare of the limit in `_drive` and the `timed-out` stop of `full` still
      run, while a step of the open camera runs.
+     A new assert checks that a row has the reason `timed-out`.
    - `test_review_5_and_6` and the join of `test_review_6` do not change.
 8. review2 N6 is merged into N3 ("Merge review2 N6 into N3"). Each assert of the two tests stays.
 9. `test_session_child_runs_the_product_path` has only the `full` case (part 1 item 3 of ADR-J0T5).
@@ -57,6 +61,16 @@ This entry records the choices of the lane that makes the certify tests faster
   the thread tests no longer check that a later read keeps the value. This shortens a check without an owner answer
   (rule Q912).
 
+## Questions for the owner
+
+These changes shorten a check, a limit or a wait. They are not built. They wait for the answer of the owner
+(rule Q912).
+
+1. Item C: `asyncio.to_thread(self.sleep, 1.1)` at `session.py` 554. The thread tests lose the check of the
+   `later` value of `settings-stick:holds` (item 10). It saves about 1 s in each thread-session test.
+2. `EXIT_LIMIT_S` 5.0 to 1.0 in T-CERT-15 `no-exit` only. It saves about 4 s.
+3. `close_delay_s` 2.0 to 1.0 in review2 N3. It saves about 1 s.
+
 ## Evidence
 
 The times per file before and after are in the report of the lane to the supervisor. The baseline is the junit file
@@ -64,8 +78,5 @@ of the review at 575e31f8f.
 
 ## Alternatives rejected
 
-- `EXIT_LIMIT_S` 1.0 for T-CERT-15 `no-exit`: it shortens the wait for a child that does not end. Not an owner
-  answer; it waits for the owner.
 - review_9 with a patched `_Stops.cause` that gives `timed-out`: the mapping of the end of the `full` limit to
   `timed-out` (a grace stop) is then not tested.
-- review2 N3 with `close_delay_s` 1.0: it shortens the close of the fake. Not an owner answer.
