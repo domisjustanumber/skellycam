@@ -55,7 +55,7 @@ def framerate_tracker():
 # Table 3.2: the camera message. (offset, struct code, name). Little-endian.
 # ---------------------------------------------------------------------------
 
-HEADER_SIZE = 48
+HEADER_SIZE = 56  # version 2 (ADR-AV1N); version 1 had 48
 MESSAGE_FIELDS = (
     (0, "B", "version"),
     (4, "I", "flags"),
@@ -64,16 +64,18 @@ MESSAGE_FIELDS = (
     (24, "I", "rotation_cw_deg"),
     (28, "I", "jpeg_len"),
     (32, "16s", "camera_id_raw"),
+    (48, "q", "group_frame"),
 )
 RESERVED = (1, 4)
 ERROR_MASK = 0x0F
 
-# The example of section 3.2, byte for byte.
+# The example of section 3.2, byte for byte (`first_group_frame` 1000, so `group_frame` 1258).
 SPEC_EXAMPLE = bytes.fromhex(
-    "01 00 00 00 30 00 00 00 02 01 00 00 00 00 00 00"
+    "02 00 00 00 30 00 00 00 02 01 00 00 00 00 00 00"
     "07 ca 9a 3b 00 00 00 00 5a 00 00 00 04 00 00 00"
     "61 31 62 32 00 00 00 00 00 00 00 00 00 00 00 00"
-    "ff d8 ff d9")
+    "ea 04 00 00 00 00 00 00 ff d8 ff d9")
+SPEC_EXAMPLE_FIRST_GROUP_FRAME = 1000
 
 
 def parse_camera_message(data):
@@ -88,12 +90,13 @@ def parse_camera_message(data):
     return SimpleNamespace(**fields)
 
 
-def pack_message_for_test(*, version=1, flags=0, frame_number=0, arrival_ns=0, rotation_cw_deg=0, camera_id=b"",
-                          jpeg=b""):
+def pack_message_for_test(*, version=2, flags=0, frame_number=0, arrival_ns=0, rotation_cw_deg=0, camera_id=b"",
+                          jpeg=b"", group_frame=-1):
     """A camera message written at the offsets of table 3.2 (for the self-test of the parser)."""
     out = bytearray(HEADER_SIZE)
     values = dict(version=version, flags=flags, frame_number=frame_number, arrival_ns=arrival_ns,
-                  rotation_cw_deg=rotation_cw_deg, jpeg_len=len(jpeg), camera_id_raw=camera_id.ljust(16, b"\0"))
+                  rotation_cw_deg=rotation_cw_deg, jpeg_len=len(jpeg), camera_id_raw=camera_id.ljust(16, b"\0"),
+                  group_frame=group_frame)
     for offset, code, name in MESSAGE_FIELDS:
         struct.pack_into("<" + code, out, offset, values[name])
     return bytes(out) + jpeg
@@ -325,6 +328,11 @@ class SpyReader:
         return self._reader.skipped_count
 
     @property
+    def first_group_frame(self):
+        self._note("first_group_frame")
+        return self._reader.first_group_frame
+
+    @property
     def failed_checks(self):
         return self._reader.failed_checks
 
@@ -356,11 +364,12 @@ class StubReader:
     stays. A frame number with no script gives `NOT_YET_WRITTEN`. `read_newest` gives `newest`, by
     default `NOT_YET_WRITTEN` with no frame."""
 
-    def __init__(self, script, newest=None, oversize_count=0, skipped_count=0):
+    def __init__(self, script, newest=None, oversize_count=0, skipped_count=0, first_group_frame=-1):
         self.script = {k: list(results) for k, results in script.items()}
         self.newest = newest
         self.oversize_count = oversize_count
         self.skipped_count = skipped_count
+        self.first_group_frame = first_group_frame
         self.failed_checks = 0
         self.calls = []
 

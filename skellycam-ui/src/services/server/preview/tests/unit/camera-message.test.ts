@@ -5,8 +5,8 @@ import {bufferOf, cameraMessage, FakeTile, fakes, fixtureCases, flush, hexBytes,
 
 test('T-PRV-32 the parser reads the shared fixture', async () => {
     const {parseCameraMessage, CAMERA_FRAME_VERSION, CAMERA_FRAME_HEADER_SIZE} = await cameraMessage();
-    assert.equal(CAMERA_FRAME_VERSION, 1);
-    assert.equal(CAMERA_FRAME_HEADER_SIZE, 48);
+    assert.equal(CAMERA_FRAME_VERSION, 2);
+    assert.equal(CAMERA_FRAME_HEADER_SIZE, 56);
     const cases = fixtureCases();
     assert.equal(cases.length, 6);
     for (const c of cases) {
@@ -16,6 +16,9 @@ test('T-PRV-32 the parser reads the shared fixture', async () => {
         assert.equal(typeof m.arrivalNs, 'bigint', c.name);
         assert.equal(m.frameNumber, BigInt(c.input.frame_number), c.name);
         assert.equal(m.arrivalNs, BigInt(c.input.arrival_ns), c.name);
+        assert.equal(typeof m.groupFrame, 'bigint', c.name);
+        const first = BigInt(c.input.first_group_frame);
+        assert.equal(m.groupFrame, first < 0n ? -1n : first + m.frameNumber, `${c.name}: group_frame`);
         assert.equal(m.rotationCwDeg, c.input.rotation_cw_deg, c.name);
         assert.equal(m.cameraId, c.input.camera_id, c.name);
         assert.ok(!m.cameraId.includes('\0'), `${c.name}: the camera id has a NUL`);
@@ -26,6 +29,7 @@ test('T-PRV-32 the parser reads the shared fixture', async () => {
     const m = parseCameraMessage(bufferOf(hexBytes(large.message_hex)));
     assert.equal(m.frameNumber, 2n ** 53n + 1n, 'above 2^53');
     assert.equal(m.arrivalNs, 2n ** 63n - 1n);
+    assert.equal(m.groupFrame, 2n ** 53n + 1n, 'group_frame above 2^53 (first_group_frame 0)');
 });
 
 /** The changed cases of T-PRV-33, each from the spec example of the fixture. */
@@ -35,8 +39,8 @@ function badMessages(): [string, Uint8Array][] {
     const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
     return [
         ['version 0', edit(b => (b[0] = 0, b))],
-        ['version 2', edit(b => (b[0] = 2, b))],
-        ['47 bytes', good.slice(0, 47)],
+        ['version 1', edit(b => (b[0] = 1, b))],   // an older server (ADR-AV1N)
+        ['55 bytes', good.slice(0, 55)],
         ['one byte too long', Uint8Array.from([...good, 0])],
         ['one byte too short', good.slice(0, good.length - 1)],
         ['rotation 45', edit(b => (view(b).setUint32(24, 45, true), b))],
@@ -50,10 +54,10 @@ test('T-PRV-33 the parser refuses a bad message; PreviewTiles logs each reason o
     for (const [name, bytes] of badMessages()) {
         assert.throws(() => parseCameraMessage(bufferOf(bytes)), Error, name);
     }
-    for (const version of [0, 2]) {
+    for (const version of [0, 1]) {
         const [, bytes] = badMessages().find(([name]) => name === `version ${version}`)!;
-        assert.throws(() => parseCameraMessage(bufferOf(bytes)), (e: Error) => new RegExp(`\\b${version}\\b`).test(e.message) && /\b1\b/.test(e.message),
-            `the version text names both values (${version} and 1)`);
+        assert.throws(() => parseCameraMessage(bufferOf(bytes)), (e: Error) => new RegExp(`\\b${version}\\b`).test(e.message) && /\b2\b/.test(e.message),
+            `the version text names both values (${version} and 2)`);
     }
 
     const f = fakes();

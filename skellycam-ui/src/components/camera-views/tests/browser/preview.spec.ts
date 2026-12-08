@@ -177,15 +177,22 @@ test('T-PRV-48 cameras come, go and restart; the order of the camera list', asyn
     await expect.poll(order, {message: 'B leaves the grid', timeout: 5000}).toEqual({dom: [D.id, C.id, A.id], visual: [D.id, C.id, A.id]});
     expect(await page.evaluate(id => window.preview.tileIds()?.includes(id), B.id), 'B has no tile in PreviewTiles').toBe(false);
 
-    // A restarts with a new ring from frame 0
-    const frames = async () => Object.fromEntries(await Promise.all([A, C, D].map(async c =>
-        [c.id, overlayFrame((await page.evaluate(id => window.preview.overlay(id), c.id))?.frame)] as const)));
+    // A restarts with a new ring from frame 0; the label shows the group frame, so it continues (ADR-AV1N)
+    const frames = async () => {
+        const overlays = await page.evaluate(ids => ids.map(id => window.preview.overlay(id)), [A.id, C.id, D.id]);
+        return Object.fromEntries([A, C, D].map((c, k) => [c.id, overlayFrame(overlays[k]?.frame)] as const));
+    };
     await sleep(2000);
     const before = await frames();
     expect(before[A.id], 'A drew more frames than the restart threshold').toBeGreaterThan(60);
     await server.command({cmd: 'restart', camera: A.id});
-    await expect.poll(async () => (await frames())[A.id], {message: 'the kept overlay frame of A starts again at a low number', timeout: 3000})
-        .toBeLessThan(Math.min(45, before[A.id]!));
+    const atRestart = (await frames())[A.id]!;
+    // the old ring is closed at the restart: only the new ring can give these frames
+    await expect.poll(async () => (await frames())[A.id], {message: 'the kept overlay frame of A grows with the frames of the new ring', timeout: 3000})
+        .toBeGreaterThanOrEqual(atRestart + 30);
+    const after = await frames();
+    expect(after[A.id], 'the group frame of A does not start again at a low number').toBeGreaterThanOrEqual(before[A.id]!);
+    expect(Math.abs(after[A.id]! - after[C.id]!), 'A shows the group frame of C (one read)').toBeLessThanOrEqual(10);
     const others = await watch(win, [C.id, D.id], 1000);
     for (const c of [C, D]) {
         const now = (await frames())[c.id];
@@ -195,4 +202,28 @@ test('T-PRV-48 cameras come, go and restart; the order of the camera list', asyn
     const a = await watch(win, [A.id], 500);
     expect(a.every(k => typeof k.tiles[A.id] !== 'string' && (k.tiles[A.id] as {camera: number}).camera === A.number),
         'the tile of A shows its camera after the restart').toBe(true);
+});
+
+test('T-PRV-73 the tiles of a group show the group frame (ADR-AV1N)', async ({preview}) => {
+    const A: Cam = {id: 'ga', number: 1, list: 1, name: 'Cam A'};
+    const B: Cam = {id: 'gb', number: 2, list: 2, name: 'Cam B'};
+    const C: Cam = {id: 'gc', number: 3, list: 3, name: 'Cam C'};
+    const server = await preview.server({cameras: serverCameras([A, B]), fps: 30});
+    const win = await preview.open(server, seed([A, B, C]));
+    await requirePreviewTiles(win.page);
+    await waitDrawn(win.page, [A.id, B.id]);
+    await sleep(2000);
+    await server.command({cmd: 'add', camera: C.id, number: C.number, index: 93, name: 'ring gc'});
+    await waitDrawn(win.page, [C.id]);
+    const ids = [A.id, B.id, C.id];
+    for (let i = 0; i < 5; i++) {
+        // one call reads the three kept overlays, so the three numbers are from one instant
+        const f = (await win.page.evaluate(list => list.map(id => window.preview.overlay(id)?.frame ?? null), ids)).map(overlayFrame);
+        expect(f.every(n => n !== null), `each tile has a frame part: ${f}`).toBe(true);
+        expect(Math.abs(f[1]! - f[0]!), `B shows the group frame of A: ${f}`).toBeLessThanOrEqual(10);
+        expect(Math.abs(f[2]! - f[0]!), `C shows the group frame of A, not its ring frame number: ${f}`).toBeLessThanOrEqual(10);
+        await sleep(200);
+    }
+    const counts = await written(server);
+    expect(counts[A.id] - counts[C.id], 'C has a lower ring frame number than A').toBeGreaterThanOrEqual(45);
 });

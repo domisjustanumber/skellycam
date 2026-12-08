@@ -130,10 +130,11 @@ def test_t_prv_02_message_fields_equal_the_slot(cleanup, writers):
             if slot.result is not fr.ReadResult.OK:
                 problems.append(f"{message.camera_id} {message.frame_number}: slot read {slot.result}")
                 continue
-            expected = dict(version=1, reserved=b"\0\0\0", flags=slot.flags, arrival_ns=slot.arrival_ns,
+            expected = dict(version=2, reserved=b"\0\0\0", flags=slot.flags, arrival_ns=slot.arrival_ns,
                             rotation_cw_deg=slot.rotation_cw_deg, jpeg_len=slot.payload_len,
                             camera_id_raw=message.camera_id.encode("ascii").ljust(16, b"\0"), jpeg=slot.payload,
-                            length=HEADER_SIZE + slot.payload_len)
+                            length=HEADER_SIZE + slot.payload_len,
+                            group_frame=-1)  # the fake rings store no first_group_frame (3.3)
             for name, value in expected.items():
                 if getattr(message, name) != value:
                     problems.append(f"{message.camera_id} {message.frame_number}: {name}")
