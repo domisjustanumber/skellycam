@@ -1346,7 +1346,7 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   proposed): the auto focus off and the camera's own auto gain off at each open are changes under this rule. The
   close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
   restore is the one call that may turn them on again. When the auto focus was off before the open, the close
-  restores the state that the first read found (item 5 of ADR-8KWZ waits for an answer of the user).
+  restores the state that the first read found (rule 1 of [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)).
 - The ask and the read-back (changed on 2026-12-08, step 3c, item 23 of
   [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed). This replaces "Before each
   set, the source writes the value that it asks for" above. Before each set, the record holds the ask of each
@@ -1358,6 +1358,11 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   hang or a kill between the ask and the read-back, a failed restore set and a hung restore set each left a "set
   last" value that the camera did not hold, and the next open then dropped the control: auto focus or the camera's
   own auto exposure then stayed off ([W 11.5.3] item 5 gives each path and its test).
+- A reopen keeps focus and gain (step 3c, [W 11.5.3] item 6, rule 14 of
+  [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)): the close
+  of a reopen restores each changed control except focus and gain, and a restore with no failure then keeps their
+  part of the record, in place of "A restore with no failure clears the record" above. The new open takes their
+  "before" state from the record.
 
 #### 4.7.1 The restore record on disk [U Q608]
 

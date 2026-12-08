@@ -37,7 +37,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3b (22): no test of the raw Media Foundation path; 22.5 not run. Quick Sync is [NV] elsewhere until a
     certify report (22.7). Q809: the 3c tests of `dom/3bc-tests` come later.
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
-    and 2 are not built; their spec waits for 14 answers ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
+    and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
   [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the draw callback (Q1238) and the pause on one
   group frame (Q1242, after 3c) are not built. `websocket-protocol.mdx` of the docs site and its 3 copies still give
