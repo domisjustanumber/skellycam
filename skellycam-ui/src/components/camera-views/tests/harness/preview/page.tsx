@@ -74,8 +74,9 @@ function Bridge() {
     const value = useServer() as Server4b;
     server = value;
     // `server` is set at the render, before the effects of the provider make its connection. A connect between the
-    // two did nothing, and the page stayed disconnected. One commit runs all its effects in one task, so this flag
-    // is set only when the effects of the provider also ran.
+    // two did nothing, and the page stayed disconnected. `start` reads this flag from a later task, and one commit
+    // runs all its effects (also the effect of the provider) in one task. So when `start` sees the flag, the
+    // connection exists.
     useEffect(() => {
         mounted = true;
     }, []);
