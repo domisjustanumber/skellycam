@@ -22,8 +22,8 @@ review.
 9. `focus: None` or `gain: None` is the same config in `same_config`.
 10. Q. No HTTP 422 for focus or gain: the camera clamps with `control_value_clamped`; a value for an absent
     control is ignored. The UI clamps before it sends. The other option is the whole-request 422.
-11. Q. A live focus change goes to `checking` (D31, D32).
-12. Q. Focus and gain changes are refused during a recording (D36).
+11. A live focus change goes to `checking`: D31 and D32 already decide it.
+12. Focus and gain changes are refused during a recording: D36 already decides it.
 13. Q. The UI stores focus and gain for each camera and sends them at the next open.
 14. Q. `exposure_mode` governs exposure and gain; no gain mode.
 15. Q. The camera's own auto gain goes off at each open and on at the close.
@@ -36,13 +36,16 @@ review.
 21. New result fields `gain`, `gain_trials`, `gain_reason`, and the warning `gain_search_failed`.
 22. The focus and gain rows of the UI (1.8); "Copy to all" leaves them out; no app auto focus.
 23. The restore record holds a resolved ask (never null); "set last" changes only from a read-back; the next open
-    matches the ask or "set last" (record version 2). It also changes the exposure restore.
+    matches the ask or "set last" (record version 2); one read resolves a None ask before `changed()`. It also
+    changes the exposure restore. Note: an older build does not use a version 2 record file.
 24. `takes_focus_gain`: a source can refuse the focus and gain writes; the OpenCV source does.
 25. The loop keeps its focus and gain for a request with None (`_apply_change`, `_reopen`).
-26. The config stores the read-back gain; a failed phase 1 or last set restores `gain_before`.
+26. The config stores the read-back gain; a failed phase 1 or last set restores `gain_before`. Note: in `MANUAL`
+    with `gain: None`, each reopen writes the gain that the first open read.
 27. The take-start compare expects the auto flag of the open's read-back.
 28. The restore order: focus, gain, then exposure.
-29. Focus and gain read-backs must be equal; no one-step tolerance inside an open.
+29. Q. At the open, another focus or gain value in the read-back is stored, not a failure (as exposure); a live
+    change needs the equal value (U14).
 30. The ready limit of 15 s and `PARENT_WAIT_LIMIT_S` stay; a slow write gives `not-ready`.
 31. The default focus of `FakeScript` becomes auto off, so that the existing tests do not change.
 32. A last set that reads back the exposure but another gain gives `gain_search_failed`.
