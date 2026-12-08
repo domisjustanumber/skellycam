@@ -472,7 +472,8 @@ The details are proposed choices of the agent: a mark [8KWZ n] is item n of
 
 A camera with a gain control is a camera whose read gives gain present, whose source gives a gain range
 (`control_ranges()`, [cap 11.5.1]) and whose source takes the gain writes (`takes_focus_gain`, [cap 11.5.1]). Each other camera keeps the search of 1.3 with no change: the same sets, the
-same frames, the same choice, the same `add_light` and the same failures [8KWZ 18].
+same frames, the same choice, the same `add_light` and the same failures [8KWZ 18]. A gain range whose maximum is
+below its minimum, or whose step is 0 or less, gives no gain control. This is not an error [8KWZ 38].
 
 The search of a camera with a gain control:
 
@@ -493,14 +494,17 @@ The search of a camera with a gain control:
      the range. `GAIN_CAP_SHARE` is 0.5, a starting value that T-CAP-288 sets. It limits the noise of the image
      [AP5N 5].
    - The values: for k = 1 to 8, `gain_min + k x (gain_cap - gain_min) / 8`, each rounded to the nearest value
-     of the step grid, with repeats removed, in rising order.
+     of the step grid, with repeats removed, in rising order. A value at an exact half rounds up [8KWZ 38].
+   - Each set of phase 2 holds the chosen exposure and the gain in one call. Reason: after phase 1 the camera is
+     at the last exposure that the search tried, not at the chosen exposure [8KWZ 38].
    - For each value: set the gain (a bounded call of [cap 6.6]), wait for the 10th delivered frame that arrived
      after the set returned (1.3 item 2.2), and take its brightness (1.3 item 2.3). There is no rate window: a
      gain change does not change the exposure time. The check of [cap 10.2] after the search judges the rate,
      as today. [NV] that a gain change does not change the rate of a test camera: T-CAP-78.
    - The walk stops at the first value whose brightness is `GAIN_TARGET` or more. The chosen gain is the gain of
      that value or of the value before it (`gain_min` with `b_e` for the first value), whichever brightness is
-     nearer to `GAIN_TARGET`. On a tie, the lower gain wins.
+     nearer to `GAIN_TARGET`. On a tie, the lower gain wins. Example: 119.5 at gain 95 and 135.5 at gain 111 give
+     gain 95.
    - When no value reaches `GAIN_TARGET`, the chosen gain is `gain_cap`.
 4. When phase 2 does not run because `walk_gain` is false, the chosen gain is `gain_min`.
 5. **The end.** The last set of the search (1.3 item 8) sets the chosen exposure and the chosen gain in one
@@ -512,13 +516,16 @@ The search of a camera with a gain control:
    the chosen exposure and the chosen gain is below `ADD_LIGHT_BELOW` (64). With no phase 2, the flag follows the
    rule of today (1.3 item 5, the brightness of the longest kept value, `choose()` of `exposure_search.py`), so it
    is false whenever `walk_gain` is false: `b_e` alone never sets it.
+   After a failed phase 2 (item 8), the flag is the flag of phase 1 [8KWZ 38].
    The text of the warning stays the text of 1.5.
 7. **Time.** Phase 2 has its own limit `GAIN_LIMIT_S`, 5 s from its first set. At 30 fps, 8 values of 10 frames
    take about 2.7 s; at 60 fps about 1.3 s. A whole search can now take 25 s: the limits of 1.3b change with
    it (the client waits 30 s, `SEARCH_WAIT_LIMIT_S` is 40 s, the fall back adds 50 s).
 8. **Failures.**
-   - The set of the gain floor returns an error, or its read-back differs: the search goes on as for a camera
-     with no gain control, and the warning `gain_search_failed` comes.
+   - The set of the gain floor returns an error, or its read-back differs: the search goes on with no gain walk,
+     and the warning `gain_search_failed` comes. The result has `gain` null. The last set of the search holds
+     `gain_before` with the exposure: the result, or the held exposure after a failure. Reason: a failed set can
+     have changed the gain [8KWZ 38].
    - A set of phase 2 returns an error, its read-back differs, or phase 2 passes `GAIN_LIMIT_S`: the search keeps
      its exposure result, and its last set sets the chosen exposure with `gain_min`. The warning
      `gain_search_failed` comes. `exposure_search.state` stays `done`, and `gain_reason` names the failure.
@@ -544,9 +551,14 @@ The search of a camera with a gain control:
     exposures, and phase 2 makes the image brighter with gain. The search never turns on low light
     compensation or HDR. The text of `rate_fallback` keeps its form (2.4a item 4): it names the exposure only.
 12. **The OpenCV source.** No gain in the search: the OpenCV source sets no gain in step 3c [cap 11.5.7]. 1.3c
-    does not change.
+    does not change. A source with no rate verdict (1.3c) gets no gain floor and no gain walk, also when it gives a
+    gain range [8KWZ 38].
 13. **The UI texts.** The tile text "Auto setting exposure..." (1.8) and the row text "Setting exposure…" stay
     for both phases. No new state: both phases are `adjusting`.
+14. **For the loop.** The control thread applies a set of the search that holds the gain in one call: the exposure
+    first, then the gain. It reads back both. The loop compares only the controls that it sent: a read-back with
+    more controls is not a failure. Each call of `take_pending` gives the time, because the first set starts the
+    limit of 20 s and the first set of phase 2 starts `GAIN_LIMIT_S`.
 
 ### 1.4 States and the other cameras
 
@@ -677,8 +689,11 @@ camera, so they stay [H5]:
   `Camera a1b2: manual exposure -2 is above the limit -5. The exposure is -5.` The kind and the text
   are choices that the user accepted on 2026-11-21 [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
 - `gain_search_failed`, control `gain` (step 3c, 1.3d) [8KWZ 21]:
-  `Camera a1b2: the gain search failed: the camera refused gain 64 (<error text>). The gain is 0.` The other
-  details are `gain 64 read back as 60` and `it took more than 5 s`. The last number is `gain_min`.
+  `Camera a1b2: the gain search failed: the camera refused the set of exposure -9 and gain 64 (<error text>). The
+  gain is 0.` The set names each control that it holds: `the camera refused the set of gain 0 (<error text>)` for
+  the gain floor. The other details are `gain 64 read back as 60` and `it took more than 5 s`. The last number is
+  the gain that the camera has after the last set of the search: `gain_min` after a failed phase 2, `gain_before`
+  after a failed gain floor, and the gain of the read-back after 1.3d item 5 [8KWZ 38].
 - `control_change_failed`, control `focus` or `gain` (step 3c, [cap 11.5.2] item 6, 11.5.4, 11.5.5): the texts of
   [cap 11.5]. A live change of exposure keeps its item of [cap 11.2] in the response only.
 - `control_value_clamped`, control `focus` or `gain` (step 3c, [cap 11.5.4], [AP5N 15]):
