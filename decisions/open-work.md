@@ -153,8 +153,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   `AGENTS.md#decision-log` waits for the kit (`[kit.pending]` of `kit.toml`); its kit commit is on the local kit
   branch `dom/tools-import-no-product`. Next: the user's yes to push it, a PR to freemocap/project, a `pull` here.
   skellytracker's own session changes that repo to the rule (Q982, Q1005; 18 files); the kit PR may open first.
-- **ZEX9** ([ADR-ZEX9](entries/ZEX9-decisions-of-the-user-on-the-housekeeping-of-2026-11-25.md)) is `done` after the
-  CI result of its item 4 (the macOS jobs run only on a PR (`test.yml`) or by hand).
 - **Exclusive access** ([ADR-5PAR](entries/5PAR-decisions-of-the-user-on-the-control-read-the-holder-and-the-exclusive-access-drafts.md)):
   the Windows lane writes the failing tests of `windows-capture.md` 21, then the code; Linux and macOS come with
   phase 7. Owed: `camera_shared` and `camera_control_changed` in `recorder.md` 6.6 and the skellyspecs format; three

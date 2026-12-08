@@ -1,7 +1,7 @@
 # ZEX9 — Decisions of the user on the housekeeping of 2026-11-25
 
-**Status:** accepted, 2026-11-25 (user; the supervisor asked Q729 to Q732 and Q751 in a grilling session; "agree to
-all"; commit to dom/exclusive-access-spec).
+**Status:** done, 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-25 (user; the supervisor asked Q729 to Q732 and Q751 in a grilling session; "agree to
+all"; commit to dom/exclusive-access-spec).)
 
 ## Decision
 
