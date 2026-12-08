@@ -40,7 +40,11 @@ The choices of this lane:
   its own workflow `.github/workflows/frontend-typecheck.yml`. `test.yml` then ignores a push that changes only
   `skellycam-ui/`, and its main pytest step leaves out `sample_data` (item 1 of part 1 of
   [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md)). This lane changes the text of
-  [`windows-capture.md` 15](../../specs/windows-capture.md#15-ci-d47) to agree with that CI change.
+  [`windows-capture.md` 15](../../specs/windows-capture.md#15-ci-d47) to agree with that CI change. The CI lane
+  also adds `skellycam/__init__.py`, `skellycam/api/**`, `skellycam/core/**`, `skellycam/utilities/**`,
+  `pyproject.toml` and `uv.lock` to the push and pull request triggers of `.github/workflows/player.yml`. This lane
+  adds those paths to the trigger text of `player.yml` in [`player.md`](../../specs/player.md) and in
+  [`preview-4b.md` 7.8](../../specs/preview-4b.md#78-counts-and-ci-agent-12).
 
 ## Reason
 

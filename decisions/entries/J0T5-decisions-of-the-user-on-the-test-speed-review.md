@@ -12,7 +12,7 @@ those answers. The words of the user are word for word.
 
 The supervisor gave the user a list of six coverage trade-offs. The answer of the user, word for word:
 
-- "add items 1, 3 and 4 as described, and leave items 2, 5 and 6 out"
+- "add items 1, 3 and 4 as described, and leave items 2, 5 and 6 out?"
 
 The items:
 
