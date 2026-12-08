@@ -9,7 +9,7 @@ This entry applies the answers "Shorter fake hangs" and "20-frame warm-up" of
 `skellycam/tests/capture/fake_source.py` and `skellycam/tests/capture/capture_session.py` change. The call sites
 are in other lanes.
 
-1. `FakeScript.hang_s: float | None = None`. The hang of the fake raises its hung failure after `hang_s` seconds.
+1. `FakeScript.hang_s: float | int | None = None` (beartype refuses an int for a float). The hang of the fake raises its hung failure after `hang_s` seconds.
    `None` keeps the product value `BOUNDED_CALL_LIMIT_S` (5.0). `hang_s` must be above 0. The product limits do
    not change.
 2. A test with a 1 s gap bound (T-CAP-40, T-CAP-82) uses `hang_s` of 1.5 s or more. A camera that the hang holds
@@ -30,8 +30,10 @@ are in other lanes.
    would stay for the whole session.
 6. `capture_app` sets the value for THREAD workers with its monkeypatch. Before the patch, it imports
    `skellycam.core.certify.opencv_rate`, because that module copies `WARM_UP_FRAMES` at import.
-7. A factory that goes to `product(RUN).run` (the certify session child) must not use `warm_up_frames`. That child
-   also passes the guard of item 5.
+7. A factory that goes to `product(RUN).run` (the certify session child) can use `warm_up_frames`. The session
+   child clears its parent mark (`run.py`, `_session_child`) and does not call the factory: it gives the factory to
+   `CameraGroupManager` with PROCESS workers. Each camera process calls the factory and sets the value for itself.
+   The recheck child (`run.py`, `_recheck_child`) also calls the factory, but it runs no camera loop.
 8. These do not get the short warm-up: a script that shapes the start (`intervals_ms`, `rate_windows`, `rate=`,
    `burst`, `drop_before_frames`, `slow_period`); a script with a fault at a frame number or a clock time that can
    fall in frames 21 to 90 or the first 3 s (`stop_after_frame`, `removed_after_frame`, `cut_off_frames`,
@@ -39,6 +41,10 @@ are in other lanes.
    9.2 and of the rate check.
 9. For the owner: with `hang_s` of 1.0 s, T-CERT-12 and T-CERT-92 change the order of events. The hung camera
    fails during the start-up of the good camera, not after it. Neither test asserts that order.
+10. For the owner: the option text "Shorter fake hangs" that the owner answered named T-CERT-151 as a test with
+    a shorter hang. [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md) records the answer with a
+    shorter text that names no test. This entry keeps the 5 s hang for T-CERT-151 (item 3 gives the reason). The
+    owner must confirm this.
 
 ## Reason
 

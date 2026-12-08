@@ -353,7 +353,7 @@ class FakeScript:
     # - review2 N2: its cancel 1.5 s after the hang must come while the hang runs.
     # - T-REQ-63 and test_helpers.py (the 5 s hang of the fake): virtual clock, nothing to gain.
     # - T-CAP-80: the first-frame limit, not a hang.
-    hang_s: float | None = None
+    hang_s: float | int | None = None  # int too: beartype refuses an int for a float
     align_ms: float | None = None  # frame 0 comes at the next multiple of this on the clock (a common grid)
     stop_at_s: float | None = None  # no frame after this clock time (s from VirtualClock.START_NS)
     rate_windows: tuple = ()  # (from_s, to_s, rate): the delivered rate between two clock times
@@ -1029,8 +1029,8 @@ class FakeSourceFactory:
     # value (90). Only for tests that start cameras in real time (ADR-J0T5). The fake arrival times come from a
     # schedule, so the start-up rate check stays exact. The factory call sets it only in a child process (a camera
     # process); `capture_app` sets it for THREAD workers with a monkeypatch. A factory that goes to
-    # product(RUN).run (the certify session child) must not use it: that child also passes the guard and would set
-    # the value for the whole session. Do not use it with:
+    # product(RUN).run can use it: the session child does not call the factory (its camera processes do, and each
+    # sets the value for itself). Do not use it with:
     # - a script that shapes the start: intervals_ms, rate_windows, rate=, burst, drop_before_frames, slow_period;
     # - a script with a fault at a frame number or a clock time that can fall in frames 21 to 90 or the first 3 s:
     #   stop_after_frame, removed_after_frame, cut_off_frames, discontinuity_frames, exit_at="frame:N", stop_at_s,

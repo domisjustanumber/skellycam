@@ -33,6 +33,7 @@ def test_hang_s_shortens_only_the_hang_of_the_fake():
 
 
 def test_hang_s_must_be_above_0():
+    assert FakeScript(hang_s=1).hang_s == 1  # an int is valid too ("1 to 1.5 s")
     with pytest.raises(AssertionError):
         FakeScript(hang_s=0.0)
 
@@ -46,10 +47,13 @@ def test_warm_up_frames_must_be_above_the_window_start():
 
 def test_warm_up_frames_does_not_change_this_process_from_the_factory():
     """The factory call in the test process (THREAD workers) does not set the value: it would stay for the whole
-    session. `capture_app` sets it with a monkeypatch."""
-    factory = FakeSourceFactory([FakeScript()], warm_up_frames=20)
-    factory(SimpleNamespace(camera_id=factory.camera_ids[0]))
-    assert product(RATE_CHECK).WARM_UP_FRAMES == 90
+    session. `capture_app` sets it with a monkeypatch. The monkeypatch here puts 90 back if the guard fails."""
+    rate_check = product(RATE_CHECK)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(rate_check, "WARM_UP_FRAMES", 90)
+        factory = FakeSourceFactory([FakeScript()], warm_up_frames=20)
+        factory(SimpleNamespace(camera_id=factory.camera_ids[0]))
+        assert rate_check.WARM_UP_FRAMES == 90
 
 
 @pytest.mark.parametrize("warm_up_frames, low, high", [(None, 89, None), (20, 19, 45)])
