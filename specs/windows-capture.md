@@ -1856,6 +1856,10 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
   does not come back cannot stop it
   [ADR-7GC1](../decisions/entries/7GC1-choices-of-the-gate-on-the-test-clock-and-the-end-of-t-cap-05.md)
   ([ADR-B1DE](../decisions/entries/B1DE-decisions-of-the-user-on-the-share-level-and-the-test-clock.md), Q692).
+  In a test with two apps, the gate probe of the second app wraps the product probe, not the gate probe of the first
+  app, so the check of a shut gate never calls the clock. The camera worker thread stays a non-daemon thread, and
+  pytest has no exit time-out: each of them would hide a camera thread that never ends
+  [ADR-JC4X](../decisions/entries/JC4X-choices-of-the-gate-probe-of-a-second-app-on-the-test-clock.md).
   A test thread that reads a ring in real time on a virtual clock holds the clock while the head of the ring is a
   set number of frames past its last read (`capture_session.hold_clock_while_behind`; by default half of the slots
   of the ring): the ring watch of certify 8 frames (its ring holds 1 s), the reader of T-RING-40 the default. The

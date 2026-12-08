@@ -1,8 +1,8 @@
 # JC4X — Choices of fix lane 8: the gate probe of a second app on the test clock (T-UNX-98)
 
-**Status:** accepted, 2026-11-25 (user: [ADR-ZT5F](ZT5F-acceptance-of-the-choices-of-fix-lane-8.md), "yes to all"; commit to dom/fix-lane-8; was proposed,
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`skellycam/tests/capture/test_helpers.py`](../../skellycam/tests/capture/test_helpers.py), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-25 (user: [ADR-ZT5F](ZT5F-acceptance-of-the-choices-of-fix-lane-8.md), "yes to all"; commit to dom/fix-lane-8; was proposed,
 2026-11-25 (agent; builds item 3 of
-[ADR-2SX2](2SX2-acceptance-of-the-choices-of-fix-lane-7-and-its-follow-ups.md))).
+[ADR-2SX2](2SX2-acceptance-of-the-choices-of-fix-lane-7-and-its-follow-ups.md)))).
 
 ## Decision
 
