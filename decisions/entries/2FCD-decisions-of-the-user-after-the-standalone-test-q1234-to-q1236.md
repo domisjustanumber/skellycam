@@ -1,6 +1,6 @@
 # 2FCD — Decisions of the user after the standalone test, Q1234 to Q1236
 
-**Status:** accepted, 2026-12-08 (user, his list and his answers of 2026-12-08; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/preview-4b.md#54-the-tile-for-each-camera`](../../specs/preview-4b.md#54-the-tile-for-each-camera), [`specs/preview-4b.md#56-the-grid-and-the-camera-list`](../../specs/preview-4b.md#56-the-grid-and-the-camera-list), [`specs/capture-timings.md#13-non-goals`](../../specs/capture-timings.md#13-non-goals), [`specs/capture-timings.md#54-steps-that-apply`](../../specs/capture-timings.md#54-steps-that-apply), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-12-08 (user, his list and his answers of 2026-12-08; commit to dom/native-jpeg)).
 
 ## Decision
 

@@ -2099,6 +2099,9 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
 - The workflow `.github/workflows/frontend-typecheck.yml` runs the typecheck of the UI and of its test code. It
   runs on each pull request to `main` or `development`, on each push to `dom/native-jpeg` that changes
   `skellycam-ui/` or its own file, and by hand ([ADR-SE6K](../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
+  Its second step, `npx tsc -p tsconfig.tests.json --noEmit`, runs also when the first type check fails, when
+  `npm ci` passed. The root `tsconfig.json` and its excludes do not change
+  ([ADR-C47T](../decisions/entries/C47T-choices-of-the-ci-lane.md) item 3).
 - The workflow does not raise the open-file limit of its runner (item 2 of [ADR-N14T](../decisions/entries/N14T-decisions-of-the-user-on-the-ci-review-of-2026-11-25.md)).
 - The Media Foundation module loads `mfplat.dll` at the first Media Foundation call, not at import.
   Whether a hosted Windows runner has Media Foundation is [NV]. T-CAP-46 passes without it
