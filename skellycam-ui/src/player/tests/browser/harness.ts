@@ -61,6 +61,27 @@ export const rafRate = (page: Page) => page.evaluate(() => new Promise<number>(r
     requestAnimationFrame(step);
 })).catch(() => -1);
 
+/** The rate line at the end of a test: only when the test failed, or on request (HARNESS_RAF_LOG=1). */
+export async function logEndRate(pageName: string, page: Page, failed: boolean) {
+    if (!failed && process.env.HARNESS_RAF_LOG !== '1') return;
+    // A frozen renderer never answers page.evaluate (its own 2 s timer cannot fire): give up after 3 s with -1.
+    let timer: NodeJS.Timeout | undefined;
+    const rate = await Promise.race([rafRate(page), new Promise<number>(r => (timer = setTimeout(r, 3000, -1)))]);
+    clearTimeout(timer);
+    console.log(`harness ${pageName} window at the end: requestAnimationFrame ${rate}/s`);
+}
+
+/** `run(page)` for a test that calls launch() directly, with the rate line of logEndRate when `run` throws. */
+export async function runLogged(pageName: string, page: Page, run: (page: Page) => Promise<void>) {
+    let failed = true;
+    try {
+        await run(page);
+        failed = false;
+    } finally {
+        await logEndRate(pageName, page, failed);
+    }
+}
+
 export function harnessTest(pageName: 'harness' | 'host') {
     return base.extend<{harness: Harness}>({
         harness: async ({}, use, testInfo) => {
@@ -88,8 +109,7 @@ export function harnessTest(pageName: 'harness' | 'host') {
             try {
                 await use(h);
             } finally {
-                if (testInfo.status !== testInfo.expectedStatus || process.env.HARNESS_RAF_LOG === '1')
-                    console.log(`harness ${pageName} window at the end: requestAnimationFrame ${await rafRate(page)}/s`);
+                await logEndRate(pageName, page, testInfo.status !== testInfo.expectedStatus);
                 await app.close();
                 rmSync(root, {recursive: true, force: true});
             }
