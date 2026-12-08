@@ -149,7 +149,7 @@ class ScriptSource:
     def replaced_count(self):
         return 0
 
-    def close(self, restore=True):
+    def close(self, restore=True, keep=()):
         self.closed = True
 
 
