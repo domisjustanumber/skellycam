@@ -83,7 +83,8 @@ def free_socket():
 
 def writer_main(commands, replies, width, height, fps, target_bytes):
     """Paced writes to each active ring, all rings at one frame number at a time (6.2). Commands are
-    tuples; each gets one reply on `replies`."""
+    tuples; each gets one reply on `replies`. `rounds` counts the write rounds: the group frame of the fake group
+    (preview-4b.md 7.2, ADR-AV1N)."""
     from skellycam.core.ipc.frame_ring import FrameFlag, FrameRingWriter, PixelFormat, slot_capacity
     from skellycam.tests.preview.barcode_jpegs import make_jpegs
 
@@ -93,6 +94,7 @@ def writer_main(commands, replies, width, height, fps, target_bytes):
     written = {}
     period = 1.0 / fps
     next_t = time.perf_counter()
+    rounds = 0
     while True:
         while True:
             try:
@@ -138,6 +140,7 @@ def writer_main(commands, replies, width, height, fps, target_bytes):
             if not cam["active"]:
                 continue
             writer = cam["writer"]
+            writer.set_first_group_frame(rounds)  # only the first call of a ring stores (frame-ring.md 7.9)
             if cam["skip"]:
                 cam["skip"] -= 1  # a ring skip: this frame number is skipped, the next one follows at once
                 writer.write(None, frame_number=cam["k"], arrival_ns=arrival, sample_ns=arrival,
@@ -155,6 +158,7 @@ def writer_main(commands, replies, width, height, fps, target_bytes):
                          flags=int(flags), rotation_cw_deg=0)
             cam["k"] = k + 1
             written[camera_id] += 1
+        rounds += 1
         next_t += period
         delay = next_t - time.perf_counter()
         if delay > 0:

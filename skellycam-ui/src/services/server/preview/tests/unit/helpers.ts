@@ -30,7 +30,8 @@ export const framerateStore = () => product<FramerateStoreModule>('server-helper
 
 export interface FixtureCase {
     name: string;
-    input: {camera_id: string; result: string; flags: number; frame_number: string; arrival_ns: string; rotation_cw_deg: number; jpeg_hex: string};
+    input: {camera_id: string; result: string; flags: number; frame_number: string; arrival_ns: string; rotation_cw_deg: number; jpeg_hex: string;
+        first_group_frame: string};
     message_hex: string;
 }
 
@@ -47,20 +48,23 @@ export function hexBytes(hex: string): Uint8Array {
     return Uint8Array.from(hex.match(/../g) ?? [], h => parseInt(h, 16));
 }
 
-/** A camera message written at the offsets of table 3.2 of preview.md, independent of the product parser. */
-export function message(o: {camera: string; frame: number | bigint; flags?: number; rotation?: number; jpeg?: Uint8Array; arrivalNs?: bigint}): ArrayBuffer {
+/** A camera message written at the offsets of table 3.2 of preview.md (version 2), independent of the product parser.
+ * `group` is the group frame; by default it equals `frame` (a ring whose `first_group_frame` is 0). */
+export function message(o: {camera: string; frame: number | bigint; group?: number | bigint; flags?: number; rotation?: number; jpeg?: Uint8Array;
+    arrivalNs?: bigint}): ArrayBuffer {
     const flagged = ((o.flags ?? 0) & 0x0f) !== 0;
     const jpeg = flagged ? new Uint8Array(0) : (o.jpeg ?? Uint8Array.of(0xff, 0xd8, Number(o.frame) & 0xff, 0xff, 0xd9));
-    const out = new Uint8Array(48 + jpeg.length);
+    const out = new Uint8Array(56 + jpeg.length);
     const view = new DataView(out.buffer);
-    view.setUint8(0, 1);
+    view.setUint8(0, 2);
     view.setUint32(4, o.flags ?? 0, true);
     view.setBigInt64(8, BigInt(o.frame), true);
     view.setBigInt64(16, o.arrivalNs ?? BigInt(o.frame) * 33_333_333n, true);
     view.setUint32(24, o.rotation ?? 0, true);
     view.setUint32(28, jpeg.length, true);
     for (let i = 0; i < o.camera.length; i++) out[32 + i] = o.camera.charCodeAt(i);
-    out.set(jpeg, 48);
+    view.setBigInt64(48, BigInt(o.group ?? o.frame), true);
+    out.set(jpeg, 56);
     return out.buffer;
 }
 

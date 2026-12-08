@@ -8,11 +8,11 @@ section 1.
 ## 1. Camera message
 
 Each binary websocket message of `/skellycam/websocket/connect` is one camera message: one frame of one camera
-([`preview.md`](preview.md) 3.2). The Python form is `struct.Struct("<B3xIqqII16s")`. All values are little-endian.
+([`preview.md`](preview.md) 3.2). The Python form is `struct.Struct("<B3xIqqII16sq")`. All values are little-endian.
 
 | Offset | Size | Type | Name | Value | Source |
 |---|---|---|---|---|---|
-| 0 | 1 | u8 | `version` | 1 for this spec. It is also the message type. | constant |
+| 0 | 1 | u8 | `version` | 2 for this spec. It is also the message type. | constant |
 | 1 | 3 | | reserved | zero | |
 | 4 | 4 | u32 | `flags` | the ring flags, all 32 bits | slot `flags` |
 | 8 | 8 | i64 | `frame_number` | the frame number of the camera | slot `frame_number` |
@@ -20,15 +20,21 @@ Each binary websocket message of `/skellycam/websocket/connect` is one camera me
 | 24 | 4 | u32 | `rotation_cw_deg` | 0, 90, 180 or 270 | slot `rotation_cw_deg` |
 | 28 | 4 | u32 | `jpeg_len` | the number of JPEG bytes after the header; 0 for a flagged frame | `len(FrameRead.payload)`, or 0 |
 | 32 | 16 | ASCII | `camera_id` | the camera id, NUL-padded | the key of `ring_readers` |
-| 48 | `jpeg_len` | bytes | JPEG | the bytes of the ring, untouched | `FrameRead.payload` |
+| 48 | 8 | i64 | `group_frame` | the group frame of the frame: `first_group_frame + frame_number`; -1 while `first_group_frame` is -1 | reader `first_group_frame`, slot `frame_number` |
+| 56 | `jpeg_len` | bytes | JPEG | the bytes of the ring, untouched | `FrameRead.payload` |
 
 - **Version.** A change of an offset, a size, a type or the meaning of a field increases `version` by one. A client
-  that sees a value other than 1 refuses the message and logs both values ([`preview.md`](preview.md) 3.3).
-- **BigInt.** `frame_number` and `arrival_ns` are 64-bit. A JavaScript client reads them with `getBigInt64`. A frame
-  number of a camera stays below 2^53, so `Number(frameNumber)` is exact for a label.
+  that sees a value other than 2 refuses the message and logs both values ([`preview.md`](preview.md) 3.3).
+  Version 1 had 48 bytes and no `group_frame`. Changed 2026-12-08
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
+- **Group frame.** `group_frame` is the number that the recorder gets for the frame: the same for each camera of
+  the group at one gate round. `frame_number` is the frame counter of the ring of the camera; it starts again at 0
+  in a new ring. A client shows `group_frame`. -1 means "not yet known": show no frame number.
+- **BigInt.** `frame_number`, `arrival_ns` and `group_frame` are 64-bit. A JavaScript client reads them with
+  `getBigInt64`. A group frame stays below 2^53, so `Number(groupFrame)` is exact for a label.
 - **Flagged frame.** When `flags & 0x0F` is not zero, the message is the header only: `jpeg_len` is 0. The client
   keeps the last image and shows the mark "flagged frame".
-- The message length is `48 + jpeg_len`. A client refuses a message of another length, a rotation outside the four
+- The message length is `56 + jpeg_len`. A client refuses a message of another length, a rotation outside the four
   values and an empty camera id. The JPEG is the ring JPEG, untouched: no resize, no re-encode, no rotation. The
   client turns the image by `rotation_cw_deg`.
 
@@ -101,7 +107,7 @@ The server sends one message for each group every 0.25 s, with one item for each
 - The tile decodes the JPEG with `ImageDecoder` and draws on the main thread. The product never reads a tile canvas
   back.
 - The `TileUpdate` of a camera message: `jpeg` (`null` for a flagged message), `rotationCwDeg` from the header,
-  `label` = `{frame: Number(frameNumber), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0}`,
+  `label` = `{frame: groupFrame < 0n ? null : Number(groupFrame), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0}`,
   `rateText` = the Captured rate to 1 decimal and " fps" (or `null`), `cameraState` from `app_state`, and `mark`
   `{kind: 'flagged'}` for a flagged message. Before the first frame, `label.frame` is `null`.
 - The camera list label is `Camera <number> · <name>`, for example `Camera 6 · c922 Pro Stream Webcam`: the number and

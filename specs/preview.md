@@ -150,14 +150,15 @@ that time.
 - Each field is little-endian, as in the ring [ring 3.2]. Each field is aligned to its own size.
 - Reserved bytes are zero. A parser ignores them.
 - The server copies the fields from the ring slot header and the JPEG from the ring payload. It adds
-  no value of its own, except `version` and `jpeg_len` [P3] [agent 2, agent 8].
+  no value of its own, except `version`, `jpeg_len` [P3] [agent 2, agent 8] and `group_frame`
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
 - Width and height come from the JPEG, not from the header [P3].
 
-### 3.2 Layout (48 bytes, then the JPEG) [agent 3]
+### 3.2 Layout (56 bytes, then the JPEG) [agent 3]
 
 | Offset | Size | Type | Name | Value | Source |
 |---|---|---|---|---|---|
-| 0 | 1 | u8 | `version` | 1 for this spec. It is also the message type. | constant |
+| 0 | 1 | u8 | `version` | 2 for this spec. It is also the message type. | constant |
 | 1 | 3 | | reserved | zero | |
 | 4 | 4 | u32 | `flags` | the ring flags, all 32 bits | slot `flags` |
 | 8 | 8 | i64 | `frame_number` | the frame number of the camera | slot `frame_number` |
@@ -165,19 +166,26 @@ that time.
 | 24 | 4 | u32 | `rotation_cw_deg` | 0, 90, 180 or 270 | slot `rotation_cw_deg` |
 | 28 | 4 | u32 | `jpeg_len` | the number of JPEG bytes after the header; 0 for a flagged frame | `len(FrameRead.payload)`, or 0 |
 | 32 | 16 | ASCII | `camera_id` | the camera id, NUL-padded | the key of `ring_readers` |
-| 48 | `jpeg_len` | bytes | JPEG | the bytes of the ring, untouched | `FrameRead.payload` |
+| 48 | 8 | i64 | `group_frame` | the group frame of the frame: `first_group_frame + frame_number`; -1 while `first_group_frame` is -1 | reader `first_group_frame`, slot `frame_number` |
+| 56 | `jpeg_len` | bytes | JPEG | the bytes of the ring, untouched | `FrameRead.payload` |
 
-The Python form is `struct.Struct("<B3xIqqII16s")`. Its size is 48. The message length is
-`48 + jpeg_len`.
+The Python form is `struct.Struct("<B3xIqqII16sq")`. Its size is 56. The message length is
+`56 + jpeg_len`.
 
-Example: camera `a1b2`, frame 258, arrival 1,000,000,007 ns, rotation 90, flags 0x30
-(`DISCONTINUITY` and `DHT_INSERTED`), and the 4 bytes `FF D8 FF D9` as the JPEG:
+Changed 2026-12-08: version 2 adds `group_frame` at offset 48, and the JPEG moves from offset 48 to
+offset 56. Version 1 had 48 bytes and no `group_frame`. The request of the user: "it changes by one
+or two each time - I want the preview to show the group frame number" [U]
+([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
+
+Example: camera `a1b2`, frame 258 of a ring whose `first_group_frame` is 1000 (thus group frame
+1258), arrival 1,000,000,007 ns, rotation 90, flags 0x30 (`DISCONTINUITY` and `DHT_INSERTED`), and
+the 4 bytes `FF D8 FF D9` as the JPEG:
 
 ```text
- 0: 01 00 00 00 30 00 00 00 02 01 00 00 00 00 00 00
+ 0: 02 00 00 00 30 00 00 00 02 01 00 00 00 00 00 00
 16: 07 ca 9a 3b 00 00 00 00 5a 00 00 00 04 00 00 00
 32: 61 31 62 32 00 00 00 00 00 00 00 00 00 00 00 00
-48: ff d8 ff d9
+48: ea 04 00 00 00 00 00 00 ff d8 ff d9
 ```
 
 ### 3.3 Field rules
@@ -188,7 +196,16 @@ Example: camera `a1b2`, frame 258, arrival 1,000,000,007 ns, rotation 90, flags 
 - **`flags`.** A copy of the 32 bits of the slot header [ring 4] [agent 6]. The error mask is 0x0F.
   A frame with an error bit is a flagged frame.
 - **`frame_number`.** The ring `frame_number`: "the frame counter of the camera" [ring 1.4]. It is
-  not `source_frame_number` [agent 5]. It starts again at 0 in a new ring [ring 7.5].
+  not `source_frame_number` [agent 5]. It starts again at 0 in a new ring [ring 7.5]. The tile does
+  not show it: the tile shows `group_frame` ([`preview-4b.md`](preview-4b.md) 5.4).
+- **`group_frame`.** The group frame of the frame [ring 7.9]: the number that the recorder gets, the
+  same for each camera of the group at one gate round. The sender loads `reader.first_group_frame`
+  (5.2) for each camera message. When the value is 0 or more, `group_frame` is that value plus
+  `frame_number`. When the value is -1 ("not yet known" [ring 7.9]), `group_frame` is -1. The tile
+  then shows no frame part. The value of a ring does not change after its first store, so the load
+  after the read gives the value of the ring of that frame. A new ring has its own value, so
+  `group_frame` does not start again at 0 after a mode change or "apply again"
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
 - **`rotation_cw_deg`.** The value of each frame [ring 3.4]. The UI turns the image by this value
   when it draws [E].
 - **`jpeg_len` and the frames that the sender sends** [agent 8]:
@@ -275,7 +292,8 @@ and for each camera id of `list(group.ring_readers)` [agent 14]:
 6. Set `last_tried = read.frame_number`, except when `read.result` is `LAPPED`. A frame that
    `read_newest` gives as `LAPPED` is thus tried again in the next pass.
 7. **Send.** If `read.result` is `OK`, `FLAGGED` or `OVERSIZE`, and `read.frame_number > last_sent`:
-   1. Build the camera message (3.2).
+   1. Build the camera message (3.2), with `reader.first_group_frame` for `group_frame` (3.3). The
+      load is in the same synchronous part as the reads of steps 4 and 5.
    2. Before the send, update the state: `not_shown` (6.1), `skipped_at_send`,
       `last_sent = read.frame_number`, `ready = False`, `sent_at = time.monotonic()`, and `rate`
       (6.3) [agent 16].
@@ -297,7 +315,7 @@ The sender keeps no queue. A connection has at most one camera message in flight
 | The client answers late | The ready message makes the camera `ready`. The sender sends the newest frame at once, or at the first pass with a newer frame. |
 | Reconnect | A new connection gets a new sender with new state. Each camera starts `ready`. The old sender ends with its connection. |
 | A camera appears (a new camera, a new group, or a reopen with a new process) | A new key in `ring_readers` gets a new state, `ready`. Its newest frame goes out at the first pass with a frame. |
-| A ring is recreated (a mode change [ring 7.5], or "apply again" [cap 8.3]) | `CameraGroup` puts a new reader under the same camera id. Step 1 of 4.3 applies the new-ring rule. The next camera message holds a frame of the new ring. Its `frame_number` can be lower than the last one. |
+| A ring is recreated (a mode change [ring 7.5], or "apply again" [cap 8.3]) | `CameraGroup` puts a new reader under the same camera id. Step 1 of 4.3 applies the new-ring rule. The next camera message holds a frame of the new ring. Its `frame_number` can be lower than the last one. Its `group_frame` continues, from the `first_group_frame` of the new ring (3.3). |
 | A reader is removed or replaced while a send waits | Step 1 looks the reader up again after the `await`. The sender never reads through a reader that it found before an `await`. |
 | A camera fails or dies [cap 8.1] | Its ring gets no new frame. Steps 4 and 5 find nothing new. The tile keeps the last frame. `app_state` gives the state (section 6). |
 | A camera is removed (unselect [cap 8.3]) | Its key leaves `ring_readers`. The sender removes its state. A late ready message for it is ignored (4.1). The UI removes the tile from `app_state`. |
@@ -334,6 +352,7 @@ The sender keeps no queue. A connection has at most one camera message in flight
 | `FrameRingReader.read(k)` | yes [ring 6.2] | The check (step 4) and the probe (step 5). `k > head` gives `NOT_YET_WRITTEN` with no copy (R2); `head - k >= N` gives `LAPPED` with no copy (R3). |
 | `FrameRingReader.read_newest()` | yes [ring 6.5] | The newest frame (step 5) and the tick read (6.3). |
 | `FrameRingReader.oversize_count` | new [A5] | The `oversize_count` field of the ring header, one 8-byte load [ring 3.3, 5.8]. This adds to the reader API of [ADR-9G2W](../decisions/entries/9G2W-python-api-of-the-frame-ring-as-the-2a-tests-assume-it.md) by decision of the user. |
+| `FrameRingReader.first_group_frame` | yes [ring 7.9] | `group_frame` of the camera message (3.3), one 8-byte load for each camera message. |
 | `FrameRingReader.skipped_count` | new [A8] | The `skipped_count` field of the ring header, one 8-byte load [ring 3.3]. For display only. This adds to the reader API of ADR-9G2W by decision of the user. |
 
 The ring skipped count is `reader.skipped_count` [A8].
@@ -597,7 +616,7 @@ Q670) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tes
 
 | ID | Kind | Input and action | Pass criterion |
 |---|---|---|---|
-| T-PRV-01 | fake | `pack_camera_frame` for the example of 3.2; also a `FLAGGED` read with flags 0x04 and one with `OVERSIZE`. Check `CAMERA_FRAME_HEADER.size` and the offset of each field. | The bytes equal the example of 3.2, byte for byte; the flagged messages are 48 bytes with `jpeg_len` 0 and the ring flags; size 48; offsets of table 3.2. |
+| T-PRV-01 | fake | `pack_camera_frame` for the example of 3.2; also a `FLAGGED` read with flags 0x04 and one with `OVERSIZE`. Check `CAMERA_FRAME_HEADER.size` and the offset of each field. | The bytes equal the example of 3.2, byte for byte; the flagged messages are 56 bytes with `jpeg_len` 0 and the ring flags; size 56; offsets of table 3.2. |
 | T-PRV-02 | ws | Three fake rings at 30 fps for 5 s; the client answers at once. A second reader per ring reads each received `frame_number`. | Each field that the independent parser reads equals the slot field of that frame; the JPEG bytes equal the ring payload (the rule of T-RING-33). |
 | T-PRV-03 | fake | Frames with each flag bit 0x01 to 0x20, and with 0x30 and 0x14. | Each message has the 32 bits of the slot; 0x10, 0x20 and 0x30 carry the JPEG; each frame with a bit of 0x0F has `jpeg_len` 0 and no bytes after the header. |
 | T-PRV-04 | ws | One ring; rotation 0, then 90, 180, 270, 0 on consecutive frames; the client answers at once. | Each camera message has the rotation of its own frame. |
@@ -621,6 +640,7 @@ Q670) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tes
 | T-PRV-22 | fake | Ring 1: `arrival_ns` in steps of 33,333,333 ns and `source_frame_number` in steps of 2; three frames flagged `OVERSIZE`; one write skipped with `newer_frame_waiting=True`. Ring 2: `arrival_ns` in steps of 33,333,333 ns and `source_frame_number` -1. Two runs of 1.1 s: the fake client answers at once; the fake client never answers. | 3 or more `framerate_update` messages for the group in each run; `delivered_framerate.mean_frames_per_second` is 60.0 ± 0.5 for ring 1 and 30.0 ± 0.5 for ring 2, in both runs; `oversize_count` is 3; `ring_skipped_count` is 1 [A8]; for ring 1, `not_shown_count` equals (last sent − first sent + 1) − the frames sent − the skipped writes between the first and the last sent frame; no `backend_framerate` key. |
 | T-PRV-23 | fake | Set `closing = True` on the fake manager for 0.5 s, then `False`. | No read and no message while it is `True`; messages again after. |
 | T-PRV-24 | fake | `ServerFramerateCalculator`: update, `clear()`, update; also one update with a jump of 10^9 frames. `oversize_count` of a ring after two oversize frames; `skipped_count` of a ring after three writes with `newer_frame_waiting=True`. | After `clear()`, one update gives one exact interval; the jump returns at once and keeps at most `maxlen` durations; `oversize_count` is 2; `skipped_count` is 3. |
+| T-PRV-70 | fake | (1) `pack_camera_frame` for frame 7 with `first_group_frame` 0, 1000 and -1. (2) Through the sender: ring A stores `first_group_frame` 500 before its first write, ring B 497; A writes frames 0 to 5, B frames 0 to 8 (the newest group frame of both is 505); ring C writes frames 0 and 1 with no store (-1). Then C stores 40 and writes frame 2. (3) Replace the reader of A with a new ring that stores 900 and writes frame 0. | (1) `group_frame` is 7, 1007 and -1; `frame_number` is 7 in each. (2) The newest message of A and of B has `group_frame` 505, with `frame_number` 5 and 8; each message has `group_frame` = `first_group_frame + frame_number`; the messages of C have `group_frame` -1 until the store, then 42. (3) The next message of A has `frame_number` 0 and `group_frame` 900. Catches: the ring frame number in `group_frame`, a `first_group_frame` kept from an old ring, a value other than -1 before the store ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). |
 | T-PRV-54 | ws | Four rings at 30 fps for 5 s; the client answers late. After each camera message, the writer of that ring writes 5 more frames and pauses, as in T-PRV-07. Then the client answers. While the writer pauses, the newest frame at the send is the pause frame. | After each answer, the next camera message of that camera holds the newest frame at the send or one older (4.3): its `frame_number` is at least the pause frame minus 1. `frame_number` increases. Each camera gets more camera messages than the safety net can give. Blocking: the rule does not depend on the pace (Q670) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md). |
 
 ### 9.3 Parity of the systems [P7]
@@ -654,8 +674,9 @@ The states are those of [cap 16.7]. "runs": the test runs on that system and in 
 | T-PRV-23 | runs | runs | runs |
 | T-PRV-24 | runs | runs | runs |
 | T-PRV-54 | runs | runs | runs |
+| T-PRV-70 | runs | runs | runs |
 
-Short form: each of the 25 tests runs on Windows, Linux and macOS. No test has a counterpart or a
+Short form: each of the 26 tests runs on Windows, Linux and macOS. No test has a counterpart or a
 reason to skip. The rings use `multiprocessing.shared_memory` on each system [ring 1.1].
 
 ### 9.4 CI [P7] [agent 24]
@@ -674,7 +695,7 @@ reason to skip. The rings use `multiprocessing.shared_memory` on each system [ri
    task `_frontend_image_relay` with `PreviewRelay.run`. In `_client_message_handler`, give each text
    to `PreviewRelay.handle_text` first. Delete the items of 2.3.
 2. **Parser.** Replace `binary-protocol.ts` and `binary-frame-parser.ts` with a parser of the
-   48-byte header of 3.2 (DataView, little-endian). Refuse an unknown `version` (3.3).
+   header of 3.2 (DataView, little-endian). Refuse an unknown `version` (3.3).
    `frame_number` and `arrival_ns` are 64-bit: read them with `getBigInt64`. A JavaScript `number`
    is exact only up to 2^53, and `perf_counter_ns` values can be larger.
 3. **Tile.** One tile for each camera, from the shared tile module of `specs/player.md` [P6], fed as

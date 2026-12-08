@@ -24,7 +24,7 @@ def test_t_prv_25_the_shared_fixture_is_the_output_of_the_tool():
     for case in cases:
         given = case["input"]
         message = parse_camera_message(bytes.fromhex(case["message_hex"]))
-        assert message.version == 1, case["name"]
+        assert message.version == 2, case["name"]
         assert message.camera_id == given["camera_id"], case["name"]
         assert message.flags == given["flags"], case["name"]
         assert message.frame_number == int(given["frame_number"]), case["name"]
@@ -32,5 +32,7 @@ def test_t_prv_25_the_shared_fixture_is_the_output_of_the_tool():
         assert message.rotation_cw_deg == given["rotation_cw_deg"], case["name"]
         assert message.jpeg == bytes.fromhex(given["jpeg_hex"]), case["name"]
         assert message.jpeg_len == len(message.jpeg), case["name"]
+        first = int(given["first_group_frame"])
+        assert message.group_frame == (first + message.frame_number if first >= 0 else -1), case["name"]
     example = next(case for case in cases if case["name"] == "spec-example")
     assert bytes.fromhex(example["message_hex"]) == SPEC_EXAMPLE

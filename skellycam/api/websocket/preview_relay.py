@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-CAMERA_FRAME_VERSION: int = 1
-CAMERA_FRAME_HEADER = struct.Struct("<B3xIqqII16s")
+CAMERA_FRAME_VERSION: int = 2  # 2 since `group_frame` (3.2, ADR-AV1N)
+CAMERA_FRAME_HEADER = struct.Struct("<B3xIqqII16sq")
 
 PASS_INTERVAL_S = 0.01
 TICK_INTERVAL_S = 0.25
@@ -38,12 +38,14 @@ def _camera_id_bytes(camera_id: str) -> bytes:
     return raw
 
 
-def pack_camera_frame(camera_id: str, read: FrameRead) -> bytes:
-    """The camera message of `read` (3.2). `read.result` is OK, FLAGGED or OVERSIZE.
+def pack_camera_frame(camera_id: str, read: FrameRead, first_group_frame: int) -> bytes:
+    """The camera message of `read` (3.2). `read.result` is OK, FLAGGED or OVERSIZE. `first_group_frame` is the value
+    of the ring of `read`; -1 (not yet known) gives `group_frame` -1 (3.3).
     Raises ValueError for a camera id that is not ASCII or longer than 16 bytes."""
     jpeg = read.payload if read.result is ReadResult.OK else b""
+    group_frame = first_group_frame + read.frame_number if first_group_frame >= 0 else -1
     return CAMERA_FRAME_HEADER.pack(CAMERA_FRAME_VERSION, read.flags, read.frame_number, read.arrival_ns,
-                                    read.rotation_cw_deg, len(jpeg), _camera_id_bytes(camera_id)) + jpeg
+                                    read.rotation_cw_deg, len(jpeg), _camera_id_bytes(camera_id), group_frame) + jpeg
 
 
 def _feed(rate: ServerFramerateCalculator, read: FrameRead) -> None:
@@ -157,7 +159,7 @@ class PreviewRelay:
                 if on:
                     t1 = control.clock()
                     steps.add((group.id, camera_id, "preview_ring_read"), t1 - t0)
-                message = pack_camera_frame(camera_id, read)
+                message = pack_camera_frame(camera_id, read, reader.first_group_frame)
                 if on:
                     t2 = control.clock()
                     steps.add((group.id, camera_id, "preview_pack"), t2 - t1)

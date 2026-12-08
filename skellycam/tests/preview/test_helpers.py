@@ -23,7 +23,7 @@ from skellycam.tests.preview.preview_helpers import (
 def test_parser_reads_the_example_of_the_spec():
     """The independent parser gives the values of the example of section 3.2."""
     message = parse_camera_message(SPEC_EXAMPLE)
-    assert message.version == 1
+    assert message.version == 2
     assert message.reserved == b"\0\0\0"
     assert message.flags == 0x30
     assert message.frame_number == 258
@@ -33,18 +33,19 @@ def test_parser_reads_the_example_of_the_spec():
     assert message.camera_id == "a1b2"
     assert message.camera_id_raw == b"a1b2" + b"\0" * 12
     assert message.jpeg == b"\xff\xd8\xff\xd9"
+    assert message.group_frame == 1258
     assert message.length == HEADER_SIZE + 4
 
 
 def test_parser_round_trip_at_the_table_offsets():
     data = pack_message_for_test(version=1, flags=0xDEADBEEF, frame_number=-5, arrival_ns=2 ** 62 + 3,
-                                 rotation_cw_deg=270, camera_id=b"abcdefghijklmnop", jpeg=b"xyz")
+                                 rotation_cw_deg=270, camera_id=b"abcdefghijklmnop", jpeg=b"xyz", group_frame=2 ** 40)
     message = parse_camera_message(data)
-    assert (message.flags, message.frame_number, message.arrival_ns, message.rotation_cw_deg) == (
-        0xDEADBEEF, -5, 2 ** 62 + 3, 270)
+    assert (message.flags, message.frame_number, message.arrival_ns, message.rotation_cw_deg, message.group_frame) == (
+        0xDEADBEEF, -5, 2 ** 62 + 3, 270, 2 ** 40)
     assert message.jpeg_len == 3 and message.jpeg == b"xyz" and message.camera_id == "abcdefghijklmnop"
     assert pack_message_for_test(flags=0x30, frame_number=258, arrival_ns=1_000_000_007, rotation_cw_deg=90,
-                                 camera_id=b"a1b2", jpeg=b"\xff\xd8\xff\xd9") == SPEC_EXAMPLE
+                                 camera_id=b"a1b2", jpeg=b"\xff\xd8\xff\xd9", group_frame=1258) == SPEC_EXAMPLE
 
 
 def test_fake_ring_writes_frames_that_the_reader_reads(cleanup):

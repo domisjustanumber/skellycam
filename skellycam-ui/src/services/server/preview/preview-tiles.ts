@@ -17,7 +17,7 @@ interface CameraEntry extends OverlayValues {
     receivedAtMs: number;   // now() at the receive of `pending` (capture-timings.md 7)
     busy: boolean;
     overlayChanged: boolean;
-    lastFrame: number | null;   // the frame number of the last frame given to the tile; null before the first
+    lastFrame: number | null;   // the group frame of the last frame given to the tile; null before the first and for -1
     lastMark: TileMark | null;
     lastRotation: 0 | 90 | 180 | 270;
 }
@@ -113,7 +113,7 @@ export class PreviewTiles {
             e.pending = null;
             e.overlayChanged = false;
             if (message) {
-                e.lastFrame = Number(message.frameNumber);
+                e.lastFrame = message.groupFrame < 0n ? null : Number(message.groupFrame);   // 5.4 (ADR-AV1N)
                 e.lastMark = message.jpeg === null ? FLAGGED : null;
                 e.lastRotation = message.rotationCwDeg;
             }
