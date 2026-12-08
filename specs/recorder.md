@@ -1591,6 +1591,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-56 | unit | Convert: a missing folder; a folder with no manifest; a manifest that does not parse; a manifest of another kind; an old take that also holds a journal whose header has the member `skellyfileformat`; an old take whose capture info is read-only; an old take with a `sha256` that did not match. | Each of the first six is refused with its reason (the journal and the read-only file are named), exit code 1, and no file changes; the last converts and keeps that `sha256`, and the report names it (6.10). |
 | T-REC-57 | unit | An old take whose recording name and folder name hold the text `skellyfileformat`: convert it, convert it again, a dry run; a second such take whose conversion stops after its first file write (a crash), then a run. | The first run converts; the second run and the dry run say `already converted` with exit code 0 and change nothing; the crashed take ends as a full conversion (6.10). |
 | T-REC-58 | unit | A converted take: a run, and a run while another handle holds its lock; an old take with the lock held; an old take with a file of 3 MiB that holds the field `"skellyfileformat":` across a 1 MiB boundary, and one with a 3 MiB file that holds the text only in a value; a whole read of each large file fails. | The converted take says `already converted` both times; no run changes the lock file (size and time); the old take with the held lock says `failed:`; the first large-file take is refused and names the large file; the second converts (6.10). |
+| T-REC-59 | unit | Open the MKV writer of 6.3 directly, with no camera process. Mux 12 JPEGs of 320x240 below 4 KiB, so that no cluster ends at a keyframe. Read the file on disk after `start_encoding` and after each `mux`. The writer stays open. | After `start_encoding`, the header is on disk. After the `mux` of block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. Without `cluster_size_limit=1` or with `flush_packets` `"0"`, the test fails. Removing `flush_packets` changes no write with PyAV 19.0.2 and libavformat 63.1.102: the default -1 acts as 1 (measured). Thus T-REC-33, with its source-text check, guards the presence of `flush_packets` [[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5, Q1289; review B1, S5]. |
 
 ### 12.3 Conformance check against skellyspecs
 
@@ -1681,6 +1682,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | C7 | T-REC-49, T-REC-53 |
 | Q1123, Q1124 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)) | T-REC-37, T-REC-52 to T-REC-58 |
 | 8.4 ([ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md)) | T-REC-50, T-REC-51 |
+| Q1289 ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5) | T-REC-59 |
 
 ### 12.5 Format rules to tests
 
@@ -1708,11 +1710,11 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 
 | Kind | Tests |
 |---|---|
-| unit | 40 (T-REC-01 to T-REC-15, T-REC-17 to T-REC-20, T-REC-22, T-REC-23, T-REC-25 to T-REC-29, T-REC-31 to T-REC-37, T-REC-52 to T-REC-58) |
+| unit | 41 (T-REC-01 to T-REC-15, T-REC-17 to T-REC-20, T-REC-22, T-REC-23, T-REC-25 to T-REC-29, T-REC-31 to T-REC-37, T-REC-52 to T-REC-59) |
 | process | 5 (T-REC-16, T-REC-21, T-REC-24, T-REC-30, T-REC-KILL) |
 | benchmark | 3 (T-REC-STALL, T-REC-FSYNC, T-REC-GIL) |
 | connection | 12 (T-REC-40 to T-REC-51) |
-| All | 60 |
+| All | 61 |
 
 The short pass parts of T-REC-STALL also run in CI (12.1). T-REC-38 and T-REC-39 are not used, so
 that the connection tests keep their numbers.

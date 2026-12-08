@@ -1,4 +1,4 @@
-"""T-REC-04, 05, 10, 28, 31, 33, 34: the camera file (MKV) and the placeholder.
+"""T-REC-04, 05, 10, 28, 31, 33, 34, 59: the camera file (MKV) and the placeholder.
 
 specs/recorder.md, sections 6.3, 6.4 and 6.9. The camera files are read with the test's own EBML
 walker (`ebml.py`), not with the product.
@@ -17,7 +17,7 @@ import pytest
 from skellycam.tests.take_recorder import ebml, jpeg_tools, sidecar_check
 from skellycam.tests.take_recorder.rec_api import (
     DAMAGED_BYTES, WRITER, Run, block_time_ms, damaged_take, dead_take, default_duration_ns, fixed_clock,
-    rec, ring_flags, take_camera)
+    rec, rec_module, ring_flags, take_camera)
 
 
 def block_bytes(path):
@@ -307,6 +307,26 @@ def test_t_rec_33_only_the_pyav_calls_of_6_3(tmp_path, runs):
     run.give("0a1b", 0)
     run.give("ff00", 0)
     run.finish(1)
+
+
+def test_t_rec_59_each_block_is_on_disk_when_the_next_is_muxed(tmp_path):
+    """T-REC-59 [ADR-J0T5 part 5, review B1, S5]: the MKV writer of 6.3, with JPEGs below 4 KiB (no
+    cluster ends at a keyframe). After `start_encoding`, the header is on disk. After the `mux` of
+    block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. The writer stays open."""
+    frames = [jpeg_tools.small_jpeg(k) for k in range(12)]
+    assert max(len(frame) for frame in frames) < 4096
+    path = tmp_path / "camera.mkv"
+    writer = rec_module("mkv").MkvFile(path, num=30, den=1, width=320, height=240)
+    try:
+        header = ebml.walk_file(path)
+        assert header.doc_type == "matroska" and header.tracks, "the header is not on disk after start_encoding"
+        for k, frame in enumerate(frames):
+            writer.mux(frame, k)
+            on_disk = path.read_bytes()
+            held = [j for j in range(k) if frames[j] not in on_disk]
+            assert not held, f"after the mux of block {k}, blocks {held} are not on disk"
+    finally:
+        writer.close()
 
 
 SIZES_34 = [(640, 480), (1920, 1080), (1278, 719)]
