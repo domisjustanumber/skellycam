@@ -10,7 +10,7 @@
   `recorder-macos` do not run; `player-macos` does not run on a push to `dom/native-jpeg` but runs on a pull
   request; `test.yml` runs on Windows and Linux on a push and also on macOS on a pull request to `main` or
   `development`. The Windows and Linux jobs and the arm64 job `ring-portable` have no job condition.
-- The type check of the UI test code (Q897): the job `frontend-typecheck` of `test.yml` also runs
+- The type check of the UI test code (Q897): the job `frontend-typecheck` of `frontend-typecheck.yml` also runs
   `npx tsc -p tsconfig.tests.json --noEmit`. `skellycam-ui/tsconfig.tests.json` extends the root
   `tsconfig.json`, includes `src` and excludes nothing, so it checks the test folders that the root
   file leaves out.
@@ -61,7 +61,7 @@ def test_the_specs_and_the_active_entries_name_only_that_uv() -> None:
     assert not named
 
 
-@pytest.mark.parametrize("workflow", ["test.yml", "capture.yml", "recorder.yml", "player.yml", "ring-arm64.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "frontend-typecheck.yml", "capture.yml", "recorder.yml", "player.yml", "ring-arm64.yml"])
 def test_the_workflow_runs_on_each_push_to_dom_native_jpeg(workflow: str) -> None:
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
     branches = re.search(r"^  push:\n    branches: \[([^\]]*)\]", text, re.MULTILINE)
@@ -96,7 +96,7 @@ BY_HAND = "github.event_name == 'workflow_dispatch'"
         ("player.yml", "player-linux", None),
         ("player.yml", "player-macos", f"{BY_HAND} || github.ref != 'refs/heads/dom/native-jpeg'"),
         ("test.yml", "backend-tests", None),
-        ("test.yml", "frontend-typecheck", None),
+        ("frontend-typecheck.yml", "frontend-typecheck", None),
         ("ring-arm64.yml", "ring-portable", None),
     ],
 )
@@ -120,5 +120,5 @@ def test_the_ui_test_code_has_a_type_check() -> None:
     assert config["extends"] == "./tsconfig.json"
     assert "src" in config["include"]
     assert config["exclude"] == []
-    job = (WORKFLOWS / "test.yml").read_text(encoding="utf-8").split("  frontend-typecheck:", 1)[1]
+    job = (WORKFLOWS / "frontend-typecheck.yml").read_text(encoding="utf-8").split("  frontend-typecheck:", 1)[1]
     assert "run: npx tsc -p tsconfig.tests.json --noEmit" in job

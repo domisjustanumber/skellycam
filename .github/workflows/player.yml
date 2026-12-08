@@ -35,6 +35,12 @@ on:
       - "specs/player.md"
       - "specs/player-legacy.md"
       - ".github/workflows/player.yml"
+      - "skellycam/__init__.py"
+      - "skellycam/api/**"
+      - "skellycam/core/**"
+      - "skellycam/utilities/**"
+      - "pyproject.toml"
+      - "uv.lock"
   pull_request:
     paths:
       - "skellycam-ui/src/player/**"
@@ -63,6 +69,12 @@ on:
       - "specs/player.md"
       - "specs/player-legacy.md"
       - ".github/workflows/player.yml"
+      - "skellycam/__init__.py"
+      - "skellycam/api/**"
+      - "skellycam/core/**"
+      - "skellycam/utilities/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 concurrency:

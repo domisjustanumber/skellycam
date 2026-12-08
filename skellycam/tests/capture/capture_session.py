@@ -656,13 +656,18 @@ class CaptureApp:
 @contextlib.contextmanager
 def capture_app(monkeypatch, scripts, *, workers="thread", virtual=None, track=False, **factory_args):
     """A `CaptureApp` with one fake camera for each script. THREAD workers use a VirtualClock
-    unless `virtual=False`. `track=True` gives a StateTracker as `app.tracker`."""
+    unless `virtual=False`. `track=True` gives a StateTracker as `app.tracker`. `warm_up_frames` goes to the
+    factory (see `FakeSourceFactory`); for THREAD workers it is set here with the monkeypatch."""
     if virtual is None:
         virtual = workers == "thread"
     tracker = StateTracker() if track else None
     on_read = tracker if track else factory_args.pop("on_read", None)
     factory = FakeSourceFactory(list(scripts), clock=VirtualClock() if virtual else None, on_read=on_read,
                                 **factory_args)
+    if factory.warm_up_frames is not None and workers == "thread":
+        product("skellycam.core.certify.opencv_rate")  # it copies WARM_UP_FRAMES at import: import it before the patch
+        rate_check = product("skellycam.core.camera.capture.rate_check")
+        monkeypatch.setattr(rate_check, "WARM_UP_FRAMES", factory.warm_up_frames)
     app = CaptureApp(monkeypatch, factory, workers=workers)
     app.tracker = tracker
     try:
