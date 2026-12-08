@@ -73,7 +73,7 @@ def exposure(factory, camera_id):
 
 
 def test_t_unx_96_a_new_server_restores_a_camera_that_a_killed_server_left_in_manual(monkeypatch, tmp_path):
-    """T-UNX-96: the first set writes the file (version 1, the USB IDs, no path); the record survives the server;
+    """T-UNX-96: the first set writes the file (version 2, the USB IDs, no path); the record survives the server;
     the new server's close restores auto -6, and the file is gone."""
     factory = FakeSourceFactory([FakeScript(controls=AUTO_BEFORE, keeps_controls=True)], clock=VirtualClock())
     camera_id = factory.camera_ids[0]
@@ -82,7 +82,7 @@ def test_t_unx_96_a_new_server_restores_a_camera_that_a_killed_server_left_in_ma
     try:
         open_all(first)
         entry = json.loads(path.read_text(encoding="utf-8"))
-        assert (entry["version"], entry["vendor_id"], entry["product_id"]) == (1, 0xFEED, 0)
+        assert (entry["version"], entry["vendor_id"], entry["product_id"]) == (2, 0xFEED, 0)
         assert entry["key"] == path.stem and len(entry["key"]) == 64 and "camera_id" not in entry
         assert entry["record"]["names"] == ["exposure"] and entry["record"]["before"]["exposure"] == [True, True, -6]
         text = path.read_text(encoding="utf-8").lower()
@@ -157,11 +157,11 @@ def test_t_unx_97_a_before_value_outside_the_range_of_the_camera_is_not_set(monk
 
 
 def test_t_unx_97_a_file_of_a_later_version_stays_and_is_not_used(monkeypatch, tmp_path):
-    """T-UNX-97, 4.7.1: a file of version 2 (a later app wrote it) is not used and stays as it is."""
+    """T-UNX-97, 4.7.1: a file of version 3 (a later app wrote it) is not used and stays as it is."""
     factory = FakeSourceFactory([FakeScript(controls=MANUAL_BEFORE, keeps_controls=True)], clock=VirtualClock())
     camera_id = factory.camera_ids[0]
     path = file_of(tmp_path, factory, camera_id)
-    text = entry_text(path, record_of([True, True, -6], [False, -4]), version=2)
+    text = entry_text(path, record_of([True, True, -6], [False, -4]), version=3)
     path.write_text(text, encoding="utf-8")
     app = server(monkeypatch, factory, tmp_path)
     try:

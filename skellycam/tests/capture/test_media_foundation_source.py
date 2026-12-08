@@ -90,7 +90,7 @@ def test_t_unx_78_the_restore_at_the_close_is_on_by_default():
     (exposure with the auto flag), before the flush, and read back: `restore_ok` true, `restore_failed` 0."""
     result = run_case("restore")
     sets, flush_at, calls = restore_sets(result)
-    assert sets == [["camera", 4, -6, 1], ["procamp", 9, 10, 2]], calls  # sorted by name: exposure, gain
+    assert sets == [["procamp", 9, 10, 2], ["camera", 4, -6, 1]], calls  # 11.5.3 item 4: gain, then exposure
     assert all(calls.index(["set", *item]) < flush_at for item in sets), calls
     data = result["diagnostics"]
     assert (data["restore_ok"], data["restore_failed"]) == (True, 0)
@@ -108,7 +108,7 @@ def test_t_unx_78_a_failed_restore_is_recorded_and_the_close_goes_on():
     (the flush and both shutdowns come)."""
     result = run_case("restore-fails")
     sets, _, calls = restore_sets(result)
-    assert sets == [["camera", 4, -6, 1], ["procamp", 9, 10, 2]], calls
+    assert sets == [["procamp", 9, 10, 2], ["camera", 4, -6, 1]], calls  # 11.5.3 item 4: gain, then exposure
     assert ["flush"] in calls and ["shutdown"] in calls and ["shutdown-object"] in calls
     data = result["diagnostics"]
     assert (data["restore_ok"], data["restore_failed"]) == (False, 1)
