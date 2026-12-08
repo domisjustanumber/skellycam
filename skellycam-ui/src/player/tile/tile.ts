@@ -70,10 +70,10 @@ const TEXTS: TileTexts = {
 
 const FONT_PX = 12;
 const PAD = 4;
-// --font-mono of skellycam-ui and freemocap-ui, at the weight of their body text; the generic face when the host
-// app does not bundle it (specs/player.md 8.4)
-const font = (px: number) => `500 ${px}px "JetBrains Mono Variable", monospace`;
-const STATE_LEFT = 28;   // CSS px: the state box starts right of the X of a preview tile (specs/player.md 8.4)
+// --font-sans of skellycam-ui and freemocap-ui, at the weight of their UI text; the generic face when the host app
+// does not bundle it (specs/player.md 8.4)
+const font = (px: number) => `500 ${px}px "Inter Variable", sans-serif`;
+const STATE_LEFT = 36;   // CSS px: the state box starts right of the X of a preview tile, 4 + 28 + 4 (specs/player.md 8.4)
 
 /** ImageDecoder, with the EXIF orientation undone: the tile shows the stored pixels (8.1). */
 export async function decodeJpeg(jpeg: Uint8Array): Promise<DecodedImage> {
@@ -111,6 +111,8 @@ export class Tile {
 
     constructor(canvas: HTMLCanvasElement, options: Partial<TileOptions> = {}, seams: {decode?: JpegDecoder; timing?: TileTimingHandle} = {}) {
         this.#canvas = canvas;
+        // tabular digits: the frame, time and rate boxes keep their width while the digits change (8.4)
+        if (canvas.style) canvas.style.fontVariantNumeric = 'tabular-nums';
         this.#decode = seams.decode ?? decodeJpeg;
         this.#timing = seams.timing;
         this.#options = {showLabel: true, timeFormat: 'timecode', ...options, texts: {...TEXTS, ...options.texts}};

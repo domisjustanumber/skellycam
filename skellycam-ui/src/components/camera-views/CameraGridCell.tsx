@@ -80,18 +80,22 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
         <div data-tile={cameraId} style={{ position: 'relative', width: '100%', height: '100%' }}>
             <CameraView cameraId={cameraId} />
 
-            {/* The X at the top left closes the camera, in each state (preview-4b.md 5.6, 2026-12-08) */}
-            <button
-                type="button"
-                className="button icon-button camera-tile-close"
-                aria-label={closeName}
-                title={busyText ?? closeName}
-                disabled={!canClose}
-                onClick={handleClose}
-                onMouseDown={stop}
-            >
-                <span className="icon" />
-            </button>
+            {/* The X at the top left closes the camera, in each state: the IconButton of the settings button, always
+                visible (preview-4b.md 5.6, 2026-12-08) */}
+            <div className="camera-tile-corner p-1">
+                <IconButton
+                    icon="close-icon"
+                    className="icon-size-28 camera-tile-close"
+                    label={closeName}
+                    disabled={!canClose}
+                    onClick={handleClose}
+                    onMouseDown={stop}
+
+                    tooltip={true}
+                    tooltipText={busyText ?? closeName}
+                    tooltipPosition="pos-right"
+                />
+            </div>
 
             {/* The search of this camera: a text box over the image, at full brightness */}
             {searching && (
@@ -101,7 +105,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
             {/* A failed or dead camera: its reason, with Retry and Close, in the middle */}
             {failed && (
                 <div className="camera-tile-error" role="alert" onMouseDown={stop}>
-                    <p className="text bg text-white">{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
+                    <p>{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
                     <div className="camera-tile-error-buttons">
                         <button type="button" className="button sm br-1 secondary" aria-label={t('retryCameraLabel', { label })}
                                 title={busyText} disabled={!canRetry || retrying} onClick={handleRetry}>

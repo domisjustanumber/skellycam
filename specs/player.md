@@ -1180,15 +1180,17 @@ overlay [SFF-737].
 | Camera | bottom left | `camera` (F5) |
 | Time | bottom right | `timeNs` as seconds with 3 decimals (`1.234s`), or as `HH:MM:SS:FF`, with FF = ⌊fraction of the second × `nominalFps`⌋ (F6, F8) |
 | Rate text | bottom right; one line above the time part when the time part shows (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)) | `rateText` as given |
-| Camera state | top left, 28 CSS px from the left edge: the X of a preview tile is in the corner (`preview-4b.md` 5.6) | the state text |
+| Camera state | top left, 36 CSS px from the left edge: the 28 CSS px X of a preview tile is 4 CSS px from the corner (`preview-4b.md` 5.6) | the state text |
 | Mark | middle, clearly visible | the mark text (Y4) |
 
 - `showLabel` turns the frame, camera and time parts on or off (F7). The rate text, the state and the
   mark stay visible.
-- The overlay has a fixed size in CSS pixels. Its text is `500 12px "JetBrains Mono Variable", monospace`: the face
-  of `--font-mono` of `skellycam-ui` and `freemocap-ui`, at the weight of their body text, and the generic face when
-  the host app does not bundle it. One line is 20 CSS px: the text with 4 CSS px above and below. Each part has a box of
+- The overlay has a fixed size in CSS pixels. Its text is `500 12px "Inter Variable", sans-serif`: the face of
+  `--font-sans` of `skellycam-ui` and `freemocap-ui`, at the weight of their UI text, and the generic face when the
+  host app does not bundle it. One line is 20 CSS px: the text with 4 CSS px above and below. Each part has a box of
   `rgba(0, 0, 0, 0.75)`. The frame part is `#00ff88`, the mark is `#ffcc00` and each other part is white (`#fff`).
+- The digits are tabular: the tile sets `font-variant-numeric: tabular-nums` on its canvas, so that the frame, time
+  and rate boxes keep their width while the digits change.
 - The tile asks `document.fonts.load` for its font when it starts, and draws again when the load ends, so that the
   first draw in the generic face does not stay. The tile imports no style file
   ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)).

@@ -502,29 +502,35 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
 [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md) (proposed).
 
 - **The X.** Each tile of a camera of the camera list has a button with an X at its top left corner, in each state.
-  It is 20 x 20 CSS px, one overlay line high, and it shows with no hover. Its X is 12 CSS px, the font size of
-  the state text beside it, in the white of that text (`#fff`) on the black of the overlay lines
-  (`rgba(0, 0, 0, 0.75)`) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). Its accessible name is
+  The owner asked on 2026-12-08: "The X close button must be thinner and re-use the same style as the Camera settings
+  button." The X is the `IconButton` of the settings button of the tile, with the icon `close-icon`: a 28 x 28 CSS px
+  button (`icon-size-28`) with a 20 x 20 CSS px icon (`icon-size-20`), the same classes and the same hover shade
+  [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). It is in a corner box of its own, 4 CSS px from the top and
+  the left edges (`p-1`), out of the hover header, so it shows with no hover. Its accessible name is
   `Close <camera list label>` (`closeCameraLabel`). A click, or Enter or Space when it has the focus, unticks the
   camera, with the same action as an untick of its row (`cameraSelectionToggled`). The panel then sends the close
   at once (`camera-requests.md` 1.8). The X is disabled when the tick box of the row is disabled (a recording, with
-  the tooltip "Stop the recording first"; a hung camera) and while its untick waits or runs. A tile of a camera
+  the tooltip "Stop the recording first"; a hung camera) and while its untick waits or runs. Its tooltip is its
+  accessible name, or "Stop the recording first" during a recording. A tile of a camera
   with no row has no X: no untick exists for it.
 - **The search box.** While the camera is `adjusting`, a text box with the text "Auto setting exposure..."
   (`autoSettingExposure`) shows in the middle of its tile, with `role="status"`. The image keeps its full
   brightness: no layer covers the tile. The box goes when the state changes.
 - **The error box.** A `failed` or `dead` camera (`connectionStatus` `error`) shows a red box
   (`--color-danger`) in the middle of its tile, with `role="alert"`. It holds the reason text of its row
-  ("Failed: <stage>: <reason>", `cameraFailed`) and two buttons. **Retry** (`retryCamera`, accessible name
+  ("Failed: <stage>: <reason>", `cameraFailed`) and two buttons, as wide as its text up to 90 % of the tile, with a
+  line height of 18 CSS px and one blank line (18 CSS px) above the buttons. **Retry** (`retryCamera`, accessible name
   `Retry <camera list label>`) sends the request of "Update Cameras" for this one camera: `camera_configs` with
   only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It is enabled when the
   row shows the hint "Click Update Cameras to retry.": the camera is ticked and no recording runs. **Close**
   (`closeCamera`, accessible name `Close <camera list label>`) does what the X does.
 - **The text styles.** The owner asked on 2026-12-08: "Take your text styling from freemocap for consistency. We
-  want a nice clean CSS based on upstream." The controls use the font variables `--font-sans` and `--font-mono` of
-  `styles/font.css`, which has them as `freemocap-ui` has them, and the shared classes. The search box is `text md`
-  in `--font-mono`, white on `rgba(0, 0, 0, 0.75)`, as the overlay text of the tile (player 8.4). The reason text
-  of the error box is `text bg text-white`. Retry and Close are `button sm br-1 secondary` with a `text md` label
+  want a nice clean CSS based on upstream." and "Otherwise your UI elements use a blocky monospace font that does
+  not match the sleeker, thinner font freemocap currently uses in it's ui". The texts of the tile use the UI face
+  of `freemocap-ui`: `--font-sans` (`'Inter Variable', sans-serif`, in `styles/font.css` as `freemocap-ui` has it)
+  at its UI weight 500 and 12 CSS px, also on the canvas (player 8.4). The search box is `text md`, white on
+  `rgba(0, 0, 0, 0.75)`, as the overlay text of the tile. The text of the error box is white (`#fff`, 5.1:1 on
+  `--color-danger`). Retry and Close are `button sm br-1 secondary` with a `text md` label
   [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The new keys are only in `en-english.json`. The other locale files fall back to English [Q8].
 - T-PRV-56 to T-PRV-64 test the tile controls.
@@ -1167,8 +1173,8 @@ order [Q5, Q7].
 - Steps: an update with a label with no time part, a rate text and the state `ready`; then a tile with a time part
   and a rate text.
 - Pass: the rate text ends at the right edge on the bottom line; the camera part is on the bottom line at the
-  left; the state box starts 28 CSS px from the left edge; with a time part, the time part keeps the bottom
-  right and the rate text is one line above it, at the right.
+  left; the state box starts 36 CSS px from the left edge (right of the X, 5.6); with a time part, the time part
+  keeps the bottom right and the rate text is one line above it, at the right.
 
 **T-PRV-63** (unit). The face of the overlay text of the tile ([player 8.4]) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
@@ -1176,8 +1182,9 @@ order [Q5, Q7].
 - Set-up: a real `Tile` on the fake canvas of `helpers.ts`; a fake `document.fonts` whose `load` waits until the
   test lets it end.
 - Steps: an update with the state `ready`; end the load; then a second tile that closes before its load ends.
-- Pass: the canvas font is `500 12px "JetBrains Mono Variable", monospace`; the tile asks `document.fonts.load`
-  for that font once; the end of the load draws the state text one more time; the closed tile does not draw.
+- Pass: the canvas font is `500 12px "Inter Variable", sans-serif`; the `font-variant-numeric` of the canvas is
+  `tabular-nums`; the tile asks `document.fonts.load` for that font once; the end of the load draws the state text
+  one more time; the closed tile does not draw.
 
 #### UI component tests
 
@@ -1319,22 +1326,23 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 The next two component tests are in the same file. Each one tests a later request of the owner of 2026-12-08 (5.6)
 [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
-**T-PRV-62** (component). The X is as large and as white as the state text.
+**T-PRV-62** (component). The X is built as the settings button of the tile.
 
-- Steps: set A to `ready`; take a screenshot of the X and of the first 36 CSS px of the state box, in CSS px.
-- Pass: the X is 20 x 20 CSS px (one overlay line); its brightest pixel is as white as the brightest pixel of the
-  state text (each channel 250 or more); the light pixels of the X (each channel 128 or more) are at least as high
-  as the light pixels of the state text, at most 20 px high and at least 10 px wide.
+- Steps: read the X and the settings button of the tile of A; hover each one.
+- Pass: the two buttons have the same classes (apart from `camera-tile-close` and `camera-settings-toggle`), size,
+  corner radius, padding and background, and their icons the same classes (apart from the icon name), size, fit and
+  filter; the X is 28 x 28 CSS px with a 20 x 20 CSS px icon and no mask; its icon has the class `close-icon`; the
+  hover gives the X the background of the hovered settings button.
 
-**T-PRV-64** (component). The text styles of `freemocap-ui`.
+**T-PRV-64** (component). The text face of `freemocap-ui` and the spacing of the error box.
 
-- Steps: read the font variables; set A to `adjusting`; set B to `failed` with a failure.
-- Pass: `--font-sans` is `'Inter Variable', sans-serif` and `--font-mono` is `'JetBrains Mono Variable', monospace`;
-  the search box has the font `"JetBrains Mono Variable", monospace`, 12px, weight 500, the colour white and the
-  background `rgba(0, 0, 0, 0.75)`; the canvas font of the tile of A is `500 <12 × devicePixelRatio>px
-  "JetBrains Mono Variable", monospace`; a face of `JetBrains Mono Variable` is `loaded`; the reason text of the
-  error box is 12px, weight 600, in `Inter Variable`; Retry and Close have the classes `button sm secondary` and a
-  label of 12px, weight 500.
+- Steps: read `--font-sans`; set A to `adjusting`; read the canvas of A; set B to `failed` with a failure.
+- Pass: `--font-sans` is `'Inter Variable', sans-serif`; the search box has the font `"Inter Variable", sans-serif`,
+  12px, weight 500, the colour white and the background `rgba(0, 0, 0, 0.75)`; a face of `Inter Variable` is
+  `loaded`; the canvas font of A is `500 <12 × devicePixelRatio>px "Inter Variable", sans-serif`, and its ten
+  digits have one width; the reason of the error box is in that font, white, with the line height 18px; the
+  space above the buttons is 18 CSS px or more; Retry and Close have the classes
+  `button sm secondary` and a label of 12px, weight 500.
 
 #### Benchmarks
 

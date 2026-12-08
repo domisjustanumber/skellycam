@@ -24,7 +24,7 @@ test('T-PRV-58 the rate text is at the bottom right; the camera part stays on th
     const rate = '30.0 fps';
     assert.deepEqual(at(calls, rate), [W - (rate.length * CHAR + 2 * PAD) + PAD, H - LINE / 2], 'the rate text ends at the right edge, on the bottom line');
     assert.deepEqual(at(calls, label.camera), [PAD, H - LINE / 2], 'the camera part is on the bottom line, also with a rate text');
-    assert.deepEqual(at(calls, 'ready'), [28 + PAD, LINE / 2], 'the state box starts 28 CSS px from the left edge');
+    assert.deepEqual(at(calls, 'ready'), [36 + PAD, LINE / 2], 'the state box starts 36 CSS px from the left edge, right of the 28 px X at 4 px');
     tile.close();
 });
 
