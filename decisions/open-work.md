@@ -38,6 +38,10 @@ task. Delete an item when its work is done. The PR that closes an item records t
     certify report (22.7). Q809: the 3c tests of `dom/3bc-tests` come later.
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): item 1
     (focus) and item 2 (gain) are not built; their spec replaces 11.5 and T-CAP-72 to T-CAP-78. No push before both.
+- **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the draw callback (Q1238) and the pause on one
+  group frame (Q1242, after 3c) are not built. `websocket-protocol.mdx` of the docs site and its 3 copies still give
+  camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
   - Q938 ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 10), test first: a check child that
     answers "works" and does not end gives `works` false, one WARNING (22.7 item 5; today T-CAP-175 asserts true).
   - Phase 8 puts Quick Sync back in live capture
