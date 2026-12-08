@@ -2787,6 +2787,8 @@ as a mode.
 | `<label>:control:autofocus` (dropped by Q624d) | After 3c: auto focus on, then off at the value that it reported; read back. | `reported`, `readback` | `record-only` (M-CAP-7 is open) |
 | `<label>:control:white-balance`, `<label>:control:power-line` (facts of `details.cameras` by Q624c) | After 3c: read only (cap 11.5). | `value`, `auto` | `record-only`; `not-run` with `control-absent` |
 
+The level `full` gets the native control tests, written after the release 2.0.0 pre and not before [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md) rule 4].
+
 ### 5.5 Start-up times and timestamps
 
 | Check | How | Numbers | Result |
