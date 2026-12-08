@@ -85,6 +85,24 @@ none. The answer of the user, word for word:
 2. **In.** `PROGRESS_GAP_S` is 0 in the certify tests. T-CERT-17 keeps the real gap and checks it.
 3. **In.** `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218.
 
+### 5. Q1283 to Q1290: what the speed lanes did not build
+
+On 2026-12-08 the supervisor asked Q1283 to Q1290, with the descriptions of the lanes. The answers of the user,
+word for word:
+
+- "Q1286 no - leave them as they are."
+- "Otherwise Q1283-1290 agree"
+
+1. **Q1283.** The certify thread-session tests keep the real wait of 1.1 s between two control reads.
+2. **Q1284.** T-CERT-15 keeps the real exit limit of 5 s.
+3. **Q1285.** The fake camera close of review2 N3 stays at 2.0 s.
+4. **Q1286.** The fixed waits of the recorder tests stay as they are.
+5. **Q1287.** The two other recorder tests over 10 s get the marker `recorder_slow`: the slow-stop signal test of
+   `test_take_end_cancel.py` and T-REC-31.
+6. **Q1288.** A small test lane adds a test that the control thread ends a hung camera process.
+7. **Q1289.** A small test lane adds a test that the video file writes each frame to disk at once.
+8. **Q1290.** T-CERT-151 keeps its real hang of 5 s.
+
 ## Reason
 
 These are the answers of the user. Rule Q912 needs them before a lane skips, loosens or drops a test. The merger
