@@ -8,9 +8,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   must refuse a PNG, GIF, WebP or SVG file and allow a chart, diagram or UI screenshot by its path; today it only
   prints a reminder. Its docstring and the `commit-files` skill change with it.
 - **An exact name lookup in `tools/check_other_systems.py`** (Q649): the user asked how the `certify-check` name
-  lookup can be exact. Today it takes the code spans of `specs/certify.md` with the form of a check name
-  ([ADR-K9B7](entries/K9B7-design-of-the-other-systems-rule-skill-and-check.md) item 6). The supervisor gives the
-  user the options; a later entry changes the lookup source.
+  lookup can be exact, and what an inexact lookup means. Today it takes the code spans of `specs/certify.md` with
+  the form of a check name ([ADR-K9B7](entries/K9B7-design-of-the-other-systems-rule-skill-and-check.md) item 6).
+  The supervisor gives the user the options; a later entry changes the lookup source.
 - **The index limit** is 24,000 characters (ADR-XT31). If the index fills again, give the user the bigger
   restructurings of decision 4 of [ADR-N2NH](entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md).
 - **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md), `specs/frame-ring.md`).
@@ -18,7 +18,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
     that the reader does not change in phase 2. A read into a reader buffer waits for the first BGR consumer.
   - Fact, 2026-11-18: the four-camera timing of step 2a ([evidence](evidence/four-camera-timing-of-step-2a-20261118.md)).
   - T-RING-49 (optional four-camera smoke test) is not written; the user runs it with cameras.
-  - T-RING-34 (Apple Silicon) waits for the certify suite (item 67).
+  - T-RING-34 (Apple Silicon) waits for the certify suite, not a run by hand (item 67).
   - M4 and M8 of 11.3 come before a performance number is fixed. Open questions: section 13.
 - **Phase 3 (Windows native capture)** ([ADR-2GS1](entries/2GS1-step-3a-choices-of-the-capture-code-and-its-fixes.md),
   `specs/windows-capture.md`).
@@ -83,9 +83,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - FreeMoCap and the skellycertify contract must learn `opencv_checks`
     ([ADR-V87Y](entries/V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)).
     After 2.0.0 pre: the native control tests of `full` (5.4).
-  - T-CERT-218 on macOS is not verified (macOS CI runs only on a PR). Low review points: on Linux and macOS,
-    assert the close count and that the kept process still runs at the return; `_kill` in `run.py` catches only
-    `NoSuchProcess`.
+  - T-CERT-218 on macOS is not verified (the macOS jobs run only on a PR (`test.yml`) or by hand). Low review
+    points: on Linux and macOS, assert the close count and that the kept process still runs at the return; `_kill`
+    in `run.py` catches only `NoSuchProcess`.
   - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
     `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
@@ -93,7 +93,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
   T-CERT-146 needs the contract file in the tests; the order of contract rule 16 (3.6.14). Low review findings:
   lines 181 and 188 of `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M
-  decided it); `known_cameras()` caches `{}` after a read error.
+  decided it); `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
   [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) proposed). Code: `git` as a resolved path on
@@ -149,7 +149,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   branch `dom/tools-import-no-product`. Next: the user's yes to push it, a PR to freemocap/project, a `pull` here.
   skellytracker's own session changes that repo to the rule (Q982, Q1005; 18 files); the kit PR may open first.
 - **ZEX9** ([ADR-ZEX9](entries/ZEX9-decisions-of-the-user-on-the-housekeeping-of-2026-11-25.md)) is `done` after the
-  CI result of its item 4 (it needs the macOS jobs, which run only by hand).
+  CI result of its item 4 (the macOS jobs run only on a PR (`test.yml`) or by hand).
 - **Exclusive access** ([ADR-5PAR](entries/5PAR-decisions-of-the-user-on-the-control-read-the-holder-and-the-exclusive-access-drafts.md)):
   the Windows lane writes the failing tests of `windows-capture.md` 21, then the code; Linux and macOS come with
   phase 7. Owed: `camera_shared` and `camera_control_changed` in `recorder.md` 6.6 and the skellyspecs format; three
