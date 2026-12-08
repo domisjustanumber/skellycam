@@ -6,7 +6,8 @@
 
 On 2026-12-08 a review examined the time of the test suite. The supervisor asked the user the questions below.
 Rule Q912 says that no test is skipped, loosened or dropped without an answer of the user. The answers below are
-those answers. The words of the user are word for word.
+those answers. Only the text in quotation marks is the words of the user, word for word. The item lists, the
+"Meaning" columns and the proposal are the descriptions of the supervisor.
 
 ### 1. Six coverage trade-offs
 
@@ -14,7 +15,7 @@ The supervisor gave the user a list of six coverage trade-offs. The answer of th
 
 - "add items 1, 3 and 4 as described, and leave items 2, 5 and 6 out?"
 
-The items:
+The items, as the supervisor describes them:
 
 1. **In.** The 1108-frame sample recording (marker `sample_data`) leaves the CI push runs. Line 62 of
    `.github/workflows/test.yml` gets `and not sample_data`. The full run before a push still runs it. The 222-frame
@@ -38,6 +39,8 @@ Question 1, word for word:
 > Phase 2 test lanes make? Each keeps every assert; it shortens a wait that the fake camera or the test itself
 > makes, not a product limit. Unticked items stay out.
 
+The "Meaning" column is the description of the supervisor.
+
 | Option | Ticked | Meaning |
 |---|---|---|
 | "Shorter fake hangs" | yes | The fake camera hangs for a shorter time than the 5 s `BOUNDED_CALL_LIMIT_S`, through a field of `FakeSourceFactory` or `FakeScript`. The tests of the product limit keep the 5 s hang. |
@@ -48,6 +51,8 @@ Question 1, word for word:
 Question 2, word for word:
 
 > Rule Q912: which of these REPLACE-OR-MOVE changes may the Phase 2 test lanes make? Unticked items stay out.
+
+The "Meaning" column is the description of the supervisor.
 
 | Option | Ticked | Meaning |
 |---|---|---|
@@ -61,23 +66,15 @@ The answer of the user, word for word:
 
 - "Agree with your proposal for phase 3"
 
-The proposal:
+The proposal, as the supervisor describes it:
 
 1. A small test classifier in `tools/`, with a tool test. It is built beside step 3c. It maps a change to the tests
    that the change must run.
 2. An import graph of the tests only if an audit shows waste.
 3. A pre-push stamp, CI job filters and a study of `pytest-xdist` wait until after the full run after step 3c.
 
-### The rules
-
-1. A Phase 2 test lane makes only these changes to a test:
-   - a change that keeps each check at the same strength or stronger;
-   - the items "In" of part 1;
-   - the ticked options of part 2.
-2. Each other shorter limit, window or bound stays out. A lane that wants one asks the user first (Q912).
-3. Phase 3 follows part 3.
-
 ## Reason
 
 These are the answers of the user. Rule Q912 needs them before a lane skips, loosens or drops a test. The merger
-of the Phase 2 lanes checks each test change against this entry.
+of the Phase 2 lanes checks each test change against this entry. The reading of these answers as lane rules is in
+[ADR-SE6K](SE6K-when-to-run-table-in-agents-md.md) (proposed).
