@@ -1,7 +1,6 @@
 # 0ZKW — First clean run of the step 4b preview benchmarks T-PRV-51 and T-PRV-52
 
-**Status:** evidence, 2026-11-26 (measured by the code lane of step 4b, Q869 of
-[ADR-BPP8](BPP8-answers-of-the-user-q864-to-q873-on-the-step-4b-code.md)).
+**Status:** evidence; used by [BPP8](BPP8-answers-of-the-user-q864-to-q873-on-the-step-4b-code.md), 2026-12-08 (commit to dom/log-absorb; was evidence, 2026-11-26 (measured by the code lane of step 4b, Q869 of [ADR-BPP8](BPP8-answers-of-the-user-q864-to-q873-on-the-step-4b-code.md))).
 
 ## Decision
 

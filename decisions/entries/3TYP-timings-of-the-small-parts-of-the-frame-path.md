@@ -1,8 +1,6 @@
 # 3TYP — Timings of the small parts of the frame path
 
-**Status:** evidence, 2026-11-23 (agent; one run of
-[`measure_capture_timing_parts.py`](../scripts/measure_capture_timing_parts.py) for
-[`specs/capture-timings.md`](../../specs/capture-timings.md) 3.2 and 5.3).
+**Status:** evidence; used by [8Z0Q](8Z0Q-choices-of-the-capture-timings-spec.md), 2026-12-08 (commit to dom/log-absorb; was evidence, 2026-11-23 (agent; one run of [`measure_capture_timing_parts.py`](../scripts/measure_capture_timing_parts.py) for [`specs/capture-timings.md`](../../specs/capture-timings.md) 3.2 and 5.3)).
 
 ## Decision
 
