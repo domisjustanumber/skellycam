@@ -2703,15 +2703,15 @@ Reasons:
 | T-CAP-49 | runs | no counterpart until phase 7 (b) | no counterpart until phase 7 (b) |
 | T-CAP-50 | runs | not applicable (g) | not applicable (g) |
 | T-CAP-51 | runs | no counterpart until phase 7 (a) | no counterpart until phase 7 (a) |
-| T-CAP-52 | runs | counterpart T-CAP-92 (phase 0) | counterpart T-CAP-92 (phase 0) |
-| T-CAP-53 | runs | counterpart T-CAP-94 (phase 0) | counterpart T-CAP-94 (phase 0) |
-| T-CAP-54 | runs | counterpart T-CAP-93 (phase 0) | counterpart T-CAP-93 (phase 0) |
-| T-CAP-55 | runs | counterpart T-CAP-96 (phase 0) | counterpart T-CAP-96 (phase 0) |
+| T-CAP-52 | runs | counterpart certify `<label>:opens`, `native-jpeg:*` (T-CAP-92 retired) | counterpart certify `<label>:opens`, `native-jpeg:*` (T-CAP-92 retired) |
+| T-CAP-53 | runs | counterpart certify `<label>:rate` (T-CAP-94 retired) | counterpart certify `<label>:rate` (T-CAP-94 retired) |
+| T-CAP-54 | runs | counterpart certify `<label>:rate:<mode>` (T-CAP-93 retired) | counterpart certify `<label>:rate:<mode>` (T-CAP-93 retired) |
+| T-CAP-55 | runs | counterpart certify light rule of certify.md 4.6 (T-CAP-96 retired) | counterpart certify light rule of certify.md 4.6 (T-CAP-96 retired) |
 | T-CAP-56 | runs | no counterpart until phase 7 (d) | no counterpart until phase 7 (d) |
-| T-CAP-57 | runs | counterpart T-CAP-97 (phase 0) | counterpart T-CAP-97 (phase 0) |
-| T-CAP-58 | runs | counterpart T-CAP-95 (phase 0) | counterpart T-CAP-95 (phase 0) |
+| T-CAP-57 | runs | counterpart certify `<label>:exposure:<base>` (T-CAP-97 retired) | counterpart certify `<label>:exposure:<base>` (T-CAP-97 retired) |
+| T-CAP-58 | runs | counterpart not applicable: no hot-unplug test (T-CAP-95 retired) | counterpart not applicable: no hot-unplug test (T-CAP-95 retired) |
 | T-CAP-59 | runs | no counterpart until phase 7 (d) | no counterpart until phase 7 (d) |
-| T-CAP-60 | runs | counterpart T-CAP-98 (phase 0) | counterpart T-CAP-98 (phase 0) |
+| T-CAP-60 | runs | counterpart certify `group:take-30` (T-CAP-98 retired) | counterpart certify `group:take-30` (T-CAP-98 retired) |
 | T-CAP-61 | runs | runs | runs |
 | T-CAP-62 | runs | runs | runs |
 | T-CAP-63 | runs | runs | runs |
@@ -2743,13 +2743,13 @@ Reasons:
 | T-CAP-89 | runs | runs | runs |
 | T-CAP-90 | runs | runs | runs |
 | T-CAP-91 | runs | runs | runs |
-| T-CAP-92 | not applicable: Windows runs T-CAP-52 | runs (phase 0) | runs (phase 0) |
-| T-CAP-93 | not applicable: Windows runs T-CAP-54 | runs (phase 0) | runs (phase 0) |
-| T-CAP-94 | not applicable: Windows runs T-CAP-53 | runs (phase 0) | runs (phase 0) |
-| T-CAP-95 | not applicable: Windows runs T-CAP-58 | runs (phase 0) | runs (phase 0) |
+| T-CAP-92 | not applicable: Windows runs T-CAP-52 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
+| T-CAP-93 | not applicable: Windows runs T-CAP-54 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
+| T-CAP-94 | not applicable: Windows runs T-CAP-53 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
+| T-CAP-95 | not applicable: Windows runs T-CAP-58 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
 | T-CAP-96 | not applicable: Windows runs T-CAP-55 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
-| T-CAP-97 | not applicable: Windows runs T-CAP-57 | runs (phase 0) | runs (phase 0) |
-| T-CAP-98 | not applicable: Windows runs T-CAP-60 | runs (phase 0) | runs (phase 0) |
+| T-CAP-97 | not applicable: Windows runs T-CAP-57 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
+| T-CAP-98 | not applicable: Windows runs T-CAP-60 | retired (item 10 of ADR-22EJ) | retired (item 10 of ADR-22EJ) |
 | T-CAP-99 | runs | runs | runs |
 | T-CAP-100 | runs | runs | runs |
 | T-CAP-101 | runs | runs | runs |

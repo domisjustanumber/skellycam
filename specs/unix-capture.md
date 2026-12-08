@@ -1,6 +1,6 @@
 # Linux and macOS native capture specification (V4L2 and AVFoundation)
 
-Status: draft 2 for the user, 2026-11-20. Spec and test list only: no product code and no test code
+Status: draft 3, 2026-12-08 (draft 2 of 2026-11-20 with the changes of the note of 2026-12-08). Spec and test list only: no product code and no test code
 exist for it. The decisions and rulings of the user that bind it are in
 [ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md).
 The choices of the agent are in
@@ -15,6 +15,16 @@ search, the 60 fps fall back and the USB link lookup, and the certify spec the o
 and of the record of checked models; this spec now points to them and keeps only what is specific to
 V4L2 and AVFoundation. The macOS controls follow the widest working route (4.4.6) [U].
 
+Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
+macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
+Native capture now turns on for a system, not for a camera model (4.9). A full run on a machine of the owner proves
+a system, and a quick pass then turns it on on another machine of that system. The full run tests the alternatives
+of [cert 10.9]. All code of both systems is written against fakes before the first visit, and the product turns on
+in two pushes (4.15). The three questions of section 9 are decided. Section 4.14 brings the spec up to date with the
+product features of Windows that came after draft 2. The choices of the agent for draft 3 are in
+[ADR-FS8V](../decisions/entries/FS8V-choices-of-the-phase-7-spec-update.md) (proposed). The spec gets a design
+review before any code [J83M 13].
+
 Note of 2026-11-25: section 4.13 and its tests in 6.9 (exclusive access of a camera, the RECORD priority, control
 events, the macOS configuration lock and in-use flag) are accepted by the user (Q813, [ADR-5PAR](../decisions/entries/5PAR-decisions-of-the-user-on-the-control-read-the-holder-and-the-exclusive-access-drafts.md)),
 [ADR-AA4X](../decisions/entries/AA4X-decisions-of-the-user-on-exclusive-access-of-a-camera.md). They land with
@@ -25,9 +35,8 @@ code. Ideally as much real code is implemented as possible now so a single test 
 information as possible and can be used there and then if the tests pass." [U] Thus the native
 sources are written now, without a Linux or macOS machine. Each fact that the code relies on is an
 assumption of section 2. Each assumption has a run-time check, a diagnostic key and a certify check.
-A certify run on a real system then confirms or refutes each one. When a camera model passes the gate
-of [cert 11.3] on a system (named checks of a full certify run at the base mode, item 2 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)),
-native capture is used for that model there at once (section 4.9).
+A certify run on a real system then confirms or refutes each one. When a certify report of a system passes by
+the rules of [cert 11.3], native capture is used on that system at once (section 4.9) [J83M 4 to 8].
 
 ## 0. How to read this spec
 
@@ -36,7 +45,11 @@ Marks:
 - **[U]**: a decision or ruling of the user ([ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md),
   [ADR-SC3Y](../decisions/entries/SC3Y-later-rulings-of-the-user-for-native-capture-on-linux-and-macos.md)).
 - **[A]**: a choice of the agent ([ADR-AT04](../decisions/entries/AT04-choices-of-the-linux-and-macos-capture-spec.md)). Section 8 lists each one.
-- **[Q n]**: written to the recommendation of question n of section 9. It **waits for the user**.
+- **[Q n]**: question n of section 9. The user accepted each recommendation on 2026-12-08 [J83M 13].
+- **[J83M n]**: rule n of [ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md),
+  a decision of the user of 2026-12-08. **[FS8V n]**: item n of
+  [ADR-FS8V](../decisions/entries/FS8V-choices-of-the-phase-7-spec-update.md), a proposed choice of the agent for
+  draft 3.
 - **[W x.y]**: section x.y of [`windows-capture.md`](windows-capture.md). **[W Dn]**, **[W Un]**,
   **[W Wn]**: a decision of that spec (its section 20). **[rec x.y]**: [`recorder.md`](recorder.md).
 - **[cert x.y]**: section x.y of [`certify.md`](certify.md). The certify spec owns each check name,
@@ -120,7 +133,9 @@ certify [U].
 | 7a (Linux) | `skellycam/core/camera/capture/v4l2/`: detection, `camera_id`, `supported_modes`, `V4L2Source` (MJPG, mmap streaming), manual exposure, gain, focus, white balance and power line read (section 4.3). 64-bit and 32-bit userspace: the layout is computed for the host (A-23) [U]. |
 | 7b (macOS) | `skellycam/core/camera/capture/avfoundation/`: detection, `camera_id`, `supported_modes`, `AVFoundationSource` (MJPG block buffers if M-5 holds), exposure through CoreMediaIO controls, permission state (section 4.4). macOS 12.3 and later [U]. |
 
-Each step has its own fake-layer tests (section 6). Its hardware validation is a certify run (6.7) [U].
+Each step has its own fake-layer tests (section 6). Its hardware validation is a certify run (6.7) [U]. The steps
+are the parts of the code. The product turns on in two pushes, each across 7s, 7a and 7b: push 1 the frame path,
+push 2 the control path [J83M 12]. Section 4.15 gives the build order and the code lanes.
 
 ### 1.3 Non-goals
 
@@ -701,8 +716,8 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
   size floor is in the shared code (`modes.py`, the whole-request check, the shared loop); it is [NV] on
   Linux and macOS until a certify report.
 - `CaptureWaitingPlace` of `source.py` serves both new sources (push sources).
-- The OpenCV source stays as the fallback on Linux and macOS until a camera model passes the gate of
-  [cert 11.3] on the system (4.9) [U].
+- The OpenCV source stays on each Linux and macOS system until a certify report of that system passes
+  [cert 11.3], and for each failing model of a system that is on (4.9) [J83M 4, 8].
 
 ## 4. The design
 
@@ -713,12 +728,13 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | `skellycam/core/camera/capture/bounded.py` | The bounded call of [W 6.6], moved out of `media_foundation/bounded.py` with no COM, with a limit argument (5 s default, 11 s for A-13). `media_foundation/bounded.py` keeps a wrapper that joins the MTA in each worker [A]. |
 | `skellycam/core/camera/capture/failure_codes.py` | The failure codes of 4.6.3. Pure. |
 | `skellycam/core/camera/capture/exposure_units.py` | The map of A-18, and the macOS route scales of 4.4.6. Pure. |
-| `skellycam/core/camera/capture/camera_checks.py` | The reader of the record of checked models of [cert 2.5] (4.9). It never writes the file. Pure file I/O. |
+| `skellycam/core/camera/capture/camera_checks.py` | The reader of the record of checked models of [cert 2.5], of the shipped evidence file and of the fallback file, and the pure function `system_state` (4.9). It never writes a file. Pure file I/O. |
+| `skellycam/core/camera/capture/native_fallbacks.py` | The writer of the fallback file of 4.9, for the main process only [FS8V 1]. |
 | `skellycam/core/camera/capture/v4l2/` | Linux only at run time. `abi.py` (ctypes structs and ioctl numbers computed for the host (A-23), and constants; ported from linuxlib, whose LP64 reference values become test values); `device.py` (the seam: `V4L2System`, with the real calls `os.open`, `fcntl.ioctl`, `mmap`, `select.poll`, `os.close`, and sysfs reads under a root path); `detect.py`; `controls.py`; `errors.py` (errno to code, pure); `source.py` (`V4L2Source`). |
 | `skellycam/core/camera/capture/avfoundation/` | macOS only at run time. `layer.py` (the seam: `AVLayer`, and `PyObjCLayer`, the real calls); `detect.py`; `controls.py` (CoreMediaIO); `errors.py` (AVError name to code, pure); `source.py` (`AVFoundationSource`). |
 | `skellycam/tests/capture/fake_v4l2.py`, `fake_avfoundation.py` | The fake layers of 6.2. |
 
-Import rule [A, Q 1]. `media_foundation/` is Windows only [U]; Linux and macOS each get their own
+Import rule [A, Q 1, decided: J83M 13]. `media_foundation/` is Windows only [U]; Linux and macOS each get their own
 folder [U]. `v4l2/` runs only on Linux and `avfoundation/` only on macOS. Each of their modules imports
 only the standard library at module level: `fcntl`, `mmap` and `select.poll` load inside
 `V4L2System` methods; `objc` and the PyObjC frameworks load inside `PyObjCLayer.__init__`. Thus the
@@ -778,7 +794,8 @@ fake-layer tests run on Windows, Linux and macOS, as the parity ruling asks [U].
 8. `CameraDeviceInfo` gets `backend` (`v4l2`, `avfoundation`, `media-foundation`), `id_source`,
    `has_serial`, `evidence` (`verified`, `known-bad`, `unknown`) and `checked` (from the record of
    [cert 2.5] for its model on this OS key). `usb_link` comes from [req 3.2, 3.4]. The status gets `system_evidence` [cert 11.3]. The app uses them
-   for the prompt to run certify [cert 11.4].
+   for the prompt to run certify [cert 11.4]. The status also gets `native_capture` and, for each camera,
+   `native_fallback` (4.9) [J83M 8].
 9. The `camera_id` hash stays the function of today; its input changes on Linux and macOS (A-2,
    M-2). Each Linux and macOS camera gets a new ID one time, as on Windows [W D11] [U].
 
@@ -849,17 +866,25 @@ back [W D20, W 6.8].
 | `exposure` (a value) | `V4L2_CID_EXPOSURE_AUTO` = 1 and `V4L2_CID_EXPOSURE_ABSOLUTE` = A-18 value, in one `S_EXT_CTRLS`, menu first | log2 s outside, 100 µs inside |
 | `exposure` (`auto: true`) | Never sent: the camera's own auto exposure is never set (4.5) [U], except by the restore at the close (4.7) [U] | — |
 | `gain` | `V4L2_CID_AUTOGAIN` = 0 when present, then `V4L2_CID_GAIN` | raw |
-| `focus` | `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE`; with `auto: true`, `V4L2_CID_FOCUS_AUTO` = 1 | raw |
+| `focus` | `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE` only when a value is due by [W 11.5.2] item 4; never `V4L2_CID_FOCUS_AUTO` = 1, except by the restore (4.7) | raw |
 | `white_balance`, `power_line` | read only | raw, menu |
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
 - A control with the flag `inactive` or `disabled` at a set gives `control-failed` [A].
-- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
-  proposed) replaces the `focus` row with `auto: true`: the camera's own auto focus is never set, except by the
-  restore at the close (4.7). At each open the source sets `V4L2_CID_FOCUS_AUTO` = 0. With `focus` null it then keeps
-  the current `V4L2_CID_FOCUS_ABSOLUTE`; with a value it sets that value. The same rule applies to
-  `V4L2_CID_AUTOGAIN` and `V4L2_CID_GAIN`. This is [NV]: phase 7 builds it, T-UNX-24 takes the cases, and the
-  certify checks `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
+- Focus and gain (push 2, 4.15) follow the rules of [W 11.5] with no change [J83M 12] [AP5N 1 to 17]: auto focus
+  and the camera's own auto gain off at each open; one write rule at each open, also at a reopen (a write only when
+  the read differs from the wanted state); a value outside the range clamped, with a log line; a reopen keeps focus
+  and gain (`close(keep=("focus", "gain"))` and `kept_before`); the restore at the last close in the order focus,
+  gain, exposure; no rate check after a live change of focus, and the rate check after a live change of gain. The
+  differences on V4L2 [FS8V 11]:
+  - The auto flag is its own control. The open sets `V4L2_CID_FOCUS_AUTO` = 0 and `V4L2_CID_AUTOGAIN` = 0 with no
+    value. Media Foundation must write a value with the manual flag [W 11.5.2 item 4]; V4L2 does not. When a value
+    is due, it goes in the same `S_EXT_CTRLS` after the auto control, as the exposure menu does (A-17).
+  - `control_ranges()` gives `minimum`, `maximum`, `step` and `default_value` of `VIDIOC_QUERY_EXT_CTRL`, and auto
+    supported when the auto control is listed.
+  - `takes_focus_gain` is false in push 1 and true from push 2 (4.15).
+  - This is [NV]: T-UNX-24 takes the cases, and the certify checks `<label>:auto-off:af`, `<label>:control:focus`
+    and `<label>:control:gain` give the result.
 
 #### 4.3.6 Errors
 
@@ -992,7 +1017,7 @@ holds one value. The source maps each value onto the ordered scale of the route:
 |---|---|---|
 | `exposure` (a value) | The chosen route: `fcam` = 0, then `fcnv` (A1), `fcnd` (A3) or `fcna` = 1 and `fcav` (A2); and AVFoundation `exposureMode = locked` when `isExposureModeSupported(.locked)`, so that AVFoundation does not apply its own auto mode again [R macctl §1 item 3] | `no_manual_exposure` [U] |
 | `gain` | The chosen route, `fcam` = 0 | absent |
-| `focus` | The chosen route, `fcam` = 0; with `auto: true`, `fcam` = 1 | absent |
+| `focus` | The chosen route, `fcam` = 0; a value only when one is due by [W 11.5.2] item 4; `fcam` = 1 only by the restore (4.7) | absent |
 | `white_balance`, `power_line` | CoreMediaIO read, if published | absent |
 
 - The source finds the CoreMediaIO device whose `kCMIODevicePropertyDeviceUID` equals `uniqueID`
@@ -1002,10 +1027,11 @@ holds one value. The source maps each value onto the ordered scale of the route:
   again [R macctl §1 item 3] [W D20].
 - `fcam` = 1 for exposure is never set, except by the restore at the close (4.7) [U].
 - Each set and get records its `OSStatus` (D-4).
-- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
-  proposed) replaces the `focus` row with `auto: true`: `fcam` = 1 for focus is never set, except by the restore at
-  the close (4.7). At each open the source sets focus `fcam` = 0 and keeps the current value when `focus` is null.
-  The same rule applies to gain. This is [NV]: phase 7 builds it, T-UNX-48 takes the cases, and the certify checks
+- Focus and gain (push 2) follow [W 11.5] as on Linux (4.3.5) [AP5N 1 to 17]. The differences on macOS
+  [FS8V 11]: the auto flag is `fcam` of the chosen route, set to 0 with no value; `control_ranges()` gives the
+  range of the route (`fcnr` for A1, `fcar` for A2, `fcdr` for A3) with no `default` (no CoreMediaIO property gives one [NV]) and
+  auto supported when `fcam` is settable; a control with no working route is absent (4.4.6), as a control that
+  the camera does not have. This is [NV]: T-UNX-48 takes the cases, and the certify checks
   `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
 
 #### 4.4.7 Close (M-17)
@@ -1180,14 +1206,14 @@ tests that change.
 | D-2, D-3 | `frame_log`: rows `[source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused]`, `bytesused` negative when the error flag is set; certify computes `grain_ms` and `jitter_p95_ms` from it | yes | sequence null when absent | sequence null |
 | D-3 | `frames`, `sequence_available`, `sequence_gaps`, `sequence_lost`, `discontinuity_flags`, `error_flag_frames`, `zero_bytes`, `drops_reported`, `poll_timeouts`, `format_changes`, `long_intervals` (intervals over 1.5 periods of the mode rate since the open), `long_intervals_with_seq_gap` (those with a sequence gap); for the last start-up rate check of the open (not built, [cert 3.5.6]): `rate_window_frames`, `rate_interval_p95_ms`, `rate_interval_max_ms`, `rate_interval_max_end_ns` (`perf_counter_ns`), `rate_long_intervals`, `rate_luma_mean` (the mean grey value of the last frame of the window at 1/8 size) | yes | yes | yes; null: `sequence_gaps`, `sequence_lost`, `long_intervals_with_seq_gap` (no sequence number), `error_flag_frames` (no error flag), `drops_reported` (no drop report; a drop gives `discontinuity_flags`) |
 | D-4 | For each control `c` of `exposure`, `gain`, `focus`, `white_balance`, `power_line`: `c_present`, `c_min`, `c_max`, `c_step`, `c_default`, `c_auto_supported`, `c_native_id`, `c_value` (native), `c_auto`, `c_set_rc`, `c_get_rc`, `c_before`, `c_before_auto`; `c_route_proven`; and `exposure_unit` (`log2-s`, `100us`, `seconds`, `ev`, `native`, `native-data`, `none`), `exposure_native_at_m7`, `control_path` (`v4l2`, `cmio-native`, `cmio-absolute`, `cmio-native-data`, `avf-lock`, `ep0`, `iam`, `ks`, `none`), `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s`, `restore_ok`, `restore_failed` (4.7) | yes | yes | yes; `c_min` to `c_auto_supported` from `GetRange` on the IAM route, null on the KS route; null: `c_set_rc`, `c_get_rc`, `c_route_proven`, `exposure_native_at_m7`, `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s` (step 3c and certify) |
-| D-5 | `fail_code`, `native_code` (a number), `native_domain` (`errno`, `hresult`, `nserror`, `osstatus`, `ioreturn`), `call` (4.6.3), `fail_stage`, `failed_calls`, `busy_call`; not built [cert 3.5.3]: `first_fail_code` (the code of the first failure of the open, kept when a later hang gives `hung`; the source also keeps the native code of the first failure that had one), `exit_code` (the main process fills it when the camera process ended, as it fills `fail_code`; null while the process runs) | yes | yes | yes |
+| D-5 | `fail_code`, `native_code` (a number), `native_domain` (`errno`, `hresult`, `nserror`, `osstatus`, `ioreturn`), `call` (4.6.3), `fail_stage`, `failed_calls`, `busy_call`; `call_ms` (the time of the call that failed), `ioctl_request` and `ioctl_size` (Linux: the request number and the struct size that the source sent in that call, A-23), `native_selector` (macOS: the CoreMediaIO property code of that call, as a number) [FS8V 4]; not built [cert 3.5.3]: `first_fail_code` (the code of the first failure of the open, kept when a later hang gives `hung`; the source also keeps the native code of the first failure that had one), `exit_code` (the main process fills it when the camera process ended, as it fills `fail_code`; null while the process runs) | yes | yes | yes |
 | D-6 | `t_enumerate_ms`, `t_open_ms`, `t_set_mode_ms`, `t_buffers_ms`, `t_stream_on_ms`, `t_first_frame_ms`, `t_controls_ms`, `t_close_ms` | yes | yes | yes |
 | D-7 | `id_source` (`serial`, `id-path`, `unique-id`, `mf-link`), `has_serial` | A-2 | M-2 | `mf-link` |
 | D-8 | `access` (`seat-acl`, `video-group`, `root`, `none`); `tcc` (`granted`, `denied`, `restricted`, `not-determined`); `center_stage`, `portrait`, `studio_light`, `reactions`, `edge_light` | `access` | `tcc`, effects | null |
 | D-9 | `usb_alt` (`usb_link` is in the detection result, [req 3.2]) | sysfs (A-22) | null | null |
 | D-10 | `decoded_by_skellycam`, `encoded_by_skellycam` (the shared loop) | yes | yes | yes |
 | D-11 | `sha256_00` to `sha256_29` and `sha256_frame_00` to `sha256_frame_29` (the `source_frame_number` of each hashed frame), `sha256_trigger` (`ready`, `recording`), `dht_inserted`, `dqt_sha256`, `dqt_distinct` (distinct DQT hashes over the 30 frames), `dht_present` (a DHT in the camera's bytes) (the shared loop) | yes | yes | yes |
-| Linux | `kernel`, `driver`, `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes` | yes | null | null |
+| Linux | `kernel`, `driver`, `driver_version` (the `version` field of `VIDIOC_QUERYCAP`) [FS8V 4], `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes` | yes | null | null |
 | macOS | `macos`, `subtypes`, `notifications_seen`, `sync_clock_is_host`, `modes_listed`, `mjpg_sizes` | null | yes | null |
 
 D-2 on Media Foundation [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md): the source reads only `IMFSample::GetSampleTime` (`sample_ns` = 100 x
@@ -1463,33 +1489,88 @@ No thread spins [W 4.3].
 
 ### 4.9 Source selection [U]
 
-- Settings: `SKELLYCAM_LINUX_CAPTURE` (`opencv`, `v4l2`) and `SKELLYCAM_MACOS_CAPTURE` (`opencv`,
-  `avfoundation`), on the model of `SKELLYCAM_WINDOWS_CAPTURE` [W 14.2] [A]. A wrong value gives an
-  error that names the allowed values.
-- The source of a camera is the first that applies [U]:
-  1. The setting, when it is set.
-  2. The record of checked models of [cert 2.5]: a `full` row of the model with the camera's backend,
-     ABI and current OS key, in which each turn-on check that [cert 11.3] names passed [U]. The
-     summary result of the row does not decide.
-  3. A `verified` row of the shipped evidence file [cert 11.2] for the model, the backend, the OS key
-     and the ABI.
-  4. Else OpenCV.
+This section applies rules 4 to 8 of J83M. Changed on 2026-12-08: native capture turns on for a system, not for a camera model [J83M 6]. This replaces the
+turn-on for each camera model of rule 1 of
+[ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md). [cert 11.3] owns the
+pass rules of a report. This section gives the order in the product, the step back to OpenCV and what the UI gets.
 
-  Native capture turns on for each camera model only. A `verified` OS key in `systems` of the
-  evidence file turns on nothing by itself [ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md).
-- A failed exposure, gain or focus check in that row does not block native capture. A control whose
-  routes all have the result `no` is absent in the UI, and on Linux a camera whose exposure routes are
-  all `no` gets the warning `no_manual_exposure` (4.5) [U]. A control with an `unproven` route is
-  offered [cert 2.5] [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
-- A new OS version is a new OS key: each model is unchecked again [U].
-- Certify writes the record; the source only reads it (`camera_checks.py`). The certify spec owns its
-  file, rows, key and levels [cert 2.5] [U]. A missing file, a file that cannot be read and a file
-  that does not parse count as no rows; `camera_checks.py` logs that one time [cert 2.5].
-- A camera whose native open fails with `no-native-jpeg`, or whose evidence row is `known-bad` for the
-  native backend, opens with OpenCV when the default (not the setting) chose native [U]. The status
-  shows `backend: opencv`.
-- Certify always uses the native source, and the per-camera OpenCV fallback never runs inside certify
-  [U]. Inside certify the source does not read the record: it tries each control again [cert 2.5].
+- **Settings.** `SKELLYCAM_LINUX_CAPTURE` (`opencv`, `v4l2`) and `SKELLYCAM_MACOS_CAPTURE` (`opencv`,
+  `avfoundation`), on the model of `SKELLYCAM_WINDOWS_CAPTURE` [W 14.2] [A]. A wrong value gives an error that names
+  the allowed values.
+- **The system** is the backend, the ABI and the OS key of [cert 11.2] (Linux: the kernel major and minor version;
+  macOS: the major version) [J83M 6]. A new OS version is a new key: the system is unchecked again. No system is on
+  in advance [J83M 4].
+- **The state of the system** on this machine, the first rule that applies (`camera_checks.system_state`, pure)
+  [FS8V 1]:
+  1. The setting, when it is set: `on` or `off` with the reason `setting`.
+  2. Inside certify: always the native source [U]; certify reads no row [cert 2.5].
+  3. A shipped `systems` row of the key with `known-bad`: `off`, reason `known-bad` [J83M 4].
+  4. The newest local `pipeline` row of the key (by `written_utc`, at each level) has `turn_on` `fail`: `off`,
+     reason `failed-locally` [J83M 4].
+  5. A local full pass of the system [cert 11.3]: `on`, reason `local-full` [J83M 5].
+  6. A shipped `verified` `systems` row of the key and a local quick `pipeline` row with `turn_on` `pass`: `on`,
+     reason `verified-and-quick` [J83M 5].
+  7. A shipped `verified` row with no local pass: `off`, reason `quick-needed`.
+  8. Else `off`, reason `unchecked`.
+  The step of a system that is on is the lowest of: the `native_step` of the row that turned it on, and the step
+  of the code (4.15). Step `frames` turns on the frame path only (4.15) [J83M 12].
+- **The source of a camera.** On a system that is `off`, each camera uses the OpenCV source. On a system that is
+  `on`, each camera uses the native source, except a failing model, which uses the OpenCV source [J83M 8]. A model
+  that no report covers uses the native source at once [J83M 8]. A model is failing on this machine when one of
+  these is true, and no local model row with `turn_on` `pass` is newer than it [FS8V 1]:
+  - its newest local model row of the key has `turn_on` `fail` [J83M 7];
+  - the shipped `systems` row of the key lists it in `failing_models` [J83M 7];
+  - the shipped `cameras` row of the model is `known-bad` for the key;
+  - a row of the fallback file below has it.
+- **The step back to OpenCV at an open [J83M 8] [FS8V 1].** On a system that is on (not by the setting, not inside
+  certify), a native camera that fails before its first `ready` with a code of the list below goes back to OpenCV
+  one time:
+  - The codes: `open-failed`, `no-mode`, `first-frame-timeout`, `no-native-jpeg`, `usb-bandwidth`, `stream-error`,
+    `format-changed`, `control-failed` at the open, `not-ready`, `hung`, `stalled`, `process-ended`, and `rate-low`
+    or `rate-high` of the start-up rate check (see the exceptions below). Not on the list (they are not a fault of
+    the native route): `camera-in-use`, `no-access`, `no-permission`, `not-found`, `device-removed`,
+    `below-floor`, `previous-process-alive`, `start-method-fork`.
+  - Exceptions of the rate check [FS8V 12]: a `rate-low` of a camera in `MANUAL` is the value of the person, not
+    the route: it stays a failure with the text of [req 1.5a], with no step back. In push 1 (no exposure control),
+    a `rate-low` whose `rate_luma_mean` (D-3) is below `DARK_LUMA` [cert 4.6] is the light: the camera opens with
+    OpenCV for this open only, and no row is written.
+  - The camera process closes the native source (with the restore of 4.7, unless the code is a wedge code), then
+    opens the OpenCV source in the same process, one time, and goes on with the start-up of [W 9.1]. A wedge code
+    (`hung`, `stalled`, `process-ended`) opens nothing: the camera is `dead` (the Kiyo Pro wedge rule, [cert 10.7]
+    item 5), and the next apply after a replug uses OpenCV.
+  - The main process writes the row of the model into the fallback file at once, before the reopen.
+  - The camera status gets `native_fallback`: `{"code": <code>, "stage": <stage>}`. `backend` is `opencv`.
+- **No loop [FS8V 1].** A model goes from the native source to the OpenCV source at most one time on a machine. It
+  goes back to the native source only after a certify run on this machine that gives the model `turn_on` `pass`
+  (quick or full), newer than its fallback row. No timer, no count and no retry brings it back. A camera process
+  never opens the native source again after its step back.
+- **The fallback file** [FS8V 1]. `native_fallbacks.json` in the skellycam base folder, beside
+  `camera_checks.json`. The main process of the app is its only writer; certify and the source only read it.
+  `{"format": 1, "rows": [{"device": "vvvv:pppp", "backend": "v4l2", "os_key": "7.0", "abi": "lp64",
+  "code": "no-native-jpeg", "stage": "start stream", "written_utc": "..."}]}`. One row for each key; a newer row
+  replaces the older one. The write is a temporary file and `os.replace`, as in 4.7.1. A missing or damaged file
+  counts as no rows, with one log line. A camera with no USB ids has the `device` `nousb:<raw name>` of [cert 2.5].
+  The file holds no path, no serial number and no `camera_id`.
+- **A later failure [J83M 4].** When a later certify run on this machine fails for the system (rule 4 above), or a
+  release ships the key as `known-bad` (rule 3), the system goes back to OpenCV at the next group creation. The app
+  shows the message. A group that is open keeps its sources until it closes.
+- **What the UI gets [FS8V 9].** The status of the group gets `native_capture`: `{"state": "on" | "off", "reason":
+  <reason of the rules above>, "step": "frames" | "controls" | null}`; `null` on Windows. Each camera gets
+  `backend` and `native_fallback` (or `null`). The app texts are proposed, and they wait for the owner:
+  - a camera with `native_fallback`: "Native capture failed on this camera (<code>). It now uses OpenCV. Run the
+    camera check and send the report.";
+  - `off` with `failed-locally` or `known-bad`: "Native capture is off on this system: the last camera check
+    failed. SkellyCam uses OpenCV.";
+  - `off` with `unchecked` or `quick-needed`: the prompt of [cert 11.4].
+- **Controls.** A failed exposure, gain or focus check does not block native capture. A control whose routes all
+  have the result `no` is absent in the UI, and on Linux a camera whose exposure routes are all `no` gets the
+  warning `no_manual_exposure` (4.5) [U]. A control with an `unproven` route is offered [cert 2.5]
+  [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md). In push 1 no control is set (4.15).
+- **The record.** Certify writes `camera_checks.json`; the source only reads it (`camera_checks.py`). The certify spec
+  owns its file, rows, key and levels [cert 2.5] [U]. A missing file, a file that cannot be read and a file that does
+  not parse count as no rows; `camera_checks.py` logs that one time [cert 2.5].
+- Certify always uses the native source, and the step back to OpenCV never runs inside certify [U]. Inside certify
+  the source does not read the record: it tries each control again [cert 2.5].
 - Detection is always native (4.2 item 7).
 
 ### 4.10 Main-process stall watch [U]
@@ -1762,6 +1843,65 @@ M-11 allowed sharing: "the source never fails for sharing alone". Q787 reverses 
 - 4.4.2 step 5 and 4.4.7: the configuration lock is held from the start to the close.
 - Table 4.4.8: `AVErrorDeviceLockedForConfigurationByAnotherProcess` at the open gives `camera-in-use`.
 
+### 4.14 Features of the product after draft 2 [J83M 13] [FS8V 13]
+
+Draft 2 came before these features of the product and of the Windows spec. This table gives, for each one, the
+rule on Linux and macOS: the same rule, a Linux or macOS form, or later. The Windows text is the rule; this table
+gives only the differences.
+
+| Feature | Rule | Linux | macOS |
+|---|---|---|---|
+| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is `v4l2:port:<interface>` (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
+| Focus and gain: auto off at the open, restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | push 2 | the form of 4.3.5 | the form of 4.4.6 |
+| `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | optional source calls | from push 2; in push 1 `takes_focus_gain` is false and `control_ranges()` is absent | the same |
+| Exclusive access ([W 21], 4.13) | phase 7 | push 1: the RECORD priority and the `EBUSY` rules (4.13.1 items 1, 2, 4, 6); push 2: the control events (item 3) | push 1: the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
+| A hung camera: the mode read of a detection hangs ([W 7.6] items 16 to 19, `hung_camera_ids`) | shared code of the detection | same rule; the hang is in the detection child (A-13, T-UNX-09). The form of the release: Linux and macOS have no device notification, so a Detect whose listing no longer has the camera (the sysfs node and its USB device are gone) releases it, as the removal notification does on Windows | the same; the listing is the discovery session (M-1) |
+| Device notifications and the automatic rescan ([W 7.6]) | Windows | later: Detect stays the only rescan (Q1059 of [W 7.6]) | later |
+| The capture timings ([`capture-timings.md`](capture-timings.md) 5.4) | the steps of the Media Foundation source | same; `camera_sample_copy` is the copy of 4.3.3 step 3 | same; `camera_sample_copy` is the copy of 4.4.4 step 3 |
+| The host API: `CameraGroup.ring_snapshot()`, `FrameRingReader.first_group_frame` ([`host-api.md`](host-api.md)) | shared code of the loop, the gate and the ring | same: a source supplies nothing more than `CapturedFrame` | same |
+| The Quick Sync check, the YUY2 and NV12 encode ([W 13], [W 22]) | Windows | n/a in phase 7: MJPG only (1.3) | n/a |
+
+Not verified: whether the product code of the base of this draft holds the restore record of version 2,
+`takes_focus_gain` and `control_ranges()`. The spec of step 3c states them; they land with the code lanes of step
+3c, before phase 7 [J83M 1].
+
+### 4.15 Build order and code lanes [J83M 12] [FS8V 14]
+
+All code of both systems, the frame path and the control path, is written against fakes on Windows before the
+first visit [J83M 12]. The product turns on in two pushes, each with its push on the word of the user [J83M 2, 12]:
+
+- **Push 1, the frame path:** detection, the modes, the open and the close, the frames, the times, the sequence,
+  the start-up rate check, exclusive access of 4.14, the selection and the step back of 4.9, the diagnostics. A
+  native source of push 1 has the control surface of the OpenCV source: `searches` false, `takes_focus_gain`
+  false, no `exposure_range()`, and `set_controls` refuses each name. It sets no control and restores nothing. The
+  exposure stays as the camera has it, and the UI gives the exposure row of [req 1.7]. The certify rows write
+  `native_step` `frames`.
+- **Push 2, the control path:** the exposure map and scales (A-18, 4.4.6), manual exposure and the search of
+  [req 1.3], focus and gain (4.14), the restore of 4.7, the control events of 4.13.1. The certify rows write
+  `native_step` `controls`.
+
+Before the first visit, the certify lane builds the three sign-off checks of [cert 3.6.4] and tests them on Windows
+[J83M 9]. A lane marked "camera safety" keeps the full review process (a design review before the build, the
+mutation runs); each other lane has the short process of the lane rules.
+
+| Lane | Push | Files | Fakes | Tests first | Camera safety |
+|---|---|---|---|---|---|
+| L0 sign-off checks | before both | `skellycam/core/certify/` (`<label>:cycles`, `group:cycles`, `group:take-30`, `group:contention`, `group:open`) | the fake sources of the certify tests | the T-CERT rows of [cert 3.6.11] for these checks | yes: the cycles open a camera many times |
+| L1 shared selection | 1 | `camera_worker.py` (`select_capture_source`, the step back), `camera_checks.py` (`system_state`), `native_fallbacks.py`, `capture/bounded.py`, the status fields, the D-5 keys, `rate_luma_mean` | fake rows and files, the fake source | T-UNX-61, 62, 64, 66, 67, 70, 113 to 118 | yes: the step back closes a camera and opens it again |
+| L2 Linux frame path | 1 | `v4l2/abi.py`, `device.py`, `detect.py`, `errors.py`, `source.py` | `FakeV4L2System` | T-UNX-01 to 03 and 30 first; then 04 to 20, 26, 28, 29, 102, 104, 119 | yes |
+| L3 macOS frame path | 1 | `avfoundation/layer.py`, `detect.py`, `errors.py`, `source.py`; the pins of 7.2 | `FakeAVLayer` | T-UNX-63 first; then 31 to 39, 41 to 46, 50, 52 to 58, 105 to 107, 119 | yes |
+| L4 certify for push 1 | 1 | `skellycam/core/certify/`: the native detection on Linux and macOS, `turn_on`, `written_utc` and `native_step` in the record, phase P, the probes of [cert 10.7] and [cert 10.9], `details.native` | the fake layers of L2 and L3 | T-CERT-224 to 227; the items of [ADR-13BB](../decisions/entries/13BB-decisions-of-the-user-on-the-dark-rule-the-light-data-and-the-phase-7-items.md) rule 3 | yes: the endpoint-0 probes and the alternatives |
+| L5 runners and build | 1 | the CI markers of 4.11 | none: real runners | T-UNX-80 to 88 | no |
+| L6 Linux controls | 2 | `v4l2/controls.py`, `exposure_units.py`, the control events | `FakeV4L2System` | T-UNX-21 to 25, 27, 65, 103 | yes |
+| L7 macOS controls | 2 | `avfoundation/controls.py`, `exposure_units.py` | `FakeAVLayer` | T-UNX-40, 47 to 49, 51, 59, 60, 90, 108 | yes |
+
+Parallel work: L0 starts first, and it runs beside the others. L1 fixes the shared interfaces (the D-5 keys, the
+status fields, the record fields); then L2, L3, L4, L6 and L7 run in parallel (L6 after L2, L7 after L3, on the
+same fakes). L5 comes after L2 and L3. All code is complete before the first visit [J83M 12]: push 1 turns on the
+frame path after the first visit, and push 2 turns on the control path after the second visit, with the fixes that
+each visit asks for. Each push ends
+with one full run of the test suite on the merged branch and one push, on the word of the user [J83M 2].
+
 ## 5. Parity with the Windows spec
 
 States: **same**; **differs** (how); **n/a** (why); **unknown** (certify must show it).
@@ -1777,7 +1917,7 @@ States: **same**; **differs** (how); **n/a** (why); **unknown** (certify must sh
 | D5 (phase order) | differs: phase 7 moves before phase 0 [U] | the same |
 | D6 | same: `V4L2Source` | same: `AVFoundationSource` |
 | D7 (comtypes) | n/a: no dependency | differs: PyObjC (7.2) [U] |
-| D8, U1, T-CAP-43, T-CAP-76, T-CAP-88, T-CAP-179 | differs: `SKELLYCAM_LINUX_CAPTURE`; OpenCV until a model passes the gate of [cert 11.3] [U] | differs: `SKELLYCAM_MACOS_CAPTURE` |
+| D8, U1, T-CAP-43, T-CAP-76, T-CAP-88, T-CAP-179 | differs: `SKELLYCAM_LINUX_CAPTURE`; OpenCV until a certify report of the system passes [cert 11.3], and for each failing model (4.9) [J83M 4 to 8] | differs: `SKELLYCAM_MACOS_CAPTURE`; the same |
 | D9 | n/a | n/a |
 | D10, U12, U16 | same: A-13 | same if M-8 holds |
 | D11, D12, D13, W6 | same: A-1, A-2, A-14 | same: M-1, M-2; in use differs (M-11) |
@@ -1983,13 +2123,13 @@ facts of macOS only.
 
 | ID | Kind | What it does | Pass criterion |
 |---|---|---|---|
-| T-UNX-61 | fake | `select_capture_source()` for each `sys.platform` with the settings unset, valid and wrong; with fake rows of the form of [cert 2.5]: a `full` row whose turn-on checks all passed; one with a failed turn-on check; one whose exposure route is `no` only; one whose exposure route is `unproven`; a `quick` row; another OS key; another ABI; an evidence row `verified` and `known-bad`; an evidence file whose OS key is `verified` with no row for the model; inside certify. | The order of 4.9; the first row gives native; the second OpenCV; the third native with no exposure control, and on Linux the warning `no_manual_exposure`; the fourth native with the exposure control; a quick row, another OS key, another ABI or a `verified` OS key alone gives OpenCV; certify always gets the native source; Windows unchanged. |
+| T-UNX-61 | fake | `select_capture_source()` for each `sys.platform` with the settings unset, valid and wrong; inside certify; a system that is on and a system that is off (the cases of T-UNX-113); on a system that is on: a model with no row, a failing model, a model whose exposure route is `no` only, a model whose exposure route is `unproven`. | The order of 4.9; a system that is off gives OpenCV for each camera; on a system that is on, the model with no row gives native [J83M 8], the failing model OpenCV, the `no` route native with no exposure control (on Linux the warning `no_manual_exposure`), the `unproven` route native with the exposure control; certify always gets the native source; a wrong setting gives an error that names the values; Windows unchanged. |
 | T-UNX-62 | fake | `camera_checks.py` with a fake file of the form of [cert 2.5] (certify owns the writer and its tests, T-CERT-41); a broken file; a file with an unknown field. | The source reads the turn-on checks and the routes of each model; a broken file reads as no row with a log line; the source never writes the file. |
 | T-UNX-63 | fake | Read `pyproject.toml` and `uv.lock`. | The PyObjC pins of 7.2 with `==` and the marker `sys_platform == "darwin"` [U]; no new Linux dependency; locked at the same versions. |
 | T-UNX-64 | fake | `CaptureFailure` across a process boundary; each code of 4.6.3; each row of the two code tables of 4.6.3 that a fake can reach (the loop sites, `modes.py`, `opencv_source.py`, `_give_up`, `_mark_ended`, the stuck writer); a failure with no code at each stage. | `code` survives pickling; the failure object has `code`; each site gives the code of its row; no code gives `open-failed` before streaming and `stream-error` after. |
 | T-UNX-65 | fake | `exposure_units` for each v from -14 to -2 with ranges (3, 2047, 1) and (1, 5000, 1); the macOS scales of 4.4.6: seconds, proven 100 µs, EV over (-4, 4), native over (1, 1000). | The table of A-18; the clamp; the read-back; `floor(x + 0.5)`; seconds `2^v`; EV and native: 8 ordered points, -12 at the low end. |
 | T-UNX-66 | fake | `no-native-jpeg` from a native open with the default selection, with the setting, and inside certify. | Default: the camera opens with OpenCV, `backend: opencv`, a log line [U]; setting: `failed` with `no-native-jpeg`; certify: `failed`, no OpenCV open. |
-| T-UNX-67 | fake | An evidence row `known-bad` for a camera model and the native backend. | Default: that camera opens with OpenCV; the others native [U]. |
+| T-UNX-67 | fake | On a system that is on (4.9): an evidence row `known-bad` for a camera model and the native backend. | Default: that camera opens with OpenCV; the others native [U]. |
 | T-UNX-68 | fake | "Apply again" for a camera whose old process is still alive. | `previous-process-alive`, stage `open`; no open of the camera. |
 | T-UNX-69 | fake | The source parts of 4.5 (the camera requests spec owns the tests of the search, T-REQ-01, 06, 12, 19, 41): a native camera with no manual exposure at open; a changed config for a camera in `adjusting`; a start-up rate failure of a camera in Manual. | The camera with no manual exposure opens with the warning `no_manual_exposure` and never enters `adjusting`; the changed config gets 409; the reason has the form of [req 1.5a], with `declared_fps` and `measured_fps`. |
 | T-UNX-70 | fake | A fake source and the OpenCV fake in real camera processes: `CameraStatus.serialize()`, the `app_state` message, `CameraGroup.diagnostics(camera_id)` and `CameraGroupManager.diagnostics()`; a fake whose dict has 64 `frame_log` rows and 60 hash keys; a fake whose dict is over 32 KiB. | A new dict comes each second through the topic `TopicTypes.DIAGNOSTICS` (4.2 item 2); `serialize()` and `app_state` hold only the counter subset, with no `frame_log` and no hash key; the accessors return the full newest dict; the 64-row dict is under 32 KiB and arrives whole; the dict over the limit is not sent and gives one log line; `CameraStatus.info` holds no diagnostics; no diagnostics message goes into `finished`; the OpenCV dict has `backend` `opencv` and null for every other source key. |
@@ -2002,6 +2142,13 @@ facts of macOS only.
 | T-UNX-110 | fake | `capture_timing`. F1, F5 of the review of 2026-11-20, Q1002 [ADR-QM1F](../decisions/entries/QM1F-decision-of-the-user-on-the-bound-of-the-trip-during-a-take.md): two fake cameras in real camera processes record; the process of one is suspended with `psutil` `suspend()`; 1.5 s after it ended, the take stops. Two cases: a normal writer; the writer thread of each camera waits 0.1 s before each item (a slow disk), so the drain of the live camera takes seconds. | The watch ends the suspended process within 1.5 s of the trip. The stop returns 200. Its bounds measure the part of the dead camera only, not the drain of the live writer: each of three parts is less than 1 s (the grace of [recorder.md](recorder.md) 8.1 step 4) plus a margin: the stop start to the return of the dead join; the stop start to the result of the live camera, minus its `end_ms` (the drain); the later of that result and the dead join to the return of the stop; the margin is 1.5 s ([ADR-JY8E](../decisions/entries/JY8E-choices-of-the-bound-of-the-trip-during-a-take.md)). The test writes the 1 s as a number, not as `GIVE_UP_AFTER_EXIT_S`: a change of that constant fails it only when the grace becomes longer than a bound. A failure gives the stop time, the three parts, and the queue high-water and `end_ms` of the live writer. The rows of the dead camera after its last frame are `missing` to the stop; one `camera_dead` warning gives the reason of the watch. In the slow case the result of the live camera comes more than 2 s after the stop starts; that check needs the fake camera at about 25 frames a second or more. |
 | T-UNX-111 | fake | Q1176 [ADR-0TSX](../decisions/entries/0TSX-decision-of-the-user-on-the-order-of-the-close-dict-q1176.md): one fake camera with a BGR ring; the decode stage holds a frame that it took, through the failure dict and the close of the source; only the start of `DecodeStage.stop` releases it; then a stall. | The close dict (`t_close_ms` set) has `decoded_by_skellycam` equal to the count of the `cv2.imdecode` spy. |
 | T-UNX-112 | fake | Q1176 [ADR-0TSX](../decisions/entries/0TSX-decision-of-the-user-on-the-order-of-the-close-dict-q1176.md): two fake cameras record; one has a BGR ring and stalls during the take (D38); then the take stops. Two cases: no hold; the decode stage of that camera holds a frame until the start of `DecodeStage.stop`. Also a hand-built loop whose `source.close` raises a hung failure. | In the camera that stalled, in this order: `RECORDING_FINISHED` is published, `source.close` returns, `DecodeStage.stop` starts, the close dict is published. The sidecar of each camera has the frame count of the take. The hung close: no close dict; the order is the close, the failure, the end state, the stop of the decode stage, `hard_end`. |
+| T-UNX-113 | fake | `camera_checks.system_state` [J83M 4 to 6] [FS8V 1]: each rule of 4.9 with fake rows: the setting; inside certify; a shipped `known-bad` row; a newest local `pipeline` row with `turn_on` `fail` beside an older full pass; a local full pass; a shipped `verified` row with a quick pass, and with no quick row; no row; a row of another OS key, another ABI or another backend; a full pass with `native_step` `frames` and code of step `controls`. | The state and the reason of 4.9 for each case; the newest row by `written_utc` decides across the levels; another OS key, ABI or backend gives `unchecked`; the `frames` row gives the step `frames`. |
+| T-UNX-114 | fake | Failing models on a system that is on [J83M 7, 8]: a local model row `fail`; a model in `failing_models` of the shipped row; the same model with a newer local model row `pass`; a model with a fallback row and an older local `pass`; a model with no row. | OpenCV for the first, the second and the fourth; native for the third and the fifth. |
+| T-UNX-115 | fake | The step back at an open [J83M 8] [FS8V 1, 12]: a fake native source that fails before `ready` with each code of the list of 4.9, with each code that is not on it, with `hung`, and with `rate-low` in `MANUAL`; in push 1 a `rate-low` with `rate_luma_mean` below and above `DARK_LUMA`. | Each listed code: the native close (with its restore), one OpenCV open in the same camera process, `backend` `opencv`, `native_fallback` with the code and the stage, and one fallback row written before the reopen. Each other code: the failure of today, no row. `hung`: `dead`, a row, no OpenCV open. `MANUAL` `rate-low`: the failure of [req 1.5a], no row. Dark in push 1: OpenCV for this open, no row; bright: a row. |
+| T-UNX-116 | fake | No loop [FS8V 1]: after a step back, three more opens, "apply again" and a new group; then a certify row of the model with `turn_on` `pass` that is older than the fallback row; then one that is newer. | Each open uses OpenCV and makes no native open; the older certify row changes nothing; after the newer row the next open is native. |
+| T-UNX-117 | fake | A later failure [J83M 4]: a system that is on, a group open; then a newer local quick `pipeline` row with `turn_on` `fail`. | The open group keeps its native sources; the next group creation gives `native_capture` `{"state": "off", "reason": "failed-locally"}` and OpenCV for each camera. |
+| T-UNX-118 | fake | The fallback file: two writes of one key, a damaged file, a missing folder, a camera with no USB ids, a kill between the write and the replace. | One row for the key, the newer one; a damaged file counts as no rows with one log line; no path, serial number or `camera_id` in the file; the old file stays whole after the kill; only the main process writes (a camera process that tries raises in the test). |
+| T-UNX-119 | fake | Push 1 (`native_step` `frames`) [J83M 12]: a `V4L2Source` and an `AVFoundationSource` over the fakes. | `searches` false, `takes_focus_gain` false; `set_controls` refuses each name; no control call reaches the fake at the open, the close or a live change; the status gives the exposure row of [req 1.7]; no restore record is written. |
 | T-UNX-76 | windows | `MediaFoundationSource.diagnostics()` with the stand-in interfaces of the Windows tests; a second case with one interval of 150 ms at 30 fps. | Every key of 4.6.2; `id_source` `mf-link`; `native_domain` `hresult`; `clock` `unknown`; `t_*_ms` filled; the second case counts at least one `long_intervals` [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-77 | windows | Map the HRESULTs of [W 6.7] and `0x800718CF` to codes. | In-use codes give `camera-in-use`; removal codes give `device-removed`; `0x800718CF` gives `usb-bandwidth`; `0x80004005` gives `open-failed` at open and `stream-error` in streaming. |
 | T-UNX-78 | windows | The restore of the Media Foundation source at the close, with stand-in control interfaces. | Each changed control is set back to its "before" value and flags before the flush, and read back; on by default. |
@@ -2139,7 +2286,7 @@ Whether PyInstaller 6.22.3 collects PyObjC is [NV]; T-UNX-88 finds a gap.
 4. **PyObjC holds the GIL (M-8).** Plan: the stall watch of 4.10 [U]; T-UNX-84 shows it in CI.
 5. **No real system before certify.** Each struct, ioctl number and PyObjC call comes from documents
    and research code. Plan: the reference-value tests; the first certify run gives every diagnostic;
-   OpenCV stays until a model passes the gate of [cert 11.3] [U].
+   OpenCV stays until a certify report of the system passes [cert 11.3] [J83M 4].
 6. **A stuck kernel wait on Linux (A-13).** Plan: the main process does not wait;
    `previous-process-alive`.
 7. **A slow camera at the 5 s control timeout (A-13).** Plan: 11 s for the probe-and-commit ioctls.
@@ -2193,19 +2340,20 @@ Whether PyInstaller 6.22.3 collects PyObjC is [NV]; T-UNX-88 finds a gap.
 
 ## 9. Questions for the user
 
-Each question waits for the user. Each is worded so that "yes" accepts the recommendation, and the
-spec is written to that recommendation. The user accepted the seven other recommendations of draft 2
+Decided on 2026-12-08: the user accepted the recommendation of questions 1 to 3 (rule 13 of
+[ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
+Question 4 was decided before. No question of this spec waits for the user. Each question was worded so that "yes"
+accepts the recommendation, and the spec is written to that recommendation. The user accepted the seven other recommendations of draft 2
 on 2026-11-20 ([ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md), item 14).
 Question 5 of the earlier commit is superseded by the route ruling
 ([ADR-SC3Y](../decisions/entries/SC3Y-later-rulings-of-the-user-for-native-capture-on-linux-and-macos.md)).
 
-1. The folders `v4l2/` and `avfoundation/` run only on their OS, but their modules import only the
+1. Decided: yes [J83M 13]. The folders `v4l2/` and `avfoundation/` run only on their OS, but their modules import only the
    standard library at module level, so that their fake tests run on Windows, Linux and macOS
-   (T-UNX-89 checks it). Yes?
-2. The counters of 4.6.2 go into the camera status each second, also in the `app_state` message;
+   (T-UNX-89 checks it).
+2. Decided: yes [J83M 13]. The counters of 4.6.2 go into the camera status each second, also in the `app_state` message;
    `frame_log` and the 30 frame hashes stay only in the status that certify reads in its own process.
-   Yes?
-3. CI adds no new job: the fake tests join the three capture jobs, the Linux job tries
-   `modprobe vivid` without failing, and the macOS build jobs run T-UNX-88. Yes?
+3. Decided: yes [J83M 13]. CI adds no new job: the fake tests join the three capture jobs, the Linux job tries
+   `modprobe vivid` without failing, and the macOS build jobs run T-UNX-88.
 4. Decided: item 15 of ADR-22EJ computes the layout for the host, 32-bit included (A-23). The x32 ABI
    and a 32-bit userspace on a kernel older than 5.6 keep the OpenCV source (choice 31).

@@ -103,6 +103,9 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   choice of the agent ([ADR-KY81](../decisions/entries/KY81-certify-spec-choices-of-the-agent.md),
   [ADR-8CP7](../decisions/entries/8CP7-certify-spec-draft-3-choices-of-the-agent.md)). Draft 3 changes
   [A] to [U] where the user accepted a choice of draft 2.
+- **[J83M n]** is rule n of [ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md),
+  a decision of the user of 2026-12-08. **[FS8V n]** is item n of
+  [ADR-FS8V](../decisions/entries/FS8V-choices-of-the-phase-7-spec-update.md), a proposed choice of the agent.
 - **[M file]** is a measurement. The files under `research/` are on branch `dom/research` of this
   repository, not on this branch. **[M run 11-20]** is the real-camera run of 2026-11-20 that the
   supervisor relayed. **[NV]** is not verified.
@@ -209,15 +212,17 @@ break a camera last [U]. The product restores the "before" values of each camera
 |---|---|---|
 | A. Start | both | Plan facts; the record of checked models (2.5); detection. No separate open: the first open of each camera gives its "before" values through the diagnostics (`c_before`, `c_before_auto`). Certify keeps these first values for phase G. |
 | B. Quick | both | The checks of section 4. |
-| C. Identity, modes, rates | full | One camera at a time: `<label>:identity:*`, `<label>:controls`, `<label>:controls:exposure-scale`, and the 30 fps rate checks of 5.2 with their `<label>:modes:granted:<mode>`. On macOS also the safe JPEG probes of 10.7 (steps 1 to 3). |
-| D. Long sweeps | full | One camera at a time: the exposure sweep at `<base>`, SkellyCam Auto, the control sets of 5.4, `<label>:auto-off:*` (10.2). On macOS also the safe probes of 10.7 (steps 4 to 6). |
+| C. Identity, modes, rates | full | One camera at a time: `<label>:identity:*`, `<label>:controls`, `<label>:controls:exposure-scale`, and the 30 fps rate checks of 5.2 with their `<label>:modes:granted:<mode>`. |
+| D. Long sweeps | full | One camera at a time: the exposure sweep at `<base>`, SkellyCam Auto, the control sets of 5.4, `<label>:auto-off:*` (10.2). |
 | E. Group, system, self-checks | full; quick: `self:hang-100ms` only, when the budget allows (4.1) [U] | Section 6: the group take at 30 fps, the contention, the disk check, the disk benchmark, the system facts. Section 7: the self-checks. They use fake cameras and do not touch a real camera. |
+| P. Alternatives | full, Linux and macOS | The probes of the other routes (10.9): on Linux the buffer methods and the time sources; on macOS the safe probes of 10.7 (steps 1 to 6) and a short take through each frame route that works. One camera at a time; the Kiyo Pro last. They come after the gate checks and the take of 30 s, so that a wedge in an experimental probe cannot remove a camera from them [C 5.6] [J83M 10] [FS8V 5]. |
 | F. Risky checks | full | Section 8, in order of rising risk: the in-use check, the 60 fps modes, the sweeps and the Auto search at 60, the group take at 60 fps, the open and close cycles, and on macOS the endpoint-0 and device-open probes of 10.7 (steps 7 to 9), last. |
 | G. Re-check | both | Section 8.3. Quick: the state of each camera comes from the restore of its last close. Full: a plain open of each camera that did not hang. The phase runs also after a crash of an earlier phase. After a cancel it re-checks only the cameras that the run touched, at most 5 s each, and it gives only cleanup rows (8.3). |
 | G2. USB 3 trial | full, macOS and Linux | `<label>:usb3-trial` of 3.6.13: each method, the request to the camera last, then a new listing [U Q629]. |
 | H. Cleanup and record | both | Section 9.5; the record of checked models (2.5). Then the report. |
 
-The user accepts a full run of skellycam of 6 to 11 minutes [U]. Section 16 gives the estimates.
+The user accepts a full run of skellycam of 6 to 11 minutes [U]. On Linux and macOS a full run can take 45
+minutes, while it tests the alternatives of 10.9 [J83M 11]. Section 16 gives the estimates.
 
 A camera that hung, crashed its camera process or was removed is never opened again in that run
 [U: the Kiyo Pro wedge rule, cap 8.2]. Its later checks are `not-run` with `prior-failure`, and phase G
@@ -252,6 +257,9 @@ The user decided [U]:
   freemocap keeps no record.
 - A new OS version makes each model unchecked again [U]
   ([ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)).
+- Changed on 2026-12-08 [J83M 6]: on Linux and macOS, native capture turns on for a system, not for a camera
+  model (11.3). The record of checked models stays: it stops the next pop-up, and it holds the turn-on result of
+  each model and of the system (the `pipeline` row) on this machine.
 
 This spec owns the local record. The details [A]:
 
@@ -274,6 +282,7 @@ This spec owns the local record. The details [A]:
   ```json
   {"device": "046d:085c", "backend": "v4l2", "os_key": "7.0", "abi": "lp64", "level": "full",
    "item": "partial", "skellycam": "2.0.0a6", "date": "2026-11-20",
+   "written_utc": "2026-11-20T14:03:11Z", "native_step": "frames", "turn_on": "pass",
    "gate": {"opens": "pass", "mode": "pass", "rate": "pass", "native-jpeg": "pass",
             "timestamps": "pass", "sequence": "pass", "records": "pass", "no-hang": "pass"},
    "controls": {"exposure": {"v4l2": "works"},
@@ -282,6 +291,15 @@ This spec owns the local record. The details [A]:
   ```
 
   - `item` is the summary item of the model (3.4). It plays no part in the turn-on rule [U].
+  - `turn_on` (Linux and macOS, each level) [J83M 7] [FS8V 2]: the result of the named turn-on checks of 11.3 for
+    this model, or for the system on the `pipeline` row: `pass`, `fail`, or `not-run` (a check of the list did not
+    judge, for example a unit with `blocked_by`, a cancel or `over-budget`). A model with `fail` is a failing model
+    of this system on this machine. `not-run` covers nothing: the model is then as a model that no report covers.
+  - `written_utc`: the end time of the run, UTC, to the second. The newest row of a key decides when two rows of
+    one model or of the system have other levels (11.3) [FS8V 2].
+  - `native_step` (Linux and macOS): the turn-on step of the code that ran: `frames` (the first push of phase 7:
+    frames, modes, times and the rate check) or `controls` (the second push: exposure, focus, gain and the restore)
+    [J83M 12]. The product turns on only the parts of the step that a row proves (11.3).
   - `gate` holds the result of each roll-up check of the gate of 11.3 (`pass`, `fail` or `not-run`),
     for a `full` row only. The step roll-up rows leave the report (3.6.2) [U Q597], but the record keeps the step
     values: certify computes them from the required checks. Until the sign-off checks are built, `gate` also holds
@@ -320,7 +338,9 @@ This spec owns the local record. The details [A]:
   nothing [A] [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
 - **A reviewed model.** A model with a `verified` row in the shipped file for this OS key, backend
   and ABI (11.2) has a reviewed pass. The quick run does not check it: its summary item is `skipped`
-  with the reason `reviewed` [C 2.7], and it counts as checked. It gets no pop-up.
+  with the reason `reviewed` [C 2.7], and it counts as checked. It gets no pop-up. Exception on Linux and macOS
+  [FS8V 3]: while the system is not on in the local record, a quick run checks each model, also a reviewed one,
+  because that quick run is the turn-on test of the machine (11.3).
 - **A failed model.** The app does not check it again at each open. The person can run certify from
   the certify page of the app at any time.
 - **A damaged file.** A file that does not parse, or a row with a missing field, counts as no row.
@@ -331,8 +351,9 @@ This spec owns the local record. The details [A]:
 - **The pop-up flow of freemocap.** freemocap closes its camera groups [U], then calls
   `certify("quick", cameras=[<labels of details.unchecked>])`, then opens the cameras. A run of a part
   of the cameras is complete for each camera that it checks (2.4), so the report can count as a local
-  quick pass [C 7.2]. A quick row never turns on native capture (11.3): on Linux and macOS the model
-  then stays on OpenCV until a full run passes; the pop-up only stops the next pop-up.
+  quick pass [C 7.2]. On Linux and macOS a quick row turns on nothing by itself (11.3): it gives the turn-on
+  result of the model on this machine, and a system with a `verified` row in the shipped file and a passed quick
+  `pipeline` row is on [J83M 5].
 - **No camera.** `detect` passes with `cameras` 0. Each check that needs a camera is `not-run` with
   `no-camera`. No check is `fail`. The summary has no `camera` item, so the camera part of the report
   reads `Cameras: not checked on this system.` [C 3.7, C 4.2 part 6]. Certify writes no row.
@@ -1593,6 +1614,11 @@ system [U Q1224, ADR-V87Y]: `opencv:detect`, and for each camera of the block `<
 iPhone or an iPad. 10.8 gives
 their rules and numbers. They are "no verdict" checks (3.6.10) with no `module`.
 
+**Full, Linux and macOS: the alternatives of 10.9 [J83M 10].** In phase P (2.3): on Linux
+`probe:<model>:v4l2-io-modes`, `probe:<model>:v4l2-mmap-count`, `probe:<model>:v4l2-userptr` and
+`probe:<model>:v4l2-time-sources`; on macOS the probes of 10.7 and `probe:<model>:<approach>:take` for each frame
+route that works. 10.9 gives their rules and numbers. They are "no verdict" checks (3.6.10) with no `module`.
+
 **Full, the v1 player decoder: one check [U Q735, Q766, Q803] [ADR-2Z2D](../decisions/entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md).** `player-legacy-decode`
 decodes the generated `mp4v` and H.264 sets of [`player-legacy.md`](player-legacy.md) section 10.5 in the page of the app, with the
 routes of the product, and reports for each tile the values that 10.5 lists (the route and its reason,
@@ -1781,6 +1807,8 @@ pass of the pipeline needs the take of 30 s and the check of all cameras togethe
 - **Quick does not change [U Q610].** A quick pass stays a smoke-test pass: a valid quick report makes an item
   usable on that system [C 7.2].
 - When the three checks are built and in the gates, a gate can be `pass`, and the full item can be `pass`.
+- The three checks are built and tested on Windows first, before the first visit to a Linux or macOS machine of
+  the owner [J83M 9] (10.9). Until then no full run can turn a Linux or macOS system on (11.3).
 
 #### 3.6.5 The size bound [U Q627, MEE1 19]
 
@@ -2116,7 +2144,7 @@ contract owner confirmed its form [C 3.7]:
 | camera | `detect:mjpg-mode`, `opens`, `rate`, `modes:granted:<mode>`, `native-jpeg:format`, `native-jpeg:valid`, `native-jpeg:size`, `settings-stick:readback`, `:holds`, `:image-effect`, `:each-open`, `live-at-close` ([ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 15); in full when built: `rate:<mode>`, `rate:<w>x<h>@60`, `exposure:<base>:readback`, `control:gain`, `control:focus`, `auto-off:*`, `group-open`, `cycles`; `<model>:gate:no-hang`; `<label>:not-reached`; the cleanup rows `release:<label>` |
 | pipeline | `native-jpeg:not-reencoded`, `native-jpeg:source-equals-ring`, `native-jpeg:ring-equals-mkv`, `records:rows-complete`, `records:blocks-decode`, `records:gaps-explained`, `records:mkv-opens`, `clock:base`, `clock:before-arrival`, `clock:near-arrival`, `sequence`, `time-gaps`; the run checks `group:take-again` and `group:preview-during-take`, which count against the pipeline as a system check does, unless the rule below gives them to a model; in full when built: `identity:*`, `controls`, `controls:exposure-scale`, `auto-exposure:*`, `in-use` |
 | system | `detect`, `system:recording-space`, `system:memory`, `group:take:finished`, `group:take:rate`, `session:exit`; in full when built: `group:cycles`, `group:restore-after-kill`, `group:take-30:*`, `group:take-60:*`, `group:open`, `group:contention`, `system:*`, `self:*`; the cleanup rows `delete-work-folder` and `write-record` |
-| no verdict | the `record-only` checks (`group:in-step` [U Q616], `<label>:bursts` with the `module` of its model, `system:camera-access`, `system:quick-sync` [U Q879], `system:power`, `system:timer`, `timestamps`, the sweeps); `report:rules` (its failure goes into `evidence.reasons`) and the macOS probes of 10.7, which keep the `module` `macOS probes` and count toward no item (10.4); the rows of the OpenCV block of 10.8, with no `module`, also when they are `fail` [U Q1071]; the rows `system:quick-sync-rate:...` (3.6.2), with no `module`, also when they are `fail` |
+| no verdict | the `record-only` checks (`group:in-step` [U Q616], `<label>:bursts` with the `module` of its model, `system:camera-access`, `system:quick-sync` [U Q879], `system:power`, `system:timer`, `timestamps`, the sweeps); `report:rules` (its failure goes into `evidence.reasons`) and the macOS probes of 10.7, which keep the `module` `macOS probes` and count toward no item (10.4); the rows of the OpenCV block of 10.8, with no `module`, also when they are `fail` [U Q1071]; the probes of the alternatives of 10.9, with no `module` [FS8V 4]; the rows `system:quick-sync-rate:...` (3.6.2), with no `module`, also when they are `fail` |
 
 **The rule [U Q611].** A check has one `module` [C 3.4]. The rule gives it. For one pipeline check (one name
 without the label), the models that count are the models with at least one unit where that check judged
@@ -2198,8 +2226,9 @@ and the generic camera pass that check.
 
 **The local record [U Q611, A].** A run writes one row for the pipeline beside the rows of the models (2.5):
 `device` `"pipeline"`, with the backend, the OS key, the ABI, the level, `item` (the pipeline item) and, for
-`full`, `gate`. It turns nothing on by itself (11.3). The local pass of a model on Linux and macOS also needs a
-pipeline row of the same key with each `gate` value `pass` [U Q623].
+`full`, `gate`. It turns nothing on by itself (11.3). The local pass of a system on Linux and macOS needs this
+pipeline row with each `gate` value `pass` [U Q623] and `turn_on` `pass`, and one model of the same run with
+`turn_on` `pass` (11.3) [J83M 7].
 
 #### 3.6.11 Changes to the test set [U Q612 to Q618]
 
@@ -3480,15 +3509,17 @@ the camera. The user ruled this change of GVC0 [U]
 exist:
 
 - A **system probe** runs in its own probe child and never opens a camera.
-- A **camera probe** (only the macOS approach probes of 10.7) opens one camera at a time in its own
-  probe child, with the session child of the product closed for that camera. It runs in phase D when
-  it is safe and in phase F when it can change or block the camera (10.7). It never runs on a camera
+- A **camera probe** (the macOS approach probes of 10.7 and the probes of the alternatives of 10.9) opens one
+  camera at a time in its own
+  probe child, with the session child of the product closed for that camera. It runs in phase P (2.3) when
+  it is safe and in phase F when it can change or block the camera (10.7, 10.9) [FS8V 5]. It never runs on a camera
   that hung or was marked dead, and the product never uses its result in the same run.
 
 | Probe | Kind | What the product cannot see |
 |---|---|---|
 | `probe:camera-holders` (Linux) | system | The processes that hold the video nodes before any open (`/proc/*/fd`), as a fixed list `pipewire`, `wireplumber`, `other`. Certify then does not open a held camera, because `S_FMT` sends a PROBE to the camera before it returns `EBUSY`. |
 | `probe:<model>:<approach>[:<control>]` (macOS) | camera | The approaches for camera control and for the camera's own JPEG that the product does not use, or that the product may choose for a control (10.7). |
+| `probe:<model>:v4l2-*` (Linux), `probe:<model>:<approach>:take` (macOS) | camera | The other buffer methods and time sources of V4L2, and a take through each macOS frame route that works (10.9). |
 
 The kernel facts and the USB alternate setting are diagnostics keys (`kernel`, `usb_alt`
 [ux 4.6.2]). Thus draft 3 has `system:kernel` (6.2) and `usb_alt` in `system:usb` in place of the
@@ -3517,8 +3548,14 @@ The code of the new sources is unproven. Thus:
 Quick on Linux and macOS is the quick of section 4 through the native source (the five groups of
 3.4), and also the three `clock` checks and `sequence`, which come from the same frames at no extra
 time [A]. Thus quick meets the contract rule that a recording can start [C 2.7 rule 3]. `controls`,
-`auto-off`, the other modes, `identity` and the macOS probes of 10.7 are in `full`. A quick row never
-turns on native capture (11.3).
+`auto-off`, the other modes, `identity`, the probes of 10.7 and 10.9, the in-use check, the 60 fps checks and the
+cycles are in `full`: each can block a device or needs more than the 30 s of 4.1 [C 5.6].
+
+The quick turn-on [J83M 5] [FS8V 3]. On another machine of a system with a `verified` row in the shipped file, a
+quick run is the turn-on test of that machine. It adds no check to quick: the named quick turn-on list of 11.3 uses
+only checks that quick already has, so quick stays within its 30 s and its `risks` stay empty [C 5.6]. In the
+first push (`native_step` `frames`) the native source has no exposure control, as the OpenCV source (11.3): the
+two `settings-stick` checks are then `not-run` `not-built`, and they are not in the turn-on list.
 
 ### 10.7 macOS: the approach probes for exposure and for the camera's JPEG [U, A]
 
@@ -3603,12 +3640,12 @@ probes; the fact `appears` stays in `numbers.works`.
 
 | Step | Phase | Probe `probe:<model>:...` | What it does | Runs when | Time per model |
 |---|---|---|---|---|---|
-| 1 | C | `s0-listing` | No stream. The AVFoundation formats and the UVC descriptors from the IORegistry (no open); the codec types of a data output and a movie file output; the CoreMediaIO objects of the device and its streams, with their classes and the `HasProperty` and `IsPropertySettable` flags of each feature property; the supported AVFoundation modes; `respondsToSelector:` for the selectors of A10. | always | 5 s |
-| 2 | C | `b3-nil`, `b1-empty`, `b2-dmb1`, `b2-jpeg4cc`, `b2-dmb1-sized`, `b2-chromium`, `b4-apple-jpeg` | The `videoSettings` variants of the data output at 720p30 and 1080p30 (B3 is the decoded control; B1 empty; B2 four variants; B4 the Apple JPEG encoder at quality 0.5 and 0.9, the re-encode reference). | the listing found a `'dmb1'` format, else `not-applicable` | 75 s |
-| 3 | C | `b5-movie-file` | A movie file output with empty output settings and its file-output delegate, 5 s at 720p30; the delegate samples and the `.mov` samples (`stsd`, `stsz`, `stco`). | as step 2 | 15 s |
-| 4 | D | `a9-avf-lock:exposure`, `a10-avf-custom:exposure` | A9: the camera's own auto for at most 2 s, then locked; luma drift over 60 frames; the mode after a restart. A10: only when the listing found an iOS-only selector: one guarded call. A9 is never a product mode [U: exposure rule]. | always; A10 only with a selector | 10 s |
-| 5 | D | `a1-cmio-native:<control>`, `a2-cmio-absolute:<control>`, `a3-cmio-native-data:<control>`, `a4-cmio-tune:exposure` | CoreMediaIO feature controls: A1 `fcnv`, A2 `fcna`/`fcav` with the unit `fcun` and `fa2n` at -7, A3 `fcnd` on the `uc**` classes, A4 the one-shot Tune `fctn`. Exposure, gain, focus (sharpness record only), white balance, power line (read only). | each when the listing found its object; A4 only when A1 or A3 gave a manual path | 70 s |
-| 6 | D (end) | `b6-cmio-stream` | A CoreMediaIO stream with no AVFoundation session: the MJPEG format description, `CMIOStreamCopyBufferQueue`, `CMIODeviceStartStream`, 3 s, then the stop in a `finally`, then one AVFoundation open and close as a check. | the stream lists an MJPEG format | 10 s |
+| 1 | P | `s0-listing` | No stream. The AVFoundation formats and the UVC descriptors from the IORegistry (no open); the codec types of a data output and a movie file output; the CoreMediaIO objects of the device and its streams, with their classes and the `HasProperty` and `IsPropertySettable` flags of each feature property; the supported AVFoundation modes; `respondsToSelector:` for the selectors of A10. | always | 5 s |
+| 2 | P | `b3-nil`, `b1-empty`, `b2-dmb1`, `b2-jpeg4cc`, `b2-dmb1-sized`, `b2-chromium`, `b4-apple-jpeg` | The `videoSettings` variants of the data output at 720p30; 1080p30 only for the first variant that gives JPEG blocks [FS8V 6] (B3 is the decoded control; B1 empty; B2 four variants; B4 the Apple JPEG encoder at quality 0.5 and 0.9, the re-encode reference). | the listing found a `'dmb1'` format, else `not-applicable` | 75 s |
+| 3 | P | `b5-movie-file` | A movie file output with empty output settings and its file-output delegate, 5 s at 720p30; the delegate samples and the `.mov` samples (`stsd`, `stsz`, `stco`). | as step 2 | 15 s |
+| 4 | P | `a9-avf-lock:exposure`, `a10-avf-custom:exposure` | A9: the camera's own auto for at most 2 s, then locked; luma drift over 60 frames; the mode after a restart. A10: only when the listing found an iOS-only selector: one guarded call. A9 is never a product mode [U: exposure rule]. | always; A10 only with a selector | 10 s |
+| 5 | P | `a1-cmio-native:<control>`, `a2-cmio-absolute:<control>`, `a3-cmio-native-data:<control>`, `a4-cmio-tune:exposure` | CoreMediaIO feature controls: A1 `fcnv`, A2 `fcna`/`fcav` with the unit `fcun` and `fa2n` at -7, A3 `fcnd` on the `uc**` classes, A4 the one-shot Tune `fctn`. Exposure, gain, focus (sharpness record only), white balance, power line (read only). | each when the listing found its object; A4 only when A1 or A3 gave a manual path | 70 s |
+| 6 | P (end) | `b6-cmio-stream` | A CoreMediaIO stream with no AVFoundation session: the MJPEG format description, `CMIOStreamCopyBufferQueue`, `CMIODeviceStartStream`, 3 s, then the stop in a `finally`, then one AVFoundation open and close as a check. | the stream lists an MJPEG format | 10 s |
 | 7 | F (after the in-use and 60 fps checks) | `a6-ep0-device:<control>`, `a5-ep0-interface:<control>` | Endpoint-0 UVC class requests with no open: A6 `DeviceRequestTO` on the device plug-in, A5 `ControlRequestTO` on the interface plug-in. First read only (`GET_INFO`, `GET_MIN`, `GET_MAX`, `GET_RES`, `GET_DEF`, `GET_CUR`, 1000 ms timeout, at least 4 ms between requests) and the `VS_COMMIT` `GET_CUR`; then writes of exposure, gain, focus, white balance, power line; then the survival of a value over an AVFoundation mode toggle and a session restart. | always (a write only after its read passed) | 45 s |
 | 8 | F (end) | `a7-device-open:exposure` | `USBDeviceOpen` with no seize, one `GET_CUR` and one `SET_CUR` of the same value, `USBDeviceClose`; hold time at most 100 ms. | only when A5 and A6 both failed | 10 s |
 | 9 | F (last) | `a8-iousbhost:exposure` | `IOUSBHostDevice` with `options: []`, one `GET_CUR`, destroyed at once. | only when A5 and A6 both failed (as A7) | 10 s |
@@ -3866,6 +3903,110 @@ the table of the checks that did not pass [C 4.2 part 7].
 **Time [A, NV].** About 40 s for each camera of the rate rows (open 1 to 2 s, auto 6 s, the values 28 to 35 s, the
 controls about 1 s, restore and close 1 s), and about 10 s for an iPhone or an iPad. The plan adds 40 s for each camera of the block.
 
+### 10.9 The full run on the machines of the owner: the alternatives [J83M 9 to 11]
+
+The words of the user: "Ensure the full certify test covers everything you need to verify your plan works, tests
+alternatives, and provide you with enough information to fix or implement changes." [J83M] The test machines are
+the PC of the user in the latest Ubuntu with the four test cameras, and his Apple Silicon Mac. Each machine gets
+about two visits: the first with the code of the first push (`native_step` `frames`), the second with the code of
+the second push (`controls`) [J83M 11, 12]. Thus one run must return each fact that the developer needs, and a
+failed block must not spoil the blocks after it [C 5.6 item 5]. Each fact that no report gives is [NV].
+
+**Before the first visit [J83M 9].** The three sign-off checks of 3.6.4 (`<label>:cycles` and `group:cycles`,
+`group:take-30`, and `group:contention` with `group:open`) are built and tested on Windows first. Then
+`<model>:gate` and `pipeline:gate` can pass on Linux and macOS, and a full run can prove a system (11.3). The Kiyo
+Pro takes part as each other camera, and it runs last in each step [J83M 9]. Its wedge rule stays: on a wedge, the
+run records the diagnostics, marks the camera dead and never tries it again (10.7 rule 5).
+
+**The call.** The owner runs `skellycam.certify("full", opencv_checks=True)`. Each other person runs `full` with
+the default `opencv_checks=False`: the OpenCV baseline (10.8) stays off for other persons [J83M 10]. The
+alternatives of this section run in each `full` run on Linux and macOS, until a spec change removes them [J83M
+11]. No new option and no new report field is needed [FS8V 4].
+
+**The order.** The phases of 2.3: A, B, C, D, E (with the sign-off checks), P (the alternatives below), F (the
+risky checks, and on macOS the endpoint-0 probes of 10.7 last), G, G2, the OpenCV block of 10.8 after the session
+child, H. Phase P comes after the gate checks and after the take of 30 s, because a probe of an experimental method
+can wedge a camera [C 5.6, "The level of a check" item 5] [FS8V 5]. Phase F stays after phase P, because its checks
+can block a camera (8.1).
+
+**Rules of each alternative probe** [FS8V 4]. These add to the rules of 10.7, which apply here too (once per
+model, one camera at a time, no claim, restore by the same path, the wedge, the records, no media):
+
+1. Each probe runs in its own probe child (10.4), with the session of the product closed for that camera. The child
+   sends a message at each step. Its limits: 30 s with no message, 120 s in all. A child over a limit is killed with
+   its process tree: the probe is `fail` `timed-out`, the camera counts as wedged. A child that ends with no result
+   gives `fail` `crashed` with `exit_code`. The next probe of the next camera starts in a new child.
+2. The probe rows have no `module` and change no summary item and no gate ("no verdict", 3.6.10), as the rows of
+   10.8. They write no row into the local record (2.5). `numbers.works` keeps `works`, `appears` or `no` (10.7).
+3. **The failure facts (b).** A probe or a product check on Linux or macOS that fails writes, when it has a value:
+   `stage`, `call` (the call names of [ux 4.6.3]), `native_code`, `native_domain`, `call_ms` (the time of the call
+   that failed), and on Linux `ioctl_request` (the request number that the source sent) and `ioctl_size` (the size
+   of its struct), on macOS `native_selector` (the CoreMediaIO property code as a number) [ux 4.6.2 D-5]. The
+   computed ioctl numbers and struct sizes of [ux A-23] are thus in the report when a call fails.
+4. **The facts of each model (b).** In `full` on Linux and macOS, `details.native` holds one item for each model
+   that opened: the D-1 granted values, the D-4 values of each control before the open (`c_before`,
+   `c_before_auto`) and at the end (`c_value`, `c_auto`), the range of each control, `exposure_unit`,
+   `control_path`, the D-6 times of each open (`t_*_ms`, as `p50` and `max`), and the Linux or macOS rows of
+   [ux 4.6.2] (`driver`, `driver_version`, the module parameters, `buffers_granted`, `interval_types`; or `macos`,
+   `subtypes`, `sync_clock_is_host`). The modes list is `details.cameras[].modes` (3.6.5). The kernel release and
+   the OS build are in `host` of the report [C 3.3]. A package fact in `details` needs no change of the contract
+   [C 5.5]. No value holds a path, a serial number or a name (9.4).
+5. **The best route (a).** Each probe of a frame route gives the same rate numbers as the product checks:
+   `measured_fps`, `interval_p95_ms`, `interval_max_ms`, `long_intervals`, `cpu_pct`, `t_first_frame_ms`, and
+   `dqt_equals_product` (the DQT hash of the route equals the hash of the product route of the same model in the
+   same run). Thus the developer compares the routes of one model in one report.
+6. **The prune (c).** After reports from a few machines, a spec change with a decision entry removes each route
+   that is `no` on each model, or that the owner does not want [J83M 11]. A local run never drops a probe.
+
+**Linux: the alternatives [J83M 10].** The memory-mapped route is the product route (A-11 of [ux]): the product
+checks of quick and full test it. The probes add the counts of buffers, a second buffer method and each time
+source of the driver. All are `full` only, phase P, at `<base>` (720p at 30, MJPG, manual -7 in the second push;
+the exposure of the camera in the first push).
+
+| Check | What it does | Result | Numbers | Seconds for each model |
+|---|---|---|---|---|
+| `probe:<model>:v4l2-io-modes` | No stream. `device_caps` of `VIDIOC_QUERYCAP` (`V4L2_CAP_STREAMING`, `V4L2_CAP_READWRITE`), and the `capabilities` field of `VIDIOC_REQBUFS` with `count = 0` for `V4L2_MEMORY_MMAP`, `V4L2_MEMORY_USERPTR` and `V4L2_MEMORY_DMABUF` [NV: the field exists from kernel 4.20]. | `record-only`. Its question: which buffer methods does this driver offer. It goes when the reports of two systems give the same answer for each test model. | `streaming`, `readwrite`, `mmap`, `userptr`, `dmabuf` (booleans or `null`), `reqbufs_caps` (the field as a number) | 2 |
+| `probe:<model>:v4l2-mmap-count` | The product route with 2 and with 8 buffers, 10 s each (the product asks for 4, [ux A-11]). | `record-only`. Its question: does the count of buffers change the rate, the gaps or the CPU. It goes when the owner fixes the count. | for each count `n` of 2 and 8: `buffers_granted_b<n>`, `measured_fps_b<n>`, `long_intervals_b<n>`, `replaced_b<n>`, `interval_max_ms_b<n>`, `cpu_pct_b<n>` | 25 |
+| `probe:<model>:v4l2-userptr` | The second buffer method: 4 `V4L2_MEMORY_USERPTR` buffers of anonymous `mmap` memory of `sizeimage` bytes, page aligned, 10 s. | `pass` when it `works`: each frame has SOI and EOI and decodes, `dqt_equals_product` is true, and the rate is within 3 % of the mode rate; `fail` with `not-camera-jpeg`, `rate-low`, `rate-high` or the class name of the error; `not-run` `not-applicable` when `v4l2-io-modes` gives `userptr` false | the numbers of rule 5, `works`, `t_stream_on_ms`, and the failure facts of rule 3 | 15 |
+| `probe:<model>:v4l2-time-sources` | 10 s on the product route. For each frame: the buffer time ([ux A-9]), the arrival time, and, when the camera has the uvcvideo metadata node ([ux A-1]), the `ns` and `sof` of its `V4L2_META_FMT_UVC` block and the PTS and SCR of the UVC payload header, read raw. The probe reads the module parameters `clock` and `hwtimestamps`. It never sets them: a change of a module parameter is a non-goal ([ux 1.3]). | `record-only`. Its question: which time source of the driver is nearest to the frame period and to the arrival. It turns into a judged check, or goes, when the owner chooses the time source of the product. | `clock_param`, `hwtimestamps_param`, `meta_node`, `pts_present`, `scr_present`; for each source `s` of `buffer`, `meta_ns`, `pts`: `<s>_minus_arrival_p50_ms`, `<s>_jitter_p95_ms`, `<s>_period_error_ppm` | 15 |
+
+The metadata node and its PTS and SCR are a certify probe only. The product stays at "tier 0, no PTS" ([ux 1.3])
+until the owner decides otherwise [FS8V 7]. Whether the metadata node streams while the video node streams is [NV].
+
+**macOS: the alternatives [J83M 10].** Each probe of 10.7 (the A routes and the B routes), with steps 1 to 6 in
+phase P and steps 7 to 9 in phase F, last. Then a short take through each frame route that works:
+
+| Check | What it does | Result | Numbers | Seconds for each route |
+|---|---|---|---|---|
+| `probe:<model>:<approach>:take` | For each JPEG probe of 10.7 whose `works` is `works` or `appears` (`b1-empty`, each `b2-*` variant, `b5-movie-file`, `b6-cmio-stream`): a take of 5 s at `<base>`. The probe gives the JPEG of that route to the product recorder (`start_take`, `CameraTakeWriter`, `finish`, 2.2) in the work folder, then checks the files and deletes them (9.5). B3 and B4 have no take: they are the decoded control and the re-encode reference. | `pass` when each frame of the take has a row, each block decodes, and the take rate is within 2 % of the mode rate; `fail` with `missing-rows`, `frame-not-decodable` or `group-rate-off`; `not-run` `prior-check-failed` when its JPEG probe gave `no` | `frames`, `rate`, `decode_failures`, `long_intervals`, `interval_max_ms`, `jpeg_kb_mean` | 10 |
+
+**Both systems: the baseline.** The OpenCV block of 10.8 with `opencv_checks=True` gives the rate of each camera
+alone on the OpenCV source on the same machine [J83M 10]. It runs after the session child, as 10.8 says.
+
+**The time budget [J83M 11] [FS8V 8].** A full run can take 45 minutes on each system. The estimate for the four
+test cameras (four models), each figure [NV] until the first run:
+
+| Block | Linux (s) | macOS (s) |
+|---|---|---|
+| The run part of quick and full (quick, detect, the Quick Sync rate rows, the system rows) | 60 | 60 |
+| The camera blocks C, D, F and G (section 16: 100 s for each model) | 400 | 400 |
+| `<label>:control-read:gaps` (20.9: 60 s for each model) | 240 | 240 |
+| The sign-off checks: 30 cycles of each model (about 60 s each), `group:cycles`, `group:take-30`, `group:take-60`, `group:contention`, `group:open` | 400 | 400 |
+| `system:disk` and the self-checks of section 7 | 145 | 145 |
+| Phase P: Linux 57 s for each model; macOS steps 1 to 6 of 10.7 (about 155 s for each model with step 2 at 720p only) and up to four takes of 10 s | 230 | 780 |
+| Phase F, macOS: steps 7 to 9 of 10.7 (45 s, and 20 s only when A5 and A6 fail) | 0 | 260 |
+| G2, the USB 3 trial of 3.6.13 (about 20 s for each model) | 80 | 80 |
+| The OpenCV block of 10.8 (40 s for each camera) | 160 | 160 |
+| Sum | about 29 min | about 42 min |
+
+A run with more models takes longer. The contract gives a time limit only for `quick` [C 2.7], so the run does
+not stop at 45 minutes: a stop would lose the facts of the blocks after it. The plan gives the estimate in `seconds_estimate`
+[C 2.6].
+
+**What one run cannot give.** A fact that needs a setup (a dark room, a plug moved) needs a second opt-in of the
+person [C 5.6 item 4], and the run does not ask for it. A fact of a camera that wedged early is missing for the
+blocks after the wedge; the Kiyo Pro runs last in each step to keep the other cameras whole.
+
 ## 11. Known systems and cameras, and the flow from a report to a release
 
 The user stated the goal: "The goal is for certify reports to feed into that repo. When we have
@@ -3904,7 +4045,11 @@ no YAML library and must not add one for this [A]. The app never downloads it.
  "schema": 1,
  "systems": [
   {"os": "Windows", "os_key": "11 26H2", "backend": "media-foundation", "state": "verified",
-   "source": "maintainer", "reports": ["<report id>"]}
+   "source": "maintainer", "reports": ["<report id>"]},
+  {"os": "Linux", "os_key": "7.0", "abi": "lp64", "backend": "v4l2", "state": "verified",
+   "source": "maintainer", "native_step": "frames",
+   "failing_models": [{"device": "1532:0e05", "check": "rate", "reason": "rate-low"}],
+   "reports": ["<report id>"]}
  ],
  "cameras": [
   {"device": "046d:085c", "model": "Logitech C922", "backend": "media-foundation", "os": "Windows",
@@ -3930,6 +4075,12 @@ no YAML library and must not add one for this [A]. The app never downloads it.
 ```
 
 - `state`: `verified`, `known-bad`. A key with no row is `unknown`.
+- A `systems` row of Linux or macOS [J83M 5, 6] [FS8V 2]: its key is (`os_key`, `abi`, `backend`). `verified`: a full
+  run of the owner proved the system (11.5). `native_step`: `frames` or `controls`, the step of the code that the
+  report ran (2.5). `failing_models`: one item for each model whose `<model>:gate` failed in that report, with the
+  first required check that did not pass (`details.gates`, without the label) and its reason [J83M 7]. A `camera` row
+  of Linux or macOS no longer turns a model on: it keeps the routes of each control, the JPEG reference, the probe
+  results and the limits of the model.
 - `abi`: `lp64` or `ilp32`, beside the OS key [ux 4.6.4, A-23]. Each key of this file and of the
   local record (2.5) holds it.
 - `jpeg_reference`: the DQT hash, the count of distinct DQT hashes and the DHT flag of the model (USB
@@ -3964,15 +4115,42 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   works as any camera; the UI shows "Not verified yet: run the camera check and send the report". A
   `known-bad` camera shows its limits as fixed texts (for example "This camera declares 60 fps and
   delivers 30").
-- Linux and macOS: "when a system passes, native capture can be used there at once" [U]. Native
-  capture turns on for a camera model (model, backend, OS key, ABI), never for a whole system or OS
-  key [ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md): it is the default for a model only with a `verified` row of the model in the file, or
-  with a local pass of the model (below, [C 7.2]). An OS key that is `verified` in `systems` turns no
-  model on by itself. Each other model keeps OpenCV, and the app prompts the person to run certify
-  for an unknown camera or OS version (11.4) [ux 4.9].
+- Linux and macOS: "when a system passes, native capture can be used there at once" [U]. Changed on
+  2026-12-08 [J83M 4 to 8]: native capture turns on for a system, never for one camera model [J83M 6]. This
+  replaces rule 1 of [ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md)
+  (the turn-on for each camera model). A system is the OS key of 11.2 (the kernel major and minor version on Linux,
+  the major version on macOS) with the ABI and the backend. A new OS version is a new key, and the system is
+  unchecked again [J83M 6]. No system is on in advance: each system uses the OpenCV source until a certify report of
+  that system passes [J83M 4]. [ux 4.9] gives the order of the product and the step back to OpenCV.
+  - **The full turn-on [J83M 5, 7].** A `full` run passes for its system when `pipeline:gate` is `pass` and
+    `<model>:gate` is `pass` for at least one model. Each model whose `<model>:gate` is `fail` goes on the list of
+    failing models of the system. A model whose gate is `not-run` (for example a unit with `blocked_by`, a cancel)
+    is not on that list, and no report covers it. On a machine of the owner, the report gives the `verified` row of
+    the shipped file (11.5). On each machine the run writes the local rows (2.5): the `pipeline` row with its
+    `turn_on`, and one row for each model with its `turn_on`.
+  - **The quick turn-on [J83M 5] [FS8V 3].** On a machine whose system has a `verified` row in the shipped file, a
+    `quick` run passes for the system when each run check of the quick list below is `pass` and each camera check
+    of the list is `pass` for at least one model. A model with a `fail` in the list is a failing model of this
+    machine. A system with no `verified` row needs a full run first: there a quick pass turns nothing on [J83M 5].
+  - **The quick list.** The run checks `detect`, `group:take:finished` and `group:take:rate`. The camera checks
+    `opens`, `rate`, `modes:granted:<base>`, `native-jpeg:format`, `native-jpeg:valid`, `records:rows-complete`,
+    `records:blocks-decode`, `records:mkv-opens`, `live-at-close`, `clock:before-arrival`, `clock:near-arrival`,
+    `clock:base` (except `not-run` `clock-unknown`), and `sequence` or `time-gaps` (the one that judges, 3.6.1). A
+    check of the list with no code (3.6.1) is left out of the list until it is built. The control checks are not in
+    the list: a failed control does not block [U]. A check of the list that is `not-run` gives `turn_on` `not-run`,
+    never `fail`.
+  - **A model that no report covers** uses the native source at once on a system that is on [J83M 8].
+  - **A later failure [J83M 4].** The newest local `pipeline` row of the key (by `written_utc`, at each level)
+    decides: when its `turn_on` is `fail`, the system is off on this machine until a later run passes. A shipped
+    `systems` row of the key with `known-bad` turns the system off on each machine. The product shows the message of
+    [ux 4.9].
+  - **The step [J83M 12].** A row with `native_step` `frames` turns on the frame path only. The control path
+    (exposure, focus, gain, the restore) needs a row with `native_step` `controls`. A product of the first push
+    uses only the frame path, also with a `controls` row.
 - **The gate** [U] ([ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)).
-  Native capture turns on for a model on Linux and macOS through a fixed list of named checks of a
-  `full` run at the base mode only (`<base>`, 720p at 30) [U]. The summary item plays no part.
+  The gate of a model on Linux and macOS is a fixed list of named checks of a `full` run at the base mode only
+  (`<base>`, 720p at 30) [U]. Since 2026-12-08 it decides whether a model passes or fails in a full run, and one
+  model that passes turns the system on (above) [J83M 7]. The summary item plays no part.
   Failed exposure, gain and focus checks do not block: the control is then absent in the UI [U]. Each
   gate step is a roll-up check of the model [C 3.4], `<model>:gate:<step>`, with `module` = the model
   name. It runs no test of its own. It is `pass` only when each check that it requires is `pass` for
@@ -4009,12 +4187,12 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   (3.6.4) [U Q610].
 - The `camera` summary item of a `full` report has `gate` = `<model>:gate` [C 3.7] (3.4). The pipeline item has
   `gate` = `pipeline:gate` (3.6.10).
-- **The local pass** is for each camera model: a row of the local record (2.5) with the model, the
-  backend, the ABI and the current OS key, the level `full`, and each value of `gate` `pass`, and a pipeline row
-  (3.6.10) of the same key with each value of `gate` `pass` [U Q623]. A row with `"sign-off": "not-built"` is no local
-  pass (3.6.4) [U Q610]. A `quick` row never turns on native capture [A]. The source selection of [ux 4.9] reads this row, and
-  it reads `controls` for the route of each control (2.5). Inside certify, the source reads no row
-  (2.5).
+- **The local pass** is for the system [J83M 6]: a `pipeline` row (3.6.10) of the local record (2.5) with the backend,
+  the ABI and the current OS key, the level `full`, each value of `gate` `pass` [U Q623] and `turn_on` `pass`, and a
+  model row of the same run with `turn_on` `pass`. A row with `"sign-off": "not-built"` is no local pass (3.6.4)
+  [U Q610]. A `quick` row is a local pass only with a `verified` system row in the shipped file (above). The source
+  selection of [ux 4.9] reads these rows, and it reads `controls` for the route of each control (2.5). Inside
+  certify, the source reads no row (2.5).
 - On Linux and macOS the OpenCV source leaves the exposure to the camera. The user accepted this for
   now as a known limit of the temporary OpenCV path; the UI says "Exposure is set by the camera on
   this system" [U]. Certify does not test OpenCV.
@@ -4037,6 +4215,10 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   not seen this camera (or this OS version) yet. Run the camera check and send the report?" The
   prompt comes after the pop-up check of a new model (2.5), or at the first detection of a new OS
   key, and one more time at most after 7 days [A]. Plugging in a camera alone shows no prompt [U].
+- Linux and macOS [J83M 5, 8] [FS8V 9]. The product status gives `native_capture` (the state of the system) and,
+  for each camera, `native_fallback` ([ux 4.9]). The app asks for a full run when the state is `off` with the
+  reason `unchecked`, for a quick run when the reason is `quick-needed`, and for a run and the report when a camera
+  has a `native_fallback` [J83M 8].
 
 ### 11.5 From a report to a release [U, A]
 
@@ -4056,6 +4238,11 @@ no YAML library and must not add one for this [A]. The app never downloads it.
      row of a unit with `blocked_by` (3.6.10) never counts.
    - **OS key verified** for (OS key, backend): 3 valid `full` reports from 2 different systems, each
      with at least one camera `pass` and each self-check `pass`.
+   - **System verified on Linux and macOS** for (OS key, ABI, backend) [J83M 5, 7] [FS8V 2]: 1 valid `full` report of
+     a maintainer in which the system passes by 11.3 (`pipeline:gate` `pass` and at least one `<model>:gate`
+     `pass`). The row gets `native_step` of the report and `failing_models` (11.2). The rule of 3 reports from 2
+     systems stays a proposal for a system that no maintainer ran [FS8V 2]. A later valid maintainer report of the
+     same key whose system does not pass makes the row `known-bad` in the next release [J83M 4].
    - "Different systems": a different value of (`cpu.name`, `os.build`, `memory_bytes`) [C 3.3]. Two
      systems of one model look the same; the rule then counts them as one, which is safe.
    - A `quick` report counts as "seen" only [C 7.2].
@@ -4068,6 +4255,9 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   skellycam.
 - The public repository of skellycam in section 9: the user decided `https://github.com/domisjustanumber/skellycam` [U].
 - The fixed backend strings (`media-foundation`, `v4l2`, `avfoundation`).
+- A record type for a capture system on Linux and macOS (key: OS key, ABI, backend; with no camera model) [J83M 6].
+  7.4 gives only camera evidence, keyed by the camera model, and section 9 lists skellycam as evidence for cameras
+  only. The `systems` rows of 11.2 and the rule of 11.5 need this type and a row table of `review.md` [FS8V 10].
 - A rule for "different systems".
 - Done in commit `9e6d575` of the contract (skellycertify ADR-T191): a `partial` item whose `gate`
   check is `pass` gives a reviewed row, and the row keeps each check that did not pass (11.2,
@@ -4378,6 +4568,10 @@ the 12 to 15 and 20 to 30 minutes of the research runbooks for four cameras [M `
 (10.7 gives the full times on macOS). The OpenCV block of 10.8, when `opencv_checks=True`
 requests it, adds about 40 s for each of its cameras on each system [U Q1224, ADR-V87Y]. All figures are [NV] until the first run.
 
+Linux and macOS from 2026-12-08: the full run also has the sign-off checks (3.6.4) and the alternatives of 10.9.
+10.9 gives the estimate of each block: about 29 minutes on Linux and about 42 minutes on macOS with four models,
+within the 45 minutes that the user accepts for each system [J83M 11].
+
 ## 17. Test list of the certify code
 
 Each test uses fake sources or fake backends, unless it says "hardware". No test opens port 53117.
@@ -4619,6 +4813,10 @@ tests only the self-check.
 | T-CERT-221 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]; [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `full` with `opencv_checks=True` and one camera; on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | The run has `opencv:detect` and the four rows of the camera, each with a result, and `details.opencv`; no reason `partial-run`; the block creates the source of the camera; the names of the block in the plan are the names of the block in the run, in the same order. |
 | T-CERT-222 | 3 OS, fakes [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `quick` with `opencv_checks=True`. | No error; no name of the block in the plan or in the run; no `details.opencv`; the block creates no source. |
 | T-CERT-223 | No camera [U Q1224, ADR-V87Y]. `skellycam.certify`, `skellycam.certify_plan` and the two functions of `run.py` that they call; `run` and `plan` replaced by spies. | Each of the four has the keyword-only option `opencv_checks` with the default `False`; a call with no option gives `opencv_checks=False` to `run` or `plan`, and a call with `opencv_checks=True` gives `True`. |
+| T-CERT-224 | Linux and macOS, fakes [J83M 5 to 7] [FS8V 2]. A full run with two models: (1) `pipeline:gate` pass, one `<model>:gate` pass, one `fail`; (2) `pipeline:gate` fail; (3) each `<model>:gate` `not-run` (blocked); a quick run with each list check pass on one model and a `rate` `fail` on the other; a quick run with `rate` `not-run` `too-dark` on each model. | The local rows (2.5): (1) the `pipeline` row `turn_on` `pass`, the models `pass` and `fail`; (2) `pipeline` `fail`; (3) `pipeline` `not-run`, the models `not-run`; the quick run: `pipeline` `pass`, the models `pass` and `fail`; the dark run: `not-run`, never `fail`. Each row has `written_utc` and `native_step`. |
+| T-CERT-225 | Linux, fakes [J83M 10] [FS8V 4]. A full run with a fake V4L2 layer: one model whose USERPTR works, one whose `REQBUFS` capabilities lack USERPTR, and a Kiyo Pro whose USERPTR probe hangs. | Phase P comes after `group:take-30` and before phase F; the Kiyo Pro probes run last in each step; the first model `v4l2-userptr` `pass` with `works` `works`; the second `not-run` `not-applicable`; the Kiyo Pro `fail` `timed-out`, its later rows `not-run` `prior-failure`, its cleanup row `camera-wedged`; the probe rows have no `module` and write no record row; the `fail` row has `call`, `native_code`, `ioctl_request` and `ioctl_size`. |
+| T-CERT-226 | macOS, fakes [J83M 10] [FS8V 4, 6]. A full run where `b1-empty` gives `appears`, `b2-dmb1` `works`, `b3-nil` and `b4-apple-jpeg` decoded. | `probe:<model>:b1-empty:take` and `probe:<model>:b2-dmb1:take` run, each with a take of 5 s through the product recorder, then the folder is gone; no take for B3 and B4; step 2 runs 1080p30 only for the first variant that gives JPEG blocks. |
+| T-CERT-227 | Linux and macOS, fakes [FS8V 4]. A full run where an open fails with `EINVAL` at `S_FMT` (Linux) and with an `OSStatus` at `cmio-set` (macOS). | `details.native` has one item for each model that opened, with the D-1, D-4 before and end values, the ranges and the D-6 `p50` and `max`; no value matches a path, a serial or a name of the fake; the failure row has `call_ms`, and on macOS `native_selector`. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
