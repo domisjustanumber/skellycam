@@ -1761,6 +1761,14 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
 - The hosted runners do not run the tests with the marker `capture_local` (T-CAP-49, T-CAP-50).
   They need the Windows development machine [D48] [agent 2].
 - The arm64 job stays as it is (ring tests only) [D47].
+- The workflow `.github/workflows/test.yml` runs on each push to `dom/native-jpeg`: ruff on `skellycam/`, the
+  test suite of `skellycam/tests/` and the typecheck of the UI
+  ([ADR-PA3A](../decisions/entries/PA3A-decision-of-the-user-on-the-test-workflow-on-dom-integration.md)). A push
+  that changes only files under `decisions/`, `specs/` or `skellycam-docs/` does not run it (`paths-ignore`). It
+  also runs by hand. On a push, its test job runs on `ubuntu-24.04` and `windows-2025`; a pull request and a run by
+  hand add `macos-15`. The Linux job installs `libportaudio2=19.6.0-1.2build3`. Both pytest steps leave out the
+  marker `capture_local`. The job has `fail-fast: false` and a time limit of 60 minutes
+  ([ADR-QF7V](../decisions/entries/QF7V-choices-of-the-test-workflow-on-dom-integration.md)).
 - The workflow does not raise the open-file limit of its runner (item 2 of [ADR-N14T](../decisions/entries/N14T-decisions-of-the-user-on-the-ci-review-of-2026-11-25.md)).
 - The Media Foundation module loads `mfplat.dll` at the first Media Foundation call, not at import.
   Whether a hosted Windows runner has Media Foundation is [NV]. T-CAP-46 passes without it
