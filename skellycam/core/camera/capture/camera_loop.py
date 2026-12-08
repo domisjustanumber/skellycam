@@ -1068,8 +1068,9 @@ class CameraLoop:
             stage = "close" if stage == "close" else "streaming"
         report = CameraSetupFailure(camera_id=self.camera_id, stage=stage, reason=failure.reason)
         # 4.10 [4PPS item 11]: `info` first, because the watch stops there and the put can wait
-        self.status.update_info(failure=dict(camera_id=report.camera_id, stage=report.stage,
-                                             reason=report.reason[:2048], code=failure.code, **failure.facts))
+        # the fixed keys win over a fact of the same name, so the report never fails here
+        self.status.update_info(failure={**failure.facts, "camera_id": report.camera_id, "stage": report.stage,
+                                         "reason": report.reason[:2048], "code": failure.code})
         self.ipc.report_setup_failure(report)
         self.failure_code, self.failure_stage = failure.code, report.stage
         if at_end and not self.started:

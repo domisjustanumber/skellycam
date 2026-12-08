@@ -90,7 +90,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
             {failed && (
                 <div className="camera-tile-error" role="alert" onMouseDown={stop}>
                     {/* "Failed <stage>" and its facts; a rate-low hint one blank line below (the words of 2026-12-08) */}
-                    {!failure ? <p>{t('cameraFailed', { reason: camera.state ?? t('unknownReason') })}</p> : (
+                    {!failure ? <p>{t(camera.state === 'dead' ? 'tileDead' : 'tileFailed')}</p> : (
                         <p>
                             {t('cameraFailedTitle', { stage: failure.stage })}<br />
                             {failure.rates ? <>

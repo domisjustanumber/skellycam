@@ -83,6 +83,12 @@ test('T-PRV-60 a failed camera: a red error box in the middle with its reason, R
     await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: {stage: 'open', reason: 'no answer again'}});
     await expect.poll(() => lines(box.locator(':scope > p'))).toBe('Failed open\nno answer again.');
 
+    // no failure object: one capital word (the review of round 3)
+    await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: null});
+    await expect.poll(() => lines(box.locator(':scope > p')), {message: 'a failed camera with no failure object'}).toBe('Failed');
+    await server.command({cmd: 'set_state', camera: B.id, state: 'dead', failure: null});
+    await expect.poll(() => lines(box.locator(':scope > p')), {message: 'a dead camera with no failure object'}).toBe('Dead');
+
     await box.getByRole('button', {name: `Close ${label(B)}`}).click();
     await expect.poll(() => page.evaluate(id => window.preview.selection().find(c => c.id === id), B.id), {message: 'Close unticks B'})
         .toEqual({id: B.id, selected: false, pending: true});
@@ -99,12 +105,13 @@ test('T-PRV-61 each tile has an X at the top left in each state; it shows as the
         for (let n: Element | null = e; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
         return o;
     });
-    // the grid is 1380 px wide in a wider window: its right edge is off each tile
-    const away = () => page.evaluate(() => [innerWidth - 1, innerHeight - 1]).then(([x, y]) => page.mouse.move(x, y));
+    // the pointer parks on the other tile: surely off this tile at each window size
+    const parkOn = (c: typeof A) => cell(page, c.id).hover();
     // the X and the settings button are in the one hover header, so they have the same rule and the same transition
     expect(await xOf(A).evaluate(e => e.closest('.camera-cell-overlay') !== null
         && e.closest('.camera-cell-overlay') === e.closest('[data-tile]')!.querySelector('.camera-settings-toggle')!.closest('.camera-cell-overlay')),
         'the X is in the header of the settings button').toBe(true);
+    expect(await page.evaluate(() => matchMedia('(hover: hover)').matches), 'a pointer that can hover: the hover rule applies').toBe(true);
     for (const state of ['ready', 'checking', 'too_slow', 'adjusting', 'starting', 'failed']) {
         await server.command({cmd: 'set_state', camera: A.id, state});
         if (state === 'starting') await server.command({cmd: 'stop_writer', camera: A.id});
@@ -113,7 +120,7 @@ test('T-PRV-61 each tile has an X at the top left in each state; it shows as the
         await expect(x).toHaveAccessibleName(`Close ${label(A)}`);
         const b = await boxIn(x, cell(page, A.id));
         expect(b.x <= 8 && b.y <= 8, `the X is at the top left in ${state} (${b.x}, ${b.y})`).toBe(true);
-        await away();
+        await parkOn(B);
         await expect.poll(() => shown(x), {message: `no hover in ${state}: the X does not show`}).toBe(0);
         expect(await shown(settingsOf(A)), 'nor the settings button').toBe(0);
         await cell(page, A.id).hover({position: {x: 60, y: 60}});
@@ -128,7 +135,7 @@ test('T-PRV-61 each tile has an X at the top left in each state; it shows as the
     }
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item3_close_x.png` : test.info().outputPath('x.png')});
     // the keyboard: focus shows the X with no hover, and Enter unticks
-    await away();
+    await parkOn(A);
     await page.keyboard.press('Shift');   // a key first: the focus that follows is a keyboard focus (:focus-visible)
     await xOf(B).focus();
     await expect.poll(() => shown(xOf(B)), {message: 'keyboard focus shows the X'}).toBe(1);
@@ -201,6 +208,19 @@ test('T-PRV-64 the tile texts take the UI face of freemocap-ui; the error box ha
     expect(f!.height, 'three lines with no blank line between them').toBeLessThanOrEqual(3 * 18 + 1);
     expect(h!.y - (f!.y + f!.height), 'one blank line before the hint').toBeGreaterThanOrEqual(18);
     expect(buttons!.y - (h!.y + h!.height), 'the buttons below the hint, a blank line apart').toBeGreaterThanOrEqual(18);
+    // a short tile: the box keeps 4 px from the top and the bottom edges and scrolls, so Close stays reachable
+    const tileB = cell(page, B.id);
+    await tileB.evaluate(e => { e.style.height = '120px'; });
+    const short = await boxIn(box, tileB);
+    expect(short.y >= 4 - 0.5 && short.y + short.height <= short.tileHeight - 4 + 0.5, `the box inside the short tile (${short.y}, ${short.height})`).toBe(true);
+    const close = box.getByRole('button', {name: `Close ${label(B)}`});
+    await close.scrollIntoViewIfNeeded();
+    expect(await close.evaluate(e => {
+        const r = e.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!top && e.contains(top);
+    }), 'Close can be reached in the short tile').toBe(true);
+    await tileB.evaluate(e => { e.style.height = '100%'; });
     for (const button of await box.getByRole('button').all()) {
         await expect(button, 'a secondary button sm').toHaveClass(/\bbutton\b.*\bsm\b.*\bsecondary\b/);
         expect(await style(button.locator('p')), 'its text: text md').toMatchObject({size: '12px', weight: '500'});

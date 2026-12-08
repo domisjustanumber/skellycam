@@ -41,14 +41,16 @@ def test_t_unx_64_the_code_list_and_the_default_by_stage():
 
 
 def test_t_unx_64_the_code_survives_a_process_boundary():
-    """T-UNX-64: `code`, `stage`, `reason` and `hung` survive pickling (the pipe of a camera process)."""
+    """T-UNX-64: `code`, `stage`, `reason`, `hung` and `facts` survive pickling (the pipe of a camera process)."""
     source = product(SOURCE_MODULE)
     for failure in (source.CaptureFailure("open", "in use by another program", code="camera-in-use"),
                     source.CaptureFailure("close", "no return", hung=True),
-                    source.CaptureFailure("streaming", "end of stream")):
+                    source.CaptureFailure("streaming", "end of stream"),
+                    source.CaptureFailure("rate check", "slow", code="rate-low",
+                                          facts={"declared_fps": 30.0, "measured_fps": 25.86})):
         copy = pickle.loads(pickle.dumps(failure))
-        assert (copy.stage, copy.reason, copy.hung, copy.code) == (failure.stage, failure.reason, failure.hung,
-                                                                   failure.code)
+        assert (copy.stage, copy.reason, copy.hung, copy.code, copy.facts) == (
+            failure.stage, failure.reason, failure.hung, failure.code, failure.facts)
 
 
 def test_t_unx_64_the_mode_choice_codes():

@@ -37,7 +37,7 @@ state the result. These choices of the lane wait:
 
 1. **The X** is the `IconButton` of the settings button with the icon `close-icon` (28 px, a 20 px icon), at the left
    of the hover header. Both buttons show on a hover or a keyboard focus (`:has(:focus-visible)`), with one
-   transition. The Close button of the error box always shows.
+   transition, and always on a screen with no hover. The Close button of the error box always shows.
 2. **The places.** The buttons are 4 CSS px from the edges and 28 CSS px. The top line is 8 CSS px from the top; the
    state text starts at 36 CSS px and the frame text ends 36 CSS px from the right edge, also when the buttons hide.
    The bottom texts are 4 CSS px from their edges: the resize handle is not a button. The player uses the same
@@ -48,7 +48,7 @@ state the result. These choices of the lane wait:
 4. **The error box** is white text on `--color-danger` (5.1:1), 18 px lines, a blank line above the buttons. It shows
    "Failed <stage>", then the reason with the camera label and a full stop. A `rate-low` failure shows the title, the
    two rates with 2 decimals, a blank line and the hint; the hint rate has no needless decimals (29.97, 30). A
-   failure with no object shows "Failed: <state>".
+   failure with no object shows "Failed" or "Dead". A short tile scrolls the box.
 5. **The rates as data.** A `rate-low` failure gets `declared_fps` and `measured_fps`, rounded to 2 decimals, through
    `CaptureFailure.facts` and `_fail` of the loop, so each path of the failure dict has them. The reason does not
    change. The store keeps the failure object.

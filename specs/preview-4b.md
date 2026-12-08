@@ -524,7 +524,8 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   the preview window is moused over." The X is at the left of the hover header of the tile, with the settings button
   at its right, 4 CSS px from the top and the side edges (`p-1`). The header, and so both buttons, shows while the
   pointer is over the tile or while a button of the header has the keyboard focus (`:focus-visible`), with the same
-  transition. Its accessible name is
+  transition. A screen with no hover (`@media (hover: none)`, a touch screen) always shows the header, so a tap
+  never hits a hidden X. Its accessible name is
   `Close <camera list label>` (`closeCameraLabel`). A click, or Enter or Space when it has the focus, unticks the
   camera, with the same action as an untick of its row (`cameraSelectionToggled`). The panel then sends the close
   at once (`camera-requests.md` 1.8). The X is disabled when the tick box of the row is disabled (a recording, with
@@ -551,8 +552,9 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
 
   The two rates have 2 decimals (`declaredFps`, `measuredFps`). One blank line (18 CSS px) separates the hint
   (`addLightOrRate`) from the facts, and the buttons from the text above them. The hint gives the declared rate with
-  no needless decimals (30, 60, 29.97, 59.94). A failure with no failure object shows "Failed: <state>"
-  (`cameraFailed`). `failureParts` of `camera-labels.ts` gives the parts [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The row of the camera list shows the
+  no needless decimals (30, 60, 29.97, 59.94). A failure with no failure object shows one word: "Failed", or
+  "Dead" for a `dead` camera (`tileFailed`, `tileDead`). On a short tile the box keeps 4 CSS px from the top and the
+  bottom edges and scrolls, so Retry and Close stay reachable. `failureParts` of `camera-labels.ts` gives the parts [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The row of the camera list shows the
   same failure on one line: "Failed <stage>: <reason>" (`cameraFailedRow`), and for `rate-low` with its rates
   "Failed rate check: declared 30.00 fps, measured 25.86 fps. Adding more light may help, else this camera may not
   support 30 fps." (`rateFacts`, `addLightOrRate`). **Retry** (`retryCamera`, accessible name
@@ -1375,19 +1377,22 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 **T-PRV-60** (component). The error box of a failed camera, with Retry and Close.
 
 - Set-up: the page answers the apply requests itself and keeps their bodies (`captureApplies`).
-- Steps: set B to `failed` with a failure; click Retry; set B to `failed` again with another reason; click Close.
+- Steps: set B to `failed` with a failure; click Retry; set B to `failed` again with another reason; set B to
+  `failed`, then `dead`, with no failure object; click Close.
 - Pass: the tile of B shows a box with `role="alert"` and the lines "Failed open" and "<reason>.", in the middle of the
   tile (within 5 % across and down) and red (the red part of its background is more than 60 above the other two);
   A has none; the buttons have the accessible names `Retry <label>` and `Close <label>`; Retry sends one apply
   request whose `camera_configs` holds only B, with `use_this_camera` true, and whose `retry_camera_ids` is
-  `[B]`; Close unticks B (not ticked, its untick pending), and A stays ticked.
+  `[B]`; with no failure object, the box shows "Failed", then "Dead"; Close unticks B (not ticked, its untick
+  pending), and A stays ticked.
 
 **T-PRV-61** (component). The X of each tile.
 
 - Steps: set A to `ready`, `checking`, `too_slow`, `adjusting`, `starting` (with its writer stopped) and `failed`;
   then focus the X of B and press Enter; then click the X of A.
 - Pass: the X is in the hover header of the settings button; in each state, the X of A has the accessible name
-  `Close <label>` and is within 8 px of the top left corner of the tile; with the pointer off the grid, the X and the
+  `Close <label>` and is within 8 px of the top left corner of the tile; the page matches `(hover: hover)`; with the
+  pointer on the other tile (so the test holds at each window size), the X and the
   settings button have the opacity 0; with the pointer over the tile, both have the opacity 1 and the X is the top
   element at its centre; a keyboard focus on the X of B gives it the opacity 1 with no hover; Enter unticks B; the
   click unticks A.
@@ -1413,8 +1418,9 @@ The next two component tests are in the same file. Each one tests a later reques
   digits have one width; the error box has two text blocks: the lines "Failed rate check", "Declared: 30.00 fps" and
   "Measured: 25.86 fps" with no blank line (at most 3 × 18 CSS px high), then "Adding more light may help, else this
   camera may not support 30 fps."; the first block is in that font, white, with the line height 18px; the space
-  above the hint and the space above the buttons are 18 CSS px or more; Retry and Close have the classes
-  `button sm secondary` and a label of 12px, weight 500.
+  above the hint and the space above the buttons are 18 CSS px or more; with the tile of B 120 CSS px high, the box
+  is 4 CSS px or more from its top and bottom edges and Close, scrolled into view, is the top element at its centre;
+  Retry and Close have the classes `button sm secondary` and a label of 12px, weight 500.
 
 **T-PRV-67** (component). The pause of the display [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 

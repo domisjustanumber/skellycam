@@ -63,7 +63,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const showRetryHint = failed && camera.selected && !isRecording;  // Update Cameras is disabled during a recording
     // the failure in one line, in the words of the tile (preview-4b.md 5.6); no failure object: the server state
     const failure = camera.failure && failureParts(camera.failure, cameras);
-    const failureLine = !failure ? t('cameraFailed', { reason: camera.state ?? t('unknownReason') })
+    const failureLine = !failure ? t(camera.state === 'dead' ? 'tileDead' : 'tileFailed')
         : failure.rates ? `${t('cameraFailedRow', { stage: failure.stage, reason: t('rateFacts', failure.rates) })} ${t('addLightOrRate', { fps: failure.rates.hintFps })}`
         : t('cameraFailedRow', { stage: failure.stage, reason: failure.reason });
 

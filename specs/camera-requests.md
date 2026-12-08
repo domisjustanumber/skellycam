@@ -625,13 +625,14 @@ then search again".
 | Reason of a camera that fails the start-up rate check ([cap 10.4], server) | `declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light` [H5] |
 | Row of a `too_slow` camera (UI) | `Camera is slow. Try adding more light` [G3] |
 
-- The server reason keeps the declared and the measured rates of D25 before the text. The numbers
-  stay in the detail of the API and in the log, not in the row of the UI [H5]. The text
+- The server reason keeps the declared and the measured rates of D25 before the text. The text
   replaces the hints of D25.
-- The UI text of a `rate-low` failure changed on 2026-12-08 to the words of the owner: the failure object gives
-  `declared_fps` and `measured_fps` ([`windows-capture.md`](windows-capture.md) 12), and the tile and the row show
-  the two rates and "Adding more light may help, else this camera may not support <rate> fps."
-  (`preview-4b.md` 5.6). The server reason keeps the text of this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+- [H5] covers the row of a `too_slow` camera: it shows the text of [G3], with no numbers; the numbers stay in the
+  detail of the API and in the log. The row and the error box of a `failed` camera with `rate-low` show the two rates
+  since 2026-12-08, on the request of the owner for the box: the failure object gives `declared_fps` and
+  `measured_fps` ([`windows-capture.md`](windows-capture.md) 12), and the UI shows them with "Adding more light may
+  help, else this camera may not support <rate> fps." (`preview-4b.md` 5.6). The server reason keeps the text of
+  this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The addition ` Or choose 30 fps.` of [Q8] goes, because the fall back of 2.4 is automatic at
   60 fps. This removal is not ruled by the user: it stays proposed ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
 - A camera in `AUTO` has no start-up rate check (1.3b). Thus in practice only a camera in `MANUAL`
@@ -834,8 +835,9 @@ What the OpenCV source can do:
   `copyHeldValues(desired, state)` in `skellycam-ui/src/store/slices/cameras/exposure-row.ts` copies
   `exposure` and `exposure_found_at_fps` of each camera whose `exposure_search.state` is `"done"`
   into its desired config [B14].
-- The camera row shows the text of 1.5a only, not the measured numbers. The numbers stay in the
-  detail of the API and in the log [H5].
+- The row of a `too_slow` camera shows the text of 1.5a only, not the measured numbers. The numbers stay in the
+  detail of the API and in the log [H5]. The row of a `failed` camera with `rate-low` shows the two rates since
+  2026-12-08 (1.5a) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - Camera names in the UI: a tooltip or a line that shows a text of the server replaces each camera ID
   of the item's `camera_ids` with `Camera <list number> · <name>`, and drops the word "Camera" or
   "camera" just before the ID. A pure function `labelText(text, cameras)` does it [A13]. It replaces

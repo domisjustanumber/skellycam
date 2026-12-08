@@ -607,6 +607,13 @@
   opacity: 1;
 }
 
+/* no hover on a touch screen: the buttons always show, so a tap never hits a hidden X */
+@media (hover: none) {
+  .camera-cell-overlay {
+    opacity: 1;
+  }
+}
+
 .camera-cell-toggle {
   background-color: var(--overlay-50);
   border: 1px solid var(--color-border-muted);
@@ -666,6 +673,8 @@
   border-radius: 4px;
   background-color: var(--color-danger);
   line-height: 18px;
+  max-height: calc(100% - 8px);   /* a short tile scrolls the box, so Retry and Close stay reachable */
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
