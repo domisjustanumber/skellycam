@@ -41,6 +41,7 @@ These entries are `accepted`.
 | [8MTY](entries/8MTY-answers-v1-to-v7-of-the-user-to-the-3b-and-3c-tests.md) | Answers V1 to V7: `capture_modes` in 3b, auto rate of a raw format, `jpeg_encoder`, OpenCV parity, range tests | accepted |
 | [C47T](entries/C47T-choices-of-the-ci-lane.md) | Choices of the CI lane: uv from `doc-checks.yml`, `test_workflows.py`, `tsconfig.tests.json`, one type fix, uv steps in `player.yml`, D: drive try | accepted |
 | [16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md) | Q1225 to Q1231, the clean-up of the log: a skill `supervise-lanes`; a complete one-off action needs no absorb text; the Proposed table gets its own file | accepted |
+| [2FCD](entries/2FCD-decisions-of-the-user-after-the-standalone-test-q1234-to-q1236.md) | Q1234 to Q1236, after the standalone test: four changes of the preview tiles; the OpenCV times show in FreeMoCap; the UI gets no separate camera name | accepted |
 
 ### Proposed
 
