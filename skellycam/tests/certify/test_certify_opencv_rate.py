@@ -4,7 +4,6 @@ picklable fake in a probe child; the backend is patched, so each test runs on th
 or opens a real camera: each run gives the seam `opencv` with its own devices and factory. The seam does not
 request the block: a test that wants the block passes `opencv_checks=True` (Q1224, ADR-V87Y)."""
 
-import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -16,7 +15,7 @@ import pytest
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory, PullFakeSource, VirtualClock
 from skellycam.tests.certify.report_rules import assert_valid
-from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, labels, paths, product, run_with
+from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, paths, product, run_with
 
 RATE = "skellycam.core.certify.opencv_rate"
 MODE = ((1280, 720, 30, 1, "MJPG"),)
@@ -640,26 +639,32 @@ def test_t_cert_164_a_stopped_run_starts_no_probe(monkeypatch, tmp_path, backend
     assert rows and all(c["result"] == "not-run" for c in rows), rows
 
 
-@pytest.mark.capture_timing
-@pytest.mark.skipif(sys.platform != "win32", reason="the Windows session with PROCESS workers")
 def test_t_cert_164_a_camera_wedged_in_the_session_is_not_opened(monkeypatch, tmp_path, backend):
-    """T-CERT-164, review r5, 2.3: a camera that hung in the session is never opened again by the block."""
+    """T-CERT-164, review r5, 2.3: a camera that hung in the session is never opened again by the block; the other
+    camera is. A stand-in session gives the hung camera a `fail` `hung` row and the fact `release` `camera-wedged`, as
+    the session does (session.py), and as T-CERT-172 does for a stall (ADR-J0T5 "T-CERT-164 stand-in"). The
+    session with a real hang is test_review_1."""
     backend("media-foundation")
-    with capture_app(monkeypatch, [good(hang_at="set_controls"), good()], workers="process") as app:
-        hung, fine = labels(app.factory.device_infos())
-        log = app.factory.logs[app.factory.camera_ids[0]]
-        block_opens = []
+    run = product(RUN)
 
-        def progress(message):
-            if (message.get("step") or {}).get("name") == f"{hung}:settings-stick:readback":
-                log.arm_hang()
-        seam = dict(devices=app.factory.device_infos(), thread=True,
-                    factory=lambda config: block_opens.append(config.camera_id) or app.factory(config))
-        report = run_with(app, tmp_path, level="full", progress=progress, opencv=seam, opencv_checks=True)
-    assert app.factory.camera_ids[0] not in block_opens, block_opens
-    rows = by_name(report)
-    hung_block = next(c["label"] for c in report["details"]["opencv"]["cameras"] if c["device"] == "feed:0000")
-    assert rows[f"{hung_block}:opencv-rate:auto"]["reason"] == "prior-failure"
+    async def hung_session(manager, units, work, level, unix, begin, done, fact, sleep=time.sleep):
+        name = f"{units[0].label}:opens"
+        begin(name)
+        done(dict(name=name, result="fail", reason="hung", module=units[0].module))
+        fact("release", (units[0].label, "camera-wedged"))
+    monkeypatch.setattr(run, "run_session", hung_session)
+    factory = fakes(c922_like(), good())  # the other camera: no 1280x720 mode, so its probe ends at once (`no-mode`)
+    devices = devices_of(factory, (0xFEED, 1, "Cam"), (0xFEED, 2, "Other cam"))
+    created = []
+    seam = dict(devices=devices, thread=True, factory=lambda config: created.append(config.camera_id) or factory(config))
+    (tmp_path / "recordings").mkdir()
+    report = run.run("full", devices=devices, manager=SimpleNamespace(source_factory=factory), opencv=seam,
+                     opencv_checks=True, **paths(tmp_path))
+    assert devices[0].camera_id not in created and devices[1].camera_id in created, created
+    hung_block = next(c["label"] for c in report["details"]["opencv"]["cameras"]
+                      if c["device"] == product(CATALOG).device_key(devices[0]))
+    rows = [c for c in report["checks"] if c["name"].startswith(hung_block + ":")]
+    assert rows and all((c["result"], c["reason"]) == ("not-run", "prior-failure") for c in rows), rows
 
 
 # ---------------------------------------------------------------------------

@@ -233,7 +233,9 @@ def test_t_cert_49_test_media_dir_is_left_untouched(monkeypatch, tmp_path):
 
 def _std_caller(out_path: str) -> None:
     """T-CERT-01, 18, 33: a spawn child as the caller, as freemocap runs certify: `sys.stdout` and `sys.stderr`
-    `None`, `sys.frozen` true and a stdin that records each read. It writes its findings to `out_path`."""
+    `None`, `sys.frozen` true and a stdin that records each read. It writes its findings to `out_path`. The
+    autouse fakes of conftest.py do not reach a spawn child, so the caller puts them in place itself: no real Quick
+    Sync check, interface list, firmware text or private terms, and no progress gap (9.6)."""
     import multiprocessing.spawn as spawn
     import traceback
 
@@ -262,9 +264,19 @@ def _std_caller(out_path: str) -> None:
         sys.stdout = sys.stderr = None
         sys.stdin = Stdin()
         sys.frozen = True
-        from skellycam.core.certify import run
+        from skellycam.core.camera.capture import encoder
+        from skellycam.core.certify import catalog, run
+        from skellycam.core.device_detection import device_notifications
         from skellycam.tests.capture.fake_source import FakeSourceFactory
+        from skellycam.tests.certify.conftest import WORKS, rate_answer
         from skellycam.tests.certify.test_certify import good, paths
+
+        encoder.check_quick_sync = lambda **kwargs: SimpleNamespace(**WORKS)
+        encoder.check_quick_sync_rate = lambda *args, **kwargs: rate_answer()
+        device_notifications.interface_links = lambda: []
+        catalog.firmware_text = lambda device: device.name
+        run._private_terms = lambda: ()
+        run.PROGRESS_GAP_S = 0.0
 
         factory = FakeSourceFactory([good()])
         folder = Path(out_path).parent
@@ -318,6 +330,8 @@ def test_t_cert_01_18_33_a_caller_with_no_streams_no_comtypes_and_no_socket(tmp_
         assert report["kind"] == level
         (label,) = labels(FakeSourceFactory([good()]).device_infos())
         checks = by_name(report)
+        if "system:quick-sync" in checks:  # Windows: the fake of the caller ran, not the real check
+            assert checks["system:quick-sync"]["numbers"]["check_ms"] == 1050.0, checks["system:quick-sync"]
         for name in group_checks(label):
             if level == "quick" and name.split(":", 1)[1] in ("native-jpeg:not-reencoded", "native-jpeg:size",
                                                                "native-jpeg:ring-equals-mkv",
@@ -459,7 +473,11 @@ def test_t_cert_23_in_part_the_dark_rule_of_a_rate_check():
 class ChildFault(FakeSourceFactory):
     """A picklable fake factory that, when it is unpickled in the session child (and only there), plants one fault
     of T-CERT-15: `exit` ends the child with `os._exit(5)` right after the take starts; `no-exit` keeps the child
-    alive after its result; `bad-output` sends a value that is not a result right after the take starts."""
+    alive after its result; `bad-output` sends a value that is not a result right after the take starts. In a camera
+    process it sets the heartbeat limit to `HEARTBEAT_S`: after the end of the session child, the camera process ends
+    sooner. The real limit of 10 s stays tested (test_review_9, and the stale heartbeat test of test_connection.py)."""
+
+    HEARTBEAT_S = 3.0  # the writer beats each 1 s, so 3 beats of margin
 
     def __init__(self, scripts, fault):
         super().__init__(scripts)
@@ -467,6 +485,10 @@ class ChildFault(FakeSourceFactory):
 
     def __setstate__(self, state):
         self.__dict__.update(state)
+        if multiprocessing.current_process().name.startswith("Camera"):  # camera_worker.py: "Camera<index>-..."
+            from skellycam.utilities import check_main_processs_heartbeat as heartbeat
+            heartbeat.HEARTBEAT_TIMEOUT_SECONDS = self.HEARTBEAT_S
+            return
         if multiprocessing.current_process().name != SESSION_CHILD:
             return
         if self.fault == "no-exit":
