@@ -8,8 +8,9 @@ export default defineConfig({
     testMatch: ['player/tests/browser/**/*.spec.ts', 'components/playback/tests/**/*.spec.ts', 'components/camera-views/tests/browser/**/*.spec.ts', 'components/camera-config-tree-view/tests/browser/**/*.spec.ts'],
     timeout: 60_000,
     expect: {timeout: 10_000},
-    fullyParallel: false,
-    workers: 1,
+    // Each test launches its own Electron app with its own temporary folders, so tests run in parallel (276 s at 1 worker, 48 s at 8).
+    fullyParallel: true,
+    workers: process.env.CI ? 2 : 8,
     retries: 0,
     forbidOnly: !!process.env.CI,
     reporter: [['list']],
