@@ -1,0 +1,71 @@
+# 59M0 — Choices of the certify test speed lane
+
+**Status:** proposed, 2026-12-08 (lane L5 of the test speed work).
+
+## Decision
+
+This entry records the choices of the lane that makes the certify tests faster
+(`skellycam/tests/certify/`). The owner decisions are in
+[ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md). The lane rules are in
+[ADR-SE6K](SE6K-when-to-run-table-in-agents-md.md). The field `FakeScript.hang_s` is in
+[ADR-HS5Q](HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md). No product file changes.
+
+1. The autouse fixture `no_progress_gap` of `skellycam/tests/certify/conftest.py` sets `run.PROGRESS_GAP_S` to 0.
+   It gives the real value. T-CERT-17 (`test_t_cert_03_07_17_26_...`) sets the real value back and keeps its gap
+   check. The new unit test `test_t_cert_17_the_progress_waits_the_gap` sends 3 messages through `_Progress` with
+   the real value: each gap is 0.095 s or more, and a progress with no callable does not wait.
+2. `_std_caller` (T-CERT-01) is a spawn child, so the autouse fakes do not reach it. It puts the same fakes in place
+   itself: `check_quick_sync`, `check_quick_sync_rate`, `interface_links`, `firmware_text`, `_private_terms`, and
+   `PROGRESS_GAP_S` 0. The real `encoder` module is still imported, so a module-level `comtypes` import is still
+   found. On Windows, a new assert checks that the row `system:quick-sync` has the `check_ms` of the fake.
+   T-CAP-244 tests the real Quick Sync check.
+3. `GRACE_S` is 0.5 in review2 N4 and T-CERT-218. No assert of these tests needs the camera process to end by
+   itself. On Windows, T-CERT-218 becomes stronger: only the lookup can end the camera process before the return.
+   `test_review_9` keeps the real grace of 12 s.
+4. In T-CERT-15, `ChildFault` sets `HEARTBEAT_TIMEOUT_SECONDS` to 3.0 s in each camera process (process name
+   `Camera...`). The asserts do not change. The real limit of 10 s stays tested: `test_review_9` (the camera process
+   closes its source within the grace of 12 s) and the stale heartbeat test of `test_connection.py` (age above 10 s).
+5. T-CERT-12 and T-CERT-92 use `hang_s=1.0` ("Shorter fake hangs"). The hung camera then fails during the start-up
+   of the other camera. Neither test asserts the order of the two cameras: T-CERT-12 asserts the own rows of the
+   hung camera, and `assert_not_reached` reads rows and counts only.
+6. T-CERT-164 (`test_t_cert_164_a_camera_wedged_in_the_session_is_not_opened`) uses a stand-in session, as
+   T-CERT-172 does ("T-CERT-164 stand-in"). The stand-in gives the hung camera `opens` `fail` `hung` and the fact
+   `release` `camera-wedged`. The test has no `capture_timing` marker and no Windows skip. It also asserts that the
+   block creates the other camera (a `good()` script with no 1280x720 mode, so its probe ends at once), and that each block row of the hung camera is `not-run` `prior-failure`.
+   T-CERT-165 does not change.
+7. Event starts in place of fixed timers:
+   - review2 N2: the cancel comes when the fake hang starts (`hang_started_ns`), in the hang of 5 s. A new assert
+     checks that the hang started.
+   - review2 N3: the cancel comes 0.2 s after the fake close starts (`closes`). The 0.2 s lets the caller read the
+     `closing` fact first. `close_delay_s` stays 2.0.
+   - `test_review_9`: at the first step after the result of `<label>:opens`, the clock of `run.py` (`JumpingClock`)
+     jumps past the session limit. The real compare of the limit in `_drive` and the `timed-out` stop of `full` still
+     run, while a step of the open camera runs.
+   - `test_review_5_and_6` and the join of `test_review_6` do not change.
+8. review2 N6 is merged into N3 ("Merge review2 N6 into N3"). Each assert of the two tests stays.
+9. `test_session_child_runs_the_product_path` has only the `full` case (part 1 item 3 of ADR-J0T5).
+10. Item C of the review is not built: `session.py` keeps `asyncio.to_thread(time.sleep, 1.1)` in the settings step.
+
+## Reason
+
+- Items 1 to 4 and 7 keep each check at the same strength or make it stronger. Items 5, 6, 8 and 9 are owner
+  answers of ADR-J0T5.
+- Item 10: the review said that `install_control_clock` puts the 1 s control read on the virtual clock. The code
+  does not agree. `ClockQueue.get` (`capture_session.py`) calls `idle_if`, then the real `Queue.get` with the real
+  timeout `CONTROL_READ_INTERVAL_S` (1.0 s, `camera_loop.py`, `_ControlThread._run`). A virtual 1.1 s passes in less
+  than 1 s of real time. The value `later` of `settings-stick:holds` then comes before the next control read, and
+  the thread tests no longer check that a later read keeps the value. This shortens a check without an owner answer
+  (rule Q912).
+
+## Evidence
+
+The times per file before and after are in the report of the lane to the supervisor. The baseline is the junit file
+of the review at 575e31f8f.
+
+## Alternatives rejected
+
+- `EXIT_LIMIT_S` 1.0 for T-CERT-15 `no-exit`: it shortens the wait for a child that does not end. Not an owner
+  answer; it waits for the owner.
+- review_9 with a patched `_Stops.cause` that gives `timed-out`: the mapping of the end of the `full` limit to
+  `timed-out` (a grace stop) is then not tested.
+- review2 N3 with `close_delay_s` 1.0: it shortens the close of the fake. Not an owner answer.
