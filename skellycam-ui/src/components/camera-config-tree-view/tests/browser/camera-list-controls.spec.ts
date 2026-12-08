@@ -8,7 +8,7 @@ import type {ElectronApplication, Locator, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {launch} from '../../../../player/tests/browser/harness.ts';
+import {launch, runLogged} from '../../../../player/tests/browser/harness.ts';
 
 async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
     const root = mkdtempSync(path.join(os.tmpdir(), 'skellycam-camera-list-'));
@@ -17,7 +17,7 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
         const launched = await launch(path.join(root, 'recordings'), 'camera-list');
         app = launched.app;
         await launched.page.setViewportSize({width: 1280, height: 900});
-        await run(launched.page);
+        await runLogged('camera-list', launched.page, run);
     } finally {
         await app?.close();
         rmSync(root, {recursive: true, force: true});
