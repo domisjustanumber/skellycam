@@ -73,6 +73,18 @@ The proposal, as the supervisor describes it:
 2. An import graph of the tests only if an audit shows waste.
 3. A pre-push stamp, CI job filters and a study of `pytest-xdist` wait until after the full run after step 3c.
 
+### 4. Q1282: three shorter product waits in the certify tests
+
+On 2026-12-08 the supervisor asked Q1282 about three patches of the certify test lane. Each patch gives a product
+constant a shorter value in a test only. The options were: (a) accept all three, (b) accept 2 and 3, (c) accept
+none. The answer of the user, word for word:
+
+- "Q1282 b"
+
+1. **Out.** A heartbeat limit of 5 s in the camera processes of T-CERT-15. The limit stays at 10 s there.
+2. **In.** `PROGRESS_GAP_S` is 0 in the certify tests. T-CERT-17 keeps the real gap and checks it.
+3. **In.** `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218.
+
 ## Reason
 
 These are the answers of the user. Rule Q912 needs them before a lane skips, loosens or drops a test. The merger
