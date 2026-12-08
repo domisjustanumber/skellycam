@@ -634,6 +634,9 @@ class FakeSource:
                 lows = {**({"exposure": exposure[:2]} if exposure else {}), **{n: r[:2] for n, r in ranges.items()}}
                 self._restore.read(self._read_back(), {"exposure": (exposure or (0, 0, None))[2],
                                                        **{n: r[2] for n, r in ranges.items()}}, lows or None)
+                for name in changes:  # an absent control fails before `changed()`, as Media Foundation (16.8)
+                    if not self._controls.get(name, [False])[0]:
+                        raise types.CaptureFailure("set controls", f"no {name} control")
                 self._restore.changed(changes)
             if self.script.exit_on_control in changes and not self.log.exited.value:
                 self.log.exited.value = 1

@@ -1097,7 +1097,7 @@ def test_t_cert_174_accepted_needs_the_read_back(tmp_path, backend):
 class CloseRaises(PullFakeSource):
     """A fake whose close raises and whose camera stays manual at the restore."""
 
-    def close(self, restore=True):
+    def close(self, restore=True, keep=()):
         raise RuntimeError("close")
 
     def set_controls(self, changes):

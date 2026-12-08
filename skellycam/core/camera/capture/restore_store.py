@@ -211,13 +211,13 @@ def _is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def valid_record(record) -> bool:
+def valid_record(record, version: int = VERSION) -> bool:
     """4.7.1: `names` from CONTROL_NAMES; `before[name]` = [bool, bool, int or null]; `set[name]` = [bool, int or null];
-    `ask[name]` (version 2) = [bool, int], never null. Each name has `set` or `ask`; a record of version 1 has no
-    `ask`."""
+    `ask[name]` (version 2) = [bool, int], never null. Each name has `set` or `ask`. A record of a version 1 file has
+    no `ask`: one with an ask is damaged."""
     from skellycam.core.camera.capture.source import CONTROL_NAMES
 
-    if not isinstance(record, dict):
+    if not isinstance(record, dict) or version == 1 and "ask" in record:
         return False
     names, before, last, ask = record.get("names"), record.get("before"), record.get("set"), record.get("ask", {})
     if (not isinstance(names, list) or not names or not isinstance(before, dict) or not isinstance(last, dict)
@@ -290,7 +290,7 @@ def read_entries(folder, camera_ids, devices: dict, identities: dict | None = No
                 identities[camera_id] = None  # this server writes no file over it
             continue
         if not (isinstance(data, dict) and _is_int(data.get("version")) and data["version"] in READ_VERSIONS
-                and data.get("key") == ident["key"] and valid_record(data.get("record"))):
+                and data.get("key") == ident["key"] and valid_record(data.get("record"), data["version"])):
             _log_once(path, "damaged", f"The restore file of camera {camera_id} is damaged ({reason}); it is dropped")
             remove_entry(folder, ident["key"])
             continue

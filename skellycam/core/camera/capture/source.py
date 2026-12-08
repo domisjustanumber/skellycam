@@ -240,12 +240,10 @@ class ControlRestore:
         self._set: dict[str, list] = {}  # name -> [auto, value]: the last read-back (4.7) [NYT6]
         self._ask: dict[str, list] = {}  # name -> [auto, value]: the ask of a set with no read-back yet [8KWZ 23]
         self._asking: set[str] = set()  # the names of the last `changed()`: its read-back removes only their ask
-        self._current: ControlState = {}  # the last read: it resolves an ask with no value
 
     def read(self, state: ControlState, steps: dict | None = None, ranges: dict | None = None) -> None:
         """`steps`: name -> the step of the control's range at this open (None or not above 0: not known). `ranges`:
         name -> (min, max) of the control at this open, when the source knows it (4.7.1)."""
-        self._current = {**self._current, **state}
         if self.before is not None:
             return
         self.before = dict(state)
@@ -259,6 +257,7 @@ class ControlRestore:
             logger.warning(f"Camera {self.camera_id}: the restore record could not be used ({type(error).__name__}); "
                            f"it is dropped")
             self.before, self.names, self._set = dict(state), set(), {}
+            self._take_record({}, kept, state, steps or {}, ranges or {})  # the kept names are memory of this process
         if kept:
             self._keeper.kept_before = None  # a later open of this process uses the record and its value match
         self._save()
@@ -288,18 +287,15 @@ class ControlRestore:
                 self._set[name] = [got.auto, got.value]
 
     def changed(self, changes: dict) -> None:
-        """Before the set (4.7): the record holds the names and the resolved ask (never a null value) [8KWZ 23]."""
-        asked = {}
-        for name, setting in changes.items():
-            value = setting.value
-            if value is None and self._current.get(name) is not None:
-                value = self._current[name].value
-            if value is None:
-                # shortcut: an ask with no known value is not recorded (a null value damages the whole record, 4.7.1);
-                # a source resolves each None value before this call (11.5.3 item 5)
-                logger.warning(f"Camera {self.camera_id}: no value is known for the ask of {name}; it is not recorded")
-                continue
-            asked[name] = [setting.auto, value]
+        """Before the set (4.7): the record holds the names and the resolved ask (never a null value) [8KWZ 23]. The
+        source resolves each None value from its one read just before this call (windows-capture.md 11.5.3 item 5). A
+        None value that comes here raises before the write: the camera must not get a value that the record does not
+        hold, and an earlier read can be more than one step from the value of the write."""
+        unknown = [name for name, setting in changes.items() if setting.value is None]
+        if unknown:
+            raise CaptureFailure("set controls", f"no value is known for the ask of {', '.join(unknown)}",
+                                 code="control-failed")
+        asked = {name: [setting.auto, setting.value] for name, setting in changes.items()}
         self._asking = set(asked)
         if all(name in self.names and self._ask.get(name, self._set.get(name)) == value for name, value in asked.items()):
             return
@@ -312,7 +308,6 @@ class ControlRestore:
         of an earlier set that failed stays: unix-capture.md 4.7). The record is written again only when the read-back
         differs from the ask (or from "set last" with no ask): an equal record matches the next open as well (11.5.3
         item 5)."""
-        self._current = {**self._current, **state}
         took = {name: [state[name].auto, state[name].value] for name in self.names if name in state}
         moved = any((self._ask.get(name) if name in self._asking and name in self._ask else self._set.get(name)) != value
                     for name, value in took.items())
@@ -339,8 +334,10 @@ class ControlRestore:
         of the record [8KWZ 37]."""
         if os.environ.get(RESTORE_SETTING) == "0" or not self.before:
             return
+        if self._keeper is None:
+            keep = ()  # no keeper: no camera process of the app, so no reopen; restore each name
         kept = sorted(self.names & set(keep))
-        if kept and self._keeper is not None:
+        if kept:
             self._keeper.kept_before = {name: [self.before[name].present, self.before[name].auto, self.before[name].value]
                                         for name in kept if name in self.before}
         failed = 0

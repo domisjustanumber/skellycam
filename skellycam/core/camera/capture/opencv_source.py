@@ -136,8 +136,9 @@ class OpenCVSource:
                 "focus": ControlValue(present=focus != -1, auto=focus != -1 and bool(capture.get(cv2.CAP_PROP_AUTOFOCUS)),
                                       value=int(focus) if focus != -1 else None)}
 
-    def close(self, restore: bool = True) -> None:
-        """The OpenCV source has no restore (unix-capture.md 4.7): it cannot read the auto flag."""
+    def close(self, restore: bool = True, keep: tuple = ()) -> None:
+        """The OpenCV source has no restore (unix-capture.md 4.7): it cannot read the auto flag. It ignores `keep`: it
+        takes no focus or gain write (windows-capture.md 11.5.7)."""
         if self._capture is not None:
             self._capture.release()
             self._capture = None
