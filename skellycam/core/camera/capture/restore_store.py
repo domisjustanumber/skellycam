@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 FOLDER_NAME = "camera_restore"
 SALT_NAME = ".salt"
-VERSION = 1
+VERSION = 2  # version 2 adds `ask` (step 3c, 2026-12-08); a file of version 1 still reads
+READ_VERSIONS = (1, 2)
 LINUX_DEVICE = re.compile(r"^/dev/video\d+$")
 MACOS_UNIQUE_ID = re.compile(r"0x[0-9a-f]{16}", re.IGNORECASE)
 TEMPORARY = re.compile(r"^\.(?P<key>[0-9a-f]{64})\.(?P<pid>\d+)\.tmp$")
@@ -211,22 +212,30 @@ def _is_int(value) -> bool:
 
 
 def valid_record(record) -> bool:
-    """4.7.1: `names` from CONTROL_NAMES; `before[name]` = [bool, bool, int or null]; `set[name]` = [bool, int or null]."""
+    """4.7.1: `names` from CONTROL_NAMES; `before[name]` = [bool, bool, int or null]; `set[name]` = [bool, int or null];
+    `ask[name]` (version 2) = [bool, int], never null. Each name has `set` or `ask`; a record of version 1 has no
+    `ask`."""
     from skellycam.core.camera.capture.source import CONTROL_NAMES
 
     if not isinstance(record, dict):
         return False
-    names, before, last = record.get("names"), record.get("before"), record.get("set")
-    if not isinstance(names, list) or not names or not isinstance(before, dict) or not isinstance(last, dict):
+    names, before, last, ask = record.get("names"), record.get("before"), record.get("set"), record.get("ask", {})
+    if (not isinstance(names, list) or not names or not isinstance(before, dict) or not isinstance(last, dict)
+            or not isinstance(ask, dict)):
         return False
     for name in names:
         if not isinstance(name, str) or name not in CONTROL_NAMES:
             return False
-        b, s = before.get(name), last.get(name)
+        b, s, a = before.get(name), last.get(name), ask.get(name)
         if not (isinstance(b, list) and len(b) == 3 and isinstance(b[0], bool) and isinstance(b[1], bool)
                 and (b[2] is None or _is_int(b[2]))):
             return False
-        if not (isinstance(s, list) and len(s) == 2 and isinstance(s[0], bool) and (s[1] is None or _is_int(s[1]))):
+        if s is None and a is None:
+            return False
+        if s is not None and not (isinstance(s, list) and len(s) == 2 and isinstance(s[0], bool)
+                                  and (s[1] is None or _is_int(s[1]))):
+            return False
+        if a is not None and not (isinstance(a, list) and len(a) == 2 and isinstance(a[0], bool) and _is_int(a[1])):
             return False
     return True
 
@@ -252,9 +261,9 @@ def read_entries(folder, camera_ids, devices: dict, identities: dict | None = No
     """camera_id -> the record of its file, for each camera of `camera_ids` that the detection result `devices` holds.
 
     `identities`: camera_id -> `identity(...)` (made with the salt of the folder). An entry is used only when its
-    camera has the USB IDs of the entry and the record is valid. Each other entry of version 1 is logged and
-    removed. A file of a later version is left as it is, and its camera gets no identity here (no write over it). A
-    camera that is not detected keeps its file. Never raises."""
+    camera has the USB IDs of the entry and the record is valid. Each other entry of a version that this server
+    reads (1 or 2) is logged and removed. A file of a later version is left as it is, and its camera gets no
+    identity here (no write over it). A camera that is not detected keeps its file. Never raises."""
     found = {}
     if folder is None:
         return found
@@ -273,15 +282,15 @@ def read_entries(folder, camera_ids, devices: dict, identities: dict | None = No
         except (OSError, ValueError) as error:
             data, reason = None, type(error).__name__
         else:
-            reason = "not a valid record of version 1"
+            reason = "not a valid record"
         if isinstance(data, dict) and _is_int(data.get("version")) and data["version"] > VERSION:
             _log_once(path, "version", f"The restore file of camera {camera_id} has the later version "
                                        f"{data['version']}; it is not used and stays")
             if identities is not None:
                 identities[camera_id] = None  # this server writes no file over it
             continue
-        if not (isinstance(data, dict) and data.get("version") == VERSION and data.get("key") == ident["key"]
-                and valid_record(data.get("record"))):
+        if not (isinstance(data, dict) and _is_int(data.get("version")) and data["version"] in READ_VERSIONS
+                and data.get("key") == ident["key"] and valid_record(data.get("record"))):
             _log_once(path, "damaged", f"The restore file of camera {camera_id} is damaged ({reason}); it is dropped")
             remove_entry(folder, ident["key"])
             continue

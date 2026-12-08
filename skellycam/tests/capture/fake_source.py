@@ -701,10 +701,7 @@ class FakeSource:
         # the restore of 4.7, before the stream stops; never after a wedge (as Media Foundation) [Z7F3]
         if restore and self._restore is not None and self._opened and (
                 not self._ended or self._error_code not in WEDGE_CODES):
-            if keep:
-                self._restore.restore(self.set_controls, keep)
-            else:
-                self._restore.restore(self.set_controls)
+            self._restore.restore(self.set_controls, keep)
         if self.script.close_delay_s:
             self._wait(self.script.close_delay_s)
         self._stop.set()
