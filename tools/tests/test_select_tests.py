@@ -3,6 +3,8 @@
 The drift check reads the table. Each row of the table must have a row of `ROWS` in the same order, with
 the same code spans in the first column and the same commands in the second column. A sample file of each
 row must give each command of that row. Edit the table and the tool together.
+It compares the row order, the code spans of column 1, the `uv run pytest`, `npm run` and `npx` commands and
+the quick set. It does not compare the prose.
 """
 
 from __future__ import annotations
@@ -17,9 +19,12 @@ AGENTS = Path(__file__).resolve().parents[2] / "AGENTS.md"
 PYPROJECT = '[tool.pytest.ini_options]\nmarkers = ["pace: x", "ring_slow: x", "camera_hardware: x"]\n'
 
 
+def section() -> str:
+    return AGENTS.read_text(encoding="utf-8").split("### When to run", 1)[1].split("\n### ", 1)[0]
+
+
 def table() -> list[tuple[str, str]]:
-    text = AGENTS.read_text(encoding="utf-8").split("### When to run", 1)[1].split("\n### ", 1)[0]
-    lines = [line for line in text.splitlines() if line.startswith("|")][2:]  # no header, no separator
+    lines = [line for line in section().splitlines() if line.startswith("|")][2:]  # no header, no separator
     return [tuple(cell.strip() for cell in line.strip().strip("|").split("|")) for line in lines]
 
 
@@ -50,6 +55,17 @@ def commands(paths: list[str], root: Path) -> list[str]:
 def test_the_quick_set_is_the_quick_set_of_agents_md() -> None:
     found = re.search(r"The quick set is\s*`([^`]+)`", AGENTS.read_text(encoding="utf-8"))
     assert found and found[1] == st.QUICK, "The quick set of AGENTS.md and QUICK of tools/select_tests.py differ."
+
+
+def test_a_docs_or_test_file_in_a_mixed_change_follows_the_sentence_of_agents_md(root: Path) -> None:
+    assert st.MIXED in " ".join(section().split()), "The sentence MIXED is not under the table. Edit both together."
+    rows = {r["command"]: r["row"] for r in st.select(["skellycam/tests/x/test_slow.py", "kit.toml"], root)}
+    assert rows["uv run pytest skellycam/tests/x/test_slow.py"] == "Only test files"
+    for docs in ("decisions/x.md", "specs/x.md", "tools/x.py", "AGENTS.md", "skellycam-docs/x.mdx"):
+        rows = {r["command"]: r["row"] for r in st.select([docs, ".github/workflows/x.yml"], root)}
+        assert rows.get(st.DOCS) == st.ROWS[0][0], f"{docs} in a mixed change does not add the command of the first row."
+        assert rows[st.QUICK] == "Each other file"
+        assert len(st.select([docs, "skellycam-ui/x.tsx"], root)) == len(st.UI) + 1, f"{docs} gives the quick set."
 
 
 def test_rows_agree_with_the_table(root: Path) -> None:
@@ -105,10 +121,16 @@ def test_workflow(root: Path) -> None:
     assert commands([".github/workflows/test.yml"], root) == [st.QUICK]
 
 
-def test_ui_and_docs_mix_runs_the_quick_set_for_the_docs(root: Path) -> None:
-    result = st.select(["skellycam-ui/src/App.tsx", "decisions/README.md"], root)
-    assert [r["command"] for r in result] == [*st.UI, st.QUICK]
-    assert result[-1]["row"] == "Each other file"
+def test_ui_and_decision_entry_give_the_docs_command_and_no_quick_set(root: Path) -> None:
+    result = st.select(["skellycam-ui/src/App.tsx", "decisions/entries/X.md"], root)
+    assert [r["command"] for r in result] == [st.DOCS, *st.UI]
+    assert st.QUICK not in [r["command"] for r in result]
+
+
+def test_a_tool_and_a_test_file_run_the_test_file_with_no_marker_filter(root: Path) -> None:
+    result = st.select(["tools/check_links.py", "skellycam/tests/x/test_slow.py"], root)
+    assert [r["command"] for r in result] == [st.DOCS, "uv run pytest skellycam/tests/x/test_slow.py"]
+    assert "exclusive test lock" in result[1]["note"]
 
 
 def test_dotted_import_and_package_root(root: Path) -> None:

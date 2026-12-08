@@ -8,9 +8,10 @@
 [`AGENTS.md`](../../AGENTS.md#when-to-run) ([ADR-SE6K](SE6K-when-to-run-table-in-agents-md.md)). It is the
 classifier of part 3 of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md).
 
-1. The input is the changed paths: the arguments, `--stdin`, or by default `git diff --name-only <base>...HEAD`,
-   the uncommitted changes and the untracked files. `--base` is by default the first ref that exists of
-   `dom/native-jpeg-next`, `development` and `origin/development`.
+1. The input is the changed paths: the arguments, or by default `git diff --name-only --no-renames <base>...HEAD`,
+   the uncommitted changes and the untracked files. With `--no-renames`, a moved module gives its old path too, so
+   the tool finds the importers of the old path. `--base` is by default the first ref that exists of
+   `dom/native-jpeg-next`, `dom/native-jpeg` and `origin/development`.
 2. Each row whose files match adds its commands, with no duplicate. The output has one command on each line, with
    its row. `--json` gives the same list as JSON.
 3. The tool holds the rows as data (`ROWS`). `tools/tests/test_select_tests.py` reads the table. It fails when the
@@ -20,15 +21,19 @@ classifier of part 3 of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-
 The choices of this lane:
 
 - A. "Docs" is each `*.md` file outside `skellycam/` and `skellycam-ui/`, and each file in `skellycam-docs/`.
-- B. The rows "Only docs ..." and "Only test files" match only when each changed file is of their kind. In a mixed
-  change, a docs file or a test file matches no other row, so the row "Each other file" gives the quick set. For
-  example, a UI change with a decision entry runs the UI commands and the quick set.
+- B. A docs file in a mixed change adds the docs-row command and does not match "Each other file". This is a
+  decision of the user, [ADR-SV00](SV00-decision-of-the-user-on-docs-files-in-a-mixed-change.md), not a choice of
+  this lane. A UI change with a decision entry runs the UI commands and the docs-row command, not the quick set.
+  In the same way, each changed test file adds `uv run pytest <that file>` with no marker filter, also in a
+  mixed change. Thus the timed tests of a changed test file always run. This runs more tests, never fewer. The
+  sentence under the table in `AGENTS.md` states the two rules.
 - C. A test file is a `test_*.py` file in `skellycam/tests/`. A shared test helper is each other file in
   `skellycam/tests/`, also a data file such as a JSON fixture.
 - D. A `conftest.py` in `tools/` is a file of `tools/`. It gives the docs row, not the quick set.
 - E. The test files of changed product code are the `test_*.py` files that name the dotted module path, or that
-  have `from <package> import <name>`. This is a text search, not an import graph. A module that a test uses
-  through another module is missed. The quick set covers it. A change of `skellycam/__init__.py` gives no such
+  have `from <package> import <name>`. This is a text search, not an import graph. A test that uses the module
+  only through a helper is missed. The quick set runs such a test only when it has no timed marker. A missed test
+  with a timed marker runs only in the full run before a push. A change of `skellycam/__init__.py` gives no such
   files, because each test imports `skellycam`.
 - F. A command with no marker filter gets the note "needs the exclusive test lock" when one of its files names a
   marker that the quick set leaves out (`pytest.mark.<name>`, with the names of `markers` in `pyproject.toml`).
