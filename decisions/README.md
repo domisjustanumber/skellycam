@@ -117,6 +117,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md) | Certify test speed: progress gap 0 except T-CERT-17, caller fakes in T-CERT-01, short grace, event cancels; no `session.py` change | `certify` | proposed |
 | [BN2Q](entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md) | Recorder tests, same checks: 8 s beat set-back, 20-frame warm-up, T-REC-44 0.5 s hang, shared slow-stop take, jpeg cache, row poll, `recorder_slow` marker | none | proposed |
 | [F4TX](entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md) | Lane L7: 1.5 s fake hang and 20-frame warm-up in the capture tests, T-CAP-80 0.5 s first-frame limit, T-CAP-110 2 s take, F9 on one clock, fast frame compare | none | proposed |
+| [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
