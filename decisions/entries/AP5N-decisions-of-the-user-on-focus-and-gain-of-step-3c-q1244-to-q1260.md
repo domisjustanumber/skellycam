@@ -15,6 +15,7 @@ The answers of the user, word for word:
 - "Q1253 agree"
 - "Q1254 treat the kiyo pro like any other camera. What is T-CAP-287?"
 - "Q1255-1260 agree"
+- "Q1262 yes"
 
 The rules:
 
@@ -52,6 +53,10 @@ The rules:
     control that the camera does not have is ignored. No HTTP 422.
 16. **Q1260.** At the open, a focus or gain value that the camera rounds is stored as the camera reports it, with
     no warning. A live change needs the exact value.
+
+17. **Q1262.** After a reopen, a camera can be back in its own auto focus or auto gain, because it reset its
+    state at the new stream start. SkellyCam then turns the auto mode off again and writes the kept value, as at a
+    first open. Rule 14 applies only to a camera that kept its state.
 
 [ADR-8KWZ](8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) holds the choices of the spec lane. Where it
 differs from a rule of this entry, this entry wins, and the lane corrects the spec.

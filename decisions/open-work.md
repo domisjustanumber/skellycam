@@ -39,8 +39,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
-  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the draw callback (Q1238) and the pause on one
-  group frame (Q1242, after 3c) are not built. `websocket-protocol.mdx` of the docs site and its 3 copies still give
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
+  player (Q1261, ADR-JHK0; spec first) are not built; both come after 3c. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
   - Q938 ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 10), test first: a check child that
     answers "works" and does not end gives `works` false, one WARNING (22.7 item 5; today T-CAP-175 asserts true).
@@ -194,5 +194,5 @@ task. Delete an item when its work is done. The PR that closes an item records t
   restarts no camera; a safe restart must take `detect_lock`, after a design review.
 - **Leaked heartbeat threads** ([ADR-2S74](entries/2S74-choices-of-the-flaky-tests-lane.md)): four `TestWorkerRegistry`
   tests leave a `WorkerRegistry` running. The user decides on a fix.
-- **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): the user picks
-  option A, B or C of item 6 for its timing step (A changes Python). T-PLAY-106 runs on a quiet machine.
+- **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
+  2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
