@@ -1,7 +1,7 @@
 # N6X6 — Decisions of the user on the build lanes of 2026-11-25
 
-**Status:** accepted, 2026-11-25 (user; the supervisor asked Q750, Q772, Q775, Q776 and Q780 in a grilling
-session; commit to dom/exclusive-access-spec).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#test-runs`](../../.claude/skills/supervise-lanes/SKILL.md#test-runs), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-25 (user; the supervisor asked Q750, Q772, Q775, Q776 and Q780 in a grilling
+session; commit to dom/exclusive-access-spec).)
 
 ## Decision
 

@@ -72,6 +72,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)). Q941
   ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority: measure the wait of
   quick for the hash set (3.6.1), then remove it.
+  Q776 ([ADR-N6X6](entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4): move the fake
+  source into the package, build `self:server-gone`, `self:crash-take` and `self:hang-100ms`, write T-CERT-25, 64.
   - Not built: the report fields ([ADR-F6C3](entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md);
     3.5, slim form of Q594; build order 3.6.7, Q626; T-CERT-77 to 90) and the report shape
     ([ADR-H2A0](entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
