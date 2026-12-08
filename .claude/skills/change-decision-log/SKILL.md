@@ -104,3 +104,8 @@ the rules for a change to a log.
 In this repository, the rules "A normative document is binding text" and "Do not shorten the index
 row of an entry that you did not write" come from
 [ADR-N2NH](../../../decisions/entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md).
+The index limit is 24,000 characters (`index_limit` in `kit.toml`). The limit goes down again after
+the clean-up ([open-work.md](../../../decisions/open-work.md)). Do not make one index for each module.
+Do not move the Rules text or the Proposed table out of the index. These two rules stay until the
+index fills again (item 4 of
+[ADR-N2NH](../../../decisions/entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md)).

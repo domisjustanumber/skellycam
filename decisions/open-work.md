@@ -11,8 +11,11 @@ task. Delete an item when its work is done. The PR that closes an item records t
   lookup can be exact, and what an inexact lookup means. Today it takes the code spans of `specs/certify.md` with
   the form of a check name ([ADR-K9B7](entries/K9B7-design-of-the-other-systems-rule-skill-and-check.md) item 6).
   The supervisor gives the user the options; a later entry changes the lookup source.
-- **The index limit** is 24,000 characters (ADR-XT31). If the index fills again, give the user the bigger
-  restructurings of decision 4 of [ADR-N2NH](entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md).
+- **The index limit** is 24,000 characters (ADR-XT31). It goes down again after the clean-up. In the clean-up, the
+  user decides each `proposed` entry. Then the small choice entries of the agents merge into one entry for each step
+  on the merged branch. If the index fills again, give the user the bigger restructurings of decision 4 of
+  [ADR-N2NH](entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md): one index for each module, or a
+  move of the Rules text or of the Proposed table out of the index.
 - **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md), `specs/frame-ring.md`).
   - The BGR read at 1080p misses its target (p99 3.13 to 4.05 ms, target 3 ms). The user decided on 2026-11-19
     that the reader does not change in phase 2. A read into a reader buffer waits for the first BGR consumer.

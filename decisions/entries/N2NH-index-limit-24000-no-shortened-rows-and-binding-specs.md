@@ -1,6 +1,6 @@
 # N2NH — Index limit of 24,000 characters until the clean-up, no shortened rows, binding specs
 
-**Status:** accepted, 2026-11-20 (user; commit to dom/index-limit).
+**Status:** absorbed into [`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-11-20 (user; commit to dom/index-limit)).
 
 ## Decision
 
