@@ -73,9 +73,20 @@ def test_the_live_change_does_not_reopen_a_camera_that_died_after_the_scan(monke
     assert opens == 1
 
 
+def when(condition, then, delay_s=0.0, limit_s=30.0):
+    """Start a thread that calls `then` when `condition()` is true (after `delay_s`), or at `limit_s`."""
+    def wait():
+        deadline = time.monotonic() + limit_s
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(delay_s)
+        then()
+    threading.Thread(target=wait, name="certify test: when", daemon=True).start()
+
+
 def test_review2_n2_a_camera_with_a_running_step_at_a_cancel_is_not_reopened(tmp_path):
-    """8.3: a cancel 1.5 s after a control call hung (the product needs 5 s to declare it): the camera had a step
-    running, so it is never opened again, and it gets `camera-not-restored`."""
+    """8.3: a cancel when a control call hung (the product needs 5 s to declare it): the camera had a step running,
+    so it is never opened again, and it gets `camera-not-restored`."""
     factory = FakeSourceFactory([good(hang_at="set_controls")])
     (label,) = labels(factory.device_infos())
     log = factory.logs[factory.camera_ids[0]]
@@ -84,29 +95,38 @@ def test_review2_n2_a_camera_with_a_running_step_at_a_cancel_is_not_reopened(tmp
     def progress(message):
         if (message.get("step") or {}).get("name") == f"{label}:settings-stick:readback":
             log.arm_hang()
-            threading.Timer(1.5, cancel.set).start()
+            when(lambda: log.hang_started_ns.value != 0, cancel.set)  # the cancel comes in the hang of 5 s
     before = descendants()
     report = product(RUN).run("quick", progress, cancel, devices=factory.device_infos(), source_factory=factory,
                               **paths(tmp_path))
     assert_valid(report)
+    assert log.hang_started_ns.value != 0, "the control call did not hang"
     assert log.opens.value == 1
     assert [c["reason"] for c in report["cleanup"]] == ["camera-not-restored"]
     assert_no_new_process(before)
 
 
-def test_review2_n3_a_cancel_during_the_close_does_not_kill_the_restore(tmp_path):
+def test_review2_n3_a_cancel_during_the_close_does_not_kill_the_restore(monkeypatch, tmp_path):
     """8.3, 9.3: a cancel that comes while the session closes its group (each close restores a camera) waits for the
-    close: the source is closed one time, no camera is opened again, and no row of phase G comes."""
+    close: the source is closed one time, no camera is opened again, and no row of phase G comes. N6 (9.5), in the
+    same run (ADR-J0T5 "Merge review2 N6 into N3"): a certify run writes no log file outside its work folder: the
+    camera processes log into `logs` of it."""
+    monkeypatch.delenv("SKELLYLOGS_LOG_DIR", raising=False)
     # 2 s: within the join of 3 s of the product. A close that the product must end is a hang (live-at-close `hung`
     # and `camera-wedged`, ADR-0Z6Q item 15), which is not the case of this test.
     factory = FakeSourceFactory([good(close_delay_s=2.0)])
     (label,) = labels(factory.device_infos())
     log = factory.logs[factory.camera_ids[0]]
     cancel = threading.Event()
+    seen = []
 
     def progress(message):
-        if (message.get("step") or {}).get("name") == last_camera_check(label):
-            threading.Timer(1.0, cancel.set).start()
+        step = (message.get("step") or {}).get("name")
+        if step == "group:take:finished":
+            seen.extend(str(p) for p in (tmp_path / "recordings").glob("skellycam-certify-*/logs/**/*.log"))
+        if step == last_camera_check(label):
+            # the fake counts the close at its start; 0.2 s: the caller then has the `closing` fact of the session
+            when(lambda: log.closes.value >= 1, cancel.set, delay_s=0.2)
     before = descendants()
     report = product(RUN).run("quick", progress, cancel, devices=factory.device_infos(), source_factory=factory,
                               **paths(tmp_path))
@@ -115,11 +135,14 @@ def test_review2_n3_a_cancel_during_the_close_does_not_kill_the_restore(tmp_path
     assert report["cleanup"] == []
     assert "cancelled" in report["evidence"]["reasons"]
     assert_no_new_process(before)
+    assert seen, "no camera process log in the work folder"
 
 
-def test_review2_n4_a_crash_of_the_session_child_during_the_open(tmp_path):
+def test_review2_n4_a_crash_of_the_session_child_during_the_open(monkeypatch, tmp_path):
     """8.3: the session child dies while the camera opens: no check blames the camera, the camera is not opened
-    again, it gets `camera-not-restored`, and no record row is written."""
+    again, it gets `camera-not-restored`, and no record row is written. `GRACE_S` 0.5: the stop kills the camera
+    process, which no assert needs to end by itself (test_review_9 keeps the real grace)."""
+    monkeypatch.setattr(product(RUN), "GRACE_S", 0.5)
     factory = FakeSourceFactory([good(open_delay_s=4.0)])
     (label,) = labels(factory.device_infos())
     known = {child.pid for child in psutil.Process().children()}  # e.g. the resource tracker of an earlier test
@@ -163,19 +186,6 @@ def test_review2_n5_an_abandon_that_comes_late_stores_no_row(monkeypatch, tmp_pa
     assert_valid(report)
     assert record(tmp_path) == []
     assert "cancelled" in report["evidence"]["reasons"]
-
-
-def test_review2_n6_the_camera_processes_log_inside_the_work_folder(monkeypatch, tmp_path):
-    """9.5: a certify run writes no log file outside its work folder: the camera processes log into `logs` of it."""
-    monkeypatch.delenv("SKELLYLOGS_LOG_DIR", raising=False)
-    factory = FakeSourceFactory([good()])
-    seen = []
-
-    def progress(message):
-        if (message.get("step") or {}).get("name") == "group:take:finished":
-            seen.extend(str(p) for p in (tmp_path / "recordings").glob("skellycam-certify-*/logs/**/*.log"))
-    product(RUN).run("quick", progress, devices=factory.device_infos(), source_factory=factory, **paths(tmp_path))
-    assert seen, "no camera process log in the work folder"
 
 
 def test_review2_n9_a_lock_error_that_is_not_a_held_lock(tmp_path):
@@ -232,9 +242,11 @@ def test_t_cert_218_a_crash_ends_the_camera_processes_that_the_caller_did_not_se
     the dead session child and ends it before `run()` returns. Linux and macOS (ADR-Y49B rule 1): no change; the
     orphan gets a new parent, the camera process can still run at the return and ends at its heartbeat limit. On
     each system the work folder goes, and a child of the test process that starts after the session child (so rule 1
-    of the lookup, the parent pid, protects it, not rule 2) is not touched."""
+    of the lookup, the parent pid, protects it, not rule 2) is not touched. `GRACE_S` 0.5: on Windows only the
+    lookup ends the camera process before the return; it cannot end by itself at its heartbeat limit of 10 s."""
     run = product(RUN)
     monkeypatch.setattr(run._ChildSession, "remember", lambda self: None)  # the caller sees no camera process
+    monkeypatch.setattr(run, "GRACE_S", 0.5)
     factory = FakeSourceFactory([good(open_delay_s=4.0)])
     (label,) = labels(factory.device_infos())
     known = {child.pid for child in psutil.Process().children()}
