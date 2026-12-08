@@ -1,4 +1,5 @@
-// No imports: the node unit test loads this file directly.
+// No imports but types: the node unit test loads this file directly.
+import type { ControlStatus } from './control-row.ts';
 
 /** A saved config with the old mode RECOMMEND loads as AUTO (camera-requests.md 1.8, G6 of ADR-JK79). */
 export function normalizeExposureMode<T extends { exposure_mode?: string }>(config: T): T {
@@ -9,11 +10,13 @@ interface HeldConfig {
     exposure_mode?: string;
     exposure: number;
     exposure_found_at_fps?: number | null;
+    gain?: number | null;  // the held gain of the search (camera-requests.md 1.3d)
 }
 
 interface WarningItem {
     kind: string;
     text?: string;
+    control?: string | null;
 }
 
 /** The status of one camera in the live state (CameraStatus.serialize() of the server, windows-capture.md 8.4). */
@@ -23,6 +26,7 @@ export interface ServerCameraStatus {
     warnings?: WarningItem[];
     measured_fps?: number | null;
     exposure_search?: { state?: string; count?: number } | null;
+    controls?: Record<string, ControlStatus> | null;  // windows-capture.md 8.4, 11.5.4
 }
 
 interface GroupState {
@@ -63,7 +67,7 @@ export function exposureRowText(
 }
 
 /**
- * Copy `exposure` and `exposure_found_at_fps` of each camera whose search is `done` into its desired config
+ * Copy `exposure`, `exposure_found_at_fps` and `gain` (when the server config has it, 1.3d) of each camera whose search is `done` into its desired config
  * (camera-requests.md 1.3b, 1.8) [B14]. Only a camera in AUTO on both sides: a desired MANUAL is an edit of the user.
  * Returns the same object when nothing changes.
  */
@@ -78,8 +82,10 @@ export function copyHeldValues<T extends HeldConfig>(
             const done = group.cameras?.[id]?.status?.exposure_search?.state === 'done';
             if (!wanted || !done || wanted.exposure_mode !== 'AUTO' || server.exposure_mode !== 'AUTO') continue;
             const foundAt = server.exposure_found_at_fps ?? null;
-            if (wanted.exposure === server.exposure && (wanted.exposure_found_at_fps ?? null) === foundAt) continue;
-            result = { ...result, [id]: { ...wanted, exposure: server.exposure, exposure_found_at_fps: foundAt } };
+            const gain = 'gain' in server ? { gain: server.gain ?? null } : {};
+            if (wanted.exposure === server.exposure && (wanted.exposure_found_at_fps ?? null) === foundAt
+                && (!('gain' in gain) || (wanted.gain ?? null) === gain.gain)) continue;
+            result = { ...result, [id]: { ...wanted, exposure: server.exposure, exposure_found_at_fps: foundAt, ...gain } };
         }
     }
     return result;

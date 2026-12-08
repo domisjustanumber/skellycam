@@ -4,6 +4,9 @@ import ButtonSm from "@/components/ui-components/ButtonSm";
 import { CameraConfigResolution } from "./CameraConfigResolution";
 import { CameraConfigExposure } from "./CameraConfigExposure";
 import { CameraConfigRotation } from "./CameraConfigRotation";
+import { CameraConfigControl } from "./CameraConfigControl";
+import { controlRow } from "@/store/slices/cameras/control-row";
+import { serverStatusOf } from "@/store/slices/cameras/exposure-row";
 import { CameraConfig, ExposureMode, RotationValue } from "@/store/slices/cameras/cameras-types";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { selectCameras, configCopiedToAll } from "@/store/slices/cameras";
@@ -23,6 +26,10 @@ export const CameraConfigPanel: React.FC<CameraConfigPanelProps> = ({
     const { t } = useTranslation();
     const allCameras = useAppSelector(selectCameras);
     const otherCamerasCount = allCameras.length - 1;
+    const groups = useAppSelector(state => state.connection.cameraGroups);
+    const isRecording = useAppSelector(state => state.recording.isRecording);
+    const controls = serverStatusOf(groups, config.camera_id)?.controls;
+    const streaming = allCameras.find(camera => camera.id === config.camera_id)?.connectionStatus === 'connected';
 
     const handleChange = <K extends keyof CameraConfig>(key: K, value: CameraConfig[K]) => {
         onConfigChange({ ...config, [key]: value });
@@ -56,6 +63,11 @@ export const CameraConfigPanel: React.FC<CameraConfigPanelProps> = ({
                     onExposureModeChange={(mode: ExposureMode) => handleChange("exposure_mode", mode)}
                     onExposureValueChange={(v) => handleChange("exposure", v)}
                 />
+                {(['focus', 'gain'] as const).map(name => (
+                    <CameraConfigControl key={name} label={t(name)} showLabel
+                                         row={controlRow(name, controls?.[name] ?? undefined, config, streaming, isRecording)}
+                                         onChange={(v) => handleChange(name, v)} />
+                ))}
             </div>
         </div>
     );

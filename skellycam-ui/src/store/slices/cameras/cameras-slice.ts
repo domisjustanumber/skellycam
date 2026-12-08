@@ -10,7 +10,8 @@ import {
     closeCameras,
     searchExposure,
 } from './cameras-thunks';
-import { copyHeldValues } from './exposure-row';
+import { copyHeldValues, serverStatusOf } from './exposure-row';
+import { clampControls, keepControls } from './control-row';
 import { serverStateReceived, serverDisconnected } from '../connection/connection-slice';
 import { stopRecording } from '../recording/recording-thunks';
 import {
@@ -44,6 +45,19 @@ function adoptHeldValues(state: CamerasState, groups: Parameters<typeof copyHeld
     if (copied === desired) return;
     state.cameras.forEach(camera => { camera.desiredConfig = copied[camera.id]; });
     persistAllCameraSettings(state);
+}
+
+/** Clamp the desired focus and gain of each camera to the ranges of its live status (camera-requests.md 1.8). */
+function fitDesiredToRanges(state: CamerasState, groups: Parameters<typeof serverStatusOf>[0]): void {
+    let changed = false;
+    state.cameras.forEach(camera => {
+        const fitted = clampControls(camera.desiredConfig, serverStatusOf(groups, camera.id)?.controls);
+        if (fitted === camera.desiredConfig) return;
+        camera.desiredConfig = fitted;
+        camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, camera.desiredConfig);
+        changed = true;
+    });
+    if (changed) persistAllCameraSettings(state);
 }
 
 // Persist all current camera desired configs + selection to localStorage
@@ -254,7 +268,7 @@ export const cameraSlice = createSlice({
                     if (!config) return;
                     camera.actualConfig = config;
                     // a camera not in the request, and each camera of a pick, keeps its unsaved edits (camera-requests.md 2.8)
-                    if (replacesDesired(kind, sent, Boolean(failures?.[camera.id]))) camera.desiredConfig = { ...config };
+                    if (replacesDesired(kind, sent, Boolean(failures?.[camera.id]))) camera.desiredConfig = keepControls(config, camera.desiredConfig);
                     camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, camera.desiredConfig);
                 });
                 persistAllCameraSettings(state);
@@ -308,6 +322,7 @@ export const cameraSlice = createSlice({
                     if (liveIds.has(id) === inGroup) delete state.selectionAnswered[id];  // the live state agrees
                 }
                 adoptHeldValues(state, action.payload.state);  // a search at an open: no response carries it [B14]
+                fitDesiredToRanges(state, Object.values(action.payload.state.camera_groups));
                 // 2.4: a new fall back to 30 fps. An item seen before (a state from before a pick or a detection) is old.
                 const fallback = rateFallbackText(Object.values(action.payload.state.camera_groups));
                 const newFallback = fallback !== null && fallback !== state.rateFallbackSeen;

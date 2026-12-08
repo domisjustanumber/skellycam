@@ -16,6 +16,8 @@ import SegmentedControl from '@/components/ui-components/SegmentedControl';
 import ValueSelector from '@/components/ui-components/ValueSelector';
 import SubactionHeader from '@/components/ui-components/SubactionHeader';
 import { useRecordingGuard } from '@/components/RecordingGuardProvider';
+import { CameraConfigControl } from '@/components/camera-config-panel/CameraConfigControl';
+import { controlRow, ControlName } from '@/store/slices/cameras/control-row';
 
 interface CameraGridSettingsModalProps {
     camera: Camera;
@@ -118,7 +120,12 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const config = camera.desiredConfig;
     const isManual = config.exposure_mode === 'MANUAL';
     const hasHeldValue = config.exposure_found_at_fps != null;
-    const noManualExposure = (serverStatusOf(groups, camera.id)?.warnings ?? []).some(item => item.kind === 'no_manual_exposure');
+    const server = serverStatusOf(groups, camera.id);
+    const noManualExposure = (server?.warnings ?? []).some(item => item.kind === 'no_manual_exposure');
+    // the focus and gain rows (camera-requests.md 1.8): the range of the live status; gain follows the exposure mode
+    const controlRowOf = (name: ControlName) => controlRow(name, server?.controls?.[name] ?? undefined, config,
+                                                           camera.connectionStatus === 'connected', isRecording);
+    const controlRows = (['focus', 'gain'] as const).map(name => ({ name, row: controlRowOf(name) }));
     // the link is off with no stream, in a take, and while a camera starts, waits or searches (1.5: else 409)
     const canSearch = connectedCameraIds.includes(camera.id) && !isRecording && !searchBlocked(groups);
 
@@ -251,6 +258,13 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
             </Row>
           )}
           
+          {/* Focus and gain, after the exposure rows; no auto focus of the app (camera-requests.md 1.8) */}
+          {controlRows.map(({ name, row }) => row.kind !== 'hidden' && (
+            <Row key={name} label={t(name)}>
+              <CameraConfigControl label={t(name)} row={row} onChange={(v) => handleConfigChange({ [name]: v })} />
+            </Row>
+          ))}
+
           {/* Footer: Update and Clear buttons */}
           <div className="flex flex-row gap-1 pt-1">
             <button

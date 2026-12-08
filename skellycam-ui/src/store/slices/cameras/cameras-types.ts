@@ -56,6 +56,9 @@ export const CameraConfigSchema = z.object({
     exposure_mode: z.enum(EXPOSURE_MODES),
     exposure: z.number(),
     exposure_found_at_fps: z.number().nullable().optional(),  // camera-requests.md 1.3a: the rate of the found value
+    // Focus and gain (windows-capture.md 11.5.4, 11.5.5): null leaves the camera's value; in AUTO `gain` is the held gain
+    focus: z.number().nullable().optional(),
+    gain: z.number().nullable().optional(),
 
     // Codec settings
     capture_fourcc: z.enum(FOURCC_OPTIONS),
@@ -177,6 +180,8 @@ export function createDefaultCameraConfig(
         exposure_mode: 'AUTO',  // camera-requests.md 1.8 [G1]: a new camera starts in Auto
         exposure: -7,
         exposure_found_at_fps: null,
+        focus: null,
+        gain: null,
         capture_fourcc: 'MJPG',
         writer_fourcc: 'X264',
     };
@@ -192,6 +197,10 @@ export function areConfigsEqual(
         config1.framerate === config2.framerate &&
         config1.exposure_mode === config2.exposure_mode &&
         config1.exposure === config2.exposure &&
+        // a desired (config2) focus or gain of null is each actual value; AUTO does not compare the gain (1.8); an
+        // actual config with no such key (an older server) does not know the value
+        (config2.focus == null || config1.focus === undefined || config1.focus === config2.focus) &&
+        (config2.exposure_mode === 'AUTO' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
         config1.rotation === config2.rotation &&
         config1.pixel_format === config2.pixel_format &&
         config1.capture_fourcc === config2.capture_fourcc &&
@@ -202,7 +211,7 @@ export function areConfigsEqual(
 export function extractConfigSettings(
     config: CameraConfig
 ): Partial<CameraConfig> {
-    // Extract copyable settings (exclude identity fields)
+    // Extract copyable settings (exclude identity fields); focus and gain belong to one camera and its range (1.8)
     return {
         resolution: { ...config.resolution },
         framerate: config.framerate,

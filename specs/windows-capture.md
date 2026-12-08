@@ -1195,8 +1195,8 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   "warnings": [],
   "controls": {
     "exposure": {"present": true, "auto": false, "value": -6, "min": -11, "max": -2, "step": 1, "default": -5},
-    "gain": {"present": true, "auto": false, "value": 0, "min": 0, "max": 255, "step": 1, "default": 0},
-    "focus": {"present": true, "auto": false, "value": 30, "min": 0, "max": 250, "step": 5, "default": 0}
+    "gain": {"present": true, "auto": false, "value": 0, "min": 0, "max": 255, "step": 1, "default": 0, "settable": true},
+    "focus": {"present": true, "auto": false, "value": 30, "min": 0, "max": 250, "step": 5, "default": 0, "settable": true}
   }
 }
 ```
@@ -1204,7 +1204,8 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
 (Step 3c, 2026-12-08.) Each control also gives its range: `min`, `max`, `step` and `default` from
 `control_ranges()` (11.5.1), or null when the source does not know the range. The UI takes the range of its
 focus and gain controls from them ([`camera-requests.md`](camera-requests.md) 1.8). The numbers above are an
-example, not a measurement.
+example, not a measurement. Focus and gain also give `settable`: false for a source with `takes_focus_gain` false
+(11.5.1), else true. A client takes a missing `settable` as true [8KWZ 24].
 
 - `failure` is null or the object of section 12.
 - `measured_fps` is the result of the last rate check, or null. It is not rounded [U17].

@@ -1,4 +1,7 @@
-import { CameraConfig, extractConfigSettings } from './cameras-types';
+import { type CameraConfig, extractConfigSettings } from './cameras-types.ts';
+import { dropOldControlFields } from './control-row.ts';
+import { normalizeExposureMode } from './exposure-row.ts';
+import { normalizeFramerate } from './rate-choice.ts';
 
 const STORAGE_KEY = 'skellycam-camera-settings';
 
@@ -36,6 +39,11 @@ export function clearPersistedCameraSettings(): void {
     localStorage.removeItem(STORAGE_KEY);
 }
 
+/** The desired config of a detected camera from its stored settings: the defaults, then the stored fields, normalized. */
+export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<CameraConfig>): CameraConfig {
+    return { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(dropOldControlFields(saved))) };
+}
+
 // Build a settings entry from a desired config + selection state
 export function buildPersistedEntry(
     desiredConfig: CameraConfig,
@@ -43,6 +51,7 @@ export function buildPersistedEntry(
 ): PersistedCameraSettings {
     return {
         selected,
-        desiredConfig: extractConfigSettings(desiredConfig),
+        // the focus and the gain of each camera go to its next open (camera-requests.md 1.8) [AP5N 7]
+        desiredConfig: { ...extractConfigSettings(desiredConfig), focus: desiredConfig.focus ?? null, gain: desiredConfig.gain ?? null },
     };
 }

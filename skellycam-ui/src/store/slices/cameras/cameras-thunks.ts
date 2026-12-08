@@ -16,12 +16,12 @@ import { selectSelectedCameraConfigs } from './cameras-selectors';
 import { applyRequestBody } from './camera-number';
 import { ApplyKind, closeAllAndConnect, detectQuery, reopenConfigs, selectedAfterDetect } from './camera-updates';
 import { cameraStatesFromAppState, NOT_IN_GROUP } from './camera-state';
-import { normalizeExposureMode } from './exposure-row';
-import { normalizeFramerate } from './rate-choice';
+import { withControlRanges } from './control-row';
 import { errorDetail } from '../error-detail';
 import {
     loadPersistedCameraSettings,
     savePersistedCameraSettings,
+    storedDesiredConfig,
     PersistedCameraSettingsMap,
 } from './camera-settings-storage';
 
@@ -85,7 +85,7 @@ export const detectCameras = createAsyncThunk<
 
             // Priority: existing in-memory state > persisted localStorage > defaults
             const desiredConfig: CameraConfig = existing?.desiredConfig
-                ?? (saved ? { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(saved.desiredConfig)) } : { ...defaultConfig });
+                ?? (saved ? storedDesiredConfig(defaultConfig, saved.desiredConfig) : { ...defaultConfig });
 
             // A virtual camera (e.g. NDI) is never ticked, also over a stored selection: the server refuses it.
             // While cameras are open, a new camera is listed unticked: a tick would open it (camera-requests.md 1.8, Q1061)
@@ -153,7 +153,8 @@ export const camerasConnectOrUpdate = createAsyncThunk<
 >(
     'cameras/connect',
     async ({ configs: onlyConfigs, kind = 'settings', retry = [] } = {}, { getState, dispatch }) => {
-        const configs = onlyConfigs ?? selectSelectedCameraConfigs(getState());
+        // focus and gain fit the range of the live status before they go (camera-requests.md 1.8) [AP5N 15]
+        const configs = withControlRanges(onlyConfigs ?? selectSelectedCameraConfigs(getState()), getState().connection.cameraGroups);
         if (Object.keys(configs).length === 0) {
             throw new Error('No cameras selected for connection');
         }
@@ -165,7 +166,7 @@ export const camerasConnectOrUpdate = createAsyncThunk<
         // The server left out a camera to open (a running group with no spare place left, windows-capture.md 11.3, or an
         // empty group): close all, connect the selected (Q1055), with carry_failures and no retry list: the server keeps
         // each failed or dead camera failed in the new group, from its own memory (windows-capture.md 11.3, Q1078).
-        const { configs: all, failedIds } = reopenConfigs(selectSelectedCameraConfigs(getState()), getState().cameras.cameras);
+        const { configs: all, failedIds } = reopenConfigs(withControlRanges(selectSelectedCameraConfigs(getState()), getState().connection.cameraGroups), getState().cameras.cameras);
         const stateAtClose = getState().connection.cameraGroups;  // each live state makes a new array
         try {
             await dispatch(closeCameras()).unwrap();

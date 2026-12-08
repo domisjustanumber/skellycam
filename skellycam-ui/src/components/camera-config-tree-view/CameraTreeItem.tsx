@@ -13,6 +13,7 @@ import { cameraLabel, failureParts, labelText, linkChip } from "@/store/slices/c
 import { useServer } from "@/services/server";
 import { exposureRowText, serverModeRate, serverStatusOf } from "@/store/slices/cameras/exposure-row";
 import { deviceRowNote, selectionRowKey } from "@/store/slices/cameras/camera-updates";
+import { controlChips } from "@/store/slices/cameras/control-row";
 import { installTooltipLayer } from "@/components/ui-components/tooltip-layer";
 
 installTooltipLayer();  // the reason of a disabled checkbox shows in the one layer (camera-requests.md 1.8)
@@ -189,6 +190,11 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
                         <span key={key} className="camera-config-chip text-warning text-nowrap" title={tooltipOf(key)}>{t(key)}</span>
                     ) : (
                         <p key={key} className="text sm text-warning" style={{ whiteSpace: 'normal' }}>{t(key)}</p>
+                    ))}
+
+                    {/* The chips of the warnings of focus and gain, with the text as the tooltip (1.8, step 3c) */}
+                    {controlChips(warnings).map(({ key, text }, i) => (
+                        <span key={`${key}-${i}`} className="camera-config-chip text-warning text-nowrap" title={labelText(text, cameras)}>{t(key)}</span>
                     ))}
 
                     {/* a live region that stays mounted: only its text changes (1.8) */}
