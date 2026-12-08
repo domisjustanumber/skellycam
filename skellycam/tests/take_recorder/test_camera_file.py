@@ -261,6 +261,7 @@ def check_readers(run, camera_id):
         reader.close()
 
 
+@pytest.mark.recorder_slow
 def test_t_rec_31_readers_open_files_with_placeholders(tmp_path, runs):
     """T-REC-31 [M10, M `RS/mkv_black_placeholder/FINDINGS.md`]: the finished MKVs of T-REC-12 and
     T-REC-23 open in PyAV 19.0.2, in OpenCV 5.1.0 (`CAP_PROP_FRAME_COUNT` and 11 `POS_FRAMES` seeks,
