@@ -90,26 +90,26 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
                 onClick={handleClose}
                 onMouseDown={stop}
             >
-                <span className="icon close-icon icon-size-12" />
+                <span className="icon" />
             </button>
 
             {/* The search of this camera: a text box over the image, at full brightness */}
             {searching && (
-                <div className="camera-tile-search" role="status">{t('autoSettingExposure')}</div>
+                <div className="camera-tile-search text md" role="status">{t('autoSettingExposure')}</div>
             )}
 
             {/* A failed or dead camera: its reason, with Retry and Close, in the middle */}
             {failed && (
                 <div className="camera-tile-error" role="alert" onMouseDown={stop}>
-                    <p>{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
+                    <p className="text bg text-white">{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
                     <div className="camera-tile-error-buttons">
-                        <button type="button" className="button sm br-1" aria-label={t('retryCameraLabel', { label })}
+                        <button type="button" className="button sm br-1 secondary" aria-label={t('retryCameraLabel', { label })}
                                 title={busyText} disabled={!canRetry || retrying} onClick={handleRetry}>
-                            {t('retryCamera')}
+                            <p className="text md">{t('retryCamera')}</p>
                         </button>
-                        <button type="button" className="button sm br-1" aria-label={closeName}
+                        <button type="button" className="button sm br-1 secondary" aria-label={closeName}
                                 title={busyText} disabled={!canClose} onClick={handleClose}>
-                            {t('closeCamera')}
+                            <p className="text md">{t('closeCamera')}</p>
                         </button>
                     </div>
                 </div>

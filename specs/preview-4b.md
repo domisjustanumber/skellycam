@@ -502,7 +502,9 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
 [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md) (proposed).
 
 - **The X.** Each tile of a camera of the camera list has a button with an X at its top left corner, in each state.
-  It is 20 x 20 CSS px, one overlay line high, and it shows with no hover. Its accessible name is
+  It is 20 x 20 CSS px, one overlay line high, and it shows with no hover. Its X is 12 CSS px, the font size of
+  the state text beside it, in the white of that text (`#fff`) on the black of the overlay lines
+  (`rgba(0, 0, 0, 0.75)`) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). Its accessible name is
   `Close <camera list label>` (`closeCameraLabel`). A click, or Enter or Space when it has the focus, unticks the
   camera, with the same action as an untick of its row (`cameraSelectionToggled`). The panel then sends the close
   at once (`camera-requests.md` 1.8). The X is disabled when the tick box of the row is disabled (a recording, with
@@ -518,8 +520,14 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It is enabled when the
   row shows the hint "Click Update Cameras to retry.": the camera is ticked and no recording runs. **Close**
   (`closeCamera`, accessible name `Close <camera list label>`) does what the X does.
+- **The text styles.** The owner asked on 2026-12-08: "Take your text styling from freemocap for consistency. We
+  want a nice clean CSS based on upstream." The controls use the font variables `--font-sans` and `--font-mono` of
+  `styles/font.css`, which has them as `freemocap-ui` has them, and the shared classes. The search box is `text md`
+  in `--font-mono`, white on `rgba(0, 0, 0, 0.75)`, as the overlay text of the tile (player 8.4). The reason text
+  of the error box is `text bg text-white`. Retry and Close are `button sm br-1 secondary` with a `text md` label
+  [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The new keys are only in `en-english.json`. The other locale files fall back to English [Q8].
-- T-PRV-56 to T-PRV-61 test the tile controls.
+- T-PRV-56 to T-PRV-64 test the tile controls.
 
 One rule forces one change. Today, `connectedCameraIds` holds the cameras of the last group message.
 A camera in `starting` or `failed` sends no frame, so it would get no tile, and the tile could not
@@ -1162,6 +1170,15 @@ order [Q5, Q7].
   left; the state box starts 28 CSS px from the left edge; with a time part, the time part keeps the bottom
   right and the rate text is one line above it, at the right.
 
+**T-PRV-63** (unit). The face of the overlay text of the tile ([player 8.4]) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+
+- File: `skellycam-ui/src/player/tests/unit/tile-font.test.ts`.
+- Set-up: a real `Tile` on the fake canvas of `helpers.ts`; a fake `document.fonts` whose `load` waits until the
+  test lets it end.
+- Steps: an update with the state `ready`; end the load; then a second tile that closes before its load ends.
+- Pass: the canvas font is `500 12px "JetBrains Mono Variable", monospace`; the tile asks `document.fonts.load`
+  for that font once; the end of the load draws the state text one more time; the closed tile does not draw.
+
 #### UI component tests
 
 Each component test runs with `npm run test:player:browser` in `player-windows`, `player-linux`
@@ -1299,6 +1316,26 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
   left corner of the tile, is the top element at its centre and has the opacity 1 with no hover; Enter unticks B;
   the click unticks A.
 
+The next two component tests are in the same file. Each one tests a later request of the owner of 2026-12-08 (5.6)
+[ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+
+**T-PRV-62** (component). The X is as large and as white as the state text.
+
+- Steps: set A to `ready`; take a screenshot of the X and of the first 36 CSS px of the state box, in CSS px.
+- Pass: the X is 20 x 20 CSS px (one overlay line); its brightest pixel is as white as the brightest pixel of the
+  state text (each channel 250 or more); the light pixels of the X (each channel 128 or more) are at least as high
+  as the light pixels of the state text, at most 20 px high and at least 10 px wide.
+
+**T-PRV-64** (component). The text styles of `freemocap-ui`.
+
+- Steps: read the font variables; set A to `adjusting`; set B to `failed` with a failure.
+- Pass: `--font-sans` is `'Inter Variable', sans-serif` and `--font-mono` is `'JetBrains Mono Variable', monospace`;
+  the search box has the font `"JetBrains Mono Variable", monospace`, 12px, weight 500, the colour white and the
+  background `rgba(0, 0, 0, 0.75)`; the canvas font of the tile of A is `500 <12 × devicePixelRatio>px
+  "JetBrains Mono Variable", monospace`; a face of `JetBrains Mono Variable` is `loaded`; the reason text of the
+  error box is 12px, weight 600, in `Inter Variable`; Retry and Close have the classes `button sm secondary` and a
+  label of 12px, weight 500.
+
 #### Benchmarks
 
 Each benchmark runs by hand on the Windows test machine with
@@ -1391,9 +1428,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc): 7.
-- UI: T-PRV-32 to T-PRV-42, T-PRV-53 and T-PRV-56 to T-PRV-58 (unit): 15. T-PRV-43, T-PRV-44, T-PRV-47 to
-  T-PRV-50, T-PRV-55 and T-PRV-59 to T-PRV-61 (component): 10.
-- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 34. T-PRV-45 and T-PRV-46 are cut.
+- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58 and T-PRV-63 (unit): 16. T-PRV-43, T-PRV-44,
+  T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62 and T-PRV-64 (component): 12.
+- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 37. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).
 - The npm script `test:player:unit` adds the globs

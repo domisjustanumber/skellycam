@@ -1185,7 +1185,13 @@ overlay [SFF-737].
 
 - `showLabel` turns the frame, camera and time parts on or off (F7). The rate text, the state and the
   mark stay visible.
-- The overlay has a fixed size in CSS pixels.
+- The overlay has a fixed size in CSS pixels. Its text is `500 12px "JetBrains Mono Variable", monospace`: the face
+  of `--font-mono` of `skellycam-ui` and `freemocap-ui`, at the weight of their body text, and the generic face when
+  the host app does not bundle it. One line is 20 CSS px: the text with 4 CSS px above and below. Each part has a box of
+  `rgba(0, 0, 0, 0.75)`. The frame part is `#00ff88`, the mark is `#ffcc00` and each other part is white (`#fff`).
+- The tile asks `document.fonts.load` for its font when it starts, and draws again when the load ends, so that the
+  first draw in the generic face does not stay. The tile imports no style file
+  ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)).
 - The canvas `title` is "timestamp from recording" while the time part shows (F6).
 - The tile keeps the text of its last overlay, so that a test can read it.
 - For the player: `frame` = k*, `frameDigits` = the digits of K, `camera` = the label below, `timeNs` =

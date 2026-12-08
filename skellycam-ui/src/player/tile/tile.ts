@@ -70,6 +70,9 @@ const TEXTS: TileTexts = {
 
 const FONT_PX = 12;
 const PAD = 4;
+// --font-mono of skellycam-ui and freemocap-ui, at the weight of their body text; the generic face when the host
+// app does not bundle it (specs/player.md 8.4)
+const font = (px: number) => `500 ${px}px "JetBrains Mono Variable", monospace`;
 const STATE_LEFT = 28;   // CSS px: the state box starts right of the X of a preview tile (specs/player.md 8.4)
 
 /** ImageDecoder, with the EXIF orientation undone: the tile shows the stored pixels (8.1). */
@@ -116,6 +119,8 @@ export class Tile {
             this.#observer.observe(canvas);
         }
         this.#draw();
+        // a canvas draws in the generic face until the face loads: draw again when it has loaded (8.4)
+        (globalThis as {document?: Document}).document?.fonts?.load(font(FONT_PX)).then(() => this.#draw(), () => {});
     }
 
     /** Newest wins: an update supersedes an update whose decode has not ended (8.3). */
@@ -247,7 +252,7 @@ export class Tile {
         const px = FONT_PX * dpr;
         const pad = PAD * dpr;
         const line = px + 2 * pad;
-        ctx.font = `${px}px monospace`;
+        ctx.font = font(px);
         ctx.textBaseline = 'middle';
         const box = (text: string | null, x: number, y: number, align: 'left' | 'right' | 'center', colour = '#fff') => {
             if (!text) return;
