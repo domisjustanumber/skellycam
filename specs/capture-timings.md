@@ -541,6 +541,12 @@ built together with step 4b. The interim workers get no measurement (1.3).
   in its own UI (section 8.7).
 - **Not measured.** The decode of an image that the player made ahead (`image`, [player 8.3] and
   9.1): the tile does not decode it. A redraw for a resize or an overlay-only update.
+- **The draw callback of a host** ([player 8.3]). The tile calls it inside `#draw`, so a `ui_draw` sample holds
+  its time, and `receive_to_draw` ends after it. With no callback, the samples do not change. The callback has no
+  step id of its own: a new step id must also go into `STEPS` of `skellycam/core/capture_timings.py`, because
+  T-TIM-22 and T-TIM-24 hold the TypeScript copy equal to that table. That change waits for a decision of the user
+  ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 6). A host that needs the
+  time of its callback alone measures it in its callback (T-PLAY-106 does so).
 - **Tests.** `TileTimings` and the summary function are plain TypeScript: unit tests with
   `node --experimental-strip-types --test`, as `npm run test:player:unit`. The brackets in the tile
   need a canvas: a test in `skellycam-ui/src/player/tests/browser/tile.spec.ts`, run by
@@ -655,7 +661,7 @@ exposure search).
 | `fsync` | work | second | `recorder_thread` | `fsync` of the MKV and the CSV |
 | `mkv_close` | work | event | `recorder_thread` | MKV close and file closes at the end of a take |
 | `ui_jpeg_decode` | work | frame | `ui_tile` | JPEG decode in the tile (`ImageDecoder`), from 8.7 |
-| `ui_draw` | work | frame | `ui_tile` | Draw of a new image in the tile, from 8.7 |
+| `ui_draw` | work | frame | `ui_tile` | Draw of a new image in the tile, from 8.7, with the draw callback of the host when it gives one (section 7) |
 
 The delays: `arrival_to_published` (`camera_loop`): from the arrival of the frame to the end of its
 ring write, one process. `receive_to_draw` (`ui_tile`, from 8.7): from the receipt of the camera

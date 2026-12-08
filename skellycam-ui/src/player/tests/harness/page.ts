@@ -4,7 +4,7 @@ import {canvasPoint, readTile} from '../fixtures/barcode.ts';
 import type {Rgb, TileReading} from '../fixtures/barcode.ts';
 import {runTakeFilesChecks} from '../fixtures/take-files-checks.ts';
 import {makeBench} from './bench.ts';
-import type {PlayerEvent, TakePlayer, TileUpdate} from '../../index.ts';
+import type {PlayerEvent, TakePlayer, TileDrawInfo, TileUpdate} from '../../index.ts';
 import type {TakeFiles} from '../../files/take-files.ts';
 
 type TileModule = typeof import('../../tile/tile.ts');
@@ -26,6 +26,7 @@ const fromBase64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 const toBase64 = (b: Uint8Array) => btoa(Array.from(b, c => String.fromCharCode(c)).join(''));
 
 const tiles = new Map<string, {tile: TileObject; canvas: HTMLCanvasElement; rotation: number}>();
+const drawTiles = new Map<string, {seen: Omit<TileDrawInfo, 'label'>[]; throws: boolean}>();
 let player: TakePlayer | null = null;
 let playerCanvases: HTMLCanvasElement[] = [];
 let playerTiles: TileObject[] = [];
@@ -78,6 +79,38 @@ const harness = {
         const {Tile} = await tileModule();
         const canvas = makeCanvas(width, height);
         tiles.set(id, {tile: new Tile(canvas), canvas, rotation: 0});
+    },
+
+    /** T-PLAY-105: a tile whose draw callback records each info and fills the rectangles `rects` of its data in
+     * magenta, or throws while `throws` is set (specs/player.md 8.3). */
+    async makeDrawTile(id: string, width: number, height: number): Promise<void> {
+        const {Tile} = await tileModule();
+        const canvas = makeCanvas(width, height);
+        const record = {seen: [] as Omit<TileDrawInfo, 'label'>[], throws: false};
+        drawTiles.set(id, record);
+        const draw = (ctx: CanvasRenderingContext2D, info: TileDrawInfo) => {
+            record.seen.push({data: info.data, width: info.width, height: info.height, row: info.row});
+            if (record.throws) throw new Error('test overlay fault');
+            ctx.fillStyle = 'rgb(255, 0, 255)';
+            for (const [x, y, w, h] of (info.data as {rects?: number[][]} | undefined)?.rects ?? []) ctx.fillRect(x, y, w, h);
+        };
+        tiles.set(id, {tile: new Tile(canvas, {draw}), canvas, rotation: 0});
+    },
+
+    drawSeen: (id: string) => drawTiles.get(id)!.seen,
+
+    setDrawThrows(id: string, throws: boolean): void {
+        drawTiles.get(id)!.throws = throws;
+    },
+
+    /** The ratio of the page for the tiles made after this call (the tile reads it at each draw). */
+    setDevicePixelRatio(ratio: number): void {
+        Object.defineProperty(window, 'devicePixelRatio', {configurable: true, value: ratio});
+    },
+
+    canvasSize(id: string): [number, number] {
+        const {canvas} = tiles.get(id)!;
+        return [canvas.width, canvas.height];
     },
 
     /** A tile on the fake clock, with the timing handle of `cameraId` (group 'g1'), or with no handle when null. */

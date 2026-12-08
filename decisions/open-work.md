@@ -194,3 +194,5 @@ task. Delete an item when its work is done. The PR that closes an item records t
   restarts no camera; a safe restart must take `detect_lock`, after a design review.
 - **Leaked heartbeat threads** ([ADR-2S74](entries/2S74-choices-of-the-flaky-tests-lane.md)): four `TestWorkerRegistry`
   tests leave a `WorkerRegistry` running. The user decides on a fix.
+- **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): the user picks
+  option A, B or C of item 6 for its timing step (A changes Python). T-PLAY-106 runs on a quiet machine.
