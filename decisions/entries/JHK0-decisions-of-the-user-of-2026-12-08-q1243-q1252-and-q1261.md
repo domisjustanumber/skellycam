@@ -35,6 +35,13 @@ The rules:
    ([ADR-F4TX](F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)). The OpenCV stall-watch test that streams
    for 10 s stays in real time.
 
+5. **Q1292.** T-PRV-43 failed one time on a loaded machine. The fake camera writer of the preview test server
+   gave each frame the clock time of its wake-up, and a late wake-up moved the rate text outside 30.0 ± 0.5 fps.
+   The options were: (a) keep the test and accept rare failures under load, (b) the fake writer gives each frame
+   its scheduled time, as a hardware timestamp does, (c) a longer window for the rate, (d) T-PRV-43 alone under
+   the exclusive lock. The user chose (b). No test, limit or tolerance changed. The user also confirmed the rule of
+   [ADR-SV00](SV00-decision-of-the-user-on-docs-files-in-a-mixed-change.md) to the supervisor of the lanes.
+
 ## Reason
 
 These are the answers of the user.

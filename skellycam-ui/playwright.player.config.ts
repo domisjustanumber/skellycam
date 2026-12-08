@@ -11,6 +11,7 @@ export default defineConfig({
     // Each test launches its own Electron app with its own temporary folders, so tests run in parallel (276 s at 1 worker, 48 s at 8).
     fullyParallel: true,
     workers: process.env.CI ? 2 : 8,
+    globalSetup: './playwright.global-setup.ts',  // the Electron download once, before the workers
     retries: 0,
     forbidOnly: !!process.env.CI,
     reporter: [['list']],

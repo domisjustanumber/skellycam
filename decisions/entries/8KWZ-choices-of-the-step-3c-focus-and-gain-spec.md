@@ -53,6 +53,9 @@ item n as [8KWZ n]. The user decided the open items in ADR-AP5N; where this entr
     open on `keeper.kept_before` (memory of the camera process), with no value match. Each open, also a reopen,
     writes a control only when its read differs from the wanted state ([ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)
     rules 14, 16, 17).
+38. Choices of the code lane (1.3d, 1.5): a phase 2 set holds the chosen exposure and the gain; a half rounds up; a
+    failed phase 2 keeps `add_light` of phase 1; a failed floor ends with `gain_before`; no gain with no rate verdict
+    or a range that is not valid.
 
 ## Reason
 

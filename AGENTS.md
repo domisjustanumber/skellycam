@@ -20,7 +20,7 @@ package in `skellycam/`, the Electron UI in `skellycam-ui/` and the docs site in
 | `CLAUDE.md` | A local file. Git does not track it, because `.gitignore` ignores it. If you want one, put only `@AGENTS.md` in it ([ADR-XT31](decisions/entries/XT31-kit-adoption-choices-camera-media-check-and-fills.md)). |
 | `decisions/` | Decision log ([`README.md`](decisions/README.md)) and its open work ([`open-work.md`](decisions/open-work.md)) |
 | `specs/` | The specifications. An accepted decision entry links each one. |
-| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py` and `check_other_systems.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. Their tests are in `tools/tests/`. |
+| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py` and `check_other_systems.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. The test selector `select_tests.py` prints the tests of a change. Their tests are in `tools/tests/`. |
 | `kit.toml` | The values of this repository for the tools, and the kit commit that it took ([section 4](#4-project-rules)) |
 | `certify-tree-rule.toml` | The tree rule of certify: the paths whose change does not make the source tree modified. The `[shared]` block comes from the kit. `[repo]` holds the values of this repository ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `certify-tree-rule-cases.toml` | The shared cases of the tree rule. T-CERT-186 runs each case ([specs/certify.md](specs/certify.md) 3.5.16). |
@@ -90,8 +90,15 @@ A run with no marker filter takes the test lock of the machine alone (skill
 | Python product code | The quick set, and `uv run pytest <test files of the changed code>` with no marker filter |
 | Each other file, for example `.github/workflows/**`, `certify-tree-rule*.toml`, `kit.toml` or another root file | The quick set |
 
+A file of the first row or of the row "Only test files" in a change with other files adds the commands of its row.
+It does not match the row "Each other file"
+([ADR-SV00](decisions/entries/SV00-decision-of-the-user-on-docs-files-in-a-mixed-change.md),
+[ADR-Y1NP](decisions/entries/Y1NP-choices-of-the-test-selector-tool.md)).
+
 The quick set is
 `uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not sample_data and not real_data"`.
+
+`uv run python tools/select_tests.py` prints the rows that a change matches and their commands.
 
 ### Test layout
 
