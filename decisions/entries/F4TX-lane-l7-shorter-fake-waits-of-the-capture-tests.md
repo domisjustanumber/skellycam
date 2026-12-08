@@ -42,11 +42,15 @@ This entry applies the answers of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-t
 For the owner:
 
 - The 5 s hang was longer than the 2.5 s of the stall watch. Thus T-CAP-40 (`stage == "open"`) also showed that
-  the watch does not end a camera in the open of its reopen. A hang of 1.5 s ends first. T-UNX-75 with the
-  waiting, the pause and the slow reopen covers that case: `open_delay_s=4.0` in `starting` and a reopen close of
-  3 s. `test_f3_a_reopen_closes_the_source_in_starting` and `WATCHED_STATES` (no `starting`) also cover it.
+  the watch does not end a camera in the open of its reopen. A 1.5 s hang ends first. T-UNX-75 with the
+  waiting, the pause and the slow reopen covers that case (`open_delay_s=4.0` in `starting`), and so do
+  `test_f3_a_reopen_closes_the_source_in_starting` and `WATCHED_STATES` (no `starting`).
 - `test_t_unx_75_the_opencv_fake_streams_10_s` does not change. A move of its watch to the virtual clock would
   find a loop that stops in clock time, not in real time. That is a question for the owner.
+- No test checks the rule that the MKV is cut after each block (`cluster_size_limit=1` and `flush_packets=1` in
+  `mkv.py`). T-CAP-110 does not fail without either option, with the 2 s take and with the old 10 s take and 5 s
+  hang. The gap predates this lane. A follow-up test lane owns it (Q1289, part 5 of
+  [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md)).
 
 ## Reason
 
@@ -72,10 +76,9 @@ Code facts at 1b52275b8, for item 3:
   "hang" from `info["hung"]` after `GIVE_UP_AFTER_EXIT_S`.
 - Only `armed_row > 0` and `last >= armed_row` need rows. At 2 s and 30 fps, `armed_row` is about 60.
 
-Mutation runs of the lane (the mutants were not committed) are in the lane report.
+The mutation runs at 82c71b883 are in [the evidence file](../evidence/F4TX-lane-l7-mutation-runs.md).
 
 ## Alternatives rejected
 
 - A field of `FakeScript` for the first-frame limit: it needs a change of `fake_source.py`.
 - A hang of 1.0 s for the tests with no gap bound: about 1 s less, and a second constant.
-- `watch_on_the_clock` for the OpenCV test now: see "For the owner".
