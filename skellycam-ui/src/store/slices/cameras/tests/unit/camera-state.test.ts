@@ -32,8 +32,9 @@ test('a too_slow camera and a checking camera stay connected while another camer
     })]);
     assert.equal(states.slow.connectionStatus, 'connected');
     assert.equal(states.check.connectionStatus, 'connected');
-    assert.deepEqual(states.bad, { inGroup: true, connectionStatus: 'error', failure: 'open: device busy', state: 'failed' });
-    assert.deepEqual(states.gone, { inGroup: true, connectionStatus: 'error', failure: 'dead', state: 'dead' });
+    assert.deepEqual(states.bad, { inGroup: true, connectionStatus: 'error', state: 'failed',
+        failure: { stage: 'open', reason: 'device busy' } }, 'the failure object as the server gives it (ADR-G46F)');
+    assert.deepEqual(states.gone, { inGroup: true, connectionStatus: 'error', failure: undefined, state: 'dead' }, 'no failure object');
 });
 
 test('starting, waiting, an unknown state, a null state and a camera with no process are in the group but not connected', () => {
@@ -52,7 +53,7 @@ test('a camera in no group is not in the result; NOT_IN_GROUP resets every live 
 });
 
 test('a failed camera that a settings apply leaves alone stays at error, so "Update Cameras" still retries it (ADR-Z7F3)', () => {
-    const failed = { id: 'a1', selected: true, inGroup: true, connectionStatus: 'error' as const, failure: 'open: in use',
+    const failed = { id: 'a1', selected: true, inGroup: true, connectionStatus: 'error' as const, failure: { stage: 'open', reason: 'in use' },
         state: 'failed', deviceInfo: {}, index: 0, name: 'Fake', actualConfig: { camera_index: 0, camera_name: 'Fake' },
         desiredConfig: { framerate: 30 } };
     // the answer of the server for a plain apply: the failure of the camera that it did not open again
@@ -63,19 +64,19 @@ test('a failed camera that a settings apply leaves alone stays at error, so "Upd
 });
 
 test('after an apply: only the sent cameras change; a response never claims a camera streams (review items 7 and 8)', () => {
-    const live = (connectionStatus: 'available' | 'connected' | 'error', state?: string, failure?: string) =>
+    const live = (connectionStatus: 'available' | 'connected' | 'error', state?: string, failure?: { stage: string; reason: string }) =>
         ({ inGroup: true, connectionStatus, failure, state });
     const cameras = [
         { id: 'slow', ...live('connected', 'too_slow') },      // sent again, now fails
         { id: 'ready', ...live('connected', 'ready') },        // sent: a live change
-        { id: 'retry', ...live('error', 'failed', 'open: busy') },  // sent: a retry
+        { id: 'retry', ...live('error', 'failed', { stage: 'open', reason: 'busy' }) },  // sent: a retry
         { id: 'new', ...NOT_IN_GROUP },                         // sent: added
         { id: 'other', ...live('connected', 'ready') },        // not sent
         { id: 'closed', ...live('connected', 'ready') },       // sent with use_this_camera false: not in the response
     ];
     const result = statusesAfterApply(cameras, { slow: {}, ready: {}, retry: {}, new: {}, other: {} },
         { slow: { stage: 'warm-up', reason: 'not ready in 15 s' } }, ['slow', 'ready', 'retry', 'new', 'closed']);
-    assert.deepEqual(result.slow, { status: { inGroup: true, connectionStatus: 'error', failure: 'warm-up: not ready in 15 s', state: 'failed' }, sent: true },
+    assert.deepEqual(result.slow, { status: { inGroup: true, connectionStatus: 'error', failure: { stage: 'warm-up', reason: 'not ready in 15 s' }, state: 'failed' }, sent: true },
         'no too_slow line beside the failure');
     assert.deepEqual(result.ready, { status: live('connected', 'ready'), sent: true });
     assert.deepEqual(result.retry, { status: { inGroup: true, connectionStatus: 'available', failure: undefined, state: undefined }, sent: true },

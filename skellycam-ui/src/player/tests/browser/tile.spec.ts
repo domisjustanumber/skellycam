@@ -97,16 +97,18 @@ test('T-PLAY-45 Tile alone: no new image, the eight states, a rate text, flagged
     await h.page.evaluate(() => window.harness.makeTile('p'));
     await h.page.evaluate(u => window.harness.updateTile('p', u), wire({jpeg: barcodeJpeg(3, 40)}));
     await assertImage(h, 'p', 3, 40);
-    const states = ['starting', 'waiting', 'failed', 'checking', 'too_slow', 'ready', 'recording', 'dead'] as const;
-    for (const cameraState of states) {
+    // the shown texts start with a capital letter (the request of the owner of 2026-12-08)
+    const states = {starting: 'Starting', waiting: 'Waiting', failed: 'Failed', checking: 'Checking', too_slow: 'Too slow',
+        ready: 'Ready', recording: 'Recording', dead: 'Dead'} as const;
+    for (const [cameraState, text] of Object.entries(states) as [keyof typeof states, string][]) {
         const r = await h.page.evaluate(u => window.harness.updateTile('p', u), wire({jpeg: null, cameraState, rateText: '29.97 fps'}));
         expect(r).toBe('drawn');
         const o = await h.page.evaluate(() => window.harness.overlay('p'));
-        expect(o.overlay).toMatchObject({state: cameraState, rate: '29.97 fps'});
+        expect(o.overlay).toMatchObject({state: text, rate: '29.97 fps'});
         await assertImage(h, 'p', 3, 40);
     }
     await h.page.evaluate(u => window.harness.updateTile('p', u), wire({jpeg: null, mark: {kind: 'flagged'}}));
-    expect((await h.page.evaluate(() => window.harness.overlay('p'))).overlay.mark).toBe('flagged frame');
+    expect((await h.page.evaluate(() => window.harness.overlay('p'))).overlay.mark).toBe('Flagged frame');
     await assertImage(h, 'p', 3, 40);
     await h.page.evaluate(u => window.harness.updateTile('p', u), wire({jpeg: null}));
     expect((await h.page.evaluate(() => window.harness.overlay('p'))).overlay.mark).toBe(null);

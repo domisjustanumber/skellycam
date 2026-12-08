@@ -100,9 +100,13 @@ def test_t_cap_17_elapsed_time_rate_not_the_median(monkeypatch, pattern, passes)
 
 def test_t_cap_18_reason_of_a_slow_camera(monkeypatch):
     """T-CAP-18, sections 10.4 and 12 [D25]: the generic pattern of T-CAP-17 at start. The reason is
-    the text of 10.4 with 30.00 and the measured rate, the light hint first."""
+    the text of 10.4 with 30.00 and the measured rate, the light hint first. The failure object also gives the two
+    rates of the reason as numbers with 2 decimals, in the status and in the apply answer (section 12, ADR-G46F)."""
     with one_camera(monkeypatch, FakeScript(intervals_ms=GENERIC)) as (app, camera_id, response):
-        expected = slow_text(30.0, window_rate(app.factory.logs[camera_id]))
-        assert app.status(camera_id)["failure"] == {"camera_id": camera_id, "stage": "rate check", "reason": expected,
-                                                    "code": "rate-low"}
-        assert response.json()["camera_failures"][camera_id]["reason"] == expected
+        measured = window_rate(app.factory.logs[camera_id])
+        expected = slow_text(30.0, measured)
+        failure = {"camera_id": camera_id, "stage": "rate check", "reason": expected, "code": "rate-low",
+                   "declared_fps": 30.0, "measured_fps": round(measured, 2)}
+        assert app.status(camera_id)["failure"] == failure
+        assert response.json()["camera_failures"][camera_id] == failure
+        assert f"{failure['measured_fps']:.2f}" in expected, "the number is the number of the reason"

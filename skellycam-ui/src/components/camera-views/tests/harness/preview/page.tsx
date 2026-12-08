@@ -16,6 +16,7 @@ import {CameraViewsGrid} from '@/components/camera-views/CameraViewsGrid';
 import {RecordingGuardProvider} from '@/components/RecordingGuardProvider';
 import FramerateViewerPanel from '@/components/framerate-viewer/FrameRateViewer';
 import {detectCameras} from '@/store/slices/cameras/cameras-thunks';
+import {displayPauseToggled} from '@/store/slices/cameras/cameras-slice';
 import {createDefaultCameraConfig} from '@/store/slices/cameras/cameras-types';
 import type {Camera} from '@/store/slices/cameras/cameras-types';
 import type {TileOverlay} from '@/player/index.ts';
@@ -178,6 +179,9 @@ const preview = {
     },
 
     setViewer: (mode: ViewerMode) => setViewerMode(mode),
+
+    /** The pause button of the display (Q495): the store action only; this page has no MainTabPanel (T-PRV-67). */
+    togglePause: () => void store.dispatch(displayPauseToggled()),
 
     /** The tick and the pending tick of each camera of the store (T-PRV-60, T-PRV-61). */
     selection: () => store.getState().cameras.cameras.map(c => ({

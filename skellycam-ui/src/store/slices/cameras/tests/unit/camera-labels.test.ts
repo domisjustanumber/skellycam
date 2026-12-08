@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { cameraLabel, labelText, linkChip } from '../../camera-labels.ts';
+import { cameraLabel, failureParts, labelText, linkChip } from '../../camera-labels.ts';
 
 const en: Record<string, string> = JSON.parse(readFileSync(new URL('../../../../../i18n/locales/en-english.json', import.meta.url), 'utf8'));
 
@@ -77,4 +77,32 @@ test('T-REQ-59: linkChip gives the chip and the tooltip of 3.5', () => {
 
 test('linkChip shows no chip for a detection with no usb_link (a server older than the field)', () => {
     assert.equal(linkChip({}), null);
+});
+
+/** The English text of `key`, with its {{values}} (i18next with escapeValue false). */
+const say = (key: string, values: Record<string, string>) => en[key].replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k]);
+
+test('T-PRV-65: the parts of the failure text: a rate-low failure gives the two rates and the hint rate (G46F)', () => {
+    const slow = { stage: 'rate check', code: 'rate-low', reason: 'camera c3c6 is slow', declared_fps: 30, measured_fps: 25.86 };
+    assert.deepEqual(failureParts(slow, cameras), { stage: 'rate check', rates: { declared: '30.00', measured: '25.86', hintFps: '30' } });
+    for (const [declared, hint] of [[30, '30'], [60, '60'], [29.97, '29.97'], [59.94, '59.94'], [29.970029, '29.97']] as const) {
+        assert.equal(failureParts({ ...slow, declared_fps: declared }, cameras).rates?.hintFps, hint, `the hint rate of ${declared}`);
+    }
+    // the box of the owner of 2026-12-08: the title line, the two facts, one blank line, the hint
+    const r = failureParts(slow, cameras).rates!;
+    assert.deepEqual([say('cameraFailedTitle', { stage: 'rate check' }), say('declaredFps', { fps: r.declared }), say('measuredFps', { fps: r.measured }),
+        say('addLightOrRate', { fps: r.hintFps })], ['Failed rate check', 'Declared: 30.00 fps', 'Measured: 25.86 fps',
+        'Adding more light may help, else this camera may not support 30 fps.']);
+    // the row of the camera list: one line
+    assert.equal(`${say('cameraFailedRow', { stage: 'rate check', reason: say('rateFacts', r) })} ${say('addLightOrRate', { fps: r.hintFps })}`,
+        'Failed rate check: declared 30.00 fps, measured 25.86 fps. Adding more light may help, else this camera may not support 30 fps.');
+});
+
+test('T-PRV-65: another failure, and a rate-low failure without the two rates, give the stage and the reason with a full stop', () => {
+    assert.deepEqual(failureParts({ stage: 'open', reason: 'camera 0a1b did not answer' }, cameras),
+        { stage: 'open', reason: 'Camera 5 · Kiyo Pro did not answer.' }, 'the camera label; a full stop');
+    assert.deepEqual(failureParts({ stage: 'rate check', code: 'rate-low', reason: 'too slow.' }, cameras),
+        { stage: 'rate check', reason: 'too slow.' }, 'no rates: the reason; no second full stop');
+    assert.deepEqual(failureParts({ stage: 'rate check', code: 'rate-high', reason: 'too fast', declared_fps: 30, measured_fps: 40 }, cameras),
+        { stage: 'rate check', reason: 'too fast.' }, 'only rate-low gives the rates');
 });

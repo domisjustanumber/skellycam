@@ -1571,10 +1571,16 @@ the recording info JSON of phase 3 is no longer written [R5].)
 
   ```json
   {"camera_id": "a1b2", "stage": "rate check", "code": "rate-low",
-   "reason": "declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light"}
+   "reason": "declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light",
+   "declared_fps": 30.0, "measured_fps": 25.76}
   ```
 
 - `code` is a failure code of [`unix-capture.md`](unix-capture.md) 4.6.3, beside `stage` and `reason` ([`unix-capture.md`](unix-capture.md) 4.2 item 1).
+- A `rate-low` failure also has `declared_fps` and `measured_fps`: the two rates of its reason, as JSON numbers
+  rounded to 2 decimals. The UI shows them with no parse of the reason (`preview-4b.md` 5.6). The reason text does
+  not change. No other failure has these fields [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The failure object has them in each place that gives
+  it: the `failure` of the camera status in `app_state`, `camera_failures` of the apply response, and the failure
+  that a closed camera carries. `CaptureFailure` keeps them in `facts` across the process boundary.
 
   `Camera a1b2 failed during rate check: declared 30.00 fps, measured 25.76 fps. ...`
 

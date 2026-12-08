@@ -104,3 +104,28 @@ test('T-TIM-25 (Node part) the guard of the capture_timings message sets the swi
     assert.equal(isCaptureTimings({...off, message_type: 'framerate_update'}), false);
     assert.equal(isCaptureTimings(null), false);
 });
+
+test('T-PRV-66 the state texts of the preview: no label for ready; "Paused" while paused, except for a problem state and recording (G46F)', async () => {
+    const {previewStateTexts} = await serverMessages();
+    const words = {paused: 'Paused', starting: 'Starting', waiting: 'Waiting', checking: 'Checking'};
+    assert.deepEqual(previewStateTexts(false, words), {ready: '', starting: 'Starting', waiting: 'Waiting', checking: 'Checking'});
+    assert.deepEqual(previewStateTexts(true, words), {ready: 'Paused', starting: 'Paused', waiting: 'Paused', checking: 'Paused'},
+        'failed, too_slow, dead and recording keep the texts of the tile');
+    const {Tile} = await import('../../../../../player/index.ts');
+    const {fakeCanvas} = await import('../../../../../player/tests/unit/helpers.ts');
+    const texts = (paused: boolean) => previewStateTexts(paused, words) as never;
+    const drawn = async (state: 'ready' | 'too_slow' | 'recording', paused: boolean) => {
+        const {canvas, calls} = fakeCanvas(640, 320);
+        const tile = new Tile(canvas, {texts: texts(false)});
+        await tile.update({jpeg: null, rotationCwDeg: 0, label: null, rateText: null, cameraState: state, mark: null});
+        if (paused) tile.setOptions({texts: texts(true)});
+        const last = calls.filter(c => c[0] === 'fillText').at(-1)?.[1][0] ?? null;
+        const state_ = tile.overlay.state;
+        tile.close();
+        return [state_, last];
+    };
+    assert.deepEqual(await drawn('ready', false), ['', null], 'a ready camera: no box and no text');
+    assert.deepEqual(await drawn('ready', true), ['Paused', 'Paused'], 'paused: "Paused" at the state place, drawn at once');
+    assert.deepEqual(await drawn('too_slow', true), ['Too slow', 'Too slow'], 'a problem state wins over the pause');
+    assert.deepEqual(await drawn('recording', true), ['Recording', 'Recording'], 'recording goes on while the display pauses');
+});

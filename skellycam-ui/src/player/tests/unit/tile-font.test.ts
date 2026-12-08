@@ -21,7 +21,7 @@ test('T-PRV-63 the overlay text uses the UI face of the app with tabular digits;
         assert.equal(canvas.getContext('2d')!.font, FONT, 'the canvas text uses the face of --font-sans');
         assert.equal(canvas.style.fontVariantNumeric, 'tabular-nums', 'the digits of the canvas text are tabular');
         assert.deepEqual(asked, [FONT], 'the tile asks for the face once');
-        const draws = () => calls.filter(c => c[0] === 'fillText' && c[1][0] === 'ready').length;
+        const draws = () => calls.filter(c => c[0] === 'fillText' && c[1][0] === 'Ready').length;
         const n = draws();
         loads[0]();
         await new Promise(r => setTimeout(r, 0));

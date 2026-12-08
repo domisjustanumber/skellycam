@@ -4,18 +4,27 @@
 const CONNECTED_STATES = ['checking', 'adjusting', 'too_slow', 'ready', 'recording'];
 const FAILED_STATES = ['failed', 'dead'];
 
+/** The failure object of the server (windows-capture.md 12); only `rate-low` has the two rates. */
+export interface CameraFailure {
+    stage: string;
+    reason: string;
+    code?: string;
+    declared_fps?: number;
+    measured_fps?: number;
+}
+
 export interface LiveCameraStatus {
     inGroup: boolean;
     connectionStatus: 'available' | 'connected' | 'error';
-    failure: string | undefined;  // "stage: reason" of a failed or dead camera
-    state: string | undefined;    // the server state of the camera
+    failure: CameraFailure | undefined;  // the failure object of a failed or dead camera, as the server gives it
+    state: string | undefined;           // the server state of the camera
 }
 
 export const NOT_IN_GROUP: LiveCameraStatus = { inGroup: false, connectionStatus: 'available', failure: undefined, state: undefined };
 
 interface GroupForStatus {
     configs: Record<string, unknown>;
-    cameras?: Record<string, { status?: { state?: string | null; failure?: { stage: string; reason: string } | null } }>;
+    cameras?: Record<string, { status?: { state?: string | null; failure?: CameraFailure | null } }>;
 }
 
 /** The live status of each camera of the server's camera groups, judged by its own state: an unknown state is not connected. */
@@ -29,7 +38,7 @@ export function cameraStatesFromAppState(groups: GroupForStatus[]): Record<strin
             result[cameraId] = {
                 inGroup: true,
                 connectionStatus: failed ? 'error' : state !== undefined && CONNECTED_STATES.includes(state) ? 'connected' : 'available',
-                failure: failed ? (status?.failure ? `${status.failure.stage}: ${status.failure.reason}` : state) : undefined,
+                failure: (failed && status?.failure) || undefined,
                 state,
             };
         }
@@ -63,9 +72,9 @@ const RESTARTING: LiveCameraStatus = { inGroup: true, connectionStatus: 'availab
  * for the app state; a sent open camera keeps its status (a live change); a failure replaces the state.
  */
 export function statusesAfterApply(
-    cameras: { id: string; inGroup?: boolean; connectionStatus: LiveCameraStatus['connectionStatus']; failure?: string; state?: string }[],
+    cameras: { id: string; inGroup?: boolean; connectionStatus: LiveCameraStatus['connectionStatus']; failure?: CameraFailure; state?: string }[],
     responseConfigs: Record<string, unknown>,
-    failures: Record<string, { stage: string; reason: string }> | undefined,
+    failures: Record<string, CameraFailure> | undefined,
     sentIds: string[],
 ): Record<string, { status: LiveCameraStatus; sent: boolean }> {
     return Object.fromEntries(cameras.map(camera => {
@@ -74,7 +83,7 @@ export function statusesAfterApply(
         const kept: LiveCameraStatus = { inGroup: true, connectionStatus: camera.connectionStatus, failure: camera.failure, state: camera.state };
         const status: LiveCameraStatus = !(camera.id in responseConfigs) ? NOT_IN_GROUP
             : !sent ? kept
-            : failure ? { inGroup: true, connectionStatus: 'error', failure: `${failure.stage}: ${failure.reason}`, state: 'failed' }
+            : failure ? { inGroup: true, connectionStatus: 'error', failure, state: 'failed' }
             : camera.inGroup && camera.connectionStatus !== 'error' ? kept
             : RESTARTING;
         return [camera.id, { status, sent }];

@@ -101,7 +101,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [5PZ6](entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md) | Design of Q1218: a lookup by parent pid at each stop, Windows identity rules, `_ppid_map`, test seam; Linux and macOS method open | `certify` | proposed |
 | [5PD7](entries/5PD7-choices-of-the-opencv-checks-argument-lane.md) | `opencv_checks` lane: no effect in `quick`, the plan agrees with the run, Windows needs no variable, no report field | `certify` | proposed |
 | [D2P6](entries/D2P6-choices-of-the-tile-controls-lane.md) | Tile controls of 2026-12-08: search box in `adjusting`, Retry as "Update Cameras" for one camera, X and Close as an untick, rate text bottom right | `skellycam_ui` | proposed |
-| [G46F](entries/G46F-choices-of-the-tile-style-lane.md) | Tile style of 2026-12-08: X as the settings button, Inter with tabular canvas digits, no JetBrains Mono, white error text; failure wording not built | `skellycam_ui` | proposed |
+| [G46F](entries/G46F-choices-of-the-tile-style-lane.md) | Tile style of 2026-12-08: X in the hover header, Inter, button insets, capital states, no Ready label, Paused text, rate-low rates as data | none | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

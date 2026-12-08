@@ -387,6 +387,11 @@ Rules:
 7. **Paused.** `setPaused(true)` (today's `setStreamPaused`, the playback tab) makes `tick` do
    nothing. Messages stay newest-pending. This is the only pause of the display: the server has no
    public pause route, and the pause works also during a recording ([ADR-V8RS](../decisions/entries/V8RS-pause-freezes-the-ui-display-only.md), [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md) K1).
+   While the UI pause is on, no layer dims the image. The tile shows the pause icon (`icon pause-icon`, 40 x 40 CSS px)
+   in its middle, and "Paused" (`tilePaused`) at the place of the state text (5.4). The owner asked on 2026-12-08:
+   "Also when pausing do not dim the whole image - show the pause icon and put the word Paused in the top-left where
+   Ready/Loading/etc go now." A problem state (`failed`, `too_slow`, `dead`) and `recording` keep their text, and the
+   pause icon still shows [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 8. **No tile yet.** A message for a camera with no tile stays in `pending` and gets no ready
    message. When `setTile` gives the tile, the next `tick` draws it.
 9. **Tile removed.** `setTile(id, null)` drops the `pending` message and the state of that camera.
@@ -404,7 +409,7 @@ message given to the tile [Q872].
 
 ### 5.4 The tile for each camera
 
-`CameraView` makes `new Tile(canvas, {}, {timing})` with the default options [player 8.3] and the timing handle of
+`CameraView` makes `new Tile(canvas, {texts}, {timing})` with the state texts of the preview (below) [player 8.3] and the timing handle of
 `capture-timings.md` 7 (`timing` is `getTileTimings().handle(cameraId, null)` of `useServer()`), and calls
 `previewTiles.setTile(cameraId, tile)` through `setTile(cameraId, tile)` of `useServer()`, which also gives a
 new tile the overlay values that the provider keeps: rule 9 of 5.3 drops them at a removal [Q872]. On unmount it calls `setTile(cameraId, null)` and
@@ -418,11 +423,20 @@ The update of rule 3 of 5.3:
 | `rotationCwDeg` | `message.rotationCwDeg`, from the header [E, 4a 3.3] |
 | `label` | `{ frame: Number(message.frameNumber), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0 }` [agent 6, Q5]; in an overlay update before the first frame, `frame: null` [Q1] |
 | `rateText` | `<mean_frames_per_second to 1 decimal> fps` from `delivered_framerate` [4a 6.2]: the "Captured" rate (5.8); `null` when it is `null` [agent 7, A3] |
-| `cameraState` | `status.state` of `app_state`, when it is one of the eight states; else `null` [A4] |
+| `cameraState` | `status.state` of `app_state`, when it is one of the eight states; else `null` [A4]. The tile shows the text of the state (below) |
 | `mark` | `{ kind: 'flagged' }` when `flags & 0x0F`; else `null` [P4] |
 | `receivedAtMs` | `now()` of `PreviewTiles` at the `receive` of the message; absent in an overlay update (`capture-timings.md` 7) |
 
 - `Number(frameNumber)` is exact up to 2^53. A frame number of a camera does not reach it.
+- **The state texts** [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The owner asked on 2026-12-08: "ready/failed etc messages must be capitalized
+  (Ready, Failed). Ready doesn't need to show on open cameras, only show a label if there's a problem." The texts of
+  the tile start with a capital letter (player 8.3). `previewStateTexts(paused, words)` of `server-messages.ts` gives
+  the texts that `CameraView` gives its tile: the empty text for `ready` (no box), and "Starting", "Waiting" and
+  "Checking" (`tileStarting`, `tileWaiting`, `tileChecking`). Starting, Waiting, Checking and Recording keep their
+  label (Q1239). While the UI pause is on (5.3 rule 7), `ready`, `starting`, `waiting` and `checking` show "Paused"
+  (`tilePaused`). `CameraView` calls `tile.setOptions({texts})` when the pause changes, so the tile draws the text at
+  once, also while `tick` does nothing. The other texts are the defaults of the tile: "Failed", "Too slow",
+  "Recording" and "Dead". The player defaults and the exported names of `src/player/` do not change.
 - **The camera list label** [Q5] [agent 20]. It is `Camera <number> · <name>`, for example
   `Camera 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
   (`CameraTreeItem.tsx`: `Camera {camera.index}`, then `{camera.name}`). `<number>` and `<name>`
@@ -505,8 +519,12 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   The owner asked on 2026-12-08: "The X close button must be thinner and re-use the same style as the Camera settings
   button." The X is the `IconButton` of the settings button of the tile, with the icon `close-icon`: a 28 x 28 CSS px
   button (`icon-size-28`) with a 20 x 20 CSS px icon (`icon-size-20`), the same classes and the same hover shade
-  [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). It is in a corner box of its own, 4 CSS px from the top and
-  the left edges (`p-1`), out of the hover header, so it shows with no hover. Its accessible name is
+  [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The owner asked on 2026-12-08: "The X button needs to behave
+  exactly the same way as the setting button - currently X is always visible, but the settings icon only appears when
+  the preview window is moused over." The X is at the left of the hover header of the tile, with the settings button
+  at its right, 4 CSS px from the top and the side edges (`p-1`). The header, and so both buttons, shows while the
+  pointer is over the tile or while a button of the header has the keyboard focus (`:focus-visible`), with the same
+  transition. Its accessible name is
   `Close <camera list label>` (`closeCameraLabel`). A click, or Enter or Space when it has the focus, unticks the
   camera, with the same action as an untick of its row (`cameraSelectionToggled`). The panel then sends the close
   at once (`camera-requests.md` 1.8). The X is disabled when the tick box of the row is disabled (a recording, with
@@ -518,12 +536,37 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   brightness: no layer covers the tile. The box goes when the state changes.
 - **The error box.** A `failed` or `dead` camera (`connectionStatus` `error`) shows a red box
   (`--color-danger`) in the middle of its tile, with `role="alert"`. It holds the reason text of its row
-  ("Failed: <stage>: <reason>", `cameraFailed`) and two buttons, as wide as its text up to 90 % of the tile, with a
-  line height of 18 CSS px and one blank line (18 CSS px) above the buttons. **Retry** (`retryCamera`, accessible name
+  and two buttons, as wide as its text up to 90 % of the tile and 4 CSS px from each side, with a line height of
+  18 CSS px. The text is the title line "Failed <stage>" (`cameraFailedTitle`), then the reason on the next line,
+  with the camera label of `labelText` and a full stop at its end. A `rate-low` failure with `declared_fps` and
+  `measured_fps` (`windows-capture.md` 12) shows the box of the owner of 2026-12-08 in place of the reason:
+
+  ```
+  Failed rate check
+  Declared: 30.00 fps
+  Measured: 25.86 fps
+
+  Adding more light may help, else this camera may not support 30 fps.
+  ```
+
+  The two rates have 2 decimals (`declaredFps`, `measuredFps`). One blank line (18 CSS px) separates the hint
+  (`addLightOrRate`) from the facts, and the buttons from the text above them. The hint gives the declared rate with
+  no needless decimals (30, 60, 29.97, 59.94). A failure with no failure object shows "Failed: <state>"
+  (`cameraFailed`). `failureParts` of `camera-labels.ts` gives the parts [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The row of the camera list shows the
+  same failure on one line: "Failed <stage>: <reason>" (`cameraFailedRow`), and for `rate-low` with its rates
+  "Failed rate check: declared 30.00 fps, measured 25.86 fps. Adding more light may help, else this camera may not
+  support 30 fps." (`rateFacts`, `addLightOrRate`). **Retry** (`retryCamera`, accessible name
   `Retry <camera list label>`) sends the request of "Update Cameras" for this one camera: `camera_configs` with
   only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It is enabled when the
   row shows the hint "Click Update Cameras to retry.": the camera is ticked and no recording runs. **Close**
   (`closeCamera`, accessible name `Close <camera list label>`) does what the X does.
+- **The insets.** The owner asked on 2026-12-08: "All of the other text must float at least the same distance from
+  the edge of the preview windows as the buttons. They must not go behind any buttons." and then: "this layout is
+  better - the fps figure can still go in the bottom right, it doesn't need to sit in for a button that doesn't
+  exist". The canvas texts have the places of player 8.4: no text nearer than 4 CSS px to an edge, and the top texts
+  between the places of the X and the settings button, also when the buttons do not show. The resize handle is not a
+  button: the rate text is in the bottom right corner with only the edge inset. The search box and the error box
+  are 4 CSS px or more from each side [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - **The text styles.** The owner asked on 2026-12-08: "Take your text styling from freemocap for consistency. We
   want a nice clean CSS based on upstream." and "Otherwise your UI elements use a blocky monospace font that does
   not match the sleeker, thinner font freemocap currently uses in it's ui". The texts of the tile use the UI face
@@ -533,7 +576,7 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   `--color-danger`). Retry and Close are `button sm br-1 secondary` with a `text md` label
   [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The new keys are only in `en-english.json`. The other locale files fall back to English [Q8].
-- T-PRV-56 to T-PRV-64 test the tile controls.
+- T-PRV-56 to T-PRV-67 test the tile controls.
 
 One rule forces one change. Today, `connectedCameraIds` holds the cameras of the last group message.
 A camera in `starting` or `failed` sends no frame, so it would get no tile, and the tile could not
@@ -557,8 +600,9 @@ cells of the camera grid have no transition: a tile does not grow or slide into 
 | `RecordingInfoPanel.tsx`, `LeftSidePanelContent.tsx` | "no camera" checks |
 | `WelcomeModal.tsx`, `BasePanelLayout.tsx` | the first camera closes the welcome modal; the "connect cameras" prompt |
 
-`CameraView` keeps its `PAUSED` box: it is not an item of the tile overlay [player 8.3 "One
-place"]. Its label and frame rate box in the DOM go (3.1).
+`CameraView` keeps its pause icon: it is not an item of the tile overlay [player 8.3 "One
+place"]. The word "Paused" is a state text of the tile (5.4). The `PAUSED` box and its dimming layer go
+[ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). Its label and frame rate box in the DOM go (3.1).
 
 The camera list (`camera-config-tree-view/`) also gets the changes of `specs/camera-requests.md`
 (another branch): the exposure modes Manual and Auto, one frame rate control at the top of the
@@ -1170,21 +1214,44 @@ order [Q5, Q7].
 
 - File: `skellycam-ui/src/player/tests/unit/tile-places.test.ts`.
 - Set-up: a real `Tile` on the fake canvas of `helpers.ts`, which records the draw calls. No canvas read back.
-- Steps: an update with a label with no time part, a rate text and the state `ready`; then a tile with a time part
-  and a rate text.
-- Pass: the rate text ends at the right edge on the bottom line; the camera part is on the bottom line at the
-  left; the state box starts 36 CSS px from the left edge (right of the X, 5.6); with a time part, the time part
-  keeps the bottom right and the rate text is one line above it, at the right.
+- Steps: an update with a label with no time part, a rate text and the state `checking`; then a tile with a time
+  part and a rate text.
+- Pass: the rate text ends 4 CSS px from the right edge, and its line is 4 CSS px from the bottom edge; the camera
+  part is 4 CSS px from the left and the bottom edges; the state box starts 36 CSS px from the left edge (right of
+  the X, 5.6) and the frame box ends 36 CSS px from the right edge (left of the settings button), on the top line,
+  8 CSS px from the top edge; with a time part, the time part keeps the bottom right and the rate text is one line
+  above it, at the right [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
 **T-PRV-63** (unit). The face of the overlay text of the tile ([player 8.4]) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
 - File: `skellycam-ui/src/player/tests/unit/tile-font.test.ts`.
 - Set-up: a real `Tile` on the fake canvas of `helpers.ts`; a fake `document.fonts` whose `load` waits until the
   test lets it end.
-- Steps: an update with the state `ready`; end the load; then a second tile that closes before its load ends.
+- Steps: an update with the state `ready` (the default text "Ready"); end the load; then a second tile that closes
+  before its load ends.
 - Pass: the canvas font is `500 12px "Inter Variable", sans-serif`; the `font-variant-numeric` of the canvas is
   `tabular-nums`; the tile asks `document.fonts.load` for that font once; the end of the load draws the state text
   one more time; the closed tile does not draw.
+
+**T-PRV-65** (unit). The parts of the failure text (5.6) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+
+- File: `skellycam-ui/src/store/slices/cameras/tests/unit/camera-labels.test.ts`.
+- Steps: `failureParts` with a `rate-low` failure with `declared_fps` 30 and `measured_fps` 25.86, then with the
+  declared rates 30, 60, 29.97, 59.94 and 29.970029; with an `open` failure whose reason names a camera id; with a
+  `rate-low` failure with no rates; with a `rate-high` failure with rates. The English texts of the keys with the
+  parts.
+- Pass: the rates "30.00" and "25.86" and the hint rate "30"; the hint rates "30", "60", "29.97", "59.94" and
+  "29.97"; the lines of the box of 5.6 to the character; the one-line row text of 5.6 to the character; the `open`
+  reason with the camera list label and a full stop; the reason with no second full stop; no rates for `rate-high`.
+
+**T-PRV-66** (unit). The state texts of the preview (5.3 rule 7, 5.4) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+
+- File: `skellycam-ui/src/services/server/preview/tests/unit/server-messages.test.ts`.
+- Steps: `previewStateTexts` with the pause off and on; a real `Tile` on the fake canvas with those texts, updated
+  with `ready`, `too_slow` and `recording`, then given the texts of the pause with `setOptions`.
+- Pass: the texts `{ready: '', starting: 'Starting', waiting: 'Waiting', checking: 'Checking'}`, and "Paused" for
+  the four with the pause on; a `ready` tile draws no text; with the pause, it draws "Paused" at once; `too_slow`
+  keeps "Too slow" and `recording` keeps "Recording".
 
 #### UI component tests
 
@@ -1309,7 +1376,7 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 
 - Set-up: the page answers the apply requests itself and keeps their bodies (`captureApplies`).
 - Steps: set B to `failed` with a failure; click Retry; set B to `failed` again with another reason; click Close.
-- Pass: the tile of B shows a box with `role="alert"` and the text "Failed: open: <reason>", in the middle of the
+- Pass: the tile of B shows a box with `role="alert"` and the lines "Failed open" and "<reason>.", in the middle of the
   tile (within 5 % across and down) and red (the red part of its background is more than 60 above the other two);
   A has none; the buttons have the accessible names `Retry <label>` and `Close <label>`; Retry sends one apply
   request whose `camera_configs` holds only B, with `use_this_camera` true, and whose `retry_camera_ids` is
@@ -1319,9 +1386,11 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 
 - Steps: set A to `ready`, `checking`, `too_slow`, `adjusting`, `starting` (with its writer stopped) and `failed`;
   then focus the X of B and press Enter; then click the X of A.
-- Pass: in each state, the X of A is visible, has the accessible name `Close <label>`, is within 8 px of the top
-  left corner of the tile, is the top element at its centre and has the opacity 1 with no hover; Enter unticks B;
-  the click unticks A.
+- Pass: the X is in the hover header of the settings button; in each state, the X of A has the accessible name
+  `Close <label>` and is within 8 px of the top left corner of the tile; with the pointer off the grid, the X and the
+  settings button have the opacity 0; with the pointer over the tile, both have the opacity 1 and the X is the top
+  element at its centre; a keyboard focus on the X of B gives it the opacity 1 with no hover; Enter unticks B; the
+  click unticks A.
 
 The next two component tests are in the same file. Each one tests a later request of the owner of 2026-12-08 (5.6)
 [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
@@ -1336,13 +1405,25 @@ The next two component tests are in the same file. Each one tests a later reques
 
 **T-PRV-64** (component). The text face of `freemocap-ui` and the spacing of the error box.
 
-- Steps: read `--font-sans`; set A to `adjusting`; read the canvas of A; set B to `failed` with a failure.
+- Steps: read `--font-sans`; set A to `adjusting`; read the canvas of A; set B to `failed` with a `rate-low` failure
+  with `declared_fps` 30.0 and `measured_fps` 25.86.
 - Pass: `--font-sans` is `'Inter Variable', sans-serif`; the search box has the font `"Inter Variable", sans-serif`,
   12px, weight 500, the colour white and the background `rgba(0, 0, 0, 0.75)`; a face of `Inter Variable` is
   `loaded`; the canvas font of A is `500 <12 × devicePixelRatio>px "Inter Variable", sans-serif`, and its ten
-  digits have one width; the reason of the error box is in that font, white, with the line height 18px; the
-  space above the buttons is 18 CSS px or more; Retry and Close have the classes
+  digits have one width; the error box has two text blocks: the lines "Failed rate check", "Declared: 30.00 fps" and
+  "Measured: 25.86 fps" with no blank line (at most 3 × 18 CSS px high), then "Adding more light may help, else this
+  camera may not support 30 fps."; the first block is in that font, white, with the line height 18px; the space
+  above the hint and the space above the buttons are 18 CSS px or more; Retry and Close have the classes
   `button sm secondary` and a label of 12px, weight 500.
+
+**T-PRV-67** (component). The pause of the display [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+
+- Steps: set A to `ready` and B to `too_slow`; press the pause (`togglePause` of the harness: the store action);
+  read the tiles; press the pause again.
+- Pass: before the pause, the state text of A is empty and that of B is "Too slow"; while paused, the state text of
+  A is "Paused" and that of B stays "Too slow"; each tile shows a 40 x 40 CSS px element with the class `pause-icon`
+  in its middle; at two points of the image away from the icon, `elementFromPoint` gives the canvas (no layer dims
+  the image); no text "PAUSED" shows; after the pause, the state text of A is empty again and its pause icon goes.
 
 #### Benchmarks
 
@@ -1436,9 +1517,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc): 7.
-- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58 and T-PRV-63 (unit): 16. T-PRV-43, T-PRV-44,
-  T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62 and T-PRV-64 (component): 12.
-- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 37. T-PRV-45 and T-PRV-46 are cut.
+- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65 and T-PRV-66 (unit): 18. T-PRV-43,
+  T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64 and T-PRV-67 (component): 13.
+- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 40. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).
 - The npm script `test:player:unit` adds the globs

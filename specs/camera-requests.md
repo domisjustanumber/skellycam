@@ -628,6 +628,10 @@ then search again".
 - The server reason keeps the declared and the measured rates of D25 before the text. The numbers
   stay in the detail of the API and in the log, not in the row of the UI [H5]. The text
   replaces the hints of D25.
+- The UI text of a `rate-low` failure changed on 2026-12-08 to the words of the owner: the failure object gives
+  `declared_fps` and `measured_fps` ([`windows-capture.md`](windows-capture.md) 12), and the tile and the row show
+  the two rates and "Adding more light may help, else this camera may not support <rate> fps."
+  (`preview-4b.md` 5.6). The server reason keeps the text of this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The addition ` Or choose 30 fps.` of [Q8] goes, because the fall back of 2.4 is automatic at
   60 fps. This removal is not ruled by the user: it stays proposed ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
 - A camera in `AUTO` has no start-up rate check (1.3b). Thus in practice only a camera in `MANUAL`

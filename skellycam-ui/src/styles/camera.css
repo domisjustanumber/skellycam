@@ -602,7 +602,8 @@
   z-index: 10;
 }
 
-.camera-cell:hover .camera-cell-overlay {
+.camera-cell:hover .camera-cell-overlay,
+.camera-cell-overlay:has(:focus-visible) {   /* keyboard focus shows the X and the settings button (preview-4b.md 5.6) */
   opacity: 1;
 }
 
@@ -616,12 +617,18 @@
 }
 
 /* The tile controls (preview-4b.md 5.6, the requests of the owner of 2026-12-08). The X is an IconButton as the
-   settings button of the tile, in its own corner: the hover header hides the settings button, not the X. */
-.camera-tile-corner {
+   settings button of the tile, in the hover header with it. */
+
+/* paused: the pause icon in the middle, with no dimming of the image (G46F) */
+.camera-tile-paused {
   position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 11;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  opacity: 0.9;
+  pointer-events: none;
 }
 
 /* the UI face of freemocap-ui, which the tile canvas also names (player.md 8.4) */
@@ -633,7 +640,7 @@
   transform: translate(-50%, -50%);
   z-index: 11;
   width: max-content;  /* left: 50% leaves half of the tile to a box that shrinks to fit */
-  max-width: 90%;
+  max-width: min(90%, 100% - 8px);   /* at least the 4 px inset of the buttons from each side (player.md 8.4) */
   text-align: center;
   color: #fff;
   font-family: var(--font-sans);
@@ -644,6 +651,8 @@
   padding: 4px 8px;
   background-color: rgba(0, 0, 0, 0.75);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 

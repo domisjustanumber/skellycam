@@ -1,5 +1,6 @@
 // cameras-types.ts
 import { z } from 'zod';
+import type { CameraFailure } from './camera-state';
 
 // ==================== Constants ====================
 export const PIXEL_FORMATS = ['RGB', 'BGR', 'GRAY'] as const;
@@ -73,7 +74,7 @@ export interface Camera {
     hasConfigMismatch: boolean;     // Whether actual differs from desired
     connectionStatus: 'available' | 'connected' | 'error';  // Connection state
     selected: boolean;              // UI selection state
-    failure?: string;               // Server failure "stage: reason" while connectionStatus is 'error'
+    failure?: CameraFailure;        // The server failure object while connectionStatus is 'error' (camera-state.ts)
     inGroup?: boolean;              // The server's camera group has this camera (any state)
     state?: string;                 // The server state of the camera, e.g. 'too_slow' (camera-state.ts)
 
@@ -153,7 +154,7 @@ export interface CamerasConnectOrUpdateRequest {
 
 export interface ConnectCamerasResponse {
     camera_configs: Record<string, CameraConfig>;
-    camera_failures?: Record<string, { stage: string; reason: string }>;
+    camera_failures?: Record<string, CameraFailure>;
     warnings?: { kind: string; camera_ids: string[]; text: string }[];  // windows-capture.md 11.3, host-api.md 6
 }
 
