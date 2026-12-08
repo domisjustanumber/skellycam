@@ -225,7 +225,7 @@ def test_t_cap_302_the_control_thread_ends_a_hung_process(monkeypatch):
             count = status.alive_count.value
             if count != held["count"]:
                 held.update(count=count, since=time.monotonic())
-            return time.monotonic() - held["since"] >= 0.3
+            return time.monotonic() - held["since"] >= 1.0  # a slow runner can pause a free loop for a few hundred ms
 
         app.wait(quiet, "the loop thread is not held", timeout=5.0)
         log.arm_hang()
@@ -234,7 +234,8 @@ def test_t_cap_302_the_control_thread_ends_a_hung_process(monkeypatch):
         assert worker.worker.exitcode == 1, f"exit code {worker.worker.exitcode}"
         assert status.alive_count.value == held["count"], "the loop thread made a pass: it could end the process"
         assert status.info_dict().get("hung") is True
-        failure = status.info_dict()["failure"]
+        failure = status.info_dict().get("failure")
+        assert failure is not None, "no failure in the status: the control thread did not record the hang"
         assert (failure["code"], failure["stage"], failure["reason"]) == (
             "hung", "streaming", f"set_controls did not return in {HANG_S:g} s"), failure
 
