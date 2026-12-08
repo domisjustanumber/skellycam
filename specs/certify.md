@@ -220,7 +220,8 @@ break a camera last [U]. The product restores the "before" values of each camera
 | F. Risky checks | full | Section 8, in order of rising risk: the in-use check, the 60 fps modes, the sweeps and the Auto search at 60, the group take at 60 fps, the open and close cycles. |
 | G. Re-check | both | Section 8.3. Quick: the state of each camera comes from the restore of its last close. Full: a plain open of each camera that did not hang. The phase runs also after a crash of an earlier phase. After a cancel it re-checks only the cameras that the run touched, at most 5 s each, and it gives only cleanup rows (8.3). |
 | G2. USB 3 trial | full, macOS and Linux | `<label>:usb3-trial` of 3.6.13: each method, the request to the camera last, then a new listing [U Q629]. |
-| P. Alternatives | full, Linux and macOS | The probes of the other routes (10.9): on Linux the buffer methods and the time sources; on macOS the probes of 10.7 (the safe steps 1 to 6, a short take through each frame route that works, then the endpoint-0 and device-open steps 7 to 9 last). One camera at a time; the Kiyo Pro last. Phase P runs last, before phase H: after all the gate checks (the cycles of phase F included), after G2 and after the OpenCV block of 10.8. Thus a wedge in an experimental probe cannot remove a camera from them or leave a control changed for them [C 5.6] [J83M 10] [YR30 5]. A model whose probe hangs, wedges or crashes gets `turn_on` `fail` and `wedge` `true` (2.5, 11.3): a wedge of [ux 4.9] [YR30 3, 5]. |
+| P. Alternatives | full, Linux and macOS | The probes of the other routes (10.9): on Linux the buffer methods and the time sources; on macOS the probes of 10.7 (the safe steps 1 to 6, a short take through each frame route that works, then the endpoint-0 and device-open steps 7 to 9 last). One camera at a time; the Kiyo Pro last. Phase P runs after all the gate checks (the cycles of phase F included), after G2 and after the OpenCV block of 10.8, before phases R and H. Thus a wedge in an experimental probe cannot remove a camera from them or leave a control changed for them [C 5.6] [J83M 10] [YR30 5]. A model whose probe hangs, wedges or crashes gets `turn_on` `fail` and `wedge` `true` (2.5, 11.3): a wedge of [ux 4.9] [YR30 3, 5]. |
+| R. Re-check after the probes | full, Linux and macOS | The re-check of 8.3 for each camera that phase G2 or P touched and that did not hang: a plain open of the product source, the controls read again and compared with the first "before" values, a value set back when it differs. A camera that hung, wedged or whose open fails gets `camera-wedged` with its notice; a value that is not back gives `camera-not-restored`. Thus each change of G2 and P is fixed or flagged [U]. |
 | H. Cleanup and record | both | Section 9.5; the record of checked models (2.5). Then the report. |
 
 The user accepts a full run of skellycam of 6 to 11 minutes [U]. On Linux and macOS a full run can take 45
@@ -3607,11 +3608,11 @@ camera: that module keeps them apart from the checks of the camera model.
    (`USBDeviceOpenSeize`, IOUSBHost `.deviceCapture`), and never changes a system setting.
 4. **Restore by the same path.** Before a probe changes a control, it reads the value and the auto
    state ("before"). At its end it writes the "before" value back through the same path that changed
-   it, then sets the CoreMediaIO `fcam` and the AVFoundation modes back. Phase G reads the values
-   again (8.3).
+   it, then sets the CoreMediaIO `fcam` and the AVFoundation modes back. Phase R reads the values
+   again (2.3, 8.3).
 5. **Wedge.** A wedge is no frame for 2 s, a call that does not return in its limit, or a camera that
    is gone. On a wedge, the probe records the diagnostics, marks the camera dead for the rest of the
-   run (`prior-failure` for each later check, `camera-wedged` in phase G), and never tries to revive
+   run (`prior-failure` for each later check, `camera-wedged` in phase R), and never tries to revive
    it [U: the Kiyo Pro wedge rule].
 6. **Records.** For each call: the `OSStatus`, `IOReturn` or `NSError` code as a number with its
    domain (`native_code`, `native_domain`), the call name and the time in ms. The codes
@@ -3715,7 +3716,7 @@ iOS-only `exposureTargetBias` and `activeMaxExposureDuration`; a Mac Catalyst bu
 **Time** [A, NV until a run]. Steps 1 to 7 take about 230 s for each model (about 4 min); steps 8 and
 9 add about 20 s for each model only when they run. The probes replace the 60 s of the endpoint-0
 check of draft 2. Thus a full run on macOS of draft 2 takes about (section 16). These figures leave out the sign-off
-checks, the takes and the other blocks of 10.9; from 2026-12-08, 10.9 gives the estimate of a full run (about 46
+checks, the takes and the other blocks of 10.9; from 2026-12-08, 10.9 gives the estimate of a full run (about 47
 minutes with four models):
 
 | Models | Full run on macOS |
@@ -3935,11 +3936,12 @@ run records the diagnostics, marks the camera dead and never tries it again (10.
 **The call.** The owner runs `skellycam.certify("full", opencv_checks=True)`. Each other person runs `full` with
 the default `opencv_checks=False`: the OpenCV baseline (10.8) stays off for other persons [J83M 10]. The
 alternatives of this section run in each `full` run on Linux and macOS, until a spec change removes them [J83M
-11]. No new option and no new report field is needed [FS8V 4].
+11]. Whether phase P runs for each person or only when the owner calls it, and whether a probe hang after a passed
+gate is a wedge of the product (rules 1 and 6, [ux 4.9]), waits for the owner [owner question]. No new option and no new report field is needed [FS8V 4].
 
 **The order.** The phases of 2.3: A, B, C, D, E (with the sign-off checks), F (the risky checks, the cycles
 included), G, G2, the OpenCV block of 10.8 after the session child, P (the alternatives below, and on macOS the
-endpoint-0 probes of 10.7 last), H. Phase P runs last, because a probe of an experimental method can wedge a camera
+endpoint-0 probes of 10.7 last), R (the re-check of each camera that G2 or P touched), H. Phase P runs last, because a probe of an experimental method can wedge a camera
 or leave a control changed [C 5.6, "The level of a check" item 5] [YR30 5]. The Kiyo Pro runs last in each step. A
 model whose probe hangs, crashes or wedges counts as a wedge [YR30 5]: its model row gets `turn_on` `fail` and
 `wedge` `true` (2.5), and a shipped row lists it in `failing_models`. The product refuses that model on this
@@ -4030,9 +4032,10 @@ estimate for the four test cameras (four models). Each figure is [NV] until the 
 | Phase P: Linux 57 s for each model; macOS for each model, steps 1 to 6 of 10.7 (185 s, step 2 at 720p30 and at 1080p30), a take of 10 s for each of up to 7 routes that qualify (70 s), and steps 7 to 9 last (45 s, and 20 s only when A5 and A6 fail) | 230 | 1280 |
 | G2, the USB 3 trial of 3.6.13 (about 20 s for each model) | 80 | 80 |
 | The OpenCV block of 10.8 (40 s for each camera) | 160 | 160 |
-| Sum | 1715 s, about 29 min | 2765 s, about 46 min |
+| Phase R: the re-check of each probed camera (2.3; about 10 s for each model, at most 20 s) | 40 | 40 |
+| Sum | 1755 s, about 29 min | 2805 s, about 47 min |
 
-The macOS estimate [NV] is over the 45 minutes of J83M 11 by about 1 minute. This spec does not cut a probe: J83M
+The macOS estimate [NV] is over the 45 minutes of J83M 11 by about 2 minutes. This spec does not cut a probe: J83M
 10 and 11 ask each probe to run, and the prune follows the first reports (rule 6).
 
 A run with more models takes longer. The contract gives a time limit only for `quick` [C 2.7], so the run does
@@ -4148,7 +4151,8 @@ no YAML library and must not add one for this [A]. The app never downloads it.
 ### 11.3 How the product uses it [U]
 
 - Detection gives each camera a field `evidence`: `verified`, `known-bad` or `unknown`, and the status
-  gives `system_evidence` for the OS key and the backend.
+  gives `system_evidence` for the OS key and the backend. On Linux and macOS the camera field is null while the
+  source of the machine is OpenCV, because the detection is then the OpenCV detection of today [ux 4.2 item 7].
 - Windows: native capture is the only path after phase 3 (no fallback, cap 14.2). An `unknown` camera
   works as any camera; the UI shows "Not verified yet: run the camera check and send the report". A
   `known-bad` camera shows its limits as fixed texts (for example "This camera declares 60 fps and
@@ -4169,7 +4173,10 @@ no YAML library and must not add one for this [A]. The app never downloads it.
     `group:restore-after-kill`, `system:disk`. A check of the list counts only when the rule of 3.6.10 gives its row
     the `module` of the system or of the pipeline. When that rule gives the row to a model (a camera caused it), the
     row counts against that model, not against the system. A check of the list with no code (3.6.1) is left out
-    until it is built. `pipeline:gate` is not a system check.
+    until it is built. `pipeline:gate` is not a system check. In quick, which has no `pipeline:gate`, the `turn_on`
+    of the `pipeline` row is also `fail` when a check of the quick list fails and the rule of 3.6.10 gives its row
+    the `module` of the pipeline (a records, clock or native-jpeg failure on each model). The turn-on of a model, in
+    quick and in full, reads only the rows whose `module` is that model.
   - **The exposure part [YR30 6].** In full, `<label>:exposure:<base>:readback`; in quick,
     `<label>:settings-stick:readback`. `pass` gives `pass`. A model with no manual exposure route (the check is
     `not-run` with `no-manual-exposure`, or each exposure route in `controls` is `no`) gives `fail`, because no
@@ -4182,12 +4189,14 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   - **The full turn-on [J83M 5, 7] [YR30 1].** A `full` run passes for its system when the `pipeline` row has
     `turn_on` `pass`, `pipeline:gate` is `pass`, and at least one model has `turn_on` `pass`. A model with `fail`
     failed the camera check on this machine; it still gets its try at an open, except a wedge ([ux 4.9]). A model
-    with `not-run` (for example a unit with `blocked_by`, a cancel) has no result. On a machine of the owner, the
-    report gives the shipped row (11.5). On each machine the run writes the local rows (2.5).
+    with `not-run` (for example a unit with `blocked_by`, a cancel) has no result. A full run whose system checks
+    pass but whose `pipeline:gate` is `fail` turns the system `off` (`failed-locally`) until a full run passes
+    [YR30 8]. On a machine of the owner, the report gives the shipped row (11.5). On each machine the run writes the local rows (2.5).
   - **No model passed [YR30 1].** A run whose system checks pass, but in which no model passes, turns the system
-    `off` with the reason `no-model-passed`: native capture does not work there at all, so each camera uses OpenCV
+    `off` with the reason `no-model-passed` (after a full run, `pipeline:gate` is `pass`): native capture does not work there at all, so the product uses its OpenCV capture of today
     ([ux 4.9]). After a quick run, a passing model of an earlier run of this machine keeps the system on. After a
-    full run, only a later full run that passes turns the system on again [YR30 8]. The app says that no tested
+    full run, only a later full run that passes turns the system on again [YR30 8]; whether a quick pass of a new
+    model also does waits for the owner [owner question]. The app says that no tested
     camera passed and asks for the report.
   - **The quick turn-on [J83M 5] [FS8V 3].** On a machine whose system has a `verified` row in the shipped file, a
     `quick` run turns the system on when the `pipeline` row has `turn_on` `pass` and the machine has a passing
@@ -4651,7 +4660,7 @@ requests it, adds about 40 s for each of its cameras on each system [U Q1224, AD
 
 Linux and macOS from 2026-12-08: the full run also has the sign-off checks (3.6.4) and the alternatives of 10.9.
 10.9 gives the estimate of each block with four models [NV]: about 29 minutes on Linux, within the 45 minutes that
-J83M 11 allows for each system, and about 46 minutes on macOS, over it by about 1 minute. The prune follows the
+J83M 11 allows for each system, and about 47 minutes on macOS, over it by about 2 minutes. The prune follows the
 first reports (10.9).
 
 ## 17. Test list of the certify code
@@ -4693,7 +4702,7 @@ tests only the self-check.
 | T-CERT-16 | 3 OS. Cancel during the quick apply, during the quick take and during phase F of a full run with three fakes, one not yet opened. | The checks that ended keep their results; the running and later checks `not-run` `cancelled`; the child of the running check is killed with its process tree within 1 s of the cancel; no new check starts; phase G re-checks only the touched fakes, at most 5 s each, sets a changed control back, and gives only cleanup rows; the fake that was not opened gets no open; no process left; the work folder is gone; `cancelled` in `evidence.reasons`; the record of checked models gets rows only by the rule of 2.5. |
 | T-CERT-17 | 3 OS. A progress spy that logs each message and each fake source call in one ordered list; checks that last 10 ms; a progress callable that raises. | `starting` first, `done` last; before each check, also each computed check and each roll-up check, a message whose `step` is `{"section": null, "name": <that check>}` comes before the first source call of that check; each item of `checks` has `section` `null`; at most 10 messages each second, and no step message dropped; each is JSON; after the raise, no more calls and the run completes [C 2.3]. |
 | T-CERT-18 | `sys.stdout` and `sys.stderr` `None`, `sys.frozen` true, in a spawn child. | The report is complete; no read of stdin [C 2.5]. |
-| T-CERT-19 | 3 OS. The selection rule with the mode lists of the C930e, the C922, the Kiyo Pro, a 4K camera, a 640x480-only camera, a YUY2-only camera, and two C922 fakes. | The exact checks for each, in the phase order of 2.3: identity, modes and rates (C) before the sweeps (D), the group and self-checks (E) before the risky checks (F); the 60 fps checks, the Auto search at 60 and the cycles in phase F; on Linux and macOS the probes of phase P (10.9) after G2 and after the OpenCV block of 10.8, before H, the Kiyo Pro last [YR30 5]; `<base>` `640x480@30` for the 640x480 camera; `no-mjpg-mode` for the YUY2 camera; the second C922 gets its quick claims and `not-run` `same-model` for the camera block (if question 4 is yes). |
+| T-CERT-19 | 3 OS. The selection rule with the mode lists of the C930e, the C922, the Kiyo Pro, a 4K camera, a 640x480-only camera, a YUY2-only camera, and two C922 fakes. | The exact checks for each, in the phase order of 2.3: identity, modes and rates (C) before the sweeps (D), the group and self-checks (E) before the risky checks (F); the 60 fps checks, the Auto search at 60 and the cycles in phase F; on Linux and macOS the probes of phase P (10.9) after G2 and after the OpenCV block of 10.8, then phase R, then H, the Kiyo Pro last [YR30 5]; `<base>` `640x480@30` for the 640x480 camera; `no-mjpg-mode` for the YUY2 camera; the second C922 gets its quick claims and `not-run` `same-model` for the camera block (if question 4 is yes). |
 | T-CERT-20 | 3 OS. A fake with no 1080p, no 60 and no focus control. | `rate:1920x1080@30` and `rate:1280x720@60` `not-run` `no-mode`; `control:focus` `not-run` `control-absent`; no `fail`; `controls.focus` of the row is absent. |
 | T-CERT-21 | A fake with the rates of table cap 10.5. | `cliff` -5 for the Logitech table and -7 for the Kiyo Pro table; the sweep stops after two `too_slow` steps. |
 | T-CERT-22 | 3 OS. A fake that declares 60 and delivers 30 at each exposure; one that delivers 60 only at -7. | First: the product falls back [req 2.4]; `rate:<w>x<h>@60` `fail` `rate-low` with `fell_back` true; the sweep and the Auto checks at 60 `not-run` `prior-check-failed`; the summary item stays at its base result. Second: `pass`. |
@@ -4895,8 +4904,8 @@ tests only the self-check.
 | T-CERT-221 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]; [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `full` with `opencv_checks=True` and one camera; on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | The run has `opencv:detect` and the four rows of the camera, each with a result, and `details.opencv`; no reason `partial-run`; the block creates the source of the camera; the names of the block in the plan are the names of the block in the run, in the same order. |
 | T-CERT-222 | 3 OS, fakes [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `quick` with `opencv_checks=True`. | No error; no name of the block in the plan or in the run; no `details.opencv`; the block creates no source. |
 | T-CERT-223 | No camera [U Q1224, ADR-V87Y]. `skellycam.certify`, `skellycam.certify_plan` and the two functions of `run.py` that they call; `run` and `plan` replaced by spies. | Each of the four has the keyword-only option `opencv_checks` with the default `False`; a call with no option gives `opencv_checks=False` to `run` or `plan`, and a call with `opencv_checks=True` gives `True`. |
-| T-CERT-224 | Linux and macOS, fakes [J83M 5 to 7] [YR30 1, 6] [FS8V 2]. A full run with two models: (1) the system checks pass, `pipeline:gate` pass, one `<model>:gate` pass, one `fail`; (2) the system checks pass, `pipeline:gate` fail; (3) each `<model>:gate` `not-run` (blocked); (4) both gates pass, one model with `exposure:<base>:readback` `fail`; (5) `system:recording-space` fails; (6) one model, and `group:take:rate` fails with a row that the rule of 3.6.10 gives to that model. Quick runs: each list check pass on one model and a `rate` `fail` on the other; one camera whose `rate` fails, with and without an earlier passing model; after case (2), a quick run whose model passes. Rows kept: a quick `fail`, then a quick run with `rate` `not-run` `too-dark`; a full `pass`, then a cancelled full run; a full `pass`, then a blocked quick run. | The local rows (2.5): (1) the `pipeline` row `turn_on` `pass`, the models `pass` and `fail`, a local pass; (2) `pipeline` `pass` and no local pass (`no-model-passed`); (3) the models `not-run`; (4) the models `pass` and `fail`; (5) `pipeline` `fail`; (6) `pipeline` `pass`, the model `fail`; the quick runs: `pipeline` `pass`, the failing models `fail`; the one failing camera gives `no-model-passed` with no earlier passing model and leaves the system on with one; after case (2) the quick pass leaves `no-model-passed`, because a quick run never overrules a full run (YR30 8). Rows kept: each later row keeps the judged `turn_on` and `turn_on_utc` of the older row of its key, and the state of the system does not change. Each row has `written_utc` and `turn_on_utc`, and no `native_step`. |
-| T-CERT-225 | Linux, fakes [J83M 10] [FS8V 4]. A full run with a fake V4L2 layer: one model whose USERPTR works, one whose `REQBUFS` capabilities lack USERPTR, and a Kiyo Pro whose USERPTR probe hangs; a second run where the probe child cannot be killed. | Phase P comes after G2 and after the OpenCV block of 10.8, before H [YR30 5]; the Kiyo Pro probes run last in each step; the Kiyo Pro model gets `turn_on` `fail` and `wedge` `true` in its model row; the first model `v4l2-userptr` `pass` with `works` `works`; the second `not-run` `not-applicable`; the Kiyo Pro `fail` `timed-out` with the stage and the call of its last message, its later rows `not-run` `prior-failure`, its cleanup row `camera-wedged`; the probe rows have no `module` and write no record row; the `fail` row has `call`, `native_code`, `ioctl_request` and `ioctl_size`; the second run: `kill_failed` true, no wait, no other probe on that camera, the run ends. |
+| T-CERT-224 | Linux and macOS, fakes [J83M 5 to 7] [YR30 1, 6] [FS8V 2]. A full run with two models: (1) the system checks pass, `pipeline:gate` pass, one `<model>:gate` pass, one `fail`; (2) the system checks pass, `pipeline:gate` fail; (3) each `<model>:gate` `not-run` (blocked); (4) both gates pass, one model with `exposure:<base>:readback` `fail`; (5) `system:recording-space` fails; (6) one model, and `group:take:rate` fails with a row that the rule of 3.6.10 gives to that model; (7) the system checks and `pipeline:gate` pass, both `<model>:gate` `fail`. Quick runs: each list check pass on one model and a `rate` `fail` on the other; one camera whose `rate` fails, with and without an earlier passing model; after case (2) and after case (7), a quick run whose model passes; a quick run where `records:blocks-decode` fails on each model (the rule of 3.6.10 gives the rows to the pipeline). Rows kept: a quick `fail`, then a quick run with `rate` `not-run` `too-dark`; a full `pass`, then a cancelled full run; a full `pass`, then a blocked quick run. | The local rows (2.5): (1) the `pipeline` row `turn_on` `pass`, the models `pass` and `fail`, a local pass; (2) `pipeline` `turn_on` `pass`, `gate` with `pipeline:gate` `fail`, no local pass, and the state `failed-locally` until a full pass, also after a quick pass; (3) the models `not-run`; (4) the models `pass` and `fail`; (5) `pipeline` `fail`; (6) `pipeline` `pass`, the model `fail`; (7) `pipeline` `pass`, both models `fail`, the state `no-model-passed`; the quick runs: `pipeline` `pass`, the failing models `fail`; the one failing camera gives `no-model-passed` with no earlier passing model and leaves the system on with one; after case (2) the quick pass leaves `failed-locally`, and after case (7) `no-model-passed`, because a quick run never overrules a full run (YR30 8; the case of a new model waits for the owner); the quick records failure gives the `pipeline` row `turn_on` `fail` (`failed-locally`), and each model row is judged only by the rows of its own `module`. Rows kept: each later row keeps the judged `turn_on` and `turn_on_utc` of the older row of its key, and the state of the system does not change. Each row has `written_utc` and `turn_on_utc`, and no `native_step`. |
+| T-CERT-225 | Linux, fakes [J83M 10] [FS8V 4]. A full run with a fake V4L2 layer: one model whose USERPTR works, one whose `REQBUFS` capabilities lack USERPTR, and a Kiyo Pro whose USERPTR probe hangs; a second run where the probe child cannot be killed. | Phase P comes after G2 and after the OpenCV block of 10.8, then phase R re-checks the two other cameras (controls read again, each value back) before H [YR30 5]; the Kiyo Pro probes run last in each step; the Kiyo Pro model gets `turn_on` `fail` and `wedge` `true` in its model row; the first model `v4l2-userptr` `pass` with `works` `works`; the second `not-run` `not-applicable`; the Kiyo Pro `fail` `timed-out` with the stage and the call of its last message, its later rows `not-run` `prior-failure`, its cleanup row `camera-wedged`; the probe rows have no `module` and write no record row; the `fail` row has `call`, `native_code`, `ioctl_request` and `ioctl_size`; the second run: `kill_failed` true, no wait, no other probe on that camera, the run ends. |
 | T-CERT-226 | macOS, fakes [J83M 10] [FS8V 4, 6]. A full run where `b1-empty` gives `appears`, `b2-dmb1` `works`, `b3-nil` and `b4-apple-jpeg` decoded. | `probe:<model>:b1-empty:take` and `probe:<model>:b2-dmb1:take` run, each with a take of 5 s through the product recorder, then the folder is gone; no take for B3 and B4; step 2 runs each variant at 720p30 and at 1080p30. |
 | T-CERT-227 | Linux and macOS, fakes [FS8V 4]. A full run where an open fails with `EINVAL` at `S_FMT` (Linux) and with an `OSStatus` at `cmio-set` (macOS). | `details.native` has one item for each model that opened, with the D-1, D-4 before and end values, the ranges and the D-6 `p50` and `max`, and one item for the model whose open failed, with `driver_version`, `mjpg_sizes` and `interval_types` (Linux) or `tcc` and `mjpg_sizes` (macOS), `fail_code` and `fail_stage`; no value matches a path, a serial or a name of the fake; the failure row has `call_ms`, and on macOS `native_selector`. |
 | T-CERT-228 | Linux and macOS, fakes [FS8V 3]. The quick plan and run with a reviewed model (a `verified` camera row in the shipped file): while the system is not on in the local record; while it is on through a quick pass (`verified-and-quick`). Windows with the same model. | System not on: the quick run checks the reviewed model and writes its row with `turn_on`; system on, and Windows: the summary item is `skipped` `reviewed`, no camera check runs for it, its model row keeps its judged `turn_on`, and the system stays `on`, never `quick-needed`. |
@@ -4905,7 +4914,7 @@ tests only the self-check.
 | T-CERT-231 | Linux, fakes [J83M 10]. `probe:<model>:v4l2-time-sources` with a fake layer: a camera with a metadata node and PTS and SCR; one with no metadata node. | The numbers of 10.9 for each source; for the camera with no node, `meta_node` false and null for `meta_ns` and `pts`; the module parameters are read and never written; `record-only`. |
 | T-CERT-232 | Linux and macOS, fakes [J83M 10]. A frame-route probe whose DQT hash equals the hash of the product route of the model in the same run, and one whose hash differs. | `dqt_equals_product` true and false; a `v4l2-userptr` probe with the different hash is not `pass`. |
 | T-CERT-233 | Linux, fakes [FS8V 4]. An alternative probe whose child ends with exit code 3 and no result. | `fail` `crashed` with `exit_code` 3; the next probe starts in a new child. |
-| T-CERT-234 | macOS, fakes [J83M 10] [YR30 5]. A full run with two models and a Kiyo Pro. | Steps 1 to 6 of 10.7, then the takes, then steps 7 to 9 run in phase P, after G2 and the OpenCV block of 10.8, before H [YR30 5]; the Kiyo Pro runs last in each step. |
+| T-CERT-234 | macOS, fakes [J83M 10] [YR30 5]. A full run with two models and a Kiyo Pro. | Steps 1 to 6 of 10.7, then the takes, then steps 7 to 9 run in phase P, after G2 and the OpenCV block of 10.8; phase R then re-checks each probed camera that did not hang, before H [YR30 5]; the Kiyo Pro runs last in each step. |
 | T-CERT-235 | macOS, fakes [YR30 5]. A full run with two models whose gates pass; the `b2-dmb1` probe of one model hangs; in a second run its `a6-ep0-device` probe wedges the camera (10.7 rule 5); in a third run its child ends with no result. | In each run that model gets `turn_on` `fail` and `wedge` `true`, and the other `pass`; the report gives `probe_failed` (the probe name and its reason) in its item of `details.native`; `tools/camera_evidence.py propose` lists it in `failing_models` and does not count it as passing. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
