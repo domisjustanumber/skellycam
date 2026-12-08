@@ -314,6 +314,7 @@ def test_t_rec_59_each_block_is_on_disk_when_the_next_is_muxed(tmp_path):
     cluster ends at a keyframe). After `start_encoding`, the header is on disk. After the `mux` of
     block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. The writer stays open."""
     frames = [jpeg_tools.small_jpeg(k) for k in range(12)]
+    # At 4 KiB or more, the keyframe rule of the muxer ends each cluster, and a missing cluster_size_limit passes.
     assert max(len(frame) for frame in frames) < 4096
     path = tmp_path / "camera.mkv"
     writer = rec_module("mkv").MkvFile(path, num=30, den=1, width=320, height=240)
