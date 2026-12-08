@@ -44,6 +44,7 @@ These entries are `accepted`.
 | [2FCD](entries/2FCD-decisions-of-the-user-after-the-standalone-test-q1234-to-q1236.md) | Q1234 to Q1236, after the standalone test: four changes of the preview tiles; the OpenCV times show in FreeMoCap; the UI gets no separate camera name | accepted |
 | [4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md) | Step 3c: auto focus off at open, on at close, manual focus in the UI; gain in the UI and in the exposure search; the OpenCV deletion is a later stage | accepted |
 | [7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md) | Q1238 to Q1242: a draw callback in the tile; no Ready label; the legacy reader waits; the same group frame on each tile at a pause, after step 3c | accepted |
+| [J0T5](entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) | Test speed review: Q912 answers for the Phase 2 test lanes (three trade-offs in, three out; five ticked options); the Phase 3 test classifier | accepted |
 
 ### Proposed
 
@@ -106,6 +107,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md) | Preview group frame of 2026-12-08: camera message version 2 adds `group_frame` at offset 48; the tile label shows it; -1 shows no frame part | `preview` | proposed |
 | [G46F](entries/G46F-choices-of-the-tile-style-lane.md) | Tile style of 2026-12-08: X in the hover header, Inter, button insets, capital states, no Ready label, Paused text, rate-low rates as data | none | proposed |
 | [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
+| [SE6K](entries/SE6K-when-to-run-table-in-agents-md.md) | A "When to run" table in `AGENTS.md` section 3; the full run before a push; CI text of three specs; lane rules read from J0T5 | none | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

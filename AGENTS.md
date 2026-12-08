@@ -63,13 +63,35 @@ The hooks in `.githooks/` run the pre-commit hooks, the commit-msg hook and the 
 Use `uv run` for project commands.
 Do not depend on an activated virtual environment.
 
-Run `uv run pytest`.
-These tests must pass.
 Run `uv run pytest tools/tests` to run only the doc checks.
 The doc checks test the decision log, the relative links, the private-data rule, the camera-media
 rule, the line ends, the other-systems rule and the kit text.
 Report each new test failure to the user.
 Fix the failures of one root cause in one PR.
+
+### When to run
+
+A change must run the tests of each row that its files match
+([ADR-SE6K](decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
+Each change also runs `uv run pytest tools/tests`. The quick set includes it.
+Before a push, run these one time: the full `uv run pytest` with no marker filter, the four UI
+suites and the two type checks.
+The tests of each row and the tests before a push must pass.
+A run with no marker filter takes the test lock of the machine alone (skill
+[`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md#test-runs)).
+
+| Changed files | Tests to run |
+|---|---|
+| Only docs, `decisions/`, `specs/` or `tools/` | `uv run pytest tools/tests skellycam/tests/preview/test_interface_note.py skellycam/tests/certify/test_source_tree.py skellycam/tests/preview/test_old_format_deleted.py skellycam/tests/frame_ring/test_camera_process.py::test_t_ring_32_old_code_gone`. These product tests read `specs/` or `skellycam-docs/`. |
+| `skellycam-ui/**` | In `skellycam-ui/`: `npm run test:cameras`, `npm run test:player:unit`, `npm run test:recording-shutdown` and `npm run test:player:browser`. They can run at the same time. The type checks `npx tsc --noEmit` and `npx tsc -p tsconfig.tests.json --noEmit`. Then `uv run pytest skellycam/tests/preview/test_camera_message_fixture.py skellycam/tests/preview/test_old_format_deleted.py` (under 1 s). |
+| `skellycam/__init__.py`, `skellycam/api/**`, `skellycam/core/**`, `skellycam/utilities/**`, `pyproject.toml`, `uv.lock`, `skellycam/tests/preview/**`, `skellycam/tests/capture/fake_source.py`, `skellycam/tests/capture_timings/summary_fixture.json` | The other rows that match, and `npm run test:player:unit` and `npm run test:player:browser`. The browser suite starts `uv run python -m skellycam.tests.preview.ui_server`. |
+| Only test files | `uv run pytest <changed test files>`, with no marker filter |
+| A `conftest.py`, `skellycam/tests/mocks/**`, a shared test helper, `pyproject.toml` or `uv.lock` | The quick set. For `pyproject.toml` or `uv.lock`, also the two UI suites of the row above. |
+| Python product code | The quick set, and `uv run pytest <test files of the changed code>` with no marker filter |
+| Each other file, for example `.github/workflows/**`, `certify-tree-rule*.toml`, `kit.toml` or another root file | The quick set |
+
+The quick set is
+`uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not sample_data and not real_data"`.
 
 ### Test layout
 

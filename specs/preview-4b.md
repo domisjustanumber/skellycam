@@ -1595,6 +1595,9 @@ The test writer checks each name and path on `dom/integration` first [S].
   jobs, as `capture.yml` has. `capture.yml` adds `dom/integration` to its branches [S],
   and `specs/preview-4b.md` to its paths. Its path `skellycam/tests/**` and its selection
   `skellycam/tests/preview` cover T-PRV-25 and its tool, so T-PRV-25 runs on the three systems [Q964].
+- Later, `player.yml` adds the product paths `skellycam/__init__.py`, `skellycam/api/**`, `skellycam/core/**`,
+  `skellycam/utilities/**`, `pyproject.toml` and `uv.lock` to its push and pull request triggers
+  ([ADR-SE6K](../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
 - T-PRV-25 imports `skellycam`, and `doc-checks.yml` syncs only the dev group. So T-PRV-25 and its tool
   are in `skellycam/tests/preview/`, not in `tools/` [Q964]. No file in `tools/` imports `skellycam`.
   The test `tools/tests/test_tools_import_no_product.py` checks this rule. `doc-checks.yml` does not change.
