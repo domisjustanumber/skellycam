@@ -56,7 +56,8 @@ rule 1). Each rule cites the entry that decided it.
   branch to the fork with no question each time: no PR, never a force-push. There is no full run after each merge.
   The rule holds also while the user is away, until he says otherwise (Q1213, ADR-S1RR rule 1). This rule replaces
   the push after each yes of the user of item 15 (Q856) of
-  [ADR-88HQ](../../../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) (Q1232). It also replaces
+  [ADR-88HQ](../../../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) (Q1232,
+  [ADR-4E1M](../../../decisions/entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md) rule 1). It also replaces
   item 1 (Q929) of ADR-6PJ2 (ADR-S1RR).
 - The full run before a push runs pytest with no marker filter. It includes the tests with the marker `pace` and
   the tests with the marker `capture_local`. On the development machine of the user, the `pace` tests are strict
@@ -80,4 +81,5 @@ rule 1). Each rule cites the entry that decided it.
 
 - A change of kit text goes only through `uv run python tools/kit_sync.py propose`. The session of the kit
   repository reviews the result and commits it there. A skellycam agent makes no other change in the kit checkout
-  (Q657, [ADR-0AMX](../../../decisions/entries/0AMX-propose-from-skellycam-and-review-in-the-kit.md)).
+  (Q657, [ADR-0AMX](../../../decisions/entries/0AMX-propose-from-skellycam-and-review-in-the-kit.md)). No
+  exemption from this rule is in force (Q1233, ADR-4E1M rule 2).
