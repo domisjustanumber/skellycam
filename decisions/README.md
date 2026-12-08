@@ -42,6 +42,7 @@ These entries are `accepted`.
 | [C47T](entries/C47T-choices-of-the-ci-lane.md) | Choices of the CI lane: uv from `doc-checks.yml`, `test_workflows.py`, `tsconfig.tests.json`, one type fix, uv steps in `player.yml`, D: drive try | accepted |
 | [16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md) | Q1225 to Q1231, the clean-up of the log: a skill `supervise-lanes`; a complete one-off action needs no absorb text; the Proposed table gets its own file | accepted |
 | [2FCD](entries/2FCD-decisions-of-the-user-after-the-standalone-test-q1234-to-q1236.md) | Q1234 to Q1236, after the standalone test: four changes of the preview tiles; the OpenCV times show in FreeMoCap; the UI gets no separate camera name | accepted |
+| [4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md) | Step 3c: auto focus off at open, on at close, manual focus in the UI; gain in the UI and in the exposure search; the OpenCV deletion is a later stage | accepted |
 
 ### Proposed
 

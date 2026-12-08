@@ -36,6 +36,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
     after the redaction decision of that file.
   - Step 3b (22): no test of the raw Media Foundation path; 22.5 not run. Quick Sync is [NV] elsewhere until a
     certify report (22.7). Q809: the 3c tests of `dom/3bc-tests` come later.
+  - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): item 1
+    (focus) and item 2 (gain) are not built; their spec replaces 11.5 and T-CAP-72 to T-CAP-78. No push before both.
   - Q938 ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 10), test first: a check child that
     answers "works" and does not end gives `works` false, one WARNING (22.7 item 5; today T-CAP-175 asserts true).
   - Phase 8 puts Quick Sync back in live capture

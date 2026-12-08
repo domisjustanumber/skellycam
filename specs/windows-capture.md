@@ -35,6 +35,14 @@ section 21 is accepted by the user, with the choices of ADR-FR2J (Q813, [ADR-5PA
 monitor, the code `0x80070020`, the take marks and the tests T-CAP-130 to T-CAP-146. Where section 21 and an older
 section differ, section 21 is the rule.
 
+Note of 2026-12-08 (step 3c, [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)):
+the user changed step 3c. The deletion of the OpenCV source on Windows and of the setting is not a part of step 3c: it
+is a later stage of its own, with no date. Step 3c has two items in this order. Item 1: the product sets the auto
+focus to off at the open of a camera and to on again at its close, and the UI gets manual focus controls. Item 2: the
+UI gets gain controls, and the exposure search uses gain. Sections 1.2, 2.3 and 14.2 are changed. Section 11.5 and
+the tests T-CAP-72 to T-CAP-78 keep the old text until the spec of the two items replaces them. That spec comes
+before the code.
+
 Note of 2026-12-01 (the Windows default, [ADR-8KZZ](../decisions/entries/8KZZ-decision-of-the-user-media-foundation-is-the-default-on-windows.md)):
 Media Foundation is the default source on Windows (Q1042). This replaces "OpenCV stays the default" of D8 and the
 words "While OpenCV is the default" of U1; section 20 keeps their text. The changed sections are 14.2, 16.1, 16.2,
@@ -81,7 +89,8 @@ for tests [D6].
 |---|---|
 | 3a | MJPG modes through Media Foundation. The shared loop, the capture interface, the fake source, Media Foundation detection and `camera_id`, `supported_modes`, the start-up rules, the rate check, the camera states, live exposure changes, failure reports, the Windows fix of T-RING-46, the CI job [D2, D11, D14, D42, D47, D48]. |
 | 3b | Uncompressed modes (YUY2, NV12): the JPEG encoder, the central Quick Sync check and the range rule, chosen through `capture_fourcc` [D2, D19]. |
-| 3c | The full mode list as a second field, gain and focus controls, white balance and power line frequency read only [D2, D14, D43, D44]. The last commit of phase 3 deletes the OpenCV source on Windows [D8]. |
+| 3c | Item 1: auto focus off at the open and on again at the close, manual focus controls in the UI. Item 2: gain controls in the UI, and gain in the exposure search. Also white balance and power line frequency read only [D2, D43, D44, ADR-4RBJ]. The full mode list is in step 3b (22.2). |
+| Later stage, no date | The deletion of the OpenCV source on Windows and of the setting [D8, ADR-4RBJ]. It is possible that this stage does not come. |
 
 Each step has its own tests and its own camera run [D2].
 
@@ -188,8 +197,8 @@ Step 3c is done when:
    balance and power line frequency are read; step 5d writes them to the capture info.
 3. The full mode list of each of the four test cameras agrees with the descriptor list of the
    prototype for the same camera.
-4. The last commit of phase 3 deletes the OpenCV source on Windows and the source setting [D8]. After
-   it, all fake-source tests and T-CAP-76 pass.
+4. (Changed on 2026-12-08, ADR-4RBJ.) The deletion of the OpenCV source on Windows and of the source setting is
+   not a part of step 3c. It is a later stage of its own, and T-CAP-76 goes with it.
 
 ## 3. Module layout and dependencies
 
@@ -1725,9 +1734,9 @@ first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured 
   (section 12). The server does not try the OpenCV source for it [P §3, D8]. The failure text does not
   name the setting: this section names it [ADR-EK5S item 1].
 - Certify uses the native source whatever the setting ([`certify.md`](certify.md) 2.1) [ADR-EK5S item 6].
-- The comparison run of 16.4 is not a gate for the default. It stays the gate for the deletion: the last
-  commit of phase 3 deletes the OpenCV source on Windows and the setting, after the comparison run
-  passes [D8]. On Windows there is then no fallback [P §3, D8].
+- The comparison run of 16.4 is not a gate for the default. It stays the gate for the deletion. The deletion
+  of the OpenCV source on Windows and of the setting is a later stage of its own, with no date, after the
+  comparison run passes [D8, ADR-4RBJ]. On Windows there is then no fallback [P §3, D8].
 - The shared loop has no "reset after 30 slow frames" reopen (`check_framerate_reset`) and no
   burned-in frame stamp (`draw_doubled_text`), on each OS, from step 3a [D8, U2].
 - While the setting chooses OpenCV on Windows, detection is Media Foundation [D11]. The OpenCV source
