@@ -1183,14 +1183,16 @@ skellycam itself gives no `draw`.
   not call `draw` when it has no image (black).
 - **Where.** The tile calls `draw` after `drawImage` and before its own text boxes (8.4), between `ctx.save()` and
   `ctx.restore()`. Thus the text boxes are on top of the overlay.
-- **The transform.** In the call, the context transform maps (0, 0) to (`width`, `height`) onto the image as it
-  shows: the rotation, the contain scale, the letterbox offset and `devicePixelRatio` are in it. `width` and
-  `height` are the size of the upright image in decoded image pixels: for a rotation of 90 or 270 they are the
-  height and the width of the decoded image. The host draws in image pixels and never sees CSS pixels or device
-  pixels. The tile builds the transform as `setTransform(s, 0, 0, s, (W − width × s) / 2, (H − height × s) / 2)`,
+- **The transform.** The host draws in upright image coordinates: the coordinates of the image after the rotation of
+  the tile (8.2), in decoded image pixels. They are not the coordinates of the stored pixels. (0, 0) is the top left
+  corner of the image as it shows, and (`width`, `height`) is its bottom right corner. For a rotation of 90 or 270,
+  `width` and `height` are the height and the width of the decoded image. The info does not hold the rotation. The
+  context transform holds the contain scale, the letterbox offset and `devicePixelRatio`, so the host never sees CSS
+  pixels or device pixels. The tile builds it as `setTransform(s, 0, 0, s, (W − width × s) / 2, (H − height × s) / 2)`,
   with W × H the backing size of the canvas and s the contain scale of 8.2.
 - **The clip.** The tile clips the call to the rectangle (0, 0, `width`, `height`). A drawing outside the image
-  does not show in the letterbox.
+  does not show in the letterbox. After the clip, the tile starts a new path, so the clip rectangle is not the path
+  of the host.
 - **The data.** `drawData` belongs to the image of its update. The tile keeps it with the image, and `info.data`
   is the `drawData` of the update that gave the shown image. An update that a newer update supersedes drops its
   data with its JPEG. A JPEG that does not decode keeps the old image, so the tile keeps its old data. An update with
@@ -1198,12 +1200,20 @@ skellycam itself gives no `draw`.
 - **The row and the label.** `row` of an update is the camera-file row of its image. The tile keeps it with the
   image, as `drawData`. The player gives it (7.3). When the image has a row, `info.row` is that row and
   `info.label` is the label of the newest update (the label that the text boxes show). When the image has no row
-  (the live preview), both are null.
+  (the live preview), both are null. When the tile keeps an old image (a `missing` row, a flagged frame, a JPEG that
+  does not decode), `row` and `data` belong to the kept image, but `label` is the newest label. Thus a host keys its
+  overlay on `row` or `data`, not on `label.frame`.
 - **The option.** `setOptions({draw})` draws again at once, so that a host can turn a layer on or off with no new
   frame. `setOptions({draw: undefined})` removes the callback. With no callback, the tile draws as it did before:
   the same calls, the same pixels and the same timing samples.
 - **The rules for the host.** The callback must be synchronous. It must not resize the canvas, keep the context
   after it returns, or change the transform or the clip outside a `save()` and `restore()` pair of its own.
+- **The state after the callback.** The tile gives its own state back after each call, also when the host breaks
+  the rules above: a throw between its `save()` and `restore()`, a `save()` with no `restore()`, or one `restore()`
+  too many. Before its `save()`, the tile sets `lineDashOffset` to a mark value (the tile draws no dashed line).
+  After the call, it calls `restore()` until `lineDashOffset` has the mark value again, at most 1024 times. Thus no
+  clip, transform or style of the host stays for the text boxes or for the next frame, and the state stack does not
+  grow. `ctx.reset()` is not used: it also clears the canvas.
 - **A failure.** When the callback throws, the tile catches the error, reports it one time for each callback with
   `console.error`, and draws its text boxes. The update resolves as before, and the next draw calls the callback
   again.
@@ -1663,11 +1673,11 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-97 | unit | `recentOpenMessage` of `take-route.ts` with the errors "folder gone", "drive not connected", "folder cannot be opened", "drive cannot be read", "folder not allowed" and another error, each as the text of an IPC error. | The keys `recentFolderGone`, `recentDriveNotConnected`, `recentFolderCannotOpen` and `recentDriveUnreadable` with their English texts, the entry kept for the second to the fourth; no message for the last two. |
 | T-PLAY-99 | unit | A take of the fixture `normal`; the same take with `skellyfileformat` in place of `skellyspecs` in each file (the manifest, the capture info, the first line of each sidecar). | The first is a take folder and opens; for the second, `isTakeFolder` gives false, `readManifest` gives null, `readSidecar` of a sidecar gives `invalid` with `missing_metadata`, `readLabels` gives no label, and `readTake` has no camera (10, SFF-864). |
 | T-PLAY-100 | unit | `openRoute` of `take-route.ts` with a bridge double: a listed entry with `open_error` text; an entry with `open_error` null, and one with no member, for a folder of today and for a refused folder. | The first gives `{error: <the text>}` and opens no take files; the others give the route of `routeTake` (`video`, `not_allowed`) (10). |
-| T-PLAY-101 | unit | `Tile` on the canvas double with a `draw` that records its calls: an image of 256 × 128 with rotation 90 on a 640 × 320 canvas; an update with no new image; a tile with no image; a tile with no `draw`. | The calls are in this order: `drawImage`, `save`, `setTransform(1.25, 0, 0, 1.25, 240, 0)`, `rect(0, 0, 128, 256)`, `clip`, the callback, `restore`, the text boxes. The info is `{width: 128, height: 256}`. The update with no new image calls the callback again; a tile with no image does not call it; a tile with no `draw` makes no `save`, `rect`, `clip` or `restore` call (8.3). |
+| T-PLAY-101 | unit | `Tile` on the canvas double with a `draw` that records its calls: an image of 256 × 128 with rotation 90 on a 640 × 320 canvas; an update with no new image; rotation 180 and 270; an image of 256 × 64 (a letterbox above and below); a tile with no image; a tile with no `draw`; a call after `close()`. | The calls are in this order: `drawImage`, `save`, `setTransform(1.25, 0, 0, 1.25, 240, 0)`, `rect(0, 0, 128, 256)`, `clip`, `beginPath`, the callback, `restore`, the text boxes. The info is `{width: 128, height: 256}`. The update with no new image calls the callback again; a tile with no image does not call it; a tile with no `draw` makes no `save`, `rect`, `clip` or `restore` call; rotation 180 gives `setTransform(2.5, 0, 0, 2.5, 0, 0)`, 270 the transform of 90, the 256 × 64 image `setTransform(2.5, 0, 0, 2.5, 0, 80)`; after `close()` no call (8.3). |
 | T-PLAY-102 | unit | `Tile` with a decode double that the test resolves: update A, then update B before A decodes; a JPEG that does not decode; an update with no new image and other `drawData`; a `blank` update; updates with `image` and `row`, with no new image and another label, and with `image` and no `row`. | `drawData` of A never reaches the callback; the failed decode and the update with no new image keep the data of B; after `blank` no call; `info.row` is the row of the image and `info.label` the newest label; with no row, both are null (8.3). |
-| T-PLAY-103 | unit | `Tile` with `setOptions({draw})`, then `setOptions({draw: undefined})`; a `draw` that throws, in two draws; a tile with a timing handle on a fake clock and a `draw` that moves the clock 3 ms. | `setOptions` calls the new callback at once and then no more; the throw gives one `console.error`, the text boxes still draw, and the update gives `'drawn'`; the `ui_draw` sample holds the 3 ms of the callback (8.3, `capture-timings.md` 7). |
+| T-PLAY-103 | unit | `Tile` with `setOptions({draw})`, then `setOptions({draw: undefined})`; a `draw` that throws, in two draws; on a canvas double that keeps a state stack, three frames each of a `draw` that throws after its own `save()` and `clip()`, one that returns with a `save()` open, and one that does one `restore()` too many; a tile with a timing handle on a fake clock and a `draw` that moves the clock 3 ms. | `setOptions` calls the new callback at once and then no more; the throw gives one `console.error`, the text boxes still draw, and the update gives `'drawn'`; with the three bad hosts, no text box draws under a clip, the state box draws in each frame, and the stack depth is 0 after each frame; the `ui_draw` sample holds the 3 ms of the callback (8.3, `capture-timings.md` 7). |
 | T-PLAY-104 | unit | `missing` with the tile double: a seek to each frame, then play to the end. | Each update with a JPEG has `row` = the camera-file row of that JPEG; each update with no new image has `row` = the row of the image that the tile keeps; a `blank` update has `row` null (7.3). |
-| T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image under the camera text box, two updates with no wait, a flagged frame, a resize, and a `draw` that throws. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the camera text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; after the throw the image and the text boxes still draw and the next update draws (8.3). |
+| T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image, a flagged frame (the mark box in the middle), two updates with no wait, a resize, and a `draw` that throws, one that throws after its own `save()` and `clip()`, and one that returns with a `save()` open. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the mark text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; with each bad `draw`, the image and the state text box in the letterbox draw in that frame and in the next frames, and a next frame with no state clears the letterbox; then the callback draws again (8.3). |
 | T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
 
 ### 12.4 Decisions and reader rules to tests

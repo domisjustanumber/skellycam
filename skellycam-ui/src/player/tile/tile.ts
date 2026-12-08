@@ -95,6 +95,8 @@ const font = (px: number) => `500 ${px}px "Inter Variable", sans-serif`;
 const INSET = 4;     // the buttons are 4 px from the edges (p-1)
 const BUTTON = 28;   // the X at the top left and the settings button at the top right (icon-size-28)
 const SIDE = INSET + BUTTON + INSET;   // 36: the top texts start and end beside the buttons
+const HOST_MARK = -7.25;   // lineDashOffset of the state of the tile around the draw callback of a host (8.3)
+const MAX_UNWIND = 1024;   // the most restore() calls after the callback: saves that the host left open, and the tile's
 
 /** ImageDecoder, with the EXIF orientation undone: the tile shows the stored pixels (8.1). */
 export async function decodeJpeg(jpeg: Uint8Array): Promise<DecodedImage> {
@@ -263,18 +265,23 @@ export class Tile {
 
     /** The callback of the host on the upright image: (0, 0)-(width, height) is the image as it shows, clipped (8.3). */
     #drawHost(ctx: CanvasRenderingContext2D, draw: TileDraw, width: number, height: number, scale: number, w: number, h: number): void {
+        // the mark of the state of the tile: the unwind below finds it also when the host left a save() open (a throw
+        // between its save and restore) or did one restore() too many. The tile draws no dashed line.
+        ctx.lineDashOffset = HOST_MARK;
         ctx.save();
+        ctx.lineDashOffset = 0;
         try {
             ctx.setTransform(scale, 0, 0, scale, (w - width * scale) / 2, (h - height * scale) / 2);
             ctx.beginPath();
             ctx.rect(0, 0, width, height);
             ctx.clip();
+            ctx.beginPath();   // the clip rectangle is not the path of the host
             draw(ctx, {width, height, data: this.#drawData, label: this.#row === null ? null : this.#last.label, row: this.#row});
         } catch (e) {
             if (this.#drawFailed !== draw) console.error('tile: the draw callback of the host failed', e);
             this.#drawFailed = draw;
         } finally {
-            ctx.restore();
+            for (let i = 0; i < MAX_UNWIND && ctx.lineDashOffset !== HOST_MARK; i++) ctx.restore();
         }
     }
 

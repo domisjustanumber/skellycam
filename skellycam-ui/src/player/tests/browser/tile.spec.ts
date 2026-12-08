@@ -160,14 +160,25 @@ test('T-PLAY-105 the draw callback at devicePixelRatio 2: rotated and letterboxe
     expect((await seenTags()).length).toBeGreaterThan(count);
     expect((await seenTags()).at(-1)).toBe('newest');
 
-    // a callback that throws: the image and the text boxes still draw, and the next update draws
-    await h.page.evaluate(() => window.harness.setDrawThrows('d', true));
-    // (the state box, in the letterbox: the mark box in the middle would cover the turned barcode)
-    expect(await update({jpeg: barcodeJpeg(1, 14), drawData: {tag: 'thrown'}, cameraState: 'checking'})).toBe('drawn');
-    await assertImage(h, 'd', 1, 14);
-    // the tile sets its overlay texts in the draw of the text boxes, after the callback
-    expect((await h.page.evaluate(() => window.harness.overlay('d'))).overlay.state, 'the text boxes draw after the throw').toBe('Checking');
-    await h.page.evaluate(() => window.harness.setDrawThrows('d', false));
+    // a callback that throws, one that throws after its own save() and clip(), and one that returns with a save()
+    // open: the image and the text boxes still draw, in that frame and the next. The state box is in the letterbox
+    // (800 x 640 now: the image is at x 240 to 560); the mark box in the middle would cover the turned barcode.
+    const stateBox = () => h.page.evaluate(() => window.harness.brightest('d', 72, 16, 160, 40));
+    for (const mode of ['throw', 'throwAfterSave', 'extraSave'] as const) {
+        await h.page.evaluate(m => window.harness.setDrawMode('d', m), mode);
+        expect(await update({jpeg: barcodeJpeg(1, 14), drawData: {tag: 'thrown'}, cameraState: 'checking'})).toBe('drawn');
+        await assertImage(h, 'd', 1, 14);
+        // the tile sets its overlay texts in the draw of the text boxes, after the callback
+        expect((await h.page.evaluate(() => window.harness.overlay('d'))).overlay.state, `${mode}: the text boxes draw`).toBe('Checking');
+        expect(await stateBox(), `${mode}: the state box in the letterbox, not clipped`).toBeGreaterThan(150);
+        // the next frame: no state, so the black fill must clear the letterbox; then a state again
+        expect(await update({jpeg: barcodeJpeg(1, 15), cameraState: null})).toBe('drawn');
+        expect(await stateBox(), `${mode}: the next frame clears the letterbox`).toBe(0);
+        expect(await update({jpeg: barcodeJpeg(1, 16), cameraState: 'waiting'})).toBe('drawn');
+        expect(await stateBox(), `${mode}: the state box of the next frame`).toBeGreaterThan(150);
+        await assertImage(h, 'd', 1, 16);
+    }
+    await h.page.evaluate(() => window.harness.setDrawMode('d', 'draw'));
     expect(await update({jpeg: barcodeJpeg(1, 15), drawData: {tag: 'after', rects: [[45, 97, 6, 6]]}})).toBe('drawn');
     await assertImage(h, 'd', 1, 15);
     expect(near(await at(100, 80), MAGENTA), 'the callback draws again after the throw').toBe(true);

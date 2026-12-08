@@ -43,6 +43,7 @@ test('T-PLAY-101 the callback after drawImage, in upright image pixels, clipped,
     assert.deepEqual(calls.slice(save + 1, host).filter(c => c[0] !== 'beginPath'), [
         ['setTransform', [1.25, 0, 0, 1.25, 240, 0]], ['rect', [0, 0, 128, 256]], ['clip', []],
     ]);
+    assert.equal(names[host - 1], 'beginPath', 'the clip rectangle is not the path of the host');
     assert.equal(names[host + 1], 'restore', 'restore after the callback');
     const firstText = at('fillText');
     assert.ok(firstText > host, 'the text boxes after the callback');
@@ -53,7 +54,26 @@ test('T-PLAY-101 the callback after drawImage, in upright image pixels, clipped,
     await tile.update({...none, jpeg: null, rotationCwDeg: 90, mark: {kind: 'flagged'}});
     assert.equal(seen.length, before + 1, 'an update with no new image calls the callback again');
     assert.equal(seen.at(-1)!.data, 'd1');
+
+    // rotation 180 and 270, and a letterbox above and below (an image of 256 x 64 at rotation 0)
+    const cases: [0 | 180 | 270, number, number[], number[]][] = [
+        [180, 128, [2.5, 0, 0, 2.5, 0, 0], [0, 0, 256, 128]],
+        [270, 128, [1.25, 0, 0, 1.25, 240, 0], [0, 0, 128, 256]],
+        [0, 64, [2.5, 0, 0, 2.5, 0, 80], [0, 0, 256, 64]],
+    ];
+    for (const [rotationCwDeg, ih, transform, rect] of cases) {
+        calls.length = 0;
+        await tile.update({...none, jpeg: new Uint8Array([2]), image: image(256, ih), rotationCwDeg});
+        const n = calls.map(c => c[0]);
+        const s = n.lastIndexOf('save', n.indexOf('host'));
+        assert.deepEqual(calls.slice(s + 1, n.indexOf('host')).filter(c => c[0] === 'setTransform' || c[0] === 'rect'),
+            [['setTransform', transform], ['rect', rect]], `rotation ${rotationCwDeg}, image 256 x ${ih}`);
+        assert.deepEqual([seen.at(-1)!.width, seen.at(-1)!.height], [rect[2], rect[3]]);
+    }
     tile.close();
+    const count = seen.length;
+    tile.setOptions({showLabel: false});
+    assert.equal(seen.length, count, 'after close(), no call: the image and its data are gone');
 
     // a tile with no callback: none of the calls of the callback
     const {Tile} = await player();
@@ -129,6 +149,32 @@ test('T-PLAY-103 setOptions draws again; a callback that throws; the ui_draw sam
         assert.equal(errors.length, 1, 'one report for each callback');
         assert.ok(calls.some(c => c[0] === 'fillText' && c[1][0] === 'Checking'), 'the text boxes still draw');
         assert.equal(calls.filter(c => c[0] === 'save').length, calls.filter(c => c[0] === 'restore').length, 'each save has its restore');
+
+        // a host that throws after its own save() and clip(); a host that returns with a save() open: in that frame
+        // and the next, no text box is under a clip, and the state stack does not grow
+        const hosts: [string, (g: CanvasRenderingContext2D) => void][] = [
+            ['throw after save', g => {
+                g.save();
+                g.clip();
+                throw new Error('test overlay fault');
+            }],
+            ['extra save', g => {
+                g.save();
+                g.clip();
+            }],
+            ['extra restore', g => g.restore()],
+        ];
+        for (const [name, host] of hosts) {
+            const f = fakeCanvas(640, 320);
+            const t = new Tile(f.canvas, {draw: host});
+            for (let frame = 0; frame < 3; frame++) {
+                await t.update({...none, jpeg: new Uint8Array([frame]), image: image(), rotationCwDeg: 90, cameraState: 'checking'});
+                assert.equal(f.depth(), 0, `${name}: the stack does not grow (frame ${frame})`);
+            }
+            assert.ok(f.calls.filter(c => c[0] === 'fillText' && c[1][0] === 'Checking').length >= 3, `${name}: the state box in each frame`);
+            assert.deepEqual(f.clippedTexts, [], `${name}: no text box under a clip`);
+            t.close();
+        }
     } finally {
         console.error = original;
     }

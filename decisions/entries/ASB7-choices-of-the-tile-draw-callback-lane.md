@@ -16,8 +16,10 @@ The tile of `skellycam-ui/src/player/` gets the optional draw callback of a host
    existing name, field or signature changes.
 2. **The transform** is `setTransform(s, 0, 0, s, (W − width × s) / 2, (H − height × s) / 2)` in the backing pixels
    W × H of the canvas, with s the contain scale. The upright image fills that rectangle, so the rotation needs no
-   term of its own: it only swaps `width` and `height`. The clip is `rect(0, 0, width, height)`. Both are between
-   `save()` and `restore()`, after `drawImage` and before the text boxes.
+   term of its own: it only swaps `width` and `height`. The host draws in upright image coordinates; the info does
+   not hold the rotation (whether FreeMoCap needs `rotationCwDeg` in the info is open with the FreeMoCap session).
+   The clip is `rect(0, 0, width, height)`, then a new path. All are between `save()` and `restore()`, after
+   `drawImage` and before the text boxes.
 3. **The data and the row belong to the image.** The tile keeps `drawData` and `row` with the image, in the same
    place where it sets the image. Thus a superseded update drops them with its JPEG, a JPEG that does not decode
    keeps the old ones, an update with no new image does not change them, and `blank` and `close()` drop them.
@@ -25,6 +27,10 @@ The tile of `skellycam-ui/src/player/` gets the optional draw callback of a host
    row, and null when it has no row. This gives "playback: the label; preview: null" with no flag for the caller.
 5. **A failure** of the callback: the tile catches it, reports it with `console.error` one time for each callback
    function, and draws the text boxes. The next draw calls the callback again.
+   The tile gives its own state back also when the host leaves a `save()` open (a throw between its `save()` and
+   `restore()`, or no `restore()`) or does one `restore()` too many: it sets `lineDashOffset` to a mark value before
+   its `save()` and calls `restore()` after the call until the mark is back (at most 1024 times). Not `ctx.reset()`
+   (in Chrome since 99): it also clears the canvas, so the image would need a second draw.
 6. **The timing.** The callback runs inside the `ui_draw` bracket and has no step id of its own. A step id such as
    `overlay_draw` must also go into `STEPS` of `skellycam/core/capture_timings.py`, because T-TIM-22 (Python) and
    T-TIM-24 (TypeScript) hold the copy in `tile/timings.ts` equal to that table. A change of Python product code and
@@ -40,23 +46,21 @@ The tile of `skellycam-ui/src/player/` gets the optional draw callback of a host
 7. **The live preview of skellycam** (`PreviewTiles`) does not pass `drawData`: skellycam has no overlay. A host
    with its own live preview gives `drawData` in its own `tile.update` calls, so the API is complete for it.
 8. **The benchmark T-PLAY-106** feeds the tiles alone (no server), as the player benchmarks do, with one update in
-   flight for each tile. It measures `TaskDuration` through the CDP session of Playwright, the callback time around
-   the callback, and `ui_draw` and `ui_jpeg_decode` from the tile timings, with and without the callback, at 30 and
-   60 fps. Its limit is the 0.5 of B-3 ([ADR-0ZKW](0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)). It does
+   flight for each tile. It measures `TaskDuration` (CDP), the callback time around the callback, `ui_draw` and
+   `ui_jpeg_decode`, with and without the callback, at 30 and 60 fps. Its limit is the 0.5 of B-3 ([ADR-0ZKW](0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)). It does
    not run in a test tier.
 9. **The FreeMoCap files.** `tests/bench/freemocap/freemocap-skeleton-draw.ts` is the renderer of FreeMoCap with a
    header that names its source (freemocap commit a4636199, file
    `freemocap-ui/src/services/server/server-helpers/image-overlay/skeleton-overlay-renderer.ts`); it takes the types
    from the player module. The 795 kB `synthetic-skeleton.json` is not in git: `synthetic-skeleton.ts` is a port of
-   its generator with the same random generator and seed, and makes the frames at bench time. No size rule of the
-   repository refuses the JSON, but it is a file that a script rebuilds.
+   its generator with the same random generator and seed. No size rule refuses the JSON, but a script rebuilds it.
 
 ## Reason
 
 The signature is the request of FreeMoCap, and the user agreed with FreeMoCap that the callback runs on the main
 thread before the text boxes. A transform in upright image pixels lets the host draw with the coordinates of its
 tracker. Data that lives with its image cannot draw a skeleton on the wrong frame. The step id is a contract of the
-Python table, so the lane gives the options and builds the one that changes no contract.
+Python table, so the lane builds the option that changes no contract.
 
 ## Evidence
 
@@ -70,7 +74,6 @@ Python table, so the lane gives the options and builds the one that changes no c
 
 - A tracked `synthetic-skeleton.json`: 795 kB of data that a script rebuilds.
 - `drawData` through `PreviewTiles` of skellycam: a path that skellycam does not use.
-- A `label` from the update that gave the image: the text boxes would then show another frame than the info.
 
 ## Open work
 
