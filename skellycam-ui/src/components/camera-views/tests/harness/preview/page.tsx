@@ -55,6 +55,7 @@ const HOST = '127.0.0.1';
 const GRID_WIDTH = 1380;
 
 let server: Server4b | null = null;
+let mounted = false;   // the first commit ran its effects: the provider has its websocket connection
 let setViewerMode: (mode: ViewerMode) => void = () => {};
 let root: ReactDOM.Root | null = null;
 const stateLog: {state: string; at: number}[] = [];
@@ -72,6 +73,12 @@ function seedCamera({id, index, name}: SeedCamera): Camera {
 function Bridge() {
     const value = useServer() as Server4b;
     server = value;
+    // `server` is set at the render, before the effects of the provider make its connection. A connect between the
+    // two did nothing, and the page stayed disconnected. One commit runs all its effects in one task, so this flag
+    // is set only when the effects of the provider also ran.
+    useEffect(() => {
+        mounted = true;
+    }, []);
     useEffect(() => {
         stateLog.push({state: String(value.connectionState), at: Date.now()});
     }, [value.connectionState]);
@@ -127,8 +134,8 @@ const preview = {
         store.dispatch(detectCameras.fulfilled(options.cameras.map(seedCamera), 'preview-harness-seed', undefined));
         root ??= ReactDOM.createRoot(document.getElementById('root')!);
         root.render(<Root options={options}/>);
-        for (let i = 0; i < 200 && !server; i++) await sleep(10);
-        if (!server) throw new Error('the provider did not mount');
+        for (let i = 0; i < 200 && !(server && mounted); i++) await sleep(10);
+        if (!server || !mounted) throw new Error('the provider did not mount');
         server.updateServerConnection(HOST, options.port);
         server.connect();
     },
