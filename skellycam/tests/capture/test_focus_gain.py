@@ -308,7 +308,7 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
     change and stays `too_slow`. (2) `focus: 300`: the set of 250 and `control_value_clamped` with the text of 11.5.4.
     (3) `focus: 62`: the set of 60 and `control_value_clamped`. (4) `focus: 60` during a recording: HTTP 409; nothing
     changes. (5) `focus: None`: the same config, no set, no `checking`."""
-    slow = focus_script(rate_after_change=(25.0,))
+    slow = focus_script(rate_after_change=(25.0, 30.0))  # it gets 30 fps again at its second change
     with capture_app(monkeypatch, [focus_script(), slow], track=True) as app:
         first, second = app.factory.camera_ids
         ready_app_steps(app)
@@ -328,7 +328,7 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
 
         assert app.apply([app.config(second, exposure=-8)]).status_code == 200
         app.wait_state(second, "too_slow")
-        mark, _, _ = change(second, focus=60)
+        mark, _, _ = change(second, exposure=-8, focus=60)  # the same exposure: a focus change only
         assert app.state(second) == "too_slow" and "checking" not in states_since(app, second, mark)
         assert app.group.configs[second].focus == 60
 
@@ -344,7 +344,10 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
         assert [w["kind"] for w in response.json()["warnings"]] == ["control_value_clamped"]
         assert len(items(app, first, "control_value_clamped", "focus")) == 1
 
-        assert app.record_start(tmp_path).status_code == 200
+        assert app.apply([app.config(second, focus=60)]).status_code == 200  # an exposure change: ready again
+        app.wait_state(second, "ready")
+        started = app.record_start(tmp_path)
+        assert started.status_code == 200, started.text
         count = len(log.settings)
         refused = app.apply([app.config(first, focus=90)])
         assert refused.status_code == 409, refused.text
