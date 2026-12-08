@@ -9,7 +9,7 @@ import { cameraSelectionToggled } from "@/store/slices/cameras/cameras-slice";
 import { openCameraSettings, closeCameraSettings } from "@/store/slices/ui/ui-slice";
 import { Camera } from "@/store/slices/cameras/cameras-types";
 import { selectCameras } from "@/store/slices/cameras/cameras-selectors";
-import { cameraLabel, labelText, linkChip } from "@/store/slices/cameras/camera-labels";
+import { cameraLabel, failureParts, labelText, linkChip } from "@/store/slices/cameras/camera-labels";
 import { useServer } from "@/services/server";
 import { exposureRowText, serverModeRate, serverStatusOf } from "@/store/slices/cameras/exposure-row";
 import { deviceRowNote, selectionRowKey } from "@/store/slices/cameras/camera-updates";
@@ -61,6 +61,11 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const chip = linkChip(camera.deviceInfo);
     const failed = camera.connectionStatus === 'error';
     const showRetryHint = failed && camera.selected && !isRecording;  // Update Cameras is disabled during a recording
+    // the failure in one line, in the words of the tile (preview-4b.md 5.6); no failure object: the server state
+    const failure = camera.failure && failureParts(camera.failure, cameras);
+    const failureLine = !failure ? t(camera.state === 'dead' ? 'tileDead' : 'tileFailed')
+        : failure.rates ? `${t('cameraFailedRow', { stage: failure.stage, reason: t('rateFacts', failure.rates) })} ${t('addLightOrRate', { fps: failure.rates.hintFps })}`
+        : t('cameraFailedRow', { stage: failure.stage, reason: failure.reason });
 
     const handleToggleSelection = (e: React.ChangeEvent<HTMLInputElement>): void => {
         e.stopPropagation();
@@ -193,7 +198,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
 
                     {failed && (
                         <p id={`${rowId}-failure`} role="alert" className="text sm text-warning" style={{ whiteSpace: 'normal' }}>
-                            {t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}
+                            {failureLine}
                         </p>
                     )}
 

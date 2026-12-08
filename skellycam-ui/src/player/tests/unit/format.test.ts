@@ -27,6 +27,6 @@ test('T-PLAY-37 a label with frame null has no frame part; the camera part stays
     assert.equal(await tile.update({jpeg: null, rotationCwDeg: 0, label, rateText: null, cameraState: 'starting', mark: null}), 'drawn');
     assert.equal(tile.overlay.frame, null, 'no frame part');
     assert.equal(tile.overlay.camera, 'Camera 2 · USB Camera');
-    assert.equal(tile.overlay.state, 'starting');
+    assert.equal(tile.overlay.state, 'Starting');
     tile.close();
 });

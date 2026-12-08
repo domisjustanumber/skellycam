@@ -8,6 +8,16 @@ export function normalizeFramerate<T extends { framerate?: number }>(config: T):
     return config.framerate !== undefined && config.framerate <= 0 ? { ...config, framerate: 30 } : config;
 }
 
+/**
+ * Whether the UI offers 60 fps (camera-requests.md 2.5). Off since 2026-12-08, in the words of the owner: "drop that
+ * message and disable the 60fps option for now. Tackling higher fps will come later when we remove the lockstep gate".
+ * Set it to true to offer 60 fps again; the server keeps its 60 fps logic.
+ */
+export const OFFER_60 = false;
+
+/** The rate that the UI uses and sends: `rate`, or 30 while the UI offers no 60 fps. */
+export const offeredRate = (rate: number): number => (OFFER_60 ? rate : 30);
+
 /** Within 0.5 fps of 60: a 60 fps mode (camera-requests.md 2.5). */
 const near60 = (fps: number) => Math.abs(fps - 60) <= 0.5;
 

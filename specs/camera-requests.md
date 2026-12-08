@@ -625,9 +625,14 @@ then search again".
 | Reason of a camera that fails the start-up rate check ([cap 10.4], server) | `declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light` [H5] |
 | Row of a `too_slow` camera (UI) | `Camera is slow. Try adding more light` [G3] |
 
-- The server reason keeps the declared and the measured rates of D25 before the text. The numbers
-  stay in the detail of the API and in the log, not in the row of the UI [H5]. The text
+- The server reason keeps the declared and the measured rates of D25 before the text. The text
   replaces the hints of D25.
+- [H5] covers the row of a `too_slow` camera: it shows the text of [G3], with no numbers; the numbers stay in the
+  detail of the API and in the log. The row and the error box of a `failed` camera with `rate-low` show the two rates
+  since 2026-12-08, on the request of the owner for the box: the failure object gives `declared_fps` and
+  `measured_fps` ([`windows-capture.md`](windows-capture.md) 12), and the UI shows them with "Adding more light may
+  help, else this camera may not support <rate> fps." (`preview-4b.md` 5.6). The server reason keeps the text of
+  this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The addition ` Or choose 30 fps.` of [Q8] goes, because the fall back of 2.4 is automatic at
   60 fps. This removal is not ruled by the user: it stays proposed ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
 - A camera in `AUTO` has no start-up rate check (1.3b). Thus in practice only a camera in `MANUAL`
@@ -830,8 +835,9 @@ What the OpenCV source can do:
   `copyHeldValues(desired, state)` in `skellycam-ui/src/store/slices/cameras/exposure-row.ts` copies
   `exposure` and `exposure_found_at_fps` of each camera whose `exposure_search.state` is `"done"`
   into its desired config [B14].
-- The camera row shows the text of 1.5a only, not the measured numbers. The numbers stay in the
-  detail of the API and in the log [H5].
+- The row of a `too_slow` camera shows the text of 1.5a only, not the measured numbers. The numbers stay in the
+  detail of the API and in the log [H5]. The row of a `failed` camera with `rate-low` shows the two rates since
+  2026-12-08 (1.5a) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - Camera names in the UI: a tooltip or a line that shows a text of the server replaces each camera ID
   of the item's `camera_ids` with `Camera <list number> · <name>`, and drops the word "Camera" or
   "camera" just before the ID. A pure function `labelText(text, cameras)` does it [A13]. It replaces
@@ -896,7 +902,7 @@ What the OpenCV source can do:
     the apply fails with the error of the close, and nothing opens. Thus the reopen never opens a camera that did not
     close [U Q1174] [ADR-ZBR3](../decisions/entries/ZBR3-decision-of-the-user-after-a-ring-fails-to-close.md) [[ADR-W5TP](../decisions/entries/W5TP-choices-of-the-ring-close-ui-lane.md), proposed].
   - At 60 fps, a tick of a camera with no 60 fps mode at its size sets 30 fps for each camera and puts
-    the reason under the selector (2.5). Each camera reopens and searches again (1.2 (b)) (Q1053). The
+    the reason under the selector (2.5; since 2026-12-08 the UI offers no 60 fps, see the note of 2.5). Each camera reopens and searches again (1.2 (b)) (Q1053). The
     request holds each camera of the group with its applied config at 30 fps, also a `failed` or `dead`
     one, which the server leaves closed with the new rate [cap 8.3], and the new camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
   - The request also holds each camera of the group whose number or name of the current detection
@@ -1255,6 +1261,7 @@ the text of a slow camera.
 | T-REQ-144 | ui-browser | As T-REQ-142: Detect is pressed and held; `device_changes` 1 comes; Detect is answered. Then a tick of camera 3 whose open is held; `device_changes` 2 comes; the open is answered. | No second detection while Detect runs; exactly one detection with `new_only=true` after it. No detection while the open runs; exactly one after it (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-145 | ui-browser | The page `camera-list` with four fake cameras, three in a group, camera 2 `dead` (device removed); the server of the page keeps an unselected failed camera failed (`removed_failed`). A rescan that no longer finds camera 2; then a rescan that finds it again; a tick of camera 2; then "Update Cameras". | The first rescan sends a close of camera 2. Camera 2 comes back as a new row, unticked. The tick sends an open with no `retry_camera_ids`, and camera 2 shows as failed again (no process starts on the server, 8.3 [cap], T-CAP-183); "Update Cameras" sends camera 2 in `retry_camera_ids` (1.8, automatic rescan) [U Q1078]. |
 | T-REQ-146 | ui-browser | The page `camera-list` with three cameras in a group. (A) The first live state already has `device_changes` 1 and `detected_changes` 0 (a camera came while no UI was connected). (B) The server is lost; a live state with `device_changes` 2 and `detected_changes` 1 comes after the reconnect. | (A) One `new_only` detection at once. (B) One `new_only` detection after the reconnect (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
+| T-REQ-160 | ui-browser | The harness page `camera-list` with 4 cameras that each have a 60 fps mode at their size (`can60` true), then with cameras that have none; each time the detected configs say 60 fps, as a saved config can. | The desired rate of each camera in the store is 30; the selector shows 30 fps as the choice; its 60 fps option is disabled; no text under the selector or in the tooltip of the selector names "60 fps mode" or "59.94"; a click on the disabled option leaves 30 fps (2.5, the note of 2026-12-08) [ADR-0XH1](../decisions/entries/0XH1-the-ui-offers-no-60-fps-for-now.md). |
 | T-REQ-147 | ui-unit | `rateChoice` for three selected cameras at 1280x720 with 60 fps: a `ready` camera, a `failed` camera whose detection kept its modes, and a new camera; then the same with the `failed` camera's `supportedModes` empty (what a rescan that dropped its modes gave). | 60 fps stays offered (`can60` true, no reason); with the empty modes, `can60` is false with "has no 60 fps mode": the reason why the server keeps the stored modes of a held camera [cap 7.6 item 13]. |
 | T-REQ-148 | ui-browser | As T-REQ-142 with no recording in the live state. (A) `device_changes` 1; the server answers the rescan with 409 (a start of a recording runs, and the UI does not know it yet); then a live state with the recording, twice; then a live state with no recording. (B) `device_changes` 2; the rescan gets 409 again; then the answer of a start request and the answer of a stop request, with no live state between them. | (A) and (B): after the 409, no second detection while the start runs or the recording runs (no 409 loop); exactly one detection with `new_only=true` after the stop, and no second one when it is answered (1.8, automatic rescan) (Q1062) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-149 | ui-unit | `deviceRowNote` for a device with `hung` and `needsDetect`, with `hung` only, with `needsDetect` only, and with neither. `selectedAfterDetect` with no group for a camera with `needsDetect` and no stored tick, with a stored tick, and with a tick of the list; with `hung` and a tick of the list; with neither and no stored tick. Prevents: a hung row that asks for a Detect that cannot help, and a default tick of a camera whose modes were not read. | `cameraHung`, `cameraHung`, `modesNotRead`, null. Unticked, unticked, ticked; unticked; ticked (1.8, automatic rescan) [U Q1159] [K9S3 1, 8]. |
@@ -1274,7 +1281,7 @@ the text of a slow camera.
 ### 2.1 The rule
 
 - The camera list has one frame rate choice for all cameras, at the top [F1].
-- It offers 30 fps and 60 fps. Nothing below 30 fps is offered [F3], and no size below the size
+- It offers 30 fps and 60 fps (the UI offers only 30 fps since 2026-12-08: 2.5). Nothing below 30 fps is offered [F3], and no size below the size
   floor (640 wide and 360 high, [`windows-capture.md`](windows-capture.md) 22.2, Q887 to Q889); 29.97 fps counts as 30 (2.6,
   item 8 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)). A rate above 60 fps is not offered [A14].
 - The group runs at 60 fps only when each selected camera passed a real 60 fps rate check. Else the
@@ -1471,6 +1478,13 @@ accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-on
 
 ### 2.5 When the UI offers 60 fps
 
+**Note of 2026-12-08.** The owner said: "drop that message and disable the 60fps option for now. Tackling higher
+fps will come later when we remove the lockstep gate". So the UI disables 60 fps for each camera set, chooses 30 fps
+and shows no reason text and no tooltip for it. One switch, `OFFER_60` of `rate-choice.ts`, does this; `rateChoice` and
+its tests stay. A stored or incoming choice of 60 ends at 30 in what the UI sends. The server and its 60 fps logic do
+not change: a client of the API, for example FreeMoCap, can still ask for 60 fps [ADR-0XH1](../decisions/entries/0XH1-the-ui-offers-no-60-fps-for-now.md). The rules below hold
+again when `OFFER_60` is true. T-REQ-160 tests the switch.
+
 - 60 fps is enabled when each selected camera has a rate within 0.5 fps of 60 at its size in
   `supported_modes` (the mode choice of [cap 7.5]), and those rates are equal by D17.
 - Else 60 fps is disabled. Its tooltip names each camera that has no 60 fps mode at its size, for
@@ -1500,7 +1514,7 @@ accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-on
 ### 2.8 UI
 
 - `CameraConfigSidebarPanel.tsx`: a `SegmentedControl` "30 fps | 60 fps" in the header, before the
-  stream buttons. It uses the house components of the header.
+  stream buttons. Since 2026-12-08 its 60 fps option is always disabled (the note of 2.5). It uses the house components of the header.
 - The selector is in the flow of the header row. It is never drawn over another item. The selector uses
   the small size `segmented-control-sm` [ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md).
   When the header is too narrow for one row, its items wrap to the next row. The selector stays fully
@@ -1617,7 +1631,7 @@ Change to section 16.2, T-CAP-20 item (3): "apply a request that gives all three
 | T-REQ-98 | ui-unit | `replacesDesired` for the response of a pick, of a settings request and for a camera that the request did not send. | false, true, false: the response of a pick keeps the unapplied edits of the list (2.8). |
 | T-REQ-96 | fake | Two fakes `ready` at 30 in `MANUAL -7`; B delivers 29.66 fps. A request at 60 for both; its apply waits after it returned. During the wait: a request at 30 with `exposure` -9, a press of the button and "Search again" for A. | Each gets 409 with the reason of 2.4a item 7. Then the first request falls back: both cameras run at 30 with -7; B has one `rate_fallback` item (2.4a item 7). Also: two apply requests while no group exists, the detection of the first one slow: the second gets the same 409 (the flag `creating`), and one group is made [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-REQ-97 | fake | As T-REQ-96, but with no wait in the product code: the reopen of A at 60 waits in its open (`hold_opens`), so B fails at 60 while A is `starting`. Then a request for B alone at 30 with -9. | That request gets 409. After the release of A, the first request falls back: A and B run at 30 and are `ready`; no camera is `dead` (2.4a item 7). |
-| T-REQ-101 | ui-browser | The harness page `camera-list`: `CameraConfigSidebarPanel` with four fake detected cameras in the store and no server. Two cases: no camera has a 60 fps mode (the reason text shows), and the reason text is absent. Windows 560, 800, 1280 and 1600 px wide, each 500 and 900 px high. | The box of the selector overlaps no other item of the header (the count, each button), no reason or note line and no camera row; it is inside the box of the sidebar panel; at the centre of each option, `elementFromPoint` gives that option, or the selector itself for a disabled option, which takes no pointer events (`.disabled` of `components.css`) (2.8) ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 3). |
+| T-REQ-101 | ui-browser | The harness page `camera-list`: `CameraConfigSidebarPanel` with four fake detected cameras in the store and no server. Two cases: no camera has a 60 fps mode, and each camera has one. Since 2026-12-08 no reason text shows in either case (the note of 2.5). Windows 560, 800, 1280 and 1600 px wide, each 500 and 900 px high. | The box of the selector overlaps no other item of the header (the count, each button), no reason or note line and no camera row; it is inside the box of the sidebar panel; at the centre of each option, `elementFromPoint` gives that option, or the selector itself for a disabled option, which takes no pointer events (`.disabled` of `components.css`) (2.8) ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 3). |
 | T-REQ-95 | ui-unit | `pendingCameraChanges` with a group camera whose desired rate is 30 and applied rate 60, one at 30 and 29.97, and one ticked camera not in the group; `withChosenRate` with an old list at 60 and a new list at 30, and with an empty old list. | The first camera is in `renumber`, the second is not, the third is in `add`; each new camera gets 60, then the rate of the first selected camera of the new list (2.8). |
 
 ## 3. Part 3: USB link label

@@ -23,6 +23,24 @@ export function labelText(text: string, cameras: LabelledCamera[]): string {
     });
 }
 
+/**
+ * The parts of the failure text of the row and of the tile (preview-4b.md 5.6). A `rate-low` failure with its two rates
+ * gives them with 2 decimals, and the declared rate of its hint with no needless decimals (30, 29.97); each other
+ * failure, and a `rate-low` failure of an older server with no rates, gives its reason with the camera labels and a
+ * full stop.
+ */
+export function failureParts(
+    failure: { stage: string; reason: string; code?: string; declared_fps?: number; measured_fps?: number },
+    cameras: LabelledCamera[],
+): { stage: string; reason?: string; rates?: { declared: string; measured: string; hintFps: string } } {
+    const { stage, code, declared_fps: declared, measured_fps: measured } = failure;
+    if (code === 'rate-low' && typeof declared === 'number' && typeof measured === 'number') {
+        return { stage, rates: { declared: declared.toFixed(2), measured: measured.toFixed(2), hintFps: String(Number(declared.toFixed(2))) } };
+    }
+    const reason = labelText(failure.reason, cameras);
+    return { stage, reason: /[.!?]$/.test(reason) ? reason : `${reason}.` };
+}
+
 /** The USB link chip of a camera row as i18n keys (camera-requests.md 3.5); null for a detection with no usb_link. */
 export function linkChip(deviceInfo: { virtual?: boolean; usbLink?: string }): { text: string; tooltip: string } | null {
     if (deviceInfo.virtual) return { text: 'usbLinkVirtual', tooltip: 'usbLinkVirtualTooltip' };

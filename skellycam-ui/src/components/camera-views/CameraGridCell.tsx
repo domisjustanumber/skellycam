@@ -8,7 +8,7 @@ import { cameraSelectionToggled } from '@/store/slices/cameras/cameras-slice';
 import { camerasConnectOrUpdate } from '@/store/slices/cameras/cameras-thunks';
 import { tileControls } from '@/store/slices/cameras/camera-state';
 import { updateRequestConfigs } from '@/store/slices/cameras/camera-updates';
-import { cameraLabel, labelText } from '@/store/slices/cameras/camera-labels';
+import { cameraLabel, failureParts } from '@/store/slices/cameras/camera-labels';
 import { openCameraSettings, closeCameraSettings } from '@/store/slices/ui/ui-slice';
 import { CameraView } from './CameraView';
 import { CameraGridSettingsModal } from './CameraGridSettingsModal';
@@ -40,6 +40,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const label = cameraLabel(camera);
     const closeName = t('closeCameraLabel', { label });
     const busyText = isRecording ? t('stopRecordingFirst') : undefined;
+    const failure = camera.failure && failureParts(camera.failure, cameras);  // the words of the row
 
     const handleOpenSettings = () => {
         if (settingsOpen) {
@@ -80,43 +81,54 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
         <div data-tile={cameraId} style={{ position: 'relative', width: '100%', height: '100%' }}>
             <CameraView cameraId={cameraId} />
 
-            {/* The X at the top left closes the camera, in each state (preview-4b.md 5.6, 2026-12-08) */}
-            <button
-                type="button"
-                className="button icon-button camera-tile-close"
-                aria-label={closeName}
-                title={busyText ?? closeName}
-                disabled={!canClose}
-                onClick={handleClose}
-                onMouseDown={stop}
-            >
-                <span className="icon close-icon icon-size-12" />
-            </button>
-
             {/* The search of this camera: a text box over the image, at full brightness */}
             {searching && (
-                <div className="camera-tile-search" role="status">{t('autoSettingExposure')}</div>
+                <div className="camera-tile-search text md" role="status">{t('autoSettingExposure')}</div>
             )}
 
             {/* A failed or dead camera: its reason, with Retry and Close, in the middle */}
             {failed && (
                 <div className="camera-tile-error" role="alert" onMouseDown={stop}>
-                    <p>{t('cameraFailed', { reason: camera.failure ? labelText(camera.failure, cameras) : t('unknownReason') })}</p>
+                    {/* "Failed <stage>" and its facts; a rate-low hint one blank line below (the words of 2026-12-08) */}
+                    {!failure ? <p>{t(camera.state === 'dead' ? 'tileDead' : 'tileFailed')}</p> : (
+                        <p>
+                            {t('cameraFailedTitle', { stage: failure.stage })}<br />
+                            {failure.rates ? <>
+                                {t('declaredFps', { fps: failure.rates.declared })}<br />
+                                {t('measuredFps', { fps: failure.rates.measured })}
+                            </> : failure.reason}
+                        </p>
+                    )}
+                    {failure?.rates && <p>{t('addLightOrRate', { fps: failure.rates.hintFps })}</p>}
                     <div className="camera-tile-error-buttons">
-                        <button type="button" className="button sm br-1" aria-label={t('retryCameraLabel', { label })}
+                        <button type="button" className="button sm br-1 secondary" aria-label={t('retryCameraLabel', { label })}
                                 title={busyText} disabled={!canRetry || retrying} onClick={handleRetry}>
-                            {t('retryCamera')}
+                            <p className="text md">{t('retryCamera')}</p>
                         </button>
-                        <button type="button" className="button sm br-1" aria-label={closeName}
+                        <button type="button" className="button sm br-1 secondary" aria-label={closeName}
                                 title={busyText} disabled={!canClose} onClick={handleClose}>
-                            {t('closeCamera')}
+                            <p className="text md">{t('closeCamera')}</p>
                         </button>
                     </div>
                 </div>
             )}
 
-            {/* Overlay header — fades in on hover; a camera is selected only in the camera list (preview-4b.md 5.6) */}
+            {/* Overlay header — fades in on hover or keyboard focus; a camera is selected only in the camera list
+                (preview-4b.md 5.6). The X at the top left closes the camera, in each state; it shows with the settings
+                button (2026-12-08). */}
             <div className="camera-cell-overlay p-1">
+                <IconButton
+                    icon="close-icon"
+                    className="icon-size-28 camera-tile-close"
+                    label={closeName}
+                    disabled={!canClose}
+                    onClick={handleClose}
+                    onMouseDown={stop}
+
+                    tooltip={true}
+                    tooltipText={busyText ?? closeName}
+                    tooltipPosition="pos-right"
+                />
                 <div className="flex-1" />
 
                 <IconButton

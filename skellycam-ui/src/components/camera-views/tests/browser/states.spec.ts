@@ -30,6 +30,9 @@ async function waitStates(server: UiServer, want: Record<string, string>, timeou
     }
 }
 
+/** The state text that a preview tile shows for each server state: capital words, no label for `ready` (G46F). */
+const SHOWN: Record<string, string> = {starting: 'Starting', failed: 'Failed', ready: '', dead: 'Dead'};
+
 /** The time when the server first gives `state` for the camera, and the time when the kept overlay of its tile
  * first shows it. */
 async function stateTimes(server: UiServer, page: Page, id: string, state: string, timeoutMs = 30_000) {
@@ -41,7 +44,7 @@ async function stateTimes(server: UiServer, page: Page, id: string, state: strin
         const s = last = await states(server);
         if (atServer === null && s.states[id] === state) atServer = s.at;
         const o = await page.evaluate(i => window.preview.overlay(i), id);
-        if (atTile === null && o?.state === state) atTile = Date.now();
+        if (atTile === null && o?.state === SHOWN[state]) atTile = Date.now();
         await sleep(50);
     }
     expect(atServer, `the server gives ${state} for ${id} (last states ${JSON.stringify(last?.states)}, applies ${JSON.stringify(last?.applies)})`).not.toBeNull();
@@ -83,7 +86,7 @@ test('T-PRV-44 the states of the cameras, with no filter on alive', async ({prev
     await expect.poll(async () => (await page.evaluate(() => window.preview.cells())).map(c => c.id).sort(),
         {message: 'three grid cells'}).toEqual([...ids].sort());
     const overlays = await page.evaluate(i => i.map(id => window.preview.overlay(id)), ids);
-    expect(overlays.map(o => o?.state), 'the states of A, B and C').toEqual(['starting', 'failed', 'ready']);
+    expect(overlays.map(o => o?.state), 'the states of A, B and C').toEqual(['Starting', 'Failed', '']);
     for (const [k, c] of [[0, A], [1, B]] as const) {
         expect(overlays[k]?.camera, `the label of ${c.name}`).toBe(label(c));
         expect(overlays[k]?.frame, `no frame part for ${c.name} [Q1]`).toBeNull();

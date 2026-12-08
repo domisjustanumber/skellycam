@@ -3,6 +3,11 @@
 @import '@fontsource-variable/inter/opsz.css';
 @import '@fontsource-variable/inter/opsz-italic.css';
 
+/* The UI face of freemocap-ui (its src/styles/font.css); the tile canvas names the same face [ADR-G46F] */
+:root {
+    --font-sans: 'Inter Variable', sans-serif;
+}
+
 
 /* typography */
 

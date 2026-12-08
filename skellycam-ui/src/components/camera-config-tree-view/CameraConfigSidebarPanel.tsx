@@ -14,7 +14,7 @@ import { useRecordingGuard } from '@/components/RecordingGuardProvider';
 import { autoRescanDue, pendingCameraChanges, selectionRequest, updateRequestConfigs } from '@/store/slices/cameras/camera-updates';
 import { cameraLabel, labelText } from '@/store/slices/cameras/camera-labels';
 import { searchBlocked } from '@/store/slices/cameras/exposure-row';
-import { chosenRate, groupRate, rateChoice, rateRequestConfigs } from '@/store/slices/cameras/rate-choice';
+import { chosenRate, groupRate, OFFER_60, offeredRate, rateChoice, rateRequestConfigs } from '@/store/slices/cameras/rate-choice';
 import { useStore } from 'react-redux';
 import type { RootState } from '@/store/types';
 import SegmentedControl from '@/components/ui-components/SegmentedControl';
@@ -129,8 +129,9 @@ export const CameraConfigSidebarPanel: React.FC = () => {
     const rateNote = useAppSelector((state) => state.cameras.rateNote);
     const rateChecking = useAppSelector((state) => state.cameras.rateChecking);
     const rateReasonId = useId();
-    const rate = chosenRate(cameras);
-    const { can60, reasons } = rateChoice(cameras);
+    const rate = offeredRate(chosenRate(cameras));
+    // 2.5: while OFFER_60 is off, 60 fps is disabled for each camera set, with no reason text (2026-12-08)
+    const { can60, reasons } = OFFER_60 ? rateChoice(cameras) : { can60: false, reasons: [] };
     const rateDisabledText = isRecording ? t('stopRecordingFirst') : searchBlocked(groups) ? t('settingExposure') : undefined;
     const rateReason = rateDisabledText ?? (can60 ? undefined : reasons.join(' '));
     const handleRate = async (value: string) => {

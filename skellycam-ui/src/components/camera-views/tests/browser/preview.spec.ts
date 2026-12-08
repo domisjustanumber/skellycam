@@ -65,7 +65,7 @@ test('T-PRV-43 three cameras at 30 fps: each tile shows its own camera', async (
     for (const c of cams) {
         const o = await win.page.evaluate(id => window.preview.overlay(id), c.id);
         expect(o?.camera, `the camera list label of ${c.id}`).toBe(label(c));
-        expect(o?.state, `the state of ${c.id}`).toBe('ready');
+        expect(o?.state, `the state of ${c.id}: a ready camera shows no state label (G46F)`).toBe('');
         const rate = /^(\d+(?:\.\d)?) fps$/.exec(o?.rate ?? '');
         expect(rate, `a rate text of ${c.id}: ${o?.rate}`).not.toBeNull();
         expect(Math.abs(Number(rate![1]) - 30), `the rate text of ${c.id}: 30.0 ± 0.5 fps`).toBeLessThanOrEqual(0.5);

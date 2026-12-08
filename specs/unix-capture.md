@@ -728,7 +728,8 @@ fake-layer tests run on Windows, Linux and macOS, as the parity ruling asks [U].
 ### 4.2 Shared changes (step 7s)
 
 1. `CaptureFailure` gets `code: str`, a value of 4.6.3. The failure object of [W 12] gets `"code"`
-   beside `stage` and `reason` [U]. Media Foundation sets codes too: the in-use HRESULTs give
+   beside `stage` and `reason` [U]. A `rate-low` failure also gets `"declared_fps"` and `"measured_fps"` [W 12]
+   [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). Media Foundation sets codes too: the in-use HRESULTs give
    `camera-in-use`, the removal HRESULTs give `device-removed`, `0x800718CF`
    (`USB_INSUFFICIENT_BANDWIDTH`, in `errors.py`) gives `usb-bandwidth`, others `open-failed` or
    `stream-error` [W 6.7]. `_mark_ended` of `camera_group.py` gives `process-ended`. The text form

@@ -1155,19 +1155,21 @@ type TileMark =
 - **One place.** Rotation, the label text, the rate text, the camera state and the marks are drawn only
   in `tile/` [Y3]. The callers give raw values; the tile formats them (8.4).
 
-Texts (English defaults; `texts` can replace each) [agent 26]:
+Texts (English defaults; `texts` can replace each) [agent 26]. Each text starts with a capital letter (the request
+of the owner of 2026-12-08, [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)). An empty text
+shows no box:
 
 | Item | Text |
 |---|---|
-| `not_readable` | "camera file not readable: <reason>" |
-| `read_error` | "read error" |
-| `damaged` | "damaged at frame N" |
-| `camera_lost` | "camera lost at frame N" |
-| `no_frame` | "no frame" |
-| `flagged` | "flagged frame" |
-| `unfinished` | "unfinished" |
-| `decoder_failed` | "decoder failed" |
-| each camera state | the state name, for example "too_slow" |
+| `not_readable` | "Camera file not readable: <reason>" |
+| `read_error` | "Read error" |
+| `damaged` | "Damaged at frame N" |
+| `camera_lost` | "Camera lost at frame N" |
+| `no_frame` | "No frame" |
+| `flagged` | "Flagged frame" |
+| `unfinished` | "Unfinished" |
+| `decoder_failed` | "Decoder failed" |
+| each camera state | the state name as a word, for example "Starting" and "Too slow" for `too_slow` |
 
 ### 8.4 The label and the overlay [E6] [agent 24]
 
@@ -1176,16 +1178,30 @@ overlay [SFF-737].
 
 | Part | Place | Value |
 |---|---|---|
-| Frame | top right | `F` and `frame` with leading zeros to `frameDigits` digits (F4); none when `frame` is `null` |
-| Camera | bottom left | `camera` (F5) |
-| Time | bottom right | `timeNs` as seconds with 3 decimals (`1.234s`), or as `HH:MM:SS:FF`, with FF = ⌊fraction of the second × `nominalFps`⌋ (F6, F8) |
-| Rate text | bottom right; one line above the time part when the time part shows (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)) | `rateText` as given |
-| Camera state | top left, 28 CSS px from the left edge: the X of a preview tile is in the corner (`preview-4b.md` 5.6) | the state text |
+| Frame | top right: its box ends 36 CSS px from the right edge, and the top line is 8 CSS px from the top edge | `F` and `frame` with leading zeros to `frameDigits` digits (F4); none when `frame` is `null` |
+| Camera | bottom left: its box is 4 CSS px from the left and the bottom edges | `camera` (F5) |
+| Time | bottom right: its box ends 4 CSS px from the right and the bottom edges | `timeNs` as seconds with 3 decimals (`1.234s`), or as `HH:MM:SS:FF`, with FF = ⌊fraction of the second × `nominalFps`⌋ (F6, F8) |
+| Rate text | bottom right, with the right edge of the time part; one line above the time part when the time part shows (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)) | `rateText` as given |
+| Camera state | top left: its box starts 36 CSS px from the left edge, on the top line | the state text |
 | Mark | middle, clearly visible | the mark text (Y4) |
 
+- The places keep each text clear of the buttons of a preview tile (`preview-4b.md` 5.6), also when a button does
+  not show, and the player uses the same places ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)).
+  The buttons are 4 CSS px from the edges. The X (top left) and the settings button (top right) are 28 CSS px. So the
+  top line is centred on the buttons (4 + (28 − 20) / 2 = 8 CSS px from the top), and the top texts start and end
+  4 + 28 + 4 = 36 CSS px from the side edges. The resize handle at the bottom right is not a button: the bottom texts
+  keep only the edge inset (the owner, 2026-12-08). No text is nearer than 4 CSS px to an edge.
 - `showLabel` turns the frame, camera and time parts on or off (F7). The rate text, the state and the
   mark stay visible.
-- The overlay has a fixed size in CSS pixels.
+- The overlay has a fixed size in CSS pixels. Its text is `500 12px "Inter Variable", sans-serif`: the face of
+  `--font-sans` of `skellycam-ui` and `freemocap-ui`, at the weight of their UI text, and the generic face when the
+  host app does not bundle it. One line is 20 CSS px: the text with 4 CSS px above and below. Each part has a box of
+  `rgba(0, 0, 0, 0.75)`. The frame part is `#00ff88`, the mark is `#ffcc00` and each other part is white (`#fff`).
+- The digits are tabular: the tile sets `font-variant-numeric: tabular-nums` on its canvas, so that the frame, time
+  and rate boxes keep their width while the digits change.
+- The tile asks `document.fonts.load` for its font when it starts, and draws again when the load ends, so that the
+  first draw in the generic face does not stay. The tile imports no style file
+  ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)).
 - The canvas `title` is "timestamp from recording" while the time part shows (F6).
 - The tile keeps the text of its last overlay, so that a test can read it.
 - For the player: `frame` = k*, `frameDigits` = the digits of K, `camera` = the label below, `timeNs` =

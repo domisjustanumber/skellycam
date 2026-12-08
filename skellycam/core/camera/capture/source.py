@@ -75,14 +75,16 @@ ControlState = dict[str, ControlValue]
 class CaptureFailure(Exception):
     """A failure of a source, with a stage of section 12 and a code of unix-capture.md 4.6.3."""
 
-    def __init__(self, stage: str, reason: str, *, hung: bool = False, code: str | None = None):
+    def __init__(self, stage: str, reason: str, *, hung: bool = False, code: str | None = None,
+                 facts: dict | None = None):
         super().__init__(reason)
         self.stage, self.reason, self.hung = stage, reason, hung
         self.code = code or default_code(stage, hung)
+        self.facts = facts or {}  # extra fields of the failure object, e.g. the rates of `rate-low` (section 12)
 
     def __reduce__(self):
-        # Exception pickles only `args`; keep the stage, `hung` and the code across a process boundary.
-        return partial(CaptureFailure, hung=self.hung, code=self.code), (self.stage, self.reason)
+        # Exception pickles only `args`; keep the stage, `hung`, the code and the facts across a process boundary.
+        return partial(CaptureFailure, hung=self.hung, code=self.code, facts=self.facts), (self.stage, self.reason)
 
 
 class CaptureSource(Protocol):

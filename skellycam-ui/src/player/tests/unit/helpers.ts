@@ -176,7 +176,7 @@ export function fakeCanvas(width = 640, height = 320) {
         },
     });
     const canvas = {
-        width, height, clientWidth: width, clientHeight: height, title: '',
+        width, height, clientWidth: width, clientHeight: height, title: '', style: {} as Record<string, string>,
         getContext: () => ctx,
         addEventListener() {}, removeEventListener() {},
     };

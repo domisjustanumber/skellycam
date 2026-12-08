@@ -5,9 +5,9 @@ import {expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import {requirePreviewTiles, test, waitDrawn} from './preview-kit.ts';
 
-/** The settings button of the overlay of the tile of a camera. */
+/** The settings button of the overlay of the tile of a camera (the X shares the overlay since ADR-G46F). */
 const tileButton = (page: Page, id: string) =>
-    page.locator(`div:has(canvas[data-camera-id="${id}"]) > .camera-cell-overlay button`);
+    page.locator(`div:has(canvas[data-camera-id="${id}"]) > .camera-cell-overlay button.camera-settings-toggle`);
 
 test('T-PRV-55 the overlay of a tile: no checkbox, the settings button keeps its icon, one box at a time', async ({preview}) => {
     const A = {id: 'fa', number: 1, index: 3, name: 'Alpha cam'};

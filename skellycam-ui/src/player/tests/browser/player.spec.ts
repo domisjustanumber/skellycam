@@ -45,9 +45,9 @@ function refT(plan: TakePlan): number[] {
 test('T-PLAY-46 player on missing: no frame, never the placeholder', async ({harness: h}) => {
     await open(h, 'missing');
     await seekAndExpect(h, 9, 1, {position: 9, mark: null});
-    await seekAndExpect(h, 10, 1, {position: 9, black: false, mark: 'no frame'});
-    for (let k = 40; k <= 59; k++) await seekAndExpect(h, k, 1, {position: 39, black: false, mark: 'no frame'});
-    await seekAndExpect(h, 0, 1, {black: true, mark: 'no frame'});
+    await seekAndExpect(h, 10, 1, {position: 9, black: false, mark: 'No frame'});
+    for (let k = 40; k <= 59; k++) await seekAndExpect(h, k, 1, {position: 39, black: false, mark: 'No frame'});
+    await seekAndExpect(h, 0, 1, {black: true, mark: 'No frame'});
     await h.page.evaluate(() => window.harness.closePlayer());
 });
 
@@ -55,8 +55,8 @@ test('T-PLAY-47 player on dead and dead_no_manifest: camera lost at frame 70', a
     for (const name of ['dead', 'dead_no_manifest']) {
         await open(h, name);
         await seekAndExpect(h, 69, 2, {position: 69, mark: null});
-        await seekAndExpect(h, 70, 2, {position: 69, mark: 'camera lost at frame 70'});
-        await seekAndExpect(h, 119, 2, {position: 69, mark: 'camera lost at frame 70'});
+        await seekAndExpect(h, 70, 2, {position: 69, mark: 'Camera lost at frame 70'});
+        await seekAndExpect(h, 119, 2, {position: 69, mark: 'Camera lost at frame 70'});
         await h.page.evaluate(() => window.harness.closePlayer());
     }
 });
@@ -64,7 +64,7 @@ test('T-PLAY-47 player on dead and dead_no_manifest: camera lost at frame 70', a
 test('T-PLAY-48 unfinished and recording_finished: the mark and the end of play', async ({harness: h}) => {
     for (const name of ['unfinished', 'recording_finished']) {
         const built = await open(h, name);
-        for (let i = 0; i < built.plan.cameras.length; i++) await expect.poll(() => tile(h, i), {message: `${name} camera ${i}`}).toMatchObject({mark: 'unfinished'});
+        for (let i = 0; i < built.plan.cameras.length; i++) await expect.poll(() => tile(h, i), {message: `${name} camera ${i}`}).toMatchObject({mark: 'Unfinished'});
         await command(h, 'setSpeed', 8);
         await command(h, 'play');
         await playToEnd(h);
@@ -100,7 +100,7 @@ test('T-PLAY-49 offsets and missing: 456 ticks through seekFrame and the clock, 
                     if (p !== null) run = Math.max(run, p);
                     if (cam.rows[r].kind === 'real' && p !== null && run <= T[k]) row = r;
                 });
-                const mark = cam.rows[k].kind === 'real' ? null : 'no frame';
+                const mark = cam.rows[k].kind === 'real' ? null : 'No frame';
                 await expect.poll(() => tile(h, c), {message: `${name} t=${t} k*=${k} camera ${c}`})
                     .toMatchObject(row === null ? {black: true, mark} : {position: row, mark});
             }
@@ -132,18 +132,18 @@ test('T-PLAY-50 normal: play, pause, the end and the loop', async ({harness: h})
 
 test('T-PLAY-54 damaged, not readable and read error marks; the other tiles keep playing', async ({harness: h}) => {
     await open(h, 'bad_crc');
-    await expect.poll(() => tile(h, 1)).toMatchObject({mark: 'damaged at frame 50'});
+    await expect.poll(() => tile(h, 1)).toMatchObject({mark: 'Damaged at frame 50'});
     await h.page.evaluate(() => window.harness.closePlayer());
 
     await open(h, 'counts_refused');
-    await expect.poll(() => tile(h, 2)).toMatchObject({mark: 'camera file not readable: bad_rotation'});
+    await expect.poll(() => tile(h, 2)).toMatchObject({mark: 'Camera file not readable: bad_rotation'});
     await h.page.evaluate(() => window.harness.closePlayer());
 
     const built = await open(h, 'normal');
     await command(h, 'play');
     await h.page.waitForTimeout(500);
     await h.app.evaluate((_e, p) => (globalThis as never as {__harness: {setReadFault(p: string): void}}).__harness.setReadFault(p), built.cameras[3].mkv);
-    await expect.poll(() => tile(h, 3), {timeout: 5000}).toMatchObject({black: false, mark: 'read error'});
+    await expect.poll(() => tile(h, 3), {timeout: 5000}).toMatchObject({black: false, mark: 'Read error'});
     const before = await Promise.all([0, 1, 2].map(c => tile(h, c)));
     await h.page.waitForTimeout(700);
     const after = await Promise.all([0, 1, 2].map(c => tile(h, c)));
@@ -164,7 +164,7 @@ test('T-PLAY-72 player on write_error_short: camera 3 holds row 79 with no frame
     }
     expect((await state(h)).frame).toBe(119);
     expect(seen.length).toBeGreaterThan(0);
-    for (const r of seen) expect(r).toMatchObject({position: 79, mark: 'no frame'});
+    for (const r of seen) expect(r).toMatchObject({position: 79, mark: 'No frame'});
     for (const c of [0, 1, 2]) await expect.poll(() => tile(h, c)).toMatchObject({position: 119});
     await h.page.evaluate(() => window.harness.closePlayer());
 });

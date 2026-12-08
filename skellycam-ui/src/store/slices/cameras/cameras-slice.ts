@@ -21,7 +21,7 @@ import {
 } from './camera-settings-storage';
 import { cameraStatesFromAppState, NOT_IN_GROUP, statusesAfterApply } from './camera-state';
 import {
-    BUSY_STATES, chosenRate, nextRateChecking, rateCheckingAtResponse, rateChoice, rateFallbackText, replacesDesired,
+    BUSY_STATES, chosenRate, nextRateChecking, offeredRate, rateCheckingAtResponse, rateChoice, rateFallbackText, replacesDesired,
     withChosenRate,
 } from './rate-choice';
 import { labelText } from './camera-labels';
@@ -32,7 +32,7 @@ const anyBusy = (state: CamerasState) => state.cameras.some(camera => BUSY_STATE
 
 function setRate(state: CamerasState, rate: number): void {
     state.cameras.forEach(camera => {
-        camera.desiredConfig.framerate = rate;
+        camera.desiredConfig.framerate = offeredRate(rate);  // a stored or picked 60 ends at 30 while OFFER_60 is off
         camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, camera.desiredConfig);
     });
 }
@@ -211,6 +211,7 @@ export const cameraSlice = createSlice({
                 state.noSpareNote = null;
                 // one rate also for a new camera (2.8); a tick made while the detection ran stays (1.8)
                 state.cameras = withChosenRate(state.cameras, keepTicks(action.payload, state.cameras));
+                setRate(state, chosenRate(state.cameras));  // a saved 60 loads as 30 while the UI offers no 60 fps (2.5)
                 state.rateNote = null;  // a detection clears the note under the rate selector (2.4)
                 persistAllCameraSettings(state);
             })

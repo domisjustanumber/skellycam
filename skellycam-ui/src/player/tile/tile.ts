@@ -62,15 +62,22 @@ export interface TileOverlay {
 }
 
 const TEXTS: TileTexts = {
-    not_readable: 'camera file not readable: {reason}', read_error: 'read error', damaged: 'damaged at frame {frame}',
-    camera_lost: 'camera lost at frame {frame}', no_frame: 'no frame', flagged: 'flagged frame', unfinished: 'unfinished',
-    starting: 'starting', waiting: 'waiting', failed: 'failed', checking: 'checking', too_slow: 'too_slow', ready: 'ready',
-    recording: 'recording', dead: 'dead', time_title: 'timestamp from recording',
+    not_readable: 'Camera file not readable: {reason}', read_error: 'Read error', damaged: 'Damaged at frame {frame}',
+    camera_lost: 'Camera lost at frame {frame}', no_frame: 'No frame', flagged: 'Flagged frame', unfinished: 'Unfinished',
+    starting: 'Starting', waiting: 'Waiting', failed: 'Failed', checking: 'Checking', too_slow: 'Too slow', ready: 'Ready',
+    recording: 'Recording', dead: 'Dead', time_title: 'timestamp from recording',
 };
 
 const FONT_PX = 12;
 const PAD = 4;
-const STATE_LEFT = 28;   // CSS px: the state box starts right of the X of a preview tile (specs/player.md 8.4)
+// --font-sans of skellycam-ui and freemocap-ui, at the weight of their UI text; the generic face when the host app
+// does not bundle it (specs/player.md 8.4)
+const font = (px: number) => `500 ${px}px "Inter Variable", sans-serif`;
+// CSS px: the places of the buttons of a preview tile; no text goes nearer to an edge or behind a button (8.4).
+// The resize handle is not a button: the bottom right texts keep only the edge inset (the owner, 2026-12-08).
+const INSET = 4;     // the buttons are 4 px from the edges (p-1)
+const BUTTON = 28;   // the X at the top left and the settings button at the top right (icon-size-28)
+const SIDE = INSET + BUTTON + INSET;   // 36: the top texts start and end beside the buttons
 
 /** ImageDecoder, with the EXIF orientation undone: the tile shows the stored pixels (8.1). */
 export async function decodeJpeg(jpeg: Uint8Array): Promise<DecodedImage> {
@@ -108,6 +115,8 @@ export class Tile {
 
     constructor(canvas: HTMLCanvasElement, options: Partial<TileOptions> = {}, seams: {decode?: JpegDecoder; timing?: TileTimingHandle} = {}) {
         this.#canvas = canvas;
+        // tabular digits: the frame, time and rate boxes keep their width while the digits change (8.4)
+        if (canvas.style) canvas.style.fontVariantNumeric = 'tabular-nums';
         this.#decode = seams.decode ?? decodeJpeg;
         this.#timing = seams.timing;
         this.#options = {showLabel: true, timeFormat: 'timecode', ...options, texts: {...TEXTS, ...options.texts}};
@@ -116,6 +125,8 @@ export class Tile {
             this.#observer.observe(canvas);
         }
         this.#draw();
+        // a canvas draws in the generic face until the face loads: draw again when it has loaded (8.4)
+        (globalThis as {document?: Document}).document?.fonts?.load(font(FONT_PX)).then(() => this.#draw(), () => {});
     }
 
     /** Newest wins: an update supersedes an update whose decode has not ended (8.3). */
@@ -247,7 +258,7 @@ export class Tile {
         const px = FONT_PX * dpr;
         const pad = PAD * dpr;
         const line = px + 2 * pad;
-        ctx.font = `${px}px monospace`;
+        ctx.font = font(px);
         ctx.textBaseline = 'middle';
         const box = (text: string | null, x: number, y: number, align: 'left' | 'right' | 'center', colour = '#fff') => {
             if (!text) return;
@@ -259,12 +270,15 @@ export class Tile {
             ctx.fillText(text, left + pad, y + line / 2);
         };
         const o = this.overlay;
-        box(o.state, STATE_LEFT * dpr, 0, 'left');
-        box(o.frame, w, 0, 'right', '#00ff88');
-        box(o.camera, 0, h - line, 'left');
+        const top = (INSET + (BUTTON - FONT_PX - 2 * PAD) / 2) * dpr;   // the top line is centred on the buttons
+        const bottom = h - INSET * dpr - line;
+        const right = w - INSET * dpr;
+        box(o.state, SIDE * dpr, top, 'left');
+        box(o.frame, w - SIDE * dpr, top, 'right', '#00ff88');
+        box(o.camera, INSET * dpr, bottom, 'left');
         // the rate text is at the bottom right (2026-12-08), one line above the time part when that shows
-        box(o.rate, w, h - line * (o.time ? 2 : 1), 'right');
-        box(o.time, w, h - line, 'right');
+        box(o.rate, right, bottom - (o.time ? line : 0), 'right');
+        box(o.time, right, bottom, 'right');
         box(o.mark, w / 2, h / 2 - line / 2, 'center', '#ffcc00');
     }
 }

@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useMemo, memo } from 'react';
 import { useServer } from '@/services/server/ServerContextProvider';
 import { useAppSelector } from '@/store/hooks';
 import { selectIsPaused } from '@/store/slices/cameras/cameras-selectors';
+import { useTranslation } from 'react-i18next';
 import { Tile } from '@/player/index.ts';
+import type { TileTexts } from '@/player/index.ts';
+import { previewStateTexts } from '@/services/server/preview/server-messages';
 
 interface CameraViewProps {
     cameraId: string;
@@ -19,18 +22,31 @@ export const CameraView: React.FC<CameraViewProps> = memo(({ cameraId, scale, ma
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const { setTile, getTileTimings } = useServer();
     const isPaused = useAppSelector(selectIsPaused);
+    const { t } = useTranslation();
+    const tileRef = useRef<Tile | null>(null);
+    // the Tile merges these texts with its defaults (specs/player.md 8.3), so the partial object is enough
+    const texts = useMemo(() => previewStateTexts(isPaused, {
+        paused: t('tilePaused'), starting: t('tileStarting'), waiting: t('tileWaiting'), checking: t('tileChecking'),
+    }) as TileTexts, [isPaused, t]);
+    const textsRef = useRef(texts);
+    textsRef.current = texts;
 
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
         // capture-timings.md 7: the timing handle of the camera; skellycam-ui reads no summary, so no group id
-        const tile = new Tile(canvas, {}, {timing: getTileTimings().handle(cameraId, null)});
+        const tile = new Tile(canvas, { texts: textsRef.current }, {timing: getTileTimings().handle(cameraId, null)});
+        tileRef.current = tile;
         setTile(cameraId, tile);
         return () => {
+            tileRef.current = null;
             setTile(cameraId, null);
             tile.close();
         };
     }, [cameraId, setTile, getTileTimings]);
+
+    // the tile draws again at once, also while the display is paused (preview-4b.md 5.3 rule 7)
+    useEffect(() => tileRef.current?.setOptions({ texts }), [texts]);
 
     const canvasStyle = useMemo((): React.CSSProperties => {
         if (maxWidth) {
@@ -61,37 +77,8 @@ export const CameraView: React.FC<CameraViewProps> = memo(({ cameraId, scale, ma
                 data-camera-id={cameraId}
                 style={canvasStyle}
             />
-            {isPaused && (
-                <div
-                    style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                        gap: 8,
-                        pointerEvents: 'none',
-                    }}
-                >
-                    <span
-                        className="icon pause-icon"
-                        style={{ width: 40, height: 40, opacity: 0.9 }}
-                    />
-                    <span
-                        style={{
-                            color: '#fff',
-                            fontSize: '13px',
-                            fontFamily: 'monospace',
-                            letterSpacing: '0.08em',
-                            opacity: 0.9,
-                        }}
-                    >
-                        PAUSED
-                    </span>
-                </div>
-            )}
+            {/* paused: no dimming; the pause icon in the middle, and "Paused" in the state place of the tile (G46F) */}
+            {isPaused && <span className="icon pause-icon camera-tile-paused" data-testid="camera-tile-paused" />}
         </div>
     );
 }, (prevProps, nextProps) => {
