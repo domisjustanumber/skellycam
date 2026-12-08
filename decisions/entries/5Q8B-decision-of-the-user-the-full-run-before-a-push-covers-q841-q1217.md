@@ -1,7 +1,7 @@
 # 5Q8B — Decision of the user: the full run before a push covers Q841, Q1217
 
-**Status:** accepted, 2026-12-07 (user, Q1217 of 2026-12-07 and his correction of the same day; commit to
-dom/native-jpeg).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#merge-and-push`](../../.claude/skills/supervise-lanes/SKILL.md#merge-and-push), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-07 (user, Q1217 of 2026-12-07 and his correction of the same day; commit to
+dom/native-jpeg).)
 
 ## Decision
 

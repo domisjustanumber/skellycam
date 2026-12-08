@@ -1,6 +1,6 @@
 # S1RR — Decisions of the user on the speed rules, Q1213 to Q1216
 
-**Status:** accepted, 2026-12-07 (user, Q1213 to Q1216; commit to dom/speed-rules).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions`](../../.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions), [`.claude/skills/supervise-lanes/SKILL.md#test-runs`](../../.claude/skills/supervise-lanes/SKILL.md#test-runs), [`.claude/skills/supervise-lanes/SKILL.md#reviews`](../../.claude/skills/supervise-lanes/SKILL.md#reviews), [`.claude/skills/supervise-lanes/SKILL.md#merge-and-push`](../../.claude/skills/supervise-lanes/SKILL.md#merge-and-push), [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`specs/windows-capture.md#227-the-quick-sync-check-in-a-child-process-q879`](../../specs/windows-capture.md#227-the-quick-sync-check-in-a-child-process-q879), [`specs/recorder.md#91-the-end-of-the-server-process`](../../specs/recorder.md#91-the-end-of-the-server-process), [`specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3`](../../specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3), [`specs/certify.md#361-rules-of-the-rows`](../../specs/certify.md#361-rules-of-the-rows), [`skellycam/tests/certify/test_certify_review.py`](../../skellycam/tests/certify/test_certify_review.py), 2026-12-08 (commit to dom/housekeeping-6; was accepted, 2026-12-07 (user, Q1213 to Q1216; commit to dom/speed-rules).)
 
 ## Decision
 
