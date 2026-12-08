@@ -110,6 +110,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md) | Tile draw callback (Q1238): `draw`, `drawData`, `row`; upright image pixels, clipped, under the text boxes; no timing step of its own yet; bench T-PLAY-106 | `skellycam_ui` | proposed |
 | [SE6K](entries/SE6K-when-to-run-table-in-agents-md.md) | A "When to run" table in `AGENTS.md` section 3; the full run before a push; CI text of three specs; lane rules read from J0T5 | none | proposed |
 | [HS5Q](entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) | Speed settings of the fake: `hang_s` per script (1.5 s floor at a 1 s gap bound, seven tests keep 5 s), `warm_up_frames` set only in a child or by `capture_app` | none | proposed |
+| [8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) | Choices of the step 3c spec: auto focus off at the open and restored at the close, manual focus, gain in the search and the UI | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

@@ -854,6 +854,12 @@ back [W D20, W 6.8].
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
 - A control with the flag `inactive` or `disabled` at a set gives `control-failed` [A].
+- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed) replaces the `focus` row with `auto: true`: the camera's own auto focus is never set, except by the
+  restore at the close (4.7). At each open the source sets `V4L2_CID_FOCUS_AUTO` = 0. With `focus` null it then keeps
+  the current `V4L2_CID_FOCUS_ABSOLUTE`; with a value it sets that value. The same rule applies to
+  `V4L2_CID_AUTOGAIN` and `V4L2_CID_GAIN`. This is [NV]: phase 7 builds it, T-UNX-24 takes the cases, and the
+  certify checks `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
 
 #### 4.3.6 Errors
 
@@ -996,6 +1002,11 @@ holds one value. The source maps each value onto the ordered scale of the route:
   again [R macctl §1 item 3] [W D20].
 - `fcam` = 1 for exposure is never set, except by the restore at the close (4.7) [U].
 - Each set and get records its `OSStatus` (D-4).
+- Step 3c ([W 11.5], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed) replaces the `focus` row with `auto: true`: `fcam` = 1 for focus is never set, except by the restore at
+  the close (4.7). At each open the source sets focus `fcam` = 0 and keeps the current value when `focus` is null.
+  The same rule applies to gain. This is [NV]: phase 7 builds it, T-UNX-48 takes the cases, and the certify checks
+  `<label>:auto-off:af`, `<label>:control:focus` and `<label>:control:gain` give the result.
 
 #### 4.4.7 Close (M-17)
 
@@ -1331,6 +1342,22 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   whose process ended: the rule above forbids an open only to restore. The camera process finds the
   record through `RESTORE_RECORDS` of `capture/source.py` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
   The record is also on disk (4.7.1), so that a restart of the app keeps it.
+- Step 3c ([W 11.5.3], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
+  proposed): the auto focus off and the camera's own auto gain off at each open are changes under this rule. The
+  close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
+  restore is the one call that may turn them on again. When the auto focus was off before the open, the close
+  restores the state that the first read found (item 5 of ADR-8KWZ waits for an answer of the user).
+- The ask and the read-back (changed on 2026-12-08, step 3c, item 23 of
+  [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed). This replaces "Before each
+  set, the source writes the value that it asks for" above. Before each set, the record holds the ask of each
+  control in `ask` (`[auto, value]`). A value of None in the ask is resolved to the value of the read just before
+  the set, so the ask never holds null. The "set last" value (`set`) changes only from the read-back after a set,
+  and that read-back removes the ask. A restore set is an ask too: it does not change `set` before its read-back.
+  At the first read of a later open, a control takes its "before" value from the record when its current read
+  matches `set` or `ask` by the rule above (the same auto flag; with auto off, not more than one step). Reason: a
+  hang or a kill between the ask and the read-back, a failed restore set and a hung restore set each left a "set
+  last" value that the camera did not hold, and the next open then dropped the control: auto focus or the camera's
+  own auto exposure then stayed off ([W 11.5.3] item 5 gives each path and its test).
 
 #### 4.7.1 The restore record on disk [U Q608]
 
@@ -1370,9 +1397,10 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   or written.
 - **Mode.** On POSIX, `.salt` and each entry file have the mode 0600 (the user only).
 - **Name and form.** `<key>.json`, UTF-8 JSON:
-  `{"version": 1, "key": "<64 hex>", "vendor_id": <int or null>, "product_id": <int or null>,
-  "written_utc": "<ISO 8601>", "record": {"before": ..., "names": [...], "set": ...}}`. The record is
-  the record of 4.7.
+  `{"version": 2, "key": "<64 hex>", "vendor_id": <int or null>, "product_id": <int or null>,
+  "written_utc": "<ISO 8601>", "record": {"before": ..., "names": [...], "set": ..., "ask": ...}}`. The record is
+  the record of 4.7. Version 2 adds `ask` (step 3c, 2026-12-08); a file of version 1 is read as a record with no
+  ask.
 - **Write (the camera process).** Each write of a record with names also writes the file: the first
   set of a control, each later set and each read-back that changes the record. The camera process
   writes it, in the call that writes `controls_before`. The write goes to a temporary file
@@ -1394,7 +1422,8 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
 - **A valid record.** `names` is a list of names of `CONTROL_NAMES` (4.2); `before[name]` is
   `[present, auto, value]` with two booleans and an integer or null; `set[name]` is `[auto, value]`
-  with a boolean and an integer or null. A boolean is not an integer here. Each other form is a
+  with a boolean and an integer or null; `ask[name]` (version 2) is `[auto, value]` with a boolean and an integer.
+  Each name has `set[name]`, `ask[name]` or both. A boolean is not an integer here. Each other form is a
   damaged file. At the first read of an open, a "before" value with auto off that is outside the range
   of that control at this open (when the source knows the range) drops that control from the record.
   A fault in the use of the record at the first read drops the whole record; it never fails the open.
@@ -1403,7 +1432,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   number that change ports between two servers. A replug resets most cameras to their own values;
   then the value rule drops the entry.
 - **A damaged file.** A file that cannot be read, that is not JSON, or that has no valid record of
-  version 1 is dropped: one log line, and the file is removed. A file of a later `version` is left as
+  version 1 or 2 is dropped: one log line, and the file is removed. A file of a later `version` is left as
   it is and not used (a later version of the app wrote it). A damaged file never fails a group
   creation or an open.
 - **Age.** No age limit. The value rule is the guard: an old entry applies only when the camera still
