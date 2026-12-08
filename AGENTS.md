@@ -77,8 +77,9 @@ Each change also runs `uv run pytest tools/tests`. The quick set includes it.
 Before a push, run these one time: the full `uv run pytest` with no marker filter, the four UI
 suites and the two type checks.
 The tests of each row and the tests before a push must pass.
-A run with no marker filter takes the test lock of the machine alone (skill
-[`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md#test-runs)).
+The full run takes the test lock of the machine alone. A run of a test with a marker that the quick set
+leaves out also takes it alone. A quick-set run, or a run of tests with no such marker, can share the lock
+with two other such runs (skill [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md#test-runs)).
 
 | Changed files | Tests to run |
 |---|---|
