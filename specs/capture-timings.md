@@ -184,7 +184,7 @@ ids are stable `snake_case` [U Q587 5].
 | `preview_pack` | work | frame | `main_process` | `pack_camera_frame(camera_id, read)` (`preview_relay.py:146`), or the build of the group message in `CameraGroup.get_latest_ring_payload` after its reads (`camera_group.py:573-596`) [U Q587 11]. | `pack_camera_frame`: 0.005 / 0.11 ms median [M ADR-HDC9]. Group message: not measured. | all |
 | `preview_send` | work | frame | `main_process` | The send of the bytes of one camera message, after the send lock of the connection: in `PreviewRelay`, which holds the lock that the server passes in (6.5). The wait for the send lock is outside it. | 0.13 / 0.23 ms median, 0.63 / 1.11 ms p99 with compression off [M ADR-HDC9] | all |
 | `ui_jpeg_decode` | work | frame | `ui_tile` | The call `this.#decode(p.u.jpeg!)` in `Tile.#next` to its result (`skellycam-ui/src/player/tile/tile.ts:170`): `decodeJpeg` with `ImageDecoder`, the EXIF undo and the decoder close (`tile.ts:73-87`, [player 8.1]). Only an update with `jpeg` and no `image`. | Not measured live. The player `ImageDecoder`: 2.7 ms median at 1080p, 1 tile; 3.7 ms at 4 tiles [M `decisions/evidence/1ACK-findings-of-the-6a-player-code.md`]. | all |
-| `ui_draw` | work | frame | `ui_tile` | The call `this.#draw()` in `Tile.#apply` (`tile.ts:179-182`, `#draw` at `:184`, [player 8.2]) after an update that set a new decoded image. A redraw for a resize or an overlay-only update gives no sample. | Not measured live. The player draw at tile size: 0.4 to 0.5 ms [M same]. | all |
+| `ui_draw` | work | frame | `ui_tile` | The call `this.#draw()` in `Tile.#apply` (`tile.ts:179-182`, `#draw` at `:184`, [player 8.2]) after an update that set a new decoded image. With the draw callback of a host ([player 8.3]), the sample holds the callback (section 7). A redraw for a resize or an overlay-only update gives no sample. | Not measured live. The player draw at tile size: 0.4 to 0.5 ms [M same]. | all |
 
 A summary holds only the steps that apply to its camera (section 5.4). A step that applies but did
 not run in the window has `n` 0.
@@ -541,6 +541,12 @@ built together with step 4b. The interim workers get no measurement (1.3).
   in its own UI (section 8.7).
 - **Not measured.** The decode of an image that the player made ahead (`image`, [player 8.3] and
   9.1): the tile does not decode it. A redraw for a resize or an overlay-only update.
+- **The draw callback of a host** ([player 8.3]). The tile calls it inside `#draw`, so a `ui_draw` sample holds
+  its time, and `receive_to_draw` ends after it. With no callback, the samples do not change. The callback has no
+  step id of its own: a new step id must also go into `STEPS` of `skellycam/core/capture_timings.py`, because
+  T-TIM-22 and T-TIM-24 hold the TypeScript copy equal to that table. That change waits for a decision of the user
+  ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 6). A host that needs the
+  time of its callback alone measures it in its callback (T-PLAY-106 does so).
 - **Tests.** `TileTimings` and the summary function are plain TypeScript: unit tests with
   `node --experimental-strip-types --test`, as `npm run test:player:unit`. The brackets in the tile
   need a canvas: a test in `skellycam-ui/src/player/tests/browser/tile.spec.ts`, run by
@@ -655,7 +661,7 @@ exposure search).
 | `fsync` | work | second | `recorder_thread` | `fsync` of the MKV and the CSV |
 | `mkv_close` | work | event | `recorder_thread` | MKV close and file closes at the end of a take |
 | `ui_jpeg_decode` | work | frame | `ui_tile` | JPEG decode in the tile (`ImageDecoder`), from 8.7 |
-| `ui_draw` | work | frame | `ui_tile` | Draw of a new image in the tile, from 8.7 |
+| `ui_draw` | work | frame | `ui_tile` | Draw of a new image in the tile, from 8.7, with the draw callback of the host when it gives one (section 7) |
 
 The delays: `arrival_to_published` (`camera_loop`): from the arrival of the frame to the end of its
 ring write, one process. `receive_to_draw` (`ui_tile`, from 8.7): from the receipt of the camera

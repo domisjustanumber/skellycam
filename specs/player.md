@@ -971,6 +971,10 @@ For each camera c, at take time t and frame number k*:
   of SFF-783: the tile shows one mark, not two ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 - The player never computes a frame from its index and the frame rate [SFF-783].
 - The image depends only on t and the mark only on k*, not on the history of the tile.
+- **Row.** Each tile update of the player gives `row`: the camera-file row of the image that the tile shows after
+  the update, or null when the tile is black. When the tile keeps its last image (a `missing` row, a row that did
+  not decode), `row` is the row of that kept image. The draw callback of a host gets it (8.3)
+  ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md)).
 
 During play, cameras with different times can make the mark change one display refresh before or after
 the image. This is a known effect of a mark from k* and an image from t (14.3).
@@ -1078,7 +1082,17 @@ interface TileOptions {
   showLabel: boolean;                        // F7; default true
   timeFormat: 'seconds' | 'timecode';        // F8; default 'timecode'
   texts: TileTexts;                          // English defaults; the host can translate
+  draw?: TileDraw;                           // the overlay of a host (see "The draw callback of a host")
 }
+
+interface TileDrawInfo {
+  width: number; height: number;  // the shown image, upright (after the rotation), in decoded image pixels
+  data: unknown;                  // `drawData` of the update that gave the image
+  label: TileLabel | null;        // the player: the label of the newest update; the preview: null
+  row: number | null;             // the player: the camera-file row of the image; the preview: null
+}
+
+type TileDraw = (ctx: CanvasRenderingContext2D, info: TileDrawInfo) => void;
 
 interface TileUpdate {
   jpeg: Uint8Array | null;                   // null: no new image (see below)
@@ -1090,6 +1104,8 @@ interface TileUpdate {
   image?: DecodedImage;                      // the decoded image of `jpeg`, made ahead (9.1)
   blank?: boolean;                           // true: drop the image and draw black
   detail?: string | null;                    // a small text under the camera part (player-legacy.md 3.4)
+  row?: number | null;                       // the camera-file row of the image; the player gives it
+  drawData?: unknown;                        // the data of the host for its draw callback, for this image
 }
 
 interface DecodedImage { displayWidth: number; displayHeight: number; close(): void }  // a VideoFrame fits
@@ -1154,6 +1170,57 @@ type TileMark =
   stopped (the 0 % of the first T-PLAY-66 runs). A test reads tile pixels only to check them.
 - **One place.** Rotation, the label text, the rate text, the camera state and the marks are drawn only
   in `tile/` [Y3]. The callers give raw values; the tile formats them (8.4).
+
+**The draw callback of a host** (rule 1 of
+[ADR-7HA2](../decisions/entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md);
+the signature of FreeMoCap; the choices are in
+[ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md)). A host can give the option `draw`.
+The tile then calls it, so that the host draws its overlay (for example a skeleton) on the same frame as the image.
+skellycam itself gives no `draw`.
+
+- **When.** The tile calls `draw` in each draw that has an image: a new image, a redraw for a resize or for the
+  font load, an update with no new image (a paused tile, a mark, a flagged frame), and `setOptions`. The tile does
+  not call `draw` when it has no image (black).
+- **Where.** The tile calls `draw` after `drawImage` and before its own text boxes (8.4), between `ctx.save()` and
+  `ctx.restore()`. Thus the text boxes are on top of the overlay.
+- **The transform.** The host draws in upright image coordinates: the coordinates of the image after the rotation of
+  the tile (8.2), in decoded image pixels. They are not the coordinates of the stored pixels. (0, 0) is the top left
+  corner of the image as it shows, and (`width`, `height`) is its bottom right corner. For a rotation of 90 or 270,
+  `width` and `height` are the height and the width of the decoded image. The info does not hold the rotation. The
+  context transform holds the contain scale, the letterbox offset and `devicePixelRatio`, so the host never sees CSS
+  pixels or device pixels. The tile builds it as `setTransform(s, 0, 0, s, (W − width × s) / 2, (H − height × s) / 2)`,
+  with W × H the backing size of the canvas and s the contain scale of 8.2.
+- **The clip.** The tile clips the call to the rectangle (0, 0, `width`, `height`). A drawing outside the image
+  does not show in the letterbox. After the clip, the tile starts a new path, so the clip rectangle is not the path
+  of the host.
+- **The data.** `drawData` belongs to the image of its update. The tile keeps it with the image, and `info.data`
+  is the `drawData` of the update that gave the shown image. An update that a newer update supersedes drops its
+  data with its JPEG. A JPEG that does not decode keeps the old image, so the tile keeps its old data. An update with
+  no new image (`jpeg` null and no `image`) does not change the data. A `blank` update and `close()` drop it.
+- **The row and the label.** `row` of an update is the camera-file row of its image. The tile keeps it with the
+  image, as `drawData`. The player gives it (7.3). When the image has a row, `info.row` is that row and
+  `info.label` is the label of the newest update (the label that the text boxes show). When the image has no row
+  (the live preview), both are null. When the tile keeps an old image (a `missing` row, a flagged frame, a JPEG that
+  does not decode), `row` and `data` belong to the kept image, but `label` is the newest label. Thus a host keys its
+  overlay on `row` or `data`, not on `label.frame`.
+- **The option.** `setOptions({draw})` draws again at once, so that a host can turn a layer on or off with no new
+  frame. `setOptions({draw: undefined})` removes the callback. With no callback, the tile draws as it did before:
+  the same calls, the same pixels and the same timing samples.
+- **The rules for the host.** The callback must be synchronous. It must not resize the canvas, keep the context
+  after it returns, or change the transform or the clip outside a `save()` and `restore()` pair of its own.
+- **The state after the callback.** The tile gives its own state back after each call, also when the host breaks
+  the rules above: a throw between its `save()` and `restore()`, a `save()` with no `restore()`, or one `restore()`
+  too many. Before its `save()`, the tile sets `lineDashOffset` to a mark value (the tile draws no dashed line).
+  After the call, it calls `restore()` until `lineDashOffset` has the mark value again, at most 1024 times. Thus no
+  clip, transform or style of the host stays for the text boxes or for the next frame, and the state stack does not
+  grow. `ctx.reset()` is not used: it also clears the canvas.
+- **A failure.** When the callback throws, the tile catches the error, reports it one time for each callback with
+  `console.error`, and draws its text boxes. The update resolves as before, and the next draw calls the callback
+  again.
+- **The timing.** The callback runs inside the `ui_draw` bracket (`capture-timings.md` 7). It has no step of its own
+  ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 6).
+- **The live preview.** A host that shows its own live preview gives `drawData` in its own `tile.update` calls.
+  `PreviewTiles` of skellycam gives none, because skellycam has no overlay.
 
 Texts (English defaults; `texts` can replace each) [agent 26]. Each text starts with a capital letter (the request
 of the owner of 2026-12-08, [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)). An empty text
@@ -1386,6 +1453,7 @@ run for each configuration; a warm page cache [M `IP` §3.3, §5]. The JPEG timi
 | N = 8, 1080p30, drag at 90 frames/s, input each 16 ms | At least 50 shown frames/s for each tile | T-PLAY-68 |
 | Transport, 16 × 60 fps × 150 kB, 60 s | At most 0.5 % dropped ticks | T-PLAY-65 |
 | Main process during the transport case | IPC round trip p95 at most 50 ms | T-PLAY-69 |
+| N = 8 tiles alone, 1080p30 and 1080p60, with the FreeMoCap skeleton callback and its `drawData` for each frame (8.3) | `TaskDuration` share of the page at most 0.5, the limit of B-3 of `preview-4b.md` 6.3 ([ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time recorded as its own number | T-PLAY-106 |
 
 Step 4b measures the tile with 8 cameras at 60 fps for the live preview [L6]. That measurement is not
 part of 6a.
@@ -1605,6 +1673,12 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-97 | unit | `recentOpenMessage` of `take-route.ts` with the errors "folder gone", "drive not connected", "folder cannot be opened", "drive cannot be read", "folder not allowed" and another error, each as the text of an IPC error. | The keys `recentFolderGone`, `recentDriveNotConnected`, `recentFolderCannotOpen` and `recentDriveUnreadable` with their English texts, the entry kept for the second to the fourth; no message for the last two. |
 | T-PLAY-99 | unit | A take of the fixture `normal`; the same take with `skellyfileformat` in place of `skellyspecs` in each file (the manifest, the capture info, the first line of each sidecar). | The first is a take folder and opens; for the second, `isTakeFolder` gives false, `readManifest` gives null, `readSidecar` of a sidecar gives `invalid` with `missing_metadata`, `readLabels` gives no label, and `readTake` has no camera (10, SFF-864). |
 | T-PLAY-100 | unit | `openRoute` of `take-route.ts` with a bridge double: a listed entry with `open_error` text; an entry with `open_error` null, and one with no member, for a folder of today and for a refused folder. | The first gives `{error: <the text>}` and opens no take files; the others give the route of `routeTake` (`video`, `not_allowed`) (10). |
+| T-PLAY-101 | unit | `Tile` on the canvas double with a `draw` that records its calls: an image of 256 × 128 with rotation 90 on a 640 × 320 canvas; an update with no new image; rotation 180 and 270; an image of 256 × 64 (a letterbox above and below); a tile with no image; a tile with no `draw`; a call after `close()`. | The calls are in this order: `drawImage`, `save`, `setTransform(1.25, 0, 0, 1.25, 240, 0)`, `rect(0, 0, 128, 256)`, `clip`, `beginPath`, the callback, `restore`, the text boxes. The info is `{width: 128, height: 256}`. The update with no new image calls the callback again; a tile with no image does not call it; a tile with no `draw` makes no `save`, `rect`, `clip` or `restore` call; rotation 180 gives `setTransform(2.5, 0, 0, 2.5, 0, 0)`, 270 the transform of 90, the 256 × 64 image `setTransform(2.5, 0, 0, 2.5, 0, 80)`; after `close()` no call (8.3). |
+| T-PLAY-102 | unit | `Tile` with a decode double that the test resolves: update A, then update B before A decodes; a JPEG that does not decode; an update with no new image and other `drawData`; a `blank` update; updates with `image` and `row`, with no new image and another label, and with `image` and no `row`. | `drawData` of A never reaches the callback; the failed decode and the update with no new image keep the data of B; after `blank` no call; `info.row` is the row of the image and `info.label` the newest label; with no row, both are null (8.3). |
+| T-PLAY-103 | unit | `Tile` with `setOptions({draw})`, then `setOptions({draw: undefined})`; a `draw` that throws, in two draws; on a canvas double that keeps a state stack, three frames each of a `draw` that throws after its own `save()` and `clip()`, one that returns with a `save()` open, and one that does one `restore()` too many; a tile with a timing handle on a fake clock and a `draw` that moves the clock 3 ms. | `setOptions` calls the new callback at once and then no more; the throw gives one `console.error`, the text boxes still draw, and the update gives `'drawn'`; with the three bad hosts, no text box draws under a clip, the state box draws in each frame, and the stack depth is 0 after each frame; the `ui_draw` sample holds the 3 ms of the callback (8.3, `capture-timings.md` 7). |
+| T-PLAY-104 | unit | `missing` with the tile double: a seek to each frame, then play to the end. | Each update with a JPEG has `row` = the camera-file row of that JPEG; each update with no new image has `row` = the row of the image that the tile keeps; a `blank` update has `row` null (7.3). |
+| T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image, a flagged frame (the mark box in the middle), two updates with no wait, a resize, and a `draw` that throws, one that throws after its own `save()` and `clip()`, and one that returns with a `save()` open. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the mark text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; with each bad `draw`, the image and the state text box in the letterbox draw in that frame and in the next frames, and a next frame with no state clears the letterbox; then the callback draws again (8.3). |
+| T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
 
 ### 12.4 Decisions and reader rules to tests
 
@@ -1638,6 +1712,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | E6 | T-PLAY-37, T-PLAY-44 |
 | The label of 8.4 (Q11 of ADR-VYS7, Q919), SFF-803 | T-PLAY-83, T-PLAY-84 |
 | The old in-file name ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)), SFF-864 | T-PLAY-99, T-PLAY-100 |
+| The draw callback of a host (rule 1 of ADR-7HA2, ADR-ASB7) | T-PLAY-101 to T-PLAY-106 |
 | The recently opened folders of 5.10 (ADR-8J08, ADR-MA1J, ADR-Y6HZ) | T-PLAY-62, T-PLAY-87 to T-PLAY-97 |
 | E7, SFF-706 | T-PLAY-10 |
 | E8, SFF-781 | T-PLAY-14, T-PLAY-15, T-PLAY-20 |
@@ -1670,7 +1745,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | SFF-890 | T-PLAY-02 |
 | F1 to F21 | T-PLAY-31, T-PLAY-37, T-PLAY-44, T-PLAY-50 to T-PLAY-53 |
 
-Counts: 50 unit, 17 component, 15 electron, 6 benchmark: 88 tests.
+Counts: 64 unit, 19 component, 16 electron, 7 benchmark: 106 tests.
 
 ### 12.5 Parity of the systems [Y7]
 

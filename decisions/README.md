@@ -107,6 +107,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md) | Preview group frame of 2026-12-08: camera message version 2 adds `group_frame` at offset 48; the tile label shows it; -1 shows no frame part | `preview` | proposed |
 | [G46F](entries/G46F-choices-of-the-tile-style-lane.md) | Tile style of 2026-12-08: X in the hover header, Inter, button insets, capital states, no Ready label, Paused text, rate-low rates as data | none | proposed |
 | [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
+| [ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md) | Tile draw callback (Q1238): `draw`, `drawData`, `row`; upright image pixels, clipped, under the text boxes; no timing step of its own yet; bench T-PLAY-106 | `skellycam_ui` | proposed |
 | [SE6K](entries/SE6K-when-to-run-table-in-agents-md.md) | A "When to run" table in `AGENTS.md` section 3; the full run before a push; CI text of three specs; lane rules read from J0T5 | none | proposed |
 | [HS5Q](entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) | Speed settings of the fake: `hang_s` per script (1.5 s floor at a 1 s gap bound, seven tests keep 5 s), `warm_up_frames` set only in a child or by `capture_app` | none | proposed |
 
