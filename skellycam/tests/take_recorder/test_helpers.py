@@ -37,8 +37,27 @@ def test_synthetic_jpeg_has_the_layout_and_decodes(layout, width, height):
 
 
 def test_synthetic_jpegs_differ_by_index_and_are_repeatable():
-    assert jpeg_tools.synthetic_jpeg(1) == jpeg_tools.synthetic_jpeg(1)
+    # `__wrapped__` makes the bytes again, past the cache: a child process makes them with no cache
+    assert jpeg_tools.synthetic_jpeg(1) == jpeg_tools.synthetic_jpeg.__wrapped__(1)
     assert jpeg_tools.synthetic_jpeg(1) != jpeg_tools.synthetic_jpeg(2)
+
+
+@pytest.mark.parametrize(("width", "height"), [(640, 480), (1278, 719), (64, 48), (9, 7)])
+@pytest.mark.parametrize("index", [0, 1, 255, 10000])
+@pytest.mark.parametrize("channels", [1, 3])
+def test_pattern_equals_its_first_formula(width, height, index, channels):
+    """The cached gradient of `pattern` gives the arrays of its first formula, so each JPEG keeps its bytes."""
+    import numpy as np
+
+    y, x = np.mgrid[0:height, 0:width]
+    base = ((x * 255 // max(width - 1, 1) + y * 128 // max(height - 1, 1) + index * 7) % 256).astype(np.uint8)
+    side = max(8, min(width, height) // 6)
+    px, py = (index * 13) % max(width - side, 1), (index * 5) % max(height - side, 1)
+    base[py:py + side, px:px + side] = 255 - (index % 64)
+    first = base if channels == 1 else np.stack([base, np.roll(base, index % width, axis=1), 255 - base], axis=2)
+    for _ in range(2):  # the second call shows that the first did not change the cached gradient
+        made = jpeg_tools.pattern(index, width, height, channels)
+        assert made.dtype == np.uint8 and np.array_equal(made, first)
 
 
 def test_parse_sof_reads_a_progressive_sof2():

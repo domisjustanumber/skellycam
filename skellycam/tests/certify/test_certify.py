@@ -333,12 +333,29 @@ def test_t_cert_01_the_plan(tmp_path):
 # Runs with fake cameras
 # ---------------------------------------------------------------------------
 
-def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path):
+def test_t_cert_17_the_progress_waits_the_gap(monkeypatch, no_progress_gap):
+    """T-CERT-17, 9.6: with the real `PROGRESS_GAP_S`, the progress sends at most 10 messages each second; a progress
+    with no callable does not wait."""
+    run = product(RUN)
+    monkeypatch.setattr(run, "PROGRESS_GAP_S", no_progress_gap)
+    times = []
+    reporter = run._Progress(lambda message: times.append(time.monotonic()), "quick")
+    for _ in range(3):
+        reporter.send("running", {})
+    assert no_progress_gap == 0.1 and min(b - a for a, b in zip(times, times[1:])) >= 0.095, times
+    silent, start = run._Progress(None, "quick"), time.monotonic()
+    for _ in range(3):
+        silent.send("running", {})
+    assert time.monotonic() - start < 0.05
+
+
+def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path, no_progress_gap):
     """T-CERT-03, T-CERT-07, T-CERT-17, T-CERT-26: three good fakes, two of one model. The report obeys the
     rules of the contract (schema `skellycertify.report/1.7.0`, 3.6.1); each check of the five groups passes; one summary item for each model, `pass`, in the
     detection order, with `<model>:units`; no row would be in the table of the checks that did not pass, except
     the checks that are not built; the work folder is gone; no cleanup row and no notice; one record row for each
     model; the progress names each check before its result; at most 10 messages each second."""
+    monkeypatch.setattr(product(RUN), "PROGRESS_GAP_S", no_progress_gap)  # the real gap of 9.6 (conftest sets 0)
     messages = []
     with capture_app(monkeypatch, [good(), good(), good()]) as app:
         devices = same_model(app.factory.device_infos(), 0, 1)
@@ -852,8 +869,9 @@ def test_t_cert_12_a_camera_that_hangs_at_the_open(monkeypatch, tmp_path):
     """T-CERT-12, 2.3, 8.3: `opens` `fail` `hung`; the later checks one `not-reached` row `prior-failure` (3.6.1);
     never opened again;
     the cleanup row `release:<label>` `camera-wedged` and one notice `camera-wedged` with the cleaned name;
-    `<model>:gate:no-hang` `fail` in `full`; the other camera completes."""
-    scripts = [good(hang_at="open", hang_armed=True), good()]
+    `<model>:gate:no-hang` `fail` in `full`; the other camera completes. The hang of the fake is 1 s (ADR-J0T5
+    "Shorter fake hangs", ADR-HS5Q): the hung camera fails during the start-up of the other camera."""
+    scripts = [good(hang_at="open", hang_armed=True, hang_s=1.0), good()]
     with capture_app(monkeypatch, scripts, workers="process") as app:
         devices = app.factory.device_infos()
         report = run_with(app, tmp_path, level="full")
@@ -875,7 +893,7 @@ def test_t_cert_12_a_camera_that_hangs_at_the_open(monkeypatch, tmp_path):
     assert checks[f"{fine}:records:rows-complete"]["result"] == "pass"
 
 
-@pytest.mark.parametrize("level", ["quick", "full"])
+@pytest.mark.parametrize("level", ["full"])  # ADR-J0T5 part 1 item 3: no `quick` case; full names a superset
 def test_session_child_runs_the_product_path(tmp_path, monkeypatch, level):
     """T-CERT-32 in part, 2.1, 2.2: the session runs in a spawn child with real camera processes; the setting
     `SKELLYCAM_WINDOWS_CAPTURE=opencv` does not change the source (the factory gives the fakes); each check of

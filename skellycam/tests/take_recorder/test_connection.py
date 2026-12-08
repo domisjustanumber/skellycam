@@ -21,6 +21,7 @@ from skellycam.tests.capture.capture_session import (
     CaptureApp, OpenCVFakeFactory, RingWatcher, Spies, StateWatcher, block_payloads, camera_key_of, capture_app,
     placeholders_to_the_stop, ready_app_steps, take_files, take_manifest, take_rows, take_warnings, wait_exit)
 from skellycam.tests.capture.fake_source import FakeScript, FakeSource
+from skellycam.tests.pace import one_run
 
 
 def group_module():
@@ -317,8 +318,8 @@ def test_t_rec_44_hang_ends_the_process_and_the_take_level_completes_its_file(mo
     # call is the periodic control read on the control thread [U16]. It replaces T-CAP-85 (section 14).
     # "Record to the stop": the other camera has no gap above 100 ms in its ring from the start of the take
     # to the stop (U16, decision G of the user, 2026-11-20); real time, so the marker `capture_timing`.
-    scripts = [FakeScript(hang_at="set_controls"), FakeScript()]
-    with capture_app(monkeypatch, scripts, workers="process") as app:
+    scripts = [FakeScript(hang_at="set_controls", hang_s=0.5), FakeScript()]  # a short fake hang (ADR-J0T5, ADR-HS5Q)
+    with capture_app(monkeypatch, scripts, workers="process", warm_up_frames=20) as app:
         ready_app_steps(app)
         hung, other = app.factory.camera_ids
         ring = RingWatcher(app.ring_name(other))
@@ -1144,7 +1145,9 @@ def test_the_shutdown_endpoint_finishes_a_running_take(monkeypatch, tmp_path, wo
 
     monkeypatch.setattr(Take, "finish", slow_finish)
     monkeypatch.setattr(logging.Logger, "api", logging.Logger.info, raising=False)  # a level of the app logger
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers) as app:
+    # the short warm-up only in real time (ADR-J0T5): THREAD workers run on the virtual clock
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers,
+                     warm_up_frames=20 if workers == "process" else None) as app:
         ready_app_steps(app)
         monkeypatch.setattr(manager_module, "_CAMERA_GROUP_MANAGER", app.manager)
         server = FastAPI()
@@ -1172,7 +1175,8 @@ def test_the_cameras_end_their_take_10_s_after_the_server_died(monkeypatch, tmp_
     (as when it dies). Each camera process notices it within about 10 s, finishes its pair with the rows of
     one last group frame (equal rows, `# end`) and ends. The take level does not run, so the manifest stays
     `recording` (step 5c)."""
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers, virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers, virtual=False,
+                     warm_up_frames=20) as app:
         ready_app_steps(app)
         assert app.record_start(tmp_path).status_code == 200
         time.sleep(1.0)
@@ -1180,12 +1184,17 @@ def test_the_cameras_end_their_take_10_s_after_the_server_died(monkeypatch, tmp_
         # A dead main process: no heartbeat, and no take level (round 4: a live one ends the take itself).
         monkeypatch.setattr(group_module().CameraGroup, "_take_finished", lambda group: None)
         app.registry._heartbeat_stop.set()  # the heartbeat writer of the main process stops
-        stopped = time.monotonic()
+        app.registry._heartbeat_thread.join(timeout=5.0)
+        assert not app.registry._heartbeat_thread.is_alive(), "the heartbeat writer did not stop"
+        # The last beat 8 s ago: the first 8 s of a dead server need not pass in real time (ADR-J0T5, Q912). `took`
+        # is the age of the last beat, exact here (today's stop came 0 s to 1 s after the last beat).
+        last = time.perf_counter() - 8.0
+        app.registry.heartbeat_timestamp.value = last
         for worker in workers_:
             app.wait(lambda: not worker.is_alive(), "the camera ends", timeout=30)
-        took = time.monotonic() - stopped
+        took = time.perf_counter() - last
         app.group.take = None  # no take level: the main process is "dead"
-    assert 9.0 <= took <= 14.0, f"the cameras ended {took:.1f} s after the last heartbeat"
+    assert 9.9 <= took <= 14.0, f"the cameras ended {took:.1f} s after the last heartbeat"
     rows = []
     for camera_id in app.factory.camera_ids:
         lines = take_files(tmp_path)[camera_id][1].read_text(encoding="utf-8").splitlines()
@@ -1200,7 +1209,7 @@ def test_a_busy_main_process_does_not_look_dead(monkeypatch, tmp_path):
     synchronous call). The heartbeat comes from its own thread, so no camera ends, and the take goes on."""
     import asyncio
 
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process") as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process", warm_up_frames=20) as app:
         ready_app_steps(app)
         assert app.record_start(tmp_path).status_code == 200
 
@@ -1232,7 +1241,7 @@ def test_the_stop_costs_no_source_frame_before_the_last_rows(monkeypatch, tmp_pa
 
     monkeypatch.setattr(CameraOrchestrator, "pause", slow_pause)
     sidecar = sidecar_flags()
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False, warm_up_frames=20) as app:
         ready_app_steps(app)
         assert app.record_start(tmp_path).status_code == 200
         time.sleep(2.0)
@@ -1263,7 +1272,8 @@ def _slow_stop_take(monkeypatch, tmp_path, fps, delay):
 
     monkeypatch.setattr(CameraOrchestrator, "largest_gate_count", slow_largest)
     modes = ((640, 480, fps, 1, "MJPG"),)
-    with capture_app(monkeypatch, [FakeScript(modes=modes), FakeScript(modes=modes)], virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript(modes=modes), FakeScript(modes=modes)], virtual=False,
+                     warm_up_frames=20) as app:
         ready_app_steps(app, [app.config(cid, framerate=float(fps)) for cid in app.factory.camera_ids])
         assert app.record_start(tmp_path).status_code == 200
         time.sleep(1.0)
@@ -1278,8 +1288,9 @@ def _slow_stop_take(monkeypatch, tmp_path, fps, delay):
 def test_a_slow_stop_ends_each_camera_at_the_last_frame(monkeypatch, tmp_path, fps, delay):
     """Round 4, item 1: the stop reads and writes the last frame under its lock, so no camera decides a new frame
     between them: each sidecar has `number_of_frames` rows, and no warning other than `camera_gap` (a gap depends on
-    the pace: `test_a_slow_stop_has_a_gap_only_on_the_last_row`). Blocking (16.1)."""
-    summary, counts, warnings = _slow_stop_take(monkeypatch, tmp_path, fps, delay)
+    the pace: `test_a_slow_stop_has_a_gap_only_on_the_last_row`). Blocking (16.1). The two slow-stop tests check one
+    take of each `(fps, delay)` (`one_run`, ADR-B7YV)."""
+    summary, counts, warnings = one_run(("slow stop", fps, delay), lambda: _slow_stop_take(monkeypatch, tmp_path, fps, delay))
     assert counts == [summary["number_of_frames"]] * len(counts), (counts, summary["number_of_frames"])
     assert [w for w in warnings if w["code"] != "camera_gap"] == [], warnings
 
@@ -1292,7 +1303,7 @@ def test_a_slow_stop_has_a_gap_only_on_the_last_row(monkeypatch, tmp_path, fps, 
     """Fix lane 4 [HQE5] (recorder.md 8.1 step 1): a camera that waits at the gate during the hold of the stop loses the
     frames of its push source, so the last row of a camera can have `gap` (the Windows runner: `row=30 from=125
     to=131`). On a machine at its normal pace that is the only `camera_gap`."""
-    summary, _, warnings = _slow_stop_take(monkeypatch, tmp_path, fps, delay)
+    summary, _, warnings = one_run(("slow stop", fps, delay), lambda: _slow_stop_take(monkeypatch, tmp_path, fps, delay))
     last_row = f"row={summary['number_of_frames'] - 1} "
     assert [w for w in warnings if w["code"] == "camera_gap" and not w["detail"].startswith(last_row)] == [], warnings
 
@@ -1300,7 +1311,7 @@ def test_a_slow_stop_has_a_gap_only_on_the_last_row(monkeypatch, tmp_path, fps, 
 def test_the_stop_keeps_a_last_frame_that_a_camera_set(monkeypatch, tmp_path):
     """Round 4, item 1: a camera set the last frame of the take before the stop (the end with no take level).
     The stop keeps it: number_of_frames is that last frame minus the first frame."""
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False, warm_up_frames=20) as app:
         ready_app_steps(app)
         assert app.record_start(tmp_path).status_code == 200
         time.sleep(0.5)
@@ -1319,17 +1330,8 @@ def test_a_lost_heartbeat_ends_only_the_cameras(monkeypatch, tmp_path, during_ta
     camera process ends its own loop (no global kill flag), finishes its files and releases its camera; its
     status says "lost the server's heartbeat". The app stays up; a running take ends with a `take_error` and
     is not left running in the group; "apply again" opens the cameras again."""
-    armed = {"on": False}
-
-    class StallingEvent(threading.Event):
-        def wait(self, timeout=None):
-            if armed["on"] and threading.current_thread().name == "WorkerRegistry-Heartbeat":
-                armed["on"] = False
-                time.sleep(12.0)  # a long GIL hold, a debugger pause or a resume from sleep
-            return super().wait(timeout)
-
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process") as app:
-        app.registry._heartbeat_stop = StallingEvent()
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process", warm_up_frames=20) as app:
+        armed = stalling_heartbeat(app)
         ready_app_steps(app)
         if during_take:
             assert app.record_start(tmp_path).status_code == 200
@@ -1387,14 +1389,19 @@ def test_a_start_after_an_error_end_logs_the_unfetched_summary(monkeypatch, tmp_
 # ---------------------------------------------------------------------------
 
 def stalling_heartbeat(app):
-    """Replace the stop event of the heartbeat writer: when `armed["on"]` is set, its next wait sleeps 12 s."""
+    """Replace the stop event of the heartbeat writer: when `armed["on"]` is set, its next wait stalls the writer as a
+    12 s stall would. The writer moves its own last beat 8 s back and sleeps 4 s: the age goes from 8 s to 13 s, and
+    the stale part (10 s to 13 s) is that of a real 12 s stall. The first 8 s, which no camera may react to, need not
+    pass in real time (ADR-J0T5, Q912: same strength)."""
     armed = {"on": False}
+    beat = app.registry.heartbeat_timestamp
 
     class StallingEvent(threading.Event):
         def wait(self, timeout=None):
             if armed["on"] and threading.current_thread().name == "WorkerRegistry-Heartbeat":
                 armed["on"] = False
-                time.sleep(12.0)  # a long GIL hold, a debugger pause or a resume from sleep
+                beat.value -= 8.0  # the one writer: no beat comes between this and the next write
+                time.sleep(4.0)  # a long GIL hold, a debugger pause or a resume from sleep
             return super().wait(timeout)
 
     app.registry._heartbeat_stop = StallingEvent()
@@ -1410,7 +1417,7 @@ def test_a_request_while_the_heartbeat_is_stale_does_not_stop_the_group(monkeypa
     it). The main process reads only the flags of the group, not the heartbeat: an apply works or reports
     each failure in its response. After the heartbeat beats again, an apply opens the cameras again. (The
     pause case went with the public pause route, ADR-V8RS.)"""
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], virtual=False, warm_up_frames=20) as app:
         armed = stalling_heartbeat(app)
         ready_app_steps(app)
         time.sleep(1.0)
@@ -1469,7 +1476,7 @@ def test_a_heartbeat_that_comes_back_at_once_still_ends_the_camera_with_its_reas
         return check(**kwargs)
 
     monkeypatch.setattr(camera_group_ipc, "check_main_process_heartbeat", once_stale)
-    with capture_app(monkeypatch, [FakeScript()], virtual=False) as app:
+    with capture_app(monkeypatch, [FakeScript()], virtual=False, warm_up_frames=20) as app:
         ready_app_steps(app)
         camera_id = app.factory.camera_ids[0]
         stale["left"] = 1  # one stale read: the loop test sees it, any later read is fresh
@@ -1527,7 +1534,7 @@ def test_a_shutdown_during_a_take_ends_each_camera_process_within_its_bound(monk
     from skellycam.api.http.app.shutdown import shutdown_router
 
     monkeypatch.setattr(logging.Logger, "api", logging.Logger.info, raising=False)
-    with capture_app(monkeypatch, [FakeScript() for _ in range(3)], workers="process") as app:
+    with capture_app(monkeypatch, [FakeScript() for _ in range(3)], workers="process", warm_up_frames=20) as app:
         ready_app_steps(app)
         monkeypatch.setattr(manager_module, "_CAMERA_GROUP_MANAGER", app.manager)
         server = FastAPI()

@@ -280,6 +280,26 @@ def _wait_for_the_take_end_start(times_file, server, log, limit_s=60.0):
         time.sleep(0.05)
 
 
+def _wait_for_rows(take_folder, server, log, rows=10, limit_s=30.0):
+    """Wait until the timing sidecar of each of the 2 cameras of the take has `rows` rows: the take records. In place
+    of a fixed wait after the record start; the CSV is written with no buffer (camera_writer.py)."""
+    from skellycam.core.take_recorder import folder_files
+
+    deadline = time.monotonic() + limit_s
+    counts = []
+    while True:
+        try:
+            counts = [sum(1 for line in path.read_bytes().splitlines() if line[:1].isdigit())
+                      for path in (take_folder / folder_files.MEDIA).glob("*.csv")]
+        except OSError:  # a file in its first write on Windows: read it at the next pass
+            counts = []
+        if len(counts) == 2 and min(counts) >= rows:
+            return
+        assert server.poll() is None, f"the server ended before the take recorded: {log.read_text(errors='replace')[-3000:]}"
+        assert time.monotonic() < deadline, f"the take did not record {rows} rows of each camera: {counts}"
+        time.sleep(0.05)
+
+
 def _signal_the_server(server):
     """Ctrl-Break to the process group of the server on Windows (uvicorn takes SIGBREAK), SIGINT elsewhere."""
     if sys.platform == "win32":
@@ -338,7 +358,7 @@ def test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished(tmp_path):
         while (started := _http(port, "POST", "/skellycam/camera/group/all/record/start", body))[0] != 200:
             assert started[0] == 409 and time.monotonic() < deadline, started  # the cameras are not ready yet
             time.sleep(0.2)
-        time.sleep(1.5)
+        _wait_for_rows(recordings / "take", server, log)  # in place of a fixed wait of 1.5 s
         stopper = threading.Thread(target=lambda: stops.append(
             _http(port, "POST", "/skellycam/camera/group/all/record/stop", timeout=60.0)), daemon=True)
         stopper.start()

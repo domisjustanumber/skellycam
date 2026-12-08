@@ -29,7 +29,9 @@ import pytest
 
 from skellycam.tests.pace import bound, one_run
 from skellycam.tests.take_recorder.test_take_end_cancel import (
-    SERVER_CHILD, _http, _take_end_times, _wait_for_the_take_end_start)
+    SERVER_CHILD, _http, _take_end_times, _wait_for_rows, _wait_for_the_take_end_start)
+
+pytestmark = pytest.mark.recorder_slow  # each test makes a full run of the server, longer than 10 s (ADR-J0T5)
 
 SLOW_S = 12.0  # the wait of a take stop for its cameras: much longer than END_S
 HANG = -1.0  # the wait of a take stop hangs for ever
@@ -173,7 +175,7 @@ def _run(tmp_path, kind, phase, slow_s=SLOW_S, press="two"):
         while (started := _http(port, "POST", "/skellycam/camera/group/all/record/start", body))[0] != 200:
             assert started[0] == 409 and time.monotonic() < deadline, started  # the cameras are not ready yet
             time.sleep(0.2)
-        time.sleep(1.5)
+        _wait_for_rows(recordings / "take", server, log)  # in place of a fixed wait of 1.5 s
         tree = psutil.Process(server.pid).children(recursive=True)
         assert len(tree) >= 2, f"the camera processes did not start: {tree}"
         if phase == "stop":
