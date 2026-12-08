@@ -14,7 +14,10 @@ change.
    sleeps 4 s, then waits its 1 s as before. The age of the beat goes from 8 s to 13 s, and then the beat comes
    back. The stale part (10 s to 13 s) is the same as that of the real 12 s stall before. Only the first 8 s, in
    which no camera may react, do not pass in real time. Each assert stays. The check `heartbeat_age(app) > 10.0`
-   still fails for a timeout of 10 s or less, because the age starts at 8 s.
+   still fails for a timeout below 10 s, because the age starts at 8 s. No test patches
+   `HEARTBEAT_TIMEOUT_SECONDS`: it stays 10 s, as the user decided in
+   [ADR-J0T5, part Q1282](J0T5-decisions-of-the-user-on-the-test-speed-review.md). The tests only make the last
+   beat older.
 2. The dead server (`test_the_cameras_end_their_take_10_s_after_the_server_died`). The test stops the writer, joins
    its thread, asserts that the thread ended, and sets the last beat to 8 s ago. `took` is the age of the last
    beat when the cameras have ended. The bound is `9.9 <= took <= 14.0`. Before, `took` counted from the stop, and
@@ -65,7 +68,17 @@ change.
 
 ## Alternatives rejected
 
-- A set-back of 10 s: the stale-request check `heartbeat_age(app) > 10.0` could then not catch a timeout of 10 s or
-  less (the design review).
+- A set-back of 10 s: the stale-request check `heartbeat_age(app) > 10.0` could then not catch a timeout below
+  10 s (the design review).
 - Shorter fixed waits (the slow-stop take, the shutdown sleeps, the T-REC-44 sleeps): no poll keeps their checks.
-  They wait for the answer of the user.
+
+## Questions for the user
+
+1. Shorter fixed waits (the slow-stop take 1.0 s to 0.5 s, the shutdown sleeps to 0.3 s, the T-REC-44 sleeps):
+   about 10 s more. They are not built.
+2. `recorder_slow` on `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished`
+   (21 s) and on T-REC-31 (12 s). The approved item names only `test_second_ctrl_c.py`.
+3. No test shows that the control thread ends a hung camera process itself. A mutant without its `hard_end` call
+   (`camera_loop.py`, the hung branch of the control thread) passes T-REC-44, before and after this entry: the
+   fake hangs only `set_controls`, so the next pass of the loop ends the process. A fake hang that also blocks
+   the reads would cover it.
