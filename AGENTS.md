@@ -93,6 +93,8 @@ A run with no marker filter takes the test lock of the machine alone (skill
 The quick set is
 `uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not sample_data and not real_data"`.
 
+`uv run python tools/select_tests.py` prints the rows that a change matches and their commands.
+
 ### Test layout
 
 A folder tells what a test needs installed and what the test is about. A marker tells under what
