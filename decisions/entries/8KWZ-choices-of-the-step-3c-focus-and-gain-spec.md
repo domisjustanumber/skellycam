@@ -49,8 +49,10 @@ item n as [8KWZ n]. The user decided the open items in ADR-AP5N; where this entr
 34. Decided by the user: [ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) rule 10.
 35. Decided by the user: [ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) rule 11.
 36. Decided by the user: [ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) rule 12.
-37. The reopen keeps focus and gain through `close(keep=("focus", "gain"))` and the restore record; the open of a
-    reopen writes them only when the record dropped them (the camera changed its own state).
+37. The reopen keeps focus and gain through `close(keep=("focus", "gain"))`; their "before" state goes to the next
+    open on `keeper.kept_before` (memory of the camera process), with no value match. Each open, also a reopen,
+    writes a control only when its read differs from the wanted state ([ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)
+    rules 14, 16, 17).
 
 ## Reason
 
