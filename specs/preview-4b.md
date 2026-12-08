@@ -304,24 +304,30 @@ imports that name the `.ts` file, as the player module does [player 4.2].
 ### 5.2 The parser
 
 ```ts
-export const CAMERA_FRAME_VERSION = 1;
-export const CAMERA_FRAME_HEADER_SIZE = 48;
+export const CAMERA_FRAME_VERSION = 2;
+export const CAMERA_FRAME_HEADER_SIZE = 56;
 export interface CameraMessage {
   flags: number;             // u32 at offset 4
   frameNumber: bigint;       // i64 at offset 8, getBigInt64
   arrivalNs: bigint;         // i64 at offset 16, getBigInt64
   rotationCwDeg: 0 | 90 | 180 | 270;
   cameraId: string;          // ASCII at offset 32, up to the first NUL
+  groupFrame: bigint;        // i64 at offset 48, getBigInt64; -1: not yet known
   jpeg: Uint8Array | null;   // a view of the bytes after the header; null when flags & 0x0F
 }
 export function parseCameraMessage(data: ArrayBuffer): CameraMessage;   // throws Error(reason)
 ```
 
 - It reads the header of [4a 3.2] with one `DataView`, little-endian.
-- `frame_number` and `arrival_ns` are `BigInt` [4a 10 item 2].
+- `frame_number`, `arrival_ns` and `group_frame` are `BigInt` [4a 10 item 2].
+- Changed 2026-12-08: version 2 of [4a 3.2] adds `group_frame`, and the header has 56 bytes
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). A parser of version 1 refuses each version 2 message with its version text,
+  and a parser of version 2 refuses each version 1 message. Thus a UI and a server of different
+  versions show no image and write one `console.error` that names both versions. They never show a
+  wrong number.
 - It refuses a message and throws an `Error` that names the reason [agent 4]:
-  - `version` is not 1. The text holds both values [4a 3.3];
-  - the message is shorter than 48 bytes, or its length is not `48 + jpeg_len`;
+  - `version` is not 2. The text holds both values [4a 3.3];
+  - the message is shorter than 56 bytes, or its length is not `56 + jpeg_len`;
   - `rotation_cw_deg` is not 0, 90, 180 or 270;
   - `camera_id` is empty.
 - `PreviewTiles` catches the error. It writes one `console.error` for each reason and connection,
@@ -353,7 +359,8 @@ export class PreviewTiles {
 
 State for each camera: `pending` (the newest camera message not yet given to the tile), `busy`
 (one tile update in flight), the overlay values, `overlayChanged`, the last label and mark, and the
-frame number of the last drawn frame (`null` before the first frame).
+group frame of the last drawn frame (`null` before the first frame, and `null` when its
+`groupFrame` is -1) ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
 
 Rules:
 
@@ -373,8 +380,8 @@ Rules:
    did not decode (6.1).
 5. **An overlay change with no new frame.** At `tick`, for a camera with a tile, `busy` false, no
    `pending` message and `overlayChanged`: set `busy`, call `tile.update` with `jpeg: null` and the
-   current overlay. Its `label.frame` is the frame number of the last drawn frame, or `null` before
-   the first frame [Q1]. When it resolves, clear `busy`. No ready message. No `onDrawn`. A frame
+   current overlay. Its `label.frame` is the group frame of the last drawn frame, or `null` before
+   the first frame [Q1] and when that `groupFrame` is -1. When it resolves, clear `busy`. No ready message. No `onDrawn`. A frame
    update also carries the current overlay and clears `overlayChanged`.
 6. **The display drives the draws.** The provider calls `tick` in a `requestAnimationFrame` loop,
    as today's loop does. Thus a tile draws at most one camera message for each display refresh. The
@@ -416,13 +423,20 @@ The update of rule 3 of 5.3:
 |---|---|
 | `jpeg` | `message.jpeg` (`null` for a flagged message) |
 | `rotationCwDeg` | `message.rotationCwDeg`, from the header [E, 4a 3.3] |
-| `label` | `{ frame: Number(message.frameNumber), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0 }` [agent 6, Q5]; in an overlay update before the first frame, `frame: null` [Q1] |
+| `label` | `{ frame: message.groupFrame < 0n ? null : Number(message.groupFrame), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0 }` [agent 6, Q5] ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)); in an overlay update before the first frame, `frame: null` [Q1] |
 | `rateText` | `<mean_frames_per_second to 1 decimal> fps` from `delivered_framerate` [4a 6.2]: the "Captured" rate (5.8); `null` when it is `null` [agent 7, A3] |
 | `cameraState` | `status.state` of `app_state`, when it is one of the eight states; else `null` [A4] |
 | `mark` | `{ kind: 'flagged' }` when `flags & 0x0F`; else `null` [P4] |
 | `receivedAtMs` | `now()` of `PreviewTiles` at the `receive` of the message; absent in an overlay update (`capture-timings.md` 7) |
 
-- `Number(frameNumber)` is exact up to 2^53. A frame number of a camera does not reach it.
+- `Number(groupFrame)` is exact up to 2^53. A group frame does not reach it.
+- **The group frame** ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). The request of the user of 2026-12-08: "it changes by one or two each
+  time - I want the preview to show the group frame number" [U]. The frame part of the label is the
+  group frame of [4a 3.3], not the ring frame number. The cameras of a group have the same group
+  frame at one gate round, so two tiles that draw frames of the same round show the same number.
+  Each tile draws its own newest frame (rule 3 of 5.3), so two tiles can still show numbers that
+  differ by the frames between their draws. While `groupFrame` is -1 (the camera has not joined the
+  gate [ring 7.9]), the label has no frame part.
 - **The camera list label** [Q5] [agent 20]. It is `Camera <number> · <name>`, for example
   `Camera 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
   (`CameraTreeItem.tsx`: `Camera {camera.index}`, then `{camera.name}`). `<number>` and `<name>`
@@ -446,11 +460,11 @@ What a tile shows:
 |---|---|
 | Before the first frame | Black, with the state (for example `starting`) and the label with no frame part [Q1]. |
 | A frame | The image, turned by its rotation, with the label, the rate text and the state [player 8.4]. |
-| A flagged frame | The last image stays. The mark "flagged frame" shows. The frame part is the number of the flagged frame. The next good frame removes the mark [P4, 4a 10 item 4]. |
+| A flagged frame | The last image stays. The mark "flagged frame" shows. The frame part is the group frame of the flagged frame. The next good frame removes the mark [P4, 4a 10 item 4]. |
 | `adjusting` (the exposure search of the camera) | The image at full brightness. Nothing dims it. The search box "Auto setting exposure..." of 5.6 shows in the middle until the state changes (the request of the owner of 2026-12-08, [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md)). |
 | `failed` before any frame | Black, with `failed`, the label with no frame part [Q1] and the red error box of 5.6 in the middle [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md). |
 | `dead`, or `failed` after frames | The last image stays, with `dead` or `failed` and the red error box of 5.6 in the middle [ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md). The rate text goes away when `delivered_framerate` becomes `null`. |
-| A ring recreated (a mode change, "apply again", "Update Cameras" [demo]) | The frames of the new ring show. Their frame numbers start again at 0 [4a 4.4]. |
+| A ring recreated (a mode change, "apply again", "Update Cameras" [demo]) | The frames of the new ring show. Their ring frame numbers start again at 0 [4a 4.4]. The frame part continues with the group frame of the new ring ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). |
 | The camera leaves `app_state` | The tile leaves the grid and closes. |
 | The connection drops; `WebSocketConnection` tries again (`RECONNECTING`) | Each tile keeps its last image and overlay. |
 | The connection is `DISCONNECTED` or `FAILED` | The provider clears its camera lists, as it clears today's list, and also the frame rate store and its kept overlay values [Q872]. The grid shows its empty state. |
@@ -799,8 +813,9 @@ frames each second on each of 8 tiles during a scrub [M ADR-1ACK evidence].
   `--check` compares the tracked file with a new output, and writes nothing. Each case has its input
   fields (64-bit values as decimal strings) and the message as hex. Cases: the example of [4a 3.2];
   a `FLAGGED` read with flags 0x04; an `OVERSIZE` read; flags 0x30 with rotation 270; a
-  16-character camera id; `frame_number` 2^53 + 1 and `arrival_ns` 2^63 − 1. The JPEG bytes are
-  synthetic, not a camera frame.
+  16-character camera id; `frame_number` 2^53 + 1 and `arrival_ns` 2^63 − 1. Each case has a
+  `first_group_frame` input; the flagged case has -1, so its `group_frame` is -1
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). The JPEG bytes are synthetic, not a camera frame.
 - **Barcode JPEGs.** `skellycam/tests/preview/barcode_jpegs.py` makes the JPEGs of the fake rings
   with `cv2.imencode`: noise, and the barcode of `skellycam-ui/src/player/tests/fixtures/jpeg.ts`
   (`barcodeBits`, `BARCODE_Y`, `CELL`: the camera number in 4 bits, then the frame number modulo
@@ -812,7 +827,10 @@ frames each second on each of 8 tiles during a scrub [M ADR-1ACK evidence].
   chooses, and prints the port. Never 53117. It has two modes:
   - **fake rings** (the default): the fake manager of `skellycam/tests/preview/preview_helpers.py`
     with a `to_state_dict` that gives a scripted `app_state` (with `camera_index` and
-    `camera_name` in each config); the writers in a second process; the barcode JPEGs.
+    `camera_name` in each config); the writers in a second process; the barcode JPEGs. The writer
+    process counts its write rounds. Each ring stores the count of the round of its first write as
+    its `first_group_frame` [ring 7.9], so all rings of one round have the same group frame, also a
+    ring added or restarted later ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
   - **capture fakes**: a real `CameraGroupManager` and `CameraGroup` with the fake sources of
     `skellycam/tests/capture/`, as `capture_app` of `capture_session.py` makes them. Its
     `app_state` is the real `to_state_dict`.
@@ -996,7 +1014,8 @@ React, no server, no timer wait (the test resolves the promises of its fake tile
 - File: `skellycam-ui/src/services/server/preview/tests/unit/camera-message.test.ts`.
 - Set-up: `camera-messages.json` of T-PRV-25; the real `parseCameraMessage`.
 - Steps: parse each case.
-- Pass: each field equals its case: `frameNumber` and `arrivalNs` as `BigInt`, also above 2^53;
+- Pass: `CAMERA_FRAME_VERSION` is 2 and `CAMERA_FRAME_HEADER_SIZE` is 56; each field equals its
+  case: `frameNumber`, `arrivalNs` and `groupFrame` as `BigInt`, also above 2^53;
   `jpeg` is `null` for the two flagged cases and equals the bytes for the others; the camera id has
   no NUL.
 - Must not: convert the 64-bit values to `number` before the compare.
@@ -1006,7 +1025,7 @@ React, no server, no timer wait (the test resolves the promises of its fake tile
 - File: `skellycam-ui/src/services/server/preview/tests/unit/camera-message.test.ts`.
 - Set-up: the real `parseCameraMessage` and `PreviewTiles` with a fake tile and a fake `sendReady`;
   `console.error` replaced by a recorder.
-- Steps: change a fixture case: `version` 0 and 2; 47 bytes; a length one byte too long and one too
+- Steps: change a fixture case: `version` 0 and 1 (changed 2026-12-08 from 0 and 2 ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md))); 55 bytes; a length one byte too long and one too
   short; `rotation_cw_deg` 45; an empty camera id. Give each to `PreviewTiles.receive` two times.
 - Pass: each throws in `parseCameraMessage` with its reason (the version text names both values);
   `receive` writes no second `console.error` for the same message; the seven messages write 4 to 7
@@ -1162,6 +1181,25 @@ order [Q5, Q7].
   left; the state box starts 28 CSS px from the left edge; with a time part, the time part keeps the bottom
   right and the rate text is one line above it, at the right.
 
+**T-PRV-71** (unit). The label shows the group frame (5.4) ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
+
+- File: `skellycam-ui/src/services/server/preview/tests/unit/preview-tiles-group-frame.test.ts`.
+- Set-up: `PreviewTiles` with a fake tile, as T-PRV-34; messages of the test helper with `frame_number` and
+  `group_frame` set apart.
+- Steps: a message with `frame_number` 3 and `group_frame` 1003; a flagged message with 4 and 1004; an overlay
+  change; a message with `frame_number` 5 and `group_frame` -1; an overlay change.
+- Pass: the labels have `frame` 1003, 1004 (with the mark `flagged`), 1004 (the overlay update), `null`, `null`.
+  Catches: the ring frame number in the label, -1 shown as a number.
+
+**T-PRV-72** (unit). Two cameras show the same number for the same group frame (5.4) ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
+
+- File: `skellycam-ui/src/services/server/preview/tests/unit/preview-tiles-group-frame.test.ts`.
+- Set-up: `PreviewTiles` with two fake tiles A and B.
+- Steps: A gets `frame_number` 12 with `group_frame` 512 (`first_group_frame` 500); B gets `frame_number` 2 with
+  `group_frame` 512 (`first_group_frame` 510). Then A gets 13 with 513 and B 3 with 513.
+- Pass: the labels of A and B have the same `frame` at each step: 512, then 513. Catches: a label from the ring
+  frame number (12 and 2).
+
 #### UI component tests
 
 Each component test runs with `npm run test:player:browser` in `player-windows`, `player-linux`
@@ -1223,7 +1261,10 @@ test falls back to a pixel read-back.
 - Pass: the grid cells are in the order of the list numbers, in the DOM and on the screen (B, C, A;
   then D, B, C, A after D is added; then D, C, A) [Q833]; D gets a tile
   that the observer reads within 2 s; B's tile leaves the grid; A's tile shows the frames of the new
-  ring (the kept overlay frame starts again at a low number); the other cameras continue; each grid cell has a
+  ring: within 3 s the kept overlay frame of A is 30 or more above its value at the restart (the old ring is
+  closed at the restart, so only the new ring can give these frames); the kept overlay frame of A is not below its
+  value before the restart, and it is within 10 of the frame of C, read in the same call (the group frame continues;
+  changed 2026-12-08 from "starts again at a low number" ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md))); the other cameras continue; each grid cell has a
   transition duration of 0 s [Q895].
 - Must not: change the layout by a drag during the test.
 
@@ -1299,6 +1340,17 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
   left corner of the tile, is the top element at its centre and has the opacity 1 with no hover; Enter unticks B;
   the click unticks A.
 
+**T-PRV-73** (component). The tiles of a group show the group frame (5.4) ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
+
+- File: `skellycam-ui/src/components/camera-views/tests/browser/preview.spec.ts`.
+- Set-up: fake rings at 30 fps; cameras A and B from the start.
+- Steps: after 2 s, add camera C. Wait until C has drawn. Read the kept overlays of A, B and C in one call, five
+  times, 200 ms apart, and the written counts of the server.
+- Pass: the written count of A is 45 or more above that of C (C has a lower ring frame number); in each read, the
+  overlay frames of B and C are within 10 of the frame of A. Catches: the ring frame number in the label (C would
+  be 45 or more below A).
+- Must not: compare the frames of two different reads.
+
 #### Benchmarks
 
 Each benchmark runs by hand on the Windows test machine with
@@ -1336,8 +1388,8 @@ the rotation of the tile, and T-PRV-36 tests that the rotation reaches the tile.
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
 | T-PRV-25 to T-PRV-31 | runs | runs | runs |
-| T-PRV-32 to T-PRV-42, T-PRV-53 | runs | runs | runs |
-| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55 | runs | runs, under `xvfb-run` | runs |
+| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-71, T-PRV-72 | runs | runs | runs |
+| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-73 | runs | runs, under `xvfb-run` | runs |
 | T-PRV-49 | runs | not run: no one has verified that a hidden window under `xvfb-run` stops `requestAnimationFrame` [NV] [Q885] | not run: the same for the macOS runner [NV] |
 | T-PRV-51, T-PRV-52 | runs (test machine, by hand) | owed | owed |
 
@@ -1391,9 +1443,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc): 7.
-- UI: T-PRV-32 to T-PRV-42, T-PRV-53 and T-PRV-56 to T-PRV-58 (unit): 15. T-PRV-43, T-PRV-44, T-PRV-47 to
-  T-PRV-50, T-PRV-55 and T-PRV-59 to T-PRV-61 (component): 10.
-- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 34. T-PRV-45 and T-PRV-46 are cut.
+- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-71 and T-PRV-72 (unit): 17. T-PRV-43,
+  T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-61 and T-PRV-73 (component): 11.
+- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 37. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).
 - The npm script `test:player:unit` adds the globs
