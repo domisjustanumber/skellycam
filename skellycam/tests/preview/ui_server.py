@@ -135,7 +135,9 @@ def writer_main(commands, replies, width, height, fps, target_bytes):
                 replies.put(("ok", dict(written)))
                 continue
             replies.put(("ok", None))
-        arrival = time.perf_counter_ns()
+        # The scheduled time of this round, as a hardware timestamp: a late wake-up on a loaded machine does not
+        # change the rate that the relay measures (T-PRV-43; Q1292, decision of the user)
+        arrival = round(next_t * 1e9)
         for camera_id, cam in cams.items():
             if not cam["active"]:
                 continue
