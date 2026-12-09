@@ -27,7 +27,8 @@ function plan(): TakePlan {
     return p;
 }
 
-/** The old code path: the same take with `skellyfileformat` in each file that names the format. */
+/** The same take with `skellyfileformat` in place of `skellyspecs` in each file that names the format. This is not
+ * the old writer: the manifest keeps each `sha256` of the new-name files, which the reader does not check. */
 function toOldName(dir: string): void {
     const files = [...readdirSync(dir).filter(n => n.endsWith('.json')), ...readdirSync(path.join(dir, MEDIA))
         .filter(n => n.endsWith('.csv')).map(n => `${MEDIA}/${n}`)];

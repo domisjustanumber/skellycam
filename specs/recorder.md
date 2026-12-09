@@ -746,13 +746,14 @@ The content of the recording info of phase 3 [cap 11.6] goes to these places:
 
 Before 2026-12-02 the writer wrote `skellyfileformat` in place of `skellyspecs` in each file of a
 take (skellyspecs ADR-6PNN). A take that differs from the format of today only by this name opens and
-plays as it is, as a take of the new name (Q1395, [ADR-XCX0](../decisions/entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md)). No code
+plays as it is, as a take of the new name (Q1395, [ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md); the choices of the lane are in
+[ADR-XCX0](../decisions/entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md)). No code
 changes such a take. No message tells the user about the name. This replaces the conversion of Q1124
 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)): the converter is deleted.
 
 - "Only by the name" means these differences, and no other:
-  - The first member name of each JSON file at the root of the take (the manifest and the capture
-    info) is `skellyfileformat`.
+  - The manifest and the capture info have the member `skellyfileformat` in place of the member
+    `skellyspecs`. The reader accepts this member at any position, as it accepts `skellyspecs`.
   - The first line of each video sidecar starts with `# skellyfileformat=`.
   - The `sha256` of the capture info in the manifest is the SHA-256 of that file as the writer wrote
     it, with the old name [SFF-723].
@@ -1428,7 +1429,7 @@ commit, with the connection tests of 12.2, does these steps:
     sends a new-format folder to it before any call to the old video endpoints [agent 33]. Old
     recordings do not change. A folder whose manifest has `"skellyfileformat": "recording_manifest"`
     is a take with the old in-file name (6.10). It gets the same list entry and the same HTTP 409
-    as a take of the new name, with no other member and no other text ([ADR-XCX0](../decisions/entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md), Q1395).
+    as a take of the new name, with no other member and no other text ([ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md), Q1395).
 15. **Deletions** of 8.3, after a search for each caller.
 
 The tests of `windows-capture.md` that change are in section 14.
@@ -1595,12 +1596,12 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-51 | connection | A take ends with a write error; no stop request; then a record start. | `take_state` stays `"ended_with_error"` until the record start, which gives `"recording"` and `ended_take_summary` null; a stop request after that ends the new take normally; a record start that gets 409 before it, or that fails after `start_take` (HTTP 500), keeps `"ended_with_error"` and the summary (8.4). |
 | T-REC-49 | connection | List the playback recordings with one old recording and one new take; ask for the videos of the new take. | Both are listed; the new take has `needs_new_player: true`; the old video list endpoint gives HTTP 409 with the mark text for it; no endpoint of the take folder itself is blocked [C7]. |
 | T-REC-52 | unit | Write a take with two cameras. | The first member of the manifest and of the capture info is `skellyspecs`; the first line of each sidecar is `# skellyspecs=video_timing`; no file of the take holds the bytes `skellyfileformat` [SFF-702, SFF-742, CY2V]. |
-| T-REC-53 | unit | List the playback recordings with a take whose manifest has `skellyfileformat` and a take of the new name; ask for the video list and a stream of each. | The two entries have the same members, with `needs_new_player: true`; no entry has `open_error` or a text about a conversion; each endpoint gives HTTP 409 with "needs the new player"; no file of the old take changes (6.10, XCX0). |
-| T-REC-54 | - | Retired: the converter is deleted (6.10) [XCX0, Q1395]. | - |
-| T-REC-55 | - | Retired: the converter is deleted (6.10) [XCX0, Q1395]. | - |
-| T-REC-56 | - | Retired: the converter is deleted (6.10) [XCX0, Q1395]. | - |
-| T-REC-57 | - | Retired: the converter is deleted (6.10) [XCX0, Q1395]. | - |
-| T-REC-58 | - | Retired: the converter is deleted (6.10) [XCX0, Q1395]. | - |
+| T-REC-53 | unit | List the playback recordings with a take whose manifest has `skellyfileformat` and a take of the new name; ask for the video list and a stream of each. | The two entries have the same members, with `needs_new_player: true`; no entry has `open_error` or a text about a conversion; each endpoint gives HTTP 409 with "needs the new player"; no file of the old take changes (6.10, H606). |
+| T-REC-54 | - | Retired: the converter is deleted (6.10) [H606, Q1395]. | - |
+| T-REC-55 | - | Retired: the converter is deleted (6.10) [H606, Q1395]. | - |
+| T-REC-56 | - | Retired: the converter is deleted (6.10) [H606, Q1395]. | - |
+| T-REC-57 | - | Retired: the converter is deleted (6.10) [H606, Q1395]. | - |
+| T-REC-58 | - | Retired: the converter is deleted (6.10) [H606, Q1395]. | - |
 | T-REC-59 | unit | Open the MKV writer of 6.3 directly, with no camera process. Mux 12 JPEGs of 320x240 below 4 KiB, so that no cluster ends at a keyframe. Read the file on disk after `start_encoding` and after each `mux`. The writer stays open. | After `start_encoding`, the header is on disk. After the `mux` of block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. Without `cluster_size_limit=1` or with `flush_packets` `"0"`, the test fails. Removing `flush_packets` changes no write with PyAV 19.0.2 and libavformat 63.1.102: the default -1 acts as 1 (measured on Windows only; [NV] on each other OS). Thus T-REC-33, with its source-text check, guards the presence of `flush_packets` [[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5, Q1289; review B1, S5]. |
 
 ### 12.3 Conformance check against skellyspecs
@@ -1690,7 +1691,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | C5 | T-REC-21, T-REC-22, T-REC-48 |
 | C6 | T-REC-21, T-REC-22, T-REC-48 |
 | C7 | T-REC-49, T-REC-53 |
-| Q1123, Q1124 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)); Q1395 ([ADR-XCX0](../decisions/entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md)) | T-REC-37, T-REC-52, T-REC-53 |
+| Q1123, Q1124 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)); Q1395 ([ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md)) | T-REC-37, T-REC-52, T-REC-53 |
 | 8.4 ([ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md)) | T-REC-50, T-REC-51 |
 | Q1289 ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5) | T-REC-59 |
 
