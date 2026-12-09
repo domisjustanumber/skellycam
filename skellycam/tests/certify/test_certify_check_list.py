@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from skellycam.tests.certify.test_certify import CATALOG, product
+from skellycam.tests.capture.capture_session import capture_app
+from skellycam.tests.certify.test_certify import CATALOG, good, product, run_with
 
 REPO = Path(__file__).resolve().parents[3]
 LIST = REPO / "specs" / "certify-checks.yaml"
@@ -138,3 +139,14 @@ def test_t_cert_262_each_entry_is_known_to_the_code_at_its_levels():
         if (entry["built"] or levels) and levels != set(entry["level"]):
             wrong.append((entry["name"], sorted(levels), entry["level"]))
     assert not wrong, wrong
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_t_cert_262_each_name_that_a_fake_run_writes_matches_a_built_entry(monkeypatch, tmp_path, level):
+    """T-CERT-262, C 5.7 first test, on the rows that a run really writes: a run of two good fakes on the backend of
+    this system; each name of `checks` and `cleanup` matches an entry with `built: true` of the level."""
+    with capture_app(monkeypatch, [good(), good()]) as app:
+        report = run_with(app, tmp_path, level=level)
+    names = [row["name"] for row in report["checks"] + report.get("cleanup", [])]
+    missing = sorted(name for name in names if not [e for e in matching(name, True) if level in e["level"]])
+    assert names and not missing, missing

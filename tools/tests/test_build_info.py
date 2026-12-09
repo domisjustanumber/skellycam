@@ -216,9 +216,10 @@ def test_the_installer_build_carries_the_file():
 
 
 def test_require_ends_with_an_error_when_git_gives_no_commit(monkeypatch):
-    monkeypatch.setattr(build_info, "build_info", lambda root, run=None: None)
-    assert build_info.main(["--require"]) == 1
-    assert build_info.main([]) == 0
+    for value in (None, False):  # False: the commit holds no rule file (3.7)
+        monkeypatch.setattr(build_info, "build_info", lambda root, run=None: value)
+        assert build_info.main(["--require"]) == 1
+        assert build_info.main([]) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -249,10 +250,24 @@ def test_t_cert_202_each_shared_case(case, tmp_path):
         assert case["expected"] == "no-rule"
         (tmp_path / "certify-tree-rule.toml").write_text(rule_text(3), encoding="utf-8")
         fake = Fake(b"\n" + COMMIT.encode() + b"\n", b"")
-        assert build_info.build_info(tmp_path, popen=fake) is None
+        assert build_info.build_info(tmp_path, popen=fake) is False
         assert len(fake.calls) == 2
         return
     assert build_info.judge(*case_inputs(case)) is case["expected"]
+
+
+def test_t_cert_202_no_rule_file_in_the_commit_copies_no_build_file(tmp_path):
+    """T-CERT-202 (3.7): git answers and the commit holds no rule file, or a folder or a submodule at its path: no
+    value, and `write` does not copy the build file of the source tree, which can be of another commit."""
+    (tmp_path / "skellycam").mkdir()
+    (tmp_path / "skellycam" / "build_info.json").write_text(json.dumps({"commit": "f" * 40, "tree_modified": False}),
+                                                            encoding="utf-8")
+    for record in (b"", b"040000 tree " + b"ab" * 20 + b"\tcertify-tree-rule.toml\0",
+                   b"160000 commit " + b"ab" * 20 + b"\tcertify-tree-rule.toml\0"):
+        call1 = b"\n" + COMMIT.encode() + b"\n"
+        assert build_info.build_info(tmp_path, popen=Fake(call1, record)) is False, record
+        assert build_info.write(tmp_path / "lib", tmp_path, popen=Fake(call1, record)) is None, record
+        assert not (tmp_path / "lib").exists(), record
 
 
 def test_t_cert_203_real_git(tmp_path, clean_git):
@@ -295,7 +310,7 @@ def test_t_cert_203_real_git(tmp_path, clean_git):
     reset()
     real_git(root, "rm", "-q", "certify-tree-rule.toml")
     real_git(root, "commit", "-q", "-m", "no rule")
-    assert state() is None, "no rule file in the commit"
+    assert state() is False, "no rule file in the commit"
     assert build_info.write(tmp_path / "no-rule", root) is None
 
 

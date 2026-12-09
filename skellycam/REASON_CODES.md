@@ -24,7 +24,7 @@ The common codes of the contract keep the meaning of the contract (section 5.3):
 | `no-version` | `package.version` is not a SemVer version. |
 | `no-commit` | `package.commit` is not known. |
 | `modified-tree` | `package.tree_modified` is not `false`. |
-| `tree-not-checked` | `package.tree_modified` is `false`, but no check of this run proved it: `package.tree_check` is not `git`. |
+| `tree-not-checked` | `package.tree_modified` is `false`, but no check of this run proved it: `package.tree_check` is not `git`, `record` or `manifest`. |
 
 ## Codes of skellycam
 

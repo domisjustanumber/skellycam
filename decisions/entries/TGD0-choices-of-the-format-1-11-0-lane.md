@@ -24,12 +24,15 @@ choices. Each one waits for the user.
 3. **The test of the list.** T-CERT-262 has its own small reader of the fixed form, and a strict pattern for each
    placeholder (`<label>`, `<model>`, `<base>`, `<w>`, `<h>`, `<format>`). It reuses no older test.
 4. **The rule file in the commit.** Call 1a is `ls-tree -z --full-tree HEAD -- certify-tree-rule.toml`. Call 1b
-   is `cat-file blob <id>`. No record of call 1a gives `null`, `null` and the word `no-rule`. The build tool runs
-   call 1a and no call 1b; a commit with no rule file is "no answer" for it.
+   is `cat-file blob <id>`. No `blob` record of call 1a (no record, or a folder or a submodule at the path)
+   gives `null`, `null` and the word `no-rule`: the commit holds no rule file. The build tool runs call 1a and no
+   call 1b; a commit with no rule file gives no value, and the tool then copies no build file, because that file
+   can be of another commit.
 5. **`tree_check`.** `git` when git gave the value, `build-file` when the build file gave it, `none` when
    `tree_modified` is `null` (also for `no-rule` and `skipped`).
 6. **`tree_rule`.** `package.tree_rule` is the sha256 of the bytes of call 1b when they are a valid rule file,
-   else `null`. Only a source checkout writes it. `details.tree_rule` keeps the rule version.
+   else `null`. Only a read of the commit (`git` or `no-rule`) writes it; a read that did not reach the commit
+   leaves it out. `details.tree_rule` keeps the rule version.
 7. **The small format changes.** `tree-not-checked` for a `false` that is not from git; `memory_bytes` in whole
    MiB; the option `setups=None` of `certify()` and `certify_plan()`, which changes nothing, and `"setups": []`
    in the plan.
@@ -40,8 +43,9 @@ choices. Each one waits for the user.
 
 ## Reason
 
-The contract makes the list, the tree fields and the schema id necessary for a valid 1.11.0 report. Each choice
-is the smallest change that keeps the old rules true. A larger change, for example a new order of the camera
+The contract makes the list, the `tree-not-checked` rule and the schema id necessary for a valid 1.11.0
+report. `tree_check` and `tree_rule` are optional; the lane writes them because they cost little and tell the
+reader the source of `tree_modified`. Each choice is the smallest change that keeps the old rules true. A larger change, for example a new order of the camera
 names or a new count of `total`, changes visible behaviour, so the owner decides it.
 
 ## Consequences

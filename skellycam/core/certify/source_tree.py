@@ -197,13 +197,11 @@ def read(root) -> tuple:
         if len(lines) != 2 or lines[0] or not COMMIT.fullmatch(lines[1]):
             return None, None, None, "not-top", None
         commit = lines[1]
-        record = text(["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE])  # call 1a
-        if not record:
-            return commit, None, None, "no-rule", None  # rule 7: the commit holds no rule file
-        blob, sha = BLOB.fullmatch(record), None
-        if blob:  # call 1b
-            committed = _call(root, ["cat-file", "blob", blob[1]], deadline)
-            sha = hashlib.sha256(committed).hexdigest() if parse_rule(committed) is not None else None
+        blob = BLOB.fullmatch(text(["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE]))  # call 1a
+        if not blob:  # rule 7: no record, or a folder or a submodule at the path, is no rule file in the commit
+            return commit, None, None, "no-rule", None
+        committed = _call(root, ["cat-file", "blob", blob[1]], deadline)  # call 1b
+        sha = hashlib.sha256(committed).hexdigest() if parse_rule(committed) is not None else None
         rule = load_rule(root)
         if rule is None:
             return commit, True, None, "git", sha

@@ -1669,11 +1669,11 @@ def _report(level, created, out, backend, skip_git=False) -> dict:
     version = _version()
     context = out["context"]
     commit, tree_modified, tree_rule, tree_read, rule_sha256 = build_values(BUILD_INFO, skip_git)  # 3.5.16: outside
-    # the budget; 3.7: `tree_check` says which source gave the value, and only a source checkout writes `tree_rule`
+    # the budget; 3.7: `tree_check` says which source gave the value
     tree_check = "none" if tree_modified is None else "git" if tree_read == "git" else "build-file"
     package = {"name": "skellycam", "version": version, "commit": commit, "tree_modified": tree_modified,
                "tree_check": tree_check}
-    if tree_read != "build-file":
+    if tree_read in ("git", "no-rule"):  # only a read of the commit knows whether it holds a valid rule file
         package["tree_rule"] = rule_sha256
     evidence = evidence_reasons(version, commit, tree_modified, tree_check, out["reasons"])
     report = {

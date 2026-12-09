@@ -434,6 +434,29 @@ def test_t_cert_194_the_rule_file(repo, count_calls):
         rule.write_text(rule_text(3), encoding="utf-8")
 
 
+def test_t_cert_194_a_committed_rule_file_that_is_not_valid(clean_git):
+    """T-CERT-194 (3.7): a commit whose rule file does not parse gives `true` and no sha256, also when the tree holds
+    the same bytes."""
+    root = clean_git / "broken"
+    root.mkdir()
+    make_repo(root, rule=False)
+    write(root, {"certify-tree-rule.toml": "[shared\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "broken rule")
+    assert tree().read(root) == (git(root, "rev-parse", "HEAD"), True, None, "git", None)
+
+
+def test_t_cert_194_a_record_that_is_not_a_blob(monkeypatch, tmp_path):
+    """T-CERT-194 (3.5.16 rule 7): a folder or a submodule at the path of the rule file in the commit is no rule file:
+    `null`, `null` and `no-rule`, and only calls 1 and 1a run."""
+    root = fake_root(tmp_path)
+    for record in (f"040000 tree {BLOB}\tcertify-tree-rule.toml\0", f"160000 commit {BLOB}\tcertify-tree-rule.toml\0"):
+        with monkeypatch.context() as patch:
+            fake = FakeGit(patch, [CLEAN[0], record.encode()])
+            assert tree().read(root) == (COMMIT, None, None, "no-rule", None), record
+        assert len(fake.calls) == 2, record
+
+
 def test_t_cert_195_the_index_does_not_change(repo):
     """T-CERT-195: a stat-dirty file and a CRLF copy; the read writes nothing in `.git/index`."""
     root, _ = repo
@@ -694,6 +717,7 @@ def test_t_cert_210_the_budget_a_cancel_and_an_abandon(monkeypatch, tmp_path):
         assert fake.calls == [], stop
         assert (report["package"]["commit"], report["package"]["tree_modified"]) == (None, None), stop
         assert (report["details"]["tree_rule"], report["details"]["tree_read"]) == (None, "skipped"), stop
+        assert "tree_rule" not in report["package"], stop  # 3.7: git did not read the commit
 
 
 def test_t_cert_263_format_1_11_0(monkeypatch, tmp_path):
@@ -715,6 +739,14 @@ def test_t_cert_263_format_1_11_0(monkeypatch, tmp_path):
         assert "tree-not-checked" not in reasons, name
         assert ("modified-tree" in reasons) is (value is not False), name
     assert report["details"]["tree_read"] == "no-rule"
+    failures = [("no-git", [FileNotFoundError("git")]), ("git-failed", [(b"", 128)]),
+                ("git-timed-out", ["hang"]), ("not-top", [b"junk\n"])]
+    for word, answers in failures:  # 3.7: git did not read the commit, so no `tree_rule`
+        with monkeypatch.context() as patch:
+            FakeGit(patch, answers)
+            report = quick_no_camera(tmp_path / word)
+        assert report["details"]["tree_read"] == word
+        assert report["package"]["tree_check"] == "none" and "tree_rule" not in report["package"], word
     installed = tmp_path / "installed" / "skellycam" / "build_info.json"
     for name, build, (check, value) in (("build file false", True, ("build-file", False)),
                                         ("no build file", False, ("none", None))):

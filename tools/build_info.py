@@ -1,13 +1,14 @@
 """The build file of skellycam (specs/certify.md 3.5.2, 3.5.15 P7, 3.5.16) [ADR-0Z6Q items 6 and 16, ADR-056Z Q647].
 
 Each build carries `skellycam/build_info.json`, `{"commit": "<40 hex>", "tree_modified": <bool>, "tree_rule":
-"<version>"}`. The values come from git at build time, with calls 1, 1a, 2, 3 and 4 and the tree rule of 3.5.16 on the source
-root (`judge`, a copy of the rule of `skellycam/core/certify/source_tree.py`: no file in `tools/` imports the
-product; the shared cases of `certify-tree-rule-cases.toml` keep the two copies equal). A commit comes only from the
-git work tree whose top is the source root; a source tree inside another repository gives none. A commit with no
-rule file (call 1a gives no record) gives no answer (3.7). With a rule file in the commit and no valid rule file in
-the tree, `tree_modified` is true and `tree_rule` is null. The tool runs no call 1b and writes no sha256. An installed or frozen run of skellycam reads the file and
-never runs git. A file with the two keys `commit` and `tree_modified` (an older build) stays valid.
+"<version>"}`. The values come from git at build time, with calls 1, 1a, 2, 3 and 4 and the tree rule of 3.5.16 on
+the source root (`judge`, a copy of the rule of `skellycam/core/certify/source_tree.py`: no file in `tools/` imports
+the product; the shared cases of `certify-tree-rule-cases.toml` keep the two copies equal). A commit comes only from
+the git work tree whose top is the source root; a source tree inside another repository gives none. A commit with no
+rule file (call 1a gives no blob record) gives no value, and the tool then copies no file (3.7). With a rule file in
+the commit and no valid rule file in the tree, `tree_modified` is true and `tree_rule` is null. The tool runs no
+call 1b and writes no sha256. An installed or frozen run of skellycam reads the file and never runs git. A file with
+the two keys `commit` and `tree_modified` (an older build) stays valid.
 
 - `BuildPy` (the `build_py` command of setuptools) writes the file into the build folder of a wheel. With no git
   answer, it copies a valid file of the source tree: the file of an sdist. An editable install writes no file.
@@ -33,9 +34,10 @@ from pathlib import Path, PurePosixPath
 FILE = Path("skellycam") / "build_info.json"
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r"[0-9a-f]{40}")
+RULE_FILE = "certify-tree-rule.toml"
+BLOB = re.compile(r"[0-7]{6} blob ([0-9a-f]{40}|[0-9a-f]{64})\t" + re.escape(RULE_FILE) + "\0")  # a record of call 1a
 TREE_RULE = re.compile(r"[1-9][0-9]*\.[1-9][0-9]*")
 LIMIT_S = 60
-RULE_FILE = "certify-tree-rule.toml"
 COMMON = ["--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false"]
 KEEP = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
 ROOT_PATTERNS = [":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so",
@@ -149,14 +151,15 @@ def judge(listing: str, changes: str, ignored: str, rule: dict | None) -> bool:
                for path in filter(None, ignored.split("\0")))
 
 
-def build_info(root, popen=subprocess.Popen) -> dict | None:
-    """The commit, the tree state and the rule version of the git work tree whose top is `root`, or None."""
+def build_info(root, popen=subprocess.Popen) -> dict | bool | None:
+    """The commit, the tree state and the rule version of the git work tree whose top is `root`. None when git gives
+    no answer; False when git answers and the commit holds no rule file (3.7): then `write` copies no file."""
     try:
         lines = _git(popen, root, calls([])[0]).splitlines()
         if len(lines) != 2 or lines[0] or not COMMIT.fullmatch(lines[1]):
             return None
-        if not _git(popen, root, ["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE]):  # call 1a
-            return None  # 3.7: a commit with no rule file is no answer
+        if not BLOB.fullmatch(_git(popen, root, ["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE])):  # 1a
+            return False  # 3.7: no rule file in the commit (no record, a folder or a submodule) is no value
         rule = load_rule(root)
         if rule is None:
             return {"commit": lines[1], "tree_modified": True, "tree_rule": None}
@@ -187,8 +190,10 @@ def write(target, root, popen=subprocess.Popen, info=None) -> Path | None:
     """Write the build file into `target`: `info`, else from git in `root`, else from a valid file of `root`.
     Returns its path, or None with no value. It never raises."""
     try:
-        info = info or build_info(root, popen) or read(Path(root) / FILE)
-        if info is None:
+        info = info or build_info(root, popen)
+        if info is None:  # no git answer: the file of an sdist
+            info = read(Path(root) / FILE)
+        if not info:
             return None
         path = Path(target) / FILE
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -224,8 +229,8 @@ def main(argv=None) -> int:
     """`--require`: the installer build of CI; no commit is an error."""
     args = sys.argv[1:] if argv is None else argv
     info = build_info(ROOT)
-    if info is None:
-        print("build_info: git gives no commit for the source root", file=sys.stderr)
+    if not info:
+        print("build_info: git gives no commit, or the commit holds no rule file", file=sys.stderr)
         return 1 if "--require" in args else 0
     path = write(ROOT, ROOT)
     print(f"build_info: {FILE.as_posix()} with commit {info['commit']}, tree_modified {info['tree_modified']}, "
