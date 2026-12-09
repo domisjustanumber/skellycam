@@ -34,6 +34,7 @@ These entries are `accepted`.
 | [J0T5](entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) | Test speed review: Q912 answers for the Phase 2 test lanes (three trade-offs in, three out; five ticked options); the Phase 3 test classifier | accepted |
 | [WAD0](entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md) | Tile labels are `Cam <n> · <name>`; error texts and recording panel keep `Camera <n>` (Q1368) | accepted |
 | [NXJ2](entries/NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md) | Q1370 to Q1381: Kiyo Pro in each hardware run, last, replug at a wedge; `SEARCH_WAIT_LIMIT_S` 40 s; order of work; player, put-back and Ctrl-C choices | accepted |
+| [XCX0](entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md) | Format sync to skellyspecs: checkout paths, the NV12 row, `FORMAT_FIELD`; a take with the old name opens as it is, with no converter (Q1395) | accepted |
 
 ### Proposed
 
@@ -54,7 +55,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [13D4](entries/13D4-choices-of-the-hot-plug-lane.md) | Choices of the hot-plug lane: `cfgmgr32` seam, camera class, 1 s quiet time, two counts in the state, `new_only` detection, hold of failed cameras, one retry | `skellycam.core.device_detection` | proposed |
 | [SE4P](entries/SE4P-choices-of-the-upstream-development-merge-lane.md) | Choices of the upstream merge lane: `-s ours`, the 23 files of the real delta, the forms of the two ports, the OpenCV exposure order, UTF-8 | none | proposed |
 | [241P](entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) | Design of the first public-API lane: `first_group_frame` in the ring header (layout 2), ring generation, probe pattern, close result | `host_api` | proposed |
-| [XCX0](entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md) | Choices of the format sync to skellyspecs: checkout paths, the NV12 row, `FORMAT_FIELD`, the 409 text, the converter | `recorder` | proposed |
 | [K9S3](entries/K9S3-choices-of-the-hung-camera-design-lane.md) | Choices of the hung-camera lane: field `hung`, two extra passes at most, replug by removal link or list, `released_camera_ids`, apply order, lock scope | `skellycam.core.device_detection` | proposed |
 | [31CX](entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md) | Hung camera, build review: `user_act` on Detect (default holds), a cancelled rescan keeps its hang, certify `system:camera-links`, apply order | `skellycam.core.device_detection` | proposed |
 | [VV21](entries/VV21-choices-of-the-ring-warning-and-bundled-font-lane.md) | Choices of the UI follow-up lane: `ring_not_closed` in the warning line and its words; Inter bundled from `@fontsource-variable/inter` 5.3.0, OFL file, 694 KiB | `skellycam_ui` | proposed |

@@ -1,8 +1,7 @@
 # XCX0 — Choices of the format sync to skellyspecs
 
-**Status:** proposed, 2026-12-02 (an agent made these choices to build Q1123 and Q1124 of
-[ADR-CY2V](CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md); branch
-`dom/format-sync-2`).
+**Status:** accepted, 2026-12-09 (user, Q1395; items 1 to 3 and 6 are the choices of the lane of Q1123 and Q1124 of
+[ADR-CY2V](CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md), branch `dom/format-sync-2`).
 
 ## Decision
 
@@ -14,22 +13,21 @@
    fails, as `[raw_source]` does: the recorder takes JPEG only. skellyspecs ADR-KJ91 (`NV12` in
    `capture_format`) needs no code: the writer writes `NV12` since Q808.
 3. **One name.** `FORMAT_FIELD` of `folder_files.py` holds `skellyspecs`. The manifest, the capture
-   info and the sidecar header use it. The converter tests write a take with the old name through the
-   old code path: they set it to `skellyfileformat`.
-4. **A take with the old name in the player.** The TypeScript reader does not accept it (SFF-864).
-   The backend lists it as a take (`needs_new_player: true`) with `open_error`: the text of
-   `recorder.md` 10 item 14. The recording browser shows `open_error` at the click, with no route and
-   no other request (`openRoute`). A folder picked in the dialog has no list entry: the route sends it
-   to the player of today, and the two old video endpoints give HTTP 409 with the same text. The text
-   is only in the backend (`RENAMED_TAKE`). No new i18n key, as for the "needs the new player" text.
-5. **The converter** (`recorder.md` 6.10): the module `convert_old_name.py` of the take recorder, run
-   with `python -m`. It changes only the member name, the first line of a sidecar and the manifest
-   `sha256` of a changed file that matched before. It keeps `writer`, `state` and each warning. It
-   does not read the media files. It refuses a take with any other file that holds the old name as a
-   format field (a JSON member name or a header line), because a journal needs a rewrite of its own;
-   the old name in a value does not count. It searches those files in parts of 1 MiB. It refuses a
-   read-only file before any write. It writes the manifest last, under the lock, and makes a missing
-   `.processing.lock` only when it has a change.
+   info and the sidecar header use it. The tests write a take with the old name through the old code
+   path: they set it to `skellyfileformat`.
+4. **A take with the old name opens as it is (Q1395).** The user wrote: "do not convert name change
+   only takes, just open them without complaining." A take that differs from the format of today only
+   by the name opens and plays as a take of the new name. "Only by the name" is: the first member name
+   `skellyfileformat` of the manifest and of the capture info, the first sidecar line
+   `# skellyfileformat=video_timing`, and the manifest `sha256` of the capture info that follows from
+   these bytes. The TypeScript reader accepts the two names, file by file; in a sidecar only on the
+   first line. Each check of the reader stays, also the row CRCs. The backend lists such a take as a
+   take of the new name, with the same HTTP 409 for the old video endpoints. No code changes the
+   files of such a take. No message tells the user about the name. A take that is old in another way
+   gets the result of today. The writer writes only `skellyspecs`.
+5. **No converter.** The module `convert_old_name.py`, its tests, the `open_error` member of the
+   playback list, `RENAMED_TAKE` and `openRoute` are deleted. T-REC-54 to T-REC-58 and T-PLAY-100 are
+   retired.
 6. **Not changed.** The pin of `specs/player-legacy.md` stays `fd41818e4`: that commit is on the
    format branch `dom/v1-player-rules`, not in `cf6dcc2`. The example path `../skellyfileformat/spec/`
    of `AGENTS.md` and `kit.toml` stays: it is kit text, and a change of its value needs a kit pull.
@@ -39,11 +37,19 @@
 
 - Items 1 and 2: T-REC-37 must run the tests of the pinned commit through the paths of that commit.
 - Item 3: one constant makes the old take with the code that wrote it, not a copy of that code.
-- Item 4: one text, in one place, tells the user what to do. A generic error does not.
-- Item 5: the format has a hash of the capture info in the manifest (SFF-723); the row CRCs do not
-  cover the header (SFF-744). A whole-file write keeps each file old or new after a crash.
+- Items 4 and 5: the rules of the user: keep reading all old recording formats as they are, and play
+  old recordings as they are, with no conversion. The converter changed the files of the user in
+  place. The checksum needs no change: no code changes the files, so the `sha256` of the manifest
+  stays the hash of the bytes on disk, and a row CRC does not cover the header [SFF-744].
+
+## Consequences
+
+- skellycam differs from SFF-864 and skellyspecs ADR-6PNN: they say that a reader does not accept
+  `skellyfileformat`. The format repository does not record Q1395.
 
 ## Alternatives rejected
 
-- A player that reads the old name: the format and Q1124 reject it.
+- A reader that refuses the old name, with a message that names a one-line converter, and a converter
+  that rewrites the names and the manifest `sha256` in place (Q1124, the first form of this entry):
+  rejected by the user (Q1395).
 - A converter that writes the JSON again with `json.dumps`: it can change bytes other than the name.

@@ -5,7 +5,7 @@ import {frameTimes} from '../clock/choose.ts';
 import {playerTimes} from './fit.ts';
 import {deadFromDetail, MANIFEST, readLabels, readManifest} from './manifest.ts';
 import {BlockMismatch, checkTail, EBML_MAGIC, readHead} from './matroska.ts';
-import {isMissing, readSidecar, TAKE_KEYS, VIDEO_MARK} from './sidecar.ts';
+import {isMissing, OLD_VIDEO_MARK, readSidecar, TAKE_KEYS, VIDEO_MARK} from './sidecar.ts';
 import type {FileState, Sidecar} from './sidecar.ts';
 
 const MEDIA = /^synchronized_videos\/[^/]+$/;
@@ -64,6 +64,8 @@ interface Found {
 }
 
 const firstLineIs = (b: Uint8Array, line: string) => new TextDecoder().decode(b.subarray(0, line.length + 1)) === line + '\n';
+/** The first line marks a video sidecar, of the new name or the old name (ADR-XCX0). */
+const isVideoSidecar = (b: Uint8Array) => firstLineIs(b, VIDEO_MARK) || firstLineIs(b, OLD_VIDEO_MARK);
 
 async function hasMagic(files: TakeFiles, mkv: string, size: number | undefined): Promise<boolean> {
     if (size === undefined || size < 4) return false;
@@ -77,7 +79,8 @@ export async function isTakeFolder(files: TakeFiles): Promise<boolean> {
     for (const e of files.entries) {
         if (!MEDIA.test(e.path) || !e.path.endsWith('.csv') || e.size <= VIDEO_MARK.length) continue;
         const mkv = e.path.slice(0, -4) + '.mkv';
-        if (firstLineIs(await files.readRange(e.path, 0, VIDEO_MARK.length + 1), VIDEO_MARK) && await hasMagic(files, mkv, sizes.get(mkv))) return true;
+        const head = await files.readRange(e.path, 0, Math.min(e.size, OLD_VIDEO_MARK.length + 1));
+        if (isVideoSidecar(head) && await hasMagic(files, mkv, sizes.get(mkv))) return true;
     }
     return false;
 }
@@ -94,7 +97,7 @@ export async function readTake(files: TakeFiles): Promise<Take> {
     for (const e of files.entries) {
         if (!MEDIA.test(e.path) || !e.path.endsWith('.csv')) continue;
         const bytes = await files.readWhole(e.path, Infinity);
-        if (!firstLineIs(bytes, VIDEO_MARK)) continue;
+        if (!isVideoSidecar(bytes)) continue;
         const mkv = e.path.slice(0, -4) + '.mkv';
         found.push({csv: e.path, mkv, mkvSize: sizes.get(mkv) ?? 0, paired: await hasMagic(files, mkv, sizes.get(mkv)), sc: readSidecar(bytes)});
     }
