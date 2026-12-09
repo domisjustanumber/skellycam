@@ -1,6 +1,7 @@
 """Run rules of the capture tests (specs/windows-capture.md, section 16.1).
 
-- `camera_hardware`: skipped unless `SKELLYCAM_HARDWARE=1`. The user gives the word.
+- `camera_hardware`: skipped unless `SKELLYCAM_HARDWARE=1`. The user gives the word. Also skipped after the first
+  wedge or failed restore of the run (ADR-JHK0 rule 8, `STOPPED` of `capture_hardware.py`).
 - `capture_local`: the Windows development machine only; the CI jobs leave it out (section 15).
 
 The markers are registered in `pyproject.toml`.
@@ -42,6 +43,15 @@ def no_camera_auto_exposure(monkeypatch):
     monkeypatch.setattr(FakeSource, "close", spy_close)
     yield seen
     assert not seen, f"an exposure set with auto=True outside the close restore: {seen}"
+
+
+def pytest_runtest_setup(item):
+    """ADR-JHK0 rule 8: after the first wedge or failed restore of the run, each later hardware test is skipped."""
+    if "camera_hardware" in item.keywords:
+        from skellycam.tests.capture.capture_hardware import STOPPED
+
+        if STOPPED:
+            pytest.skip(f"the hardware tests of this run stopped (ADR-JHK0 rule 8): {STOPPED[0]}")
 
 
 def pytest_collection_modifyitems(config, items):

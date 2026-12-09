@@ -9,7 +9,13 @@ Kiyo Pro rule (16.1, D23): on a fault of the Kiyo Pro, the test records the diag
 camera dead and does not use it again in that run.
 
 Results: each test appends JSON lines to `SKELLYCAM_HARDWARE_RESULTS` (default: a file in the temp
-folder of the OS). The file is not in the repository.
+folder of the OS). The file is not in the repository. The tests of 16.8 also write a JSON summary in the
+temporary folder of pytest (`write_summary`).
+
+Stop rule (ADR-JHK0 rule 8): after the first wedge or the first failed restore of a run, `STOPPED` holds the
+reason, and the conftest skips each later hardware test. A wedged camera gets no call. After a failed restore
+on a camera that still answers, `second_restore` makes one more restore with the restore call of the product
+(`recheck` of certify), reads back, and records both results.
 """
 
 import contextlib
@@ -19,6 +25,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,7 +33,10 @@ from skellycam.tests.capture.capture_session import CaptureApp, product, quiet_l
 
 LABELS = ("C922", "C930e", "Kiyo Pro", "generic")
 GOOD = ("C922", "C930e", "Kiyo Pro")
+GOOD_IN_ORDER = ("C930e", "C922", "Kiyo Pro")  # ADR-JHK0 rule 8 (Q1332): the C930e, the C922, the Kiyo Pro last
 DEAD = set()  # labels of cameras that this run must not use again (Kiyo Pro rule)
+STOPPED = []  # ADR-JHK0 rule 8: the reason of the first wedge or failed restore of this run
+RESTORED = ("exposure", "focus", "gain")  # the controls that the product changes (windows-capture.md 11.5)
 RESULTS = Path(os.environ.get("SKELLYCAM_HARDWARE_RESULTS",
                               Path(tempfile.gettempdir()) / "skellycam_capture_hardware.jsonl"))
 SLOW_REASON = re.compile(r"^declared (\d+\.\d\d) fps, measured (\d+\.\d\d) fps\. Camera is slow\. Try adding more light$")
@@ -119,18 +129,29 @@ def hardware_app(monkeypatch, **args):
 
 @contextlib.contextmanager
 def kiyo_pro_rule(app, label, test_id):
-    """Record the diagnostics of a Kiyo Pro fault and mark the camera dead for this run."""
+    """Record the diagnostics of a Kiyo Pro fault and mark the camera dead for this run. A wedge of any camera
+    stops the run (ADR-JHK0 rule 8)."""
     try:
         yield
     except BaseException as error:
         if label == "Kiyo Pro":
             _mark_dead(app, label, test_id, repr(error))
+        _stop_on_wedge(app, label, test_id, error)
         raise
-    if label == "Kiyo Pro":
-        with contextlib.suppress(Exception):
-            status = app.status(app.devices[label]["camera_id"])
-            if status.get("state") in ("failed", "dead") and test_id not in ("T-CAP-54", "T-CAP-55", "T-CAP-57"):
-                _mark_dead(app, label, test_id, json.dumps(status, default=str))
+    status = _stop_on_wedge(app, label, test_id)
+    if label == "Kiyo Pro" and status is not None:
+        if status.get("state") in ("failed", "dead") and test_id not in ("T-CAP-54", "T-CAP-55", "T-CAP-57"):
+            _mark_dead(app, label, test_id, json.dumps(status, default=str))
+
+
+def _stop_on_wedge(app, label, test_id, error=None):
+    """ADR-JHK0 rule 8: a wedge code in the status of the camera, or a hung error, stops all. Returns the status."""
+    status = None
+    with contextlib.suppress(Exception):
+        status = app.status(app.devices[label]["camera_id"])
+    if wedged(status=status, error=error):
+        stop_all(test_id, label, "wedged", status=status, error=None if error is None else repr(error))
+    return status
 
 
 def _mark_dead(app, label, test_id, diagnostics):
@@ -149,3 +170,241 @@ def mode_list_follows_7_3(modes):
         rates = mode["framerates"]
         assert rates and rates == sorted(set(rates)), mode
         assert all(round(r, 2) == r and r >= 29.97 for r in rates), mode
+
+
+# ----- the tests of step 3c (windows-capture.md 16.8): summary, stop rule, in-process source, pass rules -----
+
+RATE_TOLERANCE = 0.03  # T-CAP-78 "the measured rate does not drop": not more than the 3 % of the rate check (10.1)
+SEARCH_REASONS = ("no-value-in-range", "no-value-kept-rate", "set-failed", "readback-differs", "timed-out",
+                  "camera-closed")  # camera-requests.md 1.5; a failure code of unix-capture.md 4.6.3 is a reason too
+
+
+def write_summary(folder, test_id, data) -> Path:
+    """The recorded numbers of one test as JSON in `folder` (the temporary folder of pytest). No image."""
+    path = Path(folder) / f"{test_id}.json"
+    path.write_text(json.dumps(dict(test=test_id, **data), default=str, indent=1), encoding="utf-8")
+    print(f"{test_id}: summary written to {path}")
+    return path
+
+
+def stop_all(test_id, label, reason, **data):
+    """ADR-JHK0 rule 8: record the reason; the conftest then skips each later hardware test of this run."""
+    record_result(test_id, camera=label, stop_all=reason, **data)
+    STOPPED.append(f"{test_id} {label}: {reason}")
+
+
+def wedged(diagnostics=None, status=None, error=None) -> bool:
+    """A wedge code (unix-capture.md 4.6.3) in the diagnostics, in the failure of the status, or on the error; or a
+    hung call."""
+    from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
+
+    codes = {(diagnostics or {}).get("fail_code"), ((status or {}).get("failure") or {}).get("code"),
+             getattr(error, "code", None)}
+    return bool(codes & set(WEDGE_CODES)) or bool(getattr(error, "hung", False))
+
+
+def held_state(state) -> dict:
+    """The state of the restored controls from a `ControlState`, in the form that `recheck` of certify takes."""
+    return {name: dict(present=value.present, auto=value.auto, value=value.value)
+            for name, value in state.items() if name in RESTORED}
+
+
+def differs(before: dict, after: dict) -> list:
+    """The names of `before` whose state `after` does not hold: present and auto, and with auto off the value
+    (16.8, T-CAP-287)."""
+    def key(item):
+        return None if item is None else (item["present"], item["auto"], None if item["auto"] else item["value"])
+    return [name for name in before if key(before[name]) != key(after.get(name))]
+
+
+def restore_before(diagnostics: dict) -> dict:
+    """The "before" state of the restored controls from the D-4 keys (`<name>_before`, `<name>_before_auto`)."""
+    return {name: dict(present=True, auto=diagnostics[f"{name}_before_auto"], value=diagnostics[f"{name}_before"])
+            for name in RESTORED if diagnostics.get(f"{name}_before") is not None}
+
+
+def second_restore(test_id, label, camera_id, before, first, make_source=None):
+    """ADR-JHK0 rule 8: one more restore with the restore call of the product (`recheck` of certify, 8.3: a plain
+    open, a set of each control that differs from `before`, a read-back, a close with no restore), then stop all.
+    The Kiyo Pro gets no second call: it is marked dead with the diagnostics (16.1, D23). `make_source`: a test seam;
+    None for the Media Foundation source."""
+    from skellycam.core.camera.camera_worker import media_foundation_process
+    from skellycam.core.camera.capture.source import CaptureRequest
+    from skellycam.core.certify.run import recheck
+
+    second = "not made: the Kiyo Pro rule"
+    if label == "Kiyo Pro":
+        DEAD.add(label)
+    else:
+        request = CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0)
+        try:
+            with media_foundation_process(make_source is None):
+                second = recheck(make_source() if make_source else _media_foundation_source(), request, before)
+        except Exception as error:  # the open or a call failed: record it; nothing more is tried
+            second = f"failed: {error!r}"
+    stop_all(test_id, label, "failed restore", before=before, first=first, second=second)
+    return second
+
+
+def check_restore(test_id, label, camera_id, diagnostics, error=None, make_source=None) -> str:
+    """ADR-JHK0 rule 8 after each close: a wedge stops all with no call; a failed restore gets `second_restore`.
+    Returns "ok", "no restore", "wedged" or the result of the second restore."""
+    if wedged(diagnostics=diagnostics, error=error):
+        stop_all(test_id, label, "wedged: no call", diagnostics=diagnostics)
+        return "wedged"
+    if diagnostics.get("restore_ok") is not False:
+        return "ok" if diagnostics.get("restore_ok") else "no restore"
+    return second_restore(test_id, label, camera_id, restore_before(diagnostics),
+                          dict(restore_ok=False, restore_failed=diagnostics.get("restore_failed")), make_source)
+
+
+def close_and_check(app, label, test_id, camera_id) -> tuple:
+    """Close the group (the restore of the product), then `check_restore` on the dict that the camera sent at its
+    close. Returns (the diagnostics, the result of `check_restore`)."""
+    app.client.delete("/skellycam/camera/group/close/all")
+    diagnostics = app.manager.diagnostics().get(camera_id) or {}
+    return diagnostics, check_restore(test_id, label, camera_id, diagnostics)
+
+
+def _media_foundation_source():
+    from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
+    return MediaFoundationSource()
+
+
+@contextlib.contextmanager
+def source_in_process(monkeypatch, label, test_id, device, folder, make_source=None):
+    """A source of one camera in the test process (16.8), open at 1280x720 MJPG 30. A restore keeper in
+    `RESTORE_RECORDS` writes each record to the restore folder `folder`, so that a crash or a hang leaves a record.
+    The close (the restore) is in a `finally`. A fault of the Kiyo Pro records the diagnostics of the source and
+    marks it dead, with no retry. After the close: `check_restore`. Yields a namespace with `source`, `records`
+    (each record that the source wrote), and after the block `diagnostics` and `restore`."""
+    from skellycam.core.camera.camera_worker import media_foundation_process
+    from skellycam.core.camera.capture import restore_store, source as shared
+    from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
+
+    camera_id = device["camera_id"]
+    ident = restore_store.identity(SimpleNamespace(path=device.get("path"), vendor_id=device.get("vendor_id"),
+                                                   product_id=device.get("product_id")), folder)
+    session = SimpleNamespace(source=None, records=[], diagnostics=None, restore=None)
+
+    def keep(record):
+        session.records.append(record)
+        restore_store.write_entry(folder, ident, record)
+    monkeypatch.setitem(shared.RESTORE_RECORDS, camera_id, SimpleNamespace(
+        restore_record=lambda: session.records[-1] if session.records else {}, set_restore_record=keep))
+    error = close_error = None
+    with media_foundation_process(make_source is None):
+        session.source = source = make_source() if make_source else _media_foundation_source()
+        opened = False
+        try:
+            source.open(CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0))
+            opened = True
+            yield session
+        except BaseException as failure:
+            error = failure
+            raise
+        finally:
+            if opened:  # a failed open closed itself (6.4 step 2)
+                try:
+                    source.close()
+                except CaptureFailure as failure:
+                    close_error = failure
+            session.diagnostics = source.diagnostics()
+            if label == "Kiyo Pro" and (error is not None or close_error is not None):
+                record_result(test_id, camera=label, kiyo_pro_fault=repr(error or close_error),
+                              diagnostics=session.diagnostics)
+                DEAD.add(label)
+            session.restore = check_restore(test_id, label, camera_id, session.diagnostics, close_error or error,
+                                            make_source)
+    if close_error is not None:
+        raise close_error
+
+
+def gray_numbers(payload) -> tuple | None:
+    """(sharpness, mean) of one JPEG frame: the variance of a Laplacian of the gray 1/8 frame, and its mean (16.8,
+    T-CAP-77). None for a frame that does not decode."""
+    import cv2
+    import numpy as np
+
+    image = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_REDUCED_GRAYSCALE_8)
+    if image is None:
+        return None
+    return float(cv2.Laplacian(image, cv2.CV_64F).var()), float(image.mean())
+
+
+def frame_numbers(source, count=30, timeout_s=2.0) -> dict:
+    """The means of `gray_numbers` over the next `count` frames that decode (at most 3 x `count` frames)."""
+    values = []
+    for _ in range(3 * count):
+        frame = source.read_frame(timeout_s)
+        assert frame is not None, f"no frame in {timeout_s:g} s"
+        numbers = gray_numbers(frame.payload)
+        if numbers is not None:
+            values.append(numbers)
+        if len(values) == count:
+            return dict(sharpness=sum(v[0] for v in values) / count, mean=sum(v[1] for v in values) / count,
+                        frames=count)
+    raise AssertionError(f"only {len(values)} of {3 * count} frames decoded")
+
+
+def written_value(records, name):
+    """The value that the source wrote for `name`: the resolved ask of the first record that names it (11.5.3
+    item 5: the record holds the ask before the write, never null)."""
+    return next((record["ask"][name][1] for record in records if name in record.get("ask", {})), None)
+
+
+def focus_gate(written, readback, before, after) -> list:
+    """The pass rule of T-CAP-77 [AP5N 12]: the read-back gives auto off and the value written; the sharpness after
+    is at least 0.8 of the sharpness before. Returns the problems."""
+    problems = []
+    if readback != [False, written]:
+        problems.append(f"focus read back {readback}, not [False, {written}]")
+    if after["sharpness"] < 0.8 * before["sharpness"]:
+        problems.append(f"sharpness {after['sharpness']:.1f} after is below 0.8 of {before['sharpness']:.1f} before")
+    return problems
+
+
+def search_problems(result, search_s, gain_range, state, limit_s) -> list:
+    """The pass rule of T-CAP-288: the search ends `done` or with a reason of camera-requests.md 1.5, in `limit_s`;
+    the chosen gain is not above the cap of 1.3d; the camera ends `ready` or `too_slow`. `gain_range`: (min, max,
+    step) of the status, or None."""
+    from skellycam.core.camera.capture.exposure_search import gain_walk
+    from skellycam.core.camera.capture.failure_codes import CODES
+
+    if not result:
+        return ["no search result"]
+    problems = []
+    if result.get("state") != "done" and result.get("reason") not in SEARCH_REASONS + CODES:
+        problems.append(f"the search ended {result.get('state')} with the reason {result.get('reason')}")
+    if search_s is None or search_s > limit_s:
+        problems.append(f"the search took {search_s} s; the limit is {limit_s:g} s")
+    if result.get("gain") is not None and gain_range is not None and None not in gain_range:
+        cap = max(gain_walk(tuple(gain_range)))
+        if result["gain"] > cap:
+            problems.append(f"the chosen gain {result['gain']} is above the cap {cap}")
+    if state not in ("ready", "too_slow"):
+        problems.append(f"the camera ended {state}")
+    return problems
+
+
+def rate_of(frames) -> float | None:
+    """Frames per second of ring frames (frame_number, arrival_ns, ...) from the first to the last arrival."""
+    if len(frames) < 2 or frames[-1][1] <= frames[0][1]:
+        return None
+    return (len(frames) - 1) * 1e9 / (frames[-1][1] - frames[0][1])
+
+
+def change_problems(change) -> list:
+    """The pass rule of T-CAP-78 for one change."""
+    problems, readback = [], change["readback"]
+    if readback["auto"] is not False or readback["value"] != change["value"]:
+        problems.append(f"{change['control']} {change['value']} read back {readback}")
+    if change["state"] != "ready":
+        problems.append(f"{change['control']} {change['value']}: the camera ended {change['state']}")
+    if change["control"] == "focus":
+        if "checking" in change["states"]:
+            problems.append(f"focus {change['value']} started a check")
+        if None in (change["rate_before"], change["rate_after"]) or (
+                change["rate_after"] < (1 - RATE_TOLERANCE) * change["rate_before"]):
+            problems.append(f"focus {change['value']}: the rate went from {change['rate_before']} to {change['rate_after']}")
+    return problems
