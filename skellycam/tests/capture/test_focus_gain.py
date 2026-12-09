@@ -8,6 +8,7 @@ else. The source-level tests of the restore record are in `test_restore_focus_ga
 import contextlib
 import json
 import logging
+import threading
 import time
 from dataclasses import replace
 
@@ -725,3 +726,221 @@ def test_the_status_controls_of_the_record_start_check_skip_unsettable_focus(mon
         assert started.json()["warnings"] == [item]
         assert any(item["text"] in message for message in logs.messages(logging.WARNING))
         assert app.record_stop().status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# The fix round of the review of lane 3c-B
+# ---------------------------------------------------------------------------
+
+def test_no_control_call_after_the_stop_of_the_control_thread(monkeypatch):
+    """6.6, 11.5.3 item 5 [AP5N 2]: a live change of exposure and gain whose exposure set takes 3 s and gain set 4 s (real
+    time); the group closes while the exposure set runs. No gain set comes after the stop: the wait of the stop covers
+    the one call. The close restores the exposure, and the record is empty. The gain is reported as not applied."""
+    script = FakeScript(control_ranges=(GAIN_RANGE,), live_set_delays=((1, 3.0), (2, 4.0)))
+    with capture_app(monkeypatch, [script], virtual=False) as app:
+        camera_id = open_one(app)
+        log, source, status = app.factory.logs[camera_id], app.factory.sources[camera_id], status_object(app, camera_id)
+        start, result = len(log.events), {}
+        apply = threading.Thread(target=lambda: result.update(
+            response=app.apply([app.config(camera_id, exposure=-8, gain=4)])), daemon=True)
+        apply.start()
+        app.wait(lambda: sets_of(log, "exposure", start), "the live exposure set starts")
+        closed = app.client.delete("/skellycam/camera/group/close/all")
+        app.wait(lambda: log.closes.value >= 1, "the close")
+        time.sleep(5.0)  # a late gain call of the control thread is done now
+        apply.join(30)
+        assert sets_of(log, "gain", start) == [], log.events[start:]
+        close = last_event(log, "close")
+        after = [detail for event, _, detail in log.events[close:] if event == "set_controls"]
+        assert after == [{"exposure": ControlSetting(auto=False, value=-6)}], after
+        record = status.restore_record()
+        assert source.diagnostics()["restore_ok"] is True and record == {}, record
+        assert closed.status_code == 200, closed.text
+        assert any(item["control"] == "gain" and item["kind"] == "control_change_failed" and "not applied" in item["text"]
+                   for item in status.warning_items("camera_warnings")), status.warning_items("camera_warnings")
+        response = result["response"]
+        if response.status_code == 200:  # the camera ends before its answer: the config keeps the value of the camera
+            assert response.json()["camera_configs"][camera_id]["gain"] != 4, response.text
+
+
+def test_the_close_does_not_restore_while_a_control_call_still_runs(monkeypatch):
+    """6.6, 11.5.3 item 5: the control thread is still in a call after the wait of the stop. `_reopen` and `_end` close
+    the source with no restore, so no restore set meets the late write, and the record stays."""
+    import queue
+    from types import SimpleNamespace
+
+    from skellycam.core.camera.capture import camera_loop
+    from skellycam.core.camera.config.camera_config import CameraConfig
+    from skellycam.tests.capture.test_camera_requests import bare_loop
+
+    monkeypatch.setattr(camera_loop, "BOUNDED_CALL_LIMIT_S", 0.05)  # the wait of the stop is 1.05 s
+    release = threading.Event()
+    config = CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7)
+    for path in ("reopen", "end"):
+        loop = bare_loop(config)
+        busy = threading.Thread(target=lambda: release.wait(10), daemon=True)  # a control call that runs on
+        busy.start()
+        loop.control = SimpleNamespace(stop=threading.Event(), requests=queue.Queue(), thread=busy)
+        closes = []
+        loop.source = SimpleNamespace(close=lambda **kwargs: closes.append(kwargs))
+        loop._close_rings = loop._add_replaced = loop._start_up = loop._close_encoder = lambda: None
+        loop._retire = lambda role: None
+        loop._publish_diagnostics = loop._flush_diagnostics = loop._stop_decode = lambda: None
+        loop.failure_code, loop.end_state, loop.replaced_total, loop.failed = None, None, 0, False
+        if path == "reopen":
+            loop._reopen(config)
+        else:
+            loop._end(False)
+        assert closes and closes[0]["restore"] is False, (path, closes)
+    release.set()
+
+
+def test_a_switch_to_auto_applies_the_focus_of_the_request(monkeypatch):
+    """The owner, 2026-12-08 ("agree, apply the focus"): a request that changes `MANUAL` to `AUTO` and gives focus 60.
+    The control thread sets focus 60 before the first exposure trial of the search; the config then holds 60."""
+    with capture_app(monkeypatch, [focus_script(brightness=BRIGHTNESS)]) as app:
+        camera_id = open_one(app)
+        log = app.factory.logs[camera_id]
+        start = len(log.settings)
+        response = app.apply([app.config(camera_id, exposure_mode="AUTO", focus=60)])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready", "too_slow")
+        later = [s for s in log.settings[start:] if s]
+        assert later[0] == {"focus": ControlSetting(auto=False, value=60)}, later
+        assert sets_of(log, "focus", 0)[-1:] == [ControlSetting(auto=False, value=60)] and len(later) > 1
+        app.wait(lambda: app.group.configs[camera_id].focus == 60, "the config holds focus 60")
+
+
+def test_no_focus_write_at_an_open_within_one_step(monkeypatch):
+    """11.5.2 item 1 [AP5N 14]: (1) a reopen whose read is one step (5) from the config value writes nothing and stores
+    the read; (2) a control with no range (step 0) whose read equals the config value gets no write."""
+    script = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30)),
+                        control_ranges=(FOCUS_RANGE,), modes=TWO_MODES, keeps_controls=True, reopen_shift=(("focus", 5),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = open_one(app, focus=30)
+        log = app.factory.logs[camera_id]
+        response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready")
+        assert log.opens.value == 2 and sets_of(log, "focus") == []
+        assert app.group.configs[camera_id].focus == 35
+    no_range = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30)))
+    with capture_app(monkeypatch, [no_range]) as app:
+        camera_id = open_one(app, focus=30)
+        assert sets_of(app.factory.logs[camera_id], "focus") == []
+
+
+def test_the_grid_clamp_rounds_a_half_up():
+    """11.5.2 item 4 [AP5N 15]: a value exactly at a half step goes up."""
+    clamp = product("skellycam.core.camera.capture.camera_loop").grid_value
+    assert clamp(5, (0, 20, 10, 0, True)) == 10 and clamp(15, (0, 20, 10, 0, True)) == 20
+
+
+def test_a_focus_change_during_a_rate_check_does_not_hold_its_verdict():
+    """11.5.4 [AP5N 3]: a focus change ("config") waits in the signals when the rate check of an earlier change ends;
+    the check still sets its verdict. A waiting change that starts a check holds it (agent 27)."""
+    from skellycam.core.camera.capture import rate_check
+    from skellycam.core.camera.config.camera_config import CameraConfig
+    from skellycam.tests.capture.test_camera_requests import bare_loop
+
+    config = CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7)
+    for kind, state in (("config", "ready"), ("check", "checking")):
+        loop = bare_loop(config, state="checking")
+        period = round(1e9 / 30)
+        first = rate_check.CHECK_SKIP + 1
+        loop.check = dict(after=0, first=1, start=(first, first * period), deadline=10**18)
+        loop.signals.put((kind, 0, config))
+        last = first + rate_check.CHECK_FRAMES - 1
+        loop._feed_check(last, last * period)
+        assert loop.status.state == state, kind
+
+
+def test_a_fixed_lens_gets_no_focus_call(monkeypatch):
+    """11.5.2 item 4: focus with a range whose min equals its max (a fixed lens) gets no call, also when it reads auto
+    on; the config stores the read."""
+    script = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 40)),
+                        control_ranges=(("focus", 40, 40, 0, 40, True),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = open_one(app)
+        assert sets_of(app.factory.logs[camera_id], "focus") == []
+        assert app.group.configs[camera_id].focus == 40
+
+
+def test_the_open_clamps_a_config_value_outside_the_range(monkeypatch):
+    """11.5.2 item 4, 11.5.4 [AP5N 15]: an open with focus 300 on a range 0 to 250 sets 250, gives
+    `control_value_clamped` in `camera_warnings`, and the config stores 250."""
+    with capture_app(monkeypatch, [focus_script()]) as app:
+        camera_id = open_one(app, focus=300)
+        assert sets_of(app.factory.logs[camera_id], "focus") == [ControlSetting(auto=False, value=250)]
+        assert items(app, camera_id, "control_value_clamped", "focus")[0]["text"] == (
+            f"Camera {camera_id}: focus 300 is outside the range 0 to 250. SkellyCam set 250.")
+        assert app.group.configs[camera_id].focus == 250 and app.state(camera_id) == "ready"
+
+
+def test_the_gain_failure_text_at_the_open(monkeypatch):
+    """11.5.5: the camera refuses gain auto off at the open. The open goes on; `camera_warnings` has
+    `control_change_failed` for gain with the text of 11.5.5."""
+    script = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, True, 12), ("focus", True, False, 30)),
+                        control_ranges=(GAIN_RANGE,), refuse_auto_off=(("gain", 1),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = open_one(app)
+        assert app.state(camera_id) == "ready"
+        assert [item["text"] for item in items(app, camera_id, "control_change_failed", "gain")] == [
+            f"Camera {camera_id}: the gain could not be set: the camera refused auto off for gain."]
+
+
+def test_a_failed_live_gain_change(monkeypatch):
+    """11.5.5, U14: a live gain change to 8 whose set returns an error. The camera stays `ready` with gain 4; the
+    response and `camera_warnings` have `control_change_failed` for gain."""
+    with capture_app(monkeypatch, [FakeScript(control_ranges=(GAIN_RANGE,), live_set_faults=("error",))]) as app:
+        camera_id = open_one(app, gain=4)
+        response = app.apply([app.config(camera_id, gain=8)])
+        assert response.status_code == 200, response.text
+        assert [w["control"] for w in response.json()["warnings"] if w["kind"] == "control_change_failed"] == ["gain"]
+        assert len(items(app, camera_id, "control_change_failed", "gain")) == 1
+        app.wait_clock(1.0)
+        assert app.group.configs[camera_id].gain == 4 and app.state(camera_id) == "ready"
+
+
+def test_a_live_change_of_two_controls_where_one_fails(monkeypatch):
+    """11.5.4: a live change of exposure -8 and focus 60; the exposure set works, the focus set fails. The exposure
+    stays changed (with its rate check); the focus keeps 30; only focus has `control_change_failed`."""
+    with capture_app(monkeypatch, [focus_script(live_set_faults=(None, "error"))]) as app:
+        camera_id = open_one(app)
+        log = app.factory.logs[camera_id]
+        count = len(log.settings)
+        response = app.apply([app.config(camera_id, exposure=-8, focus=60)])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready")
+        assert [s for s in log.settings[count:] if s] == [{"exposure": ControlSetting(auto=False, value=-8)},
+                                                         {"focus": ControlSetting(auto=False, value=60)}]
+        assert [(w["kind"], w["control"]) for w in response.json()["warnings"]] == [("control_change_failed", "focus")]
+        app.wait(lambda: app.group.configs[camera_id].exposure == -8, "the exposure change lands")
+        assert app.group.configs[camera_id].focus == 30
+        assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
+
+
+def test_one_log_line_for_a_live_value_on_a_source_that_takes_no_focus(monkeypatch):
+    """11.5.4: a live apply with focus 40 on a source with `takes_focus_gain` false: one log line, no set."""
+    script = FakeScript(control_ranges=(FOCUS_RANGE,), takes_focus_gain=False)
+    with capture_logs() as logs, capture_app(monkeypatch, [script]) as app:
+        camera_id = open_one(app)
+        assert app.apply([app.config(camera_id, focus=40)]).status_code == 200
+        line = f"Camera {camera_id}: this source does not set the focus. SkellyCam ignores focus 40."
+        assert logs.messages().count(line) == 1
+
+
+def test_a_clamp_item_of_a_control_that_keeps_its_value_reaches_camera_warnings(monkeypatch):
+    """11.5.4 [AP5N 15]: focus is 250; a live change of exposure -8 and focus 300. Focus clamps to 250 (no set); the
+    clamp item goes into the response and into `camera_warnings`."""
+    with capture_app(monkeypatch, [focus_script()]) as app:
+        camera_id = open_one(app, focus=250)
+        log = app.factory.logs[camera_id]
+        count = len(log.settings)
+        response = app.apply([app.config(camera_id, exposure=-8, focus=300)])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready")
+        assert [s for s in log.settings[count:] if s] == [{"exposure": ControlSetting(auto=False, value=-8)}]
+        item = {"kind": "control_value_clamped", "camera_ids": [camera_id], "control": "focus",
+                "text": f"Camera {camera_id}: focus 300 is outside the range 0 to 250. SkellyCam set 250."}
+        assert item in response.json()["warnings"] and item in app.status(camera_id)["warnings"]

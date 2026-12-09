@@ -311,3 +311,21 @@ def test_t_unx_92_a_camera_that_rounds_at_a_new_open_keeps_the_record(monkeypatc
     auto = ControlRestore("cam")
     auto.read({"exposure": ControlValue(True, True, -7)}, steps)  # the same value, but the camera is in auto again
     assert auto.before["exposure"] == ControlValue(True, True, -7)
+
+
+def test_t_unx_27_a_failed_restore_of_the_exposure_is_logged(monkeypatch):
+    """T-UNX-27 (shared part), the exposure case: focus reads auto off, so the open does not write it, and the first set
+    after the start is the restore of the exposure. It fails: `restore_ok` false, `restore_failed` 1, one log line
+    that names the exposure; the close goes on."""
+    script = FakeScript(controls=(("exposure", True, True, -6), ("gain", True, False, 0), ("focus", True, False, 30)),
+                        live_set_faults=("error",))
+    with capture_logs() as logs, one_camera(monkeypatch, script) as (app, camera_id, _):
+        source, log = app.factory.sources[camera_id], app.factory.logs[camera_id]
+        worker = app.worker(camera_id)
+        app.client.delete("/skellycam/camera/group/close/all")
+        app.wait(lambda: not worker.is_alive(), "the camera ends")
+    data = source.diagnostics()
+    assert (data["restore_ok"], data["restore_failed"]) == (False, 1)
+    assert source._stop.is_set() and log.closes.value == 1
+    lines = [m for m in logs.messages(logging.WARNING) if "restore" in m and camera_id in m]
+    assert len(lines) == 1 and "exposure" in lines[0], lines
