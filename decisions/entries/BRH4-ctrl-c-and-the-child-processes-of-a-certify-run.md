@@ -51,6 +51,12 @@ These answers are decided. Choices 1 to 7 above stay proposed.
 
 - **Q1365.** Yes: the bounded children of the server (detection, Quick Sync check and rate) also ignore Ctrl-C, in
   this lane, through the one wrapper in `bounded.py`.
+- **The server part of Q1365: [owner question, open].** The review of 2026-12-08 found an effect that the question
+  did not state. The server calls only the detection through `in_child`, through `asyncio.to_thread`; it never calls
+  the Quick Sync check or rate. With the ignore, a Ctrl-C during a detection of the server does not end the
+  detection child. The server ends with the forced `os._exit`, so `multiprocessing` does not terminate the child: it
+  is an orphan that can still activate cameras, and a quick restart can activate one camera from two processes. The
+  owner decides if the ignore stays for the server. Until the answer, the code keeps it.
 - **Q1366.** Yes: the owner accepts the start-up window. With held keys through the whole limit, the camera is
   `camera-not-restored`, never `camera-wedged`.
 - **Q1367.** Yes: this lane does not cover the close of the console window, a logoff, `SIGHUP` or `SIGTERM`. The fix
