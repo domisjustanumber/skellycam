@@ -222,7 +222,6 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
           {/* Resolution; the note below 1280x720 of windows-capture.md 22.2 (Q888) */}
           <Row label="Resolution">
             <NameDropdownSelector
-              key={resolutionLabel(config)}  // a reset or a refusal shows the new value
               fitWidest
               options={PRESET_RESOLUTIONS.map((p) => p.label)}
               initialValue={resolutionLabel(config)}
@@ -246,7 +245,6 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               <p className="text sm text-gray">{t('noManualExposure')}</p>
             ) : (
             <NameDropdownSelector
-              key={config.exposure_mode}
               fitWidest
               options={["Manual", "Auto"]}
               initialValue={
