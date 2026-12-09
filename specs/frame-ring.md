@@ -457,6 +457,9 @@ The wording of the rule comes from the details of the 2026-10-28 study (N:228-23
   and every 60 s [A24].
 - It gives a warning one time per camera and session, the first time that a frame is larger than
   50 % of its slot [D N:20-21; one time per session is A24].
+- A BGR ring has no 50 % slot warning and no largest-frame log line. The payload size of a BGR ring is
+  constant. The warning and the log line stay on the JPEG ring only
+  ([ADR-467Z](../decisions/entries/467Z-step-2b-self-check-stop-opencv-threads-and-yuv-conversion.md) item 1).
 - skellycam logs the total shared memory at session start [D N:59, N:87] (section 7.8).
 
 ## 6. Reader
@@ -727,7 +730,8 @@ although no real camera uses it before phase 3 (item 64, item 42).
 
 - The decode stage is one function, in its own thread in the camera process [D N:60].
 - It runs after the frame has gone to the recorder queue and the JPEG ring [D N:60, N:77].
-- The camera process calls `cv2.setNumThreads(1)` one time [D N:60].
+- The camera process calls `cv2.setNumThreads(1)` one time [D N:60]. Each camera process makes this call
+  at its start, with or without a BGR ring (ADR-467Z item 3).
 - It is the only writer of the BGR ring.
 - At `DecodeStage.stop()`, the decode stage logs one line at level INFO for its BGR ring: the name of
   the ring, the frames committed, the frames skipped and the decode errors. It is not a largest-frame
@@ -744,6 +748,8 @@ although no real camera uses it before phase 3 (item 64, item 42).
   for the shutdown check.
 - The waiting place counts replacements in a Python int under its lock. The decode thread copies the
   count to `skipped_count` in the BGR ring header. Thus the ring keeps one writer.
+- `DecodeStage.stop()` drops a frame that waits in the waiting place. The dropped frame counts as skipped
+  (ADR-467Z item 2).
 - If the decode falls behind, the BGR ring skips frames. Capture and recording are not delayed
   [D N:60]. skellycam counts and logs the skips [D N:60]. A reader that asks for a skipped number
   gets `MISSING`.
@@ -781,7 +787,9 @@ at 1080p, one thread; 3.17 and 7.11 ms with 8 processes at the same time
 
 - skellycam converts YUY2 and NV12. It lists other uncompressed formats and does not select them
   [D N:80].
-- The BGR ring needs only a colour conversion [D N:57].
+- The BGR ring needs only a colour conversion [D N:57]. The default OpenCV conversion of a YUY2 or NV12 input is
+  `cv2.cvtColor` with `COLOR_YUV2BGR_YUY2` or `COLOR_YUV2BGR_NV12` (ADR-467Z item 4). The range of the input is
+  decided in [`windows-capture.md`](windows-capture.md) 22.2.
 - With Quick Sync, the conversion to BGR runs only when the BGR ring was requested, as ring work
   that can be skipped [D N:84]. Quick Sync is out of live capture until phase 8, the stage that removes
   the lockstep gate [U Q1140] ([ADR-QT8V](../decisions/entries/QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md); [`windows-capture.md`](windows-capture.md)

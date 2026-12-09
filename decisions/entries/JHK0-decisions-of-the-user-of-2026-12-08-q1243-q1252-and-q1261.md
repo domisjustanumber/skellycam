@@ -12,6 +12,10 @@ The answers of the user, word for word:
 - "Otherwise Q1243-1252 agree"
 - "Q1261 yes"
 - "Q1291 b" (a later answer of the same day; rule 4)
+- "Q1320 - Q1322 agree"
+- "Q1326 b" and "Otherwise Q1323-1329 agree" (the unattended session; rule 7)
+- "Q1330-1332 agree" and "The 60fps lane is just to disable 60fps in the UI for now. We'll still want to run 60fps
+  full certify tests" (rule 8)
 
 The rules:
 
@@ -41,6 +45,36 @@ The rules:
    its scheduled time, as a hardware timestamp does, (c) a longer window for the rate, (d) T-PRV-43 alone under
    the exclusive lock. The user chose (b). No test, limit or tolerance changed. The user also confirmed the rule of
    [ADR-SV00](SV00-decision-of-the-user-on-docs-files-in-a-mixed-change.md) to the supervisor of the lanes.
+
+6. **Q1320 to Q1322.** A lane made a table of the 63 proposed entries: what each decides, if it is built, and a
+   recommendation. The user accepted the 41 routine entries on that table, not item by item (Q1320). FS8V, AT04, 8KWZ
+   and 0XH1 stay proposed until their work is built and the user tested it (Q1321). The supervisor brings 18 entries
+   to the user later, as one short question for each: Z7F3, 13D4, K9S3, 31CX, D2P6, G46F, 590X, VV21, AV1N, 241P,
+   XCX0, SE4P, 5PZ6, 3SRX, FC1C, HQE5, 9GHT and 4PPS (Q1322).
+   The status of an accepted entry changes in the commit that absorbs it: the read path of the log has no room
+   for 41 more accepted entries.
+
+7. **Q1323 to Q1329, an unattended session.** The supervisor goes on with the integration branch while the user is
+   away: the lanes of step 3c, the 60 fps lane of [ADR-YR30](YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
+   rule 10 with its design review, the camera key function for FreeMoCap, the same frame at a pause, and the
+   first code lanes of phase 7 (Q1323). This replaces the place of the 60 fps lane in YR30 rule 11: the lane no
+   longer waits for the real-camera tests of the user.
+   - No push and no move into the main folder (Q1324).
+   - The full run with no marker filter can run when the lanes of step 3c and the 60 fps lane are merged (Q1325).
+   - The hardware tests of step 3c that need no hands can run: one camera at a time, the Kiyo Pro last. All
+     hardware tests stop at the first wedge or the first restore that fails (Q1326 b).
+   - A lane that needs a decision on camera safety, data loss or visible behaviour leaves that item unbuilt. It
+     waits unmerged when it needs the item to be correct. The question waits for the user (Q1327).
+   - The UI offers no 60 fps until the user tested 60 fps on his cameras (Q1328).
+   - At most two build lanes run at one time (Q1329).
+
+8. **Q1330 to Q1332, and 60 fps.** The hardware tests start only when the two last lanes of step 3c are merged
+   after their reviews, the quick set passes on the merged head, and the FreeMoCap session does not use the
+   cameras (Q1330). After a restore that fails on a camera that still answers, the supervisor makes one more
+   restore with the restore call of the product, reads back, records both results, and stops all hardware tests.
+   A wedged camera gets no call (Q1331). The cameras are the C930e, the c922 and the Kiyo Pro, in that order
+   (Q1332). For now the 60 fps lane only keeps 60 fps off in the UI. The full run of certify still tests 60 fps.
+   The change of the fall back (YR30 rule 10) is not built now.
 
 ## Reason
 

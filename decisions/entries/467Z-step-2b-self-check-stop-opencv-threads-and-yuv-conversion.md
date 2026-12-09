@@ -1,6 +1,6 @@
 # 467Z — Step 2b: BGR ring self-check, decode stage stop, one OpenCV thread and the YUY2 and NV12 conversion
 
-**Status:** accepted, 2026-11-19 (user; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/frame-ring.md#58-counters-and-self-check`](../../specs/frame-ring.md#58-counters-and-self-check), [`specs/frame-ring.md#82-the-decode-stage`](../../specs/frame-ring.md#82-the-decode-stage), [`specs/frame-ring.md#83-the-waiting-place-d-n78-a40`](../../specs/frame-ring.md#83-the-waiting-place-d-n78-a40), [`specs/frame-ring.md#87-uncompressed-modes-phase-3-capture-the-ring-side-is-specified-here`](../../specs/frame-ring.md#87-uncompressed-modes-phase-3-capture-the-ring-side-is-specified-here), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-11-19 (user; commit to dom/native-jpeg)).
 
 ## Decision
 

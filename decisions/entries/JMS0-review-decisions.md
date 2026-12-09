@@ -1,6 +1,6 @@
 # JMS0 — Decisions of the user after the review of the connection
 
-**Status:** accepted, 2026-11-20 (user).
+**Status:** absorbed into [`specs/recorder.md#15-terms`](../../specs/recorder.md#15-terms), [`specs/recorder.md#52-the-full-queue-rule`](../../specs/recorder.md#52-the-full-queue-rule), [`specs/recorder.md#66-the-manifest`](../../specs/recorder.md#66-the-manifest), [`specs/recorder.md#76-equal-row-counts`](../../specs/recorder.md#76-equal-row-counts), [`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5), [`specs/recorder.md#9-when-the-app-is-killed-during-a-take-before-5c`](../../specs/recorder.md#9-when-the-app-is-killed-during-a-take-before-5c), [`specs/recorder.md#10-connection-to-the-shared-loop-after-step-3a`](../../specs/recorder.md#10-connection-to-the-shared-loop-after-step-3a), [`specs/recorder.md#122-test-list`](../../specs/recorder.md#122-test-list), [`specs/recorder.md#16-choices-of-the-agent`](../../specs/recorder.md#16-choices-of-the-agent), [`specs/windows-capture.md#95-stall-watch`](../../specs/windows-capture.md#95-stall-watch), [`specs/windows-capture.md#111-exposure-d29-d35`](../../specs/windows-capture.md#111-exposure-d29-d35), [`specs/windows-capture.md#12-failure-reporting-d40`](../../specs/windows-capture.md#12-failure-reporting-d40), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), [`AGENTS.md#8-private-data`](../../AGENTS.md#8-private-data), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-11-20 (user)).
 
 ## Decision
 

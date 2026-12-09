@@ -1,6 +1,6 @@
 # 8RES — R11 measurements of the 5a recorder
 
-**Status:** evidence, 2026-11-20 (agent; commit to dom/recorder).
+**Status:** evidence; used by [C6DE](C6DE-stall-as-no-progress-limits-and-no-fat-disk.md), 2026-12-08 (commit to dom/log-absorb; was evidence, 2026-11-20 (agent; commit to dom/recorder)).
 
 ## Evidence
 

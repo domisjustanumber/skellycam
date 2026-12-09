@@ -1,7 +1,6 @@
 # XT31 — Kit adoption choices: the camera media check, the commit skill, the hook install and the fills
 
-**Status:** accepted, 2026-11-20 (user: two rulings on review sheet 5 of 2026-11-20; the other items
-accepted through the review sheets of 2026-11-20; commit to dom/integration).
+**Status:** absorbed into [`tools/check_camera_media.py`](../../tools/check_camera_media.py), [`.claude/skills/commit-files/SKILL.md#camera-recordings-and-camera-frames`](../../.claude/skills/commit-files/SKILL.md#camera-recordings-and-camera-frames), [`AGENTS.md#1-purpose`](../../AGENTS.md#1-purpose), [`AGENTS.md#3-install-and-test`](../../AGENTS.md#3-install-and-test), [`AGENTS.md#when-to-run`](../../AGENTS.md#when-to-run), [`AGENTS.md#4-project-rules`](../../AGENTS.md#4-project-rules), [`tools/check_private_data.py`](../../tools/check_private_data.py), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), [`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules), 2026-12-08 (commit to dom/log-absorb; was accepted, 2026-11-20 (user: two rulings on review sheet 5 of 2026-11-20; the other items accepted through the review sheets of 2026-11-20; commit to dom/integration)).
 
 ## Decision
 

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {launch} from '../../../../player/tests/browser/harness.ts';
+import {launch, logEndRate} from '../../../../player/tests/browser/harness.ts';
 import {observe, readings} from '../../../../player/tests/harness/observer.ts';
 import type {PreviewApi, SeedCamera, ViewerMode} from '../harness/preview/page.tsx';
 
@@ -245,7 +245,9 @@ export class PreviewKit {
         return win;
     }
 
-    async close(): Promise<void> {
+    /** `failed`: the test did not get its expected status, so each window logs its rate first (logEndRate). */
+    async close(failed = false): Promise<void> {
+        for (const app of this.apps) for (const page of app.windows()) await logEndRate('preview', page, failed);
         const killed: string[] = [];
         for (const app of this.apps) {
             if (await limited('app close', app.close(), APP_CLOSE_MS, () => app.process().kill())) killed.push('app close');
@@ -261,12 +263,12 @@ export class PreviewKit {
 }
 
 export const test = base.extend<{preview: PreviewKit}>({
-    preview: async ({}, use) => {
+    preview: async ({}, use, testInfo) => {
         const kit = new PreviewKit();
         try {
             await use(kit);
         } finally {
-            await kit.close();
+            await kit.close(testInfo.status !== testInfo.expectedStatus);
         }
     },
 });

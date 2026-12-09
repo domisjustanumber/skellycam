@@ -8,7 +8,7 @@ import type {ElectronApplication, Locator, Page} from '@playwright/test';
 import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {HARNESS_MAIN, launch} from '../../../../player/tests/browser/harness.ts';
+import {HARNESS_MAIN, launch, runLogged} from '../../../../player/tests/browser/harness.ts';
 import {walkTooltips} from '../../../ui-components/tests/harness/tooltip-walk.ts';
 
 const AUTO_NAME = 'Auto-set exposure (all cameras)';
@@ -19,7 +19,7 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
     try {
         const launched = await launch(path.join(root, 'recordings'), 'camera-list');
         app = launched.app;
-        await run(launched.page);
+        await runLogged('camera-list', launched.page, run);
     } finally {
         await app?.close();
         rmSync(root, {recursive: true, force: true});
