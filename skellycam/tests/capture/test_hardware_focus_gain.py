@@ -21,7 +21,7 @@ import time
 import pytest
 
 from skellycam.tests.capture.capture_hardware import (
-    GOOD_IN_ORDER, STOPPED, auto_focus_on, close_and_check, compare_after_close, focus_gate, frame_numbers, hardware_app, held_state,
+    GOOD_IN_ORDER, STOPPED, close_and_check, compare_after_close, focus_gate, frame_numbers, hardware_app, held_state,
     kiyo_pro_rule, rate_of, run_live_changes, search_problems, source_in_process, wait_for_detection,
     write_summary, written_value)
 from skellycam.tests.capture.capture_session import RingWatcher, StateWatcher, product
@@ -95,13 +95,15 @@ def live_change(app, camera_id, ring, name, value) -> dict:
     """One live change of `name` to `value` through the product, then the read-back, the state and the states seen.
     Focus: a wait of 3 s; the rate of the ring frames of the 2 s before the change and of the last 2 s. Gain:
     `checking`, then the end of the check (10.2). The camera must not hold `value` already: that is the same config
-    (8.3), with no set and no `checking`. A focus with auto on (`auto_focus_on`) holds no focus number in its config,
-    so each number is a change, also the number that the lens reads [ADR-01TC]. For diagnosis, `reads` holds the
-    read-backs of the status (reads only, no set) for about 2 s after the apply: the time, the value and auto flag of
-    `name`, and the exposure state."""
+    (8.3), with no set and no `checking`. The guard compares with the read. For focus it applies only while the status
+    reads auto off: then the lens holds still, and the read is the value that the last change set. While the status
+    reads auto focus on, the lens moves by itself, and a number is a real change, also the number that the lens reads
+    [ADR-01TC]. For diagnosis, `reads` holds the read-backs of the status (reads only, no set) for about 2 s after the
+    apply: the time, the value and auto flag of `name`, and the exposure state."""
     control = app.status(camera_id)["controls"][name]
-    assert auto_focus_on(name, control) or control["value"] != value, (
-        f"the camera holds {name} {control['value']} already: the same config (8.3) makes no change")
+    assert (name == "focus" and control.get("auto") is True) or control["value"] != value, (
+        f"the camera holds {name} {control['value']} already, with auto {name} off: the same config (8.3) makes no "
+        "change")
     t0 = time.perf_counter_ns()
     before = rate_of([f for f in list(ring.frames) if t0 - 2_000_000_000 <= f[1] < t0])
     watcher = StateWatcher(app, camera_id)
@@ -137,11 +139,11 @@ def read_backs(app, camera_id, name, seconds=2.0, every_s=0.1) -> list:
 
 @pytest.mark.parametrize("label", WITH_GENERIC)
 def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
-    """T-CAP-78, 16.8 [AP5N 3]: through the product, open with `MANUAL` -7; live focus changes to the range minimum
-    and to the default; live gain changes to the minimum and to the default; read white balance and power line
-    frequency. A change to the held value is the same config (8.3), so the test never sends one: it changes each control
-    to another value, then back to the value of the open. A camera whose focus reads auto on at the open (with
-    `auto_supported: true`) gets focus to the range minimum, then `focus: "auto"` [ADR-01TC]. The generic camera: its
+    """T-CAP-78, 16.8 [AP5N 3]: through the product, open with `MANUAL` -7; two live focus changes and two live gain
+    changes; read white balance and power line frequency. Each control goes to the range minimum (the minimum plus one
+    step when the camera holds the minimum), then back to the value of the open. A camera whose focus reads auto on at
+    the open with `auto_supported: true` gets focus to the range minimum, then `focus: "auto"` [ADR-01TC]. The guard
+    of `live_change` never sends a held value of a control that holds still. The generic camera: its
     status only (V7). Pass: each control that a camera has reads back the set value (for "auto": `auto: true`); a
     focus change keeps `ready` with no check, and the measured rate does not drop; each gain change ends `ready`;
     absent controls show `present: false`; the read-only values are recorded.

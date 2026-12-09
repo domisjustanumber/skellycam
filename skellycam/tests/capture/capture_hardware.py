@@ -526,8 +526,8 @@ def change_problems(change) -> list:
 
 
 def auto_focus_on(name, control) -> bool:
-    """True for a focus whose status gives `auto: true` and `auto_supported: true`. The open of T-CAP-78 writes no focus
-    (11.5.2 item 1), so the config then holds no focus number, and the read value is not the config [ADR-01TC]."""
+    """True for a focus whose status gives `auto: true` and `auto_supported: true`. Such a camera can go back to the
+    state of the open with `focus: "auto"` (11.5.4) [ADR-01TC]."""
     return name == "focus" and control.get("auto") is True and control.get("auto_supported") is True
 
 
@@ -553,7 +553,7 @@ def run_live_changes(controls, change, changes=None) -> tuple:
             notes[f"{name}_not_changed"] = "no range, or no value at the open"
             continue
         step = control.get("step") if (control.get("step") or 0) > 0 else 1
-        if auto_focus_on(name, control):  # the config holds no focus number: each number is a change [ADR-01TC]
+        if auto_focus_on(name, control):  # config focus None: the minimum is a change also when the lens reads it
             first, back = low, "auto"
         else:
             first, back = (low if held != low else min(low + step, high)), held

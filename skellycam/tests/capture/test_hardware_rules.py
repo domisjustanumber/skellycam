@@ -571,12 +571,14 @@ def focus_app(focus, applied):
 @pytest.mark.parametrize("focus, value, sent", [
     (dict(auto=True, auto_supported=True, value=0), 0, True),  # the hw_run7 failure: auto focus moved the lens to 0
     (dict(auto=False, auto_supported=True, value=0), "auto", True),
-    (dict(auto=False, auto_supported=True, value=0), 0, False),  # auto off: the number rule
-    (dict(auto=True, auto_supported=False, value=0), 0, False),  # no auto support: the number rule
+    (dict(auto=False, auto_supported=True, value=0), 0, False),  # auto off: the lens holds still, the read counts
+    (dict(auto=True, auto_supported=False, value=0), 0, True),  # auto on with no auto support: the lens moves too
 ])
-def test_a_live_focus_change_compares_with_the_config_while_auto_focus_is_on(focus, value, sent):
-    """T-CAP-78 [ADR-01TC]: with auto focus on, the config holds no focus number, so a change to a number is a real
-    change (8.3 compares the config, 11.5.4), also when the lens reads that number. The way back is "auto"."""
+def test_a_live_focus_change_compares_with_the_read_only_while_auto_focus_is_off(focus, value, sent):
+    """T-CAP-78 [ADR-01TC]: each T-CAP-78 camera opens with config focus None (11.5.2 item 1), so a number is a real
+    change (8.3 compares the config, 11.5.4). The guard compares with the read only while the status reads focus auto
+    off: then the lens holds still, and the read is the value that the last change set. While auto focus is on, the lens
+    moves by itself, and the read can equal the target with no change sent."""
     from skellycam.tests.capture import test_hardware_focus_gain as hardware
 
     applied = []
