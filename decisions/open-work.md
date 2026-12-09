@@ -41,7 +41,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
-  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242; option B of ADR-AV1N: the UI asks the server one time for that group frame of each camera) and row k in a paused
   player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
   branches `dom/pause-*`. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
@@ -194,4 +194,5 @@ task. Delete an item when its work is done. The PR that closes an item records t
   tests leave a `WorkerRegistry` running. The user decides on a fix.
 - **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
   2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
+  Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
 - **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)), `windows-capture.md` 17.2 item 15 and `recorder.md` 15.2 item 7.

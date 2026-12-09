@@ -553,7 +553,14 @@ built together with step 4b. The interim workers get no measurement (1.3).
   step id of its own: a new step id must also go into `STEPS` of `skellycam/core/capture_timings.py`, because
   T-TIM-22 and T-TIM-24 hold the TypeScript copy equal to that table. That change waits for a decision of the user
   ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 6). A host that needs the
-  time of its callback alone measures it in its callback (T-PLAY-106 does so).
+  time of its callback alone measures it in its callback (T-PLAY-106 does so). The options of the user:
+  - A: add `overlay_draw` (`work`, `frame`, `ui_tile`) to `STEPS` of `capture_timings.py`, to table 3.1 and 8.5,
+    to `STEP_TABLE` of `test_statistics.py`, and to the copy and the handle of `timings.ts`. The count of T-TIM-24
+    goes from 24 to 25. The tile then takes the time of the callback out of `ui_draw`. `version` stays 1 (6.7). A
+    lane that can change Python does it.
+  - B: a step table of the UI only in `timings.ts`, beside the copy. Python does not change, but the two summary
+    functions then know different ids.
+  - C (built now): no step. `ui_draw` holds the callback. A host measures its callback in the callback.
 - **Tests.** `TileTimings` and the summary function are plain TypeScript: unit tests with
   `node --experimental-strip-types --test`, as `npm run test:player:unit`. The brackets in the tile
   need a canvas: a test in `skellycam-ui/src/player/tests/browser/tile.spec.ts`, run by

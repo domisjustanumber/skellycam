@@ -973,7 +973,7 @@ are written.
 | T-RING-12 | 2a | Reader killed | Kill a reader in the middle of a copy (N:311). | Writer timing unchanged (p99 within 10 %); other readers unaffected. |
 | T-RING-13 | 2a | Nearest to t | Two writers at 30 and 60 frames/s with known arrival times; 1,000 random t (N:312). | Expected frame every time; ties go to the lower number. |
 | T-RING-14 | 2a | Newest under load | Writer at 60 frames/s, reader asks for the newest 10,000 times. | Always `OK` or one retry; frame number never goes back. |
-| T-RING-15 | 2a | Writer one-copy | `tracemalloc` over 1,000 synthetic writes with preallocated payloads (N:237-238). | No allocation of 1 KiB or more in the write path; under 1 KiB in total per frame. |
+| T-RING-15 | 2a | Writer one-copy | `tracemalloc` over 1,000 synthetic writes with preallocated payloads (N:237-238). The writes run in a spawn child with one thread (`ring_children.traced_writes`), and the test asserts the one thread [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md)]. | No allocation of 1 KiB or more in the write path; under 1 KiB in total per frame. |
 | T-RING-16 | 2a | Reader one-copy | `tracemalloc` over 1,000 reads. | One allocation of about `payload_len` per read; the returned object is that allocation. |
 | T-RING-17 | 2a | Capture check | Synthetic JPEGs: no SOI; no EOI; length mismatch; driver error; 1 KiB of `00` and of `FF` after EOI; 601 junk bytes before EOI. | Flags per 5.2; the last three are accepted unflagged. |
 | T-RING-18 | 2a | **Cut-off frame never reaches a reader unflagged (critical)** | Cut synthetic JPEGs (4:2:0 and 4:2:2, with and without restart markers) at every 1 % of their length and at `len - 1`; also cut and zero-filled back to full length. Run each through check, write, read. | Every one reads `FLAGGED` with `NO_SOI_EOI` and `payload = None`. The reader API has no call that returns a flagged payload. |
@@ -1000,7 +1000,7 @@ are written.
 | T-RING-39 | 2b | Flagged JPEG frame | Feed a frame with `NO_SOI_EOI`, one with `CAPTURE_ERROR` [D N:88]. | BGR slot flagged, no pixels; decoder call count 0. |
 | T-RING-40 | 2b | Both rings match | 10,000 frames; read every number from both rings [D N:61, N:88]. | Equal `frame_number`, `arrival_ns`, `sample_ns`; BGR `published_ns` not earlier than that of the JPEG. |
 | T-RING-41 | 2b | Decode failure | A JPEG with valid SOI and EOI that `cv2.imdecode` rejects; one that decodes to the wrong size [D N:88]. | `DECODE_ERROR`; counter up; no pixels. |
-| T-RING-42 | 2b | BGR writer one-copy | `tracemalloc` over the write step (decode excluded). | No allocation of 1 KiB or more. |
+| T-RING-42 | 2b | BGR writer one-copy | `tracemalloc` over the write step (decode excluded). The writes run in a spawn child with one thread (`ring_children.traced_writes`), and the test asserts the one thread. After the child ends, the test reads frame 1009, the last write of the child, back [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md)]. | No allocation of 1 KiB or more. |
 | T-RING-43 | 2b | BGR read type | Read a BGR frame. | Writable `ndarray`, `(h, w, 3)`, uint8; `np.shares_memory` with the block is false. |
 | T-RING-44 | 2b | No spinning, under load | Time a reference decode in the decode thread while the capture stub runs, against the same decode alone [D N:88]. | At most 1.3 times the isolated time. |
 | T-RING-45 | 2b | One OpenCV thread | Query in the camera process. | `cv2.getNumThreads() == 1`. |
