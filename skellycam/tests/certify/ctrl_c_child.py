@@ -11,11 +11,12 @@ the build file and the gap of the progress messages.
 The cases: `take` (a cancel handler; the test sends the interrupt during the quick take), `phase-g` (the progress
 callable sets the cancel; the phase G open of the first camera blocks until the file `go`), `no-handler` (as `take`,
 with no handler), `detect` and `quick-sync` (`devices=None`; the fake child of that step waits 2 s), `in-child`
-(`bounded.in_child` alone) and `opencv` (the OpenCV block of `full` in a probe child).
+(`bounded.in_child` alone), `in-child-no-handler` (as `in-child`, with no handler) and `opencv` (the OpenCV block of
+`full` in a probe child).
 
 The files in `<folder>`: `steps.jsonl` (each progress step), `signals.jsonl` (each signal that the handler got),
 `report.json` (the report, or `{"raised": ...}`), `answered-<step>.json` (a fake child of `in_child` answered),
-`waiting-<step>.flag` (a fake child of `in_child` waits now), `close-<camera>-<pid>.json` (a fake camera closed),
+`waiting-<step>.flag` (a fake child of `in_child` waits now), `slept-<step>.flag` (it ended its wait), `close-<camera>-<pid>.json` (a fake camera closed),
 `phase-g-<camera>.flag` (a phase G open blocks now), `phase-g-set-<camera>.json` (the controls after a phase G set)
 and `manual.flag` (the OpenCV probe set a manual exposure).
 """
@@ -107,6 +108,7 @@ def fake_child(step, folder, sender):
     """The fake target of `bounded.in_child` (rule 15.2): it waits, then answers."""
     Path(folder, f"waiting-{step}.flag").write_text("", encoding="utf-8")
     time.sleep(CHILD_WAIT_S)
+    Path(folder, f"slept-{step}.flag").write_text("", encoding="utf-8")
     sender.send(("ok", step))
 
 
@@ -133,7 +135,7 @@ def main():
         cancel.set()
         _append(folder / "signals.jsonl", signal=signum, time=time.time())
 
-    if case != "no-handler":
+    if case not in ("no-handler", "in-child-no-handler"):
         signal.signal(signal.SIGINT, handler)
         if hasattr(signal, "SIGBREAK"):
             signal.signal(signal.SIGBREAK, handler)
@@ -147,7 +149,7 @@ def main():
         return bounded.in_child(step, f"the fake {step} child", fake_child, (step, str(folder)), limit_s=30.0,
                                 name=f"skellycam fake {step}")
 
-    if case == "in-child":
+    if case in ("in-child", "in-child-no-handler"):
         (folder / "report.json").write_text(json.dumps({"answer": list(in_child("in-child"))}), encoding="utf-8")
         return
 

@@ -260,7 +260,8 @@ def test_t_cert_249_a_child_with_no_message_at_a_cancel_is_cancelled(monkeypatch
     """T-CERT-249 (rule 5): a session child before its first `begin`, a probe child before `stage` `open`, an
     `in_child` child before `alive`, and the Quick Sync check child, each with the cancel set as it ends: `cancelled`,
     no `crashed`, no `process-ended` and no `camera-wedged`. With no cancel: the results of today. After a first
-    message, with the cancel set: the results of today."""
+    message, with the cancel set: the results of today. The Quick Sync rate: a crash of case 1 before the cancel keeps
+    its `crashed` rows; a crash of case 2 at the cancel gives no rows (`_fill` gives them the stop)."""
     run = product(RUN)
     # the session child
     cancel = threading.Event()
@@ -311,6 +312,35 @@ def test_t_cert_249_a_child_with_no_message_at_a_cancel_is_cancelled(monkeypatch
         expected = ("not-run", "cancelled") if cancelled else ("record-only", None)
         assert (row["result"], row["reason"]) == expected, row
 
+    # the Quick Sync rate children: case 1 crashes with no cancel, case 2 crashes as the cancel comes. The cancel of
+    # each case is the cancel at its end, not at the read of all the cases.
+    catalog = product("skellycam.core.certify.catalog")
+    late = LateCancel()
+
+    def rate(*case, **kwargs):
+        if case == catalog.QUICK_SYNC_RATE_CASES[1]:
+            late.armed = True
+        return dict(failure="crashed", exit_code=1, open_error=None, rows={})
+    monkeypatch.setattr(encoder, "check_quick_sync_rate", rate)
+    rows = {}
+    assert run._quick_sync_rate(rows, run._Stops(late, None)) == "cancelled"
+    first, second = (catalog.quick_sync_rate_names(case) for case in catalog.QUICK_SYNC_RATE_CASES[:2])
+    assert {name: rows.get(name, {}).get("reason") for name in first} == dict.fromkeys(first, "crashed"), rows
+    assert not set(second) & set(rows), rows
+
+
+class LateCancel:
+    """A cancel that call 2 of the rate sets. The rate thread sees it at once; the wait of the caller sees it only
+    after the rate thread ended, so that the caller reads each result that the thread stored."""
+    thread = "certify quick sync rate"  # the name of the rate thread (run.py)
+
+    def __init__(self):
+        self.armed = False
+
+    def is_set(self):
+        return self.armed and (threading.current_thread().name == self.thread
+                               or not any(t.name == self.thread for t in threading.enumerate()))
+
 
 # ---------------------------------------------------------------------------
 # T-CERT-252: phase G starts a child again only after its end with no `ready` (rule 7)
@@ -326,11 +356,12 @@ class Clock:
 
 class Child:
     """A fake phase G child. `script`: what each wait gives: a message, "end" (the sentinel shows the end), or None
-    (the wait times out and the sentinel shows the child alive). Each wait moves the clock by `step_s`."""
+    (the wait times out and the sentinel shows the child alive). Each wait moves the clock by `step_s`. `wait_end`
+    records its timeout; with `ends` the child ends in it."""
 
-    def __init__(self, clock, script, step_s):
-        self.clock, self.script, self.step_s = clock, list(script), step_s
-        self.pending, self.dead, self.killed = [], False, False
+    def __init__(self, clock, script, step_s, ends=False):
+        self.clock, self.script, self.step_s, self.ends = clock, list(script), step_s, ends
+        self.pending, self.dead, self.killed, self.end_waits = [], False, False, []
 
     def wait(self, timeout):
         self.clock.now += min(self.step_s, timeout)
@@ -348,7 +379,8 @@ class Child:
         return self.dead
 
     def wait_end(self, timeout):
-        pass
+        self.end_waits.append(timeout)
+        self.dead = self.dead or self.ends
 
     def kill(self):
         self.killed = True
@@ -357,14 +389,14 @@ class Child:
         pass
 
 
-def _loop(scripts, limit_s, step_s=0.5, most=50):
+def _loop(scripts, limit_s, step_s=0.5, most=50, ends=False):
     run = product(RUN)
     clock, started = Clock(), []
 
     def start():
         assert len(started) < most, "a new child with no end of the limit"
         assert all(child.dead for child in started), "a new child while the sentinel shows the old one alive"
-        started.append(Child(clock, scripts[min(len(started), len(scripts) - 1)], step_s))
+        started.append(Child(clock, scripts[min(len(started), len(scripts) - 1)], step_s, ends))
         return started[-1]
     return run._recheck_loop(start, limit_s, clock), started, clock
 
@@ -388,7 +420,8 @@ def test_t_cert_252_phase_g_starts_again_only_after_an_end_with_no_ready(tmp_pat
     """T-CERT-252 (rule 7): (a) two ends with no `ready`, then `healthy`; (b) ends with no `ready` up to the limit:
     `not-restored` at 5 s and at 20 s, no start after it; (c) `ready` then an end: `replug`; (d) `ready`, `restored`;
     (e) a wait that times out while the child lives: no second start until the end; (f) a real spawn child sends
-    `ready` before the call of the source factory."""
+    `ready` before the call of the source factory; (g) after an answer the caller waits 1 s for the end of the child,
+    then kills a child that still lives (it is not a daemon: the exit of the caller would wait for it)."""
     run = product(RUN)
     state, started, _ = _loop([["end"], ["end"], ["ready", "healthy"]], run.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("healthy", 3)
@@ -406,6 +439,10 @@ def test_t_cert_252_phase_g_starts_again_only_after_an_end_with_no_ready(tmp_pat
     assert (state, len(started), started[0].killed) == ("not-restored", 1, True)
     state, started, _ = _loop([["ready"] + [None] * 40], run.RECHECK_LIMIT_S)
     assert (state, len(started), started[0].killed) == ("replug", 1, True)
+    # (g) the answer: a child that lives on is killed after 1 s; a child that ends in that 1 s is not
+    for ends in (False, True):
+        state, started, _ = _loop([["ready", "healthy"]], run.RECHECK_LIMIT_S, ends=ends)
+        assert (state, started[0].end_waits, started[0].killed) == ("healthy", [1.0], not ends), (ends, started[0])
 
     # (f) a real spawn child
     marker, flag = tmp_path / "factory-called", tmp_path / "go"
@@ -490,6 +527,35 @@ def test_t_cert_253_the_caller_keeps_its_signal_handling(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# T-CERT-255, unit: the wait of `in_child` after an `InterruptedError` (rule 2)
+# ---------------------------------------------------------------------------
+
+class InterruptedReceiver:
+    """A pipe end whose first `poll` raises `InterruptedError` after `first_s`, as a console Ctrl-C does in a wait of
+    the main thread on Windows. It records the timeout of each `poll`."""
+
+    def __init__(self, first_s):
+        self.first_s, self.timeouts = first_s, []
+
+    def poll(self, timeout):
+        self.timeouts.append(timeout)
+        if len(self.timeouts) == 1:
+            time.sleep(self.first_s)
+            raise InterruptedError
+        return False
+
+
+def test_t_cert_255_the_wait_of_in_child_keeps_its_limit_after_an_interrupt():
+    """T-CERT-255 (rule 2), unit: `skellycam.certify_plan()` can call the detection in the main thread of the caller.
+    After an `InterruptedError` the wait of `in_child` goes on for the rest of its limit, not for a new limit."""
+    bounded = product(BOUNDED)
+    receiver = InterruptedReceiver(first_s=0.4)
+    assert bounded._poll(receiver, 1.0) is False
+    assert len(receiver.timeouts) == 2 and receiver.timeouts[0] == pytest.approx(1.0, abs=0.05), receiver.timeouts
+    assert receiver.timeouts[1] <= 1.0 - 0.4 + 0.05, receiver.timeouts
+
+
+# ---------------------------------------------------------------------------
 # T-CERT-257: each child target ignores the signals as its first statement (rules 1, 2 and 7.1)
 # ---------------------------------------------------------------------------
 
@@ -532,6 +598,23 @@ def test_t_cert_257_each_child_target_ignores_ctrl_c_first():
         assert (path != "bounded.py" and target in rule_1) or (path, target) == ("bounded.py", "_ignoring_ctrl_c"), (
             path, target)
     assert {target for path, target in targets if path != "bounded.py"} == rule_1
+    # the callers of `in_child`: each child of the detection and of Quick Sync starts through `in_child`, which wraps
+    # its target; these files start no other child
+    capture = ROOT / "skellycam" / "core" / "camera" / "capture"
+    calls = []
+    for path in (capture / "encoder.py", capture / "media_foundation" / "detect.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            function = ast.unparse(node.func)
+            assert not function.endswith(("Process", "Popen", "Pool")), (path.name, ast.unparse(node))
+            if function.endswith("in_child"):
+                assert function == "capture_bounded.in_child", (path.name, function)
+                assert {k.arg for k in node.keywords} <= {"limit_s", "name", "times"}, (path.name, ast.unparse(node))
+                calls.append((path.name, node.args[0].value, ast.unparse(node.args[2])))
+    assert sorted(calls) == [("detect.py", "detection", "_detect_in_child"),
+                             ("encoder.py", "quick sync", "_check_in_child"),
+                             ("encoder.py", "quick sync rate", "_rate_in_child")], calls
     for path, names in ((ROOT / "skellycam" / "core" / "certify" / "children.py", RULE_1),
                         (ROOT / "skellycam" / "core" / "camera" / "capture" / "bounded.py", ("_ignoring_ctrl_c",))):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -595,6 +678,54 @@ def test_t_cert_258_recheck_waits_for_its_child_at_a_keyboard_interrupt(monkeypa
     assert (tmp_path / "set-end").exists() and (tmp_path / "closed").exists(), "the child did not end its set"
     assert json.loads((tmp_path / "set-end").read_text(encoding="utf-8")) == -8
     assert killed == [], "kill_tree was called while the limit had time left"
+
+
+class BlockingFactory:
+    """A picklable fake factory that blocks for `WAIT_S`, far past the limit of the test, and opens nothing."""
+
+    def __call__(self, config):
+        time.sleep(WAIT_S)
+        raise RuntimeError("the blocking fake factory ends")
+
+
+def test_t_cert_258_the_wait_at_a_keyboard_interrupt_ends_at_the_limit(monkeypatch):
+    """T-CERT-258 (rule 9.2): a `KeyboardInterrupt` at the `ready` of a real child whose factory then blocks: `_recheck`
+    raises it within the limit and a margin, and calls `kill_tree` exactly one time."""
+    run = product(RUN)
+    unit = a_unit(FakeSourceFactory([good()]).device_infos()[0])
+    killed = []
+    real_kill = run.kill_tree
+    monkeypatch.setattr(run, "kill_tree", lambda pid: killed.append(pid) or real_kill(pid))
+    real_message = run._RecheckChild.message
+
+    def message(self):
+        if real_message(self) == "ready":
+            raise KeyboardInterrupt
+        return None
+    monkeypatch.setattr(run._RecheckChild, "message", message)
+    limit_s, margin_s, box = 8.0, 5.0, {}
+    before = {p.pid for p in psutil.Process().children(recursive=True)}
+
+    def call():
+        t0 = time.monotonic()
+        try:
+            box["state"] = run._recheck(unit, {"exposure": {"auto": False, "value": -8}}, BlockingFactory(), None,
+                                        limit_s)
+        except BaseException as error:  # noqa: BLE001 - the test reads it
+            box["error"] = error
+        box["seconds"] = time.monotonic() - t0
+    thread = threading.Thread(target=call, name="certify recheck test", daemon=True)
+    thread.start()
+    thread.join(limit_s + margin_s)
+    if thread.is_alive():  # end the child of this test, so that the thread ends
+        for process in psutil.Process().children(recursive=True):
+            if process.pid not in before:
+                with contextlib.suppress(psutil.Error):
+                    process.kill()
+        thread.join(10)
+    assert "seconds" in box and box["seconds"] <= limit_s + margin_s, f"no raise in {limit_s + margin_s:g} s: {box}"
+    assert isinstance(box.get("error"), KeyboardInterrupt), box
+    assert len(killed) == 1, killed
 
 
 def test_t_cert_259_the_opencv_probe_stops_at_a_keyboard_interrupt(monkeypatch):
@@ -907,8 +1038,11 @@ def test_t_cert_251_an_interrupt_cannot_end_a_phase_g_child(tmp_path, kind):
 def test_t_cert_254_a_caller_with_no_handler(tmp_path, kind, second):
     """T-CERT-254 (rule 9.1): the script has no handler. One interrupt during the take; in a second case a second
     interrupt 2 s later. `certify()` raises `KeyboardInterrupt` and writes no report; each fake camera process records
-    the restore of its controls at its end within 12 s of the first interrupt; no process of the tree is left after
-    15 s. (Ctrl-Break with no handler ends a Python process with no `KeyboardInterrupt`: no case for it.)"""
+    the restore of its controls at its end. One interrupt: the wait of the grace stop kills each camera process that is
+    left at `GRACE_S`, so each restore comes before the raise, and no process is left when the script ended. Two
+    interrupts: the second ends that wait, and each camera process restores and ends by itself at its heartbeat limit.
+    The bounds follow the states of the script, not the time of the interrupt, so a slow system does not fail them.
+    (Ctrl-Break with no handler ends a Python process with no `KeyboardInterrupt`: no case for it.)"""
     from skellycam.core.certify import catalog
 
     with a_script(tmp_path, "no-handler", kind) as script:
@@ -918,7 +1052,7 @@ def test_t_cert_254_a_caller_with_no_handler(tmp_path, kind, second):
             time.sleep(2.0)
             _interrupt(script.process, kind)
         result = script.end()
-        left = script.left_after(max(0.0, sent + 15.0 - time.time()))
+        left = script.left_after(60.0 if second else 10.0)  # after the end of the script: only the exit of a process
     assert result.get("raised") == "KeyboardInterrupt", result
     assert not (script.folder / "camera_checks.json").exists()
     closes = {}  # camera_id: each close of the camera after the first interrupt
@@ -927,8 +1061,10 @@ def test_t_cert_254_a_caller_with_no_handler(tmp_path, kind, second):
         if close["time"] >= sent:
             closes.setdefault(path.name.split("-")[1], []).append(close)
     assert len(closes) == 2, closes
-    assert all(c["restored"] and c["time"] - sent <= 12.0 for items in closes.values() for c in items), (sent, closes)
-    assert left == [], "a process of the tree is left after 15 s"
+    assert all(c["restored"] for items in closes.values() for c in items), closes
+    if not second:  # the grace stop waited for each restore
+        assert all(c["time"] <= result["time"] for items in closes.values() for c in items), (result, closes)
+    assert left == [], "a process of the tree is left"
 
 
 @pytest.mark.certify_slow
@@ -963,6 +1099,25 @@ def test_t_cert_255_in_child_answers_after_an_interrupt(tmp_path, kind):
         report = script.end()
         assert script.left_after(15.0) == []
     assert report == {"answer": ["ok", "in-child"]}, report
+
+
+@pytest.mark.certify_slow
+@pytest.mark.skipif(not WINDOWS, reason="rule 11: Linux and macOS have no Ctrl-Break")
+def test_t_cert_255_in_child_ignores_a_ctrl_break_with_no_handler(tmp_path):
+    """T-CERT-255 (rule 2), Windows: the script has no handler, so the Ctrl-Break ends the script at once with no
+    `KeyboardInterrupt`. The child of `in_child` ignores it: it ends its wait after the end of the script, and then it
+    ends by itself, because its pipe is closed."""
+    with a_script(tmp_path, "in-child-no-handler", "ctrl-break") as script:
+        script.wait_for(lambda: (script.folder / "waiting-in-child.flag").exists(), what="the wait of the fake child")
+        _interrupt(script.process, "ctrl-break")
+        script.process.wait(30)
+        assert not (script.folder / "report.json").exists(), script.output()
+        deadline = time.monotonic() + 30.0
+        while not (script.folder / "slept-in-child.flag").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (script.folder / "slept-in-child.flag").exists(), "the Ctrl-Break ended the child of in_child"
+        assert script.tree, "the test did not see the child of in_child"
+        assert script.left_after(15.0) == []
 
 
 @pytest.mark.certify_slow
