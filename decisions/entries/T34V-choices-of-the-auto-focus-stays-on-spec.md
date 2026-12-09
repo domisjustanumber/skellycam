@@ -1,6 +1,6 @@
 # T34V — Choices of the spec of auto focus that stays on at the open
 
-**Status:** proposed, 2026-12-09 (agent; spec lane of [ADR-GXE9](GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md); waits for the design review and the user).
+**Status:** proposed, 2026-12-09 (agent; spec lane of [ADR-GXE9](GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md); revised after the design review and Q1424 to Q1427).
 
 ## Decision
 
@@ -15,22 +15,19 @@ and 4.14.
 2. A focus write at an open that fails keeps the asked value in the config. The next open writes it again. Gain
    keeps its rule (the read from before the write).
 3. `af_off_ok` is null when the config holds no focus value at the open: the product asked for no write.
-4. The way back to auto while the camera is open: the request value `focus: "auto"`. The camera loop sets
-   `{"focus": ControlSetting(auto=True, value=None)}` in one bounded call, as a live change with no rate check. It
-   is the call form of the restore, so no source changes. The config then holds None. A camera that reads auto on
-   gets no call. At an open (for example a reopen with "auto"), the open writes auto on only when the read gives
-   auto off. The config never stores "auto". `same_config` never gives "auto" as the same config: the loop decides
-   from its read. The failure text is `Camera a1b2: auto focus could not be turned on: <reason>.`
+4. The request value `focus: "auto"` (the user decided the button, ADR-GXE9 rule 8, Q1426; the value and the
+   rules are this choice). The loop sets `{"focus": ControlSetting(auto=True, value=None)}` in one bounded call, as
+   a live change with no rate check. A camera that reads auto on gets no call. At an open, the open writes auto on
+   only when the read gives auto off. A camera whose focus range gives `auto_supported` false or no range, an absent
+   focus, and a source with `takes_focus_gain` false get no call and one log line. In each case the config then
+   holds None. The failure text is `Camera a1b2: auto focus could not be turned on: <reason>.`
 5. The UI row "Focus": the text "Auto" beside the slider while the desired and the applied focus are null and the
-   status gives auto on. The slider shows the value of the status. A button "Auto" shows while the status gives
-   auto off; it puts 'auto' in the desired config, and "Update Settings" sends it. A desired 'auto' never equals an
-   applied config. The stored settings keep null for 'auto'.
-6. Stored settings of an older build: an entry with no `focusRule: 2` loads with `focus: null`, one time. An older
-   3c build stored the focus read as the desired value after each apply (`keepControls`), and the next connect would
-   send it as a manual value. This waits for a question to the user, because it drops a stored value.
-7. The record start (D37): no `auto_control` for focus when the config holds no focus value. Auto focus is then the
-   chosen state. A config with a focus value and a camera that still reads auto on gives the item, as before. The
-   capture info records the auto flag in each case. This waits for a question to the user: a visible change.
+   status gives auto on. The slider shows the value of the status. The button "Auto" shows while the status gives
+   auto off and `auto_supported` true (ADR-GXE9 rule 8, Q1427). A desired 'auto' never equals an applied config,
+   and each UI function passes it through unchanged. The stored settings keep null for 'auto'.
+6. The marker of the one-time drop (ADR-GXE9 rule 8, Q1424) is `focusRule: 2` in each stored entry.
+7. The record-start rule (ADR-GXE9 rule 8, Q1425) reads the focus of `CameraGroup.configs`. A config with a focus
+   value and a camera that still reads auto on gives the item, as before.
 8. The chip "Focus not set" stays. It shows for each failed focus write of the product: an open with a focus value,
    a live change, and the "Auto" button.
 9. Tests: T-CAP-269 gets two cases; case (2) (`focus: 30`) is the camera of the tests that need a focus write at
@@ -41,13 +38,24 @@ and 4.14.
     item 31).
 11. In ADR-8KWZ: item 3 holds only for a config with a focus value; items 22 and 36 change by items 5 and 9 of
     this entry and rule 5 of ADR-GXE9.
+12. The status (8.4) gives `auto_supported` for focus: the fifth value of `control_ranges()` (Media Foundation:
+    the auto flag of the `GetRange` capabilities), null with no range. Linux and macOS: [NV].
+13. The config never stores "auto". The camera loop gives None in each config that it publishes. `CameraGroup`
+    stores a request with "auto" as None where it keeps a request with no loop (a failed camera left alone, a new
+    camera, a carried failure). A restart gives the request with "auto" to the new camera process.
+14. A fixed lens (range `min` equal to `max`): the config holds `focus: None`. No write is possible, so there is no
+    value to hold (item 1). Gain keeps the read.
+15. After "auto" the restore keeps its design: the record holds the ask `[true, v]` as each other ask, and the close
+    makes one restore call to the state found. No new record logic.
+16. Reading of Q1418: the row shows "Auto" only when the camera reads auto on. A camera found with auto off and no
+    value shows its read value and no "Auto".
 
 ## Reason
 
 - Items 1, 2, 6: a camera read must never become a manual value. On the Kiyo Pro the read with auto focus on is not
   the lens position (ADR-GXE9 rule 6).
 - Item 4: the call exists already (the restore), and the restore record holds an auto ask as each other ask.
-- Item 7: a warning at each take for each camera tells the user nothing new after a decision to keep auto focus.
+- Item 14: the smaller change; the absent row stores None today.
 
 ## Alternatives rejected
 

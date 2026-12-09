@@ -1399,7 +1399,9 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   proposed): the auto focus off (only for a focus value of the config, since 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)) and the camera's
   own auto gain off at each open are changes under this rule. The
   close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
-  restore is the one call that may turn them on again. When the auto focus was off before the open, the close
+  restore is the one call that may turn them on again, with one exception for focus: the request `focus: "auto"`
+  ([W 11.5.4], since 2026-12-09). Its set is a change under this rule too: the record holds its ask `[true, v]`, and a
+  kill or a hang during it leaves the record for the next open ([W 11.5.3] item 9). When the auto focus was off before the open, the close
   restores the state that the first read found (rule 1 of [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)).
 - The ask and the read-back (changed on 2026-12-08, step 3c, item 23 of
   [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed). This replaces "Before each
