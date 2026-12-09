@@ -2643,9 +2643,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 | 3c | 32 (32 / 31 / 31) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 39 (39 / 32 / 32) |
 | All | 190 (190 / 178 / 178) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 214 (214 / 180 / 180) |
 
-Counted again on 2026-12-08, from the rows of 16.2, 16.8 and 16.7. A test counts on a system when its cell of 16.7
-starts with "runs". T-CAP-80 to T-CAP-268 and T-CAP-302 are at the end of the table of 16.2. T-CAP-269 to
-T-CAP-301 are in 16.8. The step of each test is in its row. The counts do not hold these tests, because they run
+The counts come from the rows of 16.2, 16.8 and 16.7 (2026-12-08). A test counts on a system when its cell of 16.7
+starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301 are in
+16.8. The step of each test is in its row. The counts and 16.7 do not hold the tests of the lists 21.10, 22.3 and
+22.7. The counts do not hold these tests, because they run
 on no system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64 and T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72,
 T-CAP-73 and T-CAP-75 (retired on 2026-12-08, 16.8), and T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2).
 T-CAP-106 runs on each system; its case for `MediaFoundationDeviceInfo` runs on Windows only. 34 tests run on
