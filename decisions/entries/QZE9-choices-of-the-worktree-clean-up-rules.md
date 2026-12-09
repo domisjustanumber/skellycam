@@ -1,10 +1,10 @@
 # QZE9 — Choices of the worktree clean-up rules
 
-**Status:** proposed, 2026-12-09 (supervisor; the details of [ADR-C0MH](C0MH-decisions-of-the-user-on-the-clean-up-of-worktrees-q1439-q1440.md)).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#worktrees`](../../.claude/skills/supervise-lanes/SKILL.md#worktrees), 2026-12-09 (commit to dom/user-answers-1209; was accepted, 2026-12-09 (user, Q1461, [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md)); was proposed, 2026-12-09 (supervisor; the details of [ADR-C0MH](C0MH-decisions-of-the-user-on-the-clean-up-of-worktrees-q1439-q1440.md))).
 
 ## Decision
 
-These are choices of the supervisor. The user did not decide them.
+These are choices of the supervisor. The user accepted them (Q1461).
 
 1. A worktree is safe to remove when all of these hold:
    - Each commit of its head is in the integration branch. The head is an ancestor of it, or `git cherry` marks

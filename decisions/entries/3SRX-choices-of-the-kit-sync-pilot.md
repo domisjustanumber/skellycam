@@ -1,6 +1,8 @@
 # 3SRX — Choices of the kit sync pilot
 
-**Status:** proposed, 2026-11-23 (agent; waits for the user).
+**Status:** accepted, 2026-12-09 (user, Q1404, [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md); commit to dom/user-answers-1209; was proposed, 2026-11-23 (agent)).
+It stays accepted: item 6 is a value of `kit.toml` and item 7 is an allowlist of `.gitleaks.toml`, and neither file
+is an absorb document.
 
 ## Decision
 

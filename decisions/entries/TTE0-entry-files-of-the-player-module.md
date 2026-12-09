@@ -1,7 +1,6 @@
 # TTE0 — The entry files of the player module
 
-**Status:** proposed, 2026-12-09 (agent of the lane `dom/player-module-spec`; a request of the FreeMoCap session,
-through the supervisor; the user did not decide it).
+**Status:** absorbed into [`specs/player.md#41-folder-and-layout-agent-1`](../../specs/player.md#41-folder-and-layout-agent-1), 2026-12-09 (commit to dom/user-answers-1209; was accepted, 2026-12-09 (user, Q1455, [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md)); was proposed, 2026-12-09 (agent of the lane `dom/player-module-spec`; a request of the FreeMoCap session, through the supervisor)).
 
 ## Decision
 
@@ -14,7 +13,7 @@ through the supervisor; the user did not decide it).
    - `main/bridge.ts`: the preload script.
    - `preview/preview.css`: the one stylesheet of the module. It is planned, not built.
 3. A name leaves an entry file only after a notice to the host.
-4. `specs/player.md` 4.1 states these rules as proposed.
+4. `specs/player.md` 4.1 states these rules.
 
 ## Reason
 

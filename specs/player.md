@@ -228,7 +228,7 @@ Planned parts. They are decided, not built (4.5,
 | `cameras/` | The pure camera helpers `camera-labels.ts`, `camera-state.ts` and `camera-updates.ts`. They import nothing. Today they are in `skellycam-ui/src/store/slices/cameras/`. Code step 1 moves them unchanged. |
 | `preview/` | The preview cell of 4.5: `PreviewCell` and `preview.css`. It is React code. It imports only `react`. |
 
-The entry files (proposed, [ADR-TTE0](../decisions/entries/TTE0-entry-files-of-the-player-module.md)). A host
+The entry files ([ADR-TTE0](../decisions/entries/TTE0-entry-files-of-the-player-module.md)) [U Q1455]. A host
 imports the module only through these files, never a deeper file. The build of FreeMoCap checks this.
 
 | Entry file | For |
