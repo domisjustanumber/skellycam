@@ -107,7 +107,8 @@ def test_the_wait_for_a_recording_save_has_a_time_limit(monkeypatch, caplog):
     threading.Thread(target=writes_slowly, daemon=True).start()
     with caplog.at_level(logging.ERROR):
         worker.wait_for_recording_save()
-    assert 1.3 <= time.monotonic() - started < 5.0
+    # the last progress write is 0.95 s to 1.0 s after the start, so the wait ends at 1.25 s or later (Q1333)
+    assert 1.2 <= time.monotonic() - started < 5.0
     assert any("stuck" in record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR)
 
 
