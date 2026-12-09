@@ -1525,8 +1525,8 @@ the rotation of the tile, and T-PRV-36 tests that the rotation reaches the tile.
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
 | T-PRV-25 to T-PRV-31 | runs | runs | runs |
-| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-71, T-PRV-72 | runs | runs | runs |
-| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-73 | runs | runs, under `xvfb-run` | runs |
+| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-66, T-PRV-71, T-PRV-72 | runs | runs | runs |
+| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64, T-PRV-67, T-PRV-73 | runs | runs, under `xvfb-run` | runs |
 | T-PRV-49 | runs | not run: no one has verified that a hidden window under `xvfb-run` stops `requestAnimationFrame` [NV] [Q885] | not run: the same for the macOS runner [NV] |
 | T-PRV-51, T-PRV-52 | runs (test machine, by hand) | owed | owed |
 

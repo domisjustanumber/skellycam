@@ -5,9 +5,10 @@ user to its 14 questions (section 5). Revised again on the same day with the dec
 the user (section 5a): Auto now searches at each open. The decisions of the user are in
 [ADR-JK79](../decisions/entries/JK79-exposure-search-at-each-open-and-camera-requests.md), which
 supersedes [ADR-C4FZ](../decisions/entries/C4FZ-camera-requests.md) and keeps each item of C4FZ that
-G1 to G9 do not change. The choices of the agent that are still open are in
+G1 to G9 do not change. The choices of the agent are in
 [ADR-Y6F6](../decisions/entries/Y6F6-camera-request-choices.md) and
-[ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md). The answers of the user
+[ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md). The user accepted them as a group on
+2026-12-08 (Q1320). The answers of the user
 on some choices of 4Z7T are in
 [ADR-379P](../decisions/entries/379P-answers-on-the-choices-after-the-search-at-each-open.md)
 (section 5b). [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md)
@@ -761,7 +762,7 @@ then search again".
   help, else this camera may not support <rate> fps." (`preview-4b.md` 5.6). The server reason keeps the text of
   this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 - The addition ` Or choose 30 fps.` of [Q8] goes, because the fall back of 2.4 is automatic at
-  60 fps. This removal is not ruled by the user: it stays proposed ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
+  60 fps. The user accepted this removal as a group with the other choices of 4Z7T (Q1320) ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
 - A camera in `AUTO` has no start-up rate check (1.3b). Thus in practice only a camera in `MANUAL`
   gets the server reason. A camera in `AUTO` that is slow is `too_slow` after its search and its
   check, and its row has the text.
@@ -977,7 +978,7 @@ What the OpenCV source can do:
     box does not change;
   - "Opening…" for a ticked camera that is `starting` or `waiting`, or that is not in the group while
     its tick waits to be sent or its request runs; "Closing…" for an unticked camera that is still in
-    the group while its untick waits to be sent or its request runs [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed];
+    the group while its untick waits to be sent or its request runs [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)];
   - the chip "Add light" in the warning colour for an `add_light` warning, and "Exposure search
     failed" for `exposure_search_failed`, each with its text as the tooltip;
   - the text of 1.5a for a `too_slow` camera, in each mode [G3];
@@ -989,7 +990,7 @@ What the OpenCV source can do:
   `skellycam-ui/src/store/slices/cameras/exposure-row.ts` gives the exposure texts; `search` is
   `exposure_search` of the live status, undefined for a camera that no group has. A pure function
   `selectionRowKey(camera, hasGroup, inTransit)` in `camera-updates.ts` gives "Opening…" and "Closing…"
-  [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. The row text "Found at
+  [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The row text "Found at
   30 fps: search again" of the earlier draft goes, because each change of the rate searches again
   (1.3a) [B9].
 - A camera in `adjusting` shows the text box "Auto setting exposure..." over its preview. The image keeps its full
@@ -1041,12 +1042,12 @@ What the OpenCV source can do:
   - The last tick wins. Whether a camera is in the group comes from the last answer of an apply request
     for it (`answered`), until a live state agrees with that answer; else from the live state. Thus a
     second click on a camera whose change is still being sent goes in the next request, also when the
-    live state is still older than the answer [U Q1077]. The way (`answered`) is [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. An answer
+    live state is still older than the answer [U Q1077]. The way (`answered`) is [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. An answer
     to a request that started before the last close of all cameras changes nothing, and a close or a
-    lost server clears `answered` [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    lost server clears `answered` [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - One request at a time. While an apply request of the UI runs, nothing goes. When it ends, the UI
     sends the changes that came meanwhile in one request, so quick ticks join [U Q1077]. The same holds
-    while a detection runs, and a tick made during a detection stays and goes after it [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    while a detection runs, and a tick made during a detection stays and goes after it [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - A request that gets HTTP 409 (another change of the cameras runs, or a camera starts or sets its
     exposure) is sent again at the next live state, about a second later. Ticks that come meanwhile wait and go with it. A
     request that fails in another way is not sent again: the error line shows the reason
@@ -1066,9 +1067,9 @@ What the OpenCV source can do:
     a reload of the UI or a lost and found server; it stays ticked and shows as failed with its failure; a
     tick does not open it (the rules above); "Update Cameras" sends it in `retry_camera_ids`, and the server
     starts it in the place that it holds. A close of all cameras by the user, then Connect, is a new start,
-    as before this lane: that Connect sends no `carry_failures`, so it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    as before this lane: that Connect sends no `carry_failures`, so it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
     The line adds "Camera 3 · Razer Kiyo Pro had failed: it stays closed. Update Cameras opens it
-    again." for each such camera, in the label form [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    again." for each such camera, in the label form [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
     When the close of this reopen answers with an error, the reopen goes on only when a live state that came after the
     close request shows no camera group, within 3 s. A group whose processes ended leaves the live state, also when
     only a ring did not close; a group with a camera that did not close stays ([`host-api.md`](host-api.md) 6). Else
@@ -1077,7 +1078,7 @@ What the OpenCV source can do:
   - At 60 fps, a tick of a camera with no 60 fps mode at its size sets 30 fps for each camera and puts
     the reason under the selector (2.5; since 2026-12-08 the UI offers no 60 fps, see the note of 2.5). Each camera reopens and searches again (1.2 (b)) (Q1053). The
     request holds each camera of the group with its applied config at 30 fps, also a `failed` or `dead`
-    one, which the server leaves closed with the new rate [cap 8.3], and the new camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    one, which the server leaves closed with the new rate [cap 8.3], and the new camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - The request also holds each camera of the group whose number or name of the current detection
     differs from its applied config, with its applied config and the new number and name (8.1): a live
     change, no reopen. After a detection while cameras are open, the UI sends such a camera at once
@@ -1088,7 +1089,7 @@ What the OpenCV source can do:
     (`stopRecordingFirst`) (Q1054). The tooltip is a hover tooltip of the layer of this section, and the
     checkbox names it with `aria-describedby`. "Opening…", "Closing…" and the warning line of a group with
     no spare place are polite live regions (`role="status"`) that stay mounted; only their text
-    changes [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+    changes [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - An apply whose frame ring close failed answers with the warning `ring_not_closed`
     ([`host-api.md`](host-api.md) 6). The same warning line then shows, for each camera that the warning names,
     "Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory of its old frames. The camera is not
@@ -1139,8 +1140,8 @@ What the OpenCV source can do:
   - A `dead` camera that leaves and comes back is such a new row too. A tick sends an open with no retry list,
     and the server keeps the camera failed while the group lives (`removed_failed`, `camera_not_retried`), so the
     row shows the failure again; only "Update Cameras" opens it (8.3 [cap]) [U Q1078]. After Close All and Connect
-    it is a plain new open ([cap 11.3], [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md),
-    proposed). The rescan does not read its modes [cap 7.6 item 13]. A `failed` camera that stays plugged in keeps
+    it is a plain new open ([cap 11.3], [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)).
+    The rescan does not read its modes [cap 7.6 item 13]. A `failed` camera that stays plugged in keeps
     its stored modes at a rescan, so a group at 60 fps stays at 60 fps [cap 7.6 item 13].
   - A camera with `needs_detect` (the rescan did not read its modes: a held camera with no stored modes, a camera
     whose read hung, or a read that failed twice) shows the line "Click Detect new cameras to read its modes." (`modesNotRead`, English only, Q948 of
@@ -1402,11 +1403,11 @@ the text of a slow camera.
 | T-REQ-113 | ui-unit | `exposureRowText` for `AUTO` with no held value: no group (`search` undefined); in the group with `search` null (`starting`); `running` with count 1; `failed` with count 1; `done` with count 0. | `E: auto` with no row text; `E: auto`; "Auto: no value found yet"; "Auto: no value found yet"; `E: auto` (1.8, Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). |
 | T-REQ-114 | ui-browser | The page `camera-list` with four fake cameras, three in a group and `ready`, the fourth unticked; the apply route answered by the test (`holdApplies` of the harness page). Tick the fourth; while its request is held, untick camera 1 and tick it again, and untick camera 2; release. Then a recording runs. Then camera 3 `failed` in the group. | The first request holds only the fourth camera with `use_this_camera` true, and its row shows "Opening…" in its `role="status"` element, which is mounted, empty, before the tick; no "Update Cameras" shows; after the release one request holds only camera 2 with false; during the recording each checkbox is disabled, a hover of it shows the tooltip "Stop the recording first" in the layer, and its `aria-describedby` names an element with that text; with camera 3 `failed`, "Update Cameras" shows, and its request holds only camera 3 in `retry_camera_ids` (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-115 | ui-browser | The page `camera-list` with a tile of camera 0 (`CameraGridCell`): open the box from the row, then from the tile, then from the row again. | One camera settings box at a time: after the tile opens it, the row button has no pressed shade and `aria-expanded="false"`, and the tile button has both; the reverse after the row opens it (1.8, Q1050 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); item 19 of [ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md)). |
-| T-REQ-116 | ui-browser | The page `camera-list` with four fake cameras, three in a group; the apply route answered by the test. (A) Tick camera 3; while its open is held, untick it; release; then a live state with camera 3. (B) Untick camera 2; while its close is held, tick it; release; then a live state with no camera 2. | (A) The second request holds only camera 3 with `use_this_camera` false, and it goes after the release, before the live state. (B) The second request holds only camera 2 with true. In each case two requests in total, and the last tick wins (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. |
-| T-REQ-117 | ui-unit | `selectionRequest` with `answered`: a pending ticked camera that the live group holds but the last answer closed; a pending unticked camera that the live group lacks but the last answer opened; at Q1053, a group at 60 fps with a `failed` camera. | An open with its desired config; a close; each camera of the group at 30 fps, the `failed` one too, and the new camera (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. |
-| T-REQ-118 | fake | Two fakes at 60 fps in a group, one `dead` (device removed); a third fake joins at 30 fps with the live one at 30 fps, first without the `dead` camera, then with it at 30 fps. | Without it: HTTP 422 (the `dead` camera counts at 60 fps). With it: 200; the `dead` camera stays `dead` with no new open, `camera_not_retried` names it, its config is at 30 fps; the third camera joins (1.8, [cap 8.3]) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. |
-| T-REQ-119 | ui-browser | The page `camera-list` with four fake cameras, three in a group, camera 2 `dead`; the test answers the apply route and leaves camera 3 out (no spare place), and answers the close of all cameras. Tick camera 3. | After the close, the second request holds cameras 0 to 3 with `carry_failures` true and no `retry_camera_ids`; camera 2 stays ticked and failed; the warning line (`role="status"`) names camera 2 in the label form (1.8, Q1055) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. |
-| T-REQ-120 | ui-unit | `reopenConfigs(selected, cameras)` with a `connected`, a `failed` and a `dead` camera. | The configs of the three cameras; the two failed ones in `failedIds`, for the warning line (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. |
+| T-REQ-116 | ui-browser | The page `camera-list` with four fake cameras, three in a group; the apply route answered by the test. (A) Tick camera 3; while its open is held, untick it; release; then a live state with camera 3. (B) Untick camera 2; while its close is held, tick it; release; then a live state with no camera 2. | (A) The second request holds only camera 3 with `use_this_camera` false, and it goes after the release, before the live state. (B) The second request holds only camera 2 with true. In each case two requests in total, and the last tick wins (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
+| T-REQ-117 | ui-unit | `selectionRequest` with `answered`: a pending ticked camera that the live group holds but the last answer closed; a pending unticked camera that the live group lacks but the last answer opened; at Q1053, a group at 60 fps with a `failed` camera. | An open with its desired config; a close; each camera of the group at 30 fps, the `failed` one too, and the new camera (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
+| T-REQ-118 | fake | Two fakes at 60 fps in a group, one `dead` (device removed); a third fake joins at 30 fps with the live one at 30 fps, first without the `dead` camera, then with it at 30 fps. | Without it: HTTP 422 (the `dead` camera counts at 60 fps). With it: 200; the `dead` camera stays `dead` with no new open, `camera_not_retried` names it, its config is at 30 fps; the third camera joins (1.8, [cap 8.3]) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
+| T-REQ-119 | ui-browser | The page `camera-list` with four fake cameras, three in a group, camera 2 `dead`; the test answers the apply route and leaves camera 3 out (no spare place), and answers the close of all cameras. Tick camera 3. | After the close, the second request holds cameras 0 to 3 with `carry_failures` true and no `retry_camera_ids`; camera 2 stays ticked and failed; the warning line (`role="status"`) names camera 2 in the label form (1.8, Q1055) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
+| T-REQ-120 | ui-unit | `reopenConfigs(selected, cameras)` with a `connected`, a `failed` and a `dead` camera. | The configs of the three cameras; the two failed ones in `failedIds`, for the warning line (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
 | T-REQ-121 | ui-browser | As T-REQ-119; then a live state of the new group (cameras 0, 1, 3, and 2 `dead`, as the server carries it); then "Update Settings" of camera 0 (a settings apply); then "Update Cameras". | Camera 2 stays ticked and shows as failed with its failure; the settings apply names camera 2 with no retry list (the server leaves it alone); "Update Cameras" shows, and its request holds only camera 2, in `retry_camera_ids` (1.8) [U Q1078]. |
 | T-REQ-122 | ui-unit | `selectionRequest` with a pending ticked camera that is `failed` (status `error`) and not in the group. | null: no open (1.8) [U Q1078]. |
 | T-REQ-126 | ui-browser | As T-REQ-121: (A) then the server is lost and found again, with the new group still holding camera 2 `dead`; (B) a live state of the old group (camera 2 `dead`) comes late, before the one of the new group. Tick camera 2 off and on in each case. | Camera 2 shows as failed; the untick sends a close and the tick an open of camera 2, each with no `retry_camera_ids`, so the server keeps it `dead` with no process (8.3 [cap], T-CAP-186) (1.8) [U Q1078]. |
@@ -1749,7 +1750,7 @@ The rules above do not give these points. Each item is a choice that the user ac
   `aria-describedby`. `SegmentedControl` gets an optional field `disabled` for each option and an
   optional `describedBy`.
 - The selection request of 1.8 also sends a camera of the group whose desired rate differs by more than 0.5 fps
-  from the rate of the group in the live state, with its applied config and the desired rate (`selectionRequest`) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. A detection gives each camera the
+  from the rate of the group in the live state, with its applied config and the desired rate (`selectionRequest`) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A detection gives each camera the
   current choice: the rate of `chosenRate` of the camera list before the detection, else of the new
   list (`withChosenRate` in `rate-choice.ts`). Thus the tick of 2.5 and a new camera never give a
   request with two rates.
@@ -1998,7 +1999,8 @@ No spec and no test now.
 
 Each choice is [An]. [ADR-Y6F6](../decisions/entries/Y6F6-camera-request-choices.md) holds the same
 list. The choices of the first draft that the user decided are in section 5. The decisions [Gn] of
-section 5a decided or replaced some choices. Each such choice has its mark below.
+section 5a decided or replaced some choices. Each such choice has its mark below. The user accepted the
+other choices as a group on 2026-12-08 (Q1320, [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 1. The early decision of 10.2 for each value, with 30 frames (1.3).
 2. The time limit of a search is 20 s (1.3).
@@ -2010,7 +2012,7 @@ section 5a decided or replaced some choices. Each such choice has its mark below
 6. The UI copies the held value from each response into its stored settings (1.3a).
 7. A camera in `AUTO` with no held value starts at its `exposure` value (-7 for a new camera); its
    row offers the search (1.3a). **The part "it does not search by itself" is replaced by [G1]: it
-   searches at the open. The start value -7 stays proposed.**
+   searches at the open. The start value -7 stays (Q1320).**
 8. A reopen of a running camera keeps the held value of its current config, not the value of the
    request (1.3a).
 9. A held value found at another rate: the row says "Found at N fps: search again"; the
@@ -2019,7 +2021,7 @@ section 5a decided or replaced some choices. Each such choice has its mark below
 11. The endpoint `POST /camera/group/exposure/auto` with the optional body `camera_ids`, its
     response, its codes, the status field `exposure_search`, and the warning kinds `add_light` and
     `exposure_search_failed` with their texts (1.5). **The names are decided by [G5]. The body, the
-    response, the codes and the texts stay proposed.** A camera in `checking` is allowed: its check stops,
+    response, the codes and the texts stay (Q1320).** A camera in `checking` is allowed: its check stops,
     and the search starts (1.5).
 12. The one set of texts of a slow camera: the `MANUAL` reason adds "or lower the exposure", and the
     `AUTO` row text "Too slow at this exposure: add light, then search again" (1.5a). **Replaced by
@@ -2061,11 +2063,11 @@ The answers [Hn] of section 5b decided some of them. Each such choice has its ma
    makes a camera `failed` (1.3b). **Accepted by [H3].**
 7. At 60 fps, the fall back also runs when a camera in `AUTO` finds no value that keeps 60 fps, or
    fails the check after its search; the text then uses its trial with the highest rate (2.4).
-   **The first case is accepted by [H4]. The second case is decided by [F2] and [Q10] (2.4). The
-   text stays proposed.**
+   **The first case is accepted by [H4]. The second case is decided by [F2] and [Q10] (2.4). The user
+   accepted the text as a group (Q1320).**
 8. The server reason keeps the declared and measured rates before the text of [G3]; " Or choose
    30 fps." goes; the warnings keep their own texts (1.5, 1.5a). **Accepted by [H5], except the
-   removal of " Or choose 30 fps.", which stays proposed.**
+   removal of " Or choose 30 fps.", which the user accepted as a group (Q1320).**
 9. The row text "Found at N fps", and the `rate_fallback` sentence for a value found at another
    rate, go; "Auto: no value found yet" (1.3a, 1.8, 2.4).
 10. The UI fills `camera_index` and `camera_name` from the current detection; the recorder uses the
@@ -2288,8 +2290,8 @@ of the UI (`camera-requests.md` 8.1)."
 The user decided: when a take ends by itself with an error, the record button returns to "Start",
 and the error and the summary of the take show at once, with no click on "Stop" [ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md). The server side
 is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_with_error"` and
-`ended_take_summary`. The behaviour is the ruling of the user; the two fields are a proposed design
-(item 16 of [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md)).
+`ended_take_summary`. The behaviour is the ruling of the user; the two fields are the design of item 16 of
+[ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md), which the user accepted (Q762).
 
 - The recording slice reads `take_state` of each group from each live state. A change to
   `"ended_with_error"` sets `isRecording` false, clears `recordingName`, `startedAt` and `duration`,

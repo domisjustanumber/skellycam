@@ -1,8 +1,6 @@
 # FHP6 — Choices of the recently opened take folders lane
 
-**Status:** proposed, 2026-11-27 (agent, the lane of
-[ADR-8J08](8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md), with the fixes of its review; commit
-to dom/player-recent; waits for the user).
+**Status:** absorbed into [`specs/player.md#53-which-folders-open-l7-agent-6`](../../specs/player.md#53-which-folders-open-l7-agent-6), [`specs/player.md#510-recently-opened-folders-agent-41`](../../specs/player.md#510-recently-opened-folders-agent-41), [`specs/player.md#16-choices-of-the-agent`](../../specs/player.md#16-choices-of-the-agent), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

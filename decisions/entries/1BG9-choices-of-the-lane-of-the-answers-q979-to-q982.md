@@ -1,6 +1,6 @@
 # 1BG9 — Choices of the lane of the answers Q979 to Q982
 
-**Status:** proposed, 2026-11-30 (agent; waits for the user).
+**Status:** done, 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

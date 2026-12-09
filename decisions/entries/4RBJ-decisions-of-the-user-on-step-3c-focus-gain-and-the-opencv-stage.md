@@ -1,6 +1,6 @@
 # 4RBJ — Decisions of the user on step 3c: focus, gain and the OpenCV stage
 
-**Status:** accepted, 2026-12-08 (user, his words of 2026-12-08; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/windows-capture.md#12-scope`](../../specs/windows-capture.md#12-scope), [`specs/windows-capture.md#23-step-3c-agent-37`](../../specs/windows-capture.md#23-step-3c-agent-37), [`specs/windows-capture.md#115-focus-gain-white-balance-power-line-frequency-step-3c-d43-d44-adr-4rbj`](../../specs/windows-capture.md#115-focus-gain-white-balance-power-line-frequency-step-3c-d43-d44-adr-4rbj), [`specs/windows-capture.md#142-windows-the-temporary-setting-and-the-deletion-d8`](../../specs/windows-capture.md#142-windows-the-temporary-setting-and-the-deletion-d8), [`specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2`](../../specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/windows-capture.md#phase-3-capture-specification-windows-native-capture-3a-3b-3c`](../../specs/windows-capture.md#phase-3-capture-specification-windows-native-capture-3a-3b-3c), [`.claude/skills/supervise-lanes/SKILL.md#merge-and-push`](../../.claude/skills/supervise-lanes/SKILL.md#merge-and-push), 2026-12-08 (commit to dom/speed-f6-absorb; was accepted, 2026-12-08 (user, his words of 2026-12-08; commit to dom/native-jpeg)).
 
 ## Decision
 

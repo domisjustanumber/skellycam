@@ -2289,11 +2289,18 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 30 (T-UNX-01 to 30) | 31 (T-UNX-31 to 60, 90) | 22 shared (61 to 75, 79, 89, 91 to 95), on Windows, Linux and macOS |
+| fake | 30 (T-UNX-01 to 30) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | windows | — | — | 3 (76 to 78) |
+| ui | — | — | 1 (121), on Windows, Linux and macOS |
 | runner, vivid | 4 (80 to 83) | 4 (84 to 87) | — |
 | build | — | 1 (88) | — |
 | certify | 6.7 | 6.7 | — |
+
+The counts do not hold T-UNX-114, 116 and 118 (retired) and T-UNX-102 to 108 (6.9). T-UNX-113, 115, 117, 119 to 125
+are not built yet. T-UNX-98 and T-UNX-101 run on each system, but their case of a sysfs tree (98) and their case of
+the POSIX mode bits (101) do not run on Windows
+([ADR-F6Y6](../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md),
+Q1360).
 
 ### 6.9 Tests of exclusive access (4.13, lands with phase 7)
 

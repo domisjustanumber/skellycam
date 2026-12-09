@@ -111,4 +111,10 @@ index fills again (item 4 of
 [ADR-N2NH](../../../decisions/entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md)).
 Rule 7 of
 [ADR-16ZV](../../../decisions/entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md)
-ends this for the Proposed table: it moves to its own file through `tools/kit_sync.py propose`.
+ends this for the Proposed table: it moves to its own file through `tools/kit_sync.py propose`. It waits until the
+index fills again, or until the kit session reviews the kit commits 5d041d8 and f143f41
+([ADR-F6Y6](../../../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)).
+
+An item of an `open-work.md` can shrink to a pointer when a section of a normative document states the same open
+work in full
+([ADR-F6Y6](../../../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)).
