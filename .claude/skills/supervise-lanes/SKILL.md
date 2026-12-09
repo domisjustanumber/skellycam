@@ -51,14 +51,23 @@ rule 1). Each rule cites the entry that decided it.
 
 ## Merge and push
 
-- The supervisor merges each lane that a review calls "safe to merge", with its findings fixed. Then it makes one
-  full run on the merged product branch: all of pytest, all UI suites and both type checks. Then it pushes that
-  branch to the fork with no question each time: no PR, never a force-push. There is no full run after each merge.
-  The rule holds also while the user is away, until he says otherwise (Q1213, ADR-S1RR rule 1). This rule replaces
-  the push after each yes of the user of item 15 (Q856) of
+- The supervisor merges each lane that a review calls "safe to merge", with its findings fixed. Each stage of the
+  work ends with one full run on the merged product branch: all of pytest, all UI suites and both type checks. Then
+  the supervisor pushes that branch to the fork, on the word of the user each time (Q1263,
+  [ADR-J83M](../../../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)
+  rule 2). There is no PR. There is never a force-push. There is no full run after each merge.
+- Two rules add to this rule while they apply. Rule 6 of
+  [ADR-4RBJ](../../../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md):
+  the supervisor does the full run and the push only when items 1 and 2 of step 3c (focus and gain) are complete.
+  This rule ends with that push. Rule 7 of
+  [ADR-JHK0](../../../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md): while
+  the user is away, there is no push and no move into the main folder (Q1324). The full run can run when the lanes
+  of step 3c and the 60 fps lane are merged (Q1325).
+- J83M rule 2 replaces the push with no question of Q1213 (ADR-S1RR rule 1). That rule replaced the push after each
+  yes of the user of item 15 (Q856) of
   [ADR-88HQ](../../../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) (Q1232,
-  [ADR-4E1M](../../../decisions/entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md) rule 1). It also replaces
-  item 1 (Q929) of ADR-6PJ2 (ADR-S1RR).
+  [ADR-4E1M](../../../decisions/entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md) rule 1). It also replaced
+  item 1 (Q929) of ADR-6PJ2.
 - The full run before a push runs pytest with no marker filter. It includes the tests with the marker `pace` and
   the tests with the marker `capture_local`. On the development machine of the user, the `pace` tests are strict
   (Q1217,
