@@ -795,8 +795,10 @@ def test_t_cap_303_back_to_auto_while_the_camera_is_open(monkeypatch, tmp_path, 
             return
         assert app.group.configs[camera_id].focus is None
         assert app.status(camera_id)["controls"]["focus"]["auto"] is True
+        # 11.5.3 item 5: the saved record keeps the ask of the auto set (its read-back equals it, so no second write)
         record = status_object(app, camera_id).restore_record()
-        assert record["set"]["focus"] == [True, 60] and "focus" not in record["ask"], record
+        before = [True, True, 30] if number == "2" else [True, False, 50]
+        assert record["ask"]["focus"] == [True, 60] and record["before"]["focus"] == before, record
         close_all(app)
         found = ControlSetting(auto=True, value=30) if number == "2" else ControlSetting(auto=False, value=50)
         assert sets_of(log, "focus", last_event(log, "close")) == [found]

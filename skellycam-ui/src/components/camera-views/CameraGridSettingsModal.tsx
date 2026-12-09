@@ -261,7 +261,8 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
           {/* Focus and gain, after the exposure rows; no auto focus of the app (camera-requests.md 1.8) */}
           {controlRows.map(({ name, row }) => row.kind !== 'hidden' && (
             <Row key={name} label={t(name)}>
-              <CameraConfigControl label={t(name)} row={row} onChange={(v) => handleConfigChange({ [name]: v })} />
+              <CameraConfigControl label={t(name)} row={row} onChange={(v) => handleConfigChange({ [name]: v })}
+                                   onBackToAuto={() => handleConfigChange({ focus: 'auto' })} />
             </Row>
           ))}
 

@@ -509,7 +509,8 @@ class CameraLoop:
 
     def _set_start_controls(self, deadline: int) -> None:
         """9.1 steps 5 and 6. The config stores the read-back values (agent 44). `AUTO` sets its held value as a
-        manual value (camera-requests.md 1.3a); no call of an open has `auto=True` (1.3 item 7)."""
+        manual value (camera-requests.md 1.3a). The one call of an open with `auto=True` is the write of the request
+        value `focus: "auto"` (windows-capture.md 11.5.2 item 4)."""
         value = self.config.exposure
         readback = self.source.set_controls({})  # a read: a camera with no exposure control gets no set (1.9)
         exposure = readback.get("exposure")
@@ -544,12 +545,19 @@ class CameraLoop:
 
     def _set_focus_gain(self, readback: ControlState) -> ControlState:
         """windows-capture.md 11.5.2 and 11.5.5: after the exposure call, focus and then gain, each in one bounded call
-        of its own, by the one rule of 11.5.2 item 1: a write only when the camera reads auto on, or when the config
-        gives a value and the read is more than one step from it. A failure with no hang does not fail the open (item
-        6); a hang raises (item 7). The config stores each read-back (item 5). Returns the last read."""
+        of its own. Focus is written only for a focus value of the config (ADR-GXE9 rule 1): a number by the rule of
+        11.5.2 item 1 (a write when the camera reads auto on, or when the read is more than one step from it), and the
+        request value "auto" with auto on (item 4); with `focus: None` no call, and the camera stays as found. Gain: a
+        write when the camera reads auto on, or when the config gives a value and the read is more than one step from
+        it. A failure with no hang does not fail the open (item 6); a hang raises (item 7). The config stores each
+        read-back of a written number; it never stores "auto" or a focus read with no value asked (item 5, T34V 1).
+        Returns the last read."""
         takes = getattr(self.source, "takes_focus_gain", True)
         ranges = self._ranges() if takes else {}
-        items, update = [], {}
+        items, update, asked_focus = [], {}, self.config.focus
+        if not takes and asked_focus == "auto":  # 11.5.2 item 4: ignored with one log line
+            logger.info(f"Camera {self.camera_id}: this source does not set the focus. SkellyCam ignores focus auto.")
+            update["focus"] = None
         for name in FOCUS_GAIN if takes else ():
             got, wanted, control_range = readback.get(name), getattr(self.config, name), ranges.get(name)
             if got is None or not got.present:  # the row "absent": no call, one log line for a given value
@@ -558,28 +566,42 @@ class CameraLoop:
                 update[name] = None
                 continue
             if control_range is not None and control_range[0] == control_range[1]:  # a fixed lens: no call
-                update[name] = got.value
+                update[name] = None if name == "focus" else got.value  # [T34V 14]
                 continue
-            if wanted is not None:
-                wanted, clamped = self._clamped(name, wanted, control_range)
-                items += clamped
-            if got.auto or (wanted is not None and _far(got, wanted, control_range)):
-                try:
-                    readback = self.source.set_controls({name: ControlSetting(auto=False, value=wanted)})
-                    got = readback.get(name) or got
-                    reason = "it still reads auto on" if got.auto else None
-                except CaptureFailure as failure:
-                    if failure.hung:
-                        raise
-                    reason = failure.reason
-                if reason is not None:
-                    text = (f"Camera {self.camera_id}: the focus could not be fixed: {reason}. Auto focus can still be on."
-                            if name == "focus" else f"Camera {self.camera_id}: the gain could not be set: {reason}.")
-                    logger.warning(text)
-                    items.append(dict(kind="control_change_failed", camera_ids=[self.camera_id], control=name, text=text))
-            update[name] = got.value
-        focus = readback.get("focus")  # D-4 `af_off_ok`: null for an absent focus and a source that sets no focus
-        self.af_off_ok = None if not takes or focus is None or not focus.present else not focus.auto
+            if name == "focus" and not isinstance(wanted, int):  # None: no write (GXE9 rule 1); "auto": item 4
+                update[name] = None
+                if wanted is None or got.auto:
+                    continue
+                if not (control_range and control_range[4]):
+                    logger.info(self._no_auto_focus_text())
+                    continue
+                setting = ControlSetting(auto=True, value=None)
+            else:
+                if wanted is not None:
+                    wanted, clamped = self._clamped(name, wanted, control_range)
+                    items += clamped
+                if not (got.auto or (wanted is not None and _far(got, wanted, control_range))):
+                    update[name] = got.value
+                    continue
+                setting = ControlSetting(auto=False, value=wanted)
+            try:
+                readback = self.source.set_controls({name: setting})
+                got = readback.get(name) or got
+                reason = None if got.auto == setting.auto else f"it still reads auto {'on' if got.auto else 'off'}"
+            except CaptureFailure as failure:
+                if failure.hung:
+                    raise
+                reason = failure.reason
+            if reason is not None:
+                text = self._control_failed_text(name, setting, reason)
+                logger.warning(text)
+                items.append(dict(kind="control_change_failed", camera_ids=[self.camera_id], control=name, text=text))
+            if not setting.auto:  # a failed focus write keeps the asked value, so the next open writes it again [T34V 2]
+                update[name] = wanted if name == "focus" and reason is not None else got.value
+        focus = readback.get("focus")  # D-4 `af_off_ok`: null for an absent focus, a source that sets no focus, and a
+        # config with no focus value (the product asked for no write, 11.5.2 item 5 [T34V 3])
+        self.af_off_ok = (None if not takes or focus is None or not focus.present or not isinstance(asked_focus, int)
+                          else not focus.auto)
         if update:
             self.config = self.config.model_copy(update=update)
         self._replace_warnings(CONTROL_ITEMS, items, FOCUS_GAIN)  # the items of an earlier open clear (11.5.2 item 6)
@@ -587,6 +609,17 @@ class CameraLoop:
 
     def _no_control_text(self, name: str) -> str:
         return f"Camera {self.camera_id} has no {name} control. SkellyCam does not set its {name}."
+
+    def _no_auto_focus_text(self) -> str:
+        return f"Camera {self.camera_id} does not support auto focus. SkellyCam does not set it."
+
+    def _control_failed_text(self, name: str, setting: ControlSetting, reason: str) -> str:
+        """The text of `control_change_failed` of a focus or gain write at an open (11.5.2 item 6, 11.5.4, 11.5.5)."""
+        if name == "focus" and setting.auto:
+            return f"Camera {self.camera_id}: auto focus could not be turned on: {reason}."
+        if name == "focus":
+            return f"Camera {self.camera_id}: the focus could not be fixed: {reason}. Auto focus can still be on."
+        return f"Camera {self.camera_id}: the gain could not be set: {reason}."
 
     def _clamped(self, name: str, asked: int, control_range: tuple | None) -> tuple[int, list]:
         """11.5.4 [AP5N 15]: a value outside the range or off its grid goes to the nearest value of the grid, with one
@@ -1053,6 +1086,15 @@ class CameraLoop:
             if not takes or control is None or not control.present:  # ignored with one log line, as at the open
                 logger.info(self._no_control_text(name) if takes else
                             f"Camera {self.camera_id}: this source does not set the {name}. SkellyCam ignores {name} {asked}.")
+                if asked == "auto":
+                    value = None  # the config never stores "auto" (11.5.4 [T34V 13])
+            elif asked == "auto":  # 11.5.4 [T34V 4]: back to the camera's own auto focus, in one bounded call
+                value = None
+                control_range = self._ranges().get(name)
+                if not (control_range and control_range[4]):
+                    logger.info(self._no_auto_focus_text())
+                elif not control.auto:
+                    changes[name] = ControlSetting(auto=True, value=None)  # the call form of the restore (11.5.3)
             else:
                 value, clamped = self._clamped(name, asked, self._ranges().get(name))
                 items += clamped
@@ -1083,6 +1125,7 @@ class CameraLoop:
                 return
             if items:
                 self._replace_warnings(("control_value_clamped",), items, [item["control"] for item in items])
+            self.config = self.config.model_copy(update=values)  # for example "auto" with no call: focus None
             self._publish_config(warnings=items)
             return
         adopted = requested.model_copy(update=dict(framerate=current.framerate, resolution=current.resolution))
@@ -1525,6 +1568,8 @@ class CameraLoop:
                                   **dict(zip(RANGE_FIELDS[:4], control_range[:4] if control_range else (None,) * 4)))
             if name in FOCUS_GAIN:
                 controls[name]["settable"] = takes
+            if name == "focus":  # 8.4 [T34V 12]: the UI shows its button "Auto" only when it is true
+                controls[name]["auto_supported"] = control_range[4] if control_range else None
         self.status.update_info(controls=controls)
 
 
@@ -1623,15 +1668,23 @@ class _ControlThread:
             if self.stop.is_set():  # the close or a reopen: no call after the stop (see `_stop_control`)
                 failed[name] = f"Camera {loop.camera_id}: the {name} change was not applied: the camera closes"
                 continue
+            back_to_auto = name == "focus" and wanted.auto  # the request `focus: "auto"` (11.5.4 [T34V 4])
             try:
                 readback = loop.source.set_controls({name: wanted})
             except CaptureFailure as failure:
                 if failure.hung:
                     raise
-                failed[name] = f"Camera {loop.camera_id}: the {name} change failed: {failure.reason}"
+                failed[name] = (f"Camera {loop.camera_id}: auto focus could not be turned on: {failure.reason}."
+                                if back_to_auto else f"Camera {loop.camera_id}: the {name} change failed: {failure.reason}")
                 continue
             loop._publish_controls(readback)
             got = readback.get(name)
+            if back_to_auto:
+                if got is None or not got.auto:
+                    failed[name] = f"Camera {loop.camera_id}: auto focus could not be turned on: it still reads auto off."
+                    continue
+                done[name] = None  # the config holds `focus: None`, not the value read (11.5.4)
+                continue
             if name == "exposure":
                 bad = not wanted.auto and got is not None and not got.auto and got.value != wanted.value
             else:

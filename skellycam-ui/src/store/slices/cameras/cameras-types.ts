@@ -57,7 +57,7 @@ export const CameraConfigSchema = z.object({
     exposure: z.number(),
     exposure_found_at_fps: z.number().nullable().optional(),  // camera-requests.md 1.3a: the rate of the found value
     // Focus and gain (windows-capture.md 11.5.4, 11.5.5): null leaves the camera's value; in AUTO `gain` is the held gain
-    focus: z.number().nullable().optional(),
+    focus: z.union([z.number(), z.literal('auto')]).nullable().optional(),  // 'auto': a request value only (cap 11.5.4)
     gain: z.number().nullable().optional(),
 
     // Codec settings
@@ -199,7 +199,8 @@ export function areConfigsEqual(
         config1.exposure === config2.exposure &&
         // a desired (config2) focus or gain of null is each actual value; AUTO does not compare the gain (1.8); an
         // actual config with no such key (an older server) does not know the value
-        (config2.focus == null || config1.focus === undefined || config1.focus === config2.focus) &&
+        // (ADR-GXE9) a desired focus 'auto' never equals an actual value
+        (config2.focus == null || config2.focus !== 'auto' && (config1.focus === undefined || config1.focus === config2.focus)) &&
         (config2.exposure_mode === 'AUTO' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
         config1.rotation === config2.rotation &&
         config1.pixel_format === config2.pixel_format &&

@@ -111,10 +111,11 @@ class CameraConfig(BaseModel):
                     "a value yet (specs/camera-requests.md 1.3a).",
     )
 
-    focus: int | None = Field(
+    focus: int | Literal["auto"] | None = Field(
         default=None,
-        description="The manual focus. None: the open turns auto focus off at the value that the camera reads "
-                    "(specs/windows-capture.md 11.5.2, 11.5.4). The config stores the read-back of each open.",
+        description="The manual focus that the user or a host set. None: SkellyCam does not touch the focus, and the "
+                    "camera keeps its own state. \"auto\": a request value only; the camera turns its own auto focus "
+                    "on, and the config then holds None (specs/windows-capture.md 11.5.2, 11.5.4, ADR-GXE9).",
     )
 
     gain: int | None = Field(

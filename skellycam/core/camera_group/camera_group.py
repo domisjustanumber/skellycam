@@ -93,6 +93,11 @@ class RequestRefused(Exception):
         self.status_code, self.detail = status_code, detail
 
 
+def no_auto_focus(config: CameraConfig) -> CameraConfig:
+    """windows-capture.md 11.5.4 [T34V 13]: the config never stores the request value `focus: "auto"`."""
+    return config.model_copy(update=dict(focus=None)) if config.focus == "auto" else config
+
+
 def same_config(requested: CameraConfig, current: CameraConfig) -> bool:
     """The same config in an apply request has no effect (8.3). "Auto" matches the mode rate (D17). The found rate,
     the number and the name are not compared; in `AUTO` the server holds the value (camera-requests.md 1.5)."""
@@ -280,10 +285,10 @@ class CameraGroup:
                     continue
                 if camera_id in self.cameras.removed_failed and camera_id not in retry:
                     self.cameras.keep_failed(camera_id)  # an unselect and a select never reopen it [ADR-6YX0]
-                    self.configs[camera_id] = config
+                    self.configs[camera_id] = no_auto_focus(config)
                     left.append(camera_id)
                 elif camera_id in self.cameras.removed_statuses or self.cameras.take_spare(camera_id):
-                    self.configs[camera_id] = config
+                    self.configs[camera_id] = no_auto_focus(config)  # the camera process gets the request
                     restart.append(camera_id)
                 else:
                     left_out.append(camera_id)
@@ -351,7 +356,7 @@ class CameraGroup:
             if not self.cameras.carry_failed(camera_id, state, failure, selected=config is not None):
                 logger.error(f"Camera {camera_id} failed before the close and no spare place is left: it stays out")
             elif config is not None:
-                self.configs[camera_id] = config
+                self.configs[camera_id] = no_auto_focus(config)
         return self._failures(list(carried))
 
     async def update_camera_settings(self, requested_configs: CameraConfigs) -> CameraConfigs:
@@ -700,9 +705,11 @@ class CameraGroup:
         warnings = []
         for camera_id, status in list(statuses.items()):
             controls = status.info_dict().get("controls") or {}
-            # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them
+            # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them; not focus
+            # of a camera whose config holds no focus value: its own auto focus is the chosen state (ADR-GXE9 rule 8)
+            no_focus = getattr(self.configs.get(camera_id), "focus", None) is None
             auto = [name for name in ("exposure", "focus", "gain") if (controls.get(name) or {}).get("auto")
-                    and (controls.get(name) or {}).get("settable", True)]
+                    and (controls.get(name) or {}).get("settable", True) and not (name == "focus" and no_focus)]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
                           text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
                      for name in auto]

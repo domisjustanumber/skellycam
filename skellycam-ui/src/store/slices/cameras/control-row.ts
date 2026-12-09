@@ -10,6 +10,7 @@ export interface ControlStatus {
     step?: number | null;
     default?: number | null;
     settable?: boolean;  // false for a source that takes no focus or gain write (the OpenCV source, 11.5.1)
+    auto_supported?: boolean | null;  // focus: the camera has an auto focus mode (8.4, since 2026-12-09)
 }
 
 export type ControlName = 'focus' | 'gain';
@@ -17,11 +18,12 @@ export type ControlName = 'focus' | 'gain';
 export type ControlRowView =
     | { kind: 'hidden' }
     | { kind: 'text'; key: string; value?: number | null }
-    | { kind: 'slider'; min: number; max: number; step: number; value: number; disabledReason: string | null };
+    | { kind: 'slider'; min: number; max: number; step: number; value: number; disabledReason: string | null;
+        note?: 'focusAuto'; backToAuto?: true };  // focus only (camera-requests.md 1.8, ADR-GXE9)
 
 interface ControlConfig {
     exposure_mode?: string;
-    focus?: number | null;
+    focus?: number | 'auto' | null;  // 'auto': a request value only (windows-capture.md 11.5.4)
     gain?: number | null;
 }
 
@@ -54,12 +56,18 @@ export function controlRow(
     if (!status) return { kind: 'hidden' };  // nothing is known of the control before the camera opens
     if (name === 'focus' && status.min != null && status.min === status.max) return { kind: 'text', key: 'fixedFocus' };
     if (status.min == null || status.max == null) return { kind: 'text', key: 'noControlRange', value: status.value ?? null };
-    const wanted = desired[name] ?? status.value ?? status.min;
-    return {
+    const asked = desired[name];
+    const wanted = typeof asked === 'number' ? asked : status.value ?? status.min;
+    const row: ControlRowView = {
         kind: 'slider', min: status.min, max: status.max, step: status.step && status.step > 0 ? status.step : 1,
         value: clampToRange(wanted, status),
         disabledReason: recording ? 'stopRecordingFirst' : !streaming ? 'controlNeedsOpenCamera' : null,
     };
+    if (name !== 'focus') return row;
+    // ADR-GXE9: "Auto" while the camera keeps its own auto focus (or a request asks for it); the button "Auto" while it
+    // reads auto off and has an auto mode
+    if (asked === 'auto' || (asked == null && status.auto === true)) return { ...row, note: 'focusAuto' };
+    return status.auto === false && status.auto_supported === true ? { ...row, backToAuto: true } : row;
 }
 
 /**
@@ -72,7 +80,7 @@ export function clampControls<C extends ControlConfig>(config: C, controls: Reco
     for (const name of ['focus', 'gain'] as const) {
         const control = controls?.[name];
         const value = config[name];
-        if (!control || control.present === false || value == null) continue;
+        if (!control || control.present === false || typeof value !== 'number') continue;  // null and 'auto' stay
         const clamped = clampToRange(value, control);
         if (clamped !== value) result = { ...result, [name]: clamped };
     }
@@ -84,9 +92,10 @@ export function clampControls<C extends ControlConfig>(config: C, controls: Reco
  * `desired` for a key that the answer does not have (an older server) [AP5N 7].
  */
 export function keepControls<C extends ControlConfig>(answer: C, desired: ControlConfig): C {
-    const result = { ...answer };
-    for (const name of ['focus', 'gain'] as const) if (!(name in answer)) result[name] = desired[name] ?? null;
-    return result;
+    const result: ControlConfig = { ...answer };
+    if (!('focus' in answer)) result.focus = desired.focus ?? null;
+    if (!('gain' in answer)) result.gain = desired.gain ?? null;
+    return result as C;
 }
 
 interface GroupWithControls {
@@ -107,7 +116,7 @@ export function withControlRanges<C extends ControlConfig>(configs: Record<strin
         for (const name of ['focus', 'gain'] as const) {
             const control = controls[name];
             const value = config[name];
-            if (!control || value == null) continue;
+            if (!control || typeof value !== 'number') continue;  // 'auto' goes as it is: the server decides (11.5.4)
             fitted[name] = control.present === false || control.settable === false ? null : clampToRange(value, control);
         }
         return [id, fitted];

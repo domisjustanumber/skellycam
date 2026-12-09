@@ -9,7 +9,10 @@ const STORAGE_KEY = 'skellycam-camera-settings';
 export interface PersistedCameraSettings {
     selected: boolean;
     desiredConfig: Partial<CameraConfig>;
+    focusRule?: number;  // 2: the focus is a value that the user set (ADR-GXE9); an older build stored the camera read
 }
+
+const FOCUS_RULE = 2;
 
 export type PersistedCameraSettingsMap = Record<string, PersistedCameraSettings>;
 
@@ -39,9 +42,11 @@ export function clearPersistedCameraSettings(): void {
     localStorage.removeItem(STORAGE_KEY);
 }
 
-/** The desired config of a detected camera from its stored settings: the defaults, then the stored fields, normalized. */
-export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<CameraConfig>): CameraConfig {
-    return { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(dropOldControlFields(saved))) };
+/** The desired config of a detected camera from its stored settings: the defaults, then the stored fields, normalized.
+ * An entry with no `focusRule: 2` loads with `focus: null`, one time (camera-requests.md 1.8 [T34V 6]). */
+export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<CameraConfig>, focusRule?: number): CameraConfig {
+    const config = { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(dropOldControlFields(saved))) };
+    return focusRule === FOCUS_RULE ? config : { ...config, focus: null };
 }
 
 // Build a settings entry from a desired config + selection state
@@ -52,6 +57,9 @@ export function buildPersistedEntry(
     return {
         selected,
         // the focus and the gain of each camera go to its next open (camera-requests.md 1.8) [AP5N 7]
-        desiredConfig: { ...extractConfigSettings(desiredConfig), focus: desiredConfig.focus ?? null, gain: desiredConfig.gain ?? null },
+        // a desired 'auto' is stored as null: the camera keeps its own auto focus (ADR-GXE9)
+        desiredConfig: { ...extractConfigSettings(desiredConfig), focus: typeof desiredConfig.focus === 'number' ? desiredConfig.focus : null,
+                         gain: desiredConfig.gain ?? null },
+        focusRule: FOCUS_RULE,
     };
 }

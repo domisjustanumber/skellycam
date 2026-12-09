@@ -220,7 +220,7 @@ test('T-REQ-188: a desired focus "auto" goes through each function of control-ro
     assert.equal(withControlRanges({ a: auto }, groupOf({ present: false })).a.focus, 'auto', 'the server ignores it with a log line');
     assert.equal(withControlRanges({ a: auto }, groupOf({ ...range, settable: false })).a.focus, 'auto');
     assert.equal(keepControls({ exposure_mode: 'MANUAL', focus: null, gain: 8 }, auto).focus, null, 'the answer after "auto"');
-    assert.equal(keepControls({ exposure_mode: 'MANUAL', gain: 8 }, auto).focus, 'auto', 'an answer with no focus key');
+    assert.equal(keepControls<{ exposure_mode: string; gain: number; focus?: number | 'auto' | null }>({ exposure_mode: 'MANUAL', gain: 8 }, auto).focus, 'auto', 'an answer with no focus key');
     assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: true }, auto, true, false),
         { kind: 'slider', min: 0, max: 250, step: 5, value: 60, disabledReason: null, note: 'focusAuto' });
     // the sequence: set "auto", fit the desired config to a new live state, build the apply request
