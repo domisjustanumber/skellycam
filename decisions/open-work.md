@@ -114,7 +114,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   decided it); `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
-  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) proposed). Code: `git` as a resolved path on
+  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)). Code: `git` as a resolved path on
   Windows (L1); `_call` can leak its first temporary file (L5); four flags have only the exact-argument test
   (T-CERT-198, 208). A `tools/kit_sync.py pull` takes the tree rule, sources and citations units of kit 5d041d8.
   Owed outside: `freemocap/skellycam` (Q1196), `package.tree_rule` (Q1193); freemocap takes the kit units;

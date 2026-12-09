@@ -1,7 +1,6 @@
 # PAV9 — Choices of the session exit lane: the T-CERT-103 child case, the place of the fix, the spec text
 
-**Status:** proposed, 2026-12-04 (agent of the session exit lane, on the diagnosis that the supervisor gave; the
-user did not decide these choices).
+**Status:** absorbed into [`specs/certify.md#21-processes-a`](../../specs/certify.md#21-processes-a), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
 
 ## Decision
 
