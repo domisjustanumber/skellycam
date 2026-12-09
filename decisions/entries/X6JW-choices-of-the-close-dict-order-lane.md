@@ -1,7 +1,6 @@
 # X6JW — Choices of the close dict order lane: the helper `_stop_decode`, its place, no bound, the order tests
 
-**Status:** proposed, 2026-12-04 (agent of the close dict order lane, on the design and its review that the
-supervisor gave; the user did not decide these choices).
+**Status:** absorbed into [`specs/unix-capture.md#42-shared-changes-step-7s`](../../specs/unix-capture.md#42-shared-changes-step-7s), [`skellycam/tests/capture/test_diagnostics.py`](../../skellycam/tests/capture/test_diagnostics.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

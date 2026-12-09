@@ -765,6 +765,9 @@ fake-layer tests run on Windows, Linux and macOS, as the parity ruling asks [U].
      close. At the close, the loop closes the source
      ([ADR-X6JW](../decisions/entries/X6JW-choices-of-the-close-dict-order-lane.md)), then stops the decode stage, then builds the
      close dict ([ADR-0TSX](../decisions/entries/0TSX-decision-of-the-user-on-the-order-of-the-close-dict-q1176.md)).
+     `DecodeStage.stop` joins its thread with no time limit: the device is already closed then, so a decode that
+     never returns holds the close dict. A second stop of the decode stage does nothing and counts nothing
+     ([ADR-X6JW](../decisions/entries/X6JW-choices-of-the-close-dict-order-lane.md)).
      Thus the close dict holds the final `decoded_by_skellycam` of the open. A dict of each second or
      of a failure can be behind it. A close that hangs sends no close dict. It uses its own topic, `TopicTypes.DIAGNOSTICS`, with the message `DiagnosticsMessage`
      (`camera_id`, `diagnostics: dict`), through the same pubsub mechanism as a take error. The main
@@ -1259,8 +1262,11 @@ On Linux and macOS outside certify, it is a failure code of `CaptureFailure` at 
 The code of each existing failure [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
 `CaptureFailure(stage, reason, *, hung=False, code=None)` gets the keyword `code`. When a site gives
 no code, the default is `open-failed` at the stages before streaming (`open`, `set mode`,
-`set controls`, `first frame`, `warm-up`, `rate check`, `detection`) and `stream-error` after
-(`streaming`, `recording`, `close`). `failure_codes.py` holds the list and the default.
+`set controls`, `first frame`, `warm-up`, `rate check`, `detection`, and `start stream`, the Media Foundation
+stage between `set mode` and `first frame`) and `stream-error` after (`streaming`, `recording`, `close`). A hung
+failure with no code gets `hung`. `failure_codes.py` holds the list and the default. A failed control call of the
+Media Foundation source sets no `fail_code` in its diagnostics: it is no failure of the camera (windows-capture.md
+11.2). A failed call of the open, the mode set, the first read or the close sets it [[ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md) item 10].
 
 | Site (file:line on this branch) | Reason text | Code |
 |---|---|---|

@@ -1702,7 +1702,7 @@ product (5 s). The rules [VTW3 9 to 14]:
   row (windows-capture.md 13.2).
 
 **Full, each system: the Quick Sync throughput [U Q1146] ([ADR-QT8V](../decisions/entries/QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md); the design is
-[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
+[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
 whether Quick Sync keeps up with a camera rate on this system, for the re-introduction of phase 8
 (windows-capture.md 13.2). The check opens no camera, reads no file and writes no media.
 
@@ -1734,6 +1734,8 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
   case are `fail` `timed-out` and `:max` is `not-run` `timed-out`. A child that ends with no answer gives
   `crashed` the same way, with `exit_code`. No rate child is left after a row (a process listing in the tests).
+  Thus a Quick Sync that works but is slow can give `timed-out`, not `frames-late` (a known limit, no change now;
+  [ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md) item 13).
 - **The place and the time.** Level `full` only, on each system, right after `system:camera-links` (on Windows) or
   `detect`. They need no camera, so they also run with no camera and after a `detect` that failed. About 5 s for
   each case on the development machine (the start of the child, three opens, 2 s + 1 s + the unpaced row): about
@@ -4918,7 +4920,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-172 | 3 OS, fakes. A camera that stalled in the session (a stand-in session that gives the `fail` `stalled` row); the matching of `opencv_skip`. | The block does not create that camera, and its rows are `not-run` `prior-failure`. |
 | T-CERT-173 | 3 OS, fakes. A change of the frame size that stops the stream. | The controls row is `fail` `stalled` with `stage` `controls`; `camera-wedged`; no restore set. |
 | T-CERT-174 | 3 OS, fakes. The order of the controls and the restore; a control of a camera of the rate rows that does not come back; a control whose set returns true and does not change; a close that raises. | Each control change comes before the restore; `camera-not-restored` for the control that is not back; `_accepted` false for the set with no change; one restore and at most one `camera-not-restored` when the close raises. |
-| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
+| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
 | T-CERT-179 | 3 OS, fakes [U Q1154]. A quick run of two good fakes; at the close of the group, the first does not close: its ring (`close_and_unlink` raises `OSError`); its process (alive after the kill). | Each case: the first has `<label>:live-at-close` `fail` `CamerasNotClosed`, the second `pass`; the items `fail` and `pass`; one cleanup row `release:<first>` `camera-not-restored` and its notice, nothing for the second; the session raised `CamerasNotClosed` (the log line of a failed session); no record row; the report is valid. Catches: rows cut short by the raise; an error swallowed after the rows; a camera that did not close opened again by phase G. |
 | T-CERT-180 | 3 OS, fakes [A, VV36]. As T-CERT-179, but each camera closes and the close then raises `CamerasNotClosed` with only a key `group:<id>`. | As before Q1154: both `live-at-close` rows `not-run` `CamerasNotClosed`; both items `partial`; `camera-not-restored` cleanup rows and notices for both; no record row. Catches: a failed close that reads as a close of each camera. |
 | T-CERT-181 | 3 OS, fakes [A, VV36]. As T-CERT-180, but the close raises `RuntimeError`. | As T-CERT-180, with the reason `RuntimeError`. Catches: a catch of each error in the close step. |

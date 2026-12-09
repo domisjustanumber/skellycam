@@ -1,7 +1,6 @@
 # E30T — Choices of the lane that takes Quick Sync out of live capture
 
-**Status:** proposed, 2026-12-02 (agent of the lane `dom/qsv-out`; the decisions are
-[ADR-QT8V](QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md)).
+**Status:** absorbed into [`specs/windows-capture.md#132-frames`](../../specs/windows-capture.md#132-frames), [`specs/windows-capture.md#222-rules-of-step-3b`](../../specs/windows-capture.md#222-rules-of-step-3b), [`specs/windows-capture.md#226-python-api-and-rules-of-the-port`](../../specs/windows-capture.md#226-python-api-and-rules-of-the-port), [`specs/windows-capture.md#227-the-quick-sync-check-in-a-child-process-q879`](../../specs/windows-capture.md#227-the-quick-sync-check-in-a-child-process-q879), [`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

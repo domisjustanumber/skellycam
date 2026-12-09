@@ -203,6 +203,7 @@ from.
   route answered 200 [U Q1152]. A group whose close raised (a process that still runs, an error of the close
   of its cameras) stays in `camera_groups`, so that a later close tries it again (sfn26 43e2b968a). A group whose
   processes ended leaves the list: a later close gives `{}`, and a new apply makes a new group [U Q1152].
+  With no group, `close_all_camera_groups` does nothing and keeps `closing` at 0 (false) [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 13].
 - Each failure is logged at the error level [P7].
 - Time: the joins of `CameraManager.close` run one camera after the other. A camera that does not end takes up to
   3 s (its own end), 3 s (after the terminate) and 2 s (after the kill), after the wait for a save of a take

@@ -725,6 +725,12 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
   apply request of the user too. `exposure_clamped` clears at the next apply request of the user, and
   that request writes it again when it clamps again. It also clears when the main process copies the held
   value of a search into the config (the camera is then in `AUTO`) [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
+- `start_failure` is one warning item of the apply response (`camera_ids`, `text`), and the server also logs it.
+  A USB reset has its own text: Windows reports a USB device disconnection during the start, or a camera is not
+  detected after the failure. Else the stages `start stream`, `first frame` and `warm-up` give the "no frames"
+  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. The device list after
+  the failure activates no camera, and the USB links come from the detection before the start. The failure
+  objects of [cap 12] do not change. The UI does not show the item [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 10].
 - The array `CameraStatus.warnings` keeps its job: the items of the recording that runs, written by
   the main process at the record start and cleared at the stop [cap 8.4, 11.3].
 - `serialize()` joins the three arrays into the one list `warnings`. A record start, a stop and

@@ -1349,6 +1349,17 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   frame that the loop takes whose arrival time is later than the time that the loop reads when that limit
   runs out, so no frame from before that time counts [ADR-0R76](../decisions/entries/0R76-choices-of-the-exact-skip-after-a-live-change.md)
   [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md).
+- The loop keeps the source frame number and the arrival time of its last 1024 taken frames (`RECENT_FRAMES`), and
+  clears them at each open. A new check gets each kept frame that arrived later than its anchor, in order. When
+  they hold the whole window, the check decides at once. 1024 frames hold a set of 5 s only up to about 204 fps,
+  and the 6 s of `FINAL_SET_LIMIT_NS` only up to about 170 fps. Known limit: the loop thread reads the anchor of a
+  search before it queues the set. When the control thread is busy, frames at the old exposure land in the skip,
+  and in the window when the delay is longer than 15 frames [[ADR-0R76](../decisions/entries/0R76-choices-of-the-exact-skip-after-a-live-change.md)].
+- The tests read the anchor of the product (`spy_check_anchors`), because a forced step of the virtual clock can
+  come between the anchor and the `set_controls` event of the fake. The fake set of a live change waits
+  `live_set_delay_s` (each change) or `live_set_delays` (the n-th change) on the clock, outside the lock of the
+  fake. The lower bound of the anchor is the frame that ended the last trial (T-REQ-99), and the clock before the
+  apply request (T-CAP-31) [0R76].
 - Early decision: the camera is too slow as soon as the 60 frames can no longer arrive in time
   [D32]. With `t_a` the arrival of the first frame of the window and `r` the mode rate, that is when
   `now - t_a > 59 / (0.97 x r)` and frame `s_a + 59` has not arrived. A frame that arrived in time and
@@ -2028,6 +2039,15 @@ capture code change"). The stated risk: with a single open, a healthy camera who
 first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured at 0.82 to 0.91 s) is reported
 "wedged, please replug" falsely.
 
+The open helpers `create_cv2_video_capture.py` and `opencv_apply_config.py` are ours, not the versions of `sfn26`:
+the OpenCV source opens through them. Change the two files together, because a change of one of them alone can
+leave a DirectShow stream in YUY2 [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 1]. `opencv_apply_config.py` makes no exposure call for `AUTO` on
+Windows: the camera loop runs the exposure search at each open of a camera in `AUTO` (11.1) [6T78 item 2].
+
+The OpenCV source reports `auto` False until SkellyCam sets the auto exposure of the camera. Each set of the exposure
+search is a manual set. Thus after a search, also a search that failed, an OpenCV camera is in manual exposure at the
+value of the last set [6T78 item 12].
+
 ### 14.1 Linux and macOS [D46]
 
 - The OpenCV source stays on Linux and macOS, with the JPEG re-encode of [ring 2.3, 8.8] [D6].
@@ -2266,6 +2286,29 @@ Limits produced by the fake source:
 - No hardware test checks the real limits of the Media Foundation source: no test can make a camera
   hang. T-CAP-52 and T-CAP-54 show only that normal opens stay under them. Section 17.2 item 13
   holds this point.
+- The limits of the fake [[ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md)]. `FakeScript.hang_s` (above 0; `None` keeps `BOUNDED_CALL_LIMIT_S`, 5.0 s) and
+  `FakeSourceFactory.warm_up_frames` (above 6; `None` keeps 90) make a fake test faster. The product limits do not
+  change. A test with a 1 s gap bound uses a hang of 1.5 s or more. These tests keep the 5 s hang: T-CERT-151 (the
+  good camera must wait in `waiting` for the hung camera; with the 90-frame warm-up a hang of about 4 s or less
+  loses the case), T-CERT-133 (the hang at the close must outlast the 3.0 s join of the group close), T-CERT-159
+  (the 2.0 s silence limit of the probe child must end the hang), review2 N2 (the cancel must come while the hang
+  runs), T-REQ-63 and the self-test of the 5 s hang in `test_helpers.py` (virtual clock), and T-CAP-80 (a
+  first-frame limit, not a hang). A factory that goes to the certify session child can use `warm_up_frames`: the
+  session child does not call the factory, and each camera process sets the value for itself. No short warm-up for
+  a script that shapes the start (`intervals_ms`, `rate_windows`, `rate=`, `burst`, `drop_before_frames`,
+  `slow_period`), a script with a fault at a frame number or a clock time that can fall in frames 21 to 90 or the
+  first 3 s (`stop_after_frame`, `removed_after_frame`, `cut_off_frames`, `discontinuity_frames`,
+  `exit_at="frame:N"`, `stop_at_s`, `align_ms`), a YUY2 or NV12 mode, or the tests of rule 9.2 and of the rate
+  check. The owner confirms the 5 s hang of T-CERT-151 (17.2 item 15).
+- The capture tests with the 20-frame warm-up [[ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)]: T-CAP-40, T-CAP-82, T-CAP-110, T-CAP-109 `[starting]`,
+  `test_record_stop_after_a_hang_then_close`, `test_apply_and_a_new_take_after_a_hard_end_during_a_take[hang]`,
+  `test_t_unx_75_a_suspended_camera_process_ends_as_stalled`, `test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing`,
+  F1 `[normal writer]` and `[slow writer]`, and
+  `test_the_watch_ends_no_healthy_camera_under_load` (both worker kinds). These keep 90: T-CAP-109 `[recording]`
+  and the `[crash]` case of the apply test (`exit_at="frame:300"`), T-CAP-80 (it fails before the warm-up), F6 (fixed stop frames), and the
+  tests with `OpenCVFakeFactory` (virtual clock). `test_hangs.py` has one `HANG_S = 1.5`. F9 runs the camera loop
+  and the watch of the group on the virtual clock (`watch_on_the_clock`). `test_capture_reads.py` compares with
+  `np.array_equal` first, and calls `np.testing.assert_array_equal` only on a fault.
 
 Switches of the hardware tests [agent 73]:
 
@@ -2979,9 +3022,8 @@ lane lands first with the same numbers, it keeps them, and this list moves up.
 
 Helpers: the fake tests use `FakeSource` and `FakeScript` of `skellycam/tests/capture/fake_source.py`. A fake test
 that starts cameras in real time can use `FakeSourceFactory.warm_up_frames` (a short warm-up) and
-`FakeScript.hang_s` (a short hang), under the rules of
-[ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) (for example, no
-short warm-up for a script that shapes the start).
+`FakeScript.hang_s` (a short hang), under the rules of 16.1 (for example, no short warm-up for a script that shapes
+the start).
 The tests of the kind "windows" use the stand-ins of `skellycam/tests/capture/mf_standins.py` and run on Windows
 only (16.1, U18). The hardware tests use `capture_hardware.py` (`GOOD`, `LABELS`, `kiyo_pro_rule`).
 
@@ -3152,6 +3194,12 @@ Other open points:
     produces these limits itself (16.1). T-CAP-52 and T-CAP-54 show only that normal opens stay under
     them.
 14. The parity table of 16.7 is the to-do list of phase 7 for Linux and macOS [U22].
+15. Questions for the owner from the test speed work (rule Q912; [ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) item 10, [ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)): (a) the 5 s hang of
+    T-CERT-151 stays (16.1); the option text that the owner answered named T-CERT-151 as a test with a shorter hang.
+    (b) `test_t_unx_75_the_opencv_fake_streams_10_s` keeps its watch in real time: a move to the virtual clock would
+    find a loop that stops in clock time, not in real time. (c) No test checks that the MKV is cut after each block
+    (`cluster_size_limit=1` and `flush_packets=1` in `mkv.py`): T-CAP-110 does not fail without either option. A
+    follow-up test lane owns it (Q1289).
 
 ### 17.3 Known weak points (from the decisions)
 
@@ -4070,7 +4118,8 @@ The Python names and the test rules:
    encoded again, "the first frame after the event") come back with Quick Sync at phase 8.
    `capture.encoder.FrameEncoder(format, width, height, full_range)` is the encoder of a raw open: its
    `feed(frame)` gives a list of (frame, JPEG, BGR image), today the frame of that call only, and its
-   `name` is "cv2". The list form stays, so that the re-introduction changes no loop code [U Q1143].
+   `name` is "cv2". The list form and `close()` stay, so that the re-introduction changes no loop code [U Q1143].
+   `close()` does nothing [A, E30T item 1].
 8. `OpenedMode.os_range: str | None = None`: the range flag of the OS for the opened type
    (`"limited"`, `"full"`, or `None` when not set).
 9. A raw frame of the wrong length is a 1-D uint8 array of the delivered bytes. `delivered_len` is
@@ -4207,7 +4256,7 @@ at phase 8 (13.2).
    frames, count, rate, *, clock, sleep, cpu)` runs in the child; its clock, sleep and CPU calls are seams, so its
    tests need no child and no real time.
    [`certify.md`](certify.md) 3.6.2 gives what it measures and the rows `system:quick-sync-rate:...`
-   ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed).
+   ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)).
 
 The tests are in `skellycam/tests/capture/test_quick_sync_child.py`. The tests that start a child are marked
 `capture_timing`, as the detection tests of 7.1 are (a child start is slow under load). They use fake checks in the

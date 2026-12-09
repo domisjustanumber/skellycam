@@ -1,6 +1,6 @@
 # Q2NY — Choices of code step 2 (the shared parts of the capture specs)
 
-**Status:** proposed, 2026-11-20 (supervisor and agent).
+**Status:** absorbed into [`specs/unix-capture.md#42-shared-changes-step-7s`](../../specs/unix-capture.md#42-shared-changes-step-7s), [`specs/unix-capture.md#463-failure-codes-and-call-names`](../../specs/unix-capture.md#463-failure-codes-and-call-names), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

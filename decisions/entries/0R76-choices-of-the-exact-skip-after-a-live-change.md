@@ -1,8 +1,6 @@
 # 0R76 — Choices of the exact skip after a live change and after a search: anchors, replay, limits, fake sets
 
-**Status:** proposed, 2026-11-24 (agent; builds the decisions of the user in
-[ADR-53VB](53VB-decision-of-the-user-on-the-exact-skip-after-a-live-change.md) and
-[ADR-JWZ1](JWZ1-decision-of-the-user-on-the-exact-skip-after-a-search.md)).
+**Status:** absorbed into [`specs/windows-capture.md#102-after-a-live-control-change-d32`](../../specs/windows-capture.md#102-after-a-live-control-change-d32), [`skellycam/tests/capture/capture_session.py`](../../skellycam/tests/capture/capture_session.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

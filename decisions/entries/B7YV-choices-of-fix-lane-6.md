@@ -1,7 +1,6 @@
 # B7YV — Choices of fix lane 6: one run for the two halves, nominal values, loose checks, the loop threads on the test clock
 
-**Status:** proposed, 2026-11-24 (agent; builds the decisions of the user in
-[ADR-F4N7](F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md)).
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`specs/preview.md#91-kinds-and-helpers`](../../specs/preview.md#91-kinds-and-helpers), [`skellycam/tests/pace.py`](../../skellycam/tests/pace.py), [`skellycam/tests/capture/fake_source.py`](../../skellycam/tests/capture/fake_source.py), [`skellycam/tests/capture/capture_session.py`](../../skellycam/tests/capture/capture_session.py), [`skellycam/tests/capture/test_hangs.py`](../../skellycam/tests/capture/test_hangs.py), [`skellycam/tests/capture/test_states.py`](../../skellycam/tests/capture/test_states.py), [`skellycam/tests/capture/test_stall_watch.py`](../../skellycam/tests/capture/test_stall_watch.py), [`skellycam/tests/preview/test_ws_flow.py`](../../skellycam/tests/preview/test_ws_flow.py), [`skellycam/tests/test_pace_marker.py`](../../skellycam/tests/test_pace_marker.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 
