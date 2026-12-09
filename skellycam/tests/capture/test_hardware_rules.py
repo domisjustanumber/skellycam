@@ -552,3 +552,41 @@ def test_a_live_change_refuses_the_held_value():
     with pytest.raises(AssertionError, match="holds gain 0"):
         hardware.live_change(app, "cam", SimpleNamespace(frames=[]), "gain", 0)
     assert applied == []
+
+
+def state(exposure_auto, gain, focus=45, gain_auto=False):
+    return {"exposure": dict(present=True, auto=exposure_auto, value=-7), "focus": dict(present=True, auto=True,
+                                                                                     value=focus),
+            "gain": dict(present=True, auto=gain_auto, value=gain)}
+
+
+def test_the_gain_value_is_not_compared_while_auto_exposure_is_on(run_state):
+    """Q1403 (a): the C930e moves its gain itself while its auto exposure is on, and its gain has no auto flag. With
+    auto exposure on before and after the close, the gain value is recorded, not compared: no difference, no second
+    restore, no stop; a note gives both values."""
+    def no_call():
+        raise AssertionError("no second restore")
+    summary = dict(before=state(True, 35), after=state(True, 34, focus=50))
+    hw.compare_after_close("T-CAP-287", "C930e", "cam", summary, make_source=no_call)
+    assert summary["differs"] == [] and run_state.STOPPED == [] and "second_restore" not in summary
+    assert "35" in summary["notes"]["gain"] and "34" in summary["notes"]["gain"] and "Q1403" in summary["notes"]["gain"]
+
+
+def test_the_gain_value_is_compared_while_auto_exposure_is_off(run_state):
+    """Q1403 (b): with auto exposure off, a gain value that moved is a failed restore, as before."""
+    def make_source():
+        return FakeSource(FakeScript(modes=HD, controls=(("exposure", True, False, -7), ("gain", True, False, 34))),
+                          camera_id="cam")
+    summary = dict(before=state(False, 35), after=state(False, 34))
+    hw.compare_after_close("T-CAP-287", "C930e", "cam", summary, make_source=make_source)
+    assert summary["differs"] == ["gain"] and summary["second_restore"] == "restored" and len(run_state.STOPPED) == 1
+
+
+def test_auto_exposure_that_went_off_differs(run_state):
+    """Q1403 (c): auto exposure on before and off after: exposure differs, as before (and the gain is compared)."""
+    def failing():
+        raise RuntimeError("the fake gives no second open")
+    summary = dict(before=state(True, 35), after=state(False, 35))
+    hw.compare_after_close("T-CAP-287", "C930e", "cam", summary, make_source=failing)
+    assert summary["differs"] == ["exposure"] and summary["second_restore"].startswith("failed")
+    assert len(run_state.STOPPED) == 1
