@@ -947,29 +947,45 @@ def test_t_cap_308_a_hang_of_the_live_auto_set(monkeypatch):
         assert record["before"]["focus"] == [True, True, 30] and record["ask"]["focus"] == [True, 60], record
 
 
-def test_t_cap_309_the_group_never_stores_auto(monkeypatch):
+@pytest.mark.parametrize("path", ["create", "spare", "keep_failed", "carry_failed"])
+def test_t_cap_309_the_group_never_stores_auto(monkeypatch, path):
     """T-CAP-309 (11.5.4 [T34V 13]): the places where the group keeps a request with no camera loop store `focus:
     "auto"` as None: (1) a first connect whose open fails (`CameraGroup.create`); (2) a failed camera that an unselect
     and a select keep failed (`keep_failed`); (3) a failed camera of a closed group carried into the new group
-    (`carry_failed`). The apply response gives None too."""
+    (`carry_failed`); (4) a new camera of a running group that takes a spare status, and whose open fails. The apply
+    response gives None too."""
     from skellycam.tests.capture.test_spare_places import CLOSE, dead_group
 
-    with capture_app(monkeypatch, [focus_script(fail_opens=(1,))]) as app:
-        app.detect()
-        camera_id = app.factory.camera_ids[0]
-        response = app.apply([app.config(camera_id, focus="auto")])
-        assert response.status_code == 200, response.text
-        app.wait_state(camera_id, "failed")
-        assert app.group.configs[camera_id].focus is None
-        assert response.json()["camera_configs"][camera_id]["focus"] is None, response.text
+    if path == "create":
+        with capture_app(monkeypatch, [focus_script(fail_opens=(1,))]) as app:
+            app.detect()
+            camera_id = app.factory.camera_ids[0]
+            response = app.apply([app.config(camera_id, focus="auto")])
+            assert response.status_code == 200, response.text
+            app.wait_state(camera_id, "failed")
+            assert app.group.configs[camera_id].focus is None
+            assert response.json()["camera_configs"][camera_id]["focus"] is None, response.text
+        return
+    if path == "spare":
+        with capture_app(monkeypatch, [FakeScript(), focus_script(fail_opens=(1,))]) as app:
+            first, second = app.factory.camera_ids
+            open_one(app)
+            response = app.apply([app.config(first), app.config(second, focus="auto")])
+            assert response.status_code == 200, response.text
+            app.wait_state(second, "failed")
+            assert app.group.configs[second].focus is None
+            assert response.json()["camera_configs"][second]["focus"] is None, response.text
+        return
     with capture_app(monkeypatch, [FakeScript(), FakeScript(on_arm="remove")]) as app:
         first, second = app.factory.camera_ids
         dead_group(app, [first, second], [second])
         assert app.apply([app.config(second, use_this_camera=False)]).status_code == 200
-        response = app.apply([app.config(second, focus="auto")])
+        response = app.apply([app.config(second, focus="auto" if path == "keep_failed" else None)])
         assert response.status_code == 200, response.text
         assert app.state(second) == "dead" and app.group.configs[second].focus is None
         assert response.json()["camera_configs"][second]["focus"] is None, response.text
+        if path == "keep_failed":
+            return
         assert app.client.delete(CLOSE).status_code == 200
         response = app.apply([app.config(first), app.config(second, focus="auto")], carry=True)
         assert response.status_code == 200, response.text
