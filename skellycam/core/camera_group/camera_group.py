@@ -20,7 +20,8 @@ from skellycam.core.camera.camera_manager import CameraManager, CamerasNotClosed
 from skellycam.core.camera.camera_worker import CameraState
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.source import COUNTER_KEYS
-from skellycam.core.camera.capture.camera_loop import needs_reopen
+from skellycam.core.camera.capture.camera_loop import SEARCH_WARNINGS, needs_reopen
+from skellycam.core.camera.capture.exposure_search import GAIN_LIMIT_NS
 from skellycam.core.camera.config.camera_config import CameraConfigs, CameraConfig, validate_camera_configs
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import FRAME_LOCK_WAIT_S
@@ -65,9 +66,9 @@ TAKE_START_LIMIT_S = 10.0  # each camera starts its writer within this time of t
 # limit of 15 s (9.3); this one ends a wait on a camera process that does not answer at all.
 PARENT_WAIT_LIMIT_S = 30.0
 # The endpoint of the exposure search waits for its worst case (camera-requests.md 1.3b) [GEH0]: the limit of 20 s of a
-# search, the last set (a bounded call of 5 s, 6.6) and one more set of the held value after a failed last set (5 s),
-# with a margin of 5 s.
-SEARCH_WAIT_LIMIT_S = 20.0 + 2 * 5.0 + 5.0
+# search, the limit of the gain phase (1.3d item 7), the last set (a bounded call of 5 s, 6.6) and one more set of the
+# held value after a failed last set (5 s), with a margin of 5 s: 40 s.
+SEARCH_WAIT_LIMIT_S = 20.0 + GAIN_LIMIT_NS / 1e9 + 2 * 5.0 + 5.0
 # The main-process stall watch (unix-capture.md 4.10): the states it watches, its limit, the wait before a kill.
 WATCHED_STATES = ("waiting", "adjusting", "checking", "too_slow", "ready")
 # camera-requests.md 1.3b [H1, AC5B]: the apply waits for a camera in AUTO until it is in one of these states.
@@ -1157,7 +1158,7 @@ class CameraGroup:
             results={camera_id: statuses[camera_id].serialize()["exposure_search"] for camera_id in searched},
             camera_failures=self._failures(camera_ids),
             warnings=[item for camera_id in searched for item in statuses[camera_id].warning_items(
-                "camera_warnings") if item["kind"] in ("add_light", "exposure_search_failed")])
+                "camera_warnings") if item["kind"] in SEARCH_WARNINGS])
 
     def adopt_search_results(self) -> None:
         """Copy the held value of each ended search into `configs`, once for each search (camera-requests.md 1.3b):

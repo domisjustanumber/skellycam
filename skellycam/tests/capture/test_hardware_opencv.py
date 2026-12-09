@@ -9,6 +9,8 @@ the user on his word, in phase 0 through the certify suite. They are not part of
 Where OpenCV cannot give what a Windows criterion needs, the criterion of D46 and 14.1 applies: no
 rate check when OpenCV reports no rate (`measured_fps` null), the forced auto exposure on Linux, and
 no device-removed event (an unplug shows as 2 s without a frame).
+T-CAP-51, T-CAP-60 and T-CAP-98 are not a part of a run with nobody at the machine: they use the Kiyo Pro with no
+`kiyo_pro_rule` and no `close_and_check`.
 """
 
 import os
