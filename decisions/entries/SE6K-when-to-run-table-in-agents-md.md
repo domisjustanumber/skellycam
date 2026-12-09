@@ -1,6 +1,6 @@
 # SE6K — A "When to run" table in AGENTS.md
 
-**Status:** proposed, 2026-12-08 (agent: the docs lane of the test speed review).
+**Status:** absorbed into [`AGENTS.md#when-to-run`](../../AGENTS.md#when-to-run), [`.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions`](../../.claude/skills/supervise-lanes/SKILL.md#lanes-and-questions), [`specs/windows-capture.md#15-ci-d47`](../../specs/windows-capture.md#15-ci-d47), [`specs/player.md#126-ci-agent-35`](../../specs/player.md#126-ci-agent-35), [`specs/preview-4b.md#78-counts-and-ci-agent-12`](../../specs/preview-4b.md#78-counts-and-ci-agent-12), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

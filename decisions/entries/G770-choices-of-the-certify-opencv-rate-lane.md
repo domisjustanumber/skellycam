@@ -1,6 +1,6 @@
 # G770 — Choices of the certify OpenCV rate lane
 
-**Status:** proposed, 2026-12-01 (agent of the lane `dom/certify-slow-exposure`; the user did not decide these points).
+**Status:** absorbed into [`specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076`](../../specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

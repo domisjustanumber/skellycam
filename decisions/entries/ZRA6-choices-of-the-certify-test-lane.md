@@ -1,6 +1,6 @@
 # ZRA6 — Choices of the certify test lane
 
-**Status:** accepted, 2026-11-25 (user, Q817 to Q823 of [ADR-CR85](CR85-decisions-of-the-user-on-the-certify-test-lane.md)); written by the agent of the certify test lane.
+**Status:** absorbed into [`specs/certify.md#21-processes-a`](../../specs/certify.md#21-processes-a), [`specs/certify.md#353-addition-2-the-failure-facts-u-q557`](../../specs/certify.md#353-addition-2-the-failure-facts-u-q557), [`specs/certify.md#3612-drops-and-additions-of-q624-u-q624a-to-q624m`](../../specs/certify.md#3612-drops-and-additions-of-q624-u-q624a-to-q624m), [`specs/certify.md#46-light-too-dark-to-judge-a`](../../specs/certify.md#46-light-too-dark-to-judge-a), [`specs/certify.md#13-what-the-product-is-missing`](../../specs/certify.md#13-what-the-product-is-missing), [`specs/certify.md#15-reason-codes-proposed-skellycamreason_codesmd-a`](../../specs/certify.md#15-reason-codes-proposed-skellycamreason_codesmd-a), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), [`specs/certify.md#19-choices-of-the-first-certify-code-u`](../../specs/certify.md#19-choices-of-the-first-certify-code-u), [`skellycam/tests/certify/report_rules.py`](../../skellycam/tests/certify/report_rules.py), 2026-12-08 (commit to dom/speed-f8-near; was accepted, 2026-11-25 (user, Q817 to Q823 of [ADR-CR85](CR85-decisions-of-the-user-on-the-certify-test-lane.md)); written by the agent of the certify test lane).
 
 ## Decision
 

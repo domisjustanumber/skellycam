@@ -1,6 +1,6 @@
 # 4Z7T — Choices of the camera requests spec after the search at each open
 
-**Status:** proposed, 2026-11-20 (agent).
+**Status:** absorbed into [`specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label`](../../specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

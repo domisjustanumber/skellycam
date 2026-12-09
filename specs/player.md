@@ -535,8 +535,9 @@ The decisions of the user are Q946, Q957, Q959 and Q965 to Q968 of
 [ADR-Y6HZ](../decisions/entries/Y6HZ-decisions-of-the-user-on-q1000-q1001-q1003.md), and Q1004 of
 [ADR-G16H](../decisions/entries/G16H-decision-of-the-user-on-q1004.md), and Q1007 of
 [ADR-Z9JN](../decisions/entries/Z9JN-decision-of-the-user-on-q1007.md). The details that the user did not decide are in
-[ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md) (proposed), marked [agent 41], and in
-[ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md) (proposed), marked [agent 42].
+[ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md), marked [agent 41], and in
+[ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md), marked [agent 42]. The user accepted both entries as a group
+on 2026-12-08 (Q1320).
 
 **The list.**
 
@@ -1186,7 +1187,8 @@ skellycam itself gives no `draw`.
 - **The transform.** The host draws in upright image coordinates: the coordinates of the image after the rotation of
   the tile (8.2), in decoded image pixels. They are not the coordinates of the stored pixels. (0, 0) is the top left
   corner of the image as it shows, and (`width`, `height`) is its bottom right corner. For a rotation of 90 or 270,
-  `width` and `height` are the height and the width of the decoded image. The info does not hold the rotation. The
+  `width` and `height` are the height and the width of the decoded image. The info does not hold the rotation.
+  Whether FreeMoCap needs `rotationCwDeg` in the info is open with the FreeMoCap session [[ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 2]. The
   context transform holds the contain scale, the letterbox offset and `devicePixelRatio`, so the host never sees CSS
   pixels or device pixels. The tile builds it as `setTransform(s, 0, 0, s, (W − width × s) / 2, (H − height × s) / 2)`,
   with W × H the backing size of the canvas and s the contain scale of 8.2.
@@ -1273,7 +1275,8 @@ overlay [SFF-737].
 - The tile keeps the text of its last overlay, so that a test can read it.
 - For the player: `frame` = k*, `frameDigits` = the digits of K, `camera` = the label below, `timeNs` =
   the player time of the image row, `nominalFps` = the nominal rate of the camera.
-- The camera label of the player is `Camera <os_index> · <os_name>`, from `device.os_index` and `device.os_name`
+- The label on the tile (`label.camera`) is `Cam <os_index> · <os_name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `CameraState.label` keeps
+  the form below, because a host reads it [agent Q1368]. The camera label of the player is `Camera <os_index> · <os_name>`, from `device.os_index` and `device.os_name`
   of the member of the camera in `camera_configs` of the capture info JSON ([`recorder.md`](recorder.md) 6.7). The
   tiles are in the order of `group_position`. A take without these values (an older take, a take with no
   manifest, a capture info that is missing or does not parse, or a null value) shows `camera_label`
@@ -1306,8 +1309,8 @@ overlay [SFF-737].
     `duplicate_label` (6.4). Each tile shows its label as it is, with no added text; the tiles stay in the
     order of `group_position`. `duplicate_label` comes only from the `camera_label` of the sidecars
     [SFF-870], never from the label of the player.
-  - The state member `label` (4.4), the `camera` part of the overlay and `data-camera-label` of the host
-    view (10) hold this label. T-PLAY-83 and T-PLAY-84 test these rules.
+  - The `camera` part of the overlay holds the short form `Cam <os_index> · <os_name>` [U Q1368]. The state member
+    `label` (4.4) and `data-camera-label` of the host view (10) keep the long form [agent Q1368]. T-PLAY-83 and T-PLAY-84 test these rules.
   - A FreeMoCap v1 recording has no capture info of this format: its label is the stem of the video
     file (T-LEG-09 of [`player-legacy.md`](player-legacy.md)). The rules of this item do not apply to it.
 - `nominalFps` of the player state, for "Rec: fps", is the nominal rate of the camera with the lowest
@@ -1613,7 +1616,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-38 | unit | N = 4 and N = 16 with a counting test decoder; play, seek and close. | Open images never exceed min(8, max(2, ⌊64/N⌋)) + 2 for each camera; 0 open images after `close()`. |
 | T-PLAY-39 | unit | The shared `TakeFiles` check suite on the Node implementation: entries, sizes, `readRange` at the start, the middle and the end, a range past the snapshot, `readWhole` with a limit, a path not in the entries. | Each result as 5.1 [L8]. |
 | T-PLAY-40 | component | A bare page with only `Tile` (no host code, no reader): one update with a barcode JPEG. | The canvas pixels of each block equal the block colour within ±8 levels; the promise resolves with `'drawn'`. |
-| T-PLAY-41 | component | `rotations`: draw each camera. | The quadrant colours are at the upright corners for 0, 90, 180 and 270. |
+| T-PLAY-41 | component | `rotations`: draw each camera. The poll waits for a drawn tile (`{camera, position: 0, black: false}`) [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md)]. | The quadrant colours are at the upright corners for 0, 90, 180 and 270. |
 | T-PLAY-42 | component | `jpeg_forms`: no DHT (Annex K data), inserted DHT, no APP0, bytes after the EOI. | Each decodes; pixels as T-PLAY-40. |
 | T-PLAY-43 | component | `jpeg_forms`: EXIF orientation 6 with rotation 0. | Drawn as stored, not rotated. |
 | T-PLAY-44 | component | Label on and off; seconds and timecode; the canvas title. | The kept overlay text changes as T-PLAY-37; with the label off, no frame, camera or time text; the title is "timestamp from recording" while the time shows. |
@@ -1655,7 +1658,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-80 | component | Host view on `counts_refused`. | The loading message goes away ([ADR-5FBS](../decisions/entries/5FBS-fixes-of-the-6a-code-review.md)). |
 | T-PLAY-81 | unit | The route with a bridge double that refuses the folder, and with an old folder. | `not_allowed` for the first (`chooseTakePlayer` still gives `video`); `video` for the second, and the files close ([ADR-5FBS](../decisions/entries/5FBS-fixes-of-the-6a-code-review.md)). |
 | T-PLAY-82 | unit | Copies of `dead_short` whose camera 3 has: row 100 with one empty byte field; row 100 with empty byte fields and no flag `missing`; row 78 with empty byte fields and no block, so that row 79 has byte fields after it. Also a copy whose camera 3 has no block. | The first three: camera 3 is `invalid` with `bad_metadata` (SFF-759; skellyspecs ADR-76NN item 10). No block: camera 3 is `repaired` and not refused, 120 rows, `deadFrom` 0, K = 120, the mark "camera lost at frame 0" (SFF-754) ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)). |
-| T-PLAY-83 | unit | `normal` with a capture info `<rec>_info.json` whose members give camera 0 `os_index` 0 and `os_name` "USB Camera"; camera 1 `os_name` null; camera 2 no member; camera 3 `os_index` "3" (a string). A copy whose cameras 2 and 3 get `os_index` 7, `os_name` "Same Cam"; a copy whose camera 1 gets `os_name` "  " and camera 2 `os_index` −1. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Camera 0: `Camera 0 · USB Camera` in the state and in the tile label; each other camera of the first take: its `camera_label`; the copy: cameras 2 and 3 both `Camera 7 · Same Cam`, no added text, no `duplicate_label`; the second copy: cameras 1 and 2 `camera_label`; the camera order, the take warnings and K equal those of the take with no capture info; no `error` event (8.4). |
+| T-PLAY-83 | unit | `normal` with a capture info `<rec>_info.json` whose members give camera 0 `os_index` 0 and `os_name` "USB Camera"; camera 1 `os_name` null; camera 2 no member; camera 3 `os_index` "3" (a string). A copy whose cameras 2 and 3 get `os_index` 7, `os_name` "Same Cam"; a copy whose camera 1 gets `os_name` "  " and camera 2 `os_index` −1. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Camera 0: `Camera 0 · USB Camera` in the state and `Cam 0 · USB Camera` in the tile label [U Q1368]; each other camera of the first take: its `camera_label`; the copy: cameras 2 and 3 both `Camera 7 · Same Cam` in the state, no added text, no `duplicate_label`; the second copy: cameras 1 and 2 `camera_label`; the camera order, the take warnings and K equal those of the take with no capture info; no `error` event (8.4). |
 | T-PLAY-84 | unit | `normal` with a usable capture info, then copies: the capture info missing; not JSON; another `take_uuid`; `skellyspecs` another value; `camera_configs` not an object; a read of the file that fails; `recording_name` of the manifest with a `/`, and with a `\`; no manifest. A spy records the path and the limit of each whole read. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The usable file: the labels of the capture info, read once with the limit 16 MiB; each copy: `camera_label` on each camera, no `error` event, the take warnings of the take with no capture info, and the take opens; with the capture info missing, with the `/`, with the `\` and with no manifest, no read of a capture info (5.8, 8.4). |
 | T-PLAY-85 | electron | Record a dialog pick of a folder outside the test `recordingsFolder`; open it and a folder below it in the first window; reload that window and open it again; open it in a second window; open it through a link outside every allowed folder that points to it. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Each open gives a token; the pick adds or changes no file below the temporary folder of the test outside the user data folder, and no file there holds the path of the pick (5.3). |
 | T-PLAY-86 | electron | Record a dialog pick of a folder P outside the test `recordingsFolder` and open it; replace P by a link to a folder S outside every allowed folder; open P, S and a folder below S; make a real folder P again with a link inside it to S, and open that link. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The first open gives a token; after the swap P, S and the folder below S are refused with "folder not allowed"; the link inside P to S is refused (5.3). |
@@ -1678,7 +1681,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-103 | unit | `Tile` with `setOptions({draw})`, then `setOptions({draw: undefined})`; a `draw` that throws, in two draws; on a canvas double that keeps a state stack, three frames each of a `draw` that throws after its own `save()` and `clip()`, one that returns with a `save()` open, and one that does one `restore()` too many; a tile with a timing handle on a fake clock and a `draw` that moves the clock 3 ms. | `setOptions` calls the new callback at once and then no more; the throw gives one `console.error`, the text boxes still draw, and the update gives `'drawn'`; with the three bad hosts, no text box draws under a clip, the state box draws in each frame, and the stack depth is 0 after each frame; the `ui_draw` sample holds the 3 ms of the callback (8.3, `capture-timings.md` 7). |
 | T-PLAY-104 | unit | `missing` with the tile double: a seek to each frame, then play to the end. | Each update with a JPEG has `row` = the camera-file row of that JPEG; each update with no new image has `row` = the row of the image that the tile keeps; a `blank` update has `row` null (7.3). |
 | T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image, a flagged frame (the mark box in the middle), two updates with no wait, a resize, and a `draw` that throws, one that throws after its own `save()` and `clip()`, and one that returns with a `save()` open. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the mark text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; with each bad `draw`, the image and the state text box in the letterbox draw in that frame and in the next frames, and a next frame with no state clears the letterbox; then the callback draws again (8.3). |
-| T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
+| T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). `freemocap-skeleton-draw.ts` names its source file and the freemocap commit a4636199. The 795 kB `synthetic-skeleton.json` is not in git: `synthetic-skeleton.ts` makes the same 300 frames with the same random generator and seed [[ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 9]. | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
 
 ### 12.4 Decisions and reader rules to tests
 
@@ -2017,9 +2020,9 @@ each one [agent n].
 41. The details of the recently opened folders of 5.10: which dialog adds an entry, a click as an open, the time of
     the entry, the file form and its read and write, a folder replaced by a link, "Clear list" and the picks of the
     run, the calls, the texts, the module and the tests. They are in
-    [ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md) (proposed).
+    [ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md).
 42. The details of Q1001 in 5.10: the error codes of each outcome, the walk with a parent folder that cannot be read,
-    the Windows root, the message and `recentOpenMessage`, the tests. They are in [ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md) (proposed).
+    the Windows root, the message and `recentOpenMessage`, the tests. They are in [ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md).
 
 ## 17. Questions for the user
 

@@ -1,6 +1,6 @@
 # F4TX — Lane L7: shorter fake waits of the capture tests
 
-**Status:** proposed, 2026-12-08 (lane L7 of the test speed work).
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`specs/windows-capture.md#172-open-points`](../../specs/windows-capture.md#172-open-points), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

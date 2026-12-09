@@ -269,7 +269,7 @@ through `CameraWorker.to_state` (`status=...serialize()`). 4b adds no message fo
 | Replaced count | `status.replaced_count` | "Replaced" in the frame rate viewer (5.8) [A2] |
 | Measured rate of the rate check | `status.measured_fps` | not shown [agent 14] |
 | Failure stage and reason | `status.failure` | the row of the camera list [demo] (5.7); not on the tile |
-| Camera list number and name | `index` and `name` of the camera in the camera list of the store; else `configs[<camera id>].camera_index` and `camera_name` | `label.camera` of the tile: `Camera <number> · <name>` (5.4) [Q5] |
+| Camera list number and name | `index` and `name` of the camera in the camera list of the store; else `configs[<camera id>].camera_index` and `camera_name` | `label.camera` of the tile: `Cam <number> · <name>` (5.4) [Q5] [U Q1368] |
 
 `app_state` comes at most one time each second, when it changes [4a 6.1]. A state change thus
 shows on the tile within about 1 s.
@@ -451,13 +451,14 @@ The update of rule 3 of 5.3:
   (`tilePaused`). `CameraView` calls `tile.setOptions({texts})` when the pause changes, so the tile draws the text at
   once, also while `tick` does nothing. The other texts are the defaults of the tile: "Failed", "Too slow",
   "Recording" and "Dead". The player defaults and the exported names of `src/player/` do not change.
-- **The camera list label** [Q5] [agent 20]. It is `Camera <number> · <name>`, for example
-  `Camera 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
-  (`CameraTreeItem.tsx`: `Camera {camera.index}`, then `{camera.name}`). `<number>` and `<name>`
+- **The camera list label** [Q5] [agent 20]. It is `Cam <number> · <name>`, for example
+  `Cam 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
+  (`CameraTreeItem.tsx`: `Cam {camera.index}`, then `{camera.name}`); `shortCameraLabel({ id, index, name })` of `camera-labels.ts` gives it [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `<number>` and `<name>`
   are `index` and `name` of the camera in the camera list of the store (`cameras` of the cameras
   slice). When the camera id is not in that list, they are `camera_index` and `camera_name` of
-  `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. One function,
-  `cameraLabel({ id, index, name })` in `camera-labels.ts`, makes it [Q825]. The separator is
+  `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. Two functions in
+  `camera-labels.ts` make the label: `shortCameraLabel({ id, index, name })` gives `Cam <n> · <name>` for the tile and
+  the row; `cameraLabel({ id, index, name })` gives `Camera <n> · <name>` for the other texts [Q825]. The separator is
   `" · "` (U+00B7 with one space on each side). This replaces the label `camera_name` of [4a 6.1]
   for the UI; the 4a spec does not change. The UI does not get a separate display name of a camera. It shows
   the name that Media Foundation gives, so the Kiyo Pro stays "USB Video Device". Do not ask this question again
@@ -511,7 +512,7 @@ The product never reads a tile canvas back (`getImageData`, `toDataURL`, `toBlob
 store computes the overlays and the two lists again from the last `app_state` [Q872].
 
 The functions of `server-messages.ts` [Q824]: `appStateValues(message, cameraList)` gives
-`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, cameraState}`;
+`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, fullLabel, cameraState}` (`fullLabel` is `Camera <n> · <name>`, for the legend of the frame rate viewer [agent Q1368]);
 `rateTexts(message)` gives the rate text of each camera; `isFramerateUpdate(data)` is the guard.
 
 ### 5.6 The grid and the camera list
@@ -652,7 +653,8 @@ The user settled the differences on 2026-11-20:
     `too_slow` camera and show `Failed: <stage>: <reason>`. That change goes with the demo commits
     onto `dom/integration` [S]. The row of a `too_slow` camera shows the sentence above, not the
     failure text.
-- **The label form** [Q13]: one form, `Camera <n> · <name>`, also in the server reasons (5.4).
+- **The label form** [Q13]: one form, `Camera <n> · <name>`, also in the server reasons (5.4). The tile label is the
+  exception: `Cam <n> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)].
 
 One difference stays:
 
@@ -1179,7 +1181,7 @@ order [Q5, Q7].
   `recording` [Q10]; `gridCameraIds` holds all four ids, in the order `c2`, `c4`, `c3`, `c1` (list
   numbers 2, 4, 6, 9); for the group that is not alive, `connectedCameraIds` holds only `c3`; the
   label of `c3` is
-  `Camera 6 · c922 Pro Stream Webcam`; the label of `c4` is `Camera 4 · USB Camera`; no label holds
+  `Cam 6 · c922 Pro Stream Webcam` [U Q1368]; the label of `c4` is `Cam 4 · USB Camera`; no label holds
   a camera id; `labelText('camera c3 is failed', list)` gives
   `Camera 6 · c922 Pro Stream Webcam is failed` [Q13]; `rateText` is `null` and `"30.0 fps"`.
 - Must not: import the store or React.
@@ -1317,7 +1319,7 @@ test falls back to a pixel read-back.
 - Pass: in each capture, each tile reads the camera number of its own camera; for each tile, the
   frame number changes in at least 50 % of consecutive captures; the server counts at least 80 % of
   the frames as ready messages for each camera; the kept overlay of each tile has the camera list
-  label (`Camera <n> · <name>`), a rate text of 30.0 ± 0.5 fps and the state `ready`.
+  label (`Cam <n> · <name>`), a rate text of 30.0 ± 0.5 fps and the state `ready`.
 - Must not: check a frame against the clock of the page.
 
 **T-PRV-44** (component). The states of the cameras, with no filter on `alive` [Q1, Q7].
@@ -1523,8 +1525,8 @@ the rotation of the tile, and T-PRV-36 tests that the rotation reaches the tile.
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
 | T-PRV-25 to T-PRV-31 | runs | runs | runs |
-| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-71, T-PRV-72 | runs | runs | runs |
-| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-73 | runs | runs, under `xvfb-run` | runs |
+| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-66, T-PRV-71, T-PRV-72 | runs | runs | runs |
+| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64, T-PRV-67, T-PRV-73 | runs | runs, under `xvfb-run` | runs |
 | T-PRV-49 | runs | not run: no one has verified that a hidden window under `xvfb-run` stops `requestAnimationFrame` [NV] [Q885] | not run: the same for the macOS runner [NV] |
 | T-PRV-51, T-PRV-52 | runs (test machine, by hand) | owed | owed |
 

@@ -176,6 +176,12 @@ folder. It opens no camera for this.
   `entry_point()` does ([`recorder.md`](recorder.md) 9.1 item 1). Nothing reads that queue in the child, so its
   pipe can fill. Thus the exit of the child does not wait for the feeder thread, and a clean child gets no
   `session:exit` row (T-CERT-103) [U Q1200, [ADR-6DNK](../decisions/entries/6DNK-decision-of-the-user-on-the-session-exit-q1200.md)].
+- The thread session of the tests (`_ThreadSession` of `run.py`) sets the native source with `_native_capture`, as
+  the session child does. It puts the old value of `SKELLYCAM_WINDOWS_CAPTURE` back at its stop and at its end
+  [A, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 9].
+- A test that needs a fault in the session child plants it with a picklable fake factory: the factory changes the
+  child when the child unpickles it (`ChildFault` of `test_certify_cases.py`). The product has no test hook for it
+  [A, ZRA6 item 12].
 
 ### 2.2 The product path [A]
 
@@ -609,11 +615,11 @@ The names that the analysis of 2026-11-21 proposed and that this section changes
 |---|---|---|---|---|---|---|
 | `package.commit` | `package` [C 3.2] | 40 lower-case hex digits, or `null` | always; `null` when an installed or frozen package has no valid build file, or when git gives no answer in a source checkout (3.5.16) | `"0123456789abcdef0123456789abcdef01234567"` | small code: each build writes `skellycam/build_info.json` (the bullets below), `{"commit": "<40 hex>", "tree_modified": <bool>, "tree_rule": "<version>"}`, from git at build time; an installed or frozen package reads it and runs no git; a source checkout reads git (3.5.16) [U Q1178] | a commit of the public repository `domisjustanumber/skellycam` [U Q1180, Q1181; each pushed branch: the reading of the lane; C 9 names it the public repository of skellycam, skellycertify [ADR-E6PB](https://github.com/domisjustanumber/skellycertify/blob/661a25a95c82983dadf3f00e34847c0f12047161/decisions/entries/E6PB-public-repository-of-skellycam-and-the-move-at-release.md)], or of `freemocap/skellycam` [U Q1196]; no rule applies |
 | `package.tree_modified` | `package` [C 3.2] | `true`, `false`, `null` | always; `null` in the same cases as `commit` | `false` | small code: the same file; at build time and in a source checkout, the tree rule of 3.5.16 gives it [U Q1183 to Q1188] | none |
-| `package.tree_rule` | `package` [C 3.2, not in the contract yet]; until the contract defines it, `details.tree_rule` [P QW2Z] | `"<shared>.<repo>"` (two integers), or `null` | always; `null` when no valid rule file judged the tree (3.5.16) | `"1.1"` | small code: the rule file of 3.5.16, and the build file [U Q1193] | none |
-| `details.tree_read` | `details` [C 3.1] | `build-file`, `git`, `no-git`, `git-failed`, `git-timed-out`, `not-top`, `skipped` | always | `"git"` | small code: the reason code of Q1195: how certify got the three values above (3.5.16) [U Q1195; the words P QW2Z] | none |
+| `package.tree_rule` | `package` [C 3.2, not in the contract yet]; until the contract defines it, `details.tree_rule` [A, QW2Z] | `"<shared>.<repo>"` (two integers), or `null` | always; `null` when no valid rule file judged the tree (3.5.16) | `"1.1"` | small code: the rule file of 3.5.16, and the build file [U Q1193] | none |
+| `details.tree_read` | `details` [C 3.1] | `build-file`, `git`, `no-git`, `git-failed`, `git-timed-out`, `not-top`, `skipped` | always | `"git"` | small code: the reason code of Q1195: how certify got the three values above (3.5.16) [U Q1195; the words A, QW2Z] | none |
 
 - A build file that does not parse, or that has another form, counts as no file. The file of an older build has
-  no `tree_rule`: it is valid, and `tree_rule` is then `null` [P QW2Z].
+  no `tree_rule`: it is valid, and `tree_rule` is then `null` [A, QW2Z].
 - Each build carries the file [U Q647] [ADR-056Z](../decisions/entries/056Z-decisions-of-the-user-on-a-late-camera-failure-the-release-build-file-and-the-open-rows.md). A wheel from a checkout writes it from git. The sdist carries it,
   and a wheel built from the sdist copies it. The installer build of CI writes it from git before a step changes
   the tree, and `skellycam.spec` puts it into `datas`. Only a source root that is the top of its git work tree
@@ -1021,9 +1027,10 @@ Q1183 to Q1188, Q1190 and Q1193
 ([ADR-3WYP](../decisions/entries/3WYP-decisions-of-the-user-on-the-review-of-the-tree-rule.md)), and Q1201
 ([ADR-G8ZC](../decisions/entries/G8ZC-decision-of-the-user-personal-ignore-files-do-not-count-q1201.md)), and on
 2026-12-07 Q1212 ([ADR-1W8K](../decisions/entries/1W8K-decision-of-the-user-an-untracked-gitignore-is-a-change-q1212.md)). [P] marks a
-choice of a lane that the user did not decide
+choice of a lane
 ([ADR-QW2Z](../decisions/entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and, for rule 9,
-[ADR-F1AB](../decisions/entries/F1AB-choices-of-the-untracked-gitignore-lane.md), proposed).
+[ADR-F1AB](../decisions/entries/F1AB-choices-of-the-untracked-gitignore-lane.md)). The user accepted these choices as
+a group on 2026-12-08 (Q1320).
 Built on 2026-12-04 (`skellycam/core/certify/source_tree.py`, `run.py`, `tools/build_info.py`); the kit does not hold the two kit units yet (T-CERT-206 waits). [O] is a fact read in the code at commit `f72c031bd` or run on the Windows system of the lane (git
 2.43.0.windows.1, Python 3.13.18), [I] is inferred, and [NV] is not verified.
 
@@ -1441,6 +1448,16 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
   - A check that a progress message named keeps its own row, with its own result.
   - `prior-failure` and `prior-check-failed` are codes of skellycam. `skellycam/REASON_CODES.md` lists both
     [C 5.4].
+  - The row stands for each filled row of the camera (the caller wrote it, and no step gave it) with one of these
+    reasons, wherever it stands. It stands at the place of the last of them, thus after the `fail` row that caused
+    them. A row that the session gave keeps its own row, for example `no-manual-exposure`, or `holds` after a failed
+    `readback`. A camera with no MJPG mode gets no `opens` row from the session: its checks are filled with
+    `no-mjpg-mode` [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 11].
+  - A check counts as named when the run announced it, also with no progress callable or after the callable raised
+    [A, 0Z6Q item 13].
+  - A `not-reached` row makes the item of the camera `partial` when no `fail` rule applies, and a gate step whose
+    required check it holds is `not-run`. The local record reads a settings check in it as `not-run` with the reason
+    of the row [A, 0Z6Q item 12].
 - **B1: a camera that leaves the run between two steps [fault fix].** Today a camera that stalls, whose process
   ends, or that has a stream error between two steps gets no `fail` row: the scan of the session runs with no
   running check, and the take step gives only `prior-check-failed`. The cause is nowhere in the report, and
@@ -1448,6 +1465,15 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
   - Such a camera gets one `fail` row with the product failure code (`stalled`, `stream-error`,
     `device-removed`, `hung`; `process-ended` gives `crashed`, 10.5) and the failure facts of 3.5.3 that have a
     value.
+  - B1 applies only to a live camera: a camera whose open passed. A product code that is not a wedge code (2.3)
+    gives a B1 row only when the camera has the state `failed` or `dead`. The checks of the open are never a B1 row:
+    the open judged them [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) items 1, 2].
+  - After a B1 row, the later checks of the camera are `prior-failure` for a wedge code (2.3), else
+    `prior-check-failed` [A, 0Z6Q item 4].
+  - A B1 row of a code that is not a wedge code also marks the camera as failed for the restore of 8.3. Thus a
+    `stalled` camera whose controls the product did not restore gets the notice `camera-not-restored`, also after a
+    stall in the take: the product does not restore after a code of `WEDGE_CODES` of `failure_codes.py`, which also holds
+    `stalled` [A, 0Z6Q item 14].
   - The row is the first check of that camera that has no result yet, in the order of the plan [U Q627, MEE1 1]. In the take
     and after it, the row is `<label>:records:rows-complete` [U Q627, DBF8 14, review finding 5], while it has no
     result. Certify looks once more after the take rows and after the close [U Q646]. A camera that leaves there
@@ -1463,7 +1489,7 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
 - **A camera that does not close [U Q1154].** The close of the group can raise `CamerasNotClosed` (host-api.md
   6): a camera process still runs after the kill, or a ring did not close. When the error names a camera whose
   `live-at-close` the close judges, the close step still writes its remaining rows, and then raises the same
-  error [P [ADR-VV36](../decisions/entries/VV36-choices-of-the-rows-of-a-close-that-did-not-close.md)]:
+  error [A, [ADR-VV36](../decisions/entries/VV36-choices-of-the-rows-of-a-close-that-did-not-close.md)]:
   - A camera of the error with no product failure code gets `<label>:live-at-close` `fail` with the reason
     `CamerasNotClosed` (the class name, 15). A product failure code wins (the rule above). Each other camera gets
     its row as with no error.
@@ -1490,7 +1516,8 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
 - **Rounding [U Q627, MEE1 10].** `measured_fps`, `take_fps` and the take `rate`: 2 decimals. `free_gb`: an integer. A time in
   ms: 1 decimal, and 2 decimals for the clock keys.
 - **The plan total [U Q627, MEE1 7].** `total` of the plan [C 2.6] is the count of the rows of a run in which each planned
-  check gives its own row. It counts `session:exit` [review pass 2, finding 5]. In the progress messages,
+  check gives its own row. It counts `session:exit` [review pass 2, finding 5], but only when the run has a camera
+  to check: a run with no camera starts no session child [A, 0Z6Q item 10]. In the progress messages,
   `done` counts a `<label>:not-reached` row as the count of the checks that it stands for, and counts the end
   of the session child as one ended check, with or without a `session:exit` row. Thus `done` equals `total` at
   `state` `done`, and `done` is never above `total`.
@@ -1676,7 +1703,7 @@ product (5 s). The rules [VTW3 9 to 14]:
   row (windows-capture.md 13.2).
 
 **Full, each system: the Quick Sync throughput [U Q1146] ([ADR-QT8V](../decisions/entries/QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md); the design is
-[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
+[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
 whether Quick Sync keeps up with a camera rate on this system, for the re-introduction of phase 8
 (windows-capture.md 13.2). The check opens no camera, reads no file and writes no media.
 
@@ -1708,6 +1735,8 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
   case are `fail` `timed-out` and `:max` is `not-run` `timed-out`. A child that ends with no answer gives
   `crashed` the same way, with `exit_code`. No rate child is left after a row (a process listing in the tests).
+  Thus a Quick Sync that works but is slow can give `timed-out`, not `frames-late` (a known limit, no change now;
+  [ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md) item 13).
 - **The place and the time.** Level `full` only, on each system, right after `system:camera-links` (on Windows) or
   `detect`. They need no camera, so they also run with no camera and after a `detect` that failed. About 5 s for
   each case on the development machine (the start of the child, three opens, 2 s + 1 s + the unpaced row): about
@@ -1780,6 +1809,8 @@ A row holds its value, and `details.limits` holds its limit. A limit that is "no
 **`details.not_built` [U Q591; Q627, MEE1 5].** `camera` holds the camera checks with no code, each without `<label>:` and
 with the word `base` in place of the mode of `<base>` (for example `exposure:base`), each name one time. `run`
 holds the group, system and self checks with no code. Both lists are sorted. A list with no name is `[]`.
+The checks of quick with no code (for example `group:open` and `self:hang-100ms:gap`) are in the lists only when
+the run has a camera to check. `camera` is the union of the checks of the units [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 9].
 
 **`details.gates[]` [U Q597; Q627, MEE1 15].** One item for each gate that is `fail`, or `not-run` for a reason other than
 `not-built` (a gate that only waits for a check with no code has no item: `details.not_built` tells it). Each
@@ -2681,6 +2712,12 @@ low light also in manual mode [NV], SkellyCam Auto (5.3), the settings check (4.
 - `BRIGHT_LUMA = 230` [A, not calibrated] follows the same rule: a check that fails while the mean is above it is
   `not-run` with `too-bright`, and a check that passes stays `pass` [U Q819].
 - A check with no frame, or no ratio, to judge is `not-run` with `no-frame`, never `too-dark` [U Q818, 20.7].
+  `no-frame` is only for a missing frame or ratio: a frame with the mean 0 at -7 that does not change is `too-dark`
+  [A, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 3].
+- A check that judges no image and fails with no measured brightness keeps its `fail` (for example `rate-low`):
+  `too-dark` needs a mean below `DARK_LUMA` [A, ZRA6 item 2].
+- The dark rule is two pure functions of `skellycam/core/certify/catalog.py`: `in_the_dark` and `image_effect`.
+  `image_effect` judges `luma_ratio` rounded to 3 places, the value that the report shows [A, ZRA6 item 5].
 - A covered lens gives the same result as a dark room. The report does not need to tell them apart.
 - The plan asks after the run: "Was the room lit as it is when you record?" (9.1).
 - Each report records `luma_mean` for each camera, and `DARK_LUMA` is marked as not calibrated in the report
@@ -2782,7 +2819,8 @@ product with no HTTP: an apply of `CameraGroupManager` that opens the camera in 
 
 Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
 replaces the fall back: a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. Its own lane
-(YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58 together. No turn-on rule of 11.3
+([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces the place of the lane in YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
+together. No turn-on rule of 11.3
 depends on the fall back: the gate is at `<base>` only.
 
 `exposure_search.count` is the number of searches of the camera since the group started; the main
@@ -3128,7 +3166,7 @@ Quick: section 4.7. Full: section 16.
   wait of 12 s of the camera processes and 20 s for each camera in phase G apply: about 112 s for three cameras.
 - The git read of a source checkout (3.5.16) comes after the run, in `_report`, outside the budget. It adds at most
   11 s to each bound above: a deadline of 10 s and about 1 s to kill the process tree of git. After a cancel or an
-  abandon, certify does not read git [P QW2Z].
+  abandon, certify does not read git [A, QW2Z].
 - The close of the group is never cut [A]. When the session starts the close of its camera group, it tells the
   caller. From then on the caller applies no budget stop and no cancel kill until the close ended or the close limit
   passed: 5 s + 8 s for each camera, from the bounds of the product close (a join of 3 s, a terminate and 3 s, a
@@ -3418,7 +3456,10 @@ The first rule that applies gives the name:
      lab cameras [M, relayed by the supervisor]: it was readable for all four; it equals the display name for the
      two Logitech cameras; it gives `Razer Kiyo Pro` where the display name is only `USB Video Device`; it gives
      `USB Camera` for the generic camera.
-   - Linux: the sysfs file `product` of the USB device [NV].
+     The property is read on the USB device: for an interface of a composite device (`&MI_` in its instance id),
+     on its USB parent [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
+   - Linux: the sysfs file `product` of the USB device: the first folder above the video interface that has
+     `idProduct` [NV] [A, 51AH].
    - macOS: the IORegistry property `USB Product Name` of the `IOUSBHostDevice` [NV].
 
 The relay publishes a report before a person of the project reads it [C 4.1, `relay/README.md` of the contract].
@@ -3490,8 +3531,8 @@ paragraph is [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name
 `catalog.camera_name` gives each name of a run and a plan, at one place: the native path and the OpenCV block
 call it. `catalog.firmware_text` reads the firmware text through `usb_connection.usb_product_text` (Windows, Linux,
 macOS) with no open of the camera; on Linux and macOS the native detection is not built, so only the OpenCV
-block reads it there [NV]. A missing or damaged list of known cameras gives no list names and one log line with no
-path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
+block reads it there [NV]. The list of known cameras loads one time in a process. A missing or damaged list gives no
+list names and one log line with no path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
 `details.cameras` (3.6.3, 3.6.7 step 8, T-CERT-95).
 
 **The check of the firmware read (specified, not built) [A,
@@ -4104,6 +4145,9 @@ the table of the checks that did not pass [C 4.2 part 7].
 `limits` (`rate_tolerance` 0.03, `skip_frames` 15, `window_frames` 90, `warm_up_frames` 90, `stall_s` 2,
 `window_limit_s` 8, `child_silence_s` 30, `child_total_s` 300).
 
+`<label>:opencv-rate:chosen` measures no new window. Its `measured_fps` is the rate of the chosen value in the
+sweep, so that a failed row reads "X fps of Y" (a small exception to C 5.8 rule 6) [A, [ADR-G770](../decisions/entries/G770-choices-of-the-certify-opencv-rate-lane.md) item 8].
+
 **Privacy.** The rows hold numbers and fixed words only. The probe keeps no frame; it reads only the brightness.
 
 **Time [A, NV].** About 40 s for each camera of the rate rows (open 1 to 2 s, auto 6 s, the values 28 to 35 s, the
@@ -4630,7 +4674,7 @@ Media Foundation only: the OpenCV source gives `null` for each diagnostics key e
 | The full mode list with formats (`capture_modes`) | MJPG only | 3c |
 | Uncompressed modes | Partly: the ring and the decode take YUY2 and NV12. No source captures them, and the mode list is MJPG only. | 3b |
 | Gain and focus through the config; white balance and power line read | The config sets exposure only. Media Foundation reads gain and focus. White balance and power line are not read. | 3c |
-| Control ranges (min, max, step, default: `GetRange`) | Media Foundation reads the ranges of exposure, gain and focus into the diagnostics. Detection does not carry them. | Not in the 3c spec. Add to 3c. |
+| Control ranges (min, max, step, default: `GetRange`) | Media Foundation reads the ranges of exposure, gain and focus into the diagnostics. Detection does not carry them. | Not in the 3c spec. Add to 3c: the ranges in detection, and also the ranges of white balance and power line (a proposal, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 15). |
 | USB link per camera | Built: `usb_connection.py` is ported from upstream `sfn26`, and `_add_usb_links` of `detect_cameras_devices.py` fills `usb_link` after detection. The UI label is built. The lookup runs in the main process with no time limit. | Step 5: the bounded lookup in the detection child [req 3.4, 3.5] |
 | The model name (USB product string) | Friendly name only | 5d (`device.model`, rec 6.7) |
 | Stage times (open, first frame, ready, close) in the status | Media Foundation: the open, first-frame and close times are in the diagnostics dict (D-6), not in the status. No ready time. | The certify step |
@@ -4870,6 +4914,37 @@ exposure search and "no source sets the camera's own auto" belong to [req] (T-RE
 search tests); T-CERT-45 cites them. The 100 ms rule of the product belongs to T-CAP-82; T-CERT-25
 tests only the self-check.
 
+The fake source has `FakeScript.on_arm` and `FakeLog.arm()` (`skellycam/tests/capture/fake_source.py`): the event
+of `on_arm` comes at the next frame after `arm()`. A test arms it at a progress message, not at a frame number,
+because the real clock of a session child moves the frame numbers [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 7].
+
+**Speed settings of the certify tests [A, [ADR-59M0](../decisions/entries/59M0-choices-of-the-certify-test-speed-lane.md)].** No product file changes for them. Each keeps each check at the
+same strength or makes it stronger, or is an answer of the owner in
+[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md):
+
+- The autouse fixture `no_progress_gap` (`skellycam/tests/certify/conftest.py`) sets `run.PROGRESS_GAP_S` to 0.
+  T-CERT-17 sets the real value back and keeps its gap check.
+- `_std_caller` (T-CERT-01, 18, 33) is a spawn child, so it puts the fakes of conftest.py in place itself: no
+  certify test starts a real Quick Sync check. T-CAP-171 and T-CAP-244 run the real checks.
+- `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218; `test_review_9` keeps the real 12 s. T-CERT-15 keeps the real
+  heartbeat limit of 10 s in its camera processes (the owner refused a shorter limit, Q1282).
+- T-CERT-12 and T-CERT-92 use `hang_s=1.0`. T-CERT-164 uses a stand-in session, as T-CERT-172 does.
+- Events start the stops in place of fixed timers: review2 N2 cancels when the fake hang starts
+  (`hang_started_ns`); review2 N3 cancels 0.2 s after the fake close starts (`closes`); in `test_review_9` the
+  clock of `run.py` (`JumpingClock`) jumps past the session limit at the first step after the result of
+  `<label>:opens`. review2 N6 is a part of N3.
+- `test_session_child_runs_the_product_path` has only the `full` case.
+- The two session-child tests that stop the run during the open (a kill in review2 N4, a cancel in
+  `test_review_2_and_5`) stop it when the fake open has begun: the helper `AtOpen` of `test_certify_review.py` polls
+  `FakeLog.opens`, not a timer. When the open does not begin before the run returns, no stop comes, and the test
+  fails. `AtOpen.check()` asserts that the stop came before the open ended: `FakeLog.first_read_sample_ns` was still
+  0 just after the stop. The run gets the budget `AtOpen.BUDGET_S` (120 s)
+  [A, [ADR-V9YH](../decisions/entries/V9YH-choices-of-the-n4-kill-trigger-lane.md)].
+- Open, for the owner (rule Q912; not built): (1) `asyncio.to_thread(time.sleep, 1.1)` of the settings step of
+  `session.py` stays: a shorter wait on the virtual clock loses the check of the `later` value of
+  `settings-stick:holds` in the thread tests (about 1 s for each thread-session test); (2) `EXIT_LIMIT_S` 5.0 to
+  1.0 in the `no-exit` case of T-CERT-15 (about 4 s); (3) `close_delay_s` 2.0 to 1.0 in review2 N3 (about 1 s).
+
 | ID | What it does | Pass criterion |
 |---|---|---|
 | T-CERT-01 | 3 OS. `certify_plan("quick")` and `("full")` with a fake enumeration of 0, 1, 4 and 8 cameras and 4 virtual cameras, a fake evidence file with one `verified` model, and a fake `camera_checks.json` that holds one other model. | The fields of C 2.6; empty `downloads` and `system_changes`; `risks` empty for `quick` and the sentences of 8.4 for `full`; `total` equal to the count of checks that the run then reports (with no camera to check, the run also reports `detect`, 9.1); `seconds_estimate` = min(30, ⌈20 + N/4⌉ + 10) for quick (0 with no model to check) and by 16 for full; `evidence` and `checked` of each camera; `details.unchecked` holds neither the checked nor the reviewed model; the checked model counts in `total` (2.4); with each model reviewed, quick has `total` 0; no activate call; `comtypes` not imported in the caller. |
@@ -5044,10 +5119,10 @@ tests only the self-check.
 | T-CERT-172 | 3 OS, fakes. A camera that stalled in the session (a stand-in session that gives the `fail` `stalled` row); the matching of `opencv_skip`. | The block does not create that camera, and its rows are `not-run` `prior-failure`. |
 | T-CERT-173 | 3 OS, fakes. A change of the frame size that stops the stream. | The controls row is `fail` `stalled` with `stage` `controls`; `camera-wedged`; no restore set. |
 | T-CERT-174 | 3 OS, fakes. The order of the controls and the restore; a control of a camera of the rate rows that does not come back; a control whose set returns true and does not change; a close that raises. | Each control change comes before the restore; `camera-not-restored` for the control that is not back; `_accepted` false for the set with no change; one restore and at most one `camera-not-restored` when the close raises. |
-| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
+| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
 | T-CERT-179 | 3 OS, fakes [U Q1154]. A quick run of two good fakes; at the close of the group, the first does not close: its ring (`close_and_unlink` raises `OSError`); its process (alive after the kill). | Each case: the first has `<label>:live-at-close` `fail` `CamerasNotClosed`, the second `pass`; the items `fail` and `pass`; one cleanup row `release:<first>` `camera-not-restored` and its notice, nothing for the second; the session raised `CamerasNotClosed` (the log line of a failed session); no record row; the report is valid. Catches: rows cut short by the raise; an error swallowed after the rows; a camera that did not close opened again by phase G. |
-| T-CERT-180 | 3 OS, fakes [P VV36]. As T-CERT-179, but each camera closes and the close then raises `CamerasNotClosed` with only a key `group:<id>`. | As before Q1154: both `live-at-close` rows `not-run` `CamerasNotClosed`; both items `partial`; `camera-not-restored` cleanup rows and notices for both; no record row. Catches: a failed close that reads as a close of each camera. |
-| T-CERT-181 | 3 OS, fakes [P VV36]. As T-CERT-180, but the close raises `RuntimeError`. | As T-CERT-180, with the reason `RuntimeError`. Catches: a catch of each error in the close step. |
+| T-CERT-180 | 3 OS, fakes [A, VV36]. As T-CERT-179, but each camera closes and the close then raises `CamerasNotClosed` with only a key `group:<id>`. | As before Q1154: both `live-at-close` rows `not-run` `CamerasNotClosed`; both items `partial`; `camera-not-restored` cleanup rows and notices for both; no record row. Catches: a failed close that reads as a close of each camera. |
+| T-CERT-181 | 3 OS, fakes [A, VV36]. As T-CERT-180, but the close raises `RuntimeError`. | As T-CERT-180, with the reason `RuntimeError`. Catches: a catch of each error in the close step. |
 | T-CERT-176 | 3 OS, a full run with no camera and a fake `check_quick_sync_rate` that gives each answer: on time with one frame held; two late frames at 60 fps; an `encode` that raises at 30 fps; an open that raises; `timed-out`; `crashed` with exit code 3. | On time: `@30` and `@60` `pass` with the numbers of the fake, `:max` `record-only` with `fps`; late: `@60` `fail` `frames-late`; the raise: `@30` `fail` with the class name; the open: three rows `not-run` `no-quick-sync` with `failure`; `timed-out` and `crashed`: `@30` and `@60` `fail`, `:max` `not-run`, with `exit_code` 3 for the crash; each row has no `module`; the report is valid. |
 | T-CERT-177 | 3 OS. A full run of one fake camera that passes each check, with the rate answer `timed-out` (each rate row `fail` or `not-run`). | The item of the camera stays `pass`: each rate row is a "no verdict" check (3.6.10). |
 | T-CERT-178 | 3 OS. A cancel while the fake rate call of the second case still runs; a refused run. | The rows of the first case keep their results; each other rate row is `not-run` `cancelled`; the run returns within 2 s of the cancel. The refused run gives `not-run` `cameras-busy` on each rate row and calls no check. |
@@ -5059,33 +5134,33 @@ tests only the self-check.
 | T-CERT-187 | 3 OS, real git [U Q1178, Q1193]. "Real git" in T-CERT-187 to 196, 201, 203 and 211 to 214: a temporary repository with a package folder `skellycam/`, a folder `shared/`, the kit line-ends block in `.gitattributes`, a rule file with `[shared]` version 2 and `[repo]` version 3, and one commit; git runs with `HOME` and `XDG_CONFIG_HOME` set to temporary folders, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to an empty temporary file and each other `GIT_` variable removed; the author name and email are `t`. Case: the clean checkout, with a stale build file beside (another commit, `tree_modified` true). | `commit` is the commit of HEAD, `tree_modified` `false`, `tree_rule` `"2.3"` (a swapped order gives `"3.2"` and fails), `details.tree_read` `git`; the stale build file changes nothing; no `no-commit` and no `modified-tree`. |
 | T-CERT-188 | 3 OS, real git [U Q1183, Q1185]. One change at a time from the clean checkout: a changed tracked `.py` in `skellycam/`; a changed tracked `README.md`; a deleted tracked `docs/a.md`; an untracked `notes.txt`; an untracked `NOTES.md` in the root; an untracked `skellycam/new.py`; a changed `uv.lock`; a changed `skellycam-ui/package-lock.json`; a changed `skellycam-docs/package-lock.json`; a changed `.gitignore`; a staged move of a tracked doc into `skellycam/`. | `true`; `false`; `false`; `true`; `false`; `true`; `true`; `true`; `false`; `true`; `true`. |
 | T-CERT-189 | 3 OS, real git [U Q1184]. Ignored files; the `.gitignore` of the temporary repository has `lib/`, `*.py[cod]`, `*.so`, `__pycache__/`, `*.log`, `/skellycam/build_info.json`, `/shadow.py`, `/foo/`, `/x.pth` and `docs/*.py`: `skellycam/x.pyd`; `skellycam/lib/new.py`; `shared/x.so`; `skellycam/__pycache__/a.pyc`; `skellycam/run.log`; `skellycam/build_info.json`; in the source root `shadow.py`, `a.pyc`, `a.pyd`, `a.so` and `foo/__init__.py`; `x.pth` in the source root; `docs/x.py`. | `true`; `true`; `true`; `false`; `false`; `false`; `true` for each of the five root files; `false`; `false`. |
-| T-CERT-190 | 3 OS, real git [U Q1183, Q1201; P QW2Z]. Settings in the config of the temporary repository, each one with an untracked `skellycam/new.py` and then with a clean tree: `status.showUntrackedFiles=no`; `core.excludesFile` and `.git/info/exclude` with the line `*.py`; `diff.ignoreSubmodules=all`; `diff.autoRefreshIndex=true`; `core.quotepath=false`; `core.fsmonitor` and `diff.external` set to a script that writes a marker file. Then files outside the code roots: `notes.txt` and `uv.toml` hidden by `core.excludesFile` and by `.git/info/exclude`; an untracked `.venv/` that holds a `.gitignore` with `*` and a `.py` file. | Each setting gives `true` with the file and `false` with the clean tree; the marker file does not exist after the read. `notes.txt` and `uv.toml` give `true` each; `.venv/` gives `false`. |
+| T-CERT-190 | 3 OS, real git [U Q1183, Q1201; A, QW2Z]. Settings in the config of the temporary repository, each one with an untracked `skellycam/new.py` and then with a clean tree: `status.showUntrackedFiles=no`; `core.excludesFile` and `.git/info/exclude` with the line `*.py`; `diff.ignoreSubmodules=all`; `diff.autoRefreshIndex=true`; `core.quotepath=false`; `core.fsmonitor` and `diff.external` set to a script that writes a marker file. Then files outside the code roots: `notes.txt` and `uv.toml` hidden by `core.excludesFile` and by `.git/info/exclude`; an untracked `.venv/` that holds a `.gitignore` with `*` and a `.py` file. | Each setting gives `true` with the file and `false` with the clean tree; the marker file does not exist after the read. `notes.txt` and `uv.toml` give `true` each; `.venv/` gives `false`. |
 | T-CERT-191 | 3 OS, real git [U Q1194, Q1198]. Line ends: a tracked file saved again with CRLF line ends, with `core.autocrlf` `false`, `true` and `input`; the same with one changed line; the CRLF copy staged with `git add`; the file restored; a repository with no `.gitattributes` and `core.autocrlf=false` with a CRLF copy. Mode bits: on Linux and macOS only, `chmod +x` of a tracked file with `core.fileMode=true` (Windows has no exec bit); on each OS, a mode change staged with `git update-index --chmod=+x`; the same for a tracked binary file; the text file with one changed line and the staged mode change; the binary file with a changed byte and the staged mode change; an empty file staged as new. | Line ends: `false` for each value of `core.autocrlf`; `true` with the changed line; `false` staged; `false` restored; `true` with no attribute (the reason for the check of T-CERT-205). Mode bits: `false`; `false`; `false` for the binary file; `true`; `true`; `true`. The results are [O] for git 2.43.0.windows.1 only; the Linux and macOS CI jobs give them for their git. |
 | T-CERT-192 | 3 OS, real git. Other checkouts: a worktree (`.git` is a file); a shallow clone with `--depth 1` from a `file://` URL; a detached HEAD. | Each gives the commit of its own HEAD, and `false` when it is clean. |
 | T-CERT-193 | 3 OS, real git [U Q1195]. A source root that is not the top of its work tree: an empty `.git` folder beside the package folder, inside another repository that has a commit. A repository with no commit. | The first: `null`, `null`, `null` and `not-top`; never the commit of the other repository. The second: `null`, `null`, `null` and `git-failed`. |
-| T-CERT-194 | 3 OS, real git [P QW2Z]. The rule file: none; a file that does not parse; a file whose `version` is a string; each of these with and with no untracked `NOTES.md`; a changed rule file that allows `certify-tree-rule.toml` in `[repo]`. A spy counts the git calls. | No valid file: `tree_rule` `null` and `tree_modified` `true`, also with no `NOTES.md`, and only call 1 runs. The changed rule file gives `true`. |
+| T-CERT-194 | 3 OS, real git [A, QW2Z]. The rule file: none; a file that does not parse; a file whose `version` is a string; each of these with and with no untracked `NOTES.md`; a changed rule file that allows `certify-tree-rule.toml` in `[repo]`. A spy counts the git calls. | No valid file: `tree_rule` `null` and `tree_modified` `true`, also with no `NOTES.md`, and only call 1 runs. The changed rule file gives `true`. |
 | T-CERT-195 | 3 OS, real git. A tracked file whose time changed but not its bytes (stat-dirty), and a CRLF copy of another tracked file; then the read with its four calls. | The bytes and the time of `.git/index` do not change (`--no-optional-locks`, `diff.autoRefreshIndex=false`); `tree_modified` is `false`. |
 | T-CERT-196 | real git on Linux; a fake on each OS. A name that does not decode as UTF-8: on Linux, a file name with the byte `0xff` in `skellycam/`; on each OS, a fake whose call 2 gives the bytes `b"? skellycam/\xff.py\0"`; a name that is not ASCII with `core.quotepath=false`. | No exception; `tree_modified` `true` in each case. |
 | T-CERT-197 | 3 OS, a fake `Popen` [U Q1195]. Git not found (`FileNotFoundError`); exit code 128 with a "dubious ownership" text on stderr; a call past the deadline; call 1 gives 39 hex digits, a junk line, or the prefix `sub/` with a commit; call 1 gives a good commit and call 4 ends with exit code 1. | `null`, `null`, `null`, with `no-git`; `git-failed`; `git-timed-out`; `not-top` for each answer of call 1; `null`, `null`, `null` with `git-failed` (no commit stays). No text of git is in the report or in a log record of the run. |
-| T-CERT-198 | 3 OS, a fake `Popen` and a fake clock [P QW2Z]. The form of the calls, with `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`, `GIT_ATTR_SOURCE`, `GIT_REPLACE_REF_BASE`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` set before the read. (a) The fake clock moves 3 s at each call; (b) it moves 4 s at each call. | The four argument lists of 3.5.16 in order, each with the common start; no `shell`; `stdin` is `subprocess.DEVNULL`; `stdout` and `stderr` are files, not pipes; `cwd` is the source root; `creationflags` is `CREATE_NO_WINDOW` on Windows; each `GIT_` variable is gone except `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`, which keep their values, and `GIT_TERMINAL_PROMPT` is `0`; the other variables stay. (a) The waits are 10, 7, 4 and 1 s. (b) The waits are 10, 6 and 2 s, there is no fourth call, and the result is `git-timed-out`. |
+| T-CERT-198 | 3 OS, a fake `Popen` and a fake clock [A, QW2Z]. The form of the calls, with `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`, `GIT_ATTR_SOURCE`, `GIT_REPLACE_REF_BASE`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` set before the read. (a) The fake clock moves 3 s at each call; (b) it moves 4 s at each call. | The four argument lists of 3.5.16 in order, each with the common start; no `shell`; `stdin` is `subprocess.DEVNULL`; `stdout` and `stderr` are files, not pipes; `cwd` is the source root; `creationflags` is `CREATE_NO_WINDOW` on Windows; each `GIT_` variable is gone except `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`, which keep their values, and `GIT_TERMINAL_PROMPT` is `0`; the other variables stay. (a) The waits are 10, 7, 4 and 1 s. (b) The waits are 10, 6 and 2 s, there is no fourth call, and the result is `git-timed-out`. |
 | T-CERT-199 | 3 OS, a spy on `subprocess.run` and `subprocess.Popen` that fails the test on a `git` call [U Q1178]. A frozen run (`sys.frozen` true) with a `.git` folder beside the package folder and a valid build file; an installed package (no `.git`) with a valid build file; an installed package with no build file. | The frozen and the installed run give the values of the build file and `build-file`; no build file gives `null` and both reasons; no git call in each case. This replaces "no run reads git" of T-CERT-77. The test `test_a_build_file_in_a_source_checkout_is_ignored` changes: with a `.git` beside the package folder, it gets the values of a fake git, not `null`. `test_certify.py` line 383 does not change: the fixture of 3.5.16 "The tests" keeps it true. |
 | T-CERT-200 | 3 OS, fakes [U Q1186, Q1193]. A quick run of one fake camera with a fake git and a rule with `[shared]` version 2 and `[repo]` version 3: a clean checkout, then a changed one. | `package` has `name`, `version`, `commit`, `tree_modified` and no other key until the contract defines `tree_rule`; `details.tree_rule` is `"2.3"` and `details.tree_read` is `git`; no path, file name or count of a class is in the report; `evidence.reasons` follows 3.5.2 (`modified-tree` only with `true`). |
-| T-CERT-201 | 3 OS, real git [P QW2Z]. Two reports in one process: a clean tree for the first; an untracked `skellycam/new.py` before the second. | The first gives `false`, the second `true`: there is no cached value. |
+| T-CERT-201 | 3 OS, real git [A, QW2Z]. Two reports in one process: a clean tree for the first; an untracked `skellycam/new.py` before the second. | The first gives `false`, the second `true`: there is no cached value. |
 | T-CERT-202 | tools test, no git [U Q1187] (`tools/tests/test_build_info.py`). Each case of T-CERT-186 through `build_info.judge`. | Each case gives the same expected value as in T-CERT-186. |
 | T-CERT-203 | tools test, real git [U Q1183, Q1193, Q1194, Q1199]. `build_info.build_info` and `write` on a temporary source root with a rule file (`[shared]` version 2, `[repo]` version 3): clean; an untracked `NOTES.md`; an untracked `notes.txt`; an ignored `skellycam/x.pyd`; `status.showUntrackedFiles=no` with an untracked `skellycam/new.py`; a CRLF copy of a tracked file; an edit of a file marked `assume-unchanged`; no rule file, with `NOTES.md`. | `{"commit": "<HEAD>", "tree_modified": false, "tree_rule": "2.3"}`; `false`; `true`; `true`; `true`; `false`; `true`; `tree_modified` `true` and `tree_rule` `null`. |
-| T-CERT-204 | tools test and product test [P QW2Z]. The forms of the build file: two keys (an older build); three keys; a fourth key; a `tree_rule` that does not have the form `<integer>.<integer>`. | `read` of the tool and `read_build_info` of the product accept the first two forms (`tree_rule` `null` for the first) and refuse the other two. |
-| T-CERT-205 | tools test [U Q1187, Q1194; P QW2Z]. The rule file and `.gitattributes` of this repository. | The rule file parses with `tomllib`; `[shared]` and `[repo]` each have an integer `version` of 1 or more and lists of strings; each code root is a folder of the repository; `ignored_in_code` of `[repo]` holds `skellycam/build_info.json`; no pattern of `allowed` matches `skellycam/a.py`, `skellycam/a/b/c.py`, `shared/a.py`, `pyproject.toml`, `uv.lock`, `skellycam-ui/package-lock.json`, `tools/a.py` or the root probes `a.py`, `a.pyc`, `a.pyd`, `a.so`, `foo/__init__.py`; no pattern of `ignored_in_code` matches a root probe; `.gitattributes` holds the line `* text=auto eol=lf` in its kit block. |
+| T-CERT-204 | tools test and product test [A, QW2Z]. The forms of the build file: two keys (an older build); three keys; a fourth key; a `tree_rule` that does not have the form `<integer>.<integer>`. | `read` of the tool and `read_build_info` of the product accept the first two forms (`tree_rule` `null` for the first) and refuse the other two. |
+| T-CERT-205 | tools test [U Q1187, Q1194; A, QW2Z]. The rule file and `.gitattributes` of this repository. | The rule file parses with `tomllib`; `[shared]` and `[repo]` each have an integer `version` of 1 or more and lists of strings; each code root is a folder of the repository; `ignored_in_code` of `[repo]` holds `skellycam/build_info.json`; no pattern of `allowed` matches `skellycam/a.py`, `skellycam/a/b/c.py`, `shared/a.py`, `pyproject.toml`, `uv.lock`, `skellycam-ui/package-lock.json`, `tools/a.py` or the root probes `a.py`, `a.pyc`, `a.pyd`, `a.so`, `foo/__init__.py`; no pattern of `ignored_in_code` matches a root probe; `.gitattributes` holds the line `* text=auto eol=lf` in its kit block. |
 | T-CERT-206 | tools test, exists (`tools/tests/test_kit_sync.py`, `kit_sync.py check`) [U Q1187]. After the kit has the two units: the block `certify-tree-rule.toml#certify-tree-rule` and the file `certify-tree-rule-cases.toml`. | Each local text has the hash of `[kit.hashes]` or of `[kit.pending]`. |
 | T-CERT-207 | tools test, exists (`tools/tests/test_tools_import_no_product.py`, `test_no_file_in_tools_imports_the_product`). The rule code in `tools/build_info.py`. | No file in `tools/` imports `skellycam`. |
-| T-CERT-208 | tools test, a fake `Popen` [P QW2Z]. The call form of `tools/build_info.py`, with the same variables set as in T-CERT-198; then a call that passes its limit. | The four argument lists of 3.5.16 in order; the environment rule and `GIT_TERMINAL_PROMPT=0` as in T-CERT-198; a limit of 60 s for each call; `stdout` and `stderr` are files; at the time-out the fake gets `kill`, and `build_info` gives `None`. |
-| T-CERT-209 | 3 OS, a real process [P QW2Z]. `source_tree.GIT` is `[sys.executable, <fake git script>]`; the fake starts a child, the child starts a grandchild, both keep the output file open and sleep 30 s, each of the three processes writes its process id to a file, and the fake sleeps 30 s itself. | The read gives `git-timed-out` and returns within 10 s plus 2 s; within 1 s after the read (the test polls) no process with one of the three ids is alive. A build that kills only the direct children of git fails this test. The two time bounds are a `pace` test (Q619); a blocking half of one run checks `git-timed-out` and that each of the three processes ends within 10 s. |
-| T-CERT-210 | 3 OS, fakes [P QW2Z]. A quick run whose budget is used up before `_report`, with a fake git that answers; a run with a cancel; a run with an abandon. | The first: the values of the fake, and no row or reason `over-budget` from the read. The cancel and the abandon: no git call, `null`, `null`, `null` and `skipped`. |
+| T-CERT-208 | tools test, a fake `Popen` [A, QW2Z]. The call form of `tools/build_info.py`, with the same variables set as in T-CERT-198; then a call that passes its limit. | The four argument lists of 3.5.16 in order; the environment rule and `GIT_TERMINAL_PROMPT=0` as in T-CERT-198; a limit of 60 s for each call; `stdout` and `stderr` are files; at the time-out the fake gets `kill`, and `build_info` gives `None`. |
+| T-CERT-209 | 3 OS, a real process [A, QW2Z]. `source_tree.GIT` is `[sys.executable, <fake git script>]`; the fake starts a child, the child starts a grandchild, both keep the output file open and sleep 30 s, each of the three processes writes its process id to a file, and the fake sleeps 30 s itself. | The read gives `git-timed-out` and returns within 10 s plus 2 s; within 1 s after the read (the test polls) no process with one of the three ids is alive. A build that kills only the direct children of git fails this test. The two time bounds are a `pace` test (Q619); a blocking half of one run checks `git-timed-out` and that each of the three processes ends within 10 s. |
+| T-CERT-210 | 3 OS, fakes [A, QW2Z]. A quick run whose budget is used up before `_report`, with a fake git that answers; a run with a cancel; a run with an abandon. | The first: the values of the fake, and no row or reason `over-budget` from the read. The cancel and the abandon: no git call, `null`, `null`, `null` and `skipped`. |
 | T-CERT-211 | 3 OS, real git [U Q1199]. A tracked file marked `assume-unchanged`, then edited; a tracked file marked `skip-worktree` with no edit; the marks removed with the file restored; a sparse checkout (`git sparse-checkout set docs`); then `git sparse-checkout disable` and `git restore .`. | `true`; `true`; `false`; `true`; `false`. |
-| T-CERT-212 | 3 OS, real git [U Q1198; P QW2Z]. A submodule (cloned from a `file://` URL with `protocol.file.allow=always`): clean; with an untracked or changed file inside it; the same with `diff.ignoreSubmodules=all` in the config of the repository. skellycam has no submodule, but the rule is shared kit text. | `false`; `true`; `true` (the call keeps `--ignore-submodules=none`; the `160000` record is not mode-only). |
-| T-CERT-213 | 3 OS, real git [P QW2Z]. A changed tracked file whose committed object a `git replace` reference maps to the new content. | `true`: the call keeps `--no-replace-objects`. |
+| T-CERT-212 | 3 OS, real git [U Q1198; A, QW2Z]. A submodule (cloned from a `file://` URL with `protocol.file.allow=always`): clean; with an untracked or changed file inside it; the same with `diff.ignoreSubmodules=all` in the config of the repository. skellycam has no submodule, but the rule is shared kit text. | `false`; `true`; `true` (the call keeps `--ignore-submodules=none`; the `160000` record is not mode-only). |
+| T-CERT-213 | 3 OS, real git [A, QW2Z]. A changed tracked file whose committed object a `git replace` reference maps to the new content. | `true`: the call keeps `--no-replace-objects`. |
 | T-CERT-214 | 3 OS, real git [U Q1183]. A merge that stops with a conflict in `docs/a.md`. | `true` (tag `M` of call 2, although `docs/` is class B). |
-| T-CERT-215 | tools test, no git [P QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
-| T-CERT-217 | 3 OS, real git [U Q1212; P F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
+| T-CERT-215 | tools test, no git [A, QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
+| T-CERT-217 | 3 OS, real git [U Q1212; A, F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
 | T-CERT-218 | 3 OS, fakes, no skip and no expected-failure mark [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md) rule 2] [U Q1218; U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md); P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The crash of the N4 test (`AtOpen`, the kill of the main process of the session child during the open of one fake), with `_ChildSession.remember` replaced by a no-op: the caller sees no camera process, with no timing and no sleep. Before the kill, the action of `AtOpen` keeps each process below the session child (`children(recursive=True)`). A spawn child of the test process that the action of `AtOpen` starts after the session child and before the kill, so that rule 1 (the parent pid) protects it and not rule 2; it runs for the whole test. A `finally` of the test kills each kept process, so no fake camera process lives after the test, also on today's code. | Windows: when `run()` returns, no kept process runs. Linux and macOS (rule 1 of ADR-Y49B): a kept process can still run when `run()` returns; each kept process ends within 30 s of the crash (the open delay of 4 s, the heartbeat limit of 10 s and the close, with margin), by a poll; a zombie counts as ended [NV]. Each system: when `run()` returns, the cleanup is `["camera-not-restored"]`, with no `not-deleted`, and the work folder is gone [NV on Linux and macOS]; the spawn child of the test still runs. The code before the lookup failed on Windows: the camera process runs for about 10 s, and the cleanup has `not-deleted` (the diagnosis of ADR-8V1N). |
 | T-CERT-219 | 3 OS, no session child [P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time (in the table before the process created at T + 0.1 s); a lookup with no create time of D from the start; a lookup after the `multiprocessing.Process` of D is closed; a stop whose `_ppid_map` raises `OSError`, with one seen process in the tree; three stops of one session with `multiprocessing.connection.wait` replaced by a recorder. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process, the lookup with no create time and the lookup with a closed handle give no error and add nothing; the stop with the `OSError` completes, and the seen process is still waited for or killed; the three stops make one wait on the sentinel, with the limit `EXIT_LIMIT_S`. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
 | T-CERT-220 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]. The plan and the run of `full` with no option `opencv_checks`, through the seam of the block (its devices and factory); on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | No name of the block in `details.checks`, in `total` or in the rows of the run; no `details.opencv`; no reason `partial-run`; the block creates no source. |

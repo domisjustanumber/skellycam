@@ -1,8 +1,6 @@
 # ASB7 — Choices of the tile draw callback lane
 
-**Status:** proposed, 2026-12-08 (agent of the lane `dom/tile-draw-callback`; the yes of the user to Q1238 is in
-[ADR-7HA2](7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md) rule 1, the signature
-and its rules come from the FreeMoCap session, the way to build them waits for his decision).
+**Status:** absorbed into [`specs/player.md#83-the-tile-interface-l6-agent-25-agent-26`](../../specs/player.md#83-the-tile-interface-l6-agent-25-agent-26), [`specs/player.md#123-test-list`](../../specs/player.md#123-test-list), [`specs/capture-timings.md#7-the-shared-tile-u-q586-u-q587-16`](../../specs/capture-timings.md#7-the-shared-tile-u-q586-u-q587-16), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

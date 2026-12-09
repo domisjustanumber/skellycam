@@ -1,6 +1,6 @@
 # 0Z6Q — Choices of the build of the certify report shape
 
-**Status:** proposed, 2026-11-23 (agent; the build steps of [`certify.md`](../../specs/certify.md) 3.6.7).
+**Status:** absorbed into [`specs/certify.md#352-addition-1-the-commit-and-the-tree-state-u-q557`](../../specs/certify.md#352-addition-1-the-commit-and-the-tree-state-u-q557), [`specs/certify.md#361-rules-of-the-rows`](../../specs/certify.md#361-rules-of-the-rows), [`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level), [`specs/certify.md#363-the-details-objects`](../../specs/certify.md#363-the-details-objects), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), [`tools/build_info.py`](../../tools/build_info.py), [`skellycam/tests/certify/test_certify_report_shape.py`](../../skellycam/tests/certify/test_certify_report_shape.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

@@ -61,7 +61,7 @@ test('T-PRV-44 the states of the cameras, with no filter on alive', async ({prev
     ]});
     const [A, B, C] = server.cameras;
     const list: Record<string, number> = {[A.id]: 4, [B.id]: 6, [C.id]: 2};
-    const label = (c: {id: string; name: string}) => `Camera ${list[c.id]} · ${c.name}`;
+    const label = (c: {id: string; name: string}) => `Cam ${list[c.id]} · ${c.name}`;
     const win = await preview.open(server, server.cameras.map(c => ({id: c.id, index: list[c.id], name: c.name})));
     const page = win.page;
     await requirePreviewTiles(page);

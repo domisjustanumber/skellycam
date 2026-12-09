@@ -359,7 +359,7 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   it is never `starting`, `waiting` or a state of the gate, and it never holds the gate or the move from
   `waiting` of the other cameras. A camera process looks up only its own status by its ID; the gate reads
   the other statuses only by value. Thus the key under which a camera process keeps a spare does not
-  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 
 ### 5.3 Frame numbers [D27]
 
@@ -869,7 +869,7 @@ Rules of this spec:
     comes back as a new row, unticked while cameras are open; a tick does not open it while the group lives,
     because the group holds it in `removed_failed` (the answer names it in `camera_not_retried`); only "Update
     Cameras" (`retry_camera_ids`) opens it [U Q1078]; after Close All and Connect it is a plain new open (11.3,
-    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed) (T-CAP-183, T-REQ-145).
+    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)) (T-CAP-183, T-REQ-145).
 12. One detection at a time: the endpoint takes `detect_lock` of the manager for each detection. A
     `new_only` request that finds `detected_changes` equal to `device_changes` (another client started a
     detection for this change) runs no detection and answers the last detection result. Thus two UIs that see
@@ -1349,6 +1349,17 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   frame that the loop takes whose arrival time is later than the time that the loop reads when that limit
   runs out, so no frame from before that time counts [ADR-0R76](../decisions/entries/0R76-choices-of-the-exact-skip-after-a-live-change.md)
   [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md).
+- The loop keeps the source frame number and the arrival time of its last 1024 taken frames (`RECENT_FRAMES`), and
+  clears them at each open. A new check gets each kept frame that arrived later than its anchor, in order. When
+  they hold the whole window, the check decides at once. 1024 frames hold a set of 5 s only up to about 204 fps,
+  and the 6 s of `FINAL_SET_LIMIT_NS` only up to about 170 fps. Known limit: the loop thread reads the anchor of a
+  search before it queues the set. When the control thread is busy, frames at the old exposure land in the skip,
+  and in the window when the delay is longer than 15 frames [[ADR-0R76](../decisions/entries/0R76-choices-of-the-exact-skip-after-a-live-change.md)].
+- The tests read the anchor of the product (`spy_check_anchors`), because a forced step of the virtual clock can
+  come between the anchor and the `set_controls` event of the fake. The fake set of a live change waits
+  `live_set_delay_s` (each change) or `live_set_delays` (the n-th change) on the clock, outside the lock of the
+  fake. The lower bound of the anchor is the frame that ended the last trial (T-REQ-99), and the clock before the
+  apply request (T-CAP-31) [0R76].
 - Early decision: the camera is too slow as soon as the 60 frames can no longer arrive in time
   [D32]. With `t_a` the arrival of the first frame of the window and `r` the mode rate, that is when
   `now - t_a > 59 / (0.97 x r)` and frame `s_a + 59` has not arrived. A frame that arrived in time and
@@ -1539,10 +1550,10 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   The other cameras keep their process, rings, values and preview, and get no set call. The camera takes
   the frame rate of its request, which the whole-request check of 8.3 holds to the one rate of the group
   (7.5). Its rings open as for "apply again", so the preview and a later take get it. During a take the
-  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. A status
+  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A status
   that a camera took stays its own, also after an unselect, so a group takes at most 4 new cameras; a new
   group, after "Close All" and a connect, has 4 again [U Q1080] ([ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)). Before the start, the camera gets its restore record and the identity of its restore file, as at the
-  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - With no spare place left, the camera stays out: it cannot join the gate of the other cameras. The
   `warnings` of that apply response then have one item
   of the kind `cameras_left_out`, with the IDs of those cameras and the text "Camera `<id>` cannot join a
@@ -1559,11 +1570,11 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   status more for each, so that 4 places stay for new cameras [U Q1080] and no carried camera is left out. Each
   gets the identity of its restore file (`unix-capture.md` 4.7.1). The memory decides, not the request: a camera
   that did not fail stays a plain open. A request with no `carry_failures` (Connect after a close of all cameras
-  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. The memory is
+  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The memory is
   cleared when the group is made, not before: a start that fails keeps it. A carried camera was never started, so it
   takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
-  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - The status (8.4) shows the same items in `warnings`, and `auto: true` for the control [agent 33].
 - The camera process also logs the text as a warning.
 - The capture info records it in `controls.<name>.auto` [D37].
@@ -2028,6 +2039,18 @@ capture code change"). The stated risk: with a single open, a healthy camera who
 first-read wait of its backend (about 1 s on Windows; the Kiyo Pro was measured at 0.82 to 0.91 s) is reported
 "wedged, please replug" falsely.
 
+The open helpers `create_cv2_video_capture.py` and `opencv_apply_config.py` are ours, not the versions of `sfn26`:
+the OpenCV source opens through them. Change the two files together, because a change of one of them alone can
+leave a DirectShow stream in YUY2 [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 1]. `opencv_apply_config.py` makes no exposure call for `AUTO` on
+Windows: the camera loop runs the exposure search at each open of a camera in `AUTO` (11.1) [6T78 item 2].
+
+The OpenCV source reports `auto` False until SkellyCam sets the auto exposure of the camera. On Windows, each set of the
+exposure search is a manual set. Thus on Windows, after a search, also a search that failed, an OpenCV camera is in
+manual exposure at the value of the last set that the camera accepted. The source does not examine the result of
+`cv2.VideoCapture.set`: a set that the camera refuses (for example the set of the held value) leaves the camera as it
+is [6T78 item 12]. On Linux and macOS, the OpenCV source does not search (`searches` is False, camera-requests.md 1.7),
+and each set forces auto exposure.
+
 ### 14.1 Linux and macOS [D46]
 
 - The OpenCV source stays on Linux and macOS, with the JPEG re-encode of [ring 2.3, 8.8] [D6].
@@ -2266,6 +2289,29 @@ Limits produced by the fake source:
 - No hardware test checks the real limits of the Media Foundation source: no test can make a camera
   hang. T-CAP-52 and T-CAP-54 show only that normal opens stay under them. Section 17.2 item 13
   holds this point.
+- The limits of the fake [[ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md)]. `FakeScript.hang_s` (above 0; `None` keeps `BOUNDED_CALL_LIMIT_S`, 5.0 s) and
+  `FakeSourceFactory.warm_up_frames` (above 6; `None` keeps 90) make a fake test faster. The product limits do not
+  change. A test with a 1 s gap bound uses a hang of 1.5 s or more. These tests keep the 5 s hang: T-CERT-151 (the
+  good camera must wait in `waiting` for the hung camera; with the 90-frame warm-up a hang of about 4 s or less
+  loses the case), T-CERT-133 (the hang at the close must outlast the 3.0 s join of the group close), T-CERT-159
+  (the 2.0 s silence limit of the probe child must end the hang), review2 N2 (the cancel must come while the hang
+  runs), T-REQ-63 and the self-test of the 5 s hang in `test_helpers.py` (virtual clock), and T-CAP-80 (a
+  first-frame limit, not a hang). A factory that goes to the certify session child can use `warm_up_frames`: the
+  session child does not call the factory, and each camera process sets the value for itself. No short warm-up for
+  a script that shapes the start (`intervals_ms`, `rate_windows`, `rate=`, `burst`, `drop_before_frames`,
+  `slow_period`), a script with a fault at a frame number or a clock time that can fall in frames 21 to 90 or the
+  first 3 s (`stop_after_frame`, `removed_after_frame`, `cut_off_frames`, `discontinuity_frames`,
+  `exit_at="frame:N"`, `stop_at_s`, `align_ms`), a YUY2 or NV12 mode, or the tests of rule 9.2 and of the rate
+  check. The owner confirms the 5 s hang of T-CERT-151 (17.2 item 15).
+- The capture tests with the 20-frame warm-up [[ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)]: T-CAP-40, T-CAP-82, T-CAP-110, T-CAP-109 `[starting]`,
+  `test_record_stop_after_a_hang_then_close`, `test_apply_and_a_new_take_after_a_hard_end_during_a_take[hang]`,
+  `test_t_unx_75_a_suspended_camera_process_ends_as_stalled`, `test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing`,
+  F1 `[normal writer]` and `[slow writer]`, and
+  `test_the_watch_ends_no_healthy_camera_under_load` (both worker kinds). These keep 90: T-CAP-109 `[recording]`
+  and the `[crash]` case of the apply test (`exit_at="frame:300"`), T-CAP-80 (it fails before the warm-up), F6 (fixed stop frames), and the
+  tests with `OpenCVFakeFactory` (virtual clock). `test_hangs.py` has one `HANG_S = 1.5`. F9 runs the camera loop
+  and the watch of the group on the virtual clock (`watch_on_the_clock`). `test_capture_reads.py` compares with
+  `np.array_equal` first, and calls `np.testing.assert_array_equal` only on a fault.
 
 Switches of the hardware tests [agent 73]:
 
@@ -2552,13 +2598,13 @@ sharpness before (16.8, [AP5N 12]).
 | Decision | Tests |
 |---|---|
 | D1 | T-CAP-46, T-CAP-47 |
-| D2 | T-CAP-52, T-CAP-62, T-CAP-63, T-CAP-64, T-CAP-66, T-CAP-68, T-CAP-69 |
+| D2 | T-CAP-52, T-CAP-62, T-CAP-63, T-CAP-66, T-CAP-68, T-CAP-69 |
 | D3 | no test: the method of the spec; section 16.1 applies it |
 | D4 | T-CAP-26, T-CAP-71 |
 | D5 | no test: the order of the phases |
 | D6 | T-CAP-01, T-CAP-08, T-CAP-44 |
 | D7 | T-CAP-45, T-CAP-46 |
-| D8 | T-CAP-76, T-CAP-179 (T-CAP-43 until 2026-12-01) |
+| D8 | T-CAP-76, T-CAP-179 |
 | D9 | T-CAP-09, T-CAP-10, T-CAP-67 |
 | D10 | T-CAP-40, T-CAP-48, T-CAP-80, T-CAP-82, T-CAP-85, T-CAP-302 |
 | D11 | T-CAP-24, T-CAP-51 |
@@ -2620,11 +2666,11 @@ sharpness before (16.8, [AP5N 12]).
 | U18 | T-CAP-22, T-CAP-23, T-CAP-24, T-CAP-48 (Windows only) |
 | U19 | no test: the API entry [ADR-HP7D](../decisions/entries/HP7D-python-api-of-capture-as-the-3a-tests-assume-it.md) |
 | U20 | the jobs of section 15; T-CAP-45 and the OpenCV-source tests on three systems |
-| U21 | T-CAP-92 to T-CAP-98 |
+| U21 | the certify counterparts in 16.7 of T-CAP-52 to T-CAP-55, T-CAP-57 and T-CAP-60 (T-CAP-58: not applicable, 16.7) |
 | U22 | no test: the parity table of 16.7 |
 | U23 | T-CAP-99 to T-CAP-104 |
 | W1 | no test: the acceptance of items 65 to 78 |
-| W2 | T-CAP-44, T-CAP-99, T-CAP-101; hardware: T-CAP-92, T-CAP-94, T-CAP-97 |
+| W2 | T-CAP-44, T-CAP-99, T-CAP-101; hardware: the certify counterparts in 16.7 of T-CAP-52, T-CAP-53 and T-CAP-57 |
 | W3 | T-CAP-100 |
 | W4 | T-CAP-107 |
 | W5 | T-CAP-105 |
@@ -2638,25 +2684,25 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 150 (150 / 139 / 139) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 165 (165 / 140 / 140) |
+| 3a | 167 (167 / 140 / 140) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 182 (182 / 141 / 141) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 32 (32 / 31 / 31) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 39 (39 / 32 / 32) |
-| All | 203 (202 / 191 / 191) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 238 (237 / 204 / 204) |
+| All | 220 (219 / 192 / 192) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 255 (254 / 205 / 205) |
 
-The counts come from the rows of 16.2, 16.8, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
-cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to
-T-CAP-301 are in 16.8. T-CAP-150 to T-CAP-165 are in 22.3, and T-CAP-166 to T-CAP-175 and T-CAP-240 to
-T-CAP-244 are in 22.7. 22.3 also gives tests of 16.2 again; each test counts one time. The step of each test is in
-its row. The counts and 16.7 do not hold the tests of 21.10 (T-CAP-130 to T-CAP-146): they are not built yet, and
-section 21 puts their Linux and macOS parts in phase 7. The counts do not hold these tests, because they run on no
-system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64, T-CAP-156 to T-CAP-159, T-CAP-161, T-CAP-172, T-CAP-174 and
-T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72, T-CAP-73 and T-CAP-75 (retired on 2026-12-08, 16.8), and
-T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2). T-CAP-106 runs on each system; its case for
-`MediaFoundationDeviceInfo` runs on Windows only. T-CAP-169 runs on each system; its case of an access violation
-runs on Windows only. 34 tests run on Windows only: T-CAP-22, 23, 24, 46, 48, 49, 50, the 11 hardware tests of 3a
-(T-CAP-51 to T-CAP-60 and T-CAP-88), T-CAP-68, 69, 76, 77, 78, 79, 195, 198, 202, 205, 206, 208, 248, 286, 287
-and 288. 1 test runs on Linux and macOS only: T-CAP-151, because detection on Windows is Media Foundation (7.1,
-D11).
+The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
+cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301 are
+in 16.8. T-CAP-130 to T-CAP-146 are in 21.10. T-CAP-150 to T-CAP-165 are in 22.3, and T-CAP-166 to T-CAP-175 and
+T-CAP-240 to T-CAP-244 are in 22.7. 22.3 also gives tests of 16.2 again; each test counts one time. The step of each
+test is in its row. The counts hold the tests that are not built yet, also the tests of 21.10
+([ADR-F6Y6](../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)).
+`tools/check_spec_counts.py` checks this table and the Short form of 16.7 against the rows. The counts do not hold these
+tests, because they run on no system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64, T-CAP-156 to T-CAP-159, T-CAP-161,
+T-CAP-172, T-CAP-174 and T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72, T-CAP-73 and T-CAP-75 (retired on 2026-12-08,
+16.8), and T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2). T-CAP-106 runs on each system; its case for
+`MediaFoundationDeviceInfo` runs on Windows only. T-CAP-169 runs on each system; its case of an access violation runs on
+Windows only. 50 tests run on Windows only: T-CAP-22, 23, 24, 46, 48, 49, 50, the 11 hardware tests of 3a (T-CAP-51 to
+T-CAP-60 and T-CAP-88), T-CAP-68, 69, 76, 77, 78, 79, 130, 131, 133 to 146, 195, 198, 202, 205, 206, 208, 248, 286, 287
+and 288. 1 test runs on Linux and macOS only: T-CAP-151, because detection on Windows is Media Foundation (7.1, D11).
 
 ### 16.7 Parity of the systems [U22]
 
@@ -2685,6 +2731,8 @@ Reasons:
 - (h) The device notifications of 7.6, the detection that reads only new cameras and its hold of failed
   cameras exist on Windows only;
   on Linux and macOS, Detect is the only rescan (7.6).
+- (i) Section 21 puts the Linux and macOS parts of exclusive access in phase 7 (`unix-capture.md` 4.13). They are
+  not built yet.
 
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
@@ -2802,6 +2850,23 @@ Reasons:
 | T-CAP-112 | runs | runs | runs |
 | T-CAP-113 | runs | runs | runs |
 | T-CAP-114 | runs | runs | runs |
+| T-CAP-130 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-131 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-132 | runs | runs | runs |
+| T-CAP-133 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-134 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-135 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-136 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-137 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-138 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-139 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-140 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-141 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-142 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-143 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-144 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-145 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-146 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
 | T-CAP-150 | runs | runs | runs |
 | T-CAP-151 | not applicable: detection on Windows is Media Foundation (7.1, D11) | runs | runs |
 | T-CAP-152 | runs | runs | runs |
@@ -2947,8 +3012,8 @@ Reasons:
 | T-CAP-301 | runs | runs | runs |
 | T-CAP-302 | runs | runs | runs |
 
-Short form: Windows runs 237 tests, Linux 204 and macOS 204 (16.6). 7 Windows hardware tests have a counterpart
-on Linux and macOS. 17 tests have no counterpart there until phase 7 (reasons a, b, d, e), and 10 tests
+Short form: Windows runs 254 tests, Linux 205 and macOS 205 (16.6). 7 Windows hardware tests have a counterpart
+on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 10 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
 ### 16.8 Tests of step 3c items 1 and 2 (focus and gain)
@@ -2960,9 +3025,8 @@ lane lands first with the same numbers, it keeps them, and this list moves up.
 
 Helpers: the fake tests use `FakeSource` and `FakeScript` of `skellycam/tests/capture/fake_source.py`. A fake test
 that starts cameras in real time can use `FakeSourceFactory.warm_up_frames` (a short warm-up) and
-`FakeScript.hang_s` (a short hang), under the rules of
-[ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) (for example, no
-short warm-up for a script that shapes the start).
+`FakeScript.hang_s` (a short hang), under the rules of 16.1 (for example, no short warm-up for a script that shapes
+the start).
 The tests of the kind "windows" use the stand-ins of `skellycam/tests/capture/mf_standins.py` and run on Windows
 only (16.1, U18). The hardware tests use `capture_hardware.py` (`GOOD`, `LABELS`, `kiyo_pro_rule`).
 
@@ -3133,6 +3197,12 @@ Other open points:
     produces these limits itself (16.1). T-CAP-52 and T-CAP-54 show only that normal opens stay under
     them.
 14. The parity table of 16.7 is the to-do list of phase 7 for Linux and macOS [U22].
+15. Questions for the owner from the test speed work (rule Q912; [ADR-HS5Q](../decisions/entries/HS5Q-speed-settings-of-the-fake-hang-s-and-warm-up-frames.md) item 10, [ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)): (a) the 5 s hang of
+    T-CERT-151 stays (16.1); the option text that the owner answered named T-CERT-151 as a test with a shorter hang.
+    (b) `test_t_unx_75_the_opencv_fake_streams_10_s` keeps its watch in real time: a move to the virtual clock would
+    find a loop that stops in clock time, not in real time. (c) No test checks that the MKV is cut after each block
+    (`cluster_size_limit=1` and `flush_packets=1` in `mkv.py`): T-CAP-110 does not fail without either option. A
+    follow-up test lane owns it (Q1289).
 
 ### 17.3 Known weak points (from the decisions)
 
@@ -4051,7 +4121,8 @@ The Python names and the test rules:
    encoded again, "the first frame after the event") come back with Quick Sync at phase 8.
    `capture.encoder.FrameEncoder(format, width, height, full_range)` is the encoder of a raw open: its
    `feed(frame)` gives a list of (frame, JPEG, BGR image), today the frame of that call only, and its
-   `name` is "cv2". The list form stays, so that the re-introduction changes no loop code [U Q1143].
+   `name` is "cv2". The list form and `close()` stay, so that the re-introduction changes no loop code [U Q1143].
+   `close()` does nothing [A, E30T item 1].
 8. `OpenedMode.os_range: str | None = None`: the range flag of the OS for the opened type
    (`"limited"`, `"full"`, or `None` when not set).
 9. A raw frame of the wrong length is a 1-D uint8 array of the delivered bytes. `delivered_len` is
@@ -4188,7 +4259,7 @@ at phase 8 (13.2).
    frames, count, rate, *, clock, sleep, cpu)` runs in the child; its clock, sleep and CPU calls are seams, so its
    tests need no child and no real time.
    [`certify.md`](certify.md) 3.6.2 gives what it measures and the rows `system:quick-sync-rate:...`
-   ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed).
+   ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)).
 
 The tests are in `skellycam/tests/capture/test_quick_sync_child.py`. The tests that start a child are marked
 `capture_timing`, as the detection tests of 7.1 are (a child start is slow under load). They use fake checks in the

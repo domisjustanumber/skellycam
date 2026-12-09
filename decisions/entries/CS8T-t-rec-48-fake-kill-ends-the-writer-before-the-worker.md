@@ -1,7 +1,6 @@
 # CS8T — T-REC-48: the fake kill ends the held writer thread before the camera worker thread ends
 
-**Status:** proposed, 2026-12-07 (agent; diagnosis of the CI failure of e6d18341b, job "Recorder tests
-(Python 3.13.18, windows-2025)").
+**Status:** absorbed into [`specs/recorder.md#122-test-list`](../../specs/recorder.md#122-test-list), [`skellycam/tests/take_recorder/test_connection.py`](../../skellycam/tests/take_recorder/test_connection.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

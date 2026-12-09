@@ -16,6 +16,11 @@ and his answers Q800 to Q803 are in [ADR-2Z2D](../decisions/entries/2Z2D-answers
 [ADR-S4TJ](../decisions/entries/S4TJ-choices-of-revision-6-of-the-v1-playback-spec.md) (revision 6);
 the owner accepted both with the spec (Q801). No question is open (section 16).
 
+**Build state.** The reader of this spec is not built now. It is phase 6, after phase 7 (native capture on Linux
+and macOS) ([ADR-7HA2](../decisions/entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md) rule 3, [ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rules 1 and 14). Rule 14 of ADR-J83M ends the "later" of Q1240. Audio in the player waits for the audio recording (rule 14).
+Until then, an old
+recording opens in the old video player. One player for old and new recordings is later work.
+
 Revision 2 applied an independent review of revision 1 (39 findings) and the answers of 8EBK.
 Revision 3 applied the answers of 0C4Y. Revision 4 applied the answers of VHD3 (a new section 3).
 Revision 5 applied a second independent review of revision 4; it recorded no new decision of the

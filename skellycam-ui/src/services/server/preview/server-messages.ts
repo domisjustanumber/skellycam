@@ -1,7 +1,7 @@
 // The values of the text messages for the preview (specs/preview-4b.md 5.4, 5.5): pure functions, so that the Node
 // unit tests load them. The provider calls them and stores the results.
 import type {CameraStateName, TileTexts} from '../../../player/index.ts';
-import {cameraLabel} from '../../../store/slices/cameras/camera-labels.ts';
+import {cameraLabel, shortCameraLabel} from '../../../store/slices/cameras/camera-labels.ts';
 
 export interface ListedCamera {
     id: string;
@@ -10,7 +10,8 @@ export interface ListedCamera {
 }
 
 export interface CameraOverlay {
-    label: string | null;
+    label: string | null;      // the tile label, "Cam <n> · <name>" (Q1368 of ADR-WAD0)
+    fullLabel: string | null;  // "Camera <n> · <name>", for the legend of the frame rate viewer
     cameraState: CameraStateName | null;
 }
 
@@ -62,7 +63,8 @@ export function appStateValues(message: AppStateLike, cameraList: ListedCamera[]
             const index = listed?.index ?? config?.camera_index;
             const name = listed?.name ?? config?.camera_name;
             const cameraState = cameraStateOf(camera?.status);
-            overlays[id] = {label: index === undefined || name === undefined ? null : cameraLabel({id, index, name}), cameraState};
+            const known = index === undefined || name === undefined ? null : {id, index, name};
+            overlays[id] = {label: known && shortCameraLabel(known), fullLabel: known && cameraLabel(known), cameraState};
             states[id] = cameraState;
             order.push([index ?? Number.MAX_SAFE_INTEGER, id]);
         }

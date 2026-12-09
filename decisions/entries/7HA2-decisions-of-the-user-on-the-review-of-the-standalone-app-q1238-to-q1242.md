@@ -1,6 +1,6 @@
 # 7HA2 — Decisions of the user on the review of the standalone app, Q1238 to Q1242
 
-**Status:** accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg).
+**Status:** absorbed into [`specs/player.md#83-the-tile-interface-l6-agent-25-agent-26`](../../specs/player.md#83-the-tile-interface-l6-agent-25-agent-26), [`specs/preview-4b.md#54-the-tile-for-each-camera`](../../specs/preview-4b.md#54-the-tile-for-each-camera), [`specs/player-legacy.md#phase-6-player-specification-step-6c-part-1-playback-of-freemocap-v1-recordings`](../../specs/player-legacy.md#phase-6-player-specification-step-6c-part-1-playback-of-freemocap-v1-recordings), 2026-12-08 (commit to dom/speed-f8-near; was accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg)).
 
 ## Decision
 
