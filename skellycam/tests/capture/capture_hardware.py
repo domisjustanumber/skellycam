@@ -278,21 +278,18 @@ def first_read_ran(diagnostics: dict) -> bool:
 def second_restore(test_id, label, camera_id, before, first, make_source=None, last=None):
     """ADR-JHK0 rule 8: one more restore with the restore call of the product (`recheck` of certify, 8.3: a plain
     open, a set of each control that differs from `before`, a read-back, a close with no restore), then stop all.
+    The Kiyo Pro gets it too, as each camera that still answers (the owner, Q1380); a wedged camera never comes here.
     `make_source`: a test seam; None for the Media Foundation source."""
     from skellycam.core.camera.camera_worker import media_foundation_process
     from skellycam.core.camera.capture.source import CaptureRequest
     from skellycam.core.certify.run import recheck
 
-    second = "not made: the Kiyo Pro rule"
-    if label == "Kiyo Pro":  # the Kiyo Pro gets no second call (16.1, D23, no retry); the owner decides (M3)
-        DEAD.add(label)
-    else:
-        request = CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0)
-        try:
-            with media_foundation_process(make_source is None):
-                second = recheck(make_source() if make_source else _media_foundation_source(), request, before)
-        except Exception as error:  # the open or a call failed (also a hang): record it; nothing more is tried
-            second = f"failed: {error!r}"
+    request = CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0)
+    try:
+        with media_foundation_process(make_source is None):
+            second = recheck(make_source() if make_source else _media_foundation_source(), request, before)
+    except Exception as error:  # the open or a call failed (also a hang): record it; nothing more is tried
+        second = f"failed: {error!r}"
     stop_all(test_id, label, "failed restore", before=before, last=last, first=first, second=second)
     return second
 
