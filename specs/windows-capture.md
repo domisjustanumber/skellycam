@@ -41,7 +41,7 @@ is a later stage of its own, with no date. Step 3c has two items in this order. 
 focus to off at the open of a camera and to on again at its close, and the UI gets manual focus controls. Item 2: the
 UI gets gain controls, and the exposure search uses gain. Sections 1.2, 2.3 and 14.2 are changed. Section 11.5 and
 the tests T-CAP-72 to T-CAP-78 keep the old text until the spec of the two items replaces them. That spec comes
-before the code. The next note gives that spec (2026-12-08).
+before the code. The next note gives that spec.
 
 Note of 2026-12-08 (the spec of step 3c items 1 and 2, [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
 [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 11.5 is
@@ -2613,7 +2613,7 @@ sharpness before (16.8, [AP5N 12]).
 | U11 | T-CAP-25, T-CAP-27, T-CAP-54, T-CAP-71, T-CAP-83, T-CAP-89 |
 | U12 | T-CAP-85 |
 | U13 | T-CAP-86 |
-| U14 | T-CAP-90 |
+| U14 | T-CAP-90, T-CAP-280 |
 | U15 | T-CAP-91 |
 | U16 | T-CAP-82, T-CAP-85, T-CAP-42 |
 | U17 | T-CAP-15 (warm-up count, `measured_fps`), T-CAP-29 and T-CAP-83 (detection data), T-CAP-50 (T-RING-46) |
