@@ -1064,7 +1064,9 @@ Added on 2026-11-20 (L of [ADR-JMS0](../decisions/entries/JMS0-review-decisions.
   The exit of `skellycam/__main__.py` has no fixed wait before `WorkerRegistry.shutdown_all()`:
   `uvicorn.Server.serve()` returns only after its shutdown, and `shutdown_all()` sets the kill flag
   and waits for each worker itself [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
-- The main process writes a heartbeat once a second from a thread of its own. A camera process that
+- The main process writes a heartbeat once a second from a thread of its own, `WorkerRegistry-Heartbeat`. The
+  thread starts with the first worker, so a test registry also beats, and a blocked event loop does not stop it
+  [[ADR-F8C0](../decisions/entries/F8C0-third-review-choices.md) item 6]. A camera process that
   sees no heartbeat for 10 s (`HEARTBEAT_TIMEOUT_SECONDS`) takes the main process as dead: the camera
   processes notice a dead server after 10 seconds, not 300. They then finish their files and release
   the cameras (L). A lost heartbeat sets no global kill flag. Each such camera gets the state `dead`
@@ -1227,6 +1229,8 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
      tracker of Python tracks, so the tracker should unlink the ring when the main process ends with `os._exit`; the
      sweep at the next start (frame-ring.md, A37) is a second net. Not run there. Also not checked: how much of the
      files of a stuck take stays readable.
+10. **The log line of a refused request.** An HTTP answer of 4xx (an expected refusal, for example 409 "No recording
+    runs") gives one WARNING line with no traceback. A 5xx stays an ERROR line with its traceback [[ADR-F8C0](../decisions/entries/F8C0-third-review-choices.md) item 12].
 
 ### 9.2 The Electron app at a slow end and at a failed start of the server
 
@@ -1390,7 +1394,8 @@ commit, with the connection tests of 12.2, does these steps:
    `CameraTakeSpec`. The camera process calls `start` when it gets it. After the last group frame of
    the take, it calls `end(frame_count)` with the frame count of 7.6. The finished message carries the
    `CameraTakeResult`. Record start pauses the cameras for up to 10 s until each camera has started its writer,
-   then unpauses (C of [ADR-JMS0](../decisions/entries/JMS0-review-decisions.md)).
+   then unpauses (C of [ADR-JMS0](../decisions/entries/JMS0-review-decisions.md)). When that last unpause times
+   out, the start logs one WARNING line and the take runs on: each writer started [[ADR-F8C0](../decisions/entries/F8C0-third-review-choices.md) item 1].
 6. **The interim decode goes** [D9]: the decode of [cap 5.5] for the old recorder, and the BGR
    conversion of [cap 13.2] for the old recorder. A camera with a BGR ring keeps one decode, in the
    decode stage on its own thread [ring 8.2 to 8.4]. Item 5 of [cap 17.2] then no longer applies.
@@ -1427,7 +1432,8 @@ commit, with the connection tests of 12.2, does these steps:
     each camera that has a writer or is in the gate: its result, or its refusal. A camera that gets its
     take spec when the take has ended or its start failed (first frame −1, or a last frame set)
     refuses it with the text "camera <camera_id>: the take ended before its writer started". Thus
-    `finish` never completes the files of a live writer (8.1 step 4).
+    `finish` never completes the files of a live writer (8.1 step 4). The start builds the take specs before
+    it sets the take. A failed start whose take specs did not go out waits for no camera [[ADR-F8C0](../decisions/entries/F8C0-third-review-choices.md) item 2].
 14. **Playback list.** `list_recordings` shows a folder whose `recording_manifest.json` has
     `"skellyspecs": "recording_manifest"` with the mark "needs the new player" [C7]: the entry
     gets `needs_new_player: true`, `video_count` from the manifest `cameras`, and null statistics.
@@ -1529,6 +1535,24 @@ plan test T-REC-MF-DEFER needs a camera. It is not in R11 and waits for the conn
   the recorder, goes to the user (section 15.2).
 - The kill uses `TerminateProcess` on Windows and `SIGKILL` elsewhere; the lock uses `msvcrt` on
   Windows and `fcntl` elsewhere (6.8). No test is for one OS only.
+- **Speed settings of the take recorder tests [A, [ADR-BN2Q](../decisions/entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md)].** Each keeps each check at the same strength or makes it
+  stronger, or is an answer of the owner in
+  [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md). Only test files change.
+  - The lost-heartbeat test and the stale-request test use `stalling_heartbeat` (`test_connection.py`): the
+    heartbeat writer moves its own last beat 8 s back, then sleeps 4 s. The age goes from 8 s to 13 s; the stale
+    part (10 s to 13 s) is that of a real 12 s stall. No test patches `HEARTBEAT_TIMEOUT_SECONDS` (10 s).
+  - The dead-server test stops the writer, sets the last beat to 8 s ago, and measures `took` from the last beat:
+    `9.9 <= took <= 14.0`.
+  - The tests of `test_connection.py` that start cameras in real time use `warm_up_frames=20`, except the camera
+    that loses the heartbeat at its start and the THREAD tests on the virtual clock. T-REC-44 uses
+    `FakeScript(hang_s=0.5)`.
+  - The two slow-stop tests check one take of each `(fps, delay)` through `one_run` (`skellycam/tests/pace.py`).
+  - `jpeg_tools.pattern` keeps the gradient of each size as a read-only array; `synthetic_jpeg` has an
+    `lru_cache`. The bytes do not change: `test_pattern_equals_its_first_formula` and the repeat check of
+    `test_helpers.py` compare them.
+  - `_wait_for_rows` (`test_take_end_cancel.py`) waits until 2 timing sidecars of the take have 10 rows or more,
+    in place of a fixed wait of 1.5 s after the record start (also in `test_second_ctrl_c.py`).
+  - `test_second_ctrl_c.py` has the marker `recorder_slow`.
 
 ### 12.2 Test list
 
@@ -1585,7 +1609,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-45 | connection | Start and stop a take over HTTP with fake sources (not port 53117); then a start request with `mic_device_index` 0. | The stop response has each field of `StopRecordingResponse` with the values of 8.2 [R5]; the second start gets HTTP 422 with the text of section 10 item 13 [C1]. |
 | T-REC-46 | connection | A fake sends a JPEG with no DHT. | The ring slot and the MKV block hold the same bytes, with the inserted DHT; the row has no flag for it [M6]. |
 | T-REC-47 | connection | Two fakes start a take at gate count 100. | Row 0 of each camera is group frame 103 [review B4, M7]. |
-| T-REC-48 | connection | Two OpenCV fakes record; the writer of one is held 3 s; then a fake writer is held past the stall limit and then released; then held for good. | Case 1: neither camera is marked `dead`, also the one that waited at the gate (5.2); case 2: the take ends with `take_error`, the camera stays `ready`; case 3: the camera is `failed`, stage `recording`, reason "disk stall", and "apply again" reopens it [agent 32, C5, C6]. |
+| T-REC-48 | connection | Two OpenCV fakes record; the writer of one is held 3 s; then a fake writer is held past the stall limit and then released; then held for good. | Case 1: neither camera is marked `dead`, also the one that waited at the gate (5.2); case 2: the take ends with `take_error`, the camera stays `ready`; case 3: the camera is `failed`, stage `recording`, reason "disk stall", and "apply again" reopens it [agent 32, C5, C6]. In case 3 the fake kill of `WriterHold` waits `KILL_DELAY_S` (0.2 s) before it closes the files and ends the held writer thread, so the test checks that order each time [[ADR-CS8T](../decisions/entries/CS8T-t-rec-48-fake-kill-ends-the-writer-before-the-worker.md)]. |
 | T-REC-50 | connection | Two fakes record; the writer of one is held past the stall limit; read the live state each 0.5 s, then send a stop request, then start and stop a new take. | `take_state` is `"recording"`, then `"ended_with_error"` within 1.5 s after `Take.finish` returns, with `recording_in_progress` false and `ended_take_summary` holding `take_error` "disk stall on camera <id>", the camera ID and the fields of 8.2; the stop request returns that summary and the state becomes `"none"` with `ended_take_summary` null; the new take gives `"recording"`, then `"none"` (8.4). |
 | T-REC-51 | connection | A take ends with a write error; no stop request; then a record start. | `take_state` stays `"ended_with_error"` until the record start, which gives `"recording"` and `ended_take_summary` null; a stop request after that ends the new take normally; a record start that gets 409 before it, or that fails after `start_take` (HTTP 500), keeps `"ended_with_error"` and the summary (8.4). |
 | T-REC-49 | connection | List the playback recordings with one old recording and one new take; ask for the videos of the new take. | Both are listed; the new take has `needs_new_player: true`; the old video list endpoint gives HTTP 409 with the mark text for it; no endpoint of the take folder itself is blocked [C7]. |
@@ -1816,6 +1840,12 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
    accepted the details of skellyspecs ADR-76NN ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 6. The connection tests run the shared loop on macOS, where the capture spec runs no fake-source
    test [D47]. A macOS failure of the shared loop itself goes to the user.
+7. Questions for the owner from the test speed work (rule Q912; [ADR-BN2Q](../decisions/entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md); not built): (a) shorter fixed waits: the
+   slow-stop take 1.0 s to 0.5 s, the shutdown sleeps to 0.3 s, the sleeps of T-REC-44 (about 10 s in all);
+   (b) the marker `recorder_slow` on
+   `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished` (21 s) and on
+   T-REC-31 (12 s). The control thread that ends a hung camera process itself has its test: T-CAP-302
+   (`skellycam/tests/capture/test_hangs.py`).
 
 ### 15.3 Weak points
 

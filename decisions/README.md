@@ -48,13 +48,10 @@ These entries wait for a decision of the user. Section is the section or area of
 |---|----------|---------|--------|
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
 | [FC1C](entries/FC1C-choices-of-the-spec-integration.md) | Spec integration choices: hash set, route results, no record in certify, model turn-on, waits, steps, quick order, take error state | none | proposed |
-| [CS8T](entries/CS8T-t-rec-48-fake-kill-ends-the-writer-before-the-worker.md) | T-REC-48 case 3: the fake kill ends the held writer thread before the camera worker thread ends; a harness fault, not a product fault | `recorder` | proposed |
-| [F8C0](entries/F8C0-third-review-choices.md) | Choices of the third review fixes: start and stop with no lost take, no stop pause, exit through the take level, Ctrl-C, dead-server end, summary rate | `recorder` | proposed |
 | [GEH0](entries/GEH0-choices-of-code-step-3.md) | Choices of code step 3: `not_streaming`, held value through the status, search flag, exposure range (`no-value-in-range`), 409 and 422 rules | none | proposed |
 | [Z7F3](entries/Z7F3-choices-of-fix-lane-3.md) | Choices of fix lane 3: restore record within one step, retry list, restore after a failure, one group creation, Media Foundation clock, median rate | none | proposed |
 | [3SRX](entries/3SRX-choices-of-the-kit-sync-pilot.md) | Choices of the kit sync pilot: open-work clean-up, markers, `--replace`, Q655 value, other-systems values, uv pins in round 3, LF line ends | none | proposed |
 | [HQE5](entries/HQE5-choices-of-fix-lane-4.md) | Choices of fix lane 4: spawn on Linux, skip guard, slow-stop gap, pace steps, restore file by hashed key, take rate sum over sum | none | proposed |
-| [JFG4](entries/JFG4-choices-of-the-capture-timings-build.md) | Choices of the capture timings build that the user did not decide: source sets, sets, main process, message loop, route, test seams, faults | none | proposed |
 | [4PPS](entries/4PPS-choices-of-the-answers-lane-of-q842-to-q856.md) | Choices of the answers lane that wait: the Q852 sentences (item 5) and the time of the control-read check (item 7) | none | proposed |
 | [9GHT](entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) | Choices of the answers lane of Q929 to Q955: the Q931 split, the Q932 tolerance, the split of WP77, log facts | none | proposed |
 | [590X](entries/590X-choices-of-the-ui-messages-lane.md) | Choices of the UI messages lane (Q925, Q927): native boxes, 10 s from the quit, the bind-error rule, no retry, `isRunning` after the exit, texts via the menu | `recorder` | proposed |
@@ -77,7 +74,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md) | Tile draw callback (Q1238): `draw`, `drawData`, `row`; upright image pixels, clipped, under the text boxes; no timing step of its own yet; bench T-PLAY-106 | `skellycam_ui` | proposed |
 | [SE6K](entries/SE6K-when-to-run-table-in-agents-md.md) | A "When to run" table in `AGENTS.md` section 3; the full run before a push; CI text of three specs; lane rules read from J0T5 | none | proposed |
 | [8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) | Choices of the step 3c spec: auto focus off at the open and restored at the close, manual focus, gain in the search and the UI | `skellycam.core.camera.capture` | proposed |
-| [BN2Q](entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md) | Recorder tests, same checks: 8 s beat set-back, 20-frame warm-up, T-REC-44 0.5 s hang, shared slow-stop take, jpeg cache, row poll, `recorder_slow` marker | none | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |
 

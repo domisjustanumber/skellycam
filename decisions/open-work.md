@@ -133,7 +133,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-TFD7](entries/TFD7-search-limit-stop-rate-median-role-flag-and-restore-after-a-failed-loop.md)): a role
   flag in place of the `parent_process()` guards.
 - **Capture timings** ([`specs/capture-timings.md`](../specs/capture-timings.md) steps 1 to 6 and 8 built;
-  [ADR-JFG4](entries/JFG4-choices-of-the-capture-timings-build.md) proposed). Open: the timed test
+  [ADR-JFG4](entries/JFG4-choices-of-the-capture-timings-build.md)). Open: the timed test
   `test_process_workers.py` (an OK of the user first); M-TIM-1 on the user's hardware (step 7).
 - **Later work.** The FreeMoCap display comes after FreeMoCap moves to the frame-ring API
   ([ADR-MX8V](entries/MX8V-decisions-of-the-user-on-capture-timings.md)). Q955
@@ -194,4 +194,4 @@ task. Delete an item when its work is done. The PR that closes an item records t
   tests leave a `WorkerRegistry` running. The user decides on a fix.
 - **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
   2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
-- **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)) and `windows-capture.md` 17.2 item 15.
+- **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)), `windows-capture.md` 17.2 item 15 and `recorder.md` 15.2 item 7.

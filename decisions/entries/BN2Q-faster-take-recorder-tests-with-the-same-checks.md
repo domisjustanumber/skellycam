@@ -1,6 +1,6 @@
 # BN2Q — Faster take recorder tests with the same checks
 
-**Status:** proposed, 2026-12-08 (lane L6 of the test speed work).
+**Status:** absorbed into [`specs/recorder.md#121-kinds-markers-workflow-and-parity`](../../specs/recorder.md#121-kinds-markers-workflow-and-parity), [`specs/recorder.md#152-open-points`](../../specs/recorder.md#152-open-points), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

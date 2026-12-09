@@ -1,9 +1,6 @@
 # JFG4 — Choices of the capture timings build: the capture side of `specs/capture-timings.md`
 
-**Status:** proposed, 2026-11-25 (agent; the items that the user decided are in
-[ADR-GZS7](GZS7-decisions-of-the-user-on-the-capture-timings-build-and-the-merge-order.md); builds steps 1 to 6 of section 11 of
-[`capture-timings.md`](../../specs/capture-timings.md), accepted in
-[ADR-8B85](8B85-acceptance-of-the-capture-timings-spec.md)).
+**Status:** absorbed into [`specs/capture-timings.md#2-the-switch-u-q578-q581-q582`](../../specs/capture-timings.md#2-the-switch-u-q578-q581-q582), [`specs/capture-timings.md#51-threads-buffers-and-the-clock-u-q587-7`](../../specs/capture-timings.md#51-threads-buffers-and-the-clock-u-q587-7), [`specs/capture-timings.md#63-the-python-call-u-q582-u-q587-12`](../../specs/capture-timings.md#63-the-python-call-u-q582-u-q587-12), [`specs/capture-timings.md#64-the-websocket-message-u-q587-1-u-q580`](../../specs/capture-timings.md#64-the-websocket-message-u-q587-1-u-q580), [`specs/capture-timings.md#101-kinds-and-helpers-u-q587-18`](../../specs/capture-timings.md#101-kinds-and-helpers-u-q587-18), [`skellycam/tests/capture_timings/loop_harness.py`](../../skellycam/tests/capture_timings/loop_harness.py), [`skellycam/tests/capture_timings/test_camera_loop.py`](../../skellycam/tests/capture_timings/test_camera_loop.py), [`skellycam/tests/capture_timings/test_switch.py`](../../skellycam/tests/capture_timings/test_switch.py), [`skellycam/tests/capture_timings/test_main_process.py`](../../skellycam/tests/capture_timings/test_main_process.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 
