@@ -114,6 +114,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [F4TX](entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md) | Lane L7: 1.5 s fake hang and 20-frame warm-up in the capture tests, T-CAP-80 0.5 s first-frame limit, T-CAP-110 2 s take, F9 on one clock, fast frame compare | none | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |
+| [BRH4](entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md) | Ctrl-C in certify: the children that hold a camera ignore it, phase G starts again, the caller keeps its handlers | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
