@@ -1,6 +1,12 @@
 # YA3T — Choices of the kit pull to d2c1daf
 
-**Status:** proposed, 2026-12-09 (agent; waits for the user).
+**Status:** absorbed into
+[`AGENTS.md#way-of-work`](../../AGENTS.md#way-of-work),
+[`AGENTS.md#2-skills`](../../AGENTS.md#2-skills),
+[`.claude/skills/lanes-and-worktrees/SKILL.md#permanent-worktrees`](../../.claude/skills/lanes-and-worktrees/SKILL.md#permanent-worktrees),
+[`.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree`](../../.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree),
+[`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules),
+2026-12-09 (commit to dom/answers-q1462; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-09 (agent; waits for the user)).
 
 ## Decision
 

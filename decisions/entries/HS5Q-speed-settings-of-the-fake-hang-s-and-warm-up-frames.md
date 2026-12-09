@@ -1,6 +1,6 @@
 # HS5Q — Speed settings of the fake: `hang_s` and `warm_up_frames`
 
-**Status:** proposed, 2026-12-08 (lane L4 of the test speed work).
+**Status:** accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md); commit to dom/answers-q1462; was proposed, 2026-12-08 (lane L4 of the test speed work)). It stays accepted: only code comments state the type `float | int | None` of item 1, the import of `opencv_rate` before the patch (item 6) and the session and recheck children of item 7. Q1290 of [ADR-J0T5](J0T5-decisions-of-the-user-on-the-test-speed-review.md) answered item 10.
 
 ## Decision
 

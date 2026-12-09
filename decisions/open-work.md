@@ -102,7 +102,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
   [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)). Open: the record-only check
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
-  T-CERT-146 needs the contract file in the tests; the order of contract rule 16 (3.6.14). Low review findings:
+  T-CERT-146 needs the contract file in the tests. Low review findings:
   lines 181 and 188 of `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M
   decided it); `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
@@ -143,8 +143,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - macOS: `spawn`, the skip guard and the pace steps run only by hand, not in its CI jobs
     ([ADR-N14T](entries/N14T-decisions-of-the-user-on-the-ci-review-of-2026-11-25.md)).
   - FreeMoCap on Linux ([ADR-T34M](entries/T34M-decision-of-the-user-on-the-start-method-of-camera-processes.md)):
-    not decided; the freemocap session does the Linux review. Until then FreeMoCap on Linux opens no camera: skellycam
-    refuses its method `fork` (`start-method-fork`, `unix-capture.md` 4.12). A candidate, not verified on Linux:
+    FreeMoCap on Linux must set `spawn` (Q1400,
+    [ADR-2BWG](entries/2BWG-decisions-of-the-user-of-2026-12-09-q1382-to-q1403.md)); the freemocap session makes the
+    change. Until then FreeMoCap on Linux opens no camera: skellycam refuses its method `fork` (`start-method-fork`, `unix-capture.md` 4.12). A candidate, not verified on Linux:
     `multiprocessing.set_start_method("spawn")` at the top of `freemocap/__main__.py`, before
     `create_websocket_log_queue()`.
 - **Fix lane 5 follow-ups** ([ADR-DC43](entries/DC43-choices-of-fix-lane-5.md)): Windows Server `os.label`

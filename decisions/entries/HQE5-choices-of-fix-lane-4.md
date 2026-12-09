@@ -1,9 +1,14 @@
 # HQE5 — Choices of fix lane 4: spawn on Linux, the skip guard, the slow stop, pace tests, the restore file, the take rate
 
-**Status:** accepted, 2026-12-09 (user, Q1400: items 1 to 3; FreeMoCap on Linux must set `spawn`; commit to
-dom/decisions-q1382; was proposed, 2026-11-23 (agent; the supervisor gave the items after CI run 45214740615, a
-real-camera run and a review)).
-Accepted in part by [ADR-6YGH](6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md) on 2026-11-25: items 4 to 6, Q-A to Q-C (Q752 to Q754).
+**Status:** absorbed into
+[`specs/unix-capture.md#411-ci`](../../specs/unix-capture.md#411-ci),
+[`specs/unix-capture.md#412-the-start-method-of-a-camera-process-a`](../../specs/unix-capture.md#412-the-start-method-of-a-camera-process-a),
+[`specs/unix-capture.md#471-the-restore-record-on-disk-u-q608`](../../specs/unix-capture.md#471-the-restore-record-on-disk-u-q608),
+[`specs/recorder.md#81-order-of-the-steps`](../../specs/recorder.md#81-order-of-the-steps),
+[`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5),
+[`specs/recorder.md#121-kinds-markers-workflow-and-parity`](../../specs/recorder.md#121-kinds-markers-workflow-and-parity),
+[`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds),
+2026-12-09 (commit to dom/answers-q1462; was accepted, 2026-12-09 (user, Q1400: items 1 to 3; FreeMoCap on Linux must set `spawn`; commit to dom/decisions-q1382; was proposed, 2026-11-23 (agent; the supervisor gave the items after CI run 45214740615, a real-camera run and a review)). Accepted in part by [ADR-6YGH](6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md) on 2026-11-25: items 4 to 6, Q-A to Q-C (Q752 to Q754)).
 
 ## Decision
 

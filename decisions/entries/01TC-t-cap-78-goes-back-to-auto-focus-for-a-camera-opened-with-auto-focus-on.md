@@ -1,6 +1,9 @@
 # 01TC — T-CAP-78 goes back to auto focus for a camera opened with auto focus on
 
-**Status:** proposed, 2026-12-09 (agent; test-fix lane of T-CAP-78 after the hardware run of 2026-12-09).
+**Status:** absorbed into
+[`specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain`](../../specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain),
+[`specs/windows-capture.md#173-known-weak-points-from-the-decisions`](../../specs/windows-capture.md#173-known-weak-points-from-the-decisions),
+2026-12-09 (commit to dom/answers-q1462; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-09 (agent; test-fix lane of T-CAP-78 after the hardware run of 2026-12-09)).
 
 ## Decision
 

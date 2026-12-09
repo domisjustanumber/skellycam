@@ -1,6 +1,12 @@
 # Q2NY — Choices of code step 2 (the shared parts of the capture specs)
 
-**Status:** proposed, 2026-11-20 (supervisor and agent).
+**Status:** absorbed into
+[`specs/unix-capture.md#42-shared-changes-step-7s`](../../specs/unix-capture.md#42-shared-changes-step-7s),
+[`specs/unix-capture.md#463-failure-codes-and-call-names`](../../specs/unix-capture.md#463-failure-codes-and-call-names),
+[`specs/unix-capture.md#47-restore-of-the-controls-at-the-close-u`](../../specs/unix-capture.md#47-restore-of-the-controls-at-the-close-u),
+[`specs/unix-capture.md#410-main-process-stall-watch-u`](../../specs/unix-capture.md#410-main-process-stall-watch-u),
+[`specs/windows-capture.md#66-bounded-calls-and-the-hard-end-of-the-process-d10`](../../specs/windows-capture.md#66-bounded-calls-and-the-hard-end-of-the-process-d10),
+2026-12-09 (commit to dom/answers-q1462; item 1 stays replaced by the 2 s rule of the user; [ADR-Z7F3](Z7F3-choices-of-fix-lane-3.md) replaced the part of item 9 that skips the restore after a stream error; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-11-20 (supervisor and agent)).
 
 ## Decision
 
