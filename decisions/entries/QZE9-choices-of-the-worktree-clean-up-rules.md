@@ -1,6 +1,6 @@
 # QZE9 — Choices of the worktree clean-up rules
 
-**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#worktrees`](../../.claude/skills/supervise-lanes/SKILL.md#worktrees), 2026-12-09 (commit to dom/user-answers-1209; was accepted, 2026-12-09 (user, Q1461, [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md)); was proposed, 2026-12-09 (supervisor; the details of [ADR-C0MH](C0MH-decisions-of-the-user-on-the-clean-up-of-worktrees-q1439-q1440.md))).
+**Status:** absorbed into [`.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree`](../../.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree), [`AGENTS.md#way-of-work`](../../AGENTS.md#way-of-work), 2026-12-09 (commit to dom/user-answers-1209; was accepted, 2026-12-09 (user, Q1461, [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md)); was proposed, 2026-12-09 (supervisor; the details of [ADR-C0MH](C0MH-decisions-of-the-user-on-the-clean-up-of-worktrees-q1439-q1440.md))).
 
 ## Decision
 

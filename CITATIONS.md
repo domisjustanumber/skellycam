@@ -49,6 +49,8 @@ For a refused option or an option that is not built, a research note cites the e
 is in `research/references.bib`. The note gives the option, the status (`refused` or `not built`)
 and the reason with its decision entry or commit. If nobody wrote the reason, the note says
 "Reason: not recorded" and gives the commit that added the source.
+In a repository with no `research/` module, the decision entry that refused the option, or did not
+build it, cites the entry. The entry stays in `references.bib`.
 The commit that deletes an entry gives each deleted key and its reason in its body.
 
 ## Check

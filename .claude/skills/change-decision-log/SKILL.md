@@ -89,9 +89,13 @@ the rules for a change to a log.
   absorb its entry.
 - A commit that only makes a workflow, skill, template or tool copy agree with a landed entry
   cites that entry. It needs no entry of its own. A new rule is not a copy.
-- Put long evidence in a tracked file in `evidence/` of the log folder, and link to it. A PR that raises a limit
+- Put long evidence in a tracked file in `evidence/` of the log folder, and link to it. A PR that raises another limit
   of `tools/check_decision_log.py`, in the tool or in `[check_decision_log]` of `kit.toml`, must add
   an entry.
+- The size limit of an `open-work.md`, `OPEN_WORK_LIMIT`, is a hard limit. Do not raise it. Do not
+  propose to raise it. When an `open-work.md` reaches its limit again and again, add rules that
+  absorb items or move items out. Do not reword an item only to make it shorter. The one exception is
+  a major consolidation of entries.
 - Do not shorten the index row of an entry that you did not write.
 - An ID changes only on a `re-ID:` line of `tools/check_decision_log.py`, to the ID of a new `--new`
   run.

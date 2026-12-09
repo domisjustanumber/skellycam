@@ -1,6 +1,6 @@
 # C0MH — Decisions of the user on the clean-up of worktrees, Q1439 and Q1440
 
-**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#worktrees`](../../.claude/skills/supervise-lanes/SKILL.md#worktrees), 2026-12-09 (commit to dom/worktree-rules; was accepted, 2026-12-09 (user, Q1439 and Q1440 of 2026-12-09)).
+**Status:** absorbed into [`.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree`](../../.claude/skills/lanes-and-worktrees/SKILL.md#remove-a-worktree), 2026-12-09 (commit to dom/worktree-rules; was accepted, 2026-12-09 (user, Q1439 and Q1440 of 2026-12-09)).
 
 ## Decision
 
