@@ -338,6 +338,9 @@ class FakeScript:
     reopen_shift: tuple = ()  # (name, delta): with keeps_controls, a later open reads a manual value moved by delta (C930e)
     reports_auto: tuple = ()  # control names that read back auto whatever the set (a camera in its own auto)
     live_set_faults: tuple = ()  # for the n-th live change: None, "error" or "readback:<value>"
+    # (values, n, fault): the n-th set whose ((name, value), ...) is `values` gets the fault "error",
+    # "readback:<name>=<value>" (only that control reads back the value) or "rate:<fps>" (the delivered rate after it)
+    set_faults: tuple = ()
     rate_after_change: tuple = ()  # the delivered rate after the n-th live change
     hold_after_change: bool = False  # the first read after a live change waits until release()
     hold_first_change: bool = False  # as hold_after_change, for the first live change of each open only
@@ -404,6 +407,7 @@ class FakeLog:
         self.exited = multiprocessing.Value("b", 0)  # `FakeScript.exit_on_control` ended a process of this camera
         self.moved = set()  # the names of `FakeScript.moves_before_write` that moved
         self.auto_off_sets = {}  # name -> the count of sets with auto=False (`FakeScript.refuse_auto_off`)
+        self.set_counts = {}  # ((name, value), ...) -> the count of such sets (`FakeScript.set_faults`)
 
     def arm_hang(self):
         self.hang_armed.value = 1
@@ -645,8 +649,14 @@ class FakeSource:
         if self.script.hang_on_control in changes and (self.script.hang_armed or self.log.hang_armed.value):
             self._hang("set_controls", "set controls")  # after `changed()`, before the write; outside the lock
         with self._lock:
+            if self.script.set_faults:
+                key = tuple((name, setting.value) for name, setting in changes.items())
+                count = self.log.set_counts[key] = self.log.set_counts.get(key, 0) + 1
+                fault = next((f for values, n, f in self.script.set_faults if values == key and n == count), fault)
             if fault == "error":
                 raise types.CaptureFailure("set controls", "the camera refused the value")
+            if fault and fault.startswith("rate:"):
+                self._rate, self._interval_index = float(fault.split(":", 1)[1]), 0
             for name, setting in changes.items():
                 if not setting.auto and name in {item if isinstance(item, str) else item[0]
                                                  for item in self.script.refuse_auto_off}:
@@ -678,7 +688,9 @@ class FakeSource:
                 if setting.value is not None:
                     control[2] = int(setting.value)
                 if fault and fault.startswith("readback:"):
-                    control[2] = int(fault.split(":", 1)[1])
+                    target, _, value = fault.split(":", 1)[1].rpartition("=")
+                    if target in ("", name):
+                        control[2] = int(value)
             if live:
                 rates = self.script.rate_after_change
                 if self._live_changes <= len(rates):

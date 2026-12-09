@@ -1276,12 +1276,14 @@ def test_the_state_route_runs_on_the_event_loop():
 def test_the_endpoint_does_not_fail_a_camera_that_still_searches(monkeypatch):
     """[GEH0] (review item 8): the wait of the endpoint covers the worst case of a search; at its limit, a camera whose
     process is alive and still `adjusting` is not marked `failed`. "Apply again" clears a request of a search."""
-    from skellycam.core.camera.capture.exposure_search import LIMIT_NS
+    from skellycam.core.camera.capture.exposure_search import GAIN_LIMIT_NS, LIMIT_NS
     from skellycam.core.camera.capture.source import BOUNDED_CALL_LIMIT_S
     from skellycam.core.camera_group import camera_group as group_module
     from skellycam.core.camera_group.camera_status import CameraStatus
 
-    assert group_module.SEARCH_WAIT_LIMIT_S >= LIMIT_NS / 1e9 + 2 * BOUNDED_CALL_LIMIT_S
+    # 1.3d item 7: the worst case of a search with the gain phase (25 s and two bounded set calls) and a margin
+    assert group_module.SEARCH_WAIT_LIMIT_S > (LIMIT_NS + GAIN_LIMIT_NS) / 1e9 + 2 * BOUNDED_CALL_LIMIT_S
+    assert group_module.SEARCH_WAIT_LIMIT_S == 40.0
     status = CameraStatus()
     status.search_requested.value = True
     status.reset_for_start()
@@ -1407,7 +1409,7 @@ def test_the_give_up_of_the_endpoint_names_its_own_limit():
     group = SimpleNamespace(cameras=SimpleNamespace(orchestrator=SimpleNamespace(camera_statuses={"a1b2": status})),
                             _note_failure=lambda camera_id, code: None)
     CameraGroup._give_up(group, ["a1b2"], "streaming", SEARCH_WAIT_LIMIT_S)
-    assert status.info_dict()["failure"]["reason"] == "no answer from the camera process in 35 s"
+    assert status.info_dict()["failure"]["reason"] == "no answer from the camera process in 40 s"  # 1.3d item 7
     assert status.state == "failed"
 
 
@@ -1521,7 +1523,8 @@ def test_t_cap_182_a_new_camera_with_no_spare_place_left_gets_a_left_out_warning
 
 
 # ---------------------------------------------------------------------------
-# 1.3d: the gain in the search, through the loop (T-REQ-166 to T-REQ-169, T-REQ-178, T-REQ-179)
+# 1.3d: the gain in the search, through the loop (T-REQ-166 to T-REQ-169, T-REQ-178, T-REQ-179, T-REQ-182 to
+# T-REQ-187)
 # ---------------------------------------------------------------------------
 
 GAIN_RANGE = ("gain", 0, 255, 1, 0, True)
@@ -1766,6 +1769,157 @@ def test_t_req_179_a_failed_last_set_gives_back_the_held_exposure_and_gain(monke
         assert app.factory.sources[camera_id]._controls["gain"][1:] == [False, 20]
         app.wait(lambda: app.status(camera_id)["controls"]["gain"]["value"] == 20, "the status gives gain 20")
         app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == 20, "the config holds gain 20")
+
+
+def search_items(app, camera_id):
+    """{kind: text} of the warnings of the search in the live status of the camera (1.5)."""
+    return {item["kind"]: item["text"] for item in app.status(camera_id)["warnings"]
+            if item["kind"] in ("add_light", "exposure_search_failed", "gain_search_failed")}
+
+
+# 1.3d item 6: after a failed phase 2 the flag `add_light` is the flag of phase 1 (true in the light of DARK)
+ADD_LIGHT_DARK = ("Camera {}: add light. At 30 fps the brightest exposure that keeps the rate is -5, and the image is "
+                  "too dark (mean 55 of 255).")
+
+
+def assert_search_end(app, camera_id, state, gain_reason, last_set, exposure, gain, texts):
+    """The end of a search through the loop (1.3d items 5 and 8): `exposure_search`, the last set of the fake, the
+    exposure and the gain of the camera, the config of the live state and the warnings of the search."""
+    app.wait_state(camera_id, "ready", "too_slow")
+    search = search_of(app, camera_id)
+    assert (search["state"], search["gain_reason"]) == (state, gain_reason), search
+    assert control_sets(app, camera_id)[-1] == last_set, control_sets(app, camera_id)
+    controls = app.factory.sources[camera_id]._controls
+    assert (controls["exposure"][1:], controls["gain"][1:]) == ([False, exposure], [False, gain]), controls
+    app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == gain, f"the config holds gain {gain}")
+    config = group_state(app)["configs"][camera_id]
+    assert (config["exposure_mode"], config["exposure"], config["gain"]) == ("AUTO", exposure, gain), config
+    assert app.status(camera_id)["controls"]["gain"]["value"] == gain
+    assert search_items(app, camera_id) == {kind: text.format(camera_id) for kind, text in texts.items()}
+
+
+def test_t_req_182_a_failed_walk_set_gives_the_chosen_exposure_at_the_gain_floor(monkeypatch):
+    """T-REQ-182, 1.3d item 8: the walk of T-REQ-166; its set of gain 48 returns an error. No later walk set; the last
+    set holds the chosen -6 and `gain_min` 0; `state` `done`, `gain_reason` `set-failed`; the camera and the config
+    hold -6 and 0; the warning `gain_search_failed` names the set and gain 0; `add_light` of phase 1 stays."""
+    with capture_app(monkeypatch, [gain_script(set_faults=(((("exposure", -6), ("gain", 48)), 1, "error"),))]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "done", "the search ends")
+        assert_search_end(app, camera_id, "done", "set-failed", {"exposure": (False, -6), "gain": (False, 0)}, -6, 0, {
+            "add_light": ADD_LIGHT_DARK,
+            "gain_search_failed": "Camera {}: the gain search failed: the camera refused the set of exposure -6 and "
+                                  "gain 48 (the camera refused the value). The gain is 0."})
+        assert [s["gain"][1] for s in control_sets(app, camera_id) if len(s) > 1] == [16, 32, 48, 0]
+
+
+def test_t_req_183_a_gain_walk_past_its_limit_gives_the_chosen_exposure_at_the_gain_floor(monkeypatch):
+    """T-REQ-183, 1.3d items 7 and 8: the walk of T-REQ-166; after the set of gain 16 the fake delivers 1 fps (the
+    virtual clock), so its 10th frame comes after `GAIN_LIMIT_S` (5 s). The last set holds -6 and 0 (the fake is at
+    30 fps again); `state` `done`, `gain_reason` `timed-out`; the camera and the config hold -6 and 0; `add_light`
+    of phase 1 stays."""
+    faults = (((("exposure", -6), ("gain", 16)), 1, "rate:1"), ((("exposure", -6), ("gain", 0)), 1, "rate:30"))
+    with capture_app(monkeypatch, [gain_script(set_faults=faults)]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "done", "the search ends")
+        assert_search_end(app, camera_id, "done", "timed-out", {"exposure": (False, -6), "gain": (False, 0)}, -6, 0, {
+            "add_light": ADD_LIGHT_DARK,
+            "gain_search_failed": "Camera {}: the gain search failed: it took more than 5 s. The gain is 0."})
+        assert [s["gain"][1] for s in control_sets(app, camera_id) if len(s) > 1] == [16, 0]
+        assert search_of(app, camera_id)["gain_trials"] == []
+
+
+def test_t_req_184_a_last_set_that_reads_back_another_gain(monkeypatch):
+    """T-REQ-184, 1.3d item 5 [8KWZ 32]: the walk of T-REQ-166; its last set (-6 and 79) reads back -6 and gain 83.
+    The search keeps -6; `gain_reason` `readback-differs`; no set after it; the camera and the config hold -6 and 83;
+    the warning `gain_search_failed` with the gain of the read-back. Prevents: a loop that ignores that read-back."""
+    script = gain_script(set_faults=(((("exposure", -6), ("gain", 79)), 2, "readback:gain=83"),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "done", "the search ends")
+        assert_search_end(app, camera_id, "done", "readback-differs", {"exposure": (False, -6), "gain": (False, 79)},
+                          -6, 83, {"gain_search_failed": "Camera {}: the gain search failed: gain 79 read back as 83. "
+                                                         "The gain is 83."})
+        assert (search_of(app, camera_id)["chosen"], search_of(app, camera_id)["gain"]) == (-6, 83)
+
+
+def test_t_req_185_a_last_set_that_reads_back_another_exposure(monkeypatch):
+    """T-REQ-185, 1.3d item 8: the walk of T-REQ-166; its last set (-6 and 79) reads back exposure -5. The search fails
+    with `readback-differs`; the held set -8 and `gain_before` 20 follows; the camera and the config hold -8 and 20;
+    the warning `exposure_search_failed`. Prevents: a last set accepted with another exposure."""
+    script = gain_script(set_faults=(((("exposure", -6), ("gain", 79)), 2, "readback:exposure=-5"),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "failed", "the search fails")
+        assert_search_end(app, camera_id, "failed", None, {"exposure": (False, -8), "gain": (False, 20)}, -8, 20, {
+            "exposure_search_failed": "Camera {}: the exposure search failed: exposure -6 read back as -5. The "
+                                      "exposure is -8 again."})
+        assert search_of(app, camera_id)["reason"] == "readback-differs"
+        assert control_sets(app, camera_id)[-2] == {"exposure": (False, -6), "gain": (False, 79)}
+
+
+def test_t_req_186_the_config_holds_the_gain_that_the_search_set_and_the_response_has_its_warning(monkeypatch):
+    """T-REQ-186, 1.3d items 1 and 8, 1.5: the search of T-REQ-166 ends at -6 and 79; then the camera moves its gain to
+    50, and the read of the controls gives 50. The button starts a search whose gain floor returns an error: its last
+    set holds `gain_before` 50, so the config holds 50, not the 79 of the config. The response of the button has the
+    warning `gain_search_failed`, as the status."""
+    with capture_app(monkeypatch, [gain_script(set_faults=(((("gain", 0),), 2, "error"),))]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("gain") == 79, "the first search ends")
+        app.wait_state(camera_id, "ready")
+        source = app.factory.sources[camera_id]
+        with source._lock:
+            source._controls["gain"][2] = 50  # the camera moves its gain (no set of SkellyCam)
+        app.wait(lambda: app.status(camera_id)["controls"]["gain"]["value"] == 50, "the read gives gain 50")
+        response = press(app)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        text = (f"Camera {camera_id}: the gain search failed: the camera refused the set of gain 0 (the camera refused "
+                f"the value). The gain is 50.")
+        assert body["results"][camera_id]["gain_reason"] == "set-failed"
+        assert control_sets(app, camera_id)[-1] == {"exposure": (False, body["results"][camera_id]["chosen"]),
+                                                    "gain": (False, 50)}
+        assert body["camera_configs"][camera_id]["gain"] == 50
+        assert [item for item in body["warnings"] if item["kind"] == "gain_search_failed"] == [
+            {"kind": "gain_search_failed", "camera_ids": [camera_id], "control": "gain", "text": text}]
+        assert search_items(app, camera_id)["gain_search_failed"] == text
+
+
+@pytest.mark.parametrize("fault", ["readback", "error"])
+def test_t_req_187_a_failed_held_set_gives_what_the_camera_has(monkeypatch, fault):
+    """T-REQ-187, 1.3d item 8: the search of T-REQ-178 (each value slow) fails; its held set (-8 and gain 20) fails
+    too, and the search ends with no retry. (1) The set reads back gain 0: the config and the status hold -8 and 0, and
+    the text names them. (2) The set returns an error, so no read follows it: the text says that the camera did not
+    confirm -8 and 20; the config holds -8 and 20, the values that the next open sets."""
+    held_set = (("exposure", -8), ("gain", 20))
+    script = gain_script(rate=25.76, set_faults=((held_set, 1, "readback:gain=0" if fault == "readback" else "error"),))
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "failed", "the search fails")
+        detail = "no exposure from -12 to -5 keeps 30 fps"
+        if fault == "readback":
+            assert_search_end(app, camera_id, "failed", None, dict((name, (False, v)) for name, v in held_set), -8, 0, {
+                "exposure_search_failed": f"Camera {{}}: the exposure search failed: {detail}; then gain 20 read back "
+                                          f"as 0. The exposure is -8 and the gain is 0."})
+            return
+        app.wait_state(camera_id, "ready", "too_slow")
+        assert control_sets(app, camera_id)[-1] == {"exposure": (False, -8), "gain": (False, 20)}
+        assert search_items(app, camera_id) == {"exposure_search_failed": (
+            f"Camera {camera_id}: the exposure search failed: {detail}; then the camera refused the set of exposure -8 "
+            f"and gain 20 (the camera refused the value). The camera did not confirm exposure -8 and gain 20.")}
+        config = group_state(app)["configs"][camera_id]
+        assert (config["exposure"], config["gain"]) == (-8, 20)
 
 
 def test_no_search_set_after_the_stop_of_the_control_thread():
