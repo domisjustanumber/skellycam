@@ -143,8 +143,11 @@ def kiyo_pro_rule(app, label, test_id):
         _stop_on_wedge(app, label, test_id, error)
         raise
     status = _stop_on_wedge(app, label, test_id)
-    if label == "Kiyo Pro" and status is not None:
-        if status.get("state") in ("failed", "dead") and test_id not in ("T-CAP-54", "T-CAP-55", "T-CAP-57"):
+    if label == "Kiyo Pro" and status is not None and status.get("state") in ("failed", "dead"):
+        # T-CAP-54, 55 and 57 record a failed rate check as a result; each other failure is a fault
+        result = (test_id in ("T-CAP-54", "T-CAP-55", "T-CAP-57") and status.get("state") == "failed"
+                  and (status.get("failure") or {}).get("stage") == "rate check")
+        if not result:
             _mark_dead(app, label, test_id, json.dumps(status, default=str))
 
 
@@ -198,8 +201,19 @@ def write_summary(folder, test_id, data) -> Path:
 def stop_all(test_id, label, reason, before=None, last=None, **data):
     """ADR-JHK0 rule 8: record the reason; the conftest then skips each later hardware test of this run. M2: one block
     for the owner (the camera, each control with its state before and its last known state, "restore by hand"),
-    printed, recorded and kept for the JSON summary. Nothing goes into the data folder of the app."""
+    printed, recorded and kept for the JSON summary; one block for each camera. Nothing goes into the data folder of
+    the app."""
     before, last = before or {}, last or {}
+    STOPPED.append(f"{test_id} {label}: {reason}")
+    block = next((b for b in HAND_RESTORE if b["camera"] == label), None)
+    if block is not None:  # one block for each camera: a second reason (a Kiyo Pro fault that is a wedge) joins it
+        block["reason"] += f"; {reason}"
+        for name in dict.fromkeys([*before, *last]):
+            state = block["controls"].setdefault(name, dict(before=None, last=None))
+            state["before"] = state["before"] or before.get(name)
+            state["last"] = state["last"] or last.get(name)
+        record_result(test_id, camera=label, stop_all=reason, hand_restore=block, **data)
+        return
     block = dict(camera=label, test=test_id, reason=reason, action="restore by hand",
                  controls={name: dict(before=before.get(name), last=last.get(name)) for name in dict.fromkeys([*before,
                                                                                                            *last])})
@@ -210,7 +224,6 @@ def stop_all(test_id, label, reason, before=None, last=None, **data):
               f"  restore by hand: the {label}", "====="]
     print("\n" + "\n".join(line for line in lines if line), flush=True)
     record_result(test_id, camera=label, stop_all=reason, hand_restore=block, **data)
-    STOPPED.append(f"{test_id} {label}: {reason}")
 
 
 def wedged(diagnostics=None, status=None, error=None) -> bool:
@@ -306,8 +319,9 @@ def check_restore(test_id, label, camera_id, diagnostics, error=None, make_sourc
 
 def close_and_check(app, label, test_id, camera_id) -> tuple:
     """Close the group (the restore of the product), then `check_restore` on the dict that the camera sent at its
-    close. A close that does not give HTTP 200 stops all with no call: the product can still hold the camera (H2).
-    Returns (the diagnostics, the result of `check_restore` or "close failed")."""
+    close. A close that does not give HTTP 200 stops all with no call: the product can still hold the camera (H2). A
+    close with no dict of the camera stops all too. Each caller applied the camera before. Returns (the diagnostics,
+    the result of `check_restore`, "close failed" or "no close dict")."""
     response = app.client.delete("/skellycam/camera/group/close/all")
     diagnostics = {}
     with contextlib.suppress(Exception):
@@ -317,6 +331,9 @@ def close_and_check(app, label, test_id, camera_id) -> tuple:
                                  f"camera; no call", before=restore_before(diagnostics), last=last_state(diagnostics),
                  diagnostics=diagnostics)
         return diagnostics, "close failed"
+    if not diagnostics:  # the group was torn down (a failed group start): no dict, so the restore is not known
+        stop_all(test_id, label, "no close dict: the restore is not known")
+        return diagnostics, "no close dict"
     return diagnostics, check_restore(test_id, label, camera_id, diagnostics)
 
 

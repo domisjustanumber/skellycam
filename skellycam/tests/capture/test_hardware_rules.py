@@ -440,3 +440,47 @@ def test_each_kiyo_pro_hardware_item_comes_last_also_with_failed_first(tmp_path)
     kiyo = [k for k, node in enumerate(ids) if "Kiyo Pro" in node.partition("[")[2]]
     assert kiyo == list(range(len(ids) - len(kiyo), len(ids))), ids
     print("\n".join(ids))
+
+
+def test_close_and_check_stops_all_with_no_close_dict(run_state):
+    """Round 3, item 1: a group that was torn down gives HTTP 200 and no close dict of the camera. The restore is not
+    known, so the run stops."""
+    app = SimpleNamespace(client=SimpleNamespace(delete=lambda path: SimpleNamespace(status_code=200)),
+                          manager=SimpleNamespace(diagnostics=lambda: {}))
+    assert hw.close_and_check(app, "C922", "T-CAP-78", "cam")[1] == "no close dict"
+    assert run_state.STOPPED == ["T-CAP-78 C922: no close dict: the restore is not known"]
+
+
+@pytest.mark.parametrize("failure, dead", [({"stage": "rate check", "code": "rate-low"}, False),
+                                           ({"stage": "first frame", "code": "first-frame-timeout"}, True)])
+def test_the_kiyo_pro_exemption_of_the_result_tests_is_only_the_rate_check(run_state, failure, dead):
+    """Round 3, item 2: in T-CAP-54, T-CAP-55 and T-CAP-57 a Kiyo Pro that fails the rate check is a result. Each other
+    failure marks it dead and stops all."""
+    app = SimpleNamespace(devices={"Kiyo Pro": {"camera_id": "cam"}},
+                          status=lambda camera_id: {"state": "failed", "failure": failure})
+    with hw.kiyo_pro_rule(app, "Kiyo Pro", "T-CAP-54"):
+        pass
+    assert (run_state.DEAD == {"Kiyo Pro"}) is dead and bool(run_state.STOPPED) is dead
+
+
+def test_a_kiyo_pro_fault_writes_one_hand_restore_block(monkeypatch, tmp_path, run_state, capsys):
+    """Round 3: a hung call of the Kiyo Pro is a Kiyo Pro fault and a wedge. It gives one block for the owner, not
+    two; the second reason goes into the same block."""
+    from skellycam.core.camera.capture.source import CaptureFailure
+
+    source = FakeSource(FakeScript(modes=HD, controls=(("focus", True, True, 30),)), camera_id="cam")
+
+    def hang(changes):
+        raise CaptureFailure("set controls", "a control call did not return", hung=True)
+    with pytest.raises(CaptureFailure):
+        with hw.source_in_process(monkeypatch, "Kiyo Pro", "T-CAP-77", device(), tmp_path, make_source=lambda: source):
+            monkeypatch.setattr(source, "set_controls", hang)
+            source.set_controls({})
+    source._stop.set()
+    assert len(run_state.HAND_RESTORE) == 1 and "wedged" in run_state.HAND_RESTORE[0]["reason"]
+    assert capsys.readouterr().out.count("restore by hand") == 1
+    statuses = {"cam": {"state": "dead", "failure": {"code": "stalled"}}}
+    app = SimpleNamespace(devices={"C922": {"camera_id": "cam"}}, status=lambda camera_id: statuses[camera_id])
+    with hw.kiyo_pro_rule(app, "C922", "T-CAP-78"):
+        pass
+    assert len(run_state.HAND_RESTORE) == 2  # another camera gets its own block
