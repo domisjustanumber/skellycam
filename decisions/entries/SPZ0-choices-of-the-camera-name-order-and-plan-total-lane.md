@@ -7,10 +7,11 @@
 The lane builds Q1428 and Q1429
 ([ADR-ZP56](ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)) in
 [`specs/certify.md`](../../specs/certify.md) 3.6.1, 3.6.2, 3.7, 9.1, 9.4 and 10.8. The contract is
-`report-format.md` at commit `48b553a` of skellycertify. An agent made these choices. Each one waits for the user.
+`report-format.md` at commit `c6a0518` of skellycertify. An agent made these choices. Each one waits for the user.
 
-1. **The pin.** The pin moves from `2874c9c` to `48b553a`. Between them the contract changes only the schema ids to
-   1.11.0 and the row of skellytracker in section 9.
+1. **The pin.** The pin moves from `2874c9c` to `c6a0518`. To `48b553a` the contract changes only the schema ids
+   to 1.11.0 and the row of skellytracker in section 9. From `48b553a` to `c6a0518` it adds source 5 for an empty
+   product text (item 6) and changes the rows of skellycam and the place of its list in section 9.
 2. **A quick run with no camera to check.** The owner decided that it writes no row (Q1458,
    [ADR-ZP56](ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)).
    The lane chose how: the plan has `total` 0 and no check; `no-camera` stays in `evidence.reasons`.
@@ -26,8 +27,9 @@ The lane builds Q1428 and Q1429
    `Mac built-in camera`. A text with `Mac` as a whole word (`Anna's Mac`) is never copied. Known limit: a text
    with the word `MAC` for another meaning also gets the class (`MAC Address Cam` gives `Mac built-in camera`).
    That is a wrong name, not a leak.
-6. **A text that cannot be read or that the filter empties.** Rule 16 gives no name for it. skellycam keeps
-   `Camera vvvv:pppp`, the form of source 5.
+6. **A text that cannot be read or that the filter empties.** skellycam keeps `Camera vvvv:pppp`. This is now a
+   rule of the contract, not a choice of the lane: source 5 of rule 16 at `c6a0518` (skellycertify ADR-W2TK,
+   https://github.com/domisjustanumber/skellycertify/blob/c6a0518305bf5b6478a62fdac69b697edcb24fe2/decisions/entries/W2TK-camera-name-when-the-product-text-is-empty.md).
 7. **The stricter rules of 9.4.** They stay, because each one gives less text and none contradicts rule 16: the
    possessive head, the serial, the refusals of steps 2, 8, 9 and 10, and the longer word list.
 7a. **A direction control and the stricter rules.** Filter step 2 has two forms of the text: each control a

@@ -90,9 +90,11 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   Section 3.6 was written against format 1.7.0 (commit `e569c29` of `main`, read on 2026-11-23). The user
   decided that the code writes the schema `skellycertify.report/1.7.0` (3.6.1; built in step 2 of 3.6.7 [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md)). Commit `cf9c7a2` of the contract allows a local unit id of a camera [C 6]. skellycam does not use it
   [U Q595].
-  The pin is now commit `48b553a` of `main`, format 1.11.0 (read on 2026-12-09; skellycertify ADR-BDJ3 and
+  The pin is now commit `c6a0518` of `main`, format 1.11.0 (read on 2026-12-09; skellycertify ADR-BDJ3 and
   ADR-J96E). From `2874c9c` to `48b553a` the contract changed only the schema ids to 1.11.0 and the row of
-  skellytracker in section 9 [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)]. Section 3.7 lists each change from 1.7.0 to 1.11.0 that touches what skellycam writes, and tells
+  skellytracker in section 9 [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)]. From `48b553a` to `c6a0518` rule 16 of C 6 gives source 5 also to a
+  product text that cannot be read or that the filter empties ([skellycertify ADR-W2TK](https://github.com/domisjustanumber/skellycertify/blob/c6a0518305bf5b6478a62fdac69b697edcb24fe2/decisions/entries/W2TK-camera-name-when-the-product-text-is-empty.md)), and section 9 gives the
+  new state of the skellycam row and the place of its list. Section 3.7 lists each change from 1.7.0 to 1.11.0 that touches what skellycam writes, and tells
   which change is built [U Q1413]. Where 3.7 and an older text of this spec differ, 3.7 is the rule.
 - **[cap x.y]** is a section of [`windows-capture.md`](windows-capture.md). **[rec x.y]** is a section
   of [`recorder.md`](recorder.md). **[P §n]** is section n of `research/NATIVE_JPEG_CAPTURE_PLAN.md`.
@@ -2582,7 +2584,7 @@ A point that another section of this spec already states has a pointer here, and
 ### 3.7 Format 1.11.0 [U Q1413; P]
 
 The owner agreed on 2026-12-09 that skellycam does the work that format 1.11.0 gives it, in one lane, spec and
-tests first (Q1413). The contract is `report-format.md` at commit `48b553a` of `main` of skellycertify (section 0).
+tests first (Q1413). The contract is `report-format.md` at commit `c6a0518` of `main` of skellycertify (section 0).
 [P] marks a choice of the lane ([ADR-TGD0](../decisions/entries/TGD0-choices-of-the-format-1-11-0-lane.md)).
 
 **What the code writes.**
@@ -3654,9 +3656,8 @@ keep the stricter result. The one output with more characters than before Q1428 
 control was, for example `Web cam HD` for `Web<U+202E>cam HD`; rule 16 asks for it. The stricter rules: the possessive head (step 5) and the serial (step 6), because rule 16 says that a camera name
 holds no name of a person and the allowed facts of C 6 hold no serial number; the refusals of steps 2, 8, 9 and 10,
 which give the name `Camera vvvv:pppp` of source 5 of rule 16; the word list of rule 2, which is longer than the
-examples of rule 16. Rule 16 gives no name for a firmware text that cannot be read or that the filter makes empty.
-This spec gives `Camera vvvv:pppp` for both, the form of source 5 [P,
-[ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)].
+examples of rule 16. A firmware text that cannot be read or that the filter makes empty gives `Camera vvvv:pppp`
+by source 5 of rule 16 ([skellycertify ADR-W2TK](https://github.com/domisjustanumber/skellycertify/blob/c6a0518305bf5b6478a62fdac69b697edcb24fe2/decisions/entries/W2TK-camera-name-when-the-product-text-is-empty.md)).
 
 **The code.** The user decided to build the rule (Q1197,
 [ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)). The rest of this
