@@ -123,8 +123,9 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const server = serverStatusOf(groups, camera.id);
     const noManualExposure = (server?.warnings ?? []).some(item => item.kind === 'no_manual_exposure');
     // the focus and gain rows (camera-requests.md 1.8): the range of the live status; gain follows the exposure mode
+    const applied = groups.find(group => camera.id in group.configs)?.configs[camera.id];
     const controlRowOf = (name: ControlName) => controlRow(name, server?.controls?.[name] ?? undefined, config,
-                                                           camera.connectionStatus === 'connected', isRecording);
+                                                           camera.connectionStatus === 'connected', isRecording, applied);
     const controlRows = (['focus', 'gain'] as const).map(name => ({ name, row: controlRowOf(name) }));
     // the link is off with no stream, in a take, and while a camera starts, waits or searches (1.5: else 409)
     const canSearch = connectedCameraIds.includes(camera.id) && !isRecording && !searchBlocked(groups);

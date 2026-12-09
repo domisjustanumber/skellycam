@@ -47,6 +47,7 @@ export function controlRow(
     desired: ControlConfig,
     streaming: boolean,
     recording: boolean,
+    applied: ControlConfig = {},  // the config of the live group: "Auto" needs its focus null too (1.8)
 ): ControlRowView {
     if (status?.present === false) return { kind: 'text', key: name === 'focus' ? 'noFocusControl' : 'noGainControl' };
     if (status?.settable === false) return { kind: 'text', key: 'controlNotSettable', value: status.value ?? null };
@@ -66,7 +67,7 @@ export function controlRow(
     if (name !== 'focus') return row;
     // ADR-GXE9: "Auto" while the camera keeps its own auto focus (or a request asks for it); the button "Auto" while it
     // reads auto off and has an auto mode
-    if (asked === 'auto' || (asked == null && status.auto === true)) return { ...row, note: 'focusAuto' };
+    if (asked === 'auto' || (asked == null && applied.focus == null && status.auto === true)) return { ...row, note: 'focusAuto' };
     return status.auto === false && status.auto_supported === true ? { ...row, backToAuto: true } : row;
 }
 

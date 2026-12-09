@@ -29,6 +29,7 @@ export const CameraConfigPanel: React.FC<CameraConfigPanelProps> = ({
     const groups = useAppSelector(state => state.connection.cameraGroups);
     const isRecording = useAppSelector(state => state.recording.isRecording);
     const controls = serverStatusOf(groups, config.camera_id)?.controls;
+    const applied = groups.find(group => config.camera_id in group.configs)?.configs[config.camera_id];
     const streaming = allCameras.find(camera => camera.id === config.camera_id)?.connectionStatus === 'connected';
 
     const handleChange = <K extends keyof CameraConfig>(key: K, value: CameraConfig[K]) => {
@@ -65,7 +66,7 @@ export const CameraConfigPanel: React.FC<CameraConfigPanelProps> = ({
                 />
                 {(['focus', 'gain'] as const).map(name => (
                     <CameraConfigControl key={name} label={t(name)} showLabel
-                                         row={controlRow(name, controls?.[name] ?? undefined, config, streaming, isRecording)}
+                                         row={controlRow(name, controls?.[name] ?? undefined, config, streaming, isRecording, applied)}
                                          onChange={(v) => handleChange(name, v)}
                                          onBackToAuto={() => handleChange('focus', 'auto')} />
                 ))}

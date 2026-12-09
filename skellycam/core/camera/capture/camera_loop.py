@@ -1095,6 +1095,8 @@ class CameraLoop:
                     logger.info(self._no_auto_focus_text())
                 elif not control.auto:
                     changes[name] = ControlSetting(auto=True, value=None)  # the call form of the restore (11.5.3)
+                if name not in changes:  # an "auto" with no call: the config holds None, so the focus items clear
+                    self._replace_warnings(CONTROL_ITEMS, [], [name])
             else:
                 value, clamped = self._clamped(name, asked, self._ranges().get(name))
                 items += clamped
@@ -1701,7 +1703,10 @@ class _ControlThread:
             config = loop.config
         else:
             config = config.model_copy(update={name: getattr(loop.config, name) for name in failed})
-        config = config.model_copy(update={name: value for name, value in done.items() if value is not None})
+        # a focus or gain that is done with None is a focus "auto" that worked: the config holds None also when the
+        # exposure of the same request failed and `config` is the earlier one (11.5.4 [T34V 4])
+        config = config.model_copy(update={name: value for name, value in done.items()
+                                           if value is not None or name in FOCUS_GAIN})
         warnings = list(items) + [dict(kind="control_change_failed", camera_ids=[loop.camera_id], control=name, text=text)
                                   for name, text in failed.items() if name in FOCUS_GAIN]
         touched = list(dict.fromkeys([name for name in changes if name in FOCUS_GAIN] + [item["control"] for item in items]))

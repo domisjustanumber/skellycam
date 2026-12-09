@@ -241,7 +241,7 @@ class CameraGroup:
         return cls(
             ipc=ipc,
             cameras=cameras,
-            configs=dict(camera_configs),
+            configs={camera_id: no_auto_focus(config) for camera_id, config in camera_configs.items()},
             stall_watch=os.environ.get(STALL_WATCH_SETTING) != "0",
         )
 
