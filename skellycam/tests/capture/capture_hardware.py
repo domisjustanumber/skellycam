@@ -483,22 +483,32 @@ def change_problems(change) -> list:
     return problems
 
 
-def run_live_changes(controls, change) -> tuple:
-    """The live changes of T-CAP-78: focus, then gain, each to the range minimum and to the default. `change(name,
-    value)` makes one change and gives its dict (see `change_problems`). A control with no range, or with `min` equal
-    to `max`, gets no change. After a change that leaves the camera not `ready`, no further change comes (L2). Returns
-    (the changes, the problems, the notes)."""
-    changes, problems, notes = [], [], {}
+def run_live_changes(controls, change, changes=None) -> tuple:
+    """The live changes of T-CAP-78: focus, then gain. A change to the value that the camera holds is the same config
+    (windows-capture.md 8.3, T-CAP-283: no set, no `checking`), so each change goes to another value: first the range
+    minimum (the minimum plus one step, in the range, when the camera holds the minimum), then back to the value of
+    the open. A control with no range, or with no other value, gets no change. `change(name, value)` makes one change
+    and gives its dict (see `change_problems`). After a change that leaves the camera not `ready`, no further change
+    comes (L2). `changes`: the list of the caller, so that the changes made before a raise stay in its summary.
+    Returns (the changes, the problems, the notes)."""
+    changes = [] if changes is None else changes
+    problems, notes = [], {}
     for name in ("focus", "gain"):
         control = controls.get(name)
         if not control or not control.get("present"):
             if not control or control.get("present") is not False:
                 problems.append(f"the status gives no `present: false` for {name}")
             continue
-        if None in (control.get("min"), control.get("default")) or control["min"] == control.get("max"):
-            notes[f"{name}_not_changed"] = "no range, or a fixed range"
+        low, high, held = control.get("min"), control.get("max"), control.get("value")
+        if None in (low, high, held):
+            notes[f"{name}_not_changed"] = "no range, or no value at the open"
             continue
-        for value in (control["min"], control["default"]):
+        step = control.get("step") if (control.get("step") or 0) > 0 else 1
+        first = low if held != low else min(low + step, high)
+        if first == held:
+            notes[f"{name}_not_changed"] = "no change possible"
+            continue
+        for value in (first, held):
             changes.append(change(name, value))
             problems.extend(change_problems(changes[-1]))
             if changes[-1]["state"] != "ready":
