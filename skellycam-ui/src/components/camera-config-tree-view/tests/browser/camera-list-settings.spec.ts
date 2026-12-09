@@ -178,6 +178,31 @@ test('T-REQ-195 a refused request puts the applied config back; no request goes 
     });
 });
 
+test('T-REQ-195 (B) a refused resolution pick shows the applied size again; no request goes again', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: false}));
+        await page.evaluate(() => window['camera-list'].holdApplies());
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
+        await openBox(page, 0);
+        const shown = listButton(page, 'Resolution').locator('p').first();
+        const applied = (await camera(page, 'cam0'))!.desired.resolution as {width: number; height: number};
+        const before = await shown.innerText();
+        expect(before, 'the pick is not the applied size').not.toBe('640 × 480');
+        await listButton(page, 'Resolution').click();
+        await modal(page).getByRole('button', {name: '640 × 480', exact: true}).click();
+        await expect.poll(async () => (await sent(page)).length).toBe(1);
+        await page.evaluate(() => window['camera-list'].releaseApply(0, 409));
+        await idle(page);
+        await expect(page.getByRole('alert')).toContainText('refused 409');
+        expect((await camera(page, 'cam0'))?.desired.resolution, 'the applied size').toEqual(applied);
+        await expect(shown, 'the shown item').toHaveText(before);
+        await expect(listButton(page, 'Resolution')).toBeEnabled();
+        await page.waitForTimeout(1500);
+        expect((await sent(page)).length, 'no automatic retry').toBe(1);
+    });
+});
+
 test('T-REQ-196 during a recording each control of the box is locked; no setting stops the recording', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {

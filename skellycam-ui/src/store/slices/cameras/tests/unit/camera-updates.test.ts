@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test src/store/slices/cameras/tests/unit/camera-updates.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closeAllAndConnect, missingFromGroup, pendingCameraChanges, updateRequestConfigs } from '../../camera-updates.ts';
+import { closeAllAndConnect, loadingEnded, loadingStarted, missingFromGroup, pendingCameraChanges, updateRequestConfigs } from '../../camera-updates.ts';
 
 const cam = (id: string, over: object) => ({
     id, selected: true, inGroup: true, connectionStatus: 'connected', deviceInfo: {}, ...over,
@@ -289,4 +289,14 @@ test('T-REQ-155: the cameras of the warning ring_not_closed of an apply answer g
         { kind: 'ring_not_closed', camera_ids: ['b'] },
         { kind: 'ring_not_closed', camera_ids: ['a', 'b'] },
     ]), ['b', 'a']);
+});
+
+test('loading after a lost server: a request that ends late does not end the lock of the next request (1.8a)', () => {
+    let ids = loadingStarted([], 'old');
+    ids = [];  // serverDisconnected clears the list
+    ids = loadingStarted(ids, 'new');  // the next request, after the reconnect
+    ids = loadingEnded(ids, 'old');  // the old request ends late: a counter went to 0 here and unlocked the box early
+    assert.deepEqual(ids, ['new']);
+    assert.deepEqual(loadingEnded(ids, 'new'), []);
+    assert.deepEqual(loadingEnded([], 'old'), [], 'an unknown end changes nothing, no count below zero');
 });
