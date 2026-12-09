@@ -102,8 +102,10 @@ The server sends one message for each group every 0.25 s, with one item for each
 ## 6. Tile
 
 - The tile is the module `skellycam-ui/src/player/`. React code imports it with
-  `import { Tile } from '@/player/index.ts'`. A copy of the folder is the way for the FreeMoCap UI
-  (`specs/player.md` 4.3).
+  `import { Tile } from '@/player/index.ts'`. The decided way for the FreeMoCap UI is an import by path from its
+  sibling checkout `../skellycam` (`specs/player.md` 4.3,
+  [ADR-KMJ3](../decisions/entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)). It is not built. Until
+  FreeMoCap makes that change, the FreeMoCap UI keeps its copy of the folder.
 - The tile decodes the JPEG with `ImageDecoder` and draws on the main thread. The product never reads a tile canvas
   back.
 - The `TileUpdate` of a camera message: `jpeg` (`null` for a flagged message), `rotationCwDeg` from the header,
