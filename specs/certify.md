@@ -3185,15 +3185,15 @@ Quick: section 4.7. Full: section 16.
 #### 9.3.1 Ctrl-C and the child processes of a run [BRH4]
 
 Status: proposed, not built. A camera-safety lane: a design review reads this text before the build, and the review
-runs the mutations of rule 12. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
+runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
-proposed choice of the agent (ADR-BRH4). The tests are T-CERT-248 to T-CERT-257 (section 17).
+proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 (section 17).
 
 **The fault today.** A console Ctrl-C (Windows: `CTRL_C_EVENT`; Ctrl-Break: `CTRL_BREAK_EVENT`) reaches each process
 that is attached to the console. On Linux and macOS the terminal sends `SIGINT` to each process of the foreground
 process group, and a `spawn` child of `multiprocessing` stays in the group of its parent [NV]. The camera processes
-ignore `SIGINT` and `SIGBREAK` (`_child_entry` of `skellycam/core/ipc/process_management/managed_worker.py`; the
-measurement of recorder.md 9.1 item 3 shows that the ignore works on Windows). The other children of a run do not
+ignore `SIGINT` and `SIGBREAK` (`_process_entry_point` of `skellycam/core/ipc/process_management/managed_worker.py`;
+the measurement of recorder.md 9.1 item 3 shows that the ignore works on Windows). The other children of a run do not
 ignore them. The table gives each process that a run starts, and what a Ctrl-C does to it today:
 
 | Process | Start (file, function) | Camera | A Ctrl-C today |
@@ -3202,75 +3202,182 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
 | Detection child | `bounded.in_child` (`skellycam/core/camera/capture/bounded.py`), target `_detect_in_child` (`media_foundation/detect.py`); daemon | activates each camera to read its mode list (`modes=True` in a run) | It ends in the middle of a mode read. The caller gets `process-ended`, and `_detect` gives `detect` `fail` `crashed` when the error comes before it reads the cancel. |
 | Quick Sync check child | `bounded.in_child`, target `_check_in_child` (`encoder.py`); daemon | none | It ends; `check_quick_sync` gives `failure` `crashed`; the row `system:quick-sync` can show `crashed` in a cancelled run. |
 | Quick Sync rate children | `bounded.in_child`, target `_rate_in_child` (`encoder.py`); daemon | none | The same: `failure` `crashed` on the rate rows (3.6.2). |
-| Session child | `_ChildSession` (`run.py`), target `_session_child` | holds the camera group | It catches the `KeyboardInterrupt` as a fault, calls `registry.shutdown_all()`, and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end` before the cancel, the stop is `crashed`: the running check gets `fail` `crashed`, and phase G uses 20 s. |
+| Session child | `_ChildSession` (`run.py`), target `_session_child` | holds the camera group | It catches the `KeyboardInterrupt` as a fault, calls `registry.shutdown_all()`, and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end` before the cancel, the stop is `crashed`: `_blame` gives the running check `not-run` `crashed`, and phase G uses 20 s. |
 | Camera processes | `ManagedProcess` in the session child | each opens one camera | ignored (no change) |
-| Phase G child | `_recheck` (`run.py`), target `_recheck_child` | opens one camera and sets its controls | It ends in its open or its set of the controls; `except BaseException` sends `replug`. The camera gets a false `camera-wedged`, and its controls can stay changed. |
+| Phase G child | `_recheck` (`run.py`), target `_recheck_child`; also the re-check of the OpenCV block (`opencv_block`) | opens one camera and sets its controls | It ends in its open or its set of the controls; `except BaseException` sends `replug`. The camera gets a false `camera-wedged`, and its controls can stay changed. |
 | OpenCV probe child | `_ChildProbe` (`run.py`), target `_opencv_child` | opens one camera and sets a manual exposure (10.8) | It ends; `_opencv_camera` gives `crashed` when it sees the dead child before the cancel: a false `camera-wedged` (2.3), and the close that sets the controls back does not run. |
+| `resource_tracker` | `multiprocessing`, on Linux and macOS, for shared memory | none | ignored: it ignores `SIGINT` and `SIGTERM` itself (`_IGNORED_SIGNALS` of `multiprocessing/resource_tracker.py`) |
 | `git` | `subprocess.Popen` in `_call` (`source_tree.py`), after the run | none | Windows: `CREATE_NO_WINDOW` gives `git` no console, so it gets no console event [NV]. Linux and macOS: it ends, and `tree_read` is `git-failed`. After a cancel certify does not read git (9.3). |
 | `wevtutil` | `usb_disconnects_since` (`camera_group/camera_start_failure.py`), in the session child after a failed start; Windows only | none | It ends; the count is `None`. |
 | `ioreg` | `_macos_usb_device` (`device_detection/usb_connection.py`); macOS only | none | It ends; `check=True` raises `CalledProcessError` [NV: the effect on the caller of the USB read]. |
 
 **The rules.**
 
-1. These children ignore `SIGINT` and, on Windows, `SIGBREAK`: the session child (`_session_child`), the phase G
-   child (`_recheck_child`) and the OpenCV probe child (`_opencv_child`). The ignore is the first statement of the
-   target function: before each import of a capture library, before `_native_capture`, before `configure_logging`
-   and before each call of a source or of the source factory.
-2. The children of `bounded.in_child` (detection, Quick Sync check, Quick Sync rate) ignore the same signals. A
-   module-level function of `bounded.py` sets the ignore and then calls the target. `in_child` gives it to the
-   `spawn` child, so that each caller of `in_child` gets the rule at one place. These children are also children of
-   the server, so this rule changes the server too. [owner question 1]
-3. The camera processes keep their rule (`managed_worker.py`). The external programs (`git`, `wevtutil`, `ioreg`)
-   keep the default action: they hold no camera, and each call has its own time limit and its own failure value.
+1. **The children that hold a camera.** The session child (`_session_child`), the phase G child (`_recheck_child`) and
+   the OpenCV probe child (`_opencv_child`) ignore `SIGINT` and, on Windows, `SIGBREAK`. The ignore is the first
+   statement of the target function: before each import of a capture library, before `_native_capture`, before
+   `configure_logging` and before each call of a source or of the source factory.
+2. **The bounded children.** The children of `bounded.in_child` (detection, Quick Sync check, Quick Sync rate) ignore
+   the same signals. A module-level function of `bounded.py` sets the ignore and then calls the target. `in_child`
+   gives it to the `spawn` child, so that each caller of `in_child` gets the rule at one place. These children are
+   also children of the server, so this rule changes the server too [U Q1365]. The rule stops only the end
+   of a child by the Ctrl-C itself. It does not stop each end in the middle of a mode read: after a cancel, `_detect`
+   stops its wait at once (`run.py`) and the daemon detection child goes on. The parent can always stop that child:
+   `in_child` kills it when no message comes within `limit_s`, and its `finally` joins it and kills it when it still
+   lives (`bounded.py`). When the caller process ends first, `multiprocessing` terminates each daemon child at the
+   exit (the command `skellycam certify`). The forced `os._exit` of the server (recorder.md 9.1 item 9) skips that
+   step, and the child then runs to its end.
+3. **No change** for the camera processes, the `resource_tracker`, `git`, `wevtutil` and `ioreg`. They hold no camera
+   or ignore the signal already, and each external call keeps its time limit and its failure value. No new test can
+   fail for this rule: it writes no new behaviour. The ignore of the camera processes has its real-interrupt tests in
+   `test_second_ctrl_c.py` (recorder.md 9.1), and `git-failed` has its tests in `test_source_tree.py` (3.5.16).
 4. **The window.** From the start of a child to the first statement of its target, the default handler applies: the
-   interpreter starts, the `spawn` bootstrap runs, and the arguments are unpickled, which imports the module of the
-   target. In this window the child holds no camera and has changed no control, because no statement of the target
-   ran. The rules cannot close the window from inside the child. Only the parent could close it: on Linux and macOS
-   with an ignored `SIGINT` in the parent while it starts the child, which the child keeps [NV]; on Windows with
-   `CREATE_NEW_PROCESS_GROUP`, which `multiprocessing` does not let a caller set. Rule 7 forbids the first, and the
-   second needs a change of the start code of `multiprocessing`. Thus the window stays. A child that ends in the
-   window gives the result of a child with no answer (`crashed`, `process-ended` or `replug`). This is safe: certify
-   never opens that camera again in the run. The one exception is phase G (rule 6). [owner question 2]
-5. **The cancel reaches the children only through the caller.** The caller reads `cancel` and `abandon` (C 2.4, 9.3)
-   and stops a child as today: `kill_tree` of the session child or of the probe child, a refused `begin`, the end of
-   a wait of `bounded.in_child`. No child reads a signal for a stop. `SIGTERM` keeps its rules: the camera processes
-   set their shutdown flag (`managed_worker.py`), and each other child ends.
-6. **Phase G after a cancel.** The phase G child sends the message `ready` after rule 1 and before its open. When the
-   child ends with no `ready`, it did not touch the camera. The caller then starts a new child for that camera, again
-   and again, until an answer comes or the limit of that camera ends (5 s after a cancel, 20 s after a crash or a
-   time-out, 8.3). When the child ends after `ready` with no answer, the result stays `replug`, and the caller does
-   not start it again. Thus phase G runs to its end or to its limit after a cancel, also when a person presses Ctrl-C
-   again.
-7. **The caller process.** `certify()` and `certify_plan()` never change the signal handling of the process that
+   interpreter starts, the `spawn` bootstrap imports the main module of the parent again, and the arguments are
+   unpickled, which imports the module of the target and the modules of the arguments. In this window the child holds
+   no camera and has changed no control. The rules cannot close the window from inside the child. Only the parent
+   could close it: on Linux and macOS with an ignored `SIGINT` in the parent while it starts the child, which the
+   child keeps [NV]; on Windows with `CREATE_NEW_PROCESS_GROUP`, which `multiprocessing` does not let a caller set,
+   and which closes only Ctrl-C: a process of a new group still gets Ctrl-Break. Rule 8 forbids the first. Thus the
+   window stays, and rules 5 and 7 make it short and safe [U Q1366]. With held keys through the whole limit,
+   a camera is `camera-not-restored`, never `camera-wedged` (rule 7.4).
+5. **A child with no message.** When a child of rule 1 or rule 2 ends with no message and the cancel is set, its
+   result is `cancelled`: not `crashed`, not `process-ended` and not `camera-wedged`. Each such child sends its first
+   message before its first camera call: the session child `begin`, the OpenCV probe child `stage` `open`, the
+   detection child `alive` after `com.startup()`, the phase G child `ready` (rule 7); the Quick Sync children touch no
+   camera. A child that ended after its first message keeps the result of today, because it can have touched a camera
+   that really hung.
+6. **The cancel reaches the children only through the caller.** The caller reads `cancel` and `abandon` (C 2.4, 9.3)
+   and stops a child as today: `kill_tree` of the session child or of the probe child, a refused `begin`, the end of a
+   wait of `bounded.in_child`. The caller sends no signal to a child, and no child reads a signal for a stop. `SIGTERM`
+   keeps its rules: the camera processes set their shutdown flag (`managed_worker.py`), and each other child ends.
+7. **Phase G.** These rules apply to `_recheck`, in phase G and in the re-check of the OpenCV block:
+   1. The child targets of rule 1 are in a light module, `skellycam/core/certify/children.py`. At its top level it
+      imports only the standard library. The arguments of each child are plain data (`dict`, `tuple`, `str`, `int`,
+      `float`, `bool`, `None`) and the source factory (`None` in the product). The child builds `CameraConfig` and
+      `CaptureRequest` after the ignore. Thus the window holds only the start of the interpreter and the import of the
+      package `skellycam` and of the main module of the parent. One measurement on the system of the author (Windows,
+      Python 3.13.18, one run): `import skellycam` took 0.28 s; with `skellycam.core.certify.run` (and `cv2`) it took
+      0.77 s. The test T-CERT-260 checks the imported modules, not a time.
+   2. The phase G child sends `ready` after the ignore and before its first call of the source factory.
+   3. The caller starts a new child for the camera only when the sentinel of the old child shows its end and no
+      `ready` came from it. It never starts a child again after a time-out of a wait.
+   4. The limit of the camera (5 s after a cancel, 20 s after a crash or a time-out, 8.3) holds for all its children
+      together. At the limit the caller kills a child that still lives. When no child sent `ready`, the result is
+      `not-restored` (`camera-not-restored` with its notice), never `replug`. When a child sent `ready` and gave no
+      answer, the result is `replug`, as today: it touched the camera, and the camera can be wedged.
+   5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limit, and a
+      Ctrl-C cannot end a phase G child after its `ready`. A person who presses Ctrl-C again and again can keep each
+      new child in the window until the limit ends. That camera then gets `camera-not-restored` and its notice, never
+      a false `camera-wedged`.
+8. **The caller process.** `certify()` and `certify_plan()` never change the signal handling of the process that
    calls them: no `signal.signal` call in the code that runs in that process. They can run in a thread that is not
    the main thread, where `signal.signal` raises `ValueError`. A caller that wants Ctrl-C as a cancel sets its own
    handler and gives the event as `cancel`, for example the command `skellycam certify`. A library caller such as
    FreeMoCap keeps its own handling: it runs certify in its own child (`quick_check.py` of freemocap).
-8. **A caller with no handler.** The Ctrl-C raises `KeyboardInterrupt` in the caller only. With rule 1 the session
-   child does not end by itself. The `finally` of `_run` stops it with `grace`: it kills the main process of the
-   session child, and the camera processes see the dead server after 10 s, restore their cameras and end; the caller
-   waits for them at most `GRACE_S` (12 s). Phase G does not run, and certify gives no report. A second Ctrl-C in that
-   wait ends the wait; each camera process still ends at its heartbeat limit and restores its camera, because it
-   ignores the signal. This item replaces the item "Ctrl+C in a console" of 9.3 when the rules are built.
-9. **Linux and macOS.** Rules 1 to 8 apply with `SIGINT` only; the platform has no `SIGBREAK`. `SIGQUIT` (Ctrl-\)
-   keeps its default action in each process [NV]. Each fact of the process group on Linux and macOS is [NV] until the
-   tests T-CERT-250 and T-CERT-251 pass in the CI jobs of these systems.
-10. **The report.** With the rules, a Ctrl-C with a cancel gives `cancelled` (9.3), not `crashed`, except for a child
-    that ended in the window of rule 4.
-11. **The server, not in scope.** `skellycam/__main__.py` takes Ctrl-C in its main process (recorder.md 9.1), and its
+9. **A caller with no handler.** The Ctrl-C raises `KeyboardInterrupt` in the caller only. Phase G does not run, and
+   certify gives no report. For each part of the run:
+   1. The session: with rule 1 the session child does not end by itself. The `finally` of `_run` stops it with
+      `grace`: it kills the main process of the session child, and the camera processes see the dead server after
+      10 s, restore their cameras and end; the caller waits for them at most `GRACE_S` (12 s). A second Ctrl-C ends
+      that wait; each camera process still ends at its heartbeat limit and restores its camera, because it ignores
+      the signal.
+   2. Phase G and the re-check of the OpenCV block: on a `BaseException` in its wait, `_recheck` waits for the child
+      up to the rest of the limit of the camera, and only then kills it. Today its `finally` waits 1 s (`join(1.0)`)
+      and then calls `kill_tree`, so a child that ignores the signal can die in its set or its read-back of the
+      controls. A second Ctrl-C ends that wait. The child is then not killed: it is not a daemon and ignores the
+      signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller.
+   3. The OpenCV block: `_opencv_camera` gets a `try`/`finally` that calls `probe.stop()` and `probe.finish()`. Today it
+      has no `finally`. With rule 1 the probe child (not a daemon) would sweep on, and the exit of the caller would
+      wait for it with no limit, because `multiprocessing` joins each non-daemon child at the exit. The stop is a kill,
+      as at a cancel (rule 10), so the camera keeps the controls of the probe, until the later lane of rule 10.
+
+   This rule replaces the item "Ctrl+C in a console" of 9.3 when the rules are built.
+10. **A cancel during a step (the behaviour of today, kept).** A cancel kills the session tree (`_drive` calls
+    `session.stop("kill")`). `_phase_g` never opens a camera that had a step running at the stop (`judged - running`
+    in `_run`; 8.3), so that camera keeps its changed controls and gets `camera-not-restored` with its notice. The
+    OpenCV probe is the same: `probe.stop()` kills it, and `opencv_block` gives `camera-not-restored`. This lane does
+    not change it. The owner decided on 2026-12-08 (Q1364 "b - match FreeMoCap behaviour", Q1369 "Agree") that a
+    later camera-safety lane, with its own spec and design review, after this lane, gives `certify()` a grace stop at
+    a cancel: a cancel then closes each camera with its restore, can take up to 12 s longer, and leaves no camera
+    changed. The command and FreeMoCap then behave the same. That lane changes the cancel rule of contract 2.4 ("It
+    must kill the child process of that check with its process tree") and the wait of FreeMoCap after a cancel
+    (`CANCEL_GRACE_SECONDS = 5.0` in `freemocap/system/certify/quick_check.py`). This section does not design it
+    [U Q1364, Q1369].
+11. **Linux and macOS.** Rules 1 to 10 apply with `SIGINT` only; the platform has no `SIGBREAK`. `SIGQUIT` (Ctrl-\)
+    keeps its default action in each process [NV]. Each fact of the process group on Linux and macOS is [NV] until the
+    POSIX cases of T-CERT-250, T-CERT-251 and T-CERT-254 pass in the CI jobs of these systems. These cases are the
+    tests of this rule.
+12. **The report.** With the rules, a Ctrl-C with a cancel gives `cancelled` (9.3), not `crashed` and not a false
+    `camera-wedged`.
+13. **Not covered [NV].** Closing the console window (`CTRL_CLOSE_EVENT`), a logoff and, on Linux and macOS, `SIGHUP`
+    and `SIGTERM` to the process group are not covered: each process gets its default exit, with no restore and no
+    notice. The server has the same gap. The fix path is the restore record of the camera settings on disk [U Q608]
+    (3.6.6). This lane does not cover these cases [U Q1367].
+14. **The server, not in scope.** `skellycam/__main__.py` takes Ctrl-C in its main process (recorder.md 9.1), and its
     camera processes ignore it. Its children of `bounded.in_child` (the detection, the Quick Sync check) do not ignore
     it today: a Ctrl-C during a detection of the server ends that child in the middle of a mode read. Rule 2 changes
-    this. No other rule of this section is for the server.
-12. **Mutation targets of the review.** M1 to M3: remove the ignore of rule 1 in `_session_child`, `_recheck_child` and
-    `_opencv_child`, one at a time. M4: remove the ignore of rule 2 in `bounded.py`. M5: move an ignore after the first
-    call of the source factory, or after `_native_capture`. M6: remove the `SIGBREAK` part (Windows). M7: remove the
-    new start of rule 6. M8: start again with no limit. M9: send `ready` after the open. M10: add a `signal.signal`
-    call to the caller part of `run.py`. Each mutation must make at least one of T-CERT-248 to T-CERT-257 fail.
+    this. No other rule of this section is for the server. No test of this section is for the server: rule 2 has its
+    tests (T-CERT-248, T-CERT-255).
+15. **Test safety.** No test opens or activates a real camera.
+    1. The console tests (T-CERT-250, T-CERT-251, T-CERT-254, T-CERT-255, T-CERT-256) run a child script. The script
+       gives `devices` (fakes), `checks_path`, `evidence_path` and `recording_folder` in a temporary folder of the
+       test. Without them a run takes the real `certify.lock` and writes the real `camera_checks.json` (9.5, 2.5).
+    2. T-CERT-255 needs `devices=None`, so the script patches `detect.detect_media_foundation_cameras` to a function
+       that runs a fake target through `bounded.in_child` and gives fake devices, and `encoder.check_quick_sync` to a
+       fake target through `in_child`. The real detection activates each real camera to read its modes.
+    3. The systems. The rows `detect` (with a detection) and `system:quick-sync` exist only with the backend
+       `media-foundation`: `_detect` gives `not-run` `not-built` on another backend (`run.py`), and
+       `system:quick-sync` is in the catalogue of Windows only (3.6.2). Thus T-CERT-255 runs on Windows, and its
+       `in_child` case runs on the three systems. Each other test runs on the three systems: a Windows case uses
+       `CREATE_NEW_CONSOLE` and `GenerateConsoleCtrlEvent`, or `CTRL_BREAK_EVENT` to a new process group, as
+       `test_second_ctrl_c.py` does; a Linux or macOS case uses `start_new_session=True` and `os.killpg` with `SIGINT`
+       [NV on the system of the author].
+    4. The marker. The console tests get a new marker `certify_slow` ("certify tests that send a real console
+       interrupt or run longer than 10 s"). No marker of `pyproject.toml` fits: `ring_slow` and `recorder_slow` name
+       other subjects, `pace` is a step that does not block on CI, and `capture_local` is left out of CI. The build
+       lane adds the line to `markers` of `pyproject.toml`, adds `and not certify_slow` to the quick set of AGENTS.md
+       section 3 and to `tools/select_tests.py`, and checks that a CI job runs the marker [NV].
+16. **Mutation targets of the review.** Each mutation must make at least one named test fail.
+
+    | Mutation | Test |
+    |---|---|
+    | M1 to M3: remove the ignore of rule 1 in `_session_child`, `_recheck_child`, `_opencv_child`, one at a time | T-CERT-248, T-CERT-251 (M2), T-CERT-256 (M3) |
+    | M4: remove the ignore of rule 2 in `bounded.py` | T-CERT-248, T-CERT-255 |
+    | M5: move an ignore after the first call of the source factory, or after `_native_capture` | T-CERT-257 |
+    | M6: remove the `SIGBREAK` part (Windows) | T-CERT-248 | 3 OS, spawn children (9.3.1 rules 1 and 2). Each target (`_session_child`, `_recheck_child`, `_opencv_child` of `children.py`, and the function of `bounded.py` that wraps a target of `in_child`) runs in a `spawn` child with a picklable fake source factory or a fake target that sends `signal.getsignal(SIGINT)` (and `SIGBREAK` on Windows) at its first call. | Each child reports `SIG_IGN` for each signal; the fake target of `in_child` still gets its arguments and its `sender`, and its answer comes back as before. Mutations M1 to M4 and M6 fail this test. |
+| T-CERT-249 | 3 OS, unit (rule 5). Fake children that end with no message: a session child before its first `begin`, an OpenCV probe child before `stage` `open`, an `in_child` target before `alive`; each with the cancel set and with no cancel. Then each with one first message before its end, with the cancel set. | With no message and the cancel set: `cancelled` rows, no `crashed`, no `process-ended` reason and no `camera-wedged`. With no message and no cancel: the results of today. After a first message: the results of today, also with the cancel set. Mutations M13 and M14 fail this test. |
+| T-CERT-250 | Console interrupt, fakes, `certify_slow` (rules 1, 6, 10 and 12; rule 15). A child script runs `run.run(...)` with fake `devices`, the picklable fake source factory of the certify tests, two fake cameras, and `checks_path`, `evidence_path` and `recording_folder` in a temporary folder. It sets its own handler that sets the `cancel` event, and writes the report as JSON. The interrupt comes during the quick take. Windows: the script runs in its own hidden console (`CREATE_NEW_CONSOLE`), and a helper attaches to that console and calls `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`, as `test_second_ctrl_c.py` does; a second case sends `CTRL_BREAK_EVENT` to a script started with `CREATE_NEW_PROCESS_GROUP`. Linux and macOS: the script starts with `start_new_session=True`, and the test calls `os.killpg(pgid, SIGINT)` [NV here]. | `cancelled` in `evidence.reasons`; no row with `crashed`; the running check and the later checks `not-run` `cancelled`; phase G does not open the cameras of the running take (rule 10), and each gets `release:<label>` `camera-not-restored` and its notice (rule 10; the later lane of rule 10 changes this); no process of the tree is left after the bound of 9.3. Mutation M1 fails this test. |
+| T-CERT-251 | Console interrupt, fakes, `certify_slow` (rule 7). The script of T-CERT-250. The progress callable sets the cancel at the `begin` of the first check after `<label>:opens` of one camera, so that the check does not start and the camera is touched and judged, not running (8.3). The fake source of the phase G child of that camera blocks in its open until the test sees its file flag; the test then sends a second interrupt. | The phase G result of that camera is `restored`; no `camera-wedged` and no `camera-not-restored` for it; its control is back to its "before" value. Mutation M2 fails this test. |
+| T-CERT-252 | 3 OS, unit (rule 7), a fake clock. `_recheck` with fake child objects: (a) two children end with no `ready`, the third answers `healthy`; (b) each child ends with no `ready` until the limit; (c) a child sends `ready`, then ends with no answer; (d) a child sends `ready` and answers `restored`; (e) a child whose `ready` wait times out while its sentinel shows it alive. Then (f) a real `spawn` child with a fake factory that writes a marker file at its call and then blocks until the test sets a flag file. | (a) `healthy` after three starts; (b) `not-restored` at the limit (5 s after a cancel, 20 s after a crash), and no start after it; (c) `replug` after one start; (d) `restored` after one start; (e) no second start until the sentinel shows the end; (f) the `ready` message comes while the marker file does not exist. Mutations M7, M8, M9, M15 and M16 fail this test. |
+| T-CERT-253 | 3 OS, unit (rule 8). `certify()` and `certify_plan()` with the thread seam and with the child seam, in the main thread and in another thread, with `signal.signal` patched to record. A cancel during the run. | No `signal.signal` call in the test process; `signal.getsignal(SIGINT)` (and `SIGBREAK`) is the same before and after; no `ValueError` in the other thread. Mutation M10 fails this test. |
+| T-CERT-254 | Console interrupt, fakes, `certify_slow` (rule 9.1). The script of T-CERT-250 with no handler. One interrupt during the take; in a second case a second interrupt 2 s later. | `certify()` raises `KeyboardInterrupt` in the script and writes no report; each fake camera process records the restore of its controls at its heartbeat end within 12 s of the first interrupt, in both cases; no process of the tree is left after 15 s. |
+| T-CERT-255 | Console interrupt, fakes, `certify_slow` (rule 2; rule 15.2). Windows: the script of T-CERT-250 with `devices=None`, `detect.detect_media_foundation_cameras` patched to run a fake target through `bounded.in_child` that waits 2 s and gives fake devices, and `encoder.check_quick_sync` patched to a fake target through `in_child` that waits 2 s; the interrupt comes during each wait; the script has its handler. 3 OS: `bounded.in_child` alone with that fake target, under the interrupt of T-CERT-250. | Windows: the fake children answer and end; `detect` and `system:quick-sync` are `not-run` `cancelled`, not `crashed`. 3 OS: `in_child` returns the answer of the fake target. Mutation M4 fails this test. |
+| T-CERT-256 | Console interrupt, fakes, `certify_slow` (rules 1 and 10). The script of T-CERT-250 with `opencv_checks=True` at `full` and the fake factory of the block; the interrupt comes during the probe after the fake set its manual exposure. | The rows of the block `not-run` `cancelled`; no `camera-wedged`; the probe child is killed, and the camera gets `camera-not-restored` and its notice (rule 10; the later lane of rule 10 changes this); no process is left. Mutation M3 fails this test. |
+| T-CERT-257 | 3 OS, source test (rules 1, 2 and 7.1). An AST walk of `skellycam/core/certify/` and `skellycam/core/camera/capture/bounded.py` finds each `Process(target=...)`. | Each target is in `children.py` and in the list of rule 1, or is the wrapper of rule 2; the first statement of each such target is the ignore. A new child with no ignore fails this test. Mutation M5 fails this test. |
+| T-CERT-258 | 3 OS, unit (rule 9.2). `_recheck` with a real `spawn` child and a fake factory whose set of the controls takes 1 s; the receive of the caller patched to raise `KeyboardInterrupt` during that set. | `_recheck` raises `KeyboardInterrupt` after the child ended by itself; the fake records the set and the read-back as complete; `kill_tree` is not called while the limit has time left. Mutation M11 fails this test. |
+| T-CERT-259 | 3 OS, unit (rule 9.3). `_opencv_camera` with a fake probe whose `get` raises `KeyboardInterrupt`. | `probe.stop()` and `probe.finish()` are called one time each; the `KeyboardInterrupt` goes to the caller. Mutation M12 fails this test. |
+| T-CERT-260 | 3 OS, a fresh interpreter (rule 7.1). After `import skellycam`, the test records `sys.modules`, unpickles the argument tuple of each child of rule 1 as the product gives it, and imports `skellycam.core.certify.children`. | Each new module is in `sys.stdlib_module_names` or is `skellycam.core.certify.children`; `cv2`, `numpy`, `pydantic` and each module of `skellycam.core.camera` are not new. Mutation M17 fails this test. |
+| T-CERT-261 | 3 OS, unit (rule 6). A cancelled run with the child seam and fakes; `os.kill`, `psutil.Process.send_signal` and `multiprocessing.Process.terminate` patched to record. | No `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child, and no child gets `terminate`; each child of the run ends by its own end or by `kill_tree` (`SIGKILL`, or `TerminateProcess` on Windows). Mutation M18 fails this test. |
+    | M6: remove the `SIGBREAK` part (Windows) | T-CERT-248 |
+    | M7: remove the new start of rule 7.3 | T-CERT-252 |
+    | M8: start again with no limit | T-CERT-252 |
+    | M9: send `ready` after the first call of the source factory | T-CERT-252 |
+    | M10: add a `signal.signal` call to the caller part of `run.py` | T-CERT-253 |
+    | M11: give `_recheck` back the `join(1.0)` and the kill on a `BaseException` | T-CERT-258 |
+    | M12: remove the `finally` of `_opencv_camera` | T-CERT-259 |
+    | M13: remove the cancel test of rule 5 | T-CERT-249 |
+    | M14: apply rule 5 also to a child that sent its first message | T-CERT-249 |
+    | M15: start again after a time-out of the `ready` wait, not after the sentinel | T-CERT-252 |
+    | M16: give `replug` at a limit with no `ready` | T-CERT-252 |
+    | M17: import a capture module at the top of `children.py`, or give `CameraConfig` as an argument | T-CERT-260 |
+    | M18: send `SIGINT` to a child at a cancel | T-CERT-261 |
 
 **Build plan.** One camera-safety lane on `dom/certify-ctrlc`, after the design review. Its files: `run.py`
-(`_session_child`, `_recheck_child`, `_recheck`, `_opencv_child`), `bounded.py` (rule 2, when the owner accepts it),
-the new test file `skellycam/tests/certify/test_certify_ctrl_c.py`, a child script for the console tests beside it,
-and the status of this section. The "When to run" rows of `skellycam/core/**` and of Python product code apply.
+(`_recheck`, `_opencv_camera`, the stop rules of rule 5 and the start of the children), the new
+`skellycam/core/certify/children.py` (the three targets of rule 1), `bounded.py` (rule 2, when the owner accepts it),
+the new test file `skellycam/tests/certify/test_certify_ctrl_c.py` and a child script beside it, the marker of rule
+15.4 in `pyproject.toml`, AGENTS.md and `tools/select_tests.py`, and the status of this section. The "When to run"
+rows of `skellycam/core/**`, of Python product code and of `pyproject.toml` apply.
 
 ### 9.4 Privacy and camera names [U, A]
 
@@ -4753,7 +4860,7 @@ adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
 (built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
 did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). T-CERT-236 to T-CERT-247 are reserved for the
-command `skellycam certify` (branch `dom/certify-cli`). The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-257 (not
+command `skellycam certify` (branch `dom/certify-cli`). The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-261 (not
 built); they use fakes only and open no real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
