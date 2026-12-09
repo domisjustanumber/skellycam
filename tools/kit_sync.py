@@ -162,7 +162,8 @@ def put_unit(text: str | None, unit: Unit, new: str, where: str) -> str:
     """The text of the file with the new text of the unit, with LF line ends."""
     if not unit.block:
         return norm(new)
-    assert text is not None
+    if text is None:
+        raise KitError(f"{where} is missing, so it has no block kit:{unit.block}")
     lines = norm(text).split("\n")
     start, end = blocks(text, where)[unit.block]
     lines[start:end] = norm(new).split("\n") if new else []

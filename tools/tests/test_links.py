@@ -136,6 +136,7 @@ def test_the_doc_paths_of_kit_toml_are_covered(tmp_path: Path, monkeypatch: pyte
 
 def test_the_skipped_folders_are_skipped_except_their_readme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(check_links, "SKIPPED_FOLDERS", ("specs/records/",))
+    monkeypatch.setattr(check_links, "DOC_PATHS", ("specs/",))  # The repository can set other doc paths.
     records = tmp_path / "specs" / "records"
     (records / "slug").mkdir(parents=True)
     for doc in (records / "README.md", records / "slug" / "proposal.md"):

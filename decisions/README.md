@@ -70,6 +70,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |
 | [9H8G](entries/9H8G-choices-of-the-standalone-certify-command.md) | Command `skellycam certify <level>`: options, console, consent, Ctrl-C as cancel, JSON file, exit codes | `certify` | proposed |
 | [BRH4](entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md) | Ctrl-C in certify: the children that hold a camera ignore it, phase G starts again, the caller keeps its handlers | `certify` | proposed |
+| [M90G](entries/M90G-choices-of-the-kit-pull-to-087eb97.md) | Kit pull to 087eb97: `--replace CITATIONS.md`, old reference test deleted, `references.bib` repairs, no `SECRET_SCAN_BRANCHES` | none | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

@@ -115,7 +115,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
   [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)). Code: `git` as a resolved path on
   Windows (L1); `_call` can leak its first temporary file (L5); four flags have only the exact-argument test
-  (T-CERT-198, 208). A `tools/kit_sync.py pull` takes the tree rule, sources and citations units of kit 5d041d8.
+  (T-CERT-198, 208).
   Owed outside: `freemocap/skellycam` (Q1196), `package.tree_rule` (Q1193); freemocap takes the kit units;
   freemocap, skellyforge, skellysync, skellylogs take the line-ends block (Q1188); the other sibling repos wait
   (Q1190). Here: tester steps in the docs (Q1185). [NV]: 3.5.16.
