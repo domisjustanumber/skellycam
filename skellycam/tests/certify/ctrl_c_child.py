@@ -120,6 +120,7 @@ def main():
     from skellycam.core.certify import catalog, run
     from skellycam.core.device_detection import device_notifications
     from skellycam.tests.certify.conftest import WORKS, rate_answer
+    from skellycam.tests.certify.test_certify import SOURCE_FACTS
 
     folder, case = Path(sys.argv[1]), sys.argv[2]
     if sys.platform == "win32":  # a keyboard console: Ctrl-C is on, also when the test runner started with it off
@@ -166,8 +167,8 @@ def main():
                             rate_by_exposure=tuple((v, 30) for v in range(-12, -4)), exposure_range=(-13, 400))
         factory = Fakes([script], source_class=RecordingPullSource, folder=str(folder))
     else:
-        scripts = [FakeScript(modes=((640, 480, 30, 1, "MJPG"),), brightness=((-7, 120), (-8, 60)), controls=controls)
-                   for _ in range(2)]
+        scripts = [FakeScript(modes=((640, 480, 30, 1, "MJPG"),), brightness=((-7, 120), (-8, 60)), controls=controls,
+                              diagnostics=dict(SOURCE_FACTS)) for _ in range(2)]  # `good()` of test_certify.py
         factory = Fakes(scripts, source_class=RecordingSource, folder=str(folder))
     devices = factory.device_infos()
     label_of = {device.camera_id: label for label, device in catalog.camera_labels(devices, catalog.system_backend())}

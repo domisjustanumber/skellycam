@@ -578,7 +578,7 @@ def test_the_session_child_sets_the_native_source(monkeypatch, tmp_path):
     with monkeypatch.context() as patch:
         patch.setattr(run, "_native_capture", stop_here)
         with pytest.raises(Called) as called:
-            run._session_child(queue.Queue(), queue.Queue(), [], str(tmp_path), "quick", False, None)
+            run.session_in_child(queue.Queue(), queue.Queue(), [], str(tmp_path), "quick", False, None)
     assert called.value.args == (None,)
     monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", "opencv")
     run._native_capture(FakeSourceFactory([good()]))()
