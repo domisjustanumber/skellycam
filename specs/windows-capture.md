@@ -41,7 +41,7 @@ is a later stage of its own, with no date. Step 3c has two items in this order. 
 focus to off at the open of a camera and to on again at its close, and the UI gets manual focus controls. Item 2: the
 UI gets gain controls, and the exposure search uses gain. Sections 1.2, 2.3 and 14.2 are changed. Section 11.5 and
 the tests T-CAP-72 to T-CAP-78 keep the old text until the spec of the two items replaces them. That spec comes
-before the code.
+before the code. The next note gives that spec.
 
 Note of 2026-12-08 (the spec of step 3c items 1 and 2, [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
 [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 11.5 is
@@ -359,7 +359,7 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   it is never `starting`, `waiting` or a state of the gate, and it never holds the gate or the move from
   `waiting` of the other cameras. A camera process looks up only its own status by its ID; the gate reads
   the other statuses only by value. Thus the key under which a camera process keeps a spare does not
-  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 
 ### 5.3 Frame numbers [D27]
 
@@ -869,7 +869,7 @@ Rules of this spec:
     comes back as a new row, unticked while cameras are open; a tick does not open it while the group lives,
     because the group holds it in `removed_failed` (the answer names it in `camera_not_retried`); only "Update
     Cameras" (`retry_camera_ids`) opens it [U Q1078]; after Close All and Connect it is a plain new open (11.3,
-    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed) (T-CAP-183, T-REQ-145).
+    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)) (T-CAP-183, T-REQ-145).
 12. One detection at a time: the endpoint takes `detect_lock` of the manager for each detection. A
     `new_only` request that finds `detected_changes` equal to `device_changes` (another client started a
     detection for this change) runs no detection and answers the last detection result. Thus two UIs that see
@@ -1539,10 +1539,10 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   The other cameras keep their process, rings, values and preview, and get no set call. The camera takes
   the frame rate of its request, which the whole-request check of 8.3 holds to the one rate of the group
   (7.5). Its rings open as for "apply again", so the preview and a later take get it. During a take the
-  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. A status
+  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A status
   that a camera took stays its own, also after an unselect, so a group takes at most 4 new cameras; a new
   group, after "Close All" and a connect, has 4 again [U Q1080] ([ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)). Before the start, the camera gets its restore record and the identity of its restore file, as at the
-  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - With no spare place left, the camera stays out: it cannot join the gate of the other cameras. The
   `warnings` of that apply response then have one item
   of the kind `cameras_left_out`, with the IDs of those cameras and the text "Camera `<id>` cannot join a
@@ -1559,11 +1559,11 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   status more for each, so that 4 places stay for new cameras [U Q1080] and no carried camera is left out. Each
   gets the identity of its restore file (`unix-capture.md` 4.7.1). The memory decides, not the request: a camera
   that did not fail stays a plain open. A request with no `carry_failures` (Connect after a close of all cameras
-  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. The memory is
+  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The memory is
   cleared when the group is made, not before: a start that fails keeps it. A carried camera was never started, so it
   takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
-  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - The status (8.4) shows the same items in `warnings`, and `auto: true` for the control [agent 33].
 - The camera process also logs the text as a warning.
 - The capture info records it in `controls.<name>.auto` [D37].
@@ -2552,13 +2552,13 @@ sharpness before (16.8, [AP5N 12]).
 | Decision | Tests |
 |---|---|
 | D1 | T-CAP-46, T-CAP-47 |
-| D2 | T-CAP-52, T-CAP-62, T-CAP-63, T-CAP-64, T-CAP-66, T-CAP-68, T-CAP-69 |
+| D2 | T-CAP-52, T-CAP-62, T-CAP-63, T-CAP-66, T-CAP-68, T-CAP-69 |
 | D3 | no test: the method of the spec; section 16.1 applies it |
 | D4 | T-CAP-26, T-CAP-71 |
 | D5 | no test: the order of the phases |
 | D6 | T-CAP-01, T-CAP-08, T-CAP-44 |
 | D7 | T-CAP-45, T-CAP-46 |
-| D8 | T-CAP-76, T-CAP-179 (T-CAP-43 until 2026-12-01) |
+| D8 | T-CAP-76, T-CAP-179 |
 | D9 | T-CAP-09, T-CAP-10, T-CAP-67 |
 | D10 | T-CAP-40, T-CAP-48, T-CAP-80, T-CAP-82, T-CAP-85, T-CAP-302 |
 | D11 | T-CAP-24, T-CAP-51 |
@@ -2580,20 +2580,20 @@ sharpness before (16.8, [AP5N 12]).
 | D27 | T-CAP-05, T-CAP-06 |
 | D28 | T-CAP-07, T-CAP-59 |
 | D29 | T-CAP-41 |
-| D30 | T-CAP-42, T-CAP-75, T-CAP-77 |
-| D31 | T-CAP-30, T-CAP-72, T-CAP-90 |
+| D30 | T-CAP-42, T-CAP-77 |
+| D31 | T-CAP-30, T-CAP-90, T-CAP-279, T-CAP-282 |
 | D32 | T-CAP-31, T-CAP-57 |
 | D33 | T-CAP-32 |
 | D34 | T-CAP-11 |
 | D35 | T-CAP-41 |
-| D36 | T-CAP-33 |
-| D37 | T-CAP-34 |
+| D36 | T-CAP-33, T-CAP-279 |
+| D37 | T-CAP-34, T-CAP-274 |
 | D38 | T-CAP-35, T-CAP-36, T-CAP-58, T-CAP-81, T-CAP-82, T-CAP-108, T-CAP-109 |
 | D39 | T-CAP-37 |
 | D40 | T-CAP-38 |
 | D41 | T-CAP-39 |
 | D42 | T-CAP-50 |
-| D43 | T-CAP-72, T-CAP-73, T-CAP-74, T-CAP-78 |
+| D43 | T-CAP-74, T-CAP-78, T-CAP-272, T-CAP-279, T-CAP-282 |
 | D44 | T-CAP-74, T-CAP-78 |
 | D45 | T-REQ-50 to T-REQ-59 (the USB link label of [`camera-requests.md`](camera-requests.md)) |
 | D46 | T-CAP-44; hardware: no test until phase 0 [D46] |
@@ -2613,18 +2613,18 @@ sharpness before (16.8, [AP5N 12]).
 | U11 | T-CAP-25, T-CAP-27, T-CAP-54, T-CAP-71, T-CAP-83, T-CAP-89 |
 | U12 | T-CAP-85 |
 | U13 | T-CAP-86 |
-| U14 | T-CAP-90 |
+| U14 | T-CAP-90, T-CAP-280 |
 | U15 | T-CAP-91 |
 | U16 | T-CAP-82, T-CAP-85, T-CAP-42 |
 | U17 | T-CAP-15 (warm-up count, `measured_fps`), T-CAP-29 and T-CAP-83 (detection data), T-CAP-50 (T-RING-46) |
 | U18 | T-CAP-22, T-CAP-23, T-CAP-24, T-CAP-48 (Windows only) |
 | U19 | no test: the API entry [ADR-HP7D](../decisions/entries/HP7D-python-api-of-capture-as-the-3a-tests-assume-it.md) |
 | U20 | the jobs of section 15; T-CAP-45 and the OpenCV-source tests on three systems |
-| U21 | T-CAP-92 to T-CAP-98 |
+| U21 | the certify counterparts in 16.7 of T-CAP-52 to T-CAP-55, T-CAP-57 and T-CAP-60 (T-CAP-58: not applicable, 16.7) |
 | U22 | no test: the parity table of 16.7 |
 | U23 | T-CAP-99 to T-CAP-104 |
 | W1 | no test: the acceptance of items 65 to 78 |
-| W2 | T-CAP-44, T-CAP-99, T-CAP-101; hardware: T-CAP-92, T-CAP-94, T-CAP-97 |
+| W2 | T-CAP-44, T-CAP-99, T-CAP-101; hardware: the certify counterparts in 16.7 of T-CAP-52, T-CAP-53 and T-CAP-57 |
 | W3 | T-CAP-100 |
 | W4 | T-CAP-107 |
 | W5 | T-CAP-105 |
@@ -2636,19 +2636,27 @@ sharpness before (16.8, [AP5N 12]).
 
 By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7) [U18, U20, U21].
 
-| Step | fake | hardware | CI | local | Total |
-|---|---|---|---|---|---|
-| 3a | 72 (72 / 67 / 67) | 18 (11 / 7 / 7) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 94 (87 / 75 / 75) |
-| 3b | 9 (9 / 9 / 9) | 2 (2 / 0 / 0) | 0 | 0 | 11 (11 / 9 / 9) |
-| 3c | 6 (6 / 5 / 5) | 3 (3 / 0 / 0) | 0 | 0 | 9 (9 / 5 / 5) |
-| All | 87 (87 / 81 / 81) | 23 (16 / 7 / 7) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 114 (107 / 89 / 89) |
+| Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3a | 167 (167 / 140 / 140) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 182 (182 / 141 / 141) |
+| 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
+| 3c | 32 (32 / 31 / 31) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 39 (39 / 32 / 32) |
+| All | 220 (219 / 192 / 192) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 255 (254 / 205 / 205) |
 
-T-CAP-80 to T-CAP-114 are at the end of the table; their step is in the table. T-CAP-106 runs on each
-system; its case for `MediaFoundationDeviceInfo` runs on Windows only. 25 tests run on
-Windows only: T-CAP-22, 23, 24, 43, 46, 48, 49, 50, the 11 Windows hardware tests of 3a, and T-CAP-68,
-69, 76, 77, 78 and 79. 7 tests run on Linux and macOS only: T-CAP-92 to T-CAP-98. These 7 are
-retired on 2026-11-20 (16.2); the counts above still hold them. T-CAP-64 is removed on 2026-12-02 [U Q1144];
-the counts above still hold it.
+The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
+cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301 are
+in 16.8. T-CAP-130 to T-CAP-146 are in 21.10. T-CAP-150 to T-CAP-165 are in 22.3, and T-CAP-166 to T-CAP-175 and
+T-CAP-240 to T-CAP-244 are in 22.7. 22.3 also gives tests of 16.2 again; each test counts one time. The step of each
+test is in its row. The counts hold the tests that are not built yet, also the tests of 21.10
+([ADR-F6Y6](../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)).
+`tools/check_spec_counts.py` checks this table and the Short form of 16.7 against the rows. The counts do not hold these
+tests, because they run on no system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64, T-CAP-156 to T-CAP-159, T-CAP-161,
+T-CAP-172, T-CAP-174 and T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72, T-CAP-73 and T-CAP-75 (retired on 2026-12-08,
+16.8), and T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2). T-CAP-106 runs on each system; its case for
+`MediaFoundationDeviceInfo` runs on Windows only. T-CAP-169 runs on each system; its case of an access violation runs on
+Windows only. 50 tests run on Windows only: T-CAP-22, 23, 24, 46, 48, 49, 50, the 11 hardware tests of 3a (T-CAP-51 to
+T-CAP-60 and T-CAP-88), T-CAP-68, 69, 76, 77, 78, 79, 130, 131, 133 to 146, 195, 198, 202, 205, 206, 208, 248, 286, 287
+and 288. 1 test runs on Linux and macOS only: T-CAP-151, because detection on Windows is Media Foundation (7.1, D11).
 
 ### 16.7 Parity of the systems [U22]
 
@@ -2677,6 +2685,8 @@ Reasons:
 - (h) The device notifications of 7.6, the detection that reads only new cameras and its hold of failed
   cameras exist on Windows only;
   on Linux and macOS, Detect is the only rescan (7.6).
+- (i) Section 21 puts the Linux and macOS parts of exclusive access in phase 7 (`unix-capture.md` 4.13). They are
+  not built yet.
 
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
@@ -2751,10 +2761,10 @@ Reasons:
 | T-CAP-69 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
 | T-CAP-70 | runs | runs | runs |
 | T-CAP-71 | runs | runs | runs |
-| T-CAP-72 | runs | runs | runs |
-| T-CAP-73 | runs | runs | runs |
+| T-CAP-72 | retired (16.8) | retired (16.8) | retired (16.8) |
+| T-CAP-73 | retired (16.8) | retired (16.8) | retired (16.8) |
 | T-CAP-74 | runs | runs | runs |
-| T-CAP-75 | runs | runs | runs |
+| T-CAP-75 | retired (16.8) | retired (16.8) | retired (16.8) |
 | T-CAP-76 | runs | not applicable (c) | not applicable (c) |
 | T-CAP-77 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
 | T-CAP-78 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
@@ -2794,6 +2804,49 @@ Reasons:
 | T-CAP-112 | runs | runs | runs |
 | T-CAP-113 | runs | runs | runs |
 | T-CAP-114 | runs | runs | runs |
+| T-CAP-130 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-131 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-132 | runs | runs | runs |
+| T-CAP-133 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-134 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-135 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-136 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-137 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-138 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-139 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-140 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-141 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-142 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-143 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-144 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-145 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-146 | runs | no counterpart until phase 7 (i) | no counterpart until phase 7 (i) |
+| T-CAP-150 | runs | runs | runs |
+| T-CAP-151 | not applicable: detection on Windows is Media Foundation (7.1, D11) | runs | runs |
+| T-CAP-152 | runs | runs | runs |
+| T-CAP-153 | runs | runs | runs |
+| T-CAP-154 | runs | runs | runs |
+| T-CAP-155 | runs | runs | runs |
+| T-CAP-156 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-157 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-158 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-159 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-160 | runs | runs | runs |
+| T-CAP-161 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-162 | runs | runs | runs |
+| T-CAP-163 | runs | runs | runs |
+| T-CAP-164 | runs | runs | runs |
+| T-CAP-165 | runs | runs | runs |
+| T-CAP-166 | runs | runs | runs |
+| T-CAP-167 | runs | runs | runs |
+| T-CAP-168 | runs | runs | runs |
+| T-CAP-169 | runs | runs | runs |
+| T-CAP-170 | runs | runs | runs |
+| T-CAP-171 | runs | runs | runs |
+| T-CAP-172 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-173 | runs | runs | runs |
+| T-CAP-174 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-175 | runs | runs | runs |
 | T-CAP-176 | runs | runs | runs |
 | T-CAP-177 | runs | runs | runs |
 | T-CAP-178 | runs | runs | runs |
@@ -2849,6 +2902,11 @@ Reasons:
 | T-CAP-232 | runs | runs | runs |
 | T-CAP-233 | runs | runs | runs |
 | T-CAP-234 | runs | runs | runs |
+| T-CAP-240 | runs | runs | runs |
+| T-CAP-241 | runs | runs | runs |
+| T-CAP-242 | runs | runs | runs |
+| T-CAP-243 | runs | runs | runs |
+| T-CAP-244 | runs | runs | runs |
 | T-CAP-245 | runs | runs | runs |
 | T-CAP-246 | runs | runs | runs |
 | T-CAP-247 | runs | runs | runs |
@@ -2873,11 +2931,44 @@ Reasons:
 | T-CAP-266 | runs | runs | runs |
 | T-CAP-267 | runs | runs | runs |
 | T-CAP-268 | runs | runs | runs |
+| T-CAP-269 | runs | runs | runs |
+| T-CAP-270 | runs | runs | runs |
+| T-CAP-271 | runs | runs | runs |
+| T-CAP-272 | runs | runs | runs |
+| T-CAP-273 | runs | runs | runs |
+| T-CAP-274 | runs | runs | runs |
+| T-CAP-275 | runs | runs | runs |
+| T-CAP-276 | runs | runs | runs |
+| T-CAP-277 | runs | runs | runs |
+| T-CAP-278 | runs | runs | runs |
+| T-CAP-279 | runs | runs | runs |
+| T-CAP-280 | runs | runs | runs |
+| T-CAP-281 | runs | runs | runs |
+| T-CAP-282 | runs | runs | runs |
+| T-CAP-283 | runs | runs | runs |
+| T-CAP-284 | runs | runs | runs |
+| T-CAP-285 | runs | runs | runs |
+| T-CAP-286 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
+| T-CAP-287 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
+| T-CAP-288 | runs | no counterpart until phase 7 (e) | no counterpart until phase 7 (e) |
+| T-CAP-289 | runs | runs | runs |
+| T-CAP-290 | runs | runs | runs |
+| T-CAP-291 | runs | runs | runs |
+| T-CAP-292 | runs | runs | runs |
+| T-CAP-293 | runs | runs | runs |
+| T-CAP-294 | runs | runs | runs |
+| T-CAP-295 | runs | runs | runs |
+| T-CAP-296 | runs | runs | runs |
+| T-CAP-297 | runs | runs | runs |
+| T-CAP-298 | runs | runs | runs |
+| T-CAP-299 | runs | runs | runs |
+| T-CAP-300 | runs | runs | runs |
+| T-CAP-301 | runs | runs | runs |
 | T-CAP-302 | runs | runs | runs |
 
-Short form: Windows runs 107 tests, Linux 89 and macOS 89. 7 Windows hardware tests have a counterpart
-on Linux and macOS. 14 tests have no counterpart there until phase 7 (reasons a, b, d, e), and 4 tests
-are not applicable there (reasons c, f, g).
+Short form: Windows runs 254 tests, Linux 205 and macOS 205 (16.6). 7 Windows hardware tests have a counterpart
+on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 10 tests
+are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
 ### 16.8 Tests of step 3c items 1 and 2 (focus and gain)
 

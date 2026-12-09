@@ -120,7 +120,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
             const labels: Record<string, string> = {};
             for (const [id, overlay] of Object.entries(values.overlays) as [string, CameraOverlay][]) {
                 setOverlay(id, {label: overlay.label, cameraState: overlay.cameraState});
-                if (overlay.label !== null) labels[id] = overlay.label;
+                if (overlay.fullLabel !== null) labels[id] = overlay.fullLabel;
             }
             setGridCameraIds(prev => (sameIds(prev, values.gridCameraIds) ? prev : values.gridCameraIds));
             setConnectedCameraIds(prev => (sameIds(prev, values.connectedCameraIds) ? prev : values.connectedCameraIds));

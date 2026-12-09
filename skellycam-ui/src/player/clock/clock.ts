@@ -89,6 +89,10 @@ const defaultLoop: FrameLoop = {
     cancel: id => cancelAnimationFrame(id),
 };
 
+/** The text on the tile (Q1368 of ADR-WAD0): "Camera <n> · <name>" shows as "Cam <n> · <name>"; `camera_label` stays.
+ * `shortCameraLabel` of `src/store/slices/cameras/camera-labels.ts` makes the same text: the player imports no store. */
+const tileLabelText = (label: string): string => label.replace(/^Camera (\d+) · /, 'Cam $1 · ');
+
 export async function openTake(files: TakeFiles, options: OpenTakeOptions = {}): Promise<TakePlayer> {
     try {
         return new Player(files, await readTake(files), options);
@@ -333,7 +337,7 @@ class Player implements TakePlayer {
             jpeg: entry ? entry.jpeg : null, image: entry?.image, blank: blank || undefined, row,
             rotationCwDeg: s.cam.info.rotation, rateText: null, cameraState: null, mark,
             label: {
-                frame: this.#frame, frameDigits: String(this.#K).length, camera: s.cam.info.label,
+                frame: this.#frame, frameDigits: String(this.#K).length, camera: tileLabelText(s.cam.info.label),
                 timeNs: row === null ? null : s.cam.times[row], nominalFps: s.cam.nominalFps,
             },
         });

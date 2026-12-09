@@ -15,11 +15,13 @@ task. Delete an item when its work is done. The PR that closes an item records t
   user decides each `proposed` entry. Then the small choice entries of the agents merge into one entry for each step
   on the merged branch. If the index fills again, give the user the bigger restructurings of decision 4 of
   [ADR-N2NH](entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md): one index for each module, or a
-  move of the Rules text or of the Proposed table out of the index.
-- **The clean-up of the log** ([ADR-16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md), [ADR-4E1M](entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md)). Not built: the consolidation entries for the
+  move of the Rules text out of the index.
+- **The clean-up of the log** ([ADR-16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md), [ADR-4E1M](entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md), [ADR-F6Y6](entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)). Not built: the consolidation entries for the
   API lists (rule 6); the move of the Proposed table to its own file (rule 7 ends decision 4 of ADR-N2NH for that
   table), through `tools/kit_sync.py propose`, after a `pull` of the newer kit; the kit text for rule 2. The kit
-  session did not review the kit commits 5d041d8 and f143f41.
+  session did not review the kit commits 5d041d8 and f143f41. Rule 7 waits for that review or a full index (Q1363).
+  - Q1362: a later lane writes the missing sentences of the entries that the absorb documents nearly state, then
+    absorbs them.
 - **Q848** ([ADR-88HQ](entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) item 7): `recording-files/conformance.md` of skellyspecs names a converter of
   skellycam in stage 1a. The skellyspecs session makes it name only skellysync.
 - **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md), `specs/frame-ring.md`).
@@ -40,17 +42,17 @@ task. Delete an item when its work is done. The PR that closes an item records t
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
   [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
-  player (Q1261, ADR-JHK0; spec first) are not built; both come after 3c. `websocket-protocol.mdx` of the docs site and its 3 copies still give
+  player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
+  branches `dom/pause-*`. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
-  - Q938 ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 10), test first: a check child that
-    answers "works" and does not end gives `works` false, one WARNING (22.7 item 5; today T-CAP-175 asserts true).
+  - Q938 ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 10), test first: build 22.7 item 5
+    (`works` false, one WARNING); T-CAP-175 changes.
   - Phase 8 puts Quick Sync back in live capture
     ([ADR-QT8V](entries/QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md)) and restates the pairing
     rule of `host-api.md` 5 with a test (Q1153).
   - Q949 ([ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 8), a small lane, test first: a
     camera loop keeps a failure that the stall watch already wrote.
   - Q948: a native speaker reviews the note and the size error line in es, zh-CN and ar before a release (22.2).
-  - Phase 7: the parity table of 16.7 is the to-do list for Linux and macOS (14 tests with no counterpart yet).
 - **Support virtual cameras.** Detection shows a virtual camera with `virtual=True`; a request that names it gets
   HTTP 422 ([ADR-PDD3](entries/PDD3-decisions-of-the-user-on-items-65-to-78-and-the-3a-review.md) W5). A later task
   makes it selectable.
@@ -70,10 +72,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
   (Q748); later, the Dependabot entries, the upstream watch and its fork settings (10, Q767); the owner decides the
   patent position (Q733); the full reader result and the conformance run of the JavaScript reader (L2 of
   [ADR-4HNY](entries/4HNY-missing-frames-m1-to-m10-and-player-decisions-l1-to-l8.md)).
-- **Option B for the take files of the player** (Y2 of [ADR-J2BQ](entries/J2BQ-phase-6-player-decisions-y1-to-y7.md),
-  `player.md` 14.4): can the Python server serve the take files as fast as the Electron handler of 6a (threads,
-  process splits, no request log or folder listing, `Cache-Control: no-store`, the expose header)? At 16 cameras ×
-  60 fps × 150 kB the bare FastAPI route was 4 % short, 25 % behind the logging middleware.
+- **Option B for the take files of the player** (Y2 of [ADR-J2BQ](entries/J2BQ-phase-6-player-decisions-y1-to-y7.md)):
+  `specs/player.md` 14.4 states the work and the measured gap.
 - **Phase 4 (live preview).** Open: M-PRV-4 on Linux
   ([ADR-HDC9](entries/HDC9-measurements-m-prv-1-to-m-prv-5-of-the-preview-sender.md)).
 - **The `sfn26` integration** ([ADR-6T78](entries/6T78-choices-of-the-sfn26-integration.md)): the DirectShow open
@@ -86,12 +86,11 @@ task. Delete an item when its work is done. The PR that closes an item records t
   quick for the hash set (3.6.1), then remove it.
   Q776 ([ADR-N6X6](entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4): move the fake
   source into the package, build `self:server-gone`, `self:crash-take` and `self:hang-100ms`, write T-CERT-25, 64.
-  - Not built: the report fields ([ADR-F6C3](entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md);
-    3.5, slim form of Q594; build order 3.6.7, Q626; T-CERT-77 to 90) and the report shape
+  - Not built: steps 5 to 14 of the build order 3.6.7, the report fields
+    ([ADR-F6C3](entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md)) and the report shape
     ([ADR-H2A0](entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
-    [ADR-BW5M](entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md); 3.6: quick and
-    full, the two verdicts, the fixes B1 and the commit, first in 3.6.7; T-CERT-91 to 132). Open points: 3.6.14
-    (Q1177).
+    [ADR-BW5M](entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps 5 and 8
+    are built in part (3.6.7). Open points: 3.6.14 (Q1177).
   - Contract format (from its owner, 2026-12-07; not verified here): 1.8.0 needs the keyword-only option `setups`
     on `certify` and `certify_plan`, and the plan returns `setups`; skellycam does not accept it. skellycam writes
     `skellycertify.report/1.7.0` (`SCHEMA`, `run.py`); the format is at 1.10.0. Move the schema with `setups`.
@@ -113,7 +112,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   decided it); `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
-  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md) proposed). Code: `git` as a resolved path on
+  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)). Code: `git` as a resolved path on
   Windows (L1); `_call` can leak its first temporary file (L5); four flags have only the exact-argument test
   (T-CERT-198, 208). A `tools/kit_sync.py pull` takes the tree rule, sources and citations units of kit 5d041d8.
   Owed outside: `freemocap/skellycam` (Q1196), `package.tree_rule` (Q1193); freemocap takes the kit units;
@@ -181,8 +180,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   Foundation is the Windows default, with the translations (ADR-EK5S item 7).
 - **Recently opened folders** (`player.md` 5.10;
   [ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): not tried by hand: the
-  dialog start folder, the `api.ts` wiring, the section, an offline drive on Linux and macOS. The user answers
-  [ADR-FHP6](entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md).
+  dialog start folder, the `api.ts` wiring, the section, an offline drive on Linux and macOS.
 - **The user decides** these UI gaps: Q1092 ([ADR-60YZ](entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)
   item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079
   ([ADR-0YV1](entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)): the list drops the row of a camera

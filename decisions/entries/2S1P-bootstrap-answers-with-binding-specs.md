@@ -1,7 +1,6 @@
 # 2S1P — Answers to the bootstrap questions of the kit adoption, with the specs as normative documents
 
-**Status:** accepted, 2026-11-20 (user: decision 3 of ADR-N2NH changes item 4; the other items are
-the accepted items of ADR-S222 with no change; commit to dom/index-limit).
+**Status:** absorbed into [`AGENTS.md#repository-instructions`](../../AGENTS.md#repository-instructions), [`AGENTS.md#1-purpose`](../../AGENTS.md#1-purpose), [`AGENTS.md#6-git-rules`](../../AGENTS.md#6-git-rules), [`AGENTS.md#8-private-data`](../../AGENTS.md#8-private-data), [`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules), 2026-12-08 (commit to dom/speed-f6-absorb; was accepted, 2026-11-20 (user: decision 3 of ADR-N2NH changes item 4; the other items are the accepted items of ADR-S222 with no change; commit to dom/index-limit)).
 
 ## Decision
 

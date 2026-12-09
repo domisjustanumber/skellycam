@@ -1,7 +1,6 @@
 # 6YGH — The user accepts as built the choices of fix lanes 4 and 5 and of the certify entries
 
-**Status:** accepted, 2026-11-25 (user; the supervisor asked Q752 to Q757, Q759 to Q762 and Q770 in a grilling
-session; commit to dom/exclusive-access-spec).
+**Status:** absorbed into [`specs/unix-capture.md#linux-and-macos-native-capture-specification-v4l2-and-avfoundation`](../../specs/unix-capture.md#linux-and-macos-native-capture-specification-v4l2-and-avfoundation), [`specs/recorder.md#81-order-of-the-steps`](../../specs/recorder.md#81-order-of-the-steps), [`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5), [`specs/recorder.md#84-the-state-ended-with-an-error-added-on-2026-11-20`](../../specs/recorder.md#84-the-state-ended-with-an-error-added-on-2026-11-20), [`specs/recorder.md#121-kinds-markers-workflow-and-parity`](../../specs/recorder.md#121-kinds-markers-workflow-and-parity), [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3`](../../specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3), [`specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label`](../../specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label), 2026-12-08 (commit to dom/speed-f6-absorb; was accepted, 2026-11-25 (user; the supervisor asked Q752 to Q757, Q759 to Q762 and Q770 in a grilling session; commit to dom/exclusive-access-spec)).
 
 ## Decision
 

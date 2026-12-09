@@ -58,6 +58,20 @@ The rules:
     state at the new stream start. SkellyCam then turns the auto mode off again and writes the kept value, as at a
     first open. Rule 14 applies only to a camera that kept its state.
 
+18. **Q1334 to Q1341**, on the gain search (`specs/camera-requests.md` 1.3d). The user agreed with each.
+    - The search sets the lowest gain before the first exposure value.
+    - A search that fails, passes its limit, or whose last set fails gives the camera the held exposure and the
+      gain from before the search. The camera is never left at the lowest gain.
+    - A gain failure does not stop the exposure search. The warning is `gain_search_failed`.
+    - When the camera reports another gain than the search set, the config stores the reported gain, with the
+      warning.
+    - The gain walk has its own limit of 5 s. A search can take 25 s, and the client waits 30 s.
+    - On a camera with a gain walk, `add_light` is true only when the image is dark at the chosen gain.
+    - The gain search lane does not change the fall back from 60 fps.
+    - T-CAP-78 and T-CAP-288 run on the real cameras after the gain search lane is merged, under rule 8 of
+      [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md).
+19. A request that switches `MANUAL` to `AUTO` with a new focus also applies the focus (2026-12-08).
+
 [ADR-8KWZ](8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) holds the choices of the spec lane. Where it
 differs from a rule of this entry, this entry wins, and the lane corrects the spec.
 
