@@ -2,13 +2,14 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import {
     CamerasState,
-    CameraConfig, extractConfigSettings, areConfigsEqual, createDefaultCameraConfig,
+    CameraConfig, extractConfigSettings, areConfigsEqual,
 } from './cameras-types';
 import {
     detectCameras,
     camerasConnectOrUpdate,
     closeCameras,
     searchExposure,
+    desiredConfigsSet,
 } from './cameras-thunks';
 import { copyHeldValues, serverStatusOf } from './exposure-row';
 import { clampControls, keepControls } from './control-row';
@@ -16,7 +17,6 @@ import { serverStateReceived, serverDisconnected } from '../connection/connectio
 import { stopRecording } from '../recording/recording-thunks';
 import {
     savePersistedCameraSettings,
-    clearPersistedCameraSettings,
     buildPersistedEntry,
     PersistedCameraSettingsMap,
 } from './camera-settings-storage';
@@ -84,6 +84,7 @@ const initialState: CamerasState = {
     noSpareNote: null,
     ringNote: null,
     loading: 0,
+    applyingIds: [],
     closeCount: 0,
     applyCloseCount: 0,
     deviceChanges: null,
@@ -191,19 +192,6 @@ export const cameraSlice = createSlice({
             persistAllCameraSettings(state);
         },
 
-        savedSettingsCleared: (state) => {
-            clearPersistedCameraSettings();
-            for (const camera of state.cameras) {
-                const defaultConfig = createDefaultCameraConfig(
-                    camera.id,
-                    camera.index,
-                    camera.name,
-                );
-                camera.desiredConfig = defaultConfig;
-                camera.selected = !camera.deviceInfo.virtual;
-                camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, defaultConfig);
-            }
-        },
 
 
     },
@@ -237,6 +225,9 @@ export const cameraSlice = createSlice({
             // ========== Connect Cameras ==========
             .addCase(camerasConnectOrUpdate.pending, (state, action) => {
                 setLoading(state, 1);
+                // 1.8a: the cameras of this request show "Applying…" (with no configs: each selected camera)
+                state.applyingIds = action.meta.arg?.configs ? Object.keys(action.meta.arg.configs)
+                    : state.cameras.filter(camera => camera.selected).map(camera => camera.id);
                 state.applyCloseCount = state.closeCount;
                 state.error = null;
                 if (action.meta.arg?.kind === 'select') {  // the request holds each pending tick (selectionRequest)
@@ -246,6 +237,7 @@ export const cameraSlice = createSlice({
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
                 setLoading(state, -1);
+                state.applyingIds = [];
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
                 const kind = action.meta.arg?.kind ?? 'settings';
                 if (kind === 'select') state.selectionSending = [];
@@ -275,6 +267,7 @@ export const cameraSlice = createSlice({
             })
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
                 setLoading(state, -1);
+                state.applyingIds = [];
                 state.error = action.error.message || 'Failed to connect to cameras';
                 state.rateChecking = false;
                 if (action.meta.arg?.kind !== 'select') return;
@@ -285,6 +278,17 @@ export const cameraSlice = createSlice({
                 state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
             })
 
+
+            // A reset, or the applied configs after a refused settings apply (camera-requests.md 1.8a)
+            .addCase(desiredConfigsSet, (state, action) => {
+                state.cameras.forEach(camera => {
+                    const config = action.payload[camera.id];
+                    if (!config) return;
+                    camera.desiredConfig = config;
+                    camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, camera.desiredConfig);
+                });
+                persistAllCameraSettings(state);
+            })
 
             // ========== Close Cameras ==========
             .addCase(stopRecording.fulfilled, (state) => {
@@ -375,5 +379,4 @@ export const {
     frameRateChosen,
     cameraDesiredConfigUpdated,
     configCopiedToAll,
-    savedSettingsCleared,
 } = cameraSlice.actions;

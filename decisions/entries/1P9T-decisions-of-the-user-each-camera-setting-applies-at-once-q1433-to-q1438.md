@@ -1,6 +1,6 @@
 # 1P9T — Decisions of the user: each camera setting applies at once, Q1433 to Q1438
 
-**Status:** accepted, 2026-12-09 (user, his words of 2026-12-09; commit to dom/ui-apply-at-once).
+**Status:** absorbed into [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#18a-each-setting-applies-at-once`](../../specs/camera-requests.md#18a-each-setting-applies-at-once), [`specs/camera-requests.md#18b-the-order-of-the-requests-camera-safety`](../../specs/camera-requests.md#18b-the-order-of-the-requests-camera-safety), 2026-12-09 (commit to dom/ui-apply-at-once; was accepted, 2026-12-09 (user, his words of 2026-12-09)).
 
 ## Decision
 

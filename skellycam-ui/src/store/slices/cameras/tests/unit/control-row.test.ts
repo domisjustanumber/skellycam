@@ -33,7 +33,7 @@ test('T-REQ-170: controlRow gives a slider with the range of the camera, its val
     const slider = { kind: 'slider', min: 0, max: 250, step: 5, value: 30 };
     assert.deepEqual(controlRow('focus', range, manual, true, false), { ...slider, disabledReason: null });
     assert.deepEqual(controlRow('focus', range, manual, false, false), { ...slider, disabledReason: 'controlNeedsOpenCamera' });
-    assert.deepEqual(controlRow('focus', range, manual, true, true), { ...slider, disabledReason: 'stopRecordingFirst' });
+    assert.deepEqual(controlRow('focus', range, manual, true, true), { ...slider, disabledReason: 'stopRecordingToChangeSettings' });
     assert.deepEqual(controlRow('gain', range, manual, true, false), { ...slider, disabledReason: null });
     assert.deepEqual(controlRow('focus', range, { ...manual, focus: 120 }, true, false), { ...slider, value: 120, disabledReason: null },
         'the desired value, else the value of the status');

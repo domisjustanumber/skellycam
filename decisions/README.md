@@ -50,7 +50,6 @@ These entries are `accepted`.
 | [4PPS](entries/4PPS-choices-of-the-answers-lane-of-q842-to-q856.md) | Choices of the answers lane that wait: the Q852 sentences (item 5) and the time of the control-read check (item 7) | accepted |
 | [2BWG](entries/2BWG-decisions-of-the-user-of-2026-12-09-q1382-to-q1403.md) | Q1382 to Q1403: the open-work limit is a hard limit; no focus or gain on Linux and macOS before phase 7; gain compare only with auto exposure off | accepted |
 | [GXE9](entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md) | Supersedes 4RBJ, AP5N: no focus write at an open without a focus value; the row shows "Auto"; T-CAP-77 is a measurement; Kiyo Pro read not true | accepted |
-| [1P9T](entries/1P9T-decisions-of-the-user-each-camera-setting-applies-at-once-q1433-to-q1438.md) | Q1433 to Q1438: each camera setting applies at once; Copy, then Update Settings; Clear becomes Reset, also for one camera; locked in a request or a recording | accepted |
 
 ### Proposed
 

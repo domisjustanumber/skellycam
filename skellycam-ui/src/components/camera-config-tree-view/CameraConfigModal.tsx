@@ -1,8 +1,7 @@
 import { AUTO_DETECT, USER_DETECT } from "@/store/slices/cameras/camera-updates";
 import React, { useEffect, useCallback } from 'react';
 import { useAppDispatch, useAppSelector, selectCameras, selectIsLoading, detectCameras } from '@/store';
-import { camerasConnectOrUpdate } from '@/store/slices/cameras/cameras-thunks';
-import { savedSettingsCleared } from '@/store/slices/cameras/cameras-slice';
+import { camerasConnectOrUpdate, resetCameraSettings } from '@/store/slices/cameras/cameras-thunks';
 import { CameraTreeItem } from './CameraTreeItem';
 import { NoCamerasPlaceholder } from './NoCamerasPlaceholder';
 import { useServer } from '@/services/server/ServerContextProvider';
@@ -70,7 +69,7 @@ export const CameraConfigModal: React.FC<CameraConfigModalProps> = ({ open, onCl
 
                     <div className="flex-1" />
 
-                    <button className="button icon-button" onClick={() => requestGuardedAction('Stop Recording & Clear Camera Settings', () => dispatch(savedSettingsCleared()))} title="Reset all cameras to default settings">
+                    <button className="button icon-button" onClick={() => requestGuardedAction('Stop Recording & Reset Camera Settings', () => dispatch(resetCameraSettings()))} title="Reset all cameras to default settings">
                         <span className="icon icon-size-20 clear-icon" />
                     </button>
 

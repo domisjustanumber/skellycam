@@ -67,7 +67,7 @@ export const CameraConfigPanel: React.FC<CameraConfigPanelProps> = ({
                 {(['focus', 'gain'] as const).map(name => (
                     <CameraConfigControl key={name} label={t(name)} showLabel
                                          row={controlRow(name, controls?.[name] ?? undefined, config, streaming, isRecording, applied)}
-                                         onChange={(v) => handleChange(name, v)}
+                                         onCommit={(v) => handleChange(name, v)}
                                          onBackToAuto={() => handleChange('focus', 'auto')} />
                 ))}
             </div>

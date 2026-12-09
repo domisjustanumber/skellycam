@@ -2,7 +2,7 @@ import { AUTO_DETECT, USER_DETECT } from "@/store/slices/cameras/camera-updates"
 import React, { useEffect, useCallback, useId, useState } from 'react';
 import { useAppDispatch, useAppSelector, selectCameras, selectConnectedCameras, selectIsLoading, detectCameras } from '@/store';
 import { camerasConnectOrUpdate, closeCameras, searchExposure } from '@/store/slices/cameras/cameras-thunks';
-import { savedSettingsCleared, displayPauseToggled, cameraErrorCleared, frameRateChosen, selectionSettled } from '@/store/slices/cameras/cameras-slice';
+import { displayPauseToggled, cameraErrorCleared, frameRateChosen, selectionSettled } from '@/store/slices/cameras/cameras-slice';
 import { selectError, selectIsPaused } from '@/store/slices/cameras/cameras-selectors';
 import { CameraTreeItem } from './CameraTreeItem';
 import { NoCamerasPlaceholder } from './NoCamerasPlaceholder';

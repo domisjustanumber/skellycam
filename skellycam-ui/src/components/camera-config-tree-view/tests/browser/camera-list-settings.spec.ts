@@ -261,7 +261,8 @@ test('T-REQ-198 Copy to N others prepares; Update Settings sends one request wit
         expect(body.camera_configs.cam1.rotation).toBe(1);
         await page.evaluate(() => window['camera-list'].releaseApply(0));
         await idle(page);
-        await expect(updateSettings(page)).toBeDisabled();
         expect((await camera(page, 'cam2'))?.desired.rotation, 'the failed camera keeps the copy').toBe(1);
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2'], {failed: ['cam2']}));  // the next live state
+        await expect(updateSettings(page)).toBeDisabled();
     });
 });

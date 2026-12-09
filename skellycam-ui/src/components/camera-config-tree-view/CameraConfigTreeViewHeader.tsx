@@ -8,8 +8,9 @@ import {
     closeCameras,
     camerasConnectOrUpdate,
     detectCameras,
+    resetCameraSettings,
 } from "@/store/slices/cameras/cameras-thunks";
-import { savedSettingsCleared, displayPauseToggled } from "@/store/slices/cameras/cameras-slice";
+import { displayPauseToggled } from "@/store/slices/cameras/cameras-slice";
 import { useTranslation } from 'react-i18next';
 import { useRecordingGuard } from '@/components/RecordingGuardProvider';
 
@@ -73,8 +74,8 @@ export const CameraConfigTreeViewHeader: React.FC<CameraConfigTreeViewHeaderProp
                     text=""
                     iconClass="minus-icon"
                     textColor="text-white"
-                    title={t("clearCameraSettings")}
-                    onClick={() => requestGuardedAction('Stop Recording & Clear Camera Settings', () => dispatch(savedSettingsCleared()))}
+                    title={t("resetAllCameraSettings")}
+                    onClick={() => requestGuardedAction('Stop Recording & Reset Camera Settings', () => dispatch(resetCameraSettings()))}
                 />
             </div>
         </div>

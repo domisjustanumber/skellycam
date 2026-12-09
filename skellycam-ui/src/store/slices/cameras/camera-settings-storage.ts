@@ -38,10 +38,6 @@ export function savePersistedCameraSettings(settings: PersistedCameraSettingsMap
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 
-export function clearPersistedCameraSettings(): void {
-    localStorage.removeItem(STORAGE_KEY);
-}
-
 /** The desired config of a detected camera from its stored settings: the defaults, then the stored fields, normalized.
  * An entry with no `focusRule: 2` loads with `focus: null`, one time (camera-requests.md 1.8 [T34V 6]). */
 export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<CameraConfig>, focusRule?: number): CameraConfig {
