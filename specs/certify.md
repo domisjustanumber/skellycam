@@ -4663,8 +4663,8 @@ adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
 (built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
 did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). The command of section 21 adds T-CERT-236 to
-T-CERT-247 (built; it merges after the Ctrl-C fix of 9.3.1). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, and open no
-real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
+T-CERT-247 (built; it merges after the Ctrl-C fix of 9.3.1). They patch `certify()` and `certify_plan()` or use the
+fakes and seams of `run.py`, and open no real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
@@ -4918,7 +4918,7 @@ tests only the self-check.
 | T-CERT-242 | 3 OS, unit (21.4). Reports with: each row `pass`; one `fail` in `checks`; one `fail` in `cleanup`; `cameras-busy` in `evidence.reasons` and each row `not-run`; `modified-tree` alone. Then an output folder that is a file; a `certify` that raises `RuntimeError`; a `certify_plan` that raises `RuntimeError`. | The exit codes 0, 1, 1, 1 and 0; then 3 with the class name of the error and the report JSON on stdout; 3 with `RuntimeError` and no file; 3 with no `certify` call. |
 | T-CERT-243 | 3 OS, unit (21.2 item 3). `full` with stdin `yes`, `no`, an empty line and a closed stdin; `quick` with a closed stdin. | Only `yes` calls `certify`; each other case exits 4 with no `certify` call and no file; the question comes after the plan and the risks; `quick` reads no stdin and runs. |
 | T-CERT-244 | 3 OS, unit (21.5 items 1 and 3). A patched `certify` that calls the installed `SIGINT` handler two times (on Windows also the `SIGBREAK` handler) and then returns a report with `cancelled` when `cancel.is_set()`. A patched `certify_plan` that raises `KeyboardInterrupt`. | After the first call `cancel.is_set()` is true and the cancel line is written one time; the second call raises nothing and does not end the process; the file is written; exit 130; after the run the old handlers are set again. The `KeyboardInterrupt` in the plan gives exit 130, no `certify` call and no file. |
-| T-CERT-245 | 3 OS, fakes (21.5 item 2). `certify` patched to call `run.run(...)` with the thread seam (`manager` with fake sources, `devices` with fakes) and the `cancel` of the command; the fake source calls the `SIGINT` handler during the quick take after a control changed. | The report has the rows of T-CERT-16: the running and the later checks `not-run` `cancelled`, `cancelled` in `evidence.reasons`, the re-check sets the changed control back; the file is written; exit 130; no thread or process is left. |
+| T-CERT-245 | 3 OS, fakes (21.5 item 2). `certify` patched to call `run.run(...)` with the thread seam (`manager` with fake sources, `devices` with fakes) and the `cancel` of the command; the fake source calls the `SIGINT` handler during the quick take after a control changed. | The report has the rows of T-CERT-16: the running and the later checks `not-run` `cancelled`, `cancelled` in `evidence.reasons`; a thread session closes its group, and the close restores each camera, so `cleanup` is empty and the report has no `notices`; each fake opens one time; the file is written; exit 130; no thread or process is left. |
 | T-CERT-246 | 3 OS, unit (21.2 item 2). `certify_plan` patched to give `total` 0 at `quick`. | "Nothing to check at level quick."; exit 0; `certify` is not called; no file. |
 | T-CERT-247 | 3 OS, unit (21.7 item 1). `skellycam certify quick` with both functions patched; `uvicorn.Server`, `skellycam.app.create_fastapi_app` and `WorkerRegistry` patched to raise. | None of them is called; exit 0. |
 
@@ -5289,7 +5289,8 @@ them on 2026-11-26: item 4 by Q843, the other items by Q844 ([ADR-88HQ](../decis
 
 ## 21. The command `skellycam certify` [9H8G]
 
-Status: built on the branch `dom/certify-cli-build`; it merges only after the Ctrl-C fix lane (21.5 item 4). The owner said on 2026-12-08: "yes, standalone skellycam certify command as a lane". The
+Status: built on the branch `dom/certify-cli-build`; it merges only after the Ctrl-C fix lane (21.5 item 4).
+The owner said on 2026-12-08: "yes, standalone skellycam certify command as a lane". The
 proposal that he agreed to was: "`skellycam certify quick|full` calls the function, prints the progress and writes the
 report JSON to a folder." The owner answered Q1351 to Q1354 on 2026-12-08: "Q1351-1354 agree". A rule with
 [U Qn] states such an answer. Each other rule of this section is a proposed choice of the agent
@@ -5341,7 +5342,8 @@ own process. It adds no HTTP route and no UI page: the routes that start a run i
    `--camera` (2.4).
 3. The consent before `full` (8.4 [U]): after the plan, the command asks one question: "Start the full run? Type yes
    to start:". Only the answer `yes` starts the run. Each other answer, and the end of the input, gives exit code 4
-   and no run. `quick` asks no question, because its `risks` is empty [C 2.6]. No option skips the question.
+   and no run. `quick` asks no question, because its `risks` is empty [C 2.6]. No option skips the question. The command writes the
+   question on stderr, so that a person sees it when stdout goes to a file. A closed stdin is the end of the input.
 4. During the run, from each progress message (9.6): one line when a new `step` starts (`... <check>`), and one line
    when a check gets its result (`[<done>/<total>] <check>: <result>`, then ` (<reason>)` when `reason` is not
    `null`). At the state `cleaning-up` the command writes "Cleaning up: the run puts the cameras back."
@@ -5365,7 +5367,9 @@ own process. It adds no HTTP route and no UI page: the routes that start a run i
 4. The command also writes the file after a cancel (21.5) and for a refused run (21.6). Such a report is not valid as
    evidence (`cancelled`, `cameras-busy`).
 5. When the write fails, the command writes the class name of the error, then the report JSON on stdout, so that the
-   result of the run is not lost. It exits with code 3.
+   result of the run is not lost. It exits with code 3. The file appears whole: the command writes a temporary file
+   and renames it, and it removes the temporary file after a failure. The command writes the file before it prints
+   the lines of 21.2 item 5, and a failed print (for example a closed pipe) changes neither the file nor the exit code.
 6. The file is the module report. It is not the report file of [C 4] (Markdown, `certify-report-<time>.md`,
    `"app": null`). skellycam has no writer of that file today (21.8).
 7. The report holds only what `certify()` gives, so the rules of 9.4 apply. The path of the file is on the console

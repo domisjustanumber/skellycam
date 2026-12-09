@@ -6,6 +6,7 @@ server, sends nothing on the network and adds no lock. `skellycam/__main__.py` i
 import argparse
 import contextlib
 import json
+import os
 import signal
 import sys
 import threading
@@ -77,18 +78,28 @@ def _print_report(report: dict) -> None:
 
 
 def _write_report(report: dict, folder: Path) -> Path:
-    """21.3: never replaces a file; `-1`, `-2`, ... before `.json` when the name exists."""
+    """21.3: never replaces a file; `-1`, `-2`, ... before `.json` when the name exists. The file appears whole:
+    the name is reserved with `x`, the text goes to a temporary name, and `os.replace` puts it on the reserved name."""
     stamp = report["created_utc"].replace("-", "").replace(":", "")
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(report, indent=1, ensure_ascii=False) + "\n"
     for number in range(10_000):
         path = folder / f"certify-report-{stamp}{f'-{number}' if number else ''}.json"
         try:
-            with open(path, "x", encoding="utf-8", newline="\n") as file:
-                file.write(text)
-            return path
+            open(path, "x").close()
         except FileExistsError:
             continue
+        temporary = path.with_name(path.name + ".tmp")
+        try:
+            with open(temporary, "w", encoding="utf-8", newline="\n") as file:
+                file.write(text)
+            os.replace(temporary, path)
+        except BaseException:
+            for leftover in (temporary, path):
+                with contextlib.suppress(OSError):
+                    leftover.unlink()
+            raise
+        return path
     raise FileExistsError(f"no free name for the report file in {folder}")
 
 
@@ -96,9 +107,11 @@ def _write_report(report: dict, folder: Path) -> Path:
 def _cancel_on_ctrl_c(cancel: threading.Event):
     """21.5 items 1 and 3: the handler sets the event. No forced exit. The old handlers come back after the run."""
     def handler(signum, frame) -> None:
-        if not cancel.is_set():
-            print(CANCEL_LINE, flush=True)
-        cancel.set()
+        first = not cancel.is_set()
+        cancel.set()  # first: a broken output must never stop the cancel or raise into the put-back step
+        if first:
+            with contextlib.suppress(Exception):
+                print(CANCEL_LINE, flush=True)
 
     signals = [s for s in (signal.SIGINT, getattr(signal, "SIGBREAK", None)) if s is not None]
     old = {s: signal.signal(s, handler) for s in signals}
@@ -132,8 +145,9 @@ def _run(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.level == "full":
         try:
-            answer = input("Start the full run? Type yes to start: ")
-        except EOFError:
+            print("Start the full run? Type yes to start: ", end="", file=sys.stderr, flush=True)  # not in a log file
+            answer = input()
+        except (EOFError, OSError, RuntimeError):  # RuntimeError: `sys.stdin` is None
             return EXIT_NOT_ACCEPTED
         except KeyboardInterrupt:
             return EXIT_CTRL_C
@@ -147,15 +161,17 @@ def _run(args: argparse.Namespace) -> int:
     except Exception as error:
         print(f"certify failed: {type(error).__name__}: {error}", file=sys.stderr)
         return EXIT_NO_FILE
-    _print_report(report)
     folder = Path(args.output_folder or Path(default_paths.get_default_skellycam_base_folder_path()) / "certify_reports")
     try:
         path = _write_report(report, folder)
     except Exception as error:
-        print(f"The report file failed: {type(error).__name__}: {error}", file=sys.stderr)
-        print(json.dumps(report, indent=1, ensure_ascii=False))
+        with contextlib.suppress(Exception):
+            print(f"The report file failed: {type(error).__name__}: {error}", file=sys.stderr)
+            print(json.dumps(report, indent=1, ensure_ascii=False))
         return EXIT_NO_FILE
-    print(f"Report file: {path}")
+    with contextlib.suppress(Exception):  # a closed output (`| head`) must not change the code or lose the file
+        _print_report(report)
+        print(f"Report file: {path}")
     if cancel.is_set():
         return EXIT_CTRL_C
     failed = any(row["result"] == "fail" for row in report["checks"] + report["cleanup"])
