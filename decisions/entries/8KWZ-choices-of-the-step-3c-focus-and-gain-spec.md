@@ -1,6 +1,18 @@
 # 8KWZ — Choices of the step 3c focus and gain spec
 
-**Status:** proposed, 2026-12-08 (agent; spec lane of step 3c; revised after the design reviews and ADR-AP5N).
+**Status:** absorbed into
+[`specs/windows-capture.md#1151-the-controls`](../../specs/windows-capture.md#1151-the-controls),
+[`specs/windows-capture.md#1152-focus-at-the-open-item-1`](../../specs/windows-capture.md#1152-focus-at-the-open-item-1),
+[`specs/windows-capture.md#1153-focus-at-the-close`](../../specs/windows-capture.md#1153-focus-at-the-close),
+[`specs/windows-capture.md#1154-manual-focus-config-api-and-status`](../../specs/windows-capture.md#1154-manual-focus-config-api-and-status),
+[`specs/windows-capture.md#1155-gain-item-2`](../../specs/windows-capture.md#1155-gain-item-2),
+[`specs/windows-capture.md#1156-white-balance-and-power-line-frequency-read-only`](../../specs/windows-capture.md#1156-white-balance-and-power-line-frequency-read-only),
+[`specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain`](../../specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain),
+[`specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2`](../../specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2),
+[`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api),
+[`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui),
+[`specs/certify.md#53-skellycam-auto-u-a-13`](../../specs/certify.md#53-skellycam-auto-u-a-13),
+2026-12-09 (commit to dom/answers-q1462; items 3, 22 and 36 as changed by [ADR-T34V](T34V-choices-of-the-auto-focus-stays-on-spec.md), which also gives `focus` of item 8 the value `"auto"`; the items "Decided by the user" are rules of [ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md); was accepted, 2026-12-09 (user, Q1465 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-08 (agent; spec lane of step 3c; revised after the design reviews and ADR-AP5N)).
 
 ## Decision
 

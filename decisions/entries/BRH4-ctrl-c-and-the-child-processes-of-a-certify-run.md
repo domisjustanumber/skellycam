@@ -1,7 +1,8 @@
 # BRH4 — Ctrl-C and the child processes of a certify run
 
-**Status:** proposed, 2026-12-08 (agent of the spec lane `dom/certify-ctrlc`, after the design review; the owner
-decided only Q1351).
+**Status:** absorbed into
+[`specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4`](../../specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4),
+2026-12-09 (commit to dom/answers-q1462; rule 10 of 9.3.1 states the open work of Q1364 and Q1369; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-08 (agent of the spec lane `dom/certify-ctrlc`, after the design review; the owner decided only Q1351)).
 
 ## Decision
 

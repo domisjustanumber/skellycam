@@ -1,6 +1,8 @@
 # 9H8G — Choices of the standalone certify command
 
-**Status:** proposed, 2026-12-08 (agent of the spec lane `dom/certify-cli`; the owner agreed only to the words below).
+**Status:** absorbed into
+[`specs/certify.md#21-the-command-skellycam-certify-9h8g`](../../specs/certify.md#21-the-command-skellycam-certify-9h8g),
+2026-12-09 (commit to dom/answers-q1462; Q1351 is complete: the Ctrl-C lane merged first; 21.8 states the open work of Q1352; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-08 (agent of the spec lane `dom/certify-cli`; the owner agreed only to the words below)).
 
 ## Decision
 

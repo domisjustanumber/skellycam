@@ -1,6 +1,6 @@
 # T34V — Choices of the spec of auto focus that stays on at the open
 
-**Status:** proposed, 2026-12-09 (agent; spec lane of [ADR-GXE9](GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md); revised after the design review and Q1424 to Q1427).
+**Status:** accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md); commit to dom/answers-q1462; was proposed, 2026-12-09 (agent; spec lane of [ADR-GXE9](GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md); revised after the design review and Q1424 to Q1427)). It stays accepted: no absorb document states the rule of item 12 that a source gives 5 values or None for each control of `control_ranges()`. The last bullet of `specs/windows-capture.md` 11.5.4 contradicts item 16.
 
 ## Decision
 

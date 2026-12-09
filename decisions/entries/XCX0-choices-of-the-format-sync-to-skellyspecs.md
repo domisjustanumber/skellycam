@@ -1,9 +1,6 @@
 # XCX0 — Choices of the format sync to skellyspecs
 
-**Status:** proposed, 2026-12-09 (agent; waits for the user. Items 1 to 3 and 7 are the choices of the lane of
-Q1123 and Q1124 of [ADR-CY2V](CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md), branch
-`dom/format-sync-2`, 2026-12-02. Item 6 is a choice of the lane that built the rule of
-[ADR-H606](H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md), branch `dom/old-name-takes`.)
+**Status:** accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md); commit to dom/answers-q1462; was proposed, 2026-12-09 (agent; waits for the user. Items 1 to 3 and 7 are the choices of the lane of Q1123 and Q1124 of [ADR-CY2V](CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md), branch `dom/format-sync-2`, 2026-12-02. Item 6 is a choice of the lane that built the rule of [ADR-H606](H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md), branch `dom/old-name-takes`.)). It stays accepted: no absorb document states item 7 for section 18 of `recorder.md` (its sentences keep the old name). Items 4 and 5 are void, and item 6 is complete.
 
 ## Decision
 

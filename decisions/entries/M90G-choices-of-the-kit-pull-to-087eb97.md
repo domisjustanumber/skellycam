@@ -1,6 +1,6 @@
 # M90G — Choices of the kit pull to 087eb97
 
-**Status:** proposed, 2026-12-09 (agent; waits for the user).
+**Status:** done, 2026-12-09 (commit to dom/answers-q1462; each item is a complete action of the pull, `kit.toml` holds the value of item 4, and [ADR-YA3T](YA3T-choices-of-the-kit-pull-to-d2c1daf.md) took a newer kit; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-09 (agent; waits for the user)).
 
 ## Decision
 
