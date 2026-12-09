@@ -12,6 +12,7 @@ The answers of the user, word for word:
 - "Otherwise Q1243-1252 agree"
 - "Q1261 yes"
 - "Q1291 b" (a later answer of the same day; rule 4)
+- "Q1320 - Q1322 agree"
 
 The rules:
 
@@ -41,6 +42,14 @@ The rules:
    its scheduled time, as a hardware timestamp does, (c) a longer window for the rate, (d) T-PRV-43 alone under
    the exclusive lock. The user chose (b). No test, limit or tolerance changed. The user also confirmed the rule of
    [ADR-SV00](SV00-decision-of-the-user-on-docs-files-in-a-mixed-change.md) to the supervisor of the lanes.
+
+6. **Q1320 to Q1322.** A lane made a table of the 63 proposed entries: what each decides, if it is built, and a
+   recommendation. The user accepted the 41 routine entries on that table, not item by item (Q1320). FS8V, AT04, 8KWZ
+   and 0XH1 stay proposed until their work is built and the user tested it (Q1321). The supervisor brings 18 entries
+   to the user later, as one short question for each: Z7F3, 13D4, K9S3, 31CX, D2P6, G46F, 590X, VV21, AV1N, 241P,
+   XCX0, SE4P, 5PZ6, 3SRX, FC1C, HQE5, 9GHT and 4PPS (Q1322).
+   The status of an accepted entry changes in the commit that absorbs it: the read path of the log has no room
+   for 41 more accepted entries.
 
 ## Reason
 
