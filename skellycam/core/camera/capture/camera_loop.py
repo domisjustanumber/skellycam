@@ -673,7 +673,9 @@ class CameraLoop:
                 search.set_done(value, returned_ns, error, readback)
                 if isinstance(value, dict) and "exposure" in value:
                     # 1.3d item 3: a gain trial takes the 10th frame after the set returned, so the frames that the loop
-                    # took before it read this reply count (no brightness: none of them is the 10th)
+                    # took before it read this reply count. The loop keeps no image of them: when the 10th frame is one
+                    # of them (a reply later than 9 frames), the next frame measures, as after a frame that does not
+                    # decode (1.3 item 2.3)
                     for sfn, arrival_ns in [frame for frame in self.recent_frames if frame[1] > returned_ns]:
                         search.frame(sfn, arrival_ns, lambda: None)
                 continue
@@ -694,11 +696,12 @@ class CameraLoop:
                 name = next(n for n in value if readback.get(n) != value[n]) if isinstance(value, dict) else None
                 text = (f"{name} {value[name]} read back as {readback.get(name)}" if name
                         else f"exposure {value} read back as {readback}")
-            if search.result["state"] == "done":
+            then = None if search.result["state"] == "done" else text  # the set of the held value after a failure
+            if then is None:
                 search.fail("set-failed" if error else "readback-differs", text)
             held = search.final_set(self.search_before["exposure"])  # 1.3d item 8: with `gain_before`
-            if value == held:  # the held value failed too: the camera keeps what it has
-                self._end_search(self.search_final_ns)
+            if value == held:  # the held value failed too: no retry; the config and the text give what the camera has
+                self._end_search(self.search_final_ns, held_failed=(value, None if error else readback, then))
                 return
             self.search_final, self.search_final_ns = held, perf_counter_ns()
             self.control.requests.put(("search", held))
@@ -719,28 +722,44 @@ class CameraLoop:
             self.search_final_ns = perf_counter_ns()
             self.control.requests.put(("search", self.search_final))
 
-    def _end_search(self, after_ns: int) -> None:
+    def _end_search(self, after_ns: int, held_failed: tuple | None = None) -> None:
         """The config holds the result, or its fields of before the search after a failure; then the check of 10.2
         from `after_ns`: the time read just before the last set went to the control thread when that set answered
-        [ADR-JWZ1], or the time-out when it gave no answer [ADR-0R76]."""
+        [ADR-JWZ1], or the time-out when it gave no answer [ADR-0R76]. `held_failed`: (the set, its read-back or None
+        after an error, the text of its failure or None when it was the first failure) when the set of the held value
+        failed (1.3d item 8)."""
         search, before = self.search, self.search_before
         self.search = None
         result = search.result
         gain = result.get("gain")
-        if result["state"] == "done":  # 1.3d item 5: the chosen gain, or the gain of before with no gain result
+        # 1.3d items 1 and 8: a last set that holds the gain holds `gain_before`, the gain of the read, not of the config
+        kept_gain = before["gain"] if search.gain_range is None else search.gain_before
+        if result["state"] == "done":  # 1.3d item 5: the chosen gain, or `gain_before` with no gain result
             self.config = self.config.model_copy(update=dict(
                 exposure_mode="AUTO", exposure=result["chosen"], exposure_found_at_fps=self.reference_rate,
-                gain=before["gain"] if gain is None else gain))
+                gain=kept_gain if gain is None else gain))
             texts = [("add_light", add_light_text(self.camera_id, self.reference_rate, result["trials"]))
                      ] if result["add_light"] else []
         else:  # [GEH0]: AUTO stays the stored mode; the camera keeps its held values
-            self.config = self.config.model_copy(update=dict(exposure_mode="AUTO", exposure=before["exposure"],
+            exposure, text = before["exposure"], failed_text(self.camera_id, search.detail, before["exposure"])
+            if held_failed is not None:  # no retry: the config and the text give the values of the read-back
+                asked, got, then = held_failed
+                asked = asked if isinstance(asked, dict) else {"exposure": asked}
+                got = got if got is None or isinstance(got, dict) else {"exposure": got}
+                detail = search.detail if then is None else f"{search.detail}; then {then}"
+                if got is not None and None not in got.values():
+                    exposure, kept_gain = got["exposure"], got.get("gain", kept_gain)
+                    end = f"The exposure is {exposure}" + (f" and the gain is {got['gain']}" if "gain" in got else "")
+                    text = f"Camera {self.camera_id}: the exposure search failed: {detail}. {end}."
+                else:  # no read after the failure: the config keeps the held values, which the next open sets
+                    text = (f"Camera {self.camera_id}: the exposure search failed: {detail}. The camera did not "
+                            f"confirm {_controls_text(asked)}.")
+            self.config = self.config.model_copy(update=dict(exposure_mode="AUTO", exposure=exposure,
                                                              exposure_found_at_fps=before["exposure_found_at_fps"],
-                                                             gain=before["gain"]))
-            texts = [("exposure_search_failed", failed_text(self.camera_id, search.detail, before["exposure"]))]
-        if search.gain_reason is not None:  # 1.5 [8KWZ 21]: the text gives the gain after the last set
-            texts.append(("gain_search_failed", gain_failed_text(
-                self.camera_id, search.gain_detail, search.gain_before if gain is None else gain)))
+                                                             gain=kept_gain))
+            texts = [("exposure_search_failed", text)]
+        if result.get("gain_reason") is not None:  # 1.5 [8KWZ 21]: the text gives the gain after the last set
+            texts.append(("gain_search_failed", gain_failed_text(self.camera_id, search.gain_detail, self.config.gain)))
         for _, text in texts:
             logger.warning(text)
         self._replace_warnings(SEARCH_WARNINGS, [

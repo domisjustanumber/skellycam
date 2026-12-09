@@ -23,7 +23,7 @@ those specs (1.10, 2.9, 3.7, 8.2) [ADR-FC1C](../decisions/entries/FC1C-choices-o
 Note of 2026-12-08 (gain in the search and the focus and gain controls of the UI, step 3c,
 [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
 [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 1.3d is
-new (gain in the search). Sections 1.3b, 1.5 and 1.8 are changed. The tests T-REQ-161 to T-REQ-181 are new (1.11).
+new (gain in the search). Sections 1.3b, 1.5 and 1.8 are changed. The tests T-REQ-161 to T-REQ-187 are new (1.11).
 The camera side of focus and gain is in [`windows-capture.md`](windows-capture.md) 11.5. A mark [8KWZ n] is item n
 of ADR-8KWZ. A mark [AP5N n] is rule n of [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md), the answers of the user.
 
@@ -180,6 +180,9 @@ with the guard of the frame rate [E2]:
 2. For each value:
    1. Set the value (a bounded call of [cap 6.6]).
    2. Wait for 10 delivered frames that arrived after the set call returned, as sfn26 [Q4].
+      A known difference: the code of today (`camera_loop.py`) takes the 11th frame in phase 1, because the loop
+      reads the reply of a set one frame late. A later lane decides (lane 3c-C2, 2026-12-08). The gain walk of 1.3d
+      counts the frames that the loop took before it read the reply, so it takes the 10th frame.
    3. Brightness: the mean of all pixels of the decoded image of the 10th frame, as sfn26
       (`np.mean`, all channels). A JPEG frame is decoded for this one time.
    4. Rate: the formula of [cap 10.1], `(s_b - s_a) / (t_b - t_a)`, from the 10th frame (a) to the
@@ -361,10 +364,10 @@ The limits [B3]:
 - Each wait of the main process uses `PARENT_WAIT_LIMIT_S` (30 s, `camera_group.py`): the wait of
   the apply above and the waits of the reopen of the fall back of 2.4, which waits as an apply. A camera
   process that gives no answer in that time is `failed` by `_give_up`, as today [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
-  The wait of the endpoint of 1.5 for the end of each search uses `SEARCH_WAIT_LIMIT_S` (35 s: the search
-  limit of 20 s, two bounded set calls of 5 s and 5 s of margin). At that limit, a camera whose process is
-  alive and still `adjusting` is not marked `failed`; its result comes through the live status [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
-  (Step 3c, 2026-12-08.) With the gain phase of 1.3d, `SEARCH_WAIT_LIMIT_S` is 40 s: 5 s more for `GAIN_LIMIT_S`.
+  The wait of the endpoint of 1.5 for the end of each search uses `SEARCH_WAIT_LIMIT_S` (40 s: the search
+  limit of 20 s, `GAIN_LIMIT_S` of 5 s of 1.3d, two bounded set calls of 5 s and 5 s of margin). At that limit, a
+  camera whose process is alive and still `adjusting` is not marked `failed`; its result comes through the live
+  status [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
 - A client that waits for the end of a search waits until no camera is `adjusting` or `checking`. It
   must allow 25 s from the apply response, at 30 fps and at 60 fps: the search limit of 20 s holds at
   each rate, and the check takes about 2.5 s at 30 fps and 1.3 s at 60 fps. The clock starts at the
@@ -479,7 +482,9 @@ below its minimum, or whose step is 0 or less, gives no gain control. This is no
 
 The search of a camera with a gain control:
 
-1. **The gain floor.** The search keeps `gain_before`, the gain of the read just before the floor. Before the
+1. **The gain floor.** The search keeps `gain_before`, the gain of the last read of the controls (`controls_state`
+   of `camera_loop.py`, new after each open, each set of the search, each live change and each read of 1 s), a
+   choice of the agent (lane 3c-C2). Before the
    first exposure value, the search sets the gain to the low end of its range
    (`gain_min`) as a manual value, in one set of its own on the control thread. Thus each exposure trial
    measures the light at the lowest gain. The limit of 20 s of 1.3 item 6 starts at this set [8KWZ 19].
@@ -535,6 +540,13 @@ The search of a camera with a gain control:
      exposure and `gain_before` (item 1), with the warning `exposure_search_failed`, so that the camera is not left
      at the gain floor [8KWZ 26]. Phase 2 does not run. `gain_before` is the held gain when the open set it.
    - A phase 2 failure keeps `gain_min`, not `gain_before`: the exposure of phase 1 was chosen at `gain_min`.
+   - The set of the held values fails too (an error, or a read-back that differs): the search ends, with no
+     retry. After a read-back, the config and the status hold the exposure and the gain of the read-back, and the
+     text names them. After an error no read follows, so the code does not know the values: the config keeps the
+     held values, which the next open sets, and the text says that the camera did not confirm them. The texts are
+     in 1.5. This is a choice of the agent (lane 3c-C2); a retry is a question for the user.
+   - The config stores the gain that the last set holds: `gain_before` when there is no gain result. The
+     warning `gain_search_failed` comes also after item 5 (lane 3c-C2).
    - A hang of a set: 1.3 item 7 ([cap 6.6]).
 9. **The held values** (1.3a). `exposure` and `gain` are held together. `HELD_FIELDS` of `camera_loop.py` gets
    `gain`. An open in `AUTO` sets the held gain as a manual value at step 5 of [cap 9.1], after the held
@@ -610,7 +622,7 @@ POST /camera/group/exposure/auto
   `{"camera_ids": ["a1b2"]}` limits it to those cameras ("Search again"). A camera ID that is not
   selected gets HTTP 422.
 - It sets each camera to `AUTO` and runs the search on each, at the same time. It returns when each
-  search has ended, and it waits at most `SEARCH_WAIT_LIMIT_S` (35 s; 40 s with the gain phase of 1.3d) for that (1.3b) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
+  search has ended, and it waits at most `SEARCH_WAIT_LIMIT_S` (40 s) for that (1.3b) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
 - Response 200:
 
   ```json
@@ -629,6 +641,8 @@ POST /camera/group/exposure/auto
   `{"gain": <value>, "brightness": <mean>}` in the order of the walk) and `gain_reason` (null, or `set-failed`,
   `readback-differs` or `timed-out` for a failed gain phase). For a camera with no gain control they are null, `[]`
   and null. A failed gain floor gives `gain_reason` `set-failed` or `readback-differs` and `gain` null [8KWZ 21].
+- The `warnings` of the response hold the warnings of the search of each searched camera: `add_light`,
+  `exposure_search_failed` and `gain_search_failed` (`SEARCH_WARNINGS` of `camera_loop.py`, lane 3c-C2).
 - HTTP 409: no camera group runs; a recording runs [D36]; a search runs; a camera is `starting`,
   `waiting` or `adjusting`. The detail names each camera and its state [cap 8.3].
 - A camera in `checking` is allowed: its check stops, and the search starts [A11].
@@ -705,7 +719,10 @@ camera, so they stay [H5]:
 The text of `exposure_search_failed` names the reason: `no exposure from -12 to -5 is in the range of
 the camera (-4 to 3)` or `no exposure from -12 to -5 could be set on the camera` (`no-value-in-range`) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md), `no exposure from -11 to -5 keeps 30 fps` with the first and
 the last value that the search tried (`no-value-kept-rate`), `the camera refused exposure -9 (<error text>)` (`set-failed`), `exposure -9
-read back as -8` (`readback-differs`), `it took more than 20 s` (`timed-out`). `camera-closed` gives
+read back as -8` (`readback-differs`), `it took more than 20 s` (`timed-out`). When the set of the held values
+fails too (1.3d item 8), the detail adds `; then <the failure of that set>`, and the last sentence names the values
+of the read-back, `The exposure is -8 and the gain is 0.`, or after an error says `The camera did not confirm
+exposure -8 and gain 20.` (lane 3c-C2). `camera-closed` gives
 no warning, because the camera closes [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
 
 The search response carries them. For a search that an apply starts, the live state carries them
@@ -1458,7 +1475,7 @@ the text of a slow camera.
 | T-REQ-165 | unit | Step 3c, 1.3d. Phase 2 with (1) a set error at the third gain value; (2) a read-back that differs; (3) no 10th frame within 5 s of the first gain set (a virtual clock). | `state` `done` with the exposure of phase 1; the last set holds that exposure and gain 0; `gain_reason` `set-failed`, `readback-differs`, `timed-out`; the warning `gain_search_failed` with the text of 1.5. |
 | T-REQ-166 | fake | Step 3c, 1.3d. One fake with a gain range, in `AUTO`, held exposure -8 and held gain 20; connect. | Step 5 of [cap 9.1] sets -8, then gain 20; the search sets gain 0 first; each gain trial takes the 10th frame after its set returned; at the end the live state holds `exposure`, `gain` and `exposure_found_at_fps`, and the status `exposure_search` has `gain` and `gain_trials`. A second fake whose search fails (each value slow) sets -8 and gain 20 again. |
 | T-REQ-167 | fake | Step 3c, 1.3d. A fake with a gain range whose set of the gain floor returns an error. Prevents: a gain failure that changes the exposure search. | The exposure sets and the choice are those of the same fake with no gain control; the warning `gain_search_failed`; `gain_reason` `set-failed`; no other gain set. A mutation target of the camera-safety review. |
-| T-REQ-168 | fake | Step 3c, 1.3d. A fake with a gain range in `MANUAL` -7, `gain: 4`; then a switch to `AUTO`; then a switch back to `MANUAL`. | `MANUAL`: no search, gain 4. `AUTO`: the search with gain runs. Back to `MANUAL`: one live set of the exposure and the gain of the held values; no search. |
+| T-REQ-168 | fake | Step 3c, 1.3d. A fake with a gain range in `MANUAL` -7, `gain: 4`; then a switch to `AUTO`; then a switch back to `MANUAL`. | `MANUAL`: no search, gain 4. `AUTO`: the search with gain runs. Back to `MANUAL` with the held values: one live set of the exposure, and no gain set, because the gain already equals the held value (as [cap 11.5.4] and T-CAP-283); no search. This reading is a choice of the agent (lane 3c-C2). |
 | T-REQ-169 | fake | Step 3c, 1.3d. As T-REQ-03 (the C922 pattern at 60 fps) with a gain range; then a fake whose search keeps no value at 60. | First: the result -7, then the gain walk; the check of [cap 10.2] runs after it. Second: the fall back of 2.4 as before; the text of `rate_fallback` has no gain. |
 | T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. |
 | T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32. | Equal, not equal, equal. |
@@ -1472,6 +1489,12 @@ the text of a slow camera.
 | T-REQ-179 | fake | Step 3c, 1.3d item 8. As T-REQ-178 with a good phase 1, but the last set of the search returns an error. | The camera gets the held exposure -8 and gain 20 again; the warning `exposure_search_failed`; the gain is not left at 0. A mutation target of the camera-safety review. |
 | T-REQ-180 | unit | Step 3c, 1.3d item 5. The last set of the search reads back the chosen exposure and a gain 4 away from the chosen gain. | `state` `done` with the chosen exposure; `gain_reason` `readback-differs`; the warning `gain_search_failed`; the config holds the gain of the read-back. |
 | T-REQ-181 | ui-unit | Step 3c, 1.8. The connect request of stored settings with `focus: 300` for a camera whose status gives focus 0 to 250, step 5, and with `gain: 8` for a camera whose status gives gain absent. | The request sends `focus: 250` and `gain: null`. |
+| T-REQ-182 | fake | Step 3c, 1.3d item 8, through the loop. The walk of T-REQ-166; its set of gain 48 returns an error. | No later walk set; the last set holds the chosen exposure and `gain_min`; `state` `done`, `gain_reason` `set-failed`; the camera and the config hold that exposure and `gain_min`; the warning `gain_search_failed`; `add_light` of phase 1. A mutation target of the camera-safety review. |
+| T-REQ-183 | fake | Step 3c, 1.3d items 7 and 8, through the loop. The walk of T-REQ-166; after its first set the fake delivers 1 fps (a virtual clock), so phase 2 passes `GAIN_LIMIT_S`. | As T-REQ-182, with `gain_reason` `timed-out` and the text `it took more than 5 s`. |
+| T-REQ-184 | fake | Step 3c, 1.3d item 5, through the loop. The last set of the walk of T-REQ-166 reads back the chosen exposure and another gain. | No set after it; `state` `done` with the chosen exposure; `gain_reason` `readback-differs`; the camera and the config hold the gain of the read-back; the warning `gain_search_failed` gives that gain. A mutation target of the camera-safety review. |
+| T-REQ-185 | fake | Step 3c, 1.3d item 8, through the loop. The last set of the walk of T-REQ-166 reads back another exposure. | The search fails with `readback-differs`; the held set (the held exposure and `gain_before`) follows; the camera and the config hold them; the warning `exposure_search_failed`. A mutation target of the camera-safety review. |
+| T-REQ-186 | fake | Step 3c, 1.3d items 1 and 8, 1.5. After a search, the camera moves its gain, and the read of the controls gives the new gain. The button starts a search whose gain floor returns an error. | The last set holds `gain_before`, the gain of the read; the config holds that gain, not the gain of the config before the search; the response of the button and the status have the warning `gain_search_failed`. |
+| T-REQ-187 | fake | Step 3c, 1.3d item 8. A search that fails, and whose held set fails too: (1) the set reads back another gain; (2) the set returns an error. | No retry. (1) The config and the status hold the values of the read-back, and the text of `exposure_search_failed` names them. (2) The text says that the camera did not confirm the held values; the config holds the held values. |
 
 ## 2. Part 2: one frame rate for all cameras
 
