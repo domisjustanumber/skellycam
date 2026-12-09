@@ -185,7 +185,7 @@ def test_t_cert_27_versions_the_tree_and_a_part_of_the_cameras(monkeypatch, tmp_
 
 
 # ---------------------------------------------------------------------------
-# Step 3: `details.not_built`, no `same-model` row, the plan total with `session:exit` (3.6.1, 3.6.3)
+# Step 3: `details.not_built`, no `same-model` row, the exact plan total (3.6.1, 3.6.3; U Q1429)
 # ---------------------------------------------------------------------------
 
 def plan_options(tmp_path):
@@ -217,7 +217,7 @@ def test_t_cert_91_a_check_with_no_code_has_no_row(monkeypatch, tmp_path, level)
     assert not [c for c in report["checks"] if c["name"] in no_code]
     assert not [c for c in report["checks"] if c["reason"] == "same-model"]
     assert not [name for name in plan["details"]["checks"] if name in no_code]
-    assert plan["total"] == len(plan["details"]["checks"]) + 1 == len(report["checks"]) + 1  # with `session:exit`
+    assert plan["total"] == len(plan["details"]["checks"]) == len(report["checks"])  # no `session:exit` [U Q1429]
     if level == "quick":  # Q822: with the quick checks of 3.6.11 and 3.6.12
         assert not_built == {"camera": ["records:mkv-opens"], "run": [
             "group:in-step", "group:open", "report:rules", "self:hang-100ms:gap", "self:hang-100ms:hard-end",
@@ -237,10 +237,10 @@ def test_t_cert_91_a_check_with_no_code_has_no_row(monkeypatch, tmp_path, level)
 
 
 @pytest.mark.parametrize("session, hang", [("thread", False), ("thread", True), ("child", False)])
-def test_t_cert_103_the_plan_total_counts_session_exit(monkeypatch, tmp_path, session, hang):
-    """T-CERT-103, 3.6.1: the plan counts `session:exit`; with a clean exit there is no `session:exit` row and the
-    last `done` equals `total`; with a hang at the exit the row is `record-only` `hung-at-exit` and `done` equals
-    `total`; no message has `done` above `total`. The `child` case runs the real session child (no `manager`): it
+def test_t_cert_103_the_plan_total_counts_no_session_exit(monkeypatch, tmp_path, session, hang):
+    """T-CERT-103, 3.6.1 [U Q1429, C 2.6]: the plan does not count `session:exit`; with a clean exit there is no
+    `session:exit` row and the last `done` equals `total`; with a hang at the exit the row is `record-only`
+    `hung-at-exit`, `done` does not count it and equals `total`; no message has `done` above `total`. The `child` case runs the real session child (no `manager`): it
     must end by itself within `EXIT_LIMIT_S` after its result, so it gets no `session:exit` row."""
     run = product(RUN)
     if hang:
@@ -257,13 +257,53 @@ def test_t_cert_103_the_plan_total_counts_session_exit(monkeypatch, tmp_path, se
             plan = run.plan("quick", devices=app.factory.device_infos(), **plan_options(tmp_path))
             report = run_with(app, tmp_path, progress=messages.append)
     assert_valid(report)
-    assert plan["total"] == len(plan["details"]["checks"]) + 1
+    assert plan["total"] == len(plan["details"]["checks"]) == len(report["checks"]) - (1 if hang else 0)
     exit_row = by_name(report).get("session:exit")
     if hang:
         assert (exit_row["result"], exit_row["reason"]) == ("record-only", "hung-at-exit")
     else:
         assert exit_row is None, f"the session child did not end after its result: {exit_row}"
     assert messages[-1]["state"] == "done" and messages[-1]["done"] == messages[-1]["total"] == plan["total"]
+    assert all(m["done"] <= m["total"] for m in messages if m["total"] is not None)
+
+
+@pytest.mark.parametrize("level", ["quick", "full"])
+@pytest.mark.parametrize("count", [0, 1, 4])
+def test_t_cert_264_the_plan_total_is_the_count_of_the_rows_of_a_clean_run(monkeypatch, tmp_path, level, count):
+    """T-CERT-264, 3.6.1, 9.1 [U Q1429; C 2.6, C 2.7]: with 0, 1 and 4 fakes, `total` of the plan is the count of the
+    rows of `checks` of a clean run, and `details.checks` names them in the same order; no `session:exit` row; the
+    last `done` equals `total` in each case. With 0 cameras quick checks nothing [U Q1458]: `total` 0, no row, a last
+    `done` of 0 and `no-camera`."""
+    messages = []
+    with capture_app(monkeypatch, [good() for _ in range(count)]) as app:
+        devices = app.factory.device_infos()[:count]
+        plan = product(RUN).plan(level, devices=devices, **plan_options(tmp_path))
+        report = run_with(app, tmp_path, level=level, devices=devices, progress=messages.append)
+    assert_valid(report)
+    names = [c["name"] for c in report["checks"]]
+    assert plan["details"]["checks"] == names, (plan["details"]["checks"], names)
+    assert "session:exit" not in names and messages[-1]["state"] == "done"
+    assert plan["total"] == len(names) == messages[-1]["done"] == messages[-1]["total"]
+    if count == 0 and level == "quick":
+        assert names == [] and "no-camera" in report["evidence"]["reasons"]
+
+
+@pytest.mark.parametrize("level", ["quick", "full"])
+def test_t_cert_264_a_failed_detection_writes_its_rows(monkeypatch, tmp_path, level):
+    """T-CERT-264, 3.6.1 [U Q1458]: a detection that fails is an event. The run with no camera writes `detect` `fail`
+    and the other rows of its level, and the last `done` equals the `total` of the run, the count of those rows."""
+    run = product(RUN)
+    monkeypatch.setattr(run, "_detect", lambda *args, **kwargs: (
+        dict(name="detect", result="fail", reason="crashed"), []))
+    messages = []
+    (tmp_path / "recordings").mkdir(exist_ok=True)
+    report = run.run(level, messages.append, **paths(tmp_path))
+    assert_valid(report)
+    names = [c["name"] for c in report["checks"]]
+    assert names[0] == "detect" and (by_name(report)["detect"]["result"], by_name(report)["detect"]["reason"]) == (
+        "fail", "crashed"), names
+    assert messages[-1]["state"] == "done" and messages[-1]["done"] == messages[-1]["total"] == len(names), (
+        messages[-1], names)
     assert all(m["done"] <= m["total"] for m in messages if m["total"] is not None)
 
 
@@ -501,7 +541,8 @@ def test_the_failure_facts_of_a_b1_row():
 
 
 def test_done_equals_total_after_a_refused_run(monkeypatch, tmp_path):
-    """3.6.1, ADR-0Z6Q item 10: a run that an open camera group refuses ends with `done` equal to `total`."""
+    """3.6.1 [U Q1429]: a run that an open camera group refuses ends with `done` equal to `total`, the count of its
+    rows (no `session:exit`)."""
     manager_module = product("skellycam.core.camera_group.camera_group_manager")
     monkeypatch.setattr(manager_module, "_CAMERA_GROUP_MANAGER", type("M", (), {"camera_groups": {"g": 1}})())
     factory = FakeSourceFactory([good()])
@@ -511,7 +552,7 @@ def test_done_equals_total_after_a_refused_run(monkeypatch, tmp_path):
     assert_valid(report)
     assert "cameras-busy" in report["evidence"]["reasons"]
     last = messages[-1]
-    assert last["state"] == "done" and last["done"] == last["total"] == len(report["checks"]) + 1
+    assert last["state"] == "done" and last["done"] == last["total"] == len(report["checks"])
 
 
 def test_the_default_build_file_path(installed_with_no_build_file):

@@ -65,6 +65,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [SW0V](entries/SW0V-choices-of-the-apply-at-once-lane.md) | Apply at once: the box is the only settings UI, release triggers, one lock, no queue, a lost server ends the lock, Reset keeps ticks and rate | `skellycam_ui` | proposed |
 | [01TC](entries/01TC-t-cap-78-goes-back-to-auto-focus-for-a-camera-opened-with-auto-focus-on.md) | T-CAP-78: a camera opened with auto focus on gets the focus minimum, then `"auto"`; the guard compares with the config, not the read | none | proposed |
 | [YA3T](entries/YA3T-choices-of-the-kit-pull-to-d2c1daf.md) | Kit pull to d2c1daf: "Way of work" in `AGENTS.md` (lanes, permanent worktrees, camera-safety work), local "Worktrees" section out | none | proposed |
+| [SPZ0](entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md) | Q1428, Q1429, Q1458 lane: pin c6a0518, no `session:exit`, rows of a failed detection, both forms of step 2, the word `Mac` | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

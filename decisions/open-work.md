@@ -86,8 +86,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
     ([ADR-H2A0](entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
     [ADR-BW5M](entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps 5 and 8
     are built in part (3.6.7). Open points: 3.6.14 (Q1177).
-  - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built: the
-    camera-name order of rule 16 of C 6, the exact `total`, `package.dependencies`. Not checked: C 5.6 and C 5.8
+  - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built:
+    `package.dependencies`. Not checked: C 5.6 and C 5.8
     for each check. The owner decides.
   - `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code
     makes `group:take-300:*`. The code is behind the spec; the spec does not mark it not built (2026-12-08).

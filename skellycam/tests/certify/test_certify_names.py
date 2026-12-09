@@ -52,7 +52,7 @@ def name_of(text, terms=TERMS, vendor=0x1234, product_id=0x5678, display="Displa
     ("كاميرا ويب", "كاميرا ويب"),
     ("वेबकैम", "वेबकैम"),
     ("Came\u0301ra", "Caméra"),
-    ("Web\u202ecam HD", "Webcam HD"),
+    ("Web\u202ecam HD", "Web cam HD"),  # rule 16 of C 6: a space for a direction control [U Q1428]
     ("Web\u200bcam", REFUSED),  # U+200B is Cf, not a direction control
     ("Logit\u0435ch", REFUSED),  # a Cyrillic letter in a Latin word
     ("Cam <x>", REFUSED),
@@ -92,6 +92,8 @@ def test_t_cert_94_the_user_name_and_the_host_name(firmware):
     ("FaceTime HD Camera", "Mac built-in camera"),
     ("iMac Kamera", "Mac built-in camera"),
     ("Continuity Camera", "iPhone used as camera"),
+    ("Anna's Mac", "Mac built-in camera"),  # `Mac`: an example word of rule 16 of C 6 [ADR-SPZ0]
+    ("Mac Camera", "Mac built-in camera"),
 ])
 def test_t_cert_94_the_apple_words_give_a_fixed_class(firmware, text, expected):
     """T-CERT-94, rule 2: an Apple word as a whole word of the firmware text gives the class; the text is never
@@ -107,6 +109,8 @@ def test_t_cert_94_rules_1_3_and_4(firmware):
     assert camera_name(device("Kamera von someone", 0x046D, 0x085C, "USB Camera"), TERMS) == "Logitech C922"
     assert camera_name(device("Kamera von Alex", 0x4C4A, 0x4A55, "USB Camera"), TERMS) == "USB Camera"
     assert camera_name(device("Kamera von Alex", 0x4C4A, 0x4A55, None), TERMS) == "Camera 4c4a:4a55"
+    # rule 1 before rule 2, the order of rule 16 of C 6 [U Q1428]: the list name, a fixed text, wins
+    assert camera_name(device("Display name", 0x046D, 0x085C, "Annas-iPhone"), TERMS) == "Logitech C922"
 
 
 def test_t_cert_94_each_name_obeys_the_markdown_rules(firmware):
@@ -162,8 +166,10 @@ def test_t_cert_216_case_folding_and_nfkc_of_the_terms(firmware):
 
 def test_t_cert_216_direction_controls_and_mixed_scripts(firmware):
     """T-CERT-216, filter steps 2 and 9."""
-    assert name_of("Web\u2066cam\u2069 HD") == "Webcam HD"
+    assert name_of("Web\u2066cam\u2069 HD") == "Web cam HD"  # a space for each, as rule 16 of C 6 [U Q1428]
     assert name_of("\u200fCam\u200e") == "Cam"
+    assert name_of("some\u202eone Cam") == REFUSED  # the user name test reads the text with the controls removed
+    assert name_of("Cam box\u2066-42") == REFUSED
     assert name_of("R\u0430zer Cam") == REFUSED  # a Cyrillic a
     assert name_of("Cam\tHD") == REFUSED  # Cc
 
@@ -174,6 +180,32 @@ def test_t_cert_216_what_the_filter_cannot_do(firmware):
     assert name_of("Cam SN 1A2B3C") == "Cam SN 1A2B3C"
     assert name_of("Cam SN 1234-5678") == "Cam SN 1234-5678"
     assert name_of("Anna Beispiel Webcam", terms=("abeispiel", HOST)) == "Anna Beispiel Webcam"
+
+
+LONG = " HD Pro Webcam C920 with dual stereo microphones and autofocus lens"
+
+
+@pytest.mark.parametrize(("text", "terms", "expected"), [
+    ("Anna'‮s Webcam", TERMS, REFUSED),  # step 5 removes "Anna's " from one form only
+    ("Bob’⁧s⁩ Webcam", TERMS, REFUSED),
+    ("Bob'‎s Webcam", TERMS, REFUSED),
+    ("Cam SN12‮345678", TERMS, REFUSED),  # step 6 removes the serial from one form only
+    ("Cam (SN‮AB12CD34)", TERMS, REFUSED),
+    ("а‮nna Cam", ("anna",), REFUSED),  # step 9 refuses a form
+    ("Logi‮тех Cam", (), REFUSED),
+    ("Annas i‮Phone", TERMS, "iPhone used as camera"),  # rule 2 reads both forms before the filter
+    ("Web‮cam HD", TERMS, "Web cam HD"),  # the forms differ only in spaces: the form of rule 16 of C 6
+    ("Anna'‮s" + LONG, TERMS, REFUSED),  # the cut of step 7 does not hide a difference
+    ("Anna’‮s" + LONG, TERMS, REFUSED),
+    ("Anna'‮s " + "a‮" * 40, TERMS, REFUSED),
+    ("Bartholomew's‮Cam SN12‮345678", TERMS, REFUSED),  # step 5 in one form, step 6 in the other
+    ("Anna's‮Webcam 1234‮5678", TERMS, REFUSED),
+])
+def test_t_cert_216_a_direction_control_that_changes_a_step_is_refused(firmware, text, terms, expected):
+    """T-CERT-216, 9.4 filter step 2 [U Q1463]: steps 3 to 6 run on both forms of the text (the controls as spaces,
+    and the controls removed). When the two results differ in more than spaces, before the cut of step 7, the name
+    is `Camera vvvv:pppp`. A refusal of either form refuses. Rule 2 reads both forms."""
+    assert name_of(text, terms=terms) == expected
 
 
 @pytest.mark.parametrize("apostrophe", ["'", "\u2019", "\u02bc"])
@@ -203,12 +235,17 @@ def test_t_cert_216_steps_6_7_8_and_11(firmware):
     assert name_of("!!! ###") == REFUSED
 
 
-def test_t_cert_216_the_apple_class_comes_before_the_list(firmware, monkeypatch):
-    """T-CERT-216, 9.4: rule 2 before rule 3 for a listed USB id; `kind` `phone` from a firmware Apple word in the
-    OpenCV block, with no Apple word in the detection name."""
-    assert name_of("FaceTime HD Camera", vendor=0x046D, product_id=0x085C) == "Mac built-in camera"
-    units = product(CATALOG).opencv_units([device("USB Video Device", 0x05AC, 0x1234, "iPhone")], TERMS)
-    assert [(u["name"], u["kind"]) for u in units] == [("iPhone used as camera", "phone")]
+def test_t_cert_216_the_list_comes_before_the_class(firmware, monkeypatch):
+    """T-CERT-216, 9.4 [U Q1428]: rule 1 (the list) before rule 2 (the class), the order of rule 16 of C 6, also in the
+    OpenCV block. In the OpenCV block rule 2 reads the firmware text and the name of the detection, for each camera
+    that is not in the list, with or without a USB id: `kind` `phone` from an Apple word in the firmware text only,
+    and from one in the detection name only of a camera with no USB id (rule 2 before rule 4)."""
+    assert name_of("FaceTime HD Camera", vendor=0x046D, product_id=0x085C) == "Logitech C922"
+    units = product(CATALOG).opencv_units([device("USB Video Device", 0x05AC, 0x1234, "iPhone"),
+                                           device("Example's iPhone", None, None, None, path="p2"),
+                                           device("Example's iPhone", 0x046D, 0x085C, None, path="p3")], TERMS)
+    assert [(u["name"], u["kind"]) for u in units] == [("iPhone used as camera", "phone"),
+                                                       ("iPhone used as camera", "phone"), ("Logitech C922", "rate")]
 
 
 @pytest.mark.parametrize("text", ["{not json", "[]", '{"format": 1}', '{"format": 1, "cameras": []}',

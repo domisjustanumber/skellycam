@@ -695,19 +695,27 @@ def test_t_cert_201_no_cached_value(monkeypatch, repo):
 
 
 def test_t_cert_210_the_budget_a_cancel_and_an_abandon(monkeypatch, tmp_path):
-    """T-CERT-210: the read is outside the budget; a cancel or an abandon gives no git call and `skipped`."""
+    """T-CERT-210: the read is outside the budget; a cancel or an abandon gives no git call and `skipped`. The budget
+    runs have a fake camera: a quick run with no camera writes no rows [U Q1458], so it has no row to compare."""
     source_checkout(monkeypatch, tmp_path)
+
+    def quick_one_camera(patch, folder):
+        folder.mkdir(parents=True)
+        with capture_app(patch, [good()]) as app:
+            return run_with(app, folder, budget_s=0.0)
+
     with monkeypatch.context() as patch:
         FakeGit(patch, CLEAN)
-        spent = quick_no_camera(tmp_path / "a", budget_s=0.0)
+        spent = quick_one_camera(patch, tmp_path / "a")
     with monkeypatch.context() as patch:
         patch.setattr(product(RUN), "BUILD_INFO", tmp_path / "installed" / "skellycam" / "build_info.json")
-        baseline = quick_no_camera(tmp_path / "b", budget_s=0.0)
+        baseline = quick_one_camera(patch, tmp_path / "b")
     assert (spent["package"]["commit"], spent["package"]["tree_modified"]) == (COMMIT, False)
     assert spent["details"]["tree_read"] == "git"
     assert set(spent["evidence"]["reasons"]) == set(baseline["evidence"]["reasons"]) - {"no-commit", "modified-tree"}
-    assert [c["name"] for c in spent["checks"] if c.get("reason") == "over-budget"] == [
-        c["name"] for c in baseline["checks"] if c.get("reason") == "over-budget"]
+    stopped = [c["name"] for c in baseline["checks"] if c.get("reason") == "over-budget"]
+    assert stopped  # the compare below has rows
+    assert [c["name"] for c in spent["checks"] if c.get("reason") == "over-budget"] == stopped
     for stop in ("cancel", "abandon"):
         event = threading.Event()
         event.set()

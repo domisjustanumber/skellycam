@@ -161,7 +161,9 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
     if devices is None:
         devices = _enumerate(backend)
     context = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms)
-    checks = [name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend)]
+    # 9.1 [U Q1458]: a quick run with no camera to check checks nothing (C 2.7)
+    checks = [] if _nothing_to_check(level, context) else [
+        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend)]
     opencv_units = []
     if block:
         _, found = _opencv_devices(backend, devices, opencv, _Stops(None, None))
@@ -180,8 +182,7 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
         "kind": level,
         "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models))
         + catalog.OPENCV_SECONDS * len(opencv_units),
-        # 3.6.1: with `session:exit`, when a session child runs
-        "total": len(checks) + 1 if context.units else len(checks) if level == "full" else 0,
+        "total": len(checks),  # 3.6.1 [U Q1429, C 2.6]: exact; no row that only an event writes (`session:exit`)
         "risks": risks,
         "downloads": [],
         "system_changes": [],
@@ -207,17 +208,14 @@ class _Progress:
         self.callback, self.level, self.total = callback, level, total
         self.last = 0.0
         self.broken = False
-        self.session = False  # 3.6.1: the plan counts the end of the session child (`session:exit`) as one check
-        self.ended = False
         self.named: set[str] = set()  # each check that a progress message named (3.6.1 `not-reached`)
 
     def done(self, rows) -> int:
-        """3.6.1: the ended checks; a `<label>:not-reached` row counts as the checks that it stands for, and the end
-        of the session child counts as one, with or without a `session:exit` row, so `done` equals `total` at the
+        """3.6.1: the ended checks; a `<label>:not-reached` row counts as the checks that it stands for, and a
+        `session:exit` row, which the plan does not count [U Q1429], does not count, so `done` equals `total` at the
         end."""
         return sum((r.get("numbers") or {}).get("checks", 1) if name.endswith(":not-reached") else 1
-                   for name, r in rows.items() if r is not None and name != "session:exit") + (
-            1 if self.session and self.ended else 0)
+                   for name, r in rows.items() if r is not None and name != "session:exit")
 
     def send(self, state, rows, step=None):
         if step is not None:
@@ -1302,7 +1300,6 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
                  evidence_path, os_key, abi, private_terms, backend, work, refused, start + limit,
                  "over-budget" if level == "quick" else "timed-out", opencv, opencv_checks)
         finally:
-            reporter.ended = True
             reporter.send("cleaning-up", out["rows"])
             if work is not None:
                 shutil.rmtree(work, ignore_errors=True)
@@ -1311,6 +1308,10 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
     report = _report(level, created, out, backend, skip_git=stops.cause() is not None)
     reporter.send("done", out["rows"])
     return report
+
+
+def _nothing_to_check(level, context) -> bool:
+    return level == "quick" and not context.units
 
 
 def _unit_of(name, units):
@@ -1330,7 +1331,10 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
         detect_row, devices = _detect(backend, stops, deadline, over, modes=not busy)
     context = out["context"] = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi,
                                         private_terms)
-    planned = catalog.planned_checks(level, context.unit_specs(), backend)
+    # 9.1 [U Q1458]: with no camera to check, quick writes no row; a failed or stopped detection is an event and keeps
+    # its rows, so the report tells why no camera was found (3.6.1)
+    nothing = _nothing_to_check(level, context) and (detect_row is None or detect_row["reason"] == "not-built")
+    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend)
     opencv_row, opencv_units = None, []
     if block and not busy:
         reporter.send("running", out["rows"], step=catalog.OPENCV_DETECT)
@@ -1344,19 +1348,20 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
         planned += [(name, None) for name in _opencv_planned(opencv_units)]
     modules = dict(planned)
     rows = out["rows"] = {name: None for name, _ in planned}
-    reporter.session = bool(context.units)
-    reporter.total = len(rows) + (1 if context.units else 0)
+    reporter.total = len(rows)  # 3.6.1: also after a failed detection, `done` ends at `total`
     if busy:  # 9.5, 9.7: the run is refused; it opens no camera. No summary item, so no `module` (C 3.4)
         out["rows"] = {name: _row(name, "not-run", refused) for name in rows}
         out["reasons"].append(refused)
         return
-    rows["detect"] = detect_row or _detect_row(devices, time.monotonic() - t0)
+    detect = detect_row or _detect_row(devices, time.monotonic() - t0)
+    if not nothing:
+        rows["detect"] = detect
     if block:
         rows[catalog.OPENCV_DETECT] = opencv_row
-    stop = stops.cause() if rows["detect"]["reason"] == "cancelled" else None
-    if rows["detect"]["reason"] == over:
+    stop = stops.cause() if detect["reason"] == "cancelled" else None
+    if detect["reason"] == over:
         stop = over
-    if rows["detect"]["result"] == "pass" and not any(not d.virtual for d in devices):
+    if detect["result"] == "pass" and not any(not d.virtual for d in devices):
         out["reasons"].append("no-camera")
     if catalog.QUICK_SYNC in rows and stop is None:  # 3.6.2 [U Q879]: also with no camera and after a failed detect
         reporter.send("running", rows, step=catalog.QUICK_SYNC)
