@@ -1,8 +1,8 @@
 # 6T78 — Choices of the sfn26 integration
 
-**Status:** accepted, 2026-11-20 (user: items 1 and 9 ruled on review sheet 5 of 2026-11-20; the
+**Status:** absorbed into [`specs/windows-capture.md#14-the-opencv-source`](../../specs/windows-capture.md#14-the-opencv-source), [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api), [`specs/camera-requests.md#32-the-field`](../../specs/camera-requests.md#32-the-field), [`specs/host-api.md#6-close-at-exit-u-q1129`](../../specs/host-api.md#6-close-at-exit-u-q1129), [`specs/recorder.md#9-when-the-app-is-killed-during-a-take-before-5c`](../../specs/recorder.md#9-when-the-app-is-killed-during-a-take-before-5c), [`AGENTS.md#4-project-rules`](../../AGENTS.md#4-project-rules), [`AGENTS.md#6-git-rules`](../../AGENTS.md#6-git-rules), 2026-12-08 (commit to dom/speed-f8-near; was accepted, 2026-11-20 (user: items 1 and 9 ruled on review sheet 5 of 2026-11-20; the
 other items accepted through the review sheets of 2026-11-20; commit to dom/integration; was
-proposed, 2026-11-20 (agent)).
+proposed, 2026-11-20 (agent))).
 
 ## Decision
 

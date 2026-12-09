@@ -1,6 +1,6 @@
 # YR30 — Decisions of the user after the design reviews of the phase 7 spec: Q1293 to Q1319
 
-**Status:** accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg-next).
+**Status:** absorbed into [`specs/unix-capture.md#45-exposure-the-source-parts`](../../specs/unix-capture.md#45-exposure-the-source-parts), [`specs/unix-capture.md#49-source-selection-u`](../../specs/unix-capture.md#49-source-selection-u), [`specs/unix-capture.md#415-build-order-and-code-lanes-j83m-12-yr30-6-fs8v-14`](../../specs/unix-capture.md#415-build-order-and-code-lanes-j83m-12-yr30-6-fs8v-14), [`specs/certify.md#107-macos-the-approach-probes-for-exposure-and-for-the-cameras-jpeg-u-a`](../../specs/certify.md#107-macos-the-approach-probes-for-exposure-and-for-the-cameras-jpeg-u-a), [`specs/certify.md#109-the-full-run-on-the-machines-of-the-owner-the-alternatives-j83m-9-to-11`](../../specs/certify.md#109-the-full-run-on-the-machines-of-the-owner-the-alternatives-j83m-9-to-11), [`specs/certify.md#113-how-the-product-uses-it-u`](../../specs/certify.md#113-how-the-product-uses-it-u), [`specs/camera-requests.md#24-the-real-60-fps-check-and-the-fall-back`](../../specs/camera-requests.md#24-the-real-60-fps-check-and-the-fall-back), 2026-12-08 (commit to dom/speed-f8-near; was accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg-next)).
 
 ## Decision
 

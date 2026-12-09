@@ -176,6 +176,12 @@ folder. It opens no camera for this.
   `entry_point()` does ([`recorder.md`](recorder.md) 9.1 item 1). Nothing reads that queue in the child, so its
   pipe can fill. Thus the exit of the child does not wait for the feeder thread, and a clean child gets no
   `session:exit` row (T-CERT-103) [U Q1200, [ADR-6DNK](../decisions/entries/6DNK-decision-of-the-user-on-the-session-exit-q1200.md)].
+- The thread session of the tests (`_ThreadSession` of `run.py`) sets the native source with `_native_capture`, as
+  the session child does. It puts the old value of `SKELLYCAM_WINDOWS_CAPTURE` back at its stop and at its end
+  [A, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 9].
+- A test that needs a fault in the session child plants it with a picklable fake factory: the factory changes the
+  child when the child unpickles it (`ChildFault` of `test_certify_cases.py`). The product has no test hook for it
+  [A, ZRA6 item 12].
 
 ### 2.2 The product path [A]
 
@@ -1442,6 +1448,16 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
   - A check that a progress message named keeps its own row, with its own result.
   - `prior-failure` and `prior-check-failed` are codes of skellycam. `skellycam/REASON_CODES.md` lists both
     [C 5.4].
+  - The row stands for each filled row of the camera (the caller wrote it, and no step gave it) with one of these
+    reasons, wherever it stands. It stands at the place of the last of them, thus after the `fail` row that caused
+    them. A row that the session gave keeps its own row, for example `no-manual-exposure`, or `holds` after a failed
+    `readback`. A camera with no MJPG mode gets no `opens` row from the session: its checks are filled with
+    `no-mjpg-mode` [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 11].
+  - A check counts as named when the run announced it, also with no progress callable or after the callable raised
+    [A, 0Z6Q item 13].
+  - A `not-reached` row makes the item of the camera `partial` when no `fail` rule applies, and a gate step whose
+    required check it holds is `not-run`. The local record reads a settings check in it as `not-run` with the reason
+    of the row [A, 0Z6Q item 12].
 - **B1: a camera that leaves the run between two steps [fault fix].** Today a camera that stalls, whose process
   ends, or that has a stream error between two steps gets no `fail` row: the scan of the session runs with no
   running check, and the take step gives only `prior-check-failed`. The cause is nowhere in the report, and
@@ -1449,6 +1465,15 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
   - Such a camera gets one `fail` row with the product failure code (`stalled`, `stream-error`,
     `device-removed`, `hung`; `process-ended` gives `crashed`, 10.5) and the failure facts of 3.5.3 that have a
     value.
+  - B1 applies only to a live camera: a camera whose open passed. A product code that is not a wedge code (2.3)
+    gives a B1 row only when the camera has the state `failed` or `dead`. The checks of the open are never a B1 row:
+    the open judged them [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) items 1, 2].
+  - After a B1 row, the later checks of the camera are `prior-failure` for a wedge code (2.3), else
+    `prior-check-failed` [A, 0Z6Q item 4].
+  - A B1 row of a code that is not a wedge code also marks the camera as failed for the restore of 8.3. Thus a
+    `stalled` camera whose controls the product did not restore gets the notice `camera-not-restored`, also after a
+    stall in the take: the product does not restore after a code of `WEDGE_CODES` of `failure_codes.py`, which also holds
+    `stalled` [A, 0Z6Q item 14].
   - The row is the first check of that camera that has no result yet, in the order of the plan [U Q627, MEE1 1]. In the take
     and after it, the row is `<label>:records:rows-complete` [U Q627, DBF8 14, review finding 5], while it has no
     result. Certify looks once more after the take rows and after the close [U Q646]. A camera that leaves there
@@ -1491,7 +1516,8 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
 - **Rounding [U Q627, MEE1 10].** `measured_fps`, `take_fps` and the take `rate`: 2 decimals. `free_gb`: an integer. A time in
   ms: 1 decimal, and 2 decimals for the clock keys.
 - **The plan total [U Q627, MEE1 7].** `total` of the plan [C 2.6] is the count of the rows of a run in which each planned
-  check gives its own row. It counts `session:exit` [review pass 2, finding 5]. In the progress messages,
+  check gives its own row. It counts `session:exit` [review pass 2, finding 5], but only when the run has a camera
+  to check: a run with no camera starts no session child [A, 0Z6Q item 10]. In the progress messages,
   `done` counts a `<label>:not-reached` row as the count of the checks that it stands for, and counts the end
   of the session child as one ended check, with or without a `session:exit` row. Thus `done` equals `total` at
   `state` `done`, and `done` is never above `total`.
@@ -1677,7 +1703,7 @@ product (5 s). The rules [VTW3 9 to 14]:
   row (windows-capture.md 13.2).
 
 **Full, each system: the Quick Sync throughput [U Q1146] ([ADR-QT8V](../decisions/entries/QT8V-decisions-of-the-user-on-quick-sync-out-of-live-capture.md); the design is
-[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
+[ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)).** The user: "Full certify must run a throughput check" [U Q1146]. The rows tell
 whether Quick Sync keeps up with a camera rate on this system, for the re-introduction of phase 8
 (windows-capture.md 13.2). The check opens no camera, reads no file and writes no media.
 
@@ -1709,6 +1735,8 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
   case are `fail` `timed-out` and `:max` is `not-run` `timed-out`. A child that ends with no answer gives
   `crashed` the same way, with `exit_code`. No rate child is left after a row (a process listing in the tests).
+  Thus a Quick Sync that works but is slow can give `timed-out`, not `frames-late` (a known limit, no change now;
+  [ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md) item 13).
 - **The place and the time.** Level `full` only, on each system, right after `system:camera-links` (on Windows) or
   `detect`. They need no camera, so they also run with no camera and after a `detect` that failed. About 5 s for
   each case on the development machine (the start of the child, three opens, 2 s + 1 s + the unpaced row): about
@@ -1781,6 +1809,8 @@ A row holds its value, and `details.limits` holds its limit. A limit that is "no
 **`details.not_built` [U Q591; Q627, MEE1 5].** `camera` holds the camera checks with no code, each without `<label>:` and
 with the word `base` in place of the mode of `<base>` (for example `exposure:base`), each name one time. `run`
 holds the group, system and self checks with no code. Both lists are sorted. A list with no name is `[]`.
+The checks of quick with no code (for example `group:open` and `self:hang-100ms:gap`) are in the lists only when
+the run has a camera to check. `camera` is the union of the checks of the units [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 9].
 
 **`details.gates[]` [U Q597; Q627, MEE1 15].** One item for each gate that is `fail`, or `not-run` for a reason other than
 `not-built` (a gate that only waits for a check with no code has no item: `details.not_built` tells it). Each
@@ -2682,6 +2712,12 @@ low light also in manual mode [NV], SkellyCam Auto (5.3), the settings check (4.
 - `BRIGHT_LUMA = 230` [A, not calibrated] follows the same rule: a check that fails while the mean is above it is
   `not-run` with `too-bright`, and a check that passes stays `pass` [U Q819].
 - A check with no frame, or no ratio, to judge is `not-run` with `no-frame`, never `too-dark` [U Q818, 20.7].
+  `no-frame` is only for a missing frame or ratio: a frame with the mean 0 at -7 that does not change is `too-dark`
+  [A, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 3].
+- A check that judges no image and fails with no measured brightness keeps its `fail` (for example `rate-low`):
+  `too-dark` needs a mean below `DARK_LUMA` [A, ZRA6 item 2].
+- The dark rule is two pure functions of `skellycam/core/certify/catalog.py`: `in_the_dark` and `image_effect`.
+  `image_effect` judges `luma_ratio` rounded to 3 places, the value that the report shows [A, ZRA6 item 5].
 - A covered lens gives the same result as a dark room. The report does not need to tell them apart.
 - The plan asks after the run: "Was the room lit as it is when you record?" (9.1).
 - Each report records `luma_mean` for each camera, and `DARK_LUMA` is marked as not calibrated in the report
@@ -2783,7 +2819,8 @@ product with no HTTP: an apply of `CameraGroupManager` that opens the camera in 
 
 Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
 replaces the fall back: a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. Its own lane
-(YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58 together. No turn-on rule of 11.3
+([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces the place of the lane in YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
+together. No turn-on rule of 11.3
 depends on the fall back: the gate is at `<base>` only.
 
 `exposure_search.count` is the number of searches of the camera since the group started; the main
@@ -3224,7 +3261,10 @@ The first rule that applies gives the name:
      lab cameras [M, relayed by the supervisor]: it was readable for all four; it equals the display name for the
      two Logitech cameras; it gives `Razer Kiyo Pro` where the display name is only `USB Video Device`; it gives
      `USB Camera` for the generic camera.
-   - Linux: the sysfs file `product` of the USB device [NV].
+     The property is read on the USB device: for an interface of a composite device (`&MI_` in its instance id),
+     on its USB parent [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
+   - Linux: the sysfs file `product` of the USB device: the first folder above the video interface that has
+     `idProduct` [NV] [A, 51AH].
    - macOS: the IORegistry property `USB Product Name` of the `IOUSBHostDevice` [NV].
 
 The relay publishes a report before a person of the project reads it [C 4.1, `relay/README.md` of the contract].
@@ -3296,8 +3336,8 @@ paragraph is [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name
 `catalog.camera_name` gives each name of a run and a plan, at one place: the native path and the OpenCV block
 call it. `catalog.firmware_text` reads the firmware text through `usb_connection.usb_product_text` (Windows, Linux,
 macOS) with no open of the camera; on Linux and macOS the native detection is not built, so only the OpenCV
-block reads it there [NV]. A missing or damaged list of known cameras gives no list names and one log line with no
-path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
+block reads it there [NV]. The list of known cameras loads one time in a process. A missing or damaged list gives no
+list names and one log line with no path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
 `details.cameras` (3.6.3, 3.6.7 step 8, T-CERT-95).
 
 **The check of the firmware read (specified, not built) [A,
@@ -3910,6 +3950,9 @@ the table of the checks that did not pass [C 4.2 part 7].
 `limits` (`rate_tolerance` 0.03, `skip_frames` 15, `window_frames` 90, `warm_up_frames` 90, `stall_s` 2,
 `window_limit_s` 8, `child_silence_s` 30, `child_total_s` 300).
 
+`<label>:opencv-rate:chosen` measures no new window. Its `measured_fps` is the rate of the chosen value in the
+sweep, so that a failed row reads "X fps of Y" (a small exception to C 5.8 rule 6) [A, [ADR-G770](../decisions/entries/G770-choices-of-the-certify-opencv-rate-lane.md) item 8].
+
 **Privacy.** The rows hold numbers and fixed words only. The probe keeps no frame; it reads only the brightness.
 
 **Time [A, NV].** About 40 s for each camera of the rate rows (open 1 to 2 s, auto 6 s, the values 28 to 35 s, the
@@ -4436,7 +4479,7 @@ Media Foundation only: the OpenCV source gives `null` for each diagnostics key e
 | The full mode list with formats (`capture_modes`) | MJPG only | 3c |
 | Uncompressed modes | Partly: the ring and the decode take YUY2 and NV12. No source captures them, and the mode list is MJPG only. | 3b |
 | Gain and focus through the config; white balance and power line read | The config sets exposure only. Media Foundation reads gain and focus. White balance and power line are not read. | 3c |
-| Control ranges (min, max, step, default: `GetRange`) | Media Foundation reads the ranges of exposure, gain and focus into the diagnostics. Detection does not carry them. | Not in the 3c spec. Add to 3c. |
+| Control ranges (min, max, step, default: `GetRange`) | Media Foundation reads the ranges of exposure, gain and focus into the diagnostics. Detection does not carry them. | Not in the 3c spec. Add to 3c: the ranges in detection, and also the ranges of white balance and power line (a proposal, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 15). |
 | USB link per camera | Built: `usb_connection.py` is ported from upstream `sfn26`, and `_add_usb_links` of `detect_cameras_devices.py` fills `usb_link` after detection. The UI label is built. The lookup runs in the main process with no time limit. | Step 5: the bounded lookup in the detection child [req 3.4, 3.5] |
 | The model name (USB product string) | Friendly name only | 5d (`device.model`, rec 6.7) |
 | Stage times (open, first frame, ready, close) in the status | Media Foundation: the open, first-frame and close times are in the diagnostics dict (D-6), not in the status. No ready time. | The certify step |
@@ -4674,6 +4717,37 @@ exposure search and "no source sets the camera's own auto" belong to [req] (T-RE
 search tests); T-CERT-45 cites them. The 100 ms rule of the product belongs to T-CAP-82; T-CERT-25
 tests only the self-check.
 
+The fake source has `FakeScript.on_arm` and `FakeLog.arm()` (`skellycam/tests/capture/fake_source.py`): the event
+of `on_arm` comes at the next frame after `arm()`. A test arms it at a progress message, not at a frame number,
+because the real clock of a session child moves the frame numbers [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 7].
+
+**Speed settings of the certify tests [A, [ADR-59M0](../decisions/entries/59M0-choices-of-the-certify-test-speed-lane.md)].** No product file changes for them. Each keeps each check at the
+same strength or makes it stronger, or is an answer of the owner in
+[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md):
+
+- The autouse fixture `no_progress_gap` (`skellycam/tests/certify/conftest.py`) sets `run.PROGRESS_GAP_S` to 0.
+  T-CERT-17 sets the real value back and keeps its gap check.
+- `_std_caller` (T-CERT-01, 18, 33) is a spawn child, so it puts the fakes of conftest.py in place itself: no
+  certify test starts a real Quick Sync check. T-CAP-171 and T-CAP-244 run the real checks.
+- `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218; `test_review_9` keeps the real 12 s. T-CERT-15 keeps the real
+  heartbeat limit of 10 s in its camera processes (the owner refused a shorter limit, Q1282).
+- T-CERT-12 and T-CERT-92 use `hang_s=1.0`. T-CERT-164 uses a stand-in session, as T-CERT-172 does.
+- Events start the stops in place of fixed timers: review2 N2 cancels when the fake hang starts
+  (`hang_started_ns`); review2 N3 cancels 0.2 s after the fake close starts (`closes`); in `test_review_9` the
+  clock of `run.py` (`JumpingClock`) jumps past the session limit at the first step after the result of
+  `<label>:opens`. review2 N6 is a part of N3.
+- `test_session_child_runs_the_product_path` has only the `full` case.
+- The two session-child tests that stop the run during the open (a kill in review2 N4, a cancel in
+  `test_review_2_and_5`) stop it when the fake open has begun: the helper `AtOpen` of `test_certify_review.py` polls
+  `FakeLog.opens`, not a timer. When the open does not begin before the run returns, no stop comes, and the test
+  fails. `AtOpen.check()` asserts that the stop came before the open ended: `FakeLog.first_read_sample_ns` was still
+  0 just after the stop. The run gets the budget `AtOpen.BUDGET_S` (120 s)
+  [A, [ADR-V9YH](../decisions/entries/V9YH-choices-of-the-n4-kill-trigger-lane.md)].
+- Open, for the owner (rule Q912; not built): (1) `asyncio.to_thread(time.sleep, 1.1)` of the settings step of
+  `session.py` stays: a shorter wait on the virtual clock loses the check of the `later` value of
+  `settings-stick:holds` in the thread tests (about 1 s for each thread-session test); (2) `EXIT_LIMIT_S` 5.0 to
+  1.0 in the `no-exit` case of T-CERT-15 (about 4 s); (3) `close_delay_s` 2.0 to 1.0 in review2 N3 (about 1 s).
+
 | ID | What it does | Pass criterion |
 |---|---|---|
 | T-CERT-01 | 3 OS. `certify_plan("quick")` and `("full")` with a fake enumeration of 0, 1, 4 and 8 cameras and 4 virtual cameras, a fake evidence file with one `verified` model, and a fake `camera_checks.json` that holds one other model. | The fields of C 2.6; empty `downloads` and `system_changes`; `risks` empty for `quick` and the sentences of 8.4 for `full`; `total` equal to the count of checks that the run then reports (with no camera to check, the run also reports `detect`, 9.1); `seconds_estimate` = min(30, ⌈20 + N/4⌉ + 10) for quick (0 with no model to check) and by 16 for full; `evidence` and `checked` of each camera; `details.unchecked` holds neither the checked nor the reviewed model; the checked model counts in `total` (2.4); with each model reviewed, quick has `total` 0; no activate call; `comtypes` not imported in the caller. |
@@ -4848,7 +4922,7 @@ tests only the self-check.
 | T-CERT-172 | 3 OS, fakes. A camera that stalled in the session (a stand-in session that gives the `fail` `stalled` row); the matching of `opencv_skip`. | The block does not create that camera, and its rows are `not-run` `prior-failure`. |
 | T-CERT-173 | 3 OS, fakes. A change of the frame size that stops the stream. | The controls row is `fail` `stalled` with `stage` `controls`; `camera-wedged`; no restore set. |
 | T-CERT-174 | 3 OS, fakes. The order of the controls and the restore; a control of a camera of the rate rows that does not come back; a control whose set returns true and does not change; a close that raises. | Each control change comes before the restore; `camera-not-restored` for the control that is not back; `_accepted` false for the set with no change; one restore and at most one `camera-not-restored` when the close raises. |
-| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md), proposed). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
+| T-CERT-175 | 3 OS, a fake `check_quick_sync_rate` and a patched backend [U Q1146] ([ADR-E30T](../decisions/entries/E30T-choices-of-the-quick-sync-out-of-live-capture-lane.md)). The plan of quick and of full on each backend. | Full lists the twelve rows `system:quick-sync-rate:...` in the order of 3.6.2, right after `system:camera-links` on Windows and right after `detect` on Linux and macOS; quick lists none; `total` counts them; `seconds_estimate` of full is 25 s more than before. |
 | T-CERT-179 | 3 OS, fakes [U Q1154]. A quick run of two good fakes; at the close of the group, the first does not close: its ring (`close_and_unlink` raises `OSError`); its process (alive after the kill). | Each case: the first has `<label>:live-at-close` `fail` `CamerasNotClosed`, the second `pass`; the items `fail` and `pass`; one cleanup row `release:<first>` `camera-not-restored` and its notice, nothing for the second; the session raised `CamerasNotClosed` (the log line of a failed session); no record row; the report is valid. Catches: rows cut short by the raise; an error swallowed after the rows; a camera that did not close opened again by phase G. |
 | T-CERT-180 | 3 OS, fakes [A, VV36]. As T-CERT-179, but each camera closes and the close then raises `CamerasNotClosed` with only a key `group:<id>`. | As before Q1154: both `live-at-close` rows `not-run` `CamerasNotClosed`; both items `partial`; `camera-not-restored` cleanup rows and notices for both; no record row. Catches: a failed close that reads as a close of each camera. |
 | T-CERT-181 | 3 OS, fakes [A, VV36]. As T-CERT-180, but the close raises `RuntimeError`. | As T-CERT-180, with the reason `RuntimeError`. Catches: a catch of each error in the close step. |

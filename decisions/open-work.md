@@ -41,7 +41,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
-  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242; option B of ADR-AV1N) and row k in a paused
   player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
   branches `dom/pause-*`. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
@@ -65,9 +65,10 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Owed to `player.md` 4.1 (Q851): a `.gitignore` exception for `skellycam-ui/src/player/` that wins over the
     later `index.ts` lines.
   - `player.md` lacks about 30 rules of ADR-4D94 (4MJ4 names, 1ACK 7, 9 to 18, 5FBS 12); then absorb it.
+- **Order of work** ([ADR-J83M](entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 1): step 3c items 1 and 2; the same frame at a pause; phase 7; phase 6 (the v1
+  reader; audio waits); step 5c; step 5d. The 60 fps lane (`camera-requests.md` 2.4) runs beside them (ADR-JHK0 rule 7).
 - **Step 6c part 1 (v1 playback)** (`specs/player-legacy.md`;
-  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Next: its
-  failing tests. Open: the skellyspecs pin `fd41818e4` (2.1) needs the owner's yes to push `dom/v1-player-rules`
+  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Open: the skellyspecs pin `fd41818e4` (2.1) needs the owner's yes to push `dom/v1-player-rules`
   (better: a merge to its main); outside the player, the Origin and Host checks for `/connect` and the other routes
   (Q748); later, the Dependabot entries, the upstream watch and its fork settings (10, Q767); the owner decides the
   patent position (Q733); the full reader result and the conformance run of the JavaScript reader (L2 of
@@ -105,7 +106,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
     `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
-  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Open: the record-only check
+  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)). Open: the record-only check
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
   T-CERT-146 needs the contract file in the tests; the order of contract rule 16 (3.6.14). Low review findings:
   lines 181 and 188 of `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M
@@ -133,7 +134,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-TFD7](entries/TFD7-search-limit-stop-rate-median-role-flag-and-restore-after-a-failed-loop.md)): a role
   flag in place of the `parent_process()` guards.
 - **Capture timings** ([`specs/capture-timings.md`](../specs/capture-timings.md) steps 1 to 6 and 8 built;
-  [ADR-JFG4](entries/JFG4-choices-of-the-capture-timings-build.md) proposed). Open: the timed test
+  [ADR-JFG4](entries/JFG4-choices-of-the-capture-timings-build.md)). Open: the timed test
   `test_process_workers.py` (an OK of the user first); M-TIM-1 on the user's hardware (step 7).
 - **Later work.** The FreeMoCap display comes after FreeMoCap moves to the frame-ring API
   ([ADR-MX8V](entries/MX8V-decisions-of-the-user-on-capture-timings.md)). Q955
@@ -194,3 +195,5 @@ task. Delete an item when its work is done. The PR that closes an item records t
   tests leave a `WorkerRegistry` running. The user decides on a fix.
 - **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
   2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
+  Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
+- **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)), `windows-capture.md` 17.2 item 15 and `recorder.md` 15.2 item 7.

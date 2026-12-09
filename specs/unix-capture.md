@@ -765,6 +765,9 @@ fake-layer tests run on Windows, Linux and macOS, as the parity ruling asks [U].
      close. At the close, the loop closes the source
      ([ADR-X6JW](../decisions/entries/X6JW-choices-of-the-close-dict-order-lane.md)), then stops the decode stage, then builds the
      close dict ([ADR-0TSX](../decisions/entries/0TSX-decision-of-the-user-on-the-order-of-the-close-dict-q1176.md)).
+     `DecodeStage.stop` joins its thread with no time limit: the device is already closed then, so a decode that
+     never returns holds the close dict. A second stop of the decode stage does nothing and counts nothing
+     ([ADR-X6JW](../decisions/entries/X6JW-choices-of-the-close-dict-order-lane.md)).
      Thus the close dict holds the final `decoded_by_skellycam` of the open. A dict of each second or
      of a failure can be behind it. A close that hangs sends no close dict. It uses its own topic, `TopicTypes.DIAGNOSTICS`, with the message `DiagnosticsMessage`
      (`camera_id`, `diagnostics: dict`), through the same pubsub mechanism as a take error. The main
@@ -1183,7 +1186,8 @@ What is specific to V4L2 and AVFoundation:
    object may also carry `declared_fps` and `measured_fps` as numbers [A]. A `too_slow` camera has
    `failure: null` [W 8.4]; its row text is the sentence of [req 1.5a].
 6. The 60 fps rule is rule 10 of YR30 (4.9): a camera that cannot hold 60 fps fails, and the other cameras run at
-   60 fps. [req 2.4] keeps its fall back until the lane of YR30 rule 11 changes it; this spec does not depend on it.
+   60 fps. [req 2.4] keeps its fall back until the 60 fps lane changes it ([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7); this spec does not
+   depend on it.
 
 Changes for Media Foundation: the same rules [U], applied in
 [`windows-capture.md`](windows-capture.md); the note of 2026-11-20 at its top names the sections and
@@ -1259,8 +1263,14 @@ On Linux and macOS outside certify, it is a failure code of `CaptureFailure` at 
 The code of each existing failure [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
 `CaptureFailure(stage, reason, *, hung=False, code=None)` gets the keyword `code`. When a site gives
 no code, the default is `open-failed` at the stages before streaming (`open`, `set mode`,
-`set controls`, `first frame`, `warm-up`, `rate check`, `detection`) and `stream-error` after
-(`streaming`, `recording`, `close`). `failure_codes.py` holds the list and the default.
+`set controls`, `first frame`, `warm-up`, `rate check`, `detection`, and `start stream`, the Media Foundation
+stage between `set mode` and `first frame`) and `stream-error` after (`streaming`, `recording`, `close`). A hung
+failure with no code gets `hung`. `failure_codes.py` holds the list and the default. The Media Foundation source
+keeps no failure of a control call. After the open, a control call that fails with no hang does not fail the camera (windows-capture.md
+11.2). A hung control call fails the camera. A failed set at the open (stage `set controls`) also fails the camera.
+For these two, the loop writes its `fail_code` into the dict that the camera process sends. A failed call of the open,
+the mode set, the first read, `Flush` or a `Shutdown` call sets `fail_code` in the source. The restore control calls of
+the close do not set it [[ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md) item 10].
 
 | Site (file:line on this branch) | Reason text | Code |
 |---|---|---|
@@ -1572,7 +1582,7 @@ about Linux and macOS in this section is [NV] until a certify report gives it.
   | `no-native-jpeg`, `no-manual-exposure` (4.5 item 3) | `failed` with its error; a new try at each open | the text of the table of app texts |
   | Each other failure, for example `usb-bandwidth`, `no-mode`, `open-failed`, `stream-error`, `format-changed`, `not-ready`, `camera-in-use` [YR30 4] | `failed` with the error of today; a new try at each open | of today |
 
-  Rule 10 of YR30 replaces the fall back to 30 fps of [req 2.4]. Until the lane of YR30 rule 11 changes [req 2.4],
+  Rule 10 of YR30 replaces the fall back to 30 fps of [req 2.4]. Until the 60 fps lane changes [req 2.4],
   that section stays as it is; this spec does not depend on the fall back.
 
   On Linux and macOS the source reads the "before" values only after the first frame (4.3.2 step 9, 4.4.2). Thus a
@@ -1945,8 +1955,9 @@ Order of the lanes:
   not in the base.
 - L5 comes after L2 and L3.
 - L9 comes last, after each other lane.
-- The 60 fps lane of YR30 rule 11 is not a lane of this spec. It changes [req 2.4] after the lanes of step 3c and
-  the real-camera tests of the user, before the first full run and the push.
+- The 60 fps lane of YR30 rule 10 is not a lane of this spec. It changes [req 2.4]. Rule 7 of [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) replaces
+  its place in YR30 rule 11: it no longer waits for the real-camera tests of the user. For now it only keeps 60 fps
+  off in the UI (ADR-JHK0 rule 8).
 
 The checks that `catalog.py` marks as not built at the base, and their lane. Each check that the turn-on of
 [cert 11.3] needs is in a lane before the first visit:

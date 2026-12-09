@@ -1,6 +1,6 @@
 # 51AH — Choices of the camera-name filter lane
 
-**Status:** proposed, 2026-12-04 (agent of the lane `dom/name-filter`, Q1197; review fixes of the same day).
+**Status:** absorbed into [`specs/certify.md#94-privacy-and-camera-names-u-a`](../../specs/certify.md#94-privacy-and-camera-names-u-a), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

@@ -28,7 +28,7 @@ copy ([ADR-2S1P](decisions/entries/2S1P-bootstrap-answers-with-binding-specs.md)
 | `certify-tree-rule.toml` | The tree rule of certify: the paths whose change does not make the source tree modified. The `[shared]` block comes from the kit. `[repo]` holds the values of this repository ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `certify-tree-rule-cases.toml` | The shared cases of the tree rule. T-CERT-186 runs each case ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `plans/` | A local working folder. Git ignores it. |
-| `.claude/skills/` | The skills ([section 2](#2-skills)) |
+| `.claude/skills/` | The skills ([section 2](#2-skills)). Git tracks this folder and `.claude/settings.json`, and ignores the rest of `.claude/` ([ADR-0001](decisions/entries/0001-decision-log-agents-md-and-private-data.md)). |
 | `.githooks/` | The git hooks of a worktree that adopts these rules ([section 3](#3-install-and-test)) |
 | `skellycam/` | The Python package and its tests in `skellycam/tests/` |
 | `skellycam-ui/` | The Electron and React UI |

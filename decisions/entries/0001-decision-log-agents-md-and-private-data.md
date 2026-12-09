@@ -1,6 +1,6 @@
 # 0001 — Decision log, `AGENTS.md`, `plans/` and private data
 
-**Status:** accepted, 2026-11-17 (user).
+**Status:** absorbed into [`AGENTS.md#1-purpose`](../../AGENTS.md#1-purpose), [`AGENTS.md#5-decision-log`](../../AGENTS.md#5-decision-log), [`AGENTS.md#8-private-data`](../../AGENTS.md#8-private-data), [`decisions/README.md#rules`](../../decisions/README.md#rules), [`tools/check_links.py`](../../tools/check_links.py), 2026-12-08 (commit to dom/speed-f8-near; was accepted, 2026-11-17 (user)).
 
 ## Decision
 
