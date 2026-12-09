@@ -1,8 +1,9 @@
 # 4E3A — Decisions of the user of 2026-12-09: Q1404 to Q1461
 
-**Status:** accepted, 2026-12-09 (user; commit to dom/user-answers-1209). It stays accepted: rules 3 to 8 have no
-absorb document in this repository yet. Rule 3 waits for the kit text. Rules 4 to 8 are later work of a certify lane,
-a design round and a cleanup lane.
+**Status:** accepted, 2026-12-09 (user; commit to dom/user-answers-1209). It stays accepted: rules 4 to 8 and 12
+have no absorb document in this repository yet. They are later work of a certify lane, a design round, a cleanup
+lane and a lane after the push. The kit text states rule 3: since kit 3849f96, the block `sources` of `AGENTS.md`
+applies its `research/` rules only when the repository has a `research/` module.
 
 ## Decision
 
@@ -12,7 +13,8 @@ it. This entry records the answers that no other entry records. The answers of t
 "Q1422-1423 agree"; "Q1432 skellycam is only going to run it's own certify process when installed stand-alone. If it
 is installed as part of freemocap, freemocap will run the certify tests"; "Q1460 is this an audit of certify tests
 against section 5.6 of the skellycertify contract? Otherwise Q1456-Q1460 agree" (the supervisor answered yes: an
-audit of the certify checks against sections 5.6 and 5.8 of the contract); "Q1451 - Q1455 agree"; "Q1461 yes".
+audit of the certify checks against sections 5.6 and 5.8 of the contract); "Q1451 - Q1455 agree"; "Q1461 yes";
+"Q1462 yes".
 
 The rules:
 
@@ -44,6 +46,11 @@ The rules:
    that is unreadable or empty after the filter. The supervisor sent this request on 2026-12-09.
 10. **Q1455.** [ADR-TTE0](TTE0-entry-files-of-the-player-module.md) is accepted.
 11. **Q1461.** [ADR-QZE9](QZE9-choices-of-the-worktree-clean-up-rules.md) is accepted.
+12. **Q1462.** skellycam gets one public, named call that writes a camera MKV in the recording format with its
+    timing CSV. The public API spec ([`specs/host-api.md`](../../specs/host-api.md)) states the call first.
+    FreeMoCap then imports only that call. The three internal names `MkvFile`, `sidecar` and `folder_files` of
+    `skellycam.core.take_recorder` stay free to change. Today the annotated-video writer of FreeMoCap imports them.
+    The build comes after the push: the spec and the tests first, then the code.
 
 One-off words, no rule: Q1406, Q1408, Q1412, Q1441 and Q1456 (hardware runs, the replug and "lights on"), Q1411
 (the deletion of a backup folder of old-name files), and Q1414 (the skellycertify session commits the skellycam row
@@ -65,6 +72,11 @@ is not in this repository." The recommendation: "Yes to no module log: skellycam
 so the kit check skips that folder (the kit pull lane already set this in `kit.toml`), and I tell the kit session
 that the kit text must allow a repository without one." `kit.toml` has `skipped_folders = ["plans", "research"]` in
 `[check_references]`.
+
+The question of Q1462, word for word: "skellycam gets one public, named call for "write a camera MKV in the recording
+format with its timing CSV", written into the public API spec first. FreeMoCap then imports only that, and the three
+internal names stay free to change. Build it after the push, spec and tests first. Agree?" The three internal names
+are `MkvFile`, `sidecar` and `folder_files` of `skellycam.core.take_recorder`.
 
 ## Open work
 

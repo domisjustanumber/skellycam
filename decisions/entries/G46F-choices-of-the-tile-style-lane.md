@@ -1,7 +1,6 @@
 # G46F — Choices of the tile style lane
 
-**Status:** accepted, 2026-12-09 (user, Q1390; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the
-lane `dom/ui-tile-style`; the requests and Q1239 are the words of the user)).
+**Status:** absorbed into [`specs/preview-4b.md#53-flow-control-previewtiles-p2-a6-agent-5`](../../specs/preview-4b.md#53-flow-control-previewtiles-p2-a6-agent-5), [`specs/preview-4b.md#54-the-tile-for-each-camera`](../../specs/preview-4b.md#54-the-tile-for-each-camera), [`specs/preview-4b.md#56-the-grid-and-the-camera-list`](../../specs/preview-4b.md#56-the-grid-and-the-camera-list), [`specs/player.md#83-the-tile-interface-l6-agent-25-agent-26`](../../specs/player.md#83-the-tile-interface-l6-agent-25-agent-26), [`specs/player.md#84-the-label-and-the-overlay-e6-agent-24`](../../specs/player.md#84-the-label-and-the-overlay-e6-agent-24), [`specs/windows-capture.md#12-failure-reporting-d40`](../../specs/windows-capture.md#12-failure-reporting-d40), [`specs/camera-requests.md#15a-the-texts-of-a-slow-camera`](../../specs/camera-requests.md#15a-the-texts-of-a-slow-camera), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1390; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the lane `dom/ui-tile-style`; the requests and Q1239 are the words of the user))).
 
 ## Decision
 

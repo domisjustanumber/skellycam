@@ -1,8 +1,6 @@
 # 4PPS — Choices of the agent that applies the answers Q842 to Q856
 
-**Status:** accepted, 2026-12-09 (user, Q1402: items 5 and 7; commit to dom/decisions-q1382; was proposed, 2026-11-26
-(agent; applies Q850 to Q852 of [ADR-88HQ](88HQ-decisions-of-the-user-on-q842-to-q856.md) and Q863 of
-[ADR-3RJJ](3RJJ-decision-of-the-user-on-the-order-of-the-two-stall-rules.md); commit to dom/answers-q842)).
+**Status:** absorbed into [`specs/windows-capture.md#15-ci-d47`](../../specs/windows-capture.md#15-ci-d47), [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`specs/unix-capture.md#7-dependencies-risks`](../../specs/unix-capture.md#7-dependencies-risks), [`specs/certify.md#16-time-estimates-a`](../../specs/certify.md#16-time-estimates-a), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1402: items 5 and 7; commit to dom/decisions-q1382; was proposed, 2026-11-26 (agent; applies Q850 to Q852 of [ADR-88HQ](88HQ-decisions-of-the-user-on-q842-to-q856.md) and Q863 of [ADR-3RJJ](3RJJ-decision-of-the-user-on-the-order-of-the-two-stall-rules.md); commit to dom/answers-q842))).
 
 ## Decision
 

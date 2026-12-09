@@ -1,7 +1,6 @@
 # 241P — Choices of the design of the first public-API lane
 
-**Status:** accepted, 2026-12-09 (user, Q1394; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent of the
-lane `dom/host-api-1`; revised after the design review)).
+**Status:** absorbed into [`specs/host-api.md#2-declared-names-of-this-lane-p14`](../../specs/host-api.md#2-declared-names-of-this-lane-p14), [`specs/host-api.md#3-find-the-rings-of-a-group-u-q1107-q1131`](../../specs/host-api.md#3-find-the-rings-of-a-group-u-q1107-q1131), [`specs/host-api.md#5-pair-the-frames-of-the-cameras-of-a-group-u-q1130`](../../specs/host-api.md#5-pair-the-frames-of-the-cameras-of-a-group-u-q1130), [`specs/host-api.md#6-close-at-exit-u-q1129`](../../specs/host-api.md#6-close-at-exit-u-q1129), [`specs/host-api.md#7-later-lanes`](../../specs/host-api.md#7-later-lanes), [`specs/host-api.md#8-tests`](../../specs/host-api.md#8-tests), [`specs/frame-ring.md#33-ring-header-4096-bytes-a8`](../../specs/frame-ring.md#33-ring-header-4096-bytes-a8), [`specs/frame-ring.md#39-layout-version-rule-a13`](../../specs/frame-ring.md#39-layout-version-rule-a13), [`specs/frame-ring.md#79-the-group-frame-of-the-first-frame-u-q1130`](../../specs/frame-ring.md#79-the-group-frame-of-the-first-frame-u-q1130), [`specs/windows-capture.md#52-lockstep-gate-with-a-push-source-d26`](../../specs/windows-capture.md#52-lockstep-gate-with-a-push-source-d26), [`specs/windows-capture.md#53-frame-numbers-d27`](../../specs/windows-capture.md#53-frame-numbers-d27), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1394; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent of the lane `dom/host-api-1`; revised after the design review))).
 
 ## Decision
 

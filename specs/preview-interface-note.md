@@ -26,7 +26,7 @@ Each binary websocket message of `/skellycam/websocket/connect` is one camera me
 - **Version.** A change of an offset, a size, a type or the meaning of a field increases `version` by one. A client
   that sees a value other than 2 refuses the message and logs both values ([`preview.md`](preview.md) 3.3).
   Version 1 had 48 bytes and no `group_frame`. Changed 2026-12-08
-  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
 - **Group frame.** `group_frame` is the number that the recorder gets for the frame: the same for each camera of
   the group at one gate round. `frame_number` is the frame counter of the ring of the camera; it starts again at 0
   in a new ring. A client shows `group_frame`. -1 means "not yet known": show no frame number.

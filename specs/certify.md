@@ -1693,7 +1693,7 @@ routes of the product, and reports for each tile the values that 10.5 lists (the
 (3.6.10). It needs the page of the app: a run with no app page gives `not-run` `no-ui`. Until the code
 of the v1 player exists, its name is in `details.not_built` [U Q847].
 
-**Both levels, Windows: the camera links [31CX 3] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md), proposed).**
+**Both levels, Windows: the camera links [31CX 3] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)).**
 `system:camera-links` gives the fact of [`windows-capture.md`](windows-capture.md) 7.6 item 18: is the link of a
 device notification (an interface link of `KSCATEGORY_VIDEO_CAMERA`) the Media Foundation link of the camera?
 It lists the present interface links of that class with `CM_Get_Device_Interface_List` (`interface_links()` of
@@ -5035,10 +5035,11 @@ same strength or makes it stronger, or is an answer of the owner in
   fails. `AtOpen.check()` asserts that the stop came before the open ended: `FakeLog.first_read_sample_ns` was still
   0 just after the stop. The run gets the budget `AtOpen.BUDGET_S` (120 s)
   [A, [ADR-V9YH](../decisions/entries/V9YH-choices-of-the-n4-kill-trigger-lane.md)].
-- Open, for the owner (rule Q912; not built): (1) `asyncio.to_thread(time.sleep, 1.1)` of the settings step of
-  `session.py` stays: a shorter wait on the virtual clock loses the check of the `later` value of
-  `settings-stick:holds` in the thread tests (about 1 s for each thread-session test); (2) `EXIT_LIMIT_S` 5.0 to
-  1.0 in the `no-exit` case of T-CERT-15 (about 4 s); (3) `close_delay_s` 2.0 to 1.0 in review2 N3 (about 1 s).
+- The owner kept these waits (rule Q912; Q1283 to Q1285 of part 5 of
+  [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md)): (1)
+  `asyncio.to_thread(time.sleep, 1.1)` of the settings step of `session.py` stays: a shorter wait on the virtual
+  clock loses the check of the `later` value of `settings-stick:holds` in the thread tests; (2) `EXIT_LIMIT_S`
+  stays 5.0 in the `no-exit` case of T-CERT-15; (3) `close_delay_s` stays 2.0 in review2 N3.
 
 | ID | What it does | Pass criterion |
 |---|---|---|

@@ -1203,7 +1203,7 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
 ### 9.2 The Electron app at a slow end and at a failed start of the server
 
 Added on 2026-11-27 (Q925 and Q927 [ADR-9V4Y](../decisions/entries/9V4Y-decisions-of-the-user-on-the-shutdown-lane-q924-to-q928.md),
-Q954; choices [ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md), proposed). The code is in
+Q954; choices [ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md)). The code is in
 `skellycam-ui/electron/main/`. No other section owns the Electron side of the end of the server.
 
 Before this section (code reading):
@@ -1255,7 +1255,8 @@ The rules:
    - Any other end of the server shows nothing new.
 3. **Text.** The four texts are the i18n keys `savingRecordingsMessage`, `savingRecordingsDetail`,
    `portInUseMessage` and `portInUseDetail`. The renderer sends them to the main process with the menu labels
-   (`useMenuActions.ts`, channel `update-menu-labels`), with `{{port}}` filled. Until then the main process uses
+   (`useMenuActions.ts`, channel `update-menu-labels`), with `{{port}}` filled. The renderer fills `{{port}}` with
+   53117 (`DEFAULT_PORT`) ([ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md) item 6). Until then the main process uses
    the English texts. The English, `es`, `zh-CN` and `ar` files have the keys (Q948); the other locale files fall
    back to English. "Launch server" stays in English in each language, because the button has no translation. No
    native speaker checked the translations.
@@ -1801,9 +1802,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
    accepted the details of skellyspecs ADR-76NN ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 6. The connection tests run the shared loop on macOS, where the capture spec runs no fake-source
    test [D47]. A macOS failure of the shared loop itself goes to the user.
-7. Questions for the owner from the test speed work (rule Q912; [ADR-BN2Q](../decisions/entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md); not built): (a) shorter fixed waits: the
-   slow-stop take 1.0 s to 0.5 s, the shutdown sleeps to 0.3 s, the sleeps of T-REC-44 (about 10 s in all);
-   (b) the marker `recorder_slow` on
+7. Answers of the owner from the test speed work (rule Q912; [ADR-BN2Q](../decisions/entries/BN2Q-faster-take-recorder-tests-with-the-same-checks.md); Q1286 and Q1287 of part 5 of
+   [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md)): (a) the fixed waits stay as
+   they are: the slow-stop take, the shutdown sleeps and the sleeps of T-REC-44; (b) the marker `recorder_slow` is on
    `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished` (21 s) and on
    T-REC-31 (12 s). The control thread that ends a hung camera process itself has its test: T-CAP-302
    (`skellycam/tests/capture/test_hangs.py`).

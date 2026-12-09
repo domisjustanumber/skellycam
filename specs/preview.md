@@ -175,7 +175,7 @@ The Python form is `struct.Struct("<B3xIqqII16sq")`. Its size is 56. The message
 Changed 2026-12-08: version 2 adds `group_frame` at offset 48, and the JPEG moves from offset 48 to
 offset 56. Version 1 had 48 bytes and no `group_frame`. The request of the user: "it changes by one
 or two each time - I want the preview to show the group frame number" [U]
-([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
+([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
 
 Example: camera `a1b2`, frame 258 of a ring whose `first_group_frame` is 1000 (thus group frame
 1258), arrival 1,000,000,007 ns, rotation 90, flags 0x30 (`DISCONTINUITY` and `DHT_INSERTED`), and
@@ -205,7 +205,7 @@ the 4 bytes `FF D8 FF D9` as the JPEG:
   then shows no frame part. The value of a ring does not change after its first store, so the load
   after the read gives the value of the ring of that frame. A new ring has its own value, so
   `group_frame` does not start again at 0 after a mode change or "apply again"
-  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md), proposed).
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)).
 - **`rotation_cw_deg`.** The value of each frame [ring 3.4]. The UI turns the image by this value
   when it draws [E].
 - **`jpeg_len` and the frames that the sender sends** [agent 8]:
@@ -468,10 +468,10 @@ The sender sends one message for each camera group at each tick (every 0.25 s, a
 ## 7. Python API of 4a [agent 1]
 
 ```python
-CAMERA_FRAME_VERSION: int = 1
-CAMERA_FRAME_HEADER: struct.Struct  # "<B3xIqqII16s", size 48
+CAMERA_FRAME_VERSION: int = 2
+CAMERA_FRAME_HEADER: struct.Struct  # "<B3xIqqII16sq", size 56
 
-def pack_camera_frame(camera_id: str, read: FrameRead) -> bytes:
+def pack_camera_frame(camera_id: str, read: FrameRead, first_group_frame: int) -> bytes:
     """The camera message of `read` (3.2). `read.result` is OK, FLAGGED or OVERSIZE.
     Raises ValueError for a camera id that is not ASCII or longer than 16 bytes."""
 
@@ -485,8 +485,11 @@ class PreviewRelay:
         """A ready message (4.1): mark the camera ready, wake `run`, return True. Else False."""
 ```
 
-- `pack_camera_frame` builds one `bytes` object: the 48-byte header, then the JPEG. This is one copy
+- `pack_camera_frame` builds one `bytes` object: the 56-byte header, then the JPEG. This is one copy
   of the JPEG [agent 25].
+- `pack_camera_frame(camera_id, read, first_group_frame)` writes `first_group_frame + read.frame_number` as
+  `group_frame`, or -1 when `first_group_frame` is -1
+  ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md) item 2).
 - `run` is the only coroutine that reads rings and sends. `handle_text` only sets `ready` and an
   `asyncio.Event`. Thus two sends for one camera cannot race.
 - The sender uses only `camera_groups`, `closing`, and the `id` and `ring_readers` of each group. The

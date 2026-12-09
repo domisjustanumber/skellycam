@@ -1,7 +1,6 @@
 # 13D4 — Choices of the hot-plug lane
 
-**Status:** accepted, 2026-12-09 (user, Q1386; a test by hand is still owed; commit to dom/decisions-q1382; was
-proposed, 2026-12-02 (agent of the lane `dom/hotplug`)).
+**Status:** absorbed into [`specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves`](../../specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves), [`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#111-tests`](../../specs/camera-requests.md#111-tests), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1386; a test by hand is still owed; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent of the lane `dom/hotplug`))).
 
 ## Decision
 
