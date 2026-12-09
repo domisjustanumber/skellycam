@@ -17,7 +17,7 @@ import {CameraConfigSidebarPanel} from '@/components/camera-config-tree-view/Cam
 import {SidebarPanel} from '@/layout/SidebarPanel';
 import PromptTooltip from '@/components/ui-components/promptTooltip';
 import {CameraGridCell} from '@/components/camera-views/CameraGridCell';
-import {detectCameras} from '@/store/slices/cameras/cameras-thunks';
+import {applyCameraSettings, detectCameras} from '@/store/slices/cameras/cameras-thunks';
 import {USER_DETECT} from '@/store/slices/cameras/camera-updates';
 import {startRecording, stopRecording} from '@/store/slices/recording/recording-thunks';
 import {serverDisconnected, serverStateReceived} from '@/store/slices/connection/connection-slice';
@@ -159,6 +159,11 @@ const cameraList = {
     camera(cameraId: string): {desired: CameraConfig; actual: CameraConfig; mismatch: boolean} | null {
         const camera = store.getState().cameras.cameras.find(c => c.id === cameraId);
         return camera ? {desired: camera.desiredConfig, actual: camera.actualConfig, mismatch: camera.hasConfigMismatch} : null;
+    },
+
+    /** T-REQ-200: the settings thunk dispatched directly, with no control (its own guard, camera-requests.md 1.8b item 1). */
+    applySettings(ids?: string[]): void {
+        void store.dispatch(applyCameraSettings(ids));
     },
 
     /** T-REQ-177: a Detect of the user through the real thunk (it loads the stored settings); `holdApplies` answers it. */
