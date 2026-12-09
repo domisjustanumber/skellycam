@@ -8,6 +8,14 @@ export function cameraLabel(camera: LabelledCamera): string {
 }
 
 /**
+ * The label on a tile: "Cam <n> · <name>" (Q1368 of ADR-WAD0). The player builds the same text in its own
+ * `src/player/clock/clock.ts` (`tileLabelText`), because it imports nothing from the store: change both together.
+ */
+export function shortCameraLabel(camera: LabelledCamera): string {
+    return `Cam ${camera.index} · ${camera.name}`;
+}
+
+/**
  * Replace each known camera id that "camera", "cameras" or "Camera" leads, or that is in a list such a word starts
  * ("cameras a, b and c", "recording cameras: a, b"), by its label; drop the word, but keep "cameras:" (1.8).
  * An id with no such word stays: ids are short hex texts that also occur in numbers, GUIDs and codes.

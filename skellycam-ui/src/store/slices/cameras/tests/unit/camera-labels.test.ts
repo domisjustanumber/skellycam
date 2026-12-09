@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { cameraLabel, failureParts, labelText, linkChip } from '../../camera-labels.ts';
+import { cameraLabel, failureParts, labelText, linkChip, shortCameraLabel } from '../../camera-labels.ts';
 
 const en: Record<string, string> = JSON.parse(readFileSync(new URL('../../../../../i18n/locales/en-english.json', import.meta.url), 'utf8'));
 
@@ -15,6 +15,16 @@ const cameras = [
 test('T-REQ-28: the label is "Camera <n> · <name>" (camera-requests.md 1.8)', () => {
     assert.equal(cameraLabel(cameras[2]), 'Camera 2 · Logitech C922');
     assert.equal(labelText('Camera a1b2: add light. ...', cameras), 'Camera 2 · Logitech C922: add light. ...');
+});
+
+test('T-REQ-28 [U Q1368]: the tile label is "Cam <n> · <name>"; the label and the error texts keep "Camera <n>"', () => {
+    assert.equal(shortCameraLabel(cameras[2]), 'Cam 2 · Logitech C922');
+    assert.equal(cameraLabel(cameras[2]), 'Camera 2 · Logitech C922');
+    const text = labelText('camera a1b2 is failed', cameras);
+    assert.equal(text, 'Camera 2 · Logitech C922 is failed');
+    assert.ok(!/Cam \d/.test(text), 'an error text never shows "Cam <n>"');
+    const failure = failureParts({ stage: 'open', reason: 'camera a1b2 did not answer' }, cameras);
+    assert.ok(failure.reason!.startsWith('Camera 2 · '), 'the failure text keeps "Camera <n>"');
 });
 
 test('T-REQ-28: each known id becomes the label, and the word camera before it goes', () => {

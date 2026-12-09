@@ -19,7 +19,7 @@ interface Cam {
 
 const serverCameras = (cams: Cam[]) => cams.map(c => ({id: c.id, number: c.number, index: 90 + c.number, name: `ring ${c.id}`}));
 const seed = (cams: Cam[]) => cams.map(c => ({id: c.id, index: c.list, name: c.name}));
-const label = (c: Cam) => `Camera ${c.list} · ${c.name}`;
+const label = (c: Cam) => `Cam ${c.list} · ${c.name}`;
 
 test('T-PRV-43 three cameras at 30 fps: each tile shows its own camera', async ({preview}) => {
     const cams: Cam[] = [
