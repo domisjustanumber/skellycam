@@ -1,6 +1,6 @@
 # 6RVC — Choices of the first propose: the other-systems rule
 
-**Status:** proposed, 2026-11-23 (agent; waits for the user).
+**Status:** absorbed into [`AGENTS.md#other-systems-only-through-certify`](../../AGENTS.md#other-systems-only-through-certify), [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml), [`tools/check_other_systems.py`](../../tools/check_other_systems.py), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
 
 ## Decision
 
