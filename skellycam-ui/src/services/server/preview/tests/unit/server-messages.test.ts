@@ -3,7 +3,7 @@
 // `labelText` of camera-labels.ts: camera-requests.md 1.8 renamed the two label functions of the 4b spec [ADR-70WD].
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {cameraLabel, labelText} from '../../../../../store/slices/cameras/camera-labels.ts';
+import {cameraLabel, labelText, shortCameraLabel} from '../../../../../store/slices/cameras/camera-labels.ts';
 import {serverMessages} from './helpers.ts';
 
 const STATES = ['starting', 'waiting', 'failed', 'checking', 'too_slow', 'ready', 'recording', 'dead'] as const;
@@ -62,9 +62,11 @@ test('T-PRV-40 the grid lists each camera with no filter on alive, in the order 
     });
     const values = appStateValues(message as never, LIST);
     assert.deepEqual(values.gridCameraIds, ['c2', 'c4', 'c3', 'c1'], 'list numbers 2, 4, 6, 9');
-    assert.equal(values.overlays.c3.label, 'Camera 6 · c922 Pro Stream Webcam');
-    assert.equal(values.overlays.c4.label, 'Camera 4 · USB Camera', 'not in the list: the config');
-    assert.equal(values.overlays.c1.label, cameraLabel(LIST[0]));
+    assert.equal(values.overlays.c3.label, 'Cam 6 · c922 Pro Stream Webcam', 'the tile label [U Q1368]');
+    assert.equal(values.overlays.c4.label, 'Cam 4 · USB Camera', 'not in the list: the config');
+    assert.equal(values.overlays.c1.label, shortCameraLabel(LIST[0]));
+    assert.equal(values.overlays.c1.fullLabel, cameraLabel(LIST[0]), 'the legend of the frame rate viewer keeps "Camera <n>"');
+    for (const o of Object.values(values.overlays)) assert.ok(!/Camera \d/.test(o.label!), 'a tile label never shows "Camera <n>"');
     for (const [id, o] of Object.entries(values.overlays)) {
         for (const other of ['c1', 'c2', 'c3', 'c4']) assert.ok(!o.label!.includes(other), `the label of ${id} holds the camera id ${other}`);
     }
@@ -75,7 +77,7 @@ test('T-PRV-40 the grid lists each camera with no filter on alive, in the order 
 
 test('T-PRV-40 one label form everywhere [Q13]', () => {
     assert.equal(cameraLabel(LIST[2]), 'Camera 6 · c922 Pro Stream Webcam');
-    assert.equal(labelText('camera c3 is failed', LIST), 'Camera 6 · c922 Pro Stream Webcam is failed');
+    assert.equal(labelText('camera c3 is failed', LIST), 'Camera 6 · c922 Pro Stream Webcam is failed', 'an error text keeps "Camera <n>" [U Q1368]');
 });
 
 test('T-PRV-40 the rate text from framerate_update [A3]', async () => {
