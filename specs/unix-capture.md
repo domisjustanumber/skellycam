@@ -1265,9 +1265,12 @@ The code of each existing failure [ADR-AC5B](../decisions/entries/AC5B-choices-o
 no code, the default is `open-failed` at the stages before streaming (`open`, `set mode`,
 `set controls`, `first frame`, `warm-up`, `rate check`, `detection`, and `start stream`, the Media Foundation
 stage between `set mode` and `first frame`) and `stream-error` after (`streaming`, `recording`, `close`). A hung
-failure with no code gets `hung`. `failure_codes.py` holds the list and the default. A failed control call of the
-Media Foundation source sets no `fail_code` in its diagnostics: it is no failure of the camera (windows-capture.md
-11.2). A failed call of the open, the mode set, the first read or the close sets it [[ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md) item 10].
+failure with no code gets `hung`. `failure_codes.py` holds the list and the default. The Media Foundation source
+keeps no failure of a control call. After the open, a control call that fails with no hang does not fail the camera (windows-capture.md
+11.2). A hung control call fails the camera. A failed set at the open (stage `set controls`) also fails the camera.
+For these two, the loop writes its `fail_code` into the dict that the camera process sends. A failed call of the open,
+the mode set, the first read, `Flush` or a `Shutdown` call sets `fail_code` in the source. The restore control calls of
+the close do not set it [[ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md) item 10].
 
 | Site (file:line on this branch) | Reason text | Code |
 |---|---|---|

@@ -74,7 +74,8 @@ step `npm run test:cameras` to each job of `.github/workflows/player.yml` that r
 `specs/camera-requests.md` to the paths of its `push` and `pull_request` triggers [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). Its paths
 also hold `skellycam-ui/src/components/camera-config-tree-view/**`, `ui-components/**`, `recording-info-panel/**`,
 `framerate-viewer/**` (each under `skellycam-ui/src/components/`), `skellycam-ui/src/assets/icons/**`,
-`skellycam-ui/src/styles/**` and `specs/player-legacy.md`, so that a change to a component of the ui-browser and
+`skellycam-ui/src/styles/**`, `skellycam-ui/src/layout/**` [ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md) item 8 and
+`specs/player-legacy.md`, so that a change to a component of the ui-browser and
 ui-unit tests runs them ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 4,
 [ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md) item 14). The root
 `tsconfig.json` excludes the test folders `src/components/camera-config-tree-view/tests` and

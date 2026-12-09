@@ -260,7 +260,8 @@ Rules and limits:
   when it starts: each source, each `DecodeStage`, each `CameraTakeWriter`, each websocket
   connection. The `CameraLoop` has its own `StepSet` for the steps of the loop thread.
 - A source names its steps in the class attribute `timing_steps`. `CameraLoop._new_source` gives each new source
-  its own `StepSet` (`timing_set`). A source that no loop measures uses `OFF_SET`, which is never on. A set that
+  its own `StepSet` (`timing_set`). The loop keeps the sets of the other writer instances by role in
+  `timing_sets`: `source`, `decode`, `writer`. A source that no loop measures uses `OFF_SET`, which is never on. A set that
   another thread reads gets each step id at its creation, so its dict never changes size during a read. The set of
   a connection grows by key (group, camera or None, step) on its event loop thread [A, [ADR-JFG4](../decisions/entries/JFG4-choices-of-the-capture-timings-build.md) items 4, 5].
 - One thread writes each `StepSet`. A new take, a new decode stage or a new open makes a new

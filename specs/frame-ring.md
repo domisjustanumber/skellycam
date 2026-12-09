@@ -994,7 +994,7 @@ are written.
 | T-RING-33 | 2a | Interim UI relay ([A4]) | Fake cameras; capture one websocket message. | JPEG bytes in the message equal the bytes of the ring. |
 | T-RING-34 | 2a | Apple Silicon | Run T-RING-05 to T-RING-14, T-RING-28 and T-RING-30 on an Apple Silicon Mac [D P:111-112, P:174, N:313]. | All pass. On hold: goes into the certify suite of a later task; not run by hand now [A67]. |
 | T-RING-35 | 2a | arm64 CI | Same set on an arm64 Linux CI runner [D N:313; runner A51]. | All pass. The job `ring-portable` of `.github/workflows/ring-arm64.yml` runs this set [A68]. It has not run yet. |
-| T-RING-36 | 2b | BGR suite | T-RING-05, 07 to 14 with BGR payloads at 640x480 and one 1920x1080 case [D N:88]. | As the JPEG rules; T-RING-06 does not apply (no oversize guard). |
+| T-RING-36 | 2b | BGR suite | T-RING-05, 07 to 14 with BGR payloads at 640x480 and one 1920x1080 case [D N:88]. The reader-kill case splits as T-RING-12 does: two tests (the other readers; the writer p99). Each test runs its own reader-kill run (`_bgr_reader_killed_run`); there is no shared `one_run` [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md) item 3]. | As the JPEG rules; T-RING-06 does not apply (no oversize guard). |
 | T-RING-37 | 2b | BGR request | Config with and without `bgr_ring`. | Ring and name only when asked; size logged. |
 | T-RING-38 | 2b | Slow decode skips | Decoder stub that sleeps 100 ms; synthetic capture at 60 frames/s [D N:88]. | JPEG ring gets every frame; capture interval p99 unchanged within 10 %; BGR skips counted; BGR frames are a subset. |
 | T-RING-39 | 2b | Flagged JPEG frame | Feed a frame with `NO_SOI_EOI`, one with `CAPTURE_ERROR` [D N:88]. | BGR slot flagged, no pixels; decoder call count 0. |

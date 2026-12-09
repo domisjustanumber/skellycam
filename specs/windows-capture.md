@@ -2044,9 +2044,12 @@ the OpenCV source opens through them. Change the two files together, because a c
 leave a DirectShow stream in YUY2 [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 1]. `opencv_apply_config.py` makes no exposure call for `AUTO` on
 Windows: the camera loop runs the exposure search at each open of a camera in `AUTO` (11.1) [6T78 item 2].
 
-The OpenCV source reports `auto` False until SkellyCam sets the auto exposure of the camera. Each set of the exposure
-search is a manual set. Thus after a search, also a search that failed, an OpenCV camera is in manual exposure at the
-value of the last set [6T78 item 12].
+The OpenCV source reports `auto` False until SkellyCam sets the auto exposure of the camera. On Windows, each set of the
+exposure search is a manual set. Thus on Windows, after a search, also a search that failed, an OpenCV camera is in
+manual exposure at the value of the last set that the camera accepted. The source does not examine the result of
+`cv2.VideoCapture.set`: a set that the camera refuses (for example the set of the held value) leaves the camera as it
+is [6T78 item 12]. On Linux and macOS, the OpenCV source does not search (`searches` is False, camera-requests.md 1.7),
+and each set forces auto exposure.
 
 ### 14.1 Linux and macOS [D46]
 

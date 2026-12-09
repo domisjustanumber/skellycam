@@ -1472,7 +1472,8 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
     `prior-check-failed` [A, 0Z6Q item 4].
   - A B1 row of a code that is not a wedge code also marks the camera as failed for the restore of 8.3. Thus a
     `stalled` camera whose controls the product did not restore gets the notice `camera-not-restored`, also after a
-    stall in the take: the product does not restore after a code of `WEDGE_CODES` [A, 0Z6Q item 14].
+    stall in the take: the product does not restore after a code of `WEDGE_CODES` of `failure_codes.py`, which also holds
+    `stalled` [A, 0Z6Q item 14].
   - The row is the first check of that camera that has no result yet, in the order of the plan [U Q627, MEE1 1]. In the take
     and after it, the row is `<label>:records:rows-complete` [U Q627, DBF8 14, review finding 5], while it has no
     result. Certify looks once more after the take rows and after the close [U Q646]. A camera that leaves there
@@ -2818,7 +2819,7 @@ product with no HTTP: an apply of `CameraGroupManager` that opens the camera in 
 
 Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
 replaces the fall back: a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. Its own lane
-([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
+([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces the place of the lane in YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
 together. No turn-on rule of 11.3
 depends on the fall back: the gate is at `<base>` only.
 
