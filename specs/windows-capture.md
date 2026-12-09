@@ -3343,8 +3343,8 @@ Other open points:
     T-CERT-151 stays (16.1); the option text that the owner answered named T-CERT-151 as a test with a shorter hang.
     (b) `test_t_unx_75_the_opencv_fake_streams_10_s` keeps its watch in real time: a move to the virtual clock would
     find a loop that stops in clock time, not in real time. (c) No test checks that the MKV is cut after each block
-    (`cluster_size_limit=1` and `flush_packets=1` in `mkv.py`): T-CAP-110 does not fail without either option. A
-    follow-up test lane owns it (Q1289).
+    (`cluster_size_limit=1` and `flush_packets=1` in `mkv.py`): T-CAP-110 does not fail without either option.
+    T-REC-59 of [`recorder.md`](recorder.md) 12.2 checks it (Q1289, [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5).
 
 ### 17.3 Known weak points (from the decisions)
 
