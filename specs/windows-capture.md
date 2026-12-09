@@ -41,7 +41,7 @@ is a later stage of its own, with no date. Step 3c has two items in this order. 
 focus to off at the open of a camera and to on again at its close, and the UI gets manual focus controls. Item 2: the
 UI gets gain controls, and the exposure search uses gain. Sections 1.2, 2.3 and 14.2 are changed. Section 11.5 and
 the tests T-CAP-72 to T-CAP-78 keep the old text until the spec of the two items replaces them. That spec comes
-before the code.
+before the code. The next note gives that spec.
 
 Note of 2026-12-08 (the spec of step 3c items 1 and 2, [ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md),
 [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): section 11.5 is
@@ -2580,20 +2580,20 @@ sharpness before (16.8, [AP5N 12]).
 | D27 | T-CAP-05, T-CAP-06 |
 | D28 | T-CAP-07, T-CAP-59 |
 | D29 | T-CAP-41 |
-| D30 | T-CAP-42, T-CAP-75, T-CAP-77 |
-| D31 | T-CAP-30, T-CAP-72, T-CAP-90 |
+| D30 | T-CAP-42, T-CAP-77 |
+| D31 | T-CAP-30, T-CAP-90, T-CAP-279, T-CAP-282 |
 | D32 | T-CAP-31, T-CAP-57 |
 | D33 | T-CAP-32 |
 | D34 | T-CAP-11 |
 | D35 | T-CAP-41 |
-| D36 | T-CAP-33 |
-| D37 | T-CAP-34 |
+| D36 | T-CAP-33, T-CAP-279 |
+| D37 | T-CAP-34, T-CAP-274 |
 | D38 | T-CAP-35, T-CAP-36, T-CAP-58, T-CAP-81, T-CAP-82, T-CAP-108, T-CAP-109 |
 | D39 | T-CAP-37 |
 | D40 | T-CAP-38 |
 | D41 | T-CAP-39 |
 | D42 | T-CAP-50 |
-| D43 | T-CAP-72, T-CAP-73, T-CAP-74, T-CAP-78 |
+| D43 | T-CAP-74, T-CAP-78, T-CAP-272, T-CAP-279, T-CAP-282 |
 | D44 | T-CAP-74, T-CAP-78 |
 | D45 | T-REQ-50 to T-REQ-59 (the USB link label of [`camera-requests.md`](camera-requests.md)) |
 | D46 | T-CAP-44; hardware: no test until phase 0 [D46] |
@@ -2613,7 +2613,7 @@ sharpness before (16.8, [AP5N 12]).
 | U11 | T-CAP-25, T-CAP-27, T-CAP-54, T-CAP-71, T-CAP-83, T-CAP-89 |
 | U12 | T-CAP-85 |
 | U13 | T-CAP-86 |
-| U14 | T-CAP-90 |
+| U14 | T-CAP-90, T-CAP-280 |
 | U15 | T-CAP-91 |
 | U16 | T-CAP-82, T-CAP-85, T-CAP-42 |
 | U17 | T-CAP-15 (warm-up count, `measured_fps`), T-CAP-29 and T-CAP-83 (detection data), T-CAP-50 (T-RING-46) |
@@ -2636,23 +2636,27 @@ sharpness before (16.8, [AP5N 12]).
 
 By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7) [U18, U20, U21].
 
-| Step | fake | unit | windows | hardware | CI | local | Total |
-|---|---|---|---|---|---|---|---|
-| 3a | 150 (150 / 139 / 139) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 165 (165 / 140 / 140) |
-| 3b | 8 (8 / 8 / 8) | 0 | 0 | 2 (2 / 0 / 0) | 0 | 0 | 10 (10 / 8 / 8) |
-| 3c | 32 (32 / 31 / 31) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 39 (39 / 32 / 32) |
-| All | 190 (190 / 178 / 178) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 214 (214 / 180 / 180) |
+| Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3a | 150 (150 / 139 / 139) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 165 (165 / 140 / 140) |
+| 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
+| 3c | 32 (32 / 31 / 31) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 39 (39 / 32 / 32) |
+| All | 203 (202 / 191 / 191) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 238 (237 / 204 / 204) |
 
-The counts come from the rows of 16.2, 16.8 and 16.7 (2026-12-08). A test counts on a system when its cell of 16.7
-starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301 are in
-16.8. The step of each test is in its row. The counts and 16.7 do not hold the tests of the lists 21.10, 22.3 and
-22.7. The counts do not hold these tests, because they run
-on no system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64 and T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72,
-T-CAP-73 and T-CAP-75 (retired on 2026-12-08, 16.8), and T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2).
-T-CAP-106 runs on each system; its case for `MediaFoundationDeviceInfo` runs on Windows only. 34 tests run on
-Windows only: T-CAP-22, 23, 24, 46, 48, 49, 50, the 11 hardware tests of 3a (T-CAP-51 to T-CAP-60 and
-T-CAP-88), T-CAP-68, 69, 76, 77, 78, 79, 195, 198, 202, 205, 206, 208, 248, 286, 287 and 288. No test runs on
-Linux and macOS only.
+The counts come from the rows of 16.2, 16.8, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
+cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to
+T-CAP-301 are in 16.8. T-CAP-150 to T-CAP-165 are in 22.3, and T-CAP-166 to T-CAP-175 and T-CAP-240 to
+T-CAP-244 are in 22.7. 22.3 also gives tests of 16.2 again; each test counts one time. The step of each test is in
+its row. The counts and 16.7 do not hold the tests of 21.10 (T-CAP-130 to T-CAP-146): they are not built yet, and
+section 21 puts their Linux and macOS parts in phase 7. The counts do not hold these tests, because they run on no
+system: T-CAP-43 (replaced by T-CAP-179), T-CAP-64, T-CAP-156 to T-CAP-159, T-CAP-161, T-CAP-172, T-CAP-174 and
+T-CAP-226 (removed [U Q1144, U Q1153]), T-CAP-72, T-CAP-73 and T-CAP-75 (retired on 2026-12-08, 16.8), and
+T-CAP-92 to T-CAP-98 (retired on 2026-11-20, 16.2). T-CAP-106 runs on each system; its case for
+`MediaFoundationDeviceInfo` runs on Windows only. T-CAP-169 runs on each system; its case of an access violation
+runs on Windows only. 34 tests run on Windows only: T-CAP-22, 23, 24, 46, 48, 49, 50, the 11 hardware tests of 3a
+(T-CAP-51 to T-CAP-60 and T-CAP-88), T-CAP-68, 69, 76, 77, 78, 79, 195, 198, 202, 205, 206, 208, 248, 286, 287
+and 288. 1 test runs on Linux and macOS only: T-CAP-151, because detection on Windows is Media Foundation (7.1,
+D11).
 
 ### 16.7 Parity of the systems [U22]
 
@@ -2798,6 +2802,32 @@ Reasons:
 | T-CAP-112 | runs | runs | runs |
 | T-CAP-113 | runs | runs | runs |
 | T-CAP-114 | runs | runs | runs |
+| T-CAP-150 | runs | runs | runs |
+| T-CAP-151 | not applicable: detection on Windows is Media Foundation (7.1, D11) | runs | runs |
+| T-CAP-152 | runs | runs | runs |
+| T-CAP-153 | runs | runs | runs |
+| T-CAP-154 | runs | runs | runs |
+| T-CAP-155 | runs | runs | runs |
+| T-CAP-156 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-157 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-158 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-159 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-160 | runs | runs | runs |
+| T-CAP-161 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-162 | runs | runs | runs |
+| T-CAP-163 | runs | runs | runs |
+| T-CAP-164 | runs | runs | runs |
+| T-CAP-165 | runs | runs | runs |
+| T-CAP-166 | runs | runs | runs |
+| T-CAP-167 | runs | runs | runs |
+| T-CAP-168 | runs | runs | runs |
+| T-CAP-169 | runs | runs | runs |
+| T-CAP-170 | runs | runs | runs |
+| T-CAP-171 | runs | runs | runs |
+| T-CAP-172 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-173 | runs | runs | runs |
+| T-CAP-174 | removed [U Q1144] | removed [U Q1144] | removed [U Q1144] |
+| T-CAP-175 | runs | runs | runs |
 | T-CAP-176 | runs | runs | runs |
 | T-CAP-177 | runs | runs | runs |
 | T-CAP-178 | runs | runs | runs |
@@ -2853,6 +2883,11 @@ Reasons:
 | T-CAP-232 | runs | runs | runs |
 | T-CAP-233 | runs | runs | runs |
 | T-CAP-234 | runs | runs | runs |
+| T-CAP-240 | runs | runs | runs |
+| T-CAP-241 | runs | runs | runs |
+| T-CAP-242 | runs | runs | runs |
+| T-CAP-243 | runs | runs | runs |
+| T-CAP-244 | runs | runs | runs |
 | T-CAP-245 | runs | runs | runs |
 | T-CAP-246 | runs | runs | runs |
 | T-CAP-247 | runs | runs | runs |
@@ -2912,9 +2947,9 @@ Reasons:
 | T-CAP-301 | runs | runs | runs |
 | T-CAP-302 | runs | runs | runs |
 
-Short form: Windows runs 214 tests, Linux 180 and macOS 180 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 237 tests, Linux 204 and macOS 204 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 17 tests have no counterpart there until phase 7 (reasons a, b, d, e), and 10 tests
-are not applicable there (reasons c, f, g, h).
+are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
 ### 16.8 Tests of step 3c items 1 and 2 (focus and gain)
 
