@@ -1,6 +1,6 @@
 # 59M0 — Choices of the certify test speed lane
 
-**Status:** proposed, 2026-12-08 (lane L5 of the test speed work).
+**Status:** absorbed into [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # 5PD7 — Choices of the `opencv_checks` argument lane
 
-**Status:** proposed, 2026-12-07 (agent of the lane `dom/opencv-flag`; the user did not decide items 2 to 5).
+**Status:** absorbed into [`specs/certify.md#24-package-options-a`](../../specs/certify.md#24-package-options-a), [`specs/certify.md#91-certify_planlevel-a`](../../specs/certify.md#91-certify_planlevel-a), [`specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076`](../../specs/certify.md#108-the-rate-of-each-camera-alone-on-the-opencv-source-u-q1065-to-q1076), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), [`skellycam/tests/certify/test_certify_opencv_rate.py`](../../skellycam/tests/certify/test_certify_opencv_rate.py), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

@@ -105,7 +105,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
     `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
-  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md) proposed). Open: the record-only check
+  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)). Open: the record-only check
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
   T-CERT-146 needs the contract file in the tests; the order of contract rule 16 (3.6.14). Low review findings:
   lines 181 and 188 of `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M
@@ -194,3 +194,4 @@ task. Delete an item when its work is done. The PR that closes an item records t
   tests leave a `WorkerRegistry` running. The user decides on a fix.
 - **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
   2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
+- **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)).
