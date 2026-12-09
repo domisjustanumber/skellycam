@@ -541,10 +541,10 @@ def _words(text: str) -> list:
 
 
 def name_filter(text: str | None, key: str, private_terms) -> str:
-    """The filter of 9.4 (steps 1 to 11) on a firmware text: the filtered text, or `Camera vvvv:pppp`. Steps 3 to 11
+    """The filter of 9.4 (steps 1 to 11) on a firmware text: the filtered text, or `Camera vvvv:pppp`. Steps 3 to 6
     run on two forms of the text: the direction controls as spaces (rule 16 of C 6) and the direction controls removed.
-    A refusal of either form refuses; else the form with fewer letters, marks and numbers wins, and the form of rule
-    16 on a tie. So a direction control never gives more text than the same text without it."""
+    When the two results differ in more than spaces, before the cut of step 7, the text is refused [U Q1463]. Else
+    steps 7 to 11 run on both forms, a refusal of either form refuses, and the name is the form of rule 16."""
     refused = f"Camera {key}"
     if not text:
         return refused
@@ -558,19 +558,24 @@ def name_filter(text: str | None, key: str, private_terms) -> str:
     terms = [t for t in (unicodedata.normalize("NFKC", term or "").casefold().strip() for term in private_terms) if t]
     if any(len(term) >= 3 and term in raw.casefold() for term in terms):  # 10, on the raw string
         return refused
-    names = [_steps(form, terms) for form in (spaced, raw)]  # 2: a direction control is a space, or nothing
-    if None in names:
+    cleaned = [_clean(form) for form in (spaced, raw)]  # 2: a direction control is a space, or nothing
+    if "".join(cleaned[0].split()) != "".join(cleaned[1].split()):  # 2: a control changed a step [U Q1463]
         return refused
-    return min(names, key=lambda name: sum(unicodedata.category(c)[0] in "LMN" for c in name))  # the first on a tie
+    names = [_finish(name, terms) for name in cleaned]
+    return refused if None in names else names[0]
 
 
-def _steps(form: str, terms: list) -> str | None:
-    """Steps 3 to 11 of 9.4 on one form of the text: the name, or None for a refusal."""
+def _clean(form: str) -> str:
+    """Steps 3 to 6 of 9.4 on one form of the text."""
     name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " "
                    for c in form.translate(_APOSTROPHES))  # 3 (the apostrophes of step 5 first)
     name = re.sub(r"^.*?'s ", "", " ".join(name.split()), count=1)  # 4, 5
     name = re.sub(r"[^\W_]{8,}", lambda m: "" if sum(c.isdigit() for c in m[0]) >= 4 else m[0], name)  # 6
-    name = " ".join(re.sub(r"\(\s*\)", "", name).split())
+    return " ".join(re.sub(r"\(\s*\)", "", name).split())
+
+
+def _finish(name: str, terms: list) -> str | None:
+    """Steps 7 to 11 of 9.4 on one form of the text: the name, or None for a refusal."""
     if len(name) > 60:  # 7: the cut moves back to the start of a base character with marks
         cut = 60
         while cut and unicodedata.category(name[cut])[0] == "M":

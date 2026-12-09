@@ -182,21 +182,29 @@ def test_t_cert_216_what_the_filter_cannot_do(firmware):
     assert name_of("Anna Beispiel Webcam", terms=("abeispiel", HOST)) == "Anna Beispiel Webcam"
 
 
+LONG = " HD Pro Webcam C920 with dual stereo microphones and autofocus lens"
+
+
 @pytest.mark.parametrize(("text", "terms", "expected"), [
-    ("Anna'\u202es Webcam", TERMS, "Webcam"),  # the possessive of the text with the controls removed
-    ("Bob\u2019\u2067s\u2069 Webcam", TERMS, "Webcam"),
-    ("Bob'\u200es Webcam", TERMS, "Webcam"),
-    ("Cam SN12\u202e345678", TERMS, "Cam"),  # the serial of the text with the controls removed
-    ("Cam (SN\u202eAB12CD34)", TERMS, "Cam"),
-    ("\u0430\u202enna Cam", ("anna",), REFUSED),  # the mixed script of the text with the controls removed
-    ("Logi\u202eтех Cam", (), REFUSED),
-    ("Annas i\u202ePhone", TERMS, "iPhone used as camera"),  # rule 2 on the text with the controls removed
-    ("Web\u202ecam HD", TERMS, "Web cam HD"),  # no rule touches it: the form of rule 16 of C 6
+    ("Anna'‮s Webcam", TERMS, REFUSED),  # step 5 removes "Anna's " from one form only
+    ("Bob’⁧s⁩ Webcam", TERMS, REFUSED),
+    ("Bob'‎s Webcam", TERMS, REFUSED),
+    ("Cam SN12‮345678", TERMS, REFUSED),  # step 6 removes the serial from one form only
+    ("Cam (SN‮AB12CD34)", TERMS, REFUSED),
+    ("а‮nna Cam", ("anna",), REFUSED),  # step 9 refuses a form
+    ("Logi‮тех Cam", (), REFUSED),
+    ("Annas i‮Phone", TERMS, "iPhone used as camera"),  # rule 2 reads both forms before the filter
+    ("Web‮cam HD", TERMS, "Web cam HD"),  # the forms differ only in spaces: the form of rule 16 of C 6
+    ("Anna'‮s" + LONG, TERMS, REFUSED),  # the cut of step 7 does not hide a difference
+    ("Anna’‮s" + LONG, TERMS, REFUSED),
+    ("Anna'‮s " + "a‮" * 40, TERMS, REFUSED),
+    ("Bartholomew's‮Cam SN12‮345678", TERMS, REFUSED),  # step 5 in one form, step 6 in the other
+    ("Anna's‮Webcam 1234‮5678", TERMS, REFUSED),
 ])
-def test_t_cert_216_a_direction_control_never_gives_more_text(firmware, text, terms, expected):
-    """T-CERT-216, 9.4 filter step 2 [U Q1428, the review of 2026-12-09]: the steps 5, 6 and 9, each refusal and rule 2
-    read both forms of the text (the controls removed, and the controls as spaces) and keep the stricter result, so a
-    direction control never gives more text than the text without it."""
+def test_t_cert_216_a_direction_control_that_changes_a_step_is_refused(firmware, text, terms, expected):
+    """T-CERT-216, 9.4 filter step 2 [U Q1463]: steps 3 to 6 run on both forms of the text (the controls as spaces,
+    and the controls removed). When the two results differ in more than spaces, before the cut of step 7, the name
+    is `Camera vvvv:pppp`. A refusal of either form refuses. Rule 2 reads both forms."""
     assert name_of(text, terms=terms) == expected
 
 

@@ -1,4 +1,4 @@
-# ZP56 — Decisions of the user on the camera-name order and the exact plan total (Q1428 to Q1430, Q1458)
+# ZP56 — Decisions of the user on the camera-name order and the exact plan total (Q1428 to Q1430, Q1458, Q1463)
 
 **Status:** absorbed into
 [`specs/certify.md#361-rules-of-the-rows`](../../specs/certify.md#361-rules-of-the-rows),
@@ -6,8 +6,8 @@
 [`specs/certify.md#37-format-1110-u-q1413-p`](../../specs/certify.md#37-format-1110-u-q1413-p),
 [`specs/certify.md#91-certify_planlevel-a`](../../specs/certify.md#91-certify_planlevel-a),
 [`specs/certify.md#94-privacy-and-camera-names-u-a`](../../specs/certify.md#94-privacy-and-camera-names-u-a),
-2026-12-09 (commit to dom/certify-names; was accepted, 2026-12-09 (user, Q1428 to Q1430 and Q1458; relayed
-by the supervisor)).
+2026-12-09 (commit to dom/certify-names; was accepted, 2026-12-09 (user, Q1428 to Q1430, Q1458 and Q1463;
+relayed by the supervisor)).
 
 ## Decision
 
@@ -26,6 +26,9 @@ recommendations, as the supervisor relayed them:
 4. **Q1458** (2026-12-09, after the review of the lane; his answer: "agree"). A quick run with no camera to check
    writes no rows, so `total` 0 is exact and `done` stays 0. This reverses Q879 and question 2 of ADR-X8XE for
    that run only.
+5. **Q1463** (2026-12-09, after the second review of the lane; his answer: "Q1463 yes"). The question: "When a
+   hidden direction-control character changes what the privacy rules see, the report gives "Camera vvvv:pppp" in
+   place of a filtered name. Agree?"
 
 Thus:
 
@@ -33,6 +36,8 @@ Thus:
   the list of known cameras, the personal-device class, the filtered firmware text, `Camera (no USB id)`. The
   filter does the steps of rule 16. Step 2 replaces a direction control with a space. Each rule of 9.4 that is
   stricter than rule 16 and does not contradict it stays (9.4, "This rule and rule 16 of the contract").
+- When a direction control changes what the steps 3 to 6 of the filter remove, the name is `Camera vvvv:pppp`
+  (Q1463; 9.4 step 2). Thus a name with a control never holds more text than the same text without it.
 - `total` of the plan is the exact count of the rows of `checks` of a run in which nothing goes wrong. It does not
   count `session:exit` (3.6.1, 9.1). A quick run with no camera to check writes no row in `checks` (Q1458; 3.6.1,
   3.6.2, 9.1).
@@ -59,7 +64,9 @@ the changed text cites this entry.
 
 ## Reason
 
-The words of the recommendations above. Rule 16 and the exact `total` are text of the contract of format 1.10.0
+The words of the recommendations above. For Q1463: two reviews found that a choice between the two forms of
+step 2 still let a person's name or a serial through. A direction control is almost never in a real USB product
+text, so the refusal costs almost no names, and it never gives more text than either form. Rule 16 and the exact `total` are text of the contract of format 1.10.0
 and 1.11.0.
 
 ## Consequences

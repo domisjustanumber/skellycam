@@ -32,19 +32,28 @@ The lane builds Q1428 and Q1429
    https://github.com/domisjustanumber/skellycertify/blob/c6a0518305bf5b6478a62fdac69b697edcb24fe2/decisions/entries/W2TK-camera-name-when-the-product-text-is-empty.md).
 7. **The stricter rules of 9.4.** They stay, because each one gives less text and none contradicts rule 16: the
    possessive head, the serial, the refusals of steps 2, 8, 9 and 10, and the longer word list.
-7a. **A direction control and the stricter rules.** Filter step 2 has two forms of the text: each control a
-   space (rule 16) and each control removed. The steps 3 to 11 run on both. A refusal of either refuses; else the
-   form with fewer letters, marks and numbers wins, and the form of rule 16 on a tie. Rule 2 tests both forms. So
-   a control never gives more text than the same text without it. The review of 2026-12-09 found that a first
-   build ran the steps only on the form of rule 16, so a control inside `Anna's`, a serial or a mixed-script word
-   let more text through (for example `Anna' s Webcam`).
+7a. **A direction control and the stricter rules.** The owner decided the rule: when a direction control changes
+   what the filter steps see, the name is `Camera vvvv:pppp` (Q1463,
+   [ADR-ZP56](ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)).
+   The lane chose how. Filter step 2 has two forms of the text: each control a space (rule 16) and each control
+   removed. The steps 3 to 6 run on both. The two results are compared with no spaces, before the cut of step 7,
+   so the cut cannot hide a difference. When they are equal, the steps 7 to 11 run on both, a refusal of either
+   refuses, and the name is the form of rule 16. Rule 2 tests both forms, before the filter. Two earlier builds
+   failed review: the steps only on the form of rule 16 (`Anna' s Webcam` passed), and then the form with fewer
+   letters (a control could move the cut of step 7, or make step 5 remove text in one form and step 6 in the
+   other).
+7b. **Known limits, the same as before this lane.** These are not fixed: U+00B4, U+2018, U+2032 and the grave
+   accent used as an apostrophe (step 5 does not remove the possessive); a Unicode space that splits a possessive
+   or a serial (step 5 or step 6 does not find it); a quick report on Linux or macOS that is empty with no reason
+   when the detection is not built (item 3).
 8. **The OpenCV block.** It still tests the name of its detection for a personal-device word (10.8, Q1076), now
    after the list. The native path still never reads the display name of the OS. Rule 16 names only the product
    text as the source of a personal-device word, so the native path needs no display name.
 9. **The tests.** T-CERT-94, T-CERT-216, T-CERT-01, T-CERT-91, T-CERT-103 and the refused-run `done` test
    change with the rules. T-CERT-06, T-CERT-152 and T-CERT-185 change as far as Q1458 changes their rule. The new
    T-CERT-264 compares the plan with a clean run at both levels with 0, 1 and 4 fake cameras, and checks a failed
-   detection in quick and in full.
+   detection in quick and in full. T-CERT-210 runs its budget part with one fake camera, because after Q1458 a
+   quick run with no camera has no rows to compare.
 
 ## Reason
 
