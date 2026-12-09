@@ -3,7 +3,7 @@
 You can test only on the system that you work on. Each other system is reached only through the
 self-test of the project (``SELF_TEST``). A script outside the product code that names or guards for
 any system has the comment ``script-purpose: <kind> ...`` in its first lines. A ``certify-check``
-name must be a check name of the spec ``CERTIFY_SPEC``. Each mode gives the same result on each
+name must match a check name of the list ``CERTIFY_SPEC``. Each mode gives the same result on each
 system. The product folders and the CI workflows (``EXEMPT_PATHS``) and the tests are exempt. The
 pre-commit hook runs the tool on the files that a commit adds. The values come from ``kit.toml``.
 Each repository tests its own values in a test of its own.
@@ -23,7 +23,22 @@ REPO_ROOT = Path(cos.__file__).resolve().parents[1]
 PLATFORMS = ("win32", "darwin", "linux")
 
 DARWIN_GUARD = 'import sys\nif sys.platform == "darwin":\n    print(1)\n'
-SPEC = "Checks: `system:disk`, `detect`, `<label>:usb3-trial`, `<label>:rate:<w>x<h>@60`, `record-only`.\n"
+SPEC = """# The list of the check names (format 5.7).
+version: 1
+checks:
+  - name: "system:disk"
+    level: [quick, full]
+  - name: detect  # a comment
+    level:
+      - quick
+    details: {name: not-a-check}
+  - level: full
+    name: '<label>:usb3-trial'
+  - name: "<label>:rate:<w>x<h>@60"
+    numbers:
+      name: not-a-check
+other: {name: not-a-check-either}
+"""
 WORKFLOW = {".github/workflows/ring-arm64.yml": "name: ring\n"}
 ADVICE = (
     ": add the comment 'script-purpose: <kind> ...' in the first 5 lines; the kinds are 'certify-check <name>',"
@@ -170,10 +185,13 @@ def test_an_invalid_purpose_field_is_refused(tmp_path: Path, purpose: str, reaso
 @pytest.mark.parametrize(
     "name",
     [
-        "system:disks",  # not in the spec
-        "cam.media-foundation.046d-085c.0:usb3-trial",  # a filled-in name of a template
-        "<label>:rate:1920x1080@60",
-        "record-only",  # a code span of the spec, but not a check name
+        "system:disks",  # not in the list
+        "<label>:usb3",  # a part of a name
+        "cam:usb3-trial:x",  # more than the name
+        "cam/0:usb3-trial",  # a character outside the alphabet of a check name
+        "<label>:rate:1920x1080@60",  # a name filled in only in part: `<` is not in the alphabet
+        "not-a-check",  # a value of another key
+        "not-a-check-either",  # a value outside the list
         "",
     ],
 )
@@ -181,6 +199,33 @@ def test_a_certify_check_name_that_is_not_in_the_spec_is_refused(tmp_path: Path,
     write(tmp_path, {cos.CERTIFY_SPEC: SPEC, "probe.py": f"# script-purpose: certify-check {name}\nprint(1)\n"})
     assert cos.check(["probe.py"], tmp_path) == [
         f"probe.py: its certify-check name {name!r} is not a check name of {cos.CERTIFY_SPEC}: " + cos.ADD_CHECK_FIRST
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["cam.media-foundation.046d-085c.0:usb3-trial", "cuda@10de-2484-0:usb3-trial", "a:b:rate:1920x1080@60"],
+)
+def test_a_placeholder_matches_one_or_more_characters_of_a_check_name(tmp_path: Path, name: str) -> None:
+    assert refused(tmp_path, {"probe.py": f"# script-purpose: certify-check {name}\nprint(1)\n"}) == []
+
+
+@pytest.mark.parametrize(
+    ("spec", "reason"),
+    [
+        ("checks:\n  - name: \"<label>\"\n", "its name '<label>' is only a placeholder"),
+        ("checks:\n  - level: full\n", "its entry 1 has no scalar 'name'"),
+        ("checks:\n  - name: [a, b]\n", "its entry 1 has no scalar 'name'"),
+        ("checks: [{name: detect}]\n", "it has no top-level key 'checks:' with a block list"),
+        ("checks:\n  - {name: detect}\n", "the line '- {name: detect}' is not in the form of the list"),
+        ("checks:\nother: 1\n", "its list 'checks:' has no entry"),
+        ("Checks: `detect`.\n", "it has no top-level key 'checks:' with a block list"),
+    ],
+)
+def test_a_list_in_another_form_refuses_each_certify_check(tmp_path: Path, spec: str, reason: str) -> None:
+    write(tmp_path, {cos.CERTIFY_SPEC: spec, "probe.py": "# script-purpose: certify-check detect\nprint(1)\n"})
+    assert cos.check(["probe.py"], tmp_path) == [
+        f"probe.py: its certify-check name 'detect' is not a check name of {cos.CERTIFY_SPEC} ({reason}): "
+        + cos.ADD_CHECK_FIRST
     ]
 
 

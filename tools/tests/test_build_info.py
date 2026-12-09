@@ -17,6 +17,7 @@ RULE = tomllib.loads((REPO / "certify-tree-rule.toml").read_text(encoding="utf-8
 COMMON = ["--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false"]
 CALLS = [
     ["rev-parse", "--show-prefix", "HEAD"],
+    ["ls-tree", "-z", "--full-tree", "HEAD", "--", "certify-tree-rule.toml"],
     ["ls-files", "-v", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore"],
     ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat", "-z",
      "--no-renames", "--no-abbrev", "--ignore-submodules=none"],
@@ -59,9 +60,12 @@ class Fake:
         return Process()
 
 
+RECORD = b"100644 blob " + b"ab" * 20 + b"\tcertify-tree-rule.toml\0"  # call 1a: the commit holds the rule file
+
+
 def answers(listing=b"", prefix=b""):
     """A clean read with `listing` added to call 2."""
-    return Fake(prefix + b"\n" + COMMIT.encode() + b"\n", b"H skellycam/a.py\0" + listing, b"", b"")
+    return Fake(prefix + b"\n" + COMMIT.encode() + b"\n", RECORD, b"H skellycam/a.py\0" + listing, b"", b"")
 
 
 def no_git(args, **options):
@@ -212,9 +216,10 @@ def test_the_installer_build_carries_the_file():
 
 
 def test_require_ends_with_an_error_when_git_gives_no_commit(monkeypatch):
-    monkeypatch.setattr(build_info, "build_info", lambda root, run=None: None)
-    assert build_info.main(["--require"]) == 1
-    assert build_info.main([]) == 0
+    for value in (None, False):  # False: the commit holds no rule file (3.7)
+        monkeypatch.setattr(build_info, "build_info", lambda root, run=None: value)
+        assert build_info.main(["--require"]) == 1
+        assert build_info.main([]) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -238,9 +243,31 @@ def case_inputs(case):
 
 
 @pytest.mark.parametrize("case", CASES["case"], ids=[f"{i}-{c['name']}" for i, c in enumerate(CASES["case"])])
-def test_t_cert_202_each_shared_case(case):
-    """T-CERT-202: each case of T-CERT-186 through `build_info.judge` gives the same expected value."""
+def test_t_cert_202_each_shared_case(case, tmp_path):
+    """T-CERT-202: each case of T-CERT-186 through `build_info.judge` gives the same expected value; a case with no
+    rule file in the commit gives no value through `build_info.build_info` (3.7)."""
+    if case.get("rule") == "not-in-commit":
+        assert case["expected"] == "no-rule"
+        (tmp_path / "certify-tree-rule.toml").write_text(rule_text(3), encoding="utf-8")
+        fake = Fake(b"\n" + COMMIT.encode() + b"\n", b"")
+        assert build_info.build_info(tmp_path, popen=fake) is False
+        assert len(fake.calls) == 2
+        return
     assert build_info.judge(*case_inputs(case)) is case["expected"]
+
+
+def test_t_cert_202_no_rule_file_in_the_commit_copies_no_build_file(tmp_path):
+    """T-CERT-202 (3.7): git answers and the commit holds no rule file, or a folder or a submodule at its path: no
+    value, and `write` does not copy the build file of the source tree, which can be of another commit."""
+    (tmp_path / "skellycam").mkdir()
+    (tmp_path / "skellycam" / "build_info.json").write_text(json.dumps({"commit": "f" * 40, "tree_modified": False}),
+                                                            encoding="utf-8")
+    for record in (b"", b"040000 tree " + b"ab" * 20 + b"\tcertify-tree-rule.toml\0",
+                   b"160000 commit " + b"ab" * 20 + b"\tcertify-tree-rule.toml\0"):
+        call1 = b"\n" + COMMIT.encode() + b"\n"
+        assert build_info.build_info(tmp_path, popen=Fake(call1, record)) is False, record
+        assert build_info.write(tmp_path / "lib", tmp_path, popen=Fake(call1, record)) is None, record
+        assert not (tmp_path / "lib").exists(), record
 
 
 def test_t_cert_203_real_git(tmp_path, clean_git):
@@ -280,6 +307,11 @@ def test_t_cert_203_real_git(tmp_path, clean_git):
     (root / "certify-tree-rule.toml").unlink()
     (root / "NOTES.md").write_text("x\n", encoding="utf-8")
     assert state() == {"commit": commit, "tree_modified": True, "tree_rule": None}
+    reset()
+    real_git(root, "rm", "-q", "certify-tree-rule.toml")
+    real_git(root, "commit", "-q", "-m", "no rule")
+    assert state() is False, "no rule file in the commit"
+    assert build_info.write(tmp_path / "no-rule", root) is None
 
 
 def test_t_cert_204_the_forms_of_the_build_file(tmp_path):
@@ -322,7 +354,7 @@ def test_t_cert_205_the_rule_file_and_the_line_ends_of_this_repository():
 
 
 def test_t_cert_208_the_form_of_the_calls(monkeypatch, tmp_path):
-    """T-CERT-208: the four argument lists, the environment rule, a limit of 60 s for each call, output files; at a
+    """T-CERT-208: the five argument lists (no call 1b), the environment rule, a limit of 60 s for each call, output files; at a
     time-out the tool kills git and gives no value."""
     for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
                  "GIT_CONFIG_VALUE_0", "GIT_ATTR_SOURCE", "GIT_REPLACE_REF_BASE"):
@@ -336,7 +368,7 @@ def test_t_cert_208_the_form_of_the_calls(monkeypatch, tmp_path):
     assert build_info.build_info(tmp_path, popen=fake) == {"commit": COMMIT, "tree_modified": False,
                                                            "tree_rule": "2.3"}
     assert [args for args, _ in fake.calls] == [["git", *COMMON, *call] for call in CALLS]
-    assert fake.waits == [60, 60, 60, 60]
+    assert fake.waits == [60, 60, 60, 60, 60]
     for _, options in fake.calls:
         assert not options.get("shell") and options["stdin"] == subprocess.DEVNULL
         assert hasattr(options["stdout"], "fileno") and hasattr(options["stderr"], "fileno")

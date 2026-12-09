@@ -23,7 +23,7 @@ copy ([ADR-2S1P](decisions/entries/2S1P-bootstrap-answers-with-binding-specs.md)
 | `CLAUDE.md` | A local file. Git does not track it, because `.gitignore` ignores it. If you want one, put only `@AGENTS.md` in it ([ADR-XT31](decisions/entries/XT31-kit-adoption-choices-camera-media-check-and-fills.md)). |
 | `decisions/` | Decision log ([`README.md`](decisions/README.md)) and its open work ([`open-work.md`](decisions/open-work.md)) |
 | `specs/` | The specifications. An accepted decision entry links each one. |
-| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py`, `check_other_systems.py` and `check_spec_counts.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. The test selector `select_tests.py` prints the tests of a change. Their tests are in `tools/tests/`. |
+| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py`, `check_other_systems.py`, `check_spec_counts.py` and `check_references.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. The test selector `select_tests.py` prints the tests of a change. Their tests are in `tools/tests/`. |
 | `kit.toml` | The values of this repository for the tools, and the kit commit that it took ([section 4](#4-project-rules)) |
 | `certify-tree-rule.toml` | The tree rule of certify: the paths whose change does not make the source tree modified. The `[shared]` block comes from the kit. `[repo]` holds the values of this repository ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `certify-tree-rule-cases.toml` | The shared cases of the tree rule. T-CERT-186 runs each case ([specs/certify.md](specs/certify.md) 3.5.16). |
@@ -46,6 +46,7 @@ The rules in this file also apply.
 |---|---|
 | [`commit-files`](.claude/skills/commit-files/SKILL.md) | Make a commit, or add a recording, a camera frame, an image or another large file |
 | [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md) | Add a decision entry, change a status, absorb or supersede an entry, or move a row of a log |
+| [`kit-or-local`](.claude/skills/kit-or-local/SKILL.md) | Change a text of the kit or of the certify contract, or decide whether a rule stays local or goes to the kit as a request |
 | [`verify-on-other-systems`](.claude/skills/verify-on-other-systems/SKILL.md) | Get a fact from another system: another OS, or hardware that the system that you work on does not have |
 | [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md) | Supervise lanes: start, test, review and merge them, and push the product branch |
 
@@ -68,7 +69,8 @@ Do not depend on an activated virtual environment.
 
 Run `uv run pytest tools/tests` to run only the doc checks.
 The doc checks test the decision log, the relative links, the private-data rule, the camera-media
-rule, the line ends, the other-systems rule, the counts of `specs/windows-capture.md` and the kit text.
+rule, the line ends, the other-systems rule, the counts of `specs/windows-capture.md`, the citations
+and the kit text.
 Report each new test failure to the user.
 Fix the failures of one root cause in one PR.
 
@@ -193,8 +195,9 @@ The pre-commit hook runs `tools/check_other_systems.py` on the files that the co
 system. It refuses a script outside the product code that names or guards for any system, unless
 one of its first 5 lines is the comment `script-purpose: <kind> ...`. The kinds are
 `certify-check <name>`, `local-study (<what>)`, `tool (<what>)` and `ci (<workflow>)` (see its
-docstring). `<name>` must be a check name of `specs/certify.md`. If the check is not in the spec,
-add it to the spec first (see the skill). The result of a `local-study` is a fact about the system
+docstring). `<name>` must match a check name of the list `specs/certify-checks.yaml`
+([specs/certify.md](specs/certify.md) 3.1). If the check is not in the list, add it to the spec and
+the list first (see the skill). The result of a `local-study` is a fact about the system
 of its author only. Mark it not verified for each other system.
 The rule, the skill and the check come from
 [ADR-VV4Q](decisions/entries/VV4Q-other-systems-only-through-certify.md),
@@ -245,6 +248,41 @@ A commit message cannot hold a working link. In the commit body, write `ADR-<ID>
 Cite an entry of another repository with the repository name and `ADR-<ID>`. Also link it with a
 full-SHA permalink when the entry is on the default branch of that repository
 (see the [Rules](.claude/skills/change-decision-log/SKILL.md#rules)).
+<!-- /kit -->
+
+<!-- kit:sources -->
+Cite each source in the form of its kind:
+
+- An external document, for example a paper, a vendor page, a docs page, a README, a licence or a
+  model card: a citation marker and an entry in a bibliography file.
+  [`CITATIONS.md`](CITATIONS.md) gives the form of a marker and of an entry.
+- A measurement: the decision entry that holds it.
+- Code: a permalink that pins a full commit SHA.
+
+Keep the evidence of a measurement in this form:
+
+- Track the script that made the measurement in `scripts/` of the log of its entry, in the commit
+  of the entry. Remove private data from the script first. Do not decide an entry on a script that
+  git does not track.
+- Do not track the raw output of a run, for example logs, arrays and dumps. Keep it outside git.
+  Delete it when the entry is decided.
+- Write the numbers that the entry uses in the entry, or in a file in `evidence/` of its log. Give
+  the tool and its version, the command, the number of runs and the spread.
+- When a run cannot be made again, for example because the hardware or the data is gone, say so in
+  the entry. Then a small summary file in `evidence/` replaces a new run.
+- Do not change a decided entry that says that its script was not kept. Before a new decision uses
+  its numbers, make the run again with a tracked script, in a new entry.
+
+`references.bib` in the repository root and each decision log outside `research/` hold only the
+source of a published or decided thing.
+Research-only work goes in `research/`: its note, and its sources in `research/references.bib`.
+Only a file under `research/` cites an entry of `research/references.bib`.
+A key is in one of the two bibliography files only.
+When the work of a research note is decided, move its sources to `references.bib` in the commit of
+the decision entry. Keep each key.
+`research/` is a module. Its `AGENTS.md` gives the rules of a research note. Its decision log is in
+`research/decisions/`.
+`uv run pytest tools/tests` checks the markers and the two bibliography files.
 <!-- /kit -->
 
 ## 6. Git Rules

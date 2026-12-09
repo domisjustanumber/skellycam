@@ -12,7 +12,7 @@ The tool reads each decision log in ``LOG_DIRS`` under ROOT (default: the curren
 first log, ``LOG_DIR``, is the root log. A module log is a folder of a module, for example
 ``server/decisions``. The table ``[check_decision_log]`` of ``kit.toml`` in the repository root
 sets the values of the repository: ``module_logs`` (the module log folders), ``old_log_dirs``,
-``target_branch``, ``index_limit``, ``read_path_limit`` and ``last_unlimited_entry``. With no
+``target_branch``, ``index_limit``, ``entry_limit``, ``read_path_limit`` and ``last_unlimited_entry``. With no
 ``kit.toml``, the defaults below apply. Each log has the Active and Proposed tables in its ``README.md``,
 the Evidence table in its ``evidence.md``, the Historical table in its ``historical.md`` and its entry files in ``ENTRIES`` (decision 0001). The
 Active table holds the ``accepted`` entries, and the Evidence table holds the ``evidence`` entries
@@ -113,6 +113,7 @@ KIT = kit_values(
         "old_log_dirs": "list[str]",
         "target_branch": "str",
         "index_limit": "int",
+        "entry_limit": "int",
         "read_path_limit": "int",
         "last_unlimited_entry": "int",
     },
@@ -136,7 +137,7 @@ SKIPPED_BRANCHES = "refs/heads/backup/"
 
 INDEX_LIMIT: int = KIT.get("index_limit", 14_000)
 OPEN_WORK_LIMIT = 20_000
-ENTRY_LIMIT = 6_000
+ENTRY_LIMIT: int = KIT.get("entry_limit", 6_000)
 READ_PATH_LIMIT: int = KIT.get("read_path_limit", 220_000)
 LAST_UNLIMITED_ENTRY: int = KIT.get("last_unlimited_entry", 0)
 WARN_FRACTION = 0.8

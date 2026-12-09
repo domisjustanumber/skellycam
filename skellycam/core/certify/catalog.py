@@ -96,7 +96,8 @@ UNITLESS = ("ev", "native", "native-data")  # 10.2: the exposure routes with no 
 # Each reason code that this code can give (T-CERT-30); each one is in skellycam/REASON_CODES.md.
 REASON_CODES = (
     "timed-out", "crashed", "bad-output", "hung-at-exit", "cancelled", "not-built", "no-version", "no-commit",
-    "modified-tree", "cameras-busy", "over-budget", "backend-missing", "no-camera", "same-model", "ring-lapped",
+    "modified-tree", "tree-not-checked", "cameras-busy", "over-budget", "backend-missing", "no-camera", "same-model",
+    "ring-lapped",
     "no-mjpg-mode", "camera-in-use", "hung", "rate-low", "rate-high", "too-dark", "too-bright", "readback-differs",
     "setting-reverted", "no-image-effect", "no-native-jpeg", "jpeg-damaged", "jpeg-size-differs", "mode-not-granted",
     "take-not-finished", "take-error", "rows-differ", "missing-rows", "gaps-unexplained", "group-rate-off",

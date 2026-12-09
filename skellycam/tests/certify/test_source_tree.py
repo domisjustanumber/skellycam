@@ -3,6 +3,7 @@ T-CERT-209 to T-CERT-214). No test reads git in the real work tree: "real git" i
 clean git configuration (T-CERT-187). A fake `Popen` and a fake clock stand in for git in the other tests.
 """
 
+import hashlib
 import importlib
 import json
 import logging
@@ -32,8 +33,11 @@ SHARED = tomllib.loads((REPO / "certify-tree-rule.toml").read_text(encoding="utf
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 OTHER = "fedcba9876543210fedcba9876543210fedcba98"
 COMMON = ["--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false"]
+BLOB = "ab" * 20
 CALLS = [
     ["rev-parse", "--show-prefix", "HEAD"],
+    ["ls-tree", "-z", "--full-tree", "HEAD", "--", "certify-tree-rule.toml"],
+    ["cat-file", "blob", BLOB],
     ["ls-files", "-v", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore"],
     ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat", "-z",
      "--no-renames", "--no-abbrev", "--ignore-submodules=none"],
@@ -57,6 +61,9 @@ def rule_text(repo_version=3):
                     'ignored_in_code = ["skellycam/build_info.json"]\n')
 
 
+SHA = hashlib.sha256(rule_text(3).encode()).hexdigest()  # `package.tree_rule` of the rule file of `make_repo`
+
+
 # ---------------------------------------------------------------------------
 # T-CERT-186: the shared cases
 # ---------------------------------------------------------------------------
@@ -78,19 +85,25 @@ def case_inputs(case):
 
 
 @pytest.mark.parametrize("case", CASES["case"], ids=[f"{i}-{c['name']}" for i, c in enumerate(CASES["case"])])
-def test_t_cert_186_each_shared_case(case):
-    """T-CERT-186: each case of `certify-tree-rule-cases.toml` through `source_tree.judge`."""
+def test_t_cert_186_each_shared_case(case, monkeypatch, tmp_path):
+    """T-CERT-186: each case of `certify-tree-rule-cases.toml` through `source_tree.judge`; a case with no rule file
+    in the commit through `source_tree.read`, with a fake git whose call 1a gives no record (3.7)."""
+    if case.get("rule") == "not-in-commit":
+        assert case["expected"] == "no-rule"
+        FakeGit(monkeypatch, [CLEAN[0], b""])
+        assert tree().read(fake_root(tmp_path)) == (COMMIT, None, None, "no-rule", None)
+        return
     assert tree().judge(*case_inputs(case)) is case["expected"]
 
 
 def test_t_cert_186_the_cases_file_covers_each_row_of_the_spec():
-    """The cases file has the 41 case names of the table of 3.5.16, and version 2."""
+    """The cases file has the 43 case names of the table of 3.5.16, and version 3."""
     names = {case["name"] for case in CASES["case"]}
     spec = (REPO / "specs" / "certify.md").read_text(encoding="utf-8")
     table = spec[spec.index("| Case | Call 2 | Call 3 | Call 4 |"):spec.index("**The rule version**")]
     rows = {line.split("`")[1] for line in table.splitlines()[2:] if line.startswith("| `")}
-    assert len(rows) == 41 and names == rows, rows ^ names
-    assert CASES["version"] == 2
+    assert len(rows) == 43 and names == rows, rows ^ names
+    assert CASES["version"] == 3
 
 
 # ---------------------------------------------------------------------------
@@ -152,8 +165,8 @@ def restore(root):
 
 
 def modified(root):
-    commit, value, rule, word = tree().read(root)
-    assert word == "git" and commit is not None, (commit, value, rule, word)
+    commit, value, rule, word, sha = tree().read(root)
+    assert word == "git" and commit is not None, (commit, value, rule, word, sha)
     return value
 
 
@@ -165,12 +178,13 @@ def repo(clean_git):
 
 
 def test_t_cert_187_a_clean_checkout(repo):
-    """T-CERT-187: the commit of HEAD, `false`, `"2.3"` and `git`; a stale build file beside changes nothing."""
+    """T-CERT-187: the commit of HEAD, `false`, `"2.3"`, `git` and the sha256 of the committed rule file; a stale
+    build file beside changes nothing."""
     root, head = repo
     stale = write_build(root / "skellycam" / "build_info.json", commit=OTHER, tree_modified=True)
     run = product(RUN)
-    assert run.build_values(stale) == (head, False, "2.3", "git")
-    assert not {"no-commit", "modified-tree"} & set(run.evidence_reasons("2.0.0", head, False, []))
+    assert run.build_values(stale) == (head, False, "2.3", "git", SHA)
+    assert not {"no-commit", "modified-tree"} & set(run.evidence_reasons("2.0.0", head, False, "git", []))
 
 
 def test_t_cert_188_changes(repo):
@@ -346,11 +360,11 @@ def test_t_cert_192_other_checkouts(repo, clean_git):
     git(root, "commit", "-q", "-m", "b")
     second = git(root, "rev-parse", "HEAD")
     git(root, "worktree", "add", "-q", "--detach", str(clean_git / "wt"), head)
-    assert tree().read(clean_git / "wt") == (head, False, "2.3", "git")
+    assert tree().read(clean_git / "wt") == (head, False, "2.3", "git", SHA)
     git(clean_git, "clone", "-q", "--depth", "1", root.as_uri(), "shallow")
-    assert tree().read(clean_git / "shallow") == (second, False, "2.3", "git")
+    assert tree().read(clean_git / "shallow") == (second, False, "2.3", "git", SHA)
     git(root, "checkout", "-q", "--detach", head)
-    assert tree().read(root) == (head, False, "2.3", "git")
+    assert tree().read(root) == (head, False, "2.3", "git", SHA)
 
 
 def test_t_cert_193_not_the_top_and_no_commit(clean_git):
@@ -362,11 +376,11 @@ def test_t_cert_193_not_the_top_and_no_commit(clean_git):
     inner = outer / "vendored" / "src"
     (inner / ".git").mkdir(parents=True)
     (inner / "skellycam").mkdir()
-    assert tree().read(inner) == (None, None, None, "not-top")
+    assert tree().read(inner) == (None, None, None, "not-top", None)
     empty = clean_git / "empty"
     empty.mkdir()
     git(empty, "init", "-q")
-    assert tree().read(empty) == (None, None, None, "git-failed")
+    assert tree().read(empty) == (None, None, None, "git-failed", None)
 
 
 @pytest.fixture
@@ -385,8 +399,9 @@ def count_calls(monkeypatch):
 
 
 def test_t_cert_194_the_rule_file(repo, count_calls):
-    """T-CERT-194: no valid rule file gives `null` and `true`, also with a clean tree, and only call 1 runs; a changed
-    rule file that allows itself gives `true`."""
+    """T-CERT-194: no valid rule file gives `null` and `true`, also with a clean tree, and only calls 1, 1a and 1b
+    run; a changed rule file that allows itself gives `true`; a commit with no rule file gives `null`, `null` and
+    `no-rule`, and only calls 1 and 1a run (3.7)."""
     root, head = repo
     rule = root / "certify-tree-rule.toml"
     bad = {"none": None, "does not parse": "[shared\n", "version is a string": rule_text(3).replace(
@@ -401,13 +416,45 @@ def test_t_cert_194_the_rule_file(repo, count_calls):
             if notes:
                 write(root, {"NOTES.md": "n\n"})
             count_calls.clear()
-            assert tree().read(root) == (head, True, None, "git"), (name, notes)
-            assert len(count_calls) == 1, (name, notes, count_calls)
+            assert tree().read(root) == (head, True, None, "git", SHA), (name, notes)
+            assert len(count_calls) == 3, (name, notes, count_calls)
     restore(root)
     rule.write_text(rule_text(3).replace("allowed = []", 'allowed = ["certify-tree-rule.toml"]'), encoding="utf-8")
     count_calls.clear()
-    assert tree().read(root) == (head, True, "2.3", "git")
-    assert len(count_calls) == 4
+    assert tree().read(root) == (head, True, "2.3", "git", SHA)
+    assert len(count_calls) == 6
+    restore(root)
+    git(root, "rm", "-q", "certify-tree-rule.toml")
+    git(root, "commit", "-q", "-m", "no rule")
+    no_rule = git(root, "rev-parse", "HEAD")
+    for name in ("no file in the tree", "a valid file in the tree"):
+        count_calls.clear()
+        assert tree().read(root) == (no_rule, None, None, "no-rule", None), name
+        assert len(count_calls) == 2, (name, count_calls)
+        rule.write_text(rule_text(3), encoding="utf-8")
+
+
+def test_t_cert_194_a_committed_rule_file_that_is_not_valid(clean_git):
+    """T-CERT-194 (3.7): a commit whose rule file does not parse gives `true` and no sha256, also when the tree holds
+    the same bytes."""
+    root = clean_git / "broken"
+    root.mkdir()
+    make_repo(root, rule=False)
+    write(root, {"certify-tree-rule.toml": "[shared\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "broken rule")
+    assert tree().read(root) == (git(root, "rev-parse", "HEAD"), True, None, "git", None)
+
+
+def test_t_cert_194_a_record_that_is_not_a_blob(monkeypatch, tmp_path):
+    """T-CERT-194 (3.5.16 rule 7): a folder or a submodule at the path of the rule file in the commit is no rule file:
+    `null`, `null` and `no-rule`, and only calls 1 and 1a run."""
+    root = fake_root(tmp_path)
+    for record in (f"040000 tree {BLOB}\tcertify-tree-rule.toml\0", f"160000 commit {BLOB}\tcertify-tree-rule.toml\0"):
+        with monkeypatch.context() as patch:
+            fake = FakeGit(patch, [CLEAN[0], record.encode()])
+            assert tree().read(root) == (COMMIT, None, None, "no-rule", None), record
+        assert len(fake.calls) == 2, record
 
 
 def test_t_cert_195_the_index_does_not_change(repo):
@@ -426,7 +473,8 @@ def test_t_cert_195_the_index_does_not_change(repo):
 # A fake git (T-CERT-196 to T-CERT-198)
 # ---------------------------------------------------------------------------
 
-CLEAN = [b"\n" + COMMIT.encode() + b"\n", b"H skellycam/a.py\0", b"", b""]
+CLEAN = [b"\n" + COMMIT.encode() + b"\n", f"100644 blob {BLOB}\tcertify-tree-rule.toml\0".encode(),
+         rule_text(3).encode(), b"H skellycam/a.py\0", b"", b""]
 
 
 class FakeGit:
@@ -481,8 +529,8 @@ def test_t_cert_196_a_name_that_does_not_decode(monkeypatch, tmp_path, clean_git
     on Linux, a real file name with the byte 0xff."""
     root = fake_root(tmp_path)
     with monkeypatch.context() as patch:
-        FakeGit(patch, [CLEAN[0], b"? skellycam/\xff.py\0", b"", b""])
-        assert tree().read(root) == (COMMIT, True, "2.3", "git")
+        FakeGit(patch, [*CLEAN[:3], b"? skellycam/\xff.py\0", b"", b""])
+        assert tree().read(root) == (COMMIT, True, "2.3", "git", SHA)
     real = clean_git / "real"
     real.mkdir()
     make_repo(real)
@@ -501,17 +549,18 @@ def test_t_cert_197_failures(monkeypatch, tmp_path, caplog):
     root = fake_root(tmp_path)
     cases = [([FileNotFoundError("git")], "no-git"), ([(b"", 128)], "git-failed"), (["hang"], "git-timed-out"),
              ([b"\n" + COMMIT[:39].encode() + b"\n"], "not-top"), ([b"junk\n"], "not-top"),
-             ([b"sub/\n" + COMMIT.encode() + b"\n"], "not-top"), ([*CLEAN[:3], (b"", 1)], "git-failed")]
+             ([b"sub/\n" + COMMIT.encode() + b"\n"], "not-top"), ([*CLEAN[:5], (b"", 1)], "git-failed"),
+             ([*CLEAN[:2], (b"", 1)], "git-failed")]
     for answers, word in cases:
         with monkeypatch.context() as patch:
             fake = FakeGit(patch, answers)
-            assert tree().read(root) == (None, None, None, word), answers
+            assert tree().read(root) == (None, None, None, word, None), answers
             assert len(fake.killed) == (1 if word == "git-timed-out" else 0), answers
     assert "dubious" not in caplog.text
 
 
 def test_t_cert_198_the_form_of_the_calls(monkeypatch, tmp_path):
-    """T-CERT-198: the four argument lists, the start options, the environment and the shared deadline."""
+    """T-CERT-198: the six argument lists, the start options, the environment and the shared deadline."""
     names = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
              "GIT_CONFIG_VALUE_0", "GIT_ATTR_SOURCE", "GIT_REPLACE_REF_BASE"]
     for name in names:
@@ -522,8 +571,8 @@ def test_t_cert_198_the_form_of_the_calls(monkeypatch, tmp_path):
     monkeypatch.setenv("SKELLYCAM_TEST_OTHER", "stays")
     root = fake_root(tmp_path)
     with monkeypatch.context() as patch:
-        fake = FakeGit(patch, CLEAN, step=3.0)
-        assert tree().read(root) == (COMMIT, False, "2.3", "git")
+        fake = FakeGit(patch, CLEAN, step=1.5)
+        assert tree().read(root) == (COMMIT, False, "2.3", "git", SHA)
     assert [args for args, _ in fake.calls] == [["git", *COMMON, *call] for call in CALLS]
     for _, options in fake.calls:
         assert not options.get("shell") and options["stdin"] == subprocess.DEVNULL
@@ -534,10 +583,10 @@ def test_t_cert_198_the_form_of_the_calls(monkeypatch, tmp_path):
         assert not [n for n in env if n.upper().startswith("GIT_") and n.upper() not in {*kept, "GIT_TERMINAL_PROMPT"}]
         assert {n: env[n] for n in kept} == kept and env["GIT_TERMINAL_PROMPT"] == "0"
         assert env["SKELLYCAM_TEST_OTHER"] == "stays"
-    assert fake.waits == [10.0, 7.0, 4.0, 1.0]
+    assert fake.waits == [10.0, 8.5, 7.0, 5.5, 4.0, 2.5]
     with monkeypatch.context() as patch:
         fake = FakeGit(patch, CLEAN, step=4.0)
-        assert tree().read(root) == (None, None, None, "git-timed-out")
+        assert tree().read(root) == (None, None, None, "git-timed-out", None)
     assert fake.waits == [10.0, 6.0, 2.0] and len(fake.calls) == 3
 
 
@@ -578,14 +627,14 @@ def test_t_cert_199_a_frozen_or_installed_build_reads_only_the_build_file(monkey
     frozen = write_build(tmp_path / "frozen" / "skellycam" / "build_info.json", commit=COMMIT, tree_modified=False)
     (tmp_path / "frozen" / ".git").mkdir()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert run.build_values(frozen) == (COMMIT, False, None, "build-file")
+    assert run.build_values(frozen) == (COMMIT, False, None, "build-file", None)
     monkeypatch.delattr(sys, "frozen")
     installed = write_build(tmp_path / "installed" / "skellycam" / "build_info.json", commit=COMMIT,
                             tree_modified=False, tree_rule="1.2")
-    assert run.build_values(installed) == (COMMIT, False, "1.2", "build-file")
+    assert run.build_values(installed) == (COMMIT, False, "1.2", "build-file", None)
     missing = tmp_path / "none" / "skellycam" / "build_info.json"
-    assert run.build_values(missing) == (None, None, None, "build-file")
-    assert {"no-commit", "modified-tree"} <= set(run.evidence_reasons("2.0.0", None, None, []))
+    assert run.build_values(missing) == (None, None, None, "build-file", None)
+    assert {"no-commit", "modified-tree"} <= set(run.evidence_reasons("2.0.0", None, None, "none", []))
 
 
 def test_t_cert_204_the_forms_of_the_build_file(tmp_path):
@@ -611,16 +660,17 @@ def source_checkout(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("changed", [False, True])
 def test_t_cert_200_the_report_fields(monkeypatch, tmp_path, changed):
-    """T-CERT-200 [U Q1186, Q1193]: `package` keeps its four keys; `details.tree_rule` and `details.tree_read`; no
-    path or count of a class in the report; `modified-tree` only with `true`."""
+    """T-CERT-200 [U Q1186, Q1193]: `package` has its four keys and `tree_check` and `tree_rule` (3.7);
+    `details.tree_rule` and `details.tree_read`; no path or count of a class in the report; `modified-tree` only
+    with `true`."""
     source_checkout(monkeypatch, tmp_path)
     listing = b"H skellycam/a.py\0" + (b"? skellycam/new_module.py\0" if changed else b"")
     with capture_app(monkeypatch, [good()]) as app:
-        FakeGit(monkeypatch, [CLEAN[0], listing, b"", b""])
+        FakeGit(monkeypatch, [*CLEAN[:3], listing, b"", b""])
         report = run_with(app, tmp_path)
     assert_valid(report)
     assert report["package"] == {"name": "skellycam", "version": report["package"]["version"], "commit": COMMIT,
-                                 "tree_modified": changed}
+                                 "tree_modified": changed, "tree_check": "git", "tree_rule": SHA}
     assert report["details"]["tree_rule"] == "2.3" and report["details"]["tree_read"] == "git"
     text = json.dumps(report)
     assert "new_module" not in text and "skellycam/a.py" not in text
@@ -667,6 +717,62 @@ def test_t_cert_210_the_budget_a_cancel_and_an_abandon(monkeypatch, tmp_path):
         assert fake.calls == [], stop
         assert (report["package"]["commit"], report["package"]["tree_modified"]) == (None, None), stop
         assert (report["details"]["tree_rule"], report["details"]["tree_read"]) == (None, "skipped"), stop
+        assert "tree_rule" not in report["package"], stop  # 3.7: git did not read the commit
+
+
+def test_t_cert_263_format_1_11_0(monkeypatch, tmp_path):
+    """T-CERT-263 (3.7): the schema id, `tree_check`, `tree_rule` and `tree-not-checked` for each source of the
+    values; `setups` in the plan and as an option; `memory_bytes` in whole MiB."""
+    run = product(RUN)
+    source_checkout(monkeypatch, tmp_path)
+    sources = [("git clean", CLEAN, ("git", SHA, False)),
+               ("git changed", [*CLEAN[:3], b"? skellycam/new.py\0", b"", b""], ("git", SHA, True)),
+               ("no rule in the commit", [CLEAN[0], b""], ("none", None, None))]
+    for name, answers, (check, sha, value) in sources:
+        with monkeypatch.context() as patch:
+            FakeGit(patch, answers)
+            report = quick_no_camera(tmp_path / name.replace(" ", "-"))
+        assert_valid(report)
+        package, reasons = report["package"], report["evidence"]["reasons"]
+        assert report["schema"] == "skellycertify.report/1.11.0", name
+        assert (package["tree_modified"], package["tree_check"], package["tree_rule"]) == (value, check, sha), name
+        assert "tree-not-checked" not in reasons, name
+        assert ("modified-tree" in reasons) is (value is not False), name
+    assert report["details"]["tree_read"] == "no-rule"
+    failures = [("no-git", [FileNotFoundError("git")]), ("git-failed", [(b"", 128)]),
+                ("git-timed-out", ["hang"]), ("not-top", [b"junk\n"])]
+    for word, answers in failures:  # 3.7: git did not read the commit, so no `tree_rule`
+        with monkeypatch.context() as patch:
+            FakeGit(patch, answers)
+            report = quick_no_camera(tmp_path / word)
+        assert report["details"]["tree_read"] == word
+        assert report["package"]["tree_check"] == "none" and "tree_rule" not in report["package"], word
+    installed = tmp_path / "installed" / "skellycam" / "build_info.json"
+    for name, build, (check, value) in (("build file false", True, ("build-file", False)),
+                                        ("no build file", False, ("none", None))):
+        if build:
+            write_build(installed, commit=COMMIT, tree_modified=False, tree_rule="2.3")
+        else:
+            installed.unlink()
+        monkeypatch.setattr(run, "BUILD_INFO", installed)
+        report = quick_no_camera(tmp_path / name.replace(" ", "-"))
+        assert_valid(report)
+        package, reasons = report["package"], report["evidence"]["reasons"]
+        assert (package["tree_modified"], package["tree_check"]) == (value, check), name
+        assert "tree_rule" not in package, name
+        assert ("tree-not-checked" in reasons) is build, name
+    plan = run.plan("quick", devices=[])
+    assert plan["setups"] == []
+    seen = []
+    monkeypatch.setattr(run, "run", lambda level, *args, **options: seen.append(("run", options)) or {})
+    monkeypatch.setattr(run, "plan", lambda level, *args, **options: seen.append(("plan", options)) or {})
+    product("skellycam").certify("quick", setups=["x"])
+    product("skellycam").certify_plan("quick", setups=["x"])
+    assert [kind for kind, _ in seen] == ["run", "plan"] and all("setups" not in options for _, options in seen)
+    total = 16 * 1048576 + 12345
+    monkeypatch.setattr(run.psutil, "virtual_memory", lambda: SimpleNamespace(total=total))
+    memory = run._host()["memory_bytes"]
+    assert memory % 1048576 == 0 and memory <= total and total - memory < 1048576
 
 
 # ---------------------------------------------------------------------------
@@ -723,7 +829,7 @@ def test_t_cert_209_the_killed_tree_is_gone(tmp_path):
     """T-CERT-209: `git-timed-out`; the fake, its child and its grandchild all end. A build that kills only the
     direct children of git fails this test."""
     result = one_run("t-cert-209", lambda: kill_run(tmp_path))
-    assert result["answer"] == (None, None, None, "git-timed-out")
+    assert result["answer"] == (None, None, None, "git-timed-out", None)
     assert len(result["pids"]) == 3 and result["left"] == [], result
 
 

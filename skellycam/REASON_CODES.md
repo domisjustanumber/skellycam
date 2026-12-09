@@ -6,8 +6,8 @@ This file is the list of the reason codes and the notice codes of the certify ru
 notice code also has its text for the person. `<name>` is the cleaned camera name of `values.camera`.
 
 The common codes of the contract keep the meaning of the contract (section 5.3): `timed-out`, `crashed`,
-`bad-output`, `hung-at-exit`, `cancelled`, `cameras-busy`, `not-built`, `over-budget`, `no-version`, `no-commit` and
-`modified-tree`.
+`bad-output`, `hung-at-exit`, `cancelled`, `cameras-busy`, `not-built`, `over-budget`, `no-version`, `no-commit`,
+`modified-tree` and `tree-not-checked`.
 
 ## Common codes
 
@@ -24,6 +24,7 @@ The common codes of the contract keep the meaning of the contract (section 5.3):
 | `no-version` | `package.version` is not a SemVer version. |
 | `no-commit` | `package.commit` is not known. |
 | `modified-tree` | `package.tree_modified` is not `false`. |
+| `tree-not-checked` | `package.tree_modified` is `false`, but no check of this run proved it: `package.tree_check` is not `git`, `record` or `manifest`. |
 
 ## Codes of skellycam
 

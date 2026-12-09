@@ -1,13 +1,15 @@
 """Git in a source checkout and the tree rule of certify (specs/certify.md 3.5.16).
 
-`read(root)` gives the commit, `tree_modified`, the rule version and the word of `details.tree_read` of the source
-root `root`. It runs four git calls with one deadline of 10 s. At the deadline it kills the process tree of the
-call. It never raises because of git, and only the commit, one boolean, the rule version and one word leave it.
+`read(root)` gives the commit, `tree_modified`, the rule version, the word of `details.tree_read` and the sha256 of
+the committed rule file (`package.tree_rule`, 3.7) of the source root `root`. It runs at most six git calls with one
+deadline of 10 s. At the deadline it kills the process tree of the call. It never raises because of git, and only
+the commit, one boolean, the rule version, one word and the sha256 leave it.
 `judge` is the tree rule. `tools/build_info.py` has its own copy of the rule (no file in `tools/` imports the
 product); the shared cases of `certify-tree-rule-cases.toml` keep the two copies equal.
 """
 
 import contextlib
+import hashlib
 import os
 import re
 import subprocess
@@ -24,6 +26,7 @@ DEADLINE_S = 10.0
 KILL_WAIT_S = 1.0
 RULE_FILE = "certify-tree-rule.toml"
 COMMIT = re.compile(r"[0-9a-f]{40}")
+BLOB = re.compile(r"[0-7]{6} blob ([0-9a-f]{40}|[0-9a-f]{64})\t" + re.escape(RULE_FILE) + "\0")  # a record of call 1a
 COMMON = ["--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false"]
 KEEP = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
 ROOT_PATTERNS = [":(top,glob)*.py", ":(top,glob)*.pyc", ":(top,glob)*.pyd", ":(top,glob)*.so",
@@ -38,7 +41,7 @@ class _NoAnswer(Exception):
 
 
 def calls(code_roots) -> list:
-    """The argument lists of the four calls, after the common start."""
+    """The argument lists of calls 1, 2, 3 and 4, after the common start. Calls 1a and 1b are in `read`."""
     return [["rev-parse", "--show-prefix", "HEAD"],
             ["ls-files", "-v", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore"],
             ["-c", "core.fileMode=false", "-c", "diff.autoRefreshIndex=false", "diff", "HEAD", "--raw", "--numstat",
@@ -73,7 +76,7 @@ def _kill_tree(process):
         process.wait(max(0.0, end - time.monotonic()))
 
 
-def _call(root, args, deadline) -> str:
+def _call(root, args, deadline) -> bytes:
     left = deadline - CLOCK()
     if left <= 0:
         raise _NoAnswer("git-timed-out")
@@ -95,7 +98,7 @@ def _call(root, args, deadline) -> str:
         if code != 0:
             raise _NoAnswer("git-failed")
         out.seek(0)
-        return out.read().decode("utf-8", errors="replace")
+        return out.read()
     finally:
         for file in (out, err):
             with contextlib.suppress(OSError):
@@ -110,9 +113,17 @@ def _strings(table, key) -> bool:
 def load_rule(root) -> dict | None:
     """The rule file of `root`, or None when it is missing, does not parse or has another form."""
     try:
-        data = tomllib.loads((Path(root) / RULE_FILE).read_text(encoding="utf-8"))
+        return parse_rule((Path(root) / RULE_FILE).read_bytes())
+    except OSError:
+        return None
+
+
+def parse_rule(content: bytes) -> dict | None:
+    """The rule of the bytes of a rule file, or None when they do not parse or have another form."""
+    try:
+        data = tomllib.loads(content.decode("utf-8"))
         shared, repo = data["shared"], data["repo"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
     tables = ((shared, ("allowed", "ignored_in_code")), (repo, ("code_roots", "allowed", "ignored_in_code")))
     for table, keys in tables:
@@ -175,17 +186,27 @@ def judge(listing: str, changes: str, ignored: str, rule: dict | None) -> bool:
 
 
 def read(root) -> tuple:
-    """(commit, tree_modified, tree_rule, tree_read) of the source root `root`."""
+    """(commit, tree_modified, tree_rule, tree_read, rule_sha256) of the source root `root`. `tree_rule` is the rule
+    version of `details.tree_rule`; `rule_sha256` is `package.tree_rule` (3.7)."""
     deadline = CLOCK() + DEADLINE_S
+
+    def text(args):
+        return _call(root, args, deadline).decode("utf-8", errors="replace")
     try:
-        lines = _call(root, calls([])[0], deadline).splitlines()
+        lines = text(calls([])[0]).splitlines()
         if len(lines) != 2 or lines[0] or not COMMIT.fullmatch(lines[1]):
-            return None, None, None, "not-top"
-        commit, rule = lines[1], load_rule(root)
+            return None, None, None, "not-top", None
+        commit = lines[1]
+        blob = BLOB.fullmatch(text(["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE]))  # call 1a
+        if not blob:  # rule 7: no record, or a folder or a submodule at the path, is no rule file in the commit
+            return commit, None, None, "no-rule", None
+        committed = _call(root, ["cat-file", "blob", blob[1]], deadline)  # call 1b
+        sha = hashlib.sha256(committed).hexdigest() if parse_rule(committed) is not None else None
+        rule = load_rule(root)
         if rule is None:
-            return commit, True, None, "git"
-        listing, changes, ignored = (_call(root, args, deadline) for args in calls(rule["repo"]["code_roots"])[1:])
+            return commit, True, None, "git", sha
+        listing, changes, ignored = (text(args) for args in calls(rule["repo"]["code_roots"])[1:])
         version = f"{rule['shared']['version']}.{rule['repo']['version']}"
-        return commit, judge(listing, changes, ignored, rule), version, "git"
+        return commit, judge(listing, changes, ignored, rule), version, "git", sha
     except _NoAnswer as answer:
-        return None, None, None, answer.args[0]
+        return None, None, None, answer.args[0], None
