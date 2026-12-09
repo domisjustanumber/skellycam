@@ -41,7 +41,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
-  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242; option B of ADR-AV1N) and row k in a paused
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
   player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
   branches `dom/pause-*`. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
@@ -81,7 +81,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   order (item 1) waits for a camera check; the UI does not show the `start_failure` warning item. Not verified: real
   cameras, Linux, macOS, the installer build.
 - **The certify run of skellycam** (`specs/certify.md`). Open: the `not-run` `not-built` checks (status line); [NV]
-  of 10.8. Not decided: FC1C items 4 and 13, HQE5 items 2 and 3
+  of 10.8. Not decided: FC1C item 13
   ([ADR-6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)). Q941
   ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority: measure the wait of
   quick for the hash set (3.6.1), then remove it.
@@ -171,7 +171,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   warnings in `camera-requests.md` 1.5; the line before a take in `preview-4b.md`; a contract field
   `details.before_run`.
 - **Shutdown and UI messages** ([ADR-9V4Y](entries/9V4Y-decisions-of-the-user-on-the-shutdown-lane-q924-to-q928.md)):
-  the user answers ADR-590X and tries the two boxes of `recorder.md` 9.2 by hand. Q926, another lane: in skellylogs,
+  the user tries the two boxes of `recorder.md` 9.2 by hand. Q926, another lane: in skellylogs,
   `_cleanup_log_queue` cancels the join of the log queue in place of the join (a branch there; no push without a
   yes). The start with no output limit (`recorder.md` 9.3, ADR-YR3G, ADR-D6YZ): the user tries the packaged Windows
   app (Q975). Q990 (ADR-XJA8), test first: a second close of one camera group does nothing (today `ValueError`).
@@ -186,7 +186,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079
   ([ADR-0YV1](entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)): the list drops the row of a camera
   that Detect no longer finds while cameras are open; does the row stay, "shown unticked"?
-- **Lane C** ([ADR-13D4](entries/13D4-choices-of-the-hot-plug-lane.md)): the user answers 13D4 and plugs a camera in
+- **Lane C** ([ADR-13D4](entries/13D4-choices-of-the-hot-plug-lane.md)): the user plugs a camera in
   and out. Hung camera design: [ADR-K9S3](entries/K9S3-choices-of-the-hung-camera-design-lane.md). [NV]: the
   removal link is the Media Foundation link (`windows-capture.md` 7.6 item 18); `system:camera-links` tells. Q1173
   ([ADR-15CJ](entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md)): the fall-back watch

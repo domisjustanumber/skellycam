@@ -1,6 +1,7 @@
 # 590X — Choices of the UI messages lane
 
-**Status:** proposed, 2026-11-27 (agent: the UI messages lane on `dom/ui-saving-port`, Q954).
+**Status:** accepted, 2026-12-09 (user, Q1391: items 1 to 9 and the answers (a) to (e) as recommended; commit to
+dom/decisions-q1382; was proposed, 2026-11-27 (agent: the UI messages lane on `dom/ui-saving-port`, Q954)).
 
 ## Decision
 

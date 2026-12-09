@@ -1,6 +1,7 @@
 # 13D4 — Choices of the hot-plug lane
 
-**Status:** proposed, 2026-12-02 (agent of the lane `dom/hotplug`; the user did not decide these points).
+**Status:** accepted, 2026-12-09 (user, Q1386; a test by hand is still owed; commit to dom/decisions-q1382; was
+proposed, 2026-12-02 (agent of the lane `dom/hotplug`)).
 
 ## Decision
 

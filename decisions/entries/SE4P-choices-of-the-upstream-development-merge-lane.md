@@ -1,6 +1,6 @@
 # SE4P — Choices of the lane of the merge of upstream development
 
-**Status:** proposed, 2026-12-02 (agent).
+**Status:** accepted, 2026-12-09 (user, Q1396; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent)).
 
 ## Decision
 
@@ -41,7 +41,8 @@ not decide these choices:
    makes the app and gets `/health` (no lifespan). A second test puts a fake `sounddevice` in `sys.modules` and
    detects its microphones. The tests are in `skellycam/tests/take_recorder/test_server_import.py`.
 4. **The alias (Q1102).** `close_camera_groups = close_camera_groups_before_exit`, after the function. FreeMoCap
-   calls `await close_camera_groups()` with no argument. Our function logs an error and does not raise it, and it
+   calls `await close_camera_groups()` with no argument. Our function does not raise: it returns
+   `{camera_id: error text}` ([ADR-241P](241P-choices-of-the-design-of-the-first-public-api-lane.md) item 6), and it
    stops a take through the take level. The function of upstream raised.
 5. **The order of the OpenCV exposure on Linux.** Upstream sets auto exposure after the format. Our
    `apply_camera_configuration` sets it before the size and the FourCC. But the camera loop then calls

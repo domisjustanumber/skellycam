@@ -1,6 +1,6 @@
 # 8MTY — Answers V1 to V7 of the user to the 3b and 3c tests
 
-**Status:** accepted, 2026-11-19 (user; relayed by the supervisor; commit to dom/3bc-tests).
+**Status:** absorbed into [`specs/windows-capture.md#1157-sources-systems-and-facts-not-verified`](../../specs/windows-capture.md#1157-sources-systems-and-facts-not-verified), [`specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain`](../../specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain), [`specs/windows-capture.md#222-rules-of-step-3b`](../../specs/windows-capture.md#222-rules-of-step-3b), [`specs/windows-capture.md#223-test-list-of-the-encode-at-capture`](../../specs/windows-capture.md#223-test-list-of-the-encode-at-capture), [`specs/windows-capture.md#224-open-point`](../../specs/windows-capture.md#224-open-point), [`specs/windows-capture.md#225-tests-that-run-later`](../../specs/windows-capture.md#225-tests-that-run-later), [`specs/windows-capture.md#226-python-api-and-rules-of-the-port`](../../specs/windows-capture.md#226-python-api-and-rules-of-the-port), 2026-12-09 (commit to dom/decisions-q1382; V5 for focus and gain is replaced by rule 6 of [ADR-AP5N](AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) (Q1383); was accepted, 2026-11-19 (user; relayed by the supervisor; commit to dom/3bc-tests)).
 
 ## Decision
 

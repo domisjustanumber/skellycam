@@ -1,7 +1,7 @@
 # G46F — Choices of the tile style lane
 
-**Status:** proposed, 2026-12-08 (agent of the lane `dom/ui-tile-style`; the requests and Q1239 are the words of the
-user, the way to build them waits for his decision).
+**Status:** accepted, 2026-12-09 (user, Q1390; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the
+lane `dom/ui-tile-style`; the requests and Q1239 are the words of the user)).
 
 ## Decision
 

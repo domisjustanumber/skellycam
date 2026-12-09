@@ -1,6 +1,7 @@
 # 9GHT — Choices of the answers lane of Q929 to Q955
 
-**Status:** proposed, 2026-11-27 (agent, answers lane on `dom/answers-q929`; waits for the user).
+**Status:** accepted, 2026-12-09 (user, Q1401: items 1 and 2 as asked; items 3 and 4 are overtaken; commit to
+dom/decisions-q1382; was proposed, 2026-11-27 (agent, answers lane on `dom/answers-q929`)).
 
 ## Decision
 
@@ -27,11 +28,13 @@ The user decided Q929 to Q955 ([ADR-6PJ2](6PJ2-decisions-of-the-user-on-q929-to-
    (item 8), the form of the "no list file" check of T-PLAY-62 and the picked-folders file that the harness lost
    (item 12), and item 13. They moved to [ADR-K907](K907-the-open-part-of-adr-wp77-picks-across-runs.md). The rest
    of item 8 (a reload or a closed window does not end a pick) and of item 12 (the user data folder of the harness)
-   stay in ADR-WP77. Question: is this the part that waits for Q946? Yes accepts it.
+   stay in ADR-WP77. Question: is this the part that waits for Q946? Yes accepts it. Overtaken: ADR-K907 is
+   rejected.
 4. **Facts that are not rules.** Item 16 of [ADR-VTW3](VTW3-choices-of-the-quick-sync-check-in-a-child-process.md)
    (no second entry for Q879) and item 5 of [ADR-KXQ9](KXQ9-choices-of-the-quick-run-without-the-six-full-checks.md)
    (8CP7 not absorbed, now decided by Q940) are facts of the log, with no rule that stays. The lane absorbed both
-   entries with them. Question: may such log facts stay out of the specs? Yes accepts it.
+   entries with them. Question: may such log facts stay out of the specs? Yes accepts it. Overtaken: both
+   entries are absorbed.
 
 ## Reason
 

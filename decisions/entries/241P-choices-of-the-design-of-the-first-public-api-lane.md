@@ -1,6 +1,7 @@
 # 241P — Choices of the design of the first public-API lane
 
-**Status:** proposed, 2026-12-02 (agent of the lane `dom/host-api-1`; revised after the design review).
+**Status:** accepted, 2026-12-09 (user, Q1394; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent of the
+lane `dom/host-api-1`; revised after the design review)).
 
 ## Decision
 
@@ -43,7 +44,8 @@ choices with [Pn] or "ADR-241P item n":
     thread; the BGR ring can stay -1 until its first decoded frame. A host's stand-in ring sets 0.
 18. A new spec `specs/host-api.md`; tests T-RING-52 to 57 and T-CAP-210 to 234 (T-CAP-226 removed, Q1153).
 19. A failed ring close in an apply or in the watch logs; the key leaves `ring_infos` (the block can stay). The user
-    decided the rest (Q1151, ADR-7YBD item 13); the UI does not show the warning yet. Before: the apply answered 500.
+    decided the rest (Q1151, ADR-7YBD item 13); the UI shows the warning
+    ([ADR-VV21](VV21-choices-of-the-ring-warning-and-bundled-font-lane.md)). Before: the apply answered 500.
 20. A group close whose only failure is a ring: the user decided it (Q1152, ADR-7YBD item 14): the report (route
     500, a raise in certify, the host's result), and the group leaves the list. Before: only logged.
 21. An error that names no camera, when the group has no camera in its configs: keyed by the unticked and left

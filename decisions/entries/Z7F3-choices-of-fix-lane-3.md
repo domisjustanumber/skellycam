@@ -1,6 +1,8 @@
 # Z7F3 — Choices of fix lane 3
 
-**Status:** proposed, 2026-11-21 (agent; the supervisor gave the items, after real-camera runs).
+**Status:** accepted, 2026-12-09 (user, Q1385: each item, also item 3 (camera safety); FreeMoCap must send
+`retry_camera_ids`; commit to dom/decisions-q1382; was proposed, 2026-11-21 (agent; the supervisor gave the items,
+after real-camera runs)).
 
 ## Decision
 
