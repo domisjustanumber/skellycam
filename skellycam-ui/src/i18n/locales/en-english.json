@@ -41,6 +41,8 @@
   "resetAllQuestion": "Reset all cameras to the default settings?",
   "resetCamera": "Reset",
   "resetCameraTooltip": "Reset this camera to the default settings",
+  "updateSettingsTooltip": "Send the copied settings to the other cameras",
+  "cancel": "Cancel",
   "stopRecordingToChangeSettings": "Stop the recording to change camera settings",
   "applyingSettings": "Applying…",
   "otherCameraChangeRuns": "Another camera change runs. Wait for it to end.",

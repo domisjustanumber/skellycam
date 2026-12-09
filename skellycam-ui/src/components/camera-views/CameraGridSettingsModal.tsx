@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { cameraDesiredConfigUpdated, configCopiedToAll } from '@/store/slices/cameras/cameras-slice';
-import { applyCameraSettings, resetCameraSettings, searchExposure } from '@/store/slices/cameras/cameras-thunks';
+import { applyCameraSettings, desiredConfigsSet, resetCameraSettings, searchExposure } from '@/store/slices/cameras/cameras-thunks';
 import { settingsLock, settingsRequest } from '@/store/slices/cameras/camera-updates';
 import { searchBlocked, serverStatusOf } from '@/store/slices/cameras/exposure-row';
 import { useServer } from '@/services/server';
@@ -80,11 +80,18 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const applyingIds = useAppSelector(state => state.cameras.applyingIds);
     const [askResetAll, setAskResetAll] = useState(false);
     const [exposureDraft, setExposureDraft] = useState<number | null>(null);  // a typed value before Enter or blur
+    const exposureEdited = useRef(false);  // 1.8a: a blur or an Enter with no edit sends nothing
+    // 1.8a [U Q1457]: the other desired configs from before the first copy; the close puts them back if not sent
+    const beforeCopy = useRef<Record<string, CameraConfig> | null>(null);
     const otherCamerasCount = allCameras.length - 1;
     const [pos, setPos] = useState(initialPos);
     const dragRef = useRef<{ startX: number; startY: number; startTop: number; startLeft: number } | null>(null);
     const modalRef = useRef<HTMLDivElement>(null);
     const trackingNoteId = useId();
+
+    useEffect(() => () => {
+        if (beforeCopy.current) dispatch(desiredConfigsSet(beforeCopy.current));  // no request at the close
+    }, [dispatch]);
 
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -183,8 +190,9 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               buttonType={otherCamerasCount === 0 ? "disabled" : ""}
               disabled={lock !== null}
               onClick={() => {
-                if (otherCamerasCount > 0)
-                  dispatch(configCopiedToAll(camera.id));
+                if (otherCamerasCount === 0) return;
+                beforeCopy.current ??= Object.fromEntries(allCameras.filter(c => c.id !== camera.id).map(c => [c.id, c.desiredConfig]));
+                dispatch(configCopiedToAll(camera.id));
               }}
             />
        
@@ -277,10 +285,11 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
                 min={EXPOSURE_MIN}
                 max={EXPOSURE_MAX}
                 unit=""
-                onChange={setExposureDraft}
+                onChange={(v) => { exposureEdited.current = true; setExposureDraft(v); }}
                 onCommit={(v) => {
                   setExposureDraft(null);
-                  if (v !== config.exposure) handleConfigChange({ exposure: v });
+                  if (exposureEdited.current && v !== config.exposure) handleConfigChange({ exposure: v });
+                  exposureEdited.current = false;
                 }}
               />
             </Row>
@@ -302,8 +311,8 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               className="button sm br-1 flex-1"
               style={{ background: 'var(--color-text-primary)', color: 'var(--color-bg-primary)', opacity: canUpdate ? 1 : 0.5 }}
               disabled={!canUpdate}
-              onClick={() => void dispatch(applyCameraSettings())}
-              title="Send the copied settings to the other cameras"
+              onClick={() => { beforeCopy.current = null; void dispatch(applyCameraSettings()); }}
+              title={t('updateSettingsTooltip')}
             >
               <p className="text md" style={{ color: 'var(--color-bg-primary)' }}>Update Settings</p>
             </button>
@@ -326,9 +335,9 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
           {askResetAll && (
             <div className="reset-all-question flex flex-row flex-wrap items-center gap-1 p-1">
               <p className="text sm text-gray flex-1" style={{ whiteSpace: 'normal' }}>{t('resetAllQuestion')}</p>
-              <ButtonSm text="Cancel" onClick={() => setAskResetAll(false)} />
+              <ButtonSm text={t('cancel')} onClick={() => setAskResetAll(false)} />
               <ButtonSm text={t('resetCamera')} disabled={groupLocked} className="btn-danger"
-                        onClick={() => { setAskResetAll(false); void dispatch(resetCameraSettings()); }} />
+                        onClick={() => { setAskResetAll(false); beforeCopy.current = null; void dispatch(resetCameraSettings()); }} />
             </div>
           )}
           </div>

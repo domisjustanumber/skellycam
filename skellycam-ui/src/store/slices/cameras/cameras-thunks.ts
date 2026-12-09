@@ -150,7 +150,8 @@ export const camerasConnectOrUpdate = createAsyncThunk<
     ConnectResult,
     // configs: only these cameras ("Update Cameras"), else each selected camera; kind: see closeAllAndConnect;
     // retry: the failed cameras that "Update Cameras" opens again (no other apply restarts a camera, ADR-Z7F3)
-    { configs?: Record<string, CameraConfig>; kind?: ApplyKind; retry?: string[] } | undefined,
+    // restore: the applied configs that a refusal or a lost server puts back (a settings request, camera-requests.md 1.8a)
+    { configs?: Record<string, CameraConfig>; kind?: ApplyKind; retry?: string[]; restore?: Record<string, CameraConfig> } | undefined,
     { state: RootState }
 >(
     'cameras/connect',
@@ -244,12 +245,8 @@ export const applyCameraSettings = createAsyncThunk<void, string[] | undefined, 
         const applied: Record<string, CameraConfig> = Object.assign({}, ...state.connection.cameraGroups.map(group => group.configs));
         const configs = settingsRequest(state.cameras.cameras, applied, ids, (a, d) => !areConfigsEqual(a, d));
         if (!configs) return;
-        try {
-            await dispatch(camerasConnectOrUpdate({ configs })).unwrap();
-        } catch {
-            // the error line shows the reason (the rejected action keeps it); the controls show what the camera does
-            dispatch(desiredConfigsSet(Object.fromEntries(Object.keys(configs).map(id => [id, applied[id]]))));
-        }
+        // a refusal puts `restore` back (the rejected reducer); the error line shows the reason
+        await dispatch(camerasConnectOrUpdate({ configs, restore: Object.fromEntries(Object.keys(configs).map(id => [id, applied[id]])) }));
     }
 );
 
