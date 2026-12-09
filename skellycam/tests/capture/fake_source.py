@@ -349,6 +349,7 @@ class FakeScript:
     reported_range: bool = True  # False: `exposure_range()` gives None (as OpenCV), but the camera keeps its range
     raise_on_set: tuple = ()  # (value, n): the n-th exposure set of that value raises a RuntimeError (no CaptureFailure)
     brightness: tuple = ()  # (exposure, mean gray) pairs: the image follows the exposure
+    gain_brightness: float = 0.0  # with `brightness`: the gray adds this x the gain value (the gain walk of 1.3d)
     hang_at: str | None = None  # "open", "set_controls" or "close": hangs when the hang is armed
     hang_armed: bool = False  # armed from the start; else FakeLog.arm_hang()
     # hang_s: the hang raises after this many seconds; None: the product BOUNDED_CALL_LIMIT_S (5.0). The product
@@ -960,7 +961,11 @@ class FakeSource:
         if not self.script.brightness:
             return None
         exposure = self._controls["exposure"][2]
-        return min(self.script.brightness, key=lambda pair: abs(pair[0] - exposure))[1]
+        gray = min(self.script.brightness, key=lambda pair: abs(pair[0] - exposure))[1]
+        gain = self._controls.get("gain")
+        if self.script.gain_brightness and gain is not None and gain[0]:
+            gray = min(255, round(gray + self.script.gain_brightness * gain[2]))
+        return gray
 
     def _take(self, timeout_s):
         frame = self._place.take(timeout_s)
