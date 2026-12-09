@@ -269,7 +269,7 @@ through `CameraWorker.to_state` (`status=...serialize()`). 4b adds no message fo
 | Replaced count | `status.replaced_count` | "Replaced" in the frame rate viewer (5.8) [A2] |
 | Measured rate of the rate check | `status.measured_fps` | not shown [agent 14] |
 | Failure stage and reason | `status.failure` | the row of the camera list [demo] (5.7); not on the tile |
-| Camera list number and name | `index` and `name` of the camera in the camera list of the store; else `configs[<camera id>].camera_index` and `camera_name` | `label.camera` of the tile: `Camera <number> · <name>` (5.4) [Q5] |
+| Camera list number and name | `index` and `name` of the camera in the camera list of the store; else `configs[<camera id>].camera_index` and `camera_name` | `label.camera` of the tile: `Cam <number> · <name>` (5.4) [Q5] [U Q1368] |
 
 `app_state` comes at most one time each second, when it changes [4a 6.1]. A state change thus
 shows on the tile within about 1 s.
@@ -451,9 +451,9 @@ The update of rule 3 of 5.3:
   (`tilePaused`). `CameraView` calls `tile.setOptions({texts})` when the pause changes, so the tile draws the text at
   once, also while `tick` does nothing. The other texts are the defaults of the tile: "Failed", "Too slow",
   "Recording" and "Dead". The player defaults and the exported names of `src/player/` do not change.
-- **The camera list label** [Q5] [agent 20]. It is `Camera <number> · <name>`, for example
-  `Camera 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
-  (`CameraTreeItem.tsx`: `Camera {camera.index}`, then `{camera.name}`). `<number>` and `<name>`
+- **The camera list label** [Q5] [agent 20]. It is `Cam <number> · <name>`, for example
+  `Cam 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
+  (`CameraTreeItem.tsx`: `Cam {camera.index}`, then `{camera.name}`); `shortCameraLabel` of `camera-labels.ts` gives it [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `<number>` and `<name>`
   are `index` and `name` of the camera in the camera list of the store (`cameras` of the cameras
   slice). When the camera id is not in that list, they are `camera_index` and `camera_name` of
   `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. One function,
@@ -652,7 +652,8 @@ The user settled the differences on 2026-11-20:
     `too_slow` camera and show `Failed: <stage>: <reason>`. That change goes with the demo commits
     onto `dom/integration` [S]. The row of a `too_slow` camera shows the sentence above, not the
     failure text.
-- **The label form** [Q13]: one form, `Camera <n> · <name>`, also in the server reasons (5.4).
+- **The label form** [Q13]: one form, `Camera <n> · <name>`, also in the server reasons (5.4). The tile label is the
+  exception: `Cam <n> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)].
 
 One difference stays:
 
@@ -1179,7 +1180,7 @@ order [Q5, Q7].
   `recording` [Q10]; `gridCameraIds` holds all four ids, in the order `c2`, `c4`, `c3`, `c1` (list
   numbers 2, 4, 6, 9); for the group that is not alive, `connectedCameraIds` holds only `c3`; the
   label of `c3` is
-  `Camera 6 · c922 Pro Stream Webcam`; the label of `c4` is `Camera 4 · USB Camera`; no label holds
+  `Cam 6 · c922 Pro Stream Webcam` [U Q1368]; the label of `c4` is `Cam 4 · USB Camera`; no label holds
   a camera id; `labelText('camera c3 is failed', list)` gives
   `Camera 6 · c922 Pro Stream Webcam is failed` [Q13]; `rateText` is `null` and `"30.0 fps"`.
 - Must not: import the store or React.
@@ -1317,7 +1318,7 @@ test falls back to a pixel read-back.
 - Pass: in each capture, each tile reads the camera number of its own camera; for each tile, the
   frame number changes in at least 50 % of consecutive captures; the server counts at least 80 % of
   the frames as ready messages for each camera; the kept overlay of each tile has the camera list
-  label (`Camera <n> · <name>`), a rate text of 30.0 ± 0.5 fps and the state `ready`.
+  label (`Cam <n> · <name>`), a rate text of 30.0 ± 0.5 fps and the state `ready`.
 - Must not: check a frame against the clock of the page.
 
 **T-PRV-44** (component). The states of the cameras, with no filter on `alive` [Q1, Q7].
