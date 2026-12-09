@@ -1,6 +1,6 @@
 # F6Y6 — Decisions of the user on the counts and the check of windows-capture.md and on the clean-up of the log, Q1355 to Q1363
 
-**Status:** accepted, 2026-12-08 (user, Q1355 to Q1363 of 2026-12-08; commit to dom/speed-f7-check).
+**Status:** absorbed into [`specs/windows-capture.md#166-counts`](../../specs/windows-capture.md#166-counts), [`specs/windows-capture.md#167-parity-of-the-systems-u22`](../../specs/windows-capture.md#167-parity-of-the-systems-u22), [`tools/check_spec_counts.py`](../../tools/check_spec_counts.py), [`.claude/skills/change-decision-log/SKILL.md#rules`](../../.claude/skills/change-decision-log/SKILL.md#rules), 2026-12-08 (commit to dom/speed-f7-check; was accepted, 2026-12-08 (user, Q1355 to Q1363 of 2026-12-08; commit to dom/speed-f7-check)).
 
 ## Decision
 

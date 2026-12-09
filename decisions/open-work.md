@@ -16,10 +16,12 @@ task. Delete an item when its work is done. The PR that closes an item records t
   on the merged branch. If the index fills again, give the user the bigger restructurings of decision 4 of
   [ADR-N2NH](entries/N2NH-index-limit-24000-no-shortened-rows-and-binding-specs.md): one index for each module, or a
   move of the Rules text out of the index.
-- **The clean-up of the log** ([ADR-16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md), [ADR-4E1M](entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md)). Not built: the consolidation entries for the
+- **The clean-up of the log** ([ADR-16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md), [ADR-4E1M](entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md), [ADR-F6Y6](entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md)). Not built: the consolidation entries for the
   API lists (rule 6); the move of the Proposed table to its own file (rule 7 ends decision 4 of ADR-N2NH for that
   table), through `tools/kit_sync.py propose`, after a `pull` of the newer kit; the kit text for rule 2. The kit
-  session did not review the kit commits 5d041d8 and f143f41.
+  session did not review the kit commits 5d041d8 and f143f41. Rule 7 waits for that review or a full index (Q1363).
+  - Q1362: a later lane writes the missing sentences of the entries that the absorb documents nearly state, then
+    absorbs them.
 - **Q848** ([ADR-88HQ](entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) item 7): `recording-files/conformance.md` of skellyspecs names a converter of
   skellycam in stage 1a. The skellyspecs session makes it name only skellysync.
 - **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md), `specs/frame-ring.md`).
