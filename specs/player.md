@@ -220,6 +220,27 @@ The module is the folder `skellycam-ui/src/player/`:
 | `main/` | `take-scheme.ts` (the handler, main process), `bridge.ts` (the preload bridge), `recent-folders.ts` (the rules of the recently opened list of 5.10, Node only). |
 | `tests/` | `unit/`, `browser/`, `bench/`, `fixtures/`, `harness/` (section 12). |
 
+Planned parts. They are decided, not built (4.5,
+[ADR-KMJ3](../decisions/entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)) [U Q1448]:
+
+| Path | Content |
+|---|---|
+| `cameras/` | The pure camera helpers `camera-labels.ts`, `camera-state.ts` and `camera-updates.ts`. They import nothing. Today they are in `skellycam-ui/src/store/slices/cameras/`. Code step 1 moves them unchanged. |
+| `preview/` | The preview cell of 4.5: `PreviewCell` and `preview.css`. It is React code. It imports only `react`. |
+
+The entry files (proposed, [ADR-TTE0](../decisions/entries/TTE0-entry-files-of-the-player-module.md)). A host
+imports the module only through these files, never a deeper file. The build of FreeMoCap checks this.
+
+| Entry file | For |
+|---|---|
+| `index.ts` | The page (renderer). When `cameras/` and `preview/` exist, it also exports their names. |
+| `main/take-scheme.ts` | The Electron main process. It imports `electron` and `node:` modules, so it cannot go through `index.ts`. |
+| `main/bridge.ts` | The preload script. |
+| `preview/preview.css` | The one stylesheet of the module. Planned, not built. |
+
+A name leaves an entry file only after a notice to the host. Today the product code of skellycam-ui outside the
+module imports only the first three files, and T-PLAY-35 checks this (4.2).
+
 The root `.gitignore` of the repository ignores each file with the name `index.ts` or `tsconfig.json`.
 An exception for `skellycam-ui/src/player/` in the `.gitignore`, after those lines, keeps the `index.ts`
 and `tsconfig.json` of the module tracked, with no `git add -f` (1ACK 6 as changed by [ADR-4D94](../decisions/entries/4D94-step-6a-choices-of-the-canvas-player.md)).
@@ -236,6 +257,11 @@ A file of the module imports only:
 A file of the module does not import React, a file of the rest of skellycam-ui, the `@/` alias,
 i18next, Redux, `react-grid-layout`, the UI components of the app or the CSS of the app. T-PLAY-35
 checks the imports.
+
+Not built: the planned parts of 4.1 need imports that this rule and T-PLAY-35 refuse today. `preview/` imports
+`react`, a `.tsx` file and its CSS file, and `index.ts` exports names of a `.tsx` file. The rest of skellycam-ui
+imports `preview/preview.css`, but today its product code can import only `index.ts`, `main/take-scheme.ts` and
+`main/bridge.ts`. The spec step of code steps 1 and 2 changes this rule and T-PLAY-35 before the code (4.5).
 
 The module uses only TypeScript syntax that a type stripper can remove (no `enum`, no `namespace`, no
 parameter properties). Each import names the `.ts` file. Each import of a type only uses
@@ -262,8 +288,11 @@ A host does these steps:
 5. Drive the commands of 4.4 from the host controls. Read the state and the events.
 6. Call `player.close()` when the host leaves the take.
 
-The freemocap UI takes the module as a copy of the folder `skellycam-ui/src/player/`. It does the six
-steps above, with its own grid and controls. A package publication is not part of 6a.
+The FreeMoCap UI does the six steps above, with its own grid and controls. The decided way to take the module
+[U Q1444]: FreeMoCap imports the TypeScript source by path from its sibling checkout `../skellycam`. This is the
+checkout that its Python uses. There is no npm package, no build step and no submodule. FreeMoCap pins one recorded
+skellycam commit. Not built: until code step 4 of 4.5, the FreeMoCap UI keeps its copy of the folder
+`skellycam-ui/src/player/`.
 
 ### 4.4 The public interface [agent 4]
 
@@ -322,6 +351,65 @@ Events [agent 29]:
 - `frame`: when k* changes, at most 5 times per second during play, and at once after a step, a seek or
   a pause. The host uses it for F19.
 - `error`: a read error, or a file that becomes `invalid` during play (sections 5.7 and 6.10).
+
+### 4.5 The parts of each app and the preview cell: decided, not built [U Q1443 to Q1450]
+
+The user decided these rules on 2026-12-09
+([ADR-KMJ3](../decisions/entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)). No code step of this
+section is built.
+
+**What the module holds** [U Q1445]: the player engine, the tile, the Electron take part (`main/`, as today), the
+camera helpers (`cameras/`) and the preview cell (`preview/`).
+
+**What stays in each app** [U Q1445]: the grid, the playback controls, the camera settings pop-out, the camera
+list, the websocket transport, the store, the i18n and the overlay drawing.
+
+**The preview cell** [U Q1445]: the cell of one camera of the live preview. It holds the canvas, the close X, the
+failure box with Retry and Close, the search box and the paused icon. It has two host slots: one at the top right
+and one at the bottom left. Today these parts are in `CameraGridCell.tsx` and `CameraView.tsx` of
+`skellycam-ui/src/components/camera-views/`.
+
+**The X and the requests** [U Q1447]: the module gives a host the X. The pure request builder `selectionRequest`
+(`cameras/camera-updates.ts`) is optional for a host. A host keeps its ticks and sends the apply request itself.
+
+**The draft host interface.** This is a draft from the study. The spec step of code step 2 fixes the names and the
+types:
+
+```text
+PreviewHost      { attachCanvas(cameraId, canvas): () => void; t(key, vars?): string; IconButton; isRecording;
+                   isPaused; closeCamera(cameraId); retryCamera?(cameraId) }
+PreviewCamera    { id, index, name, selected, connectionStatus, state?, failure?, deviceInfo? }
+PreviewCellProps { host, camera, cameras, topRight?, bottomLeft? }
+```
+
+**The order of the work** [U Q1449]. Only ADR-KMJ3 and this spec text merge before the end-to-end test of the user.
+The code steps merge after that test, in this order:
+
+1. Move `camera-labels.ts`, `camera-state.ts` and `camera-updates.ts` unchanged into `player/cameras/`.
+2. Take `PreviewCell` and `preview.css` out of `CameraGridCell.tsx` and `CameraView.tsx`. The behaviour of
+   skellycam does not change.
+3. FreeMoCap mounts the cell from its copy of the module.
+4. FreeMoCap replaces its copy by the import by path of 4.3.
+
+Steps 3 and 4 are work in FreeMoCap. Each code step brings its spec change and its test list.
+
+**Annotated videos and the allowed folders** [U Q1443] [U Q1450]. This work comes after the push, with the spec
+and the tests first:
+
+- The take reader gets the media folder as a parameter. Thus it can open `annotated_videos/` and
+  `annotated_videos/run-<N>/`. For such a folder, the reader does not use `cameras[].timing` of the manifest to find
+  the pairs. Today `reader/take.ts` reads only `synchronized_videos/` and keeps only the pairs that
+  `cameras[].timing` names.
+- The take handler serves those folders. Today `main/take-scheme.ts` serves the take root and
+  `synchronized_videos/` only.
+- The format source is skellyspecs main at `8f2288781844370a11ab88dea46237acb4ad30b5` (skellyspecs
+  [ADR-4WBW](https://github.com/domisjustanumber/skellyspecs/blob/8f2288781844370a11ab88dea46237acb4ad30b5/recording-files/decisions/entries/4WBW-annotated-videos-in-mjpeg-mkv.md),
+  SFF-897, SFF-853). Each annotated MKV has its own video timing CSV beside it. A reader does not use `cameras` of
+  the manifest to find the annotated videos of a run (SFF-897). An annotated sidecar is not a timing sidecar of the
+  take (SFF-853).
+- The host gives the take handler its list of allowed recording folders. The host can change the list while the
+  app runs. The player does not start to trust remembered folders by itself [U Q1450]. Today `installTakeHandler`
+  takes one `recordingsFolder` (5.3).
 
 ## 5. File access [Y2] [L7] [L8]
 
