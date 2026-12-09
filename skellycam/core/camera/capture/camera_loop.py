@@ -143,6 +143,7 @@ def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
 class CameraLoop:
     encoder = None  # the JPEG encoder of a YUY2 or NV12 open (13.2); a class default for a loop that a test builds
     _warnings_lock = threading.Lock()  # the loop and the control thread both write `camera_warnings`; one per process
+    control_stuck = False  # a control call still ran after the wait of the stop: no close of this loop restores (11.5.3)
 
     def __init__(self, source_factory, config, ipc, orchestrator, update_sub, shm_sub, recording_sub):
         self.source_factory, self.config, self.ipc, self.orchestrator = source_factory, config, ipc, orchestrator
@@ -1052,12 +1053,15 @@ class CameraLoop:
     def _reopen(self, requested: CameraConfig) -> None:
         """A change of resolution or rate reopens only this camera and recreates its rings (D31, ring 7.5)."""
         self.status.set_state("starting")  # the stall watch is off during the close (unix-capture.md 4.10)
-        ended = self._stop_control()
+        self._stop_control()
+        if self.control_stuck:  # 11.5.3 item 6: no new open; `_end` closes with no restore, and the record stays
+            raise CaptureFailure("streaming", f"a control call did not end in {BOUNDED_CALL_LIMIT_S + 1.0:g} s; the "
+                                             f"camera is closed with no restore", code="control-failed")
         self.status.set_state("starting")  # again: a live change of the control thread can set `checking` (F3)
         self._close_rings()
         self._add_replaced()
         self._close_encoder()
-        self.source.close(restore=ended, keep=FOCUS_GAIN)  # windows-capture.md 11.5.3 item 6 [8KWZ 37]
+        self.source.close(restore=True, keep=FOCUS_GAIN)  # windows-capture.md 11.5.3 item 6 [8KWZ 37]
         self._retire("source")
         if self.search is not None:  # [GEH0]: as `_end`, the search ends as `camera-closed` in the status
             self.search.cancel()
@@ -1258,13 +1262,13 @@ class CameraLoop:
             self._finish_take()  # before the close: a slow close does not delay the end of the take (D38)
         finally:
             if not hung:
-                ended = self._stop_control()
+                self._stop_control()
                 self._add_replaced()
                 self._close_encoder()
                 if self.source is not None:
                     try:
                         # 4.7 [Z7F3]: a wedged camera is closed with no restore; each other failure (and a lost heartbeat) restores
-                        self.source.close(restore=self.failure_code not in WEDGE_CODES and ended)
+                        self.source.close(restore=self.failure_code not in WEDGE_CODES and not self.control_stuck)
                     except CaptureFailure as failure:
                         self._fail(failure)
                         hung = failure.hung
@@ -1308,21 +1312,21 @@ class CameraLoop:
             self.replaced_total += self.source.replaced_count - self.replaced_base
             self.replaced_base = None
 
-    def _stop_control(self) -> bool:
+    def _stop_control(self) -> None:
         """Stop the control thread. The thread makes no control call after the stop, so the wait covers the one bounded
-        call (6.6) in flight. False: the thread is still in a call after the wait; the close then runs with no restore,
-        so no restore set can meet a late write of that call, and the record stays (11.5.3 item 5)."""
+        call (6.6) in flight. When the thread is still in a call after the wait, `control_stuck` is set: each later
+        close of this loop runs with no restore, so no restore set can meet a late write of that call, and the record
+        stays (11.5.3 item 5)."""
         control, self.control = self.control, None
         if control is None or threading.current_thread() is control.thread:
-            return True
+            return
         control.stop.set()
         control.requests.put(None)
         control.thread.join(BOUNDED_CALL_LIMIT_S + 1.0)
         if control.thread.is_alive():
+            self.control_stuck = True
             logger.warning(f"Camera {self.camera_id}: a control call still runs after {BOUNDED_CALL_LIMIT_S + 1.0:g} s; "
-                           f"the close does not restore the controls")
-            return False
-        return True
+                           f"no close of this camera restores the controls")
 
     # ----- diagnostics (unix-capture.md 4.2 items 2 and 3) -----
 
