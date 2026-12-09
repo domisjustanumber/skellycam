@@ -12,6 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from skellycam.core.take_recorder import folder_files, sidecar
+from skellycam.core.take_recorder.camera_key import camera_key_and_label
 from skellycam.core.take_recorder.completion import complete_pair
 from skellycam.core.take_recorder.mkv import MkvFile
 from skellycam.core.take_recorder.placeholder import JpegLayout, can_build, parse_sof
@@ -119,9 +120,8 @@ class Take:
         self.take_uuid = uuid.uuid4().hex
         self.take_start_host_ns, self.take_start_utc_ns, self.utc_offset_min = host_ns, utc_ns, offset_min
         self.lock_timeout_s, self.queue_seconds, self.stall_limit_s = lock_timeout_s, queue_seconds, stall_limit_s
-        # 6.2 [C3]: camera_id + 12 hexadecimal characters of its SHA-256 until step 5d.
-        self.keys = [c.camera_id + hashlib.sha256(c.camera_id.encode("utf-8")).hexdigest()[:12] for c in cameras]
-        self.labels = [key[:6] for key in self.keys]
+        pairs = [camera_key_and_label(c.camera_id) for c in cameras]  # 6.2 [C3]
+        self.keys, self.labels = [k for k, _ in pairs], [label for _, label in pairs]
         self.info_name = f"{rec}_info.json"
 
     def video_path(self, label) -> str:
