@@ -1010,8 +1010,9 @@ error". The app state no longer says that a recording runs, the record button of
 Before 2026-11-21, `CameraGroup.to_state()` gave `recording_in_progress: self.take is not None or
 self.ended_take is not None`: after a take that an error ended, the state still said that a recording
 ran until the next stop request fetched the summary (8.2), and the summary reached a client only
-through that stop request. The behaviour above is the ruling of the user. The two fields below are a proposed design
-(item 16 of [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md)). The new rule:
+through that stop request. The behaviour above is the ruling of the user. The two fields below are the design of item 16 of
+[ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md), which the user accepted (Q762,
+[ADR-6YGH](../decisions/entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)). The new rule:
 
 - `CameraGroupState` gets the field `take_state`: `"none"`, `"recording"` or `"ended_with_error"`.
   `recording_in_progress` is true only for `"recording"`.
@@ -1025,7 +1026,8 @@ through that stop request. The behaviour above is the ruling of the user. The tw
   Only a record start that succeeds drops the old summary.
 - `CameraGroupState` gets the field `ended_take_summary`: `null`, or, while `take_state` is
   `"ended_with_error"`, the object `{"take_error": <the text of the error>, "camera_id": <the camera of
-  the error, or null>, "summary": <the fields of the stop response of 8.2>}`. The name differs from
+  the error, or null>, "summary": <the fields of the stop response of 8.2>}`. A NaN statistic of `summary`
+  is null, as in the stop response [ADR-QJH6](../decisions/entries/QJH6-choices-of-the-fix-lane.md). The name differs from
   the attribute `CameraGroup.ended_take` (a `TakeSummary`) on purpose.
 - The live state (the `app_state` message of the websocket and `GET /camera/group/state`) carries
   both fields. The server sends the state each second when it changes, so a client sees the change

@@ -1,9 +1,6 @@
 # 7GC1 — Choices of fix lane 6: the gate on the test clock and the end check of T-CAP-05
 
-**Status:** proposed, 2026-11-24 (agent; builds Q692 of
-[ADR-B1DE](B1DE-decisions-of-the-user-on-the-share-level-and-the-test-clock.md) and Q696 of
-[ADR-8ACV](8ACV-decision-of-the-user-on-the-end-check-of-t-cap-05.md)). The entry
-[ADR-B7YV](B7YV-choices-of-fix-lane-6.md) is at its size limit, so these choices of the same lane are in this entry.
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds), [`skellycam/tests/capture/fake_source.py`](../../skellycam/tests/capture/fake_source.py), [`skellycam/tests/capture/capture_session.py`](../../skellycam/tests/capture/capture_session.py), [`skellycam/tests/capture/test_helpers.py`](../../skellycam/tests/capture/test_helpers.py), [`skellycam/tests/capture/test_stall_watch.py`](../../skellycam/tests/capture/test_stall_watch.py), [`skellycam/tests/capture/test_shared_loop.py`](../../skellycam/tests/capture/test_shared_loop.py), [`skellycam/tests/capture/test_states.py`](../../skellycam/tests/capture/test_states.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
 
 ## Decision
 

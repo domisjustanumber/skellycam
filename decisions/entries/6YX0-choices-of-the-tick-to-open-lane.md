@@ -1,6 +1,6 @@
 # 6YX0 — Choices of the tick-to-open lane
 
-**Status:** proposed, 2026-12-01 (agent of the lane `dom/tick-to-open`; the user did not decide these points).
+**Status:** absorbed into [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#28-ui`](../../specs/camera-requests.md#28-ui), [`specs/camera-requests.md#111-tests`](../../specs/camera-requests.md#111-tests), [`specs/windows-capture.md#52-lockstep-gate-with-a-push-source-d26`](../../specs/windows-capture.md#52-lockstep-gate-with-a-push-source-d26), [`specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves`](../../specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves), [`specs/windows-capture.md#113-auto-mode-at-record-start-d37`](../../specs/windows-capture.md#113-auto-mode-at-record-start-d37), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
 
 ## Decision
 

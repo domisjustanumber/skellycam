@@ -1,6 +1,6 @@
 # Y6F6 — Choices of the camera requests spec
 
-**Status:** proposed, 2026-11-20 (agent).
+**Status:** absorbed into [`specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label`](../../specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
 
 ## Decision
 

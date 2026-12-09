@@ -359,7 +359,7 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   it is never `starting`, `waiting` or a state of the gate, and it never holds the gate or the move from
   `waiting` of the other cameras. A camera process looks up only its own status by its ID; the gate reads
   the other statuses only by value. Thus the key under which a camera process keeps a spare does not
-  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  matter. The spare places are Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); these rules of their state and key are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 
 ### 5.3 Frame numbers [D27]
 
@@ -869,7 +869,7 @@ Rules of this spec:
     comes back as a new row, unticked while cameras are open; a tick does not open it while the group lives,
     because the group holds it in `removed_failed` (the answer names it in `camera_not_retried`); only "Update
     Cameras" (`retry_camera_ids`) opens it [U Q1078]; after Close All and Connect it is a plain new open (11.3,
-    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed) (T-CAP-183, T-REQ-145).
+    [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)) (T-CAP-183, T-REQ-145).
 12. One detection at a time: the endpoint takes `detect_lock` of the manager for each detection. A
     `new_only` request that finds `detected_changes` equal to `device_changes` (another client started a
     detection for this change) runs no detection and answers the last detection result. Thus two UIs that see
@@ -1539,10 +1539,10 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   The other cameras keep their process, rings, values and preview, and get no set call. The camera takes
   the frame rate of its request, which the whole-request check of 8.3 holds to the one rate of the group
   (7.5). Its rings open as for "apply again", so the preview and a later take get it. During a take the
-  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. A status
+  request is refused (D36). The main process keys the spare status to the ID of the camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A status
   that a camera took stays its own, also after an unselect, so a group takes at most 4 new cameras; a new
   group, after "Close All" and a connect, has 4 again [U Q1080] ([ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)). Before the start, the camera gets its restore record and the identity of its restore file, as at the
-  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  creation of a group ([`unix-capture.md`](unix-capture.md) 4.7, 4.7.1) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - With no spare place left, the camera stays out: it cannot join the gate of the other cameras. The
   `warnings` of that apply response then have one item
   of the kind `cameras_left_out`, with the IDs of those cameras and the text "Camera `<id>` cannot join a
@@ -1559,11 +1559,11 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   status more for each, so that 4 places stay for new cameras [U Q1080] and no carried camera is left out. Each
   gets the identity of its restore file (`unix-capture.md` 4.7.1). The memory decides, not the request: a camera
   that did not fail stays a plain open. A request with no `carry_failures` (Connect after a close of all cameras
-  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed]. The memory is
+  by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The memory is
   cleared when the group is made, not before: a start that fails keeps it. A carried camera was never started, so it
   takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
-  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md), proposed].
+  its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - The status (8.4) shows the same items in `warnings`, and `auto: true` for the control [agent 33].
 - The camera process also logs the text as a warning.
 - The capture info records it in `controls.<name>.auto` [D37].
