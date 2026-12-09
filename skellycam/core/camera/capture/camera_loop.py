@@ -976,6 +976,28 @@ class CameraLoop:
             update["gain"] = current.gain
         return requested.model_copy(update=update) if update else requested
 
+    def _focus_gain_changes(self, requested: CameraConfig, current: CameraConfig) -> tuple[dict, list, dict]:
+        """windows-capture.md 11.5.4, 11.5.5: the live changes of focus and gain of a request, the clamp items, and the
+        config values (the current value of a control that the request cannot change)."""
+        changes, items, values = {}, [], {}
+        takes = getattr(self.source, "takes_focus_gain", True)
+        for name in FOCUS_GAIN:
+            asked = getattr(requested, name)
+            if asked is None or asked == getattr(current, name):
+                continue
+            control = (self.controls_state or {}).get(name)
+            value = getattr(current, name)
+            if not takes or control is None or not control.present:  # ignored with one log line, as at the open
+                logger.info(self._no_control_text(name) if takes else
+                            f"Camera {self.camera_id}: this source does not set the {name}. SkellyCam ignores {name} {asked}.")
+            else:
+                value, clamped = self._clamped(name, asked, self._ranges().get(name))
+                items += clamped
+                if value != getattr(current, name):
+                    changes[name] = ControlSetting(auto=False, value=value)
+            values[name] = value
+        return changes, items, values
+
     def _apply_change(self, requested: CameraConfig) -> None:
         current = self.config
         requested = self._kept_focus_gain(requested, current)
@@ -990,7 +1012,15 @@ class CameraLoop:
             self.config = requested.model_copy(update=dict(
                 framerate=current.framerate, resolution=current.resolution, exposure=current.exposure,
                 exposure_found_at_fps=current.exposure_found_at_fps, focus=current.focus))
-            self._publish_config()
+            # The owner, 2026-12-08: the focus of the request applies too. The control thread sets it before the first
+            # exposure trial (its queue is in order). The gain is the held gain in AUTO (11.5.5), so only focus remains.
+            changes, items, values = self._focus_gain_changes(requested, current)
+            if changes:  # the control thread publishes the config with the read-back, for the response
+                self.control.requests.put((self.config.model_copy(update=values), changes, items))
+                return
+            if items:
+                self._replace_warnings(("control_value_clamped",), items, [item["control"] for item in items])
+            self._publish_config(warnings=items)
             return
         adopted = requested.model_copy(update=dict(framerate=current.framerate, resolution=current.resolution))
         if requested.exposure_mode == "MANUAL":
@@ -1003,22 +1033,9 @@ class CameraLoop:
             pass
         elif requested.exposure_mode == "MANUAL" and (current.exposure_mode, current.exposure) != ("MANUAL", requested.exposure):
             changes["exposure"] = ControlSetting(auto=False, value=requested.exposure)
-        for name in FOCUS_GAIN:  # windows-capture.md 11.5.4, 11.5.5: a live change of focus or gain
-            asked = getattr(requested, name)
-            if asked is None or asked == getattr(current, name):
-                continue
-            control = (self.controls_state or {}).get(name)
-            takes = getattr(self.source, "takes_focus_gain", True)
-            value = getattr(current, name)
-            if not takes or control is None or not control.present:  # ignored with one log line, as at the open
-                logger.info(self._no_control_text(name) if takes else
-                            f"Camera {self.camera_id}: this source does not set the {name}. SkellyCam ignores {name} {asked}.")
-            else:
-                value, clamped = self._clamped(name, asked, self._ranges().get(name))
-                items += clamped
-                if value != getattr(current, name):
-                    changes[name] = ControlSetting(auto=False, value=value)
-            adopted = adopted.model_copy(update={name: value})
+        more, items, values = self._focus_gain_changes(requested, current)
+        changes.update(more)
+        adopted = adopted.model_copy(update=values)
         if changes:
             if "exposure" in changes:
                 self._replace_warnings(SEARCH_WARNINGS, [])  # 1.5: an exposure change
@@ -1035,12 +1052,12 @@ class CameraLoop:
     def _reopen(self, requested: CameraConfig) -> None:
         """A change of resolution or rate reopens only this camera and recreates its rings (D31, ring 7.5)."""
         self.status.set_state("starting")  # the stall watch is off during the close (unix-capture.md 4.10)
-        self._stop_control()
+        ended = self._stop_control()
         self.status.set_state("starting")  # again: a live change of the control thread can set `checking` (F3)
         self._close_rings()
         self._add_replaced()
         self._close_encoder()
-        self.source.close(restore=True, keep=FOCUS_GAIN)  # windows-capture.md 11.5.3 item 6 [8KWZ 37]
+        self.source.close(restore=ended, keep=FOCUS_GAIN)  # windows-capture.md 11.5.3 item 6 [8KWZ 37]
         self._retire("source")
         if self.search is not None:  # [GEH0]: as `_end`, the search ends as `camera-closed` in the status
             self.search.cancel()
@@ -1241,13 +1258,13 @@ class CameraLoop:
             self._finish_take()  # before the close: a slow close does not delay the end of the take (D38)
         finally:
             if not hung:
-                self._stop_control()
+                ended = self._stop_control()
                 self._add_replaced()
                 self._close_encoder()
                 if self.source is not None:
                     try:
                         # 4.7 [Z7F3]: a wedged camera is closed with no restore; each other failure (and a lost heartbeat) restores
-                        self.source.close(restore=self.failure_code not in WEDGE_CODES)
+                        self.source.close(restore=self.failure_code not in WEDGE_CODES and ended)
                     except CaptureFailure as failure:
                         self._fail(failure)
                         hung = failure.hung
@@ -1291,13 +1308,21 @@ class CameraLoop:
             self.replaced_total += self.source.replaced_count - self.replaced_base
             self.replaced_base = None
 
-    def _stop_control(self) -> None:
+    def _stop_control(self) -> bool:
+        """Stop the control thread. The thread makes no control call after the stop, so the wait covers the one bounded
+        call (6.6) in flight. False: the thread is still in a call after the wait; the close then runs with no restore,
+        so no restore set can meet a late write of that call, and the record stays (11.5.3 item 5)."""
         control, self.control = self.control, None
-        if control is not None:
-            control.stop.set()
-            control.requests.put(None)
-            if threading.current_thread() is not control.thread:
-                control.thread.join(BOUNDED_CALL_LIMIT_S + 1.0)
+        if control is None or threading.current_thread() is control.thread:
+            return True
+        control.stop.set()
+        control.requests.put(None)
+        control.thread.join(BOUNDED_CALL_LIMIT_S + 1.0)
+        if control.thread.is_alive():
+            logger.warning(f"Camera {self.camera_id}: a control call still runs after {BOUNDED_CALL_LIMIT_S + 1.0:g} s; "
+                           f"the close does not restore the controls")
+            return False
+        return True
 
     # ----- diagnostics (unix-capture.md 4.2 items 2 and 3) -----
 
@@ -1522,6 +1547,9 @@ class _ControlThread:
         after_ns = perf_counter_ns()
         failed, done = {}, {}
         for name, wanted in changes.items():
+            if self.stop.is_set():  # the close or a reopen: no call after the stop (see `_stop_control`)
+                failed[name] = f"Camera {loop.camera_id}: the {name} change was not applied: the camera closes"
+                continue
             try:
                 readback = loop.source.set_controls({name: wanted})
             except CaptureFailure as failure:
@@ -1550,7 +1578,7 @@ class _ControlThread:
         config = config.model_copy(update={name: value for name, value in done.items() if value is not None})
         warnings = list(items) + [dict(kind="control_change_failed", camera_ids=[loop.camera_id], control=name, text=text)
                                   for name, text in failed.items() if name in FOCUS_GAIN]
-        touched = [name for name in changes if name in FOCUS_GAIN]
+        touched = list(dict.fromkeys([name for name in changes if name in FOCUS_GAIN] + [item["control"] for item in items]))
         if touched:  # the items of a control clear at its next change that succeeds (11.5.2 item 6)
             loop._replace_warnings(CONTROL_ITEMS, [item for item in warnings if item["control"] in touched], touched)
         check = "exposure" in done or "gain" in done
