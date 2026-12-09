@@ -54,6 +54,11 @@ test('T-REQ-170: focus with auto on and no value shows "Auto"; auto off gives th
     assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: true }, { ...manual, focus: 'auto' }, true, false),
         { ...slider, value: 60, note: 'focusAuto' }, 'a desired "auto": the slider shows the value of the status and the text "Auto"');
     assert.deepEqual(controlRow('gain', { ...range, auto: true, auto_supported: true }, manual, true, false), slider, 'gain has no "Auto"');
+    // round 3: "Auto" only when the applied focus is null too: a server that keeps 60 writes it at the next open
+    assert.deepEqual(controlRow('focus', { ...range, auto: true, auto_supported: true }, manual, true, false, { focus: 60 }), slider,
+        'the applied focus is 60: no text "Auto"');
+    assert.deepEqual(controlRow('focus', { ...range, auto: true, auto_supported: true }, manual, true, false, { focus: null }),
+        { ...slider, note: 'focusAuto' }, 'the applied focus is null');
     assert.equal(en.focusAuto, 'Auto');
     assert.equal(en.focusBackToAuto, 'Auto');
     assert.equal(en.focusBackToAutoTooltip, "Use the camera's own auto focus");
