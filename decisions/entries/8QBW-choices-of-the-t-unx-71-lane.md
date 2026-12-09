@@ -1,6 +1,6 @@
 # 8QBW — Choices of the T-UNX-71 lane: the harness reads the close dict, the OpenCV source keeps the failure dict, a forced-order test
 
-**Status:** absorbed into [`skellycam/tests/capture/test_diagnostics.py`](../../skellycam/tests/capture/test_diagnostics.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
+**Status:** absorbed into [`skellycam/tests/capture/test_diagnostics.py`](../../skellycam/tests/capture/test_diagnostics.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

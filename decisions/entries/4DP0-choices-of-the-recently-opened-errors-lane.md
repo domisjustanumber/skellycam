@@ -1,6 +1,6 @@
 # 4DP0 — Choices of the recently opened errors lane (Q1001)
 
-**Status:** absorbed into [`specs/player.md#510-recently-opened-folders-agent-41`](../../specs/player.md#510-recently-opened-folders-agent-41), [`specs/player.md#16-choices-of-the-agent`](../../specs/player.md#16-choices-of-the-agent), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
+**Status:** absorbed into [`specs/player.md#510-recently-opened-folders-agent-41`](../../specs/player.md#510-recently-opened-folders-agent-41), [`specs/player.md#16-choices-of-the-agent`](../../specs/player.md#16-choices-of-the-agent), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

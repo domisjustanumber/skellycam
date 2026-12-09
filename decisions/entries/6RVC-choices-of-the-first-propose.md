@@ -1,6 +1,6 @@
 # 6RVC — Choices of the first propose: the other-systems rule
 
-**Status:** absorbed into [`AGENTS.md#other-systems-only-through-certify`](../../AGENTS.md#other-systems-only-through-certify), [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml), [`tools/check_other_systems.py`](../../tools/check_other_systems.py), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
+**Status:** absorbed into [`AGENTS.md#other-systems-only-through-certify`](../../AGENTS.md#other-systems-only-through-certify), [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml), [`tools/check_other_systems.py`](../../tools/check_other_systems.py), [`tools/kit_sync.py`](../../tools/kit_sync.py), [`tools/tests/test_repo_values.py`](../../tools/tests/test_repo_values.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 

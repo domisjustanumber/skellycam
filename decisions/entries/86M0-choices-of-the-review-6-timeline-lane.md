@@ -1,6 +1,6 @@
 # 86M0 — Choices of the review 6 timeline lane: a one-sleep watch, the steps through `cause`, the timeline as captured output
 
-**Status:** absorbed into [`skellycam/tests/certify/test_certify_review.py`](../../skellycam/tests/certify/test_certify_review.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, ADR-JHK0 rule 6).
+**Status:** absorbed into [`skellycam/tests/certify/test_certify_review.py`](../../skellycam/tests/certify/test_certify_review.py), 2026-12-08 (commit to dom/speed-f6-absorb; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 
