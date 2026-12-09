@@ -94,7 +94,10 @@ def test_t_cap_77_focus_holds_after_auto_off(monkeypatch, tmp_path, label):
 def live_change(app, camera_id, ring, name, value) -> dict:
     """One live change of `name` to `value` through the product, then the read-back, the state and the states seen.
     Focus: a wait of 3 s; the rate of the ring frames of the 2 s before the change and of the last 2 s. Gain:
-    `checking`, then the end of the check (10.2)."""
+    `checking`, then the end of the check (10.2). The camera must not hold `value` already: that is the same config
+    (8.3), with no set and no `checking`."""
+    held = app.status(camera_id)["controls"][name]["value"]
+    assert held != value, f"the camera holds {name} {held} already: the same config (8.3) makes no change"
     t0 = time.perf_counter_ns()
     before = rate_of([f for f in list(ring.frames) if t0 - 2_000_000_000 <= f[1] < t0])
     watcher = StateWatcher(app, camera_id)
@@ -119,7 +122,8 @@ def live_change(app, camera_id, ring, name, value) -> dict:
 def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
     """T-CAP-78, 16.8 [AP5N 3]: through the product, open with `MANUAL` -7; live focus changes to the range minimum
     and to the default; live gain changes to the minimum and to the default; read white balance and power line
-    frequency. The generic camera: its status only (V7). Pass: each control that a camera has reads back the set
+    frequency. A change to the held value is the same config (8.3), so the test never sends one: it changes each control
+    to another value, then back to the value of the open. The generic camera: its status only (V7). Pass: each control that a camera has reads back the set
     value; a focus change keeps `ready` with no check, and the measured rate does not drop; each gain change ends
     `ready`; absent controls show `present: false`; the read-only values are recorded.
 
@@ -141,8 +145,10 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
                         ring = RingWatcher(app.ring_name(camera_id))
                         try:
                             time.sleep(2.0)
-                            summary["changes"], found, notes = run_live_changes(
-                                controls, lambda name, value: live_change(app, camera_id, ring, name, value))
+                            summary["changes"] = []  # the changes made before a raise stay in the summary
+                            _, found, notes = run_live_changes(
+                                controls, lambda name, value: live_change(app, camera_id, ring, name, value),
+                                summary["changes"])
                             problems.extend(found)
                             summary.update(notes)
                         finally:

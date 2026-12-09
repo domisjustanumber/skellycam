@@ -378,8 +378,8 @@ def test_the_session_end_exits_hard_after_an_abandoned_call(monkeypatch):
 
 def test_live_changes_stop_when_the_camera_is_not_ready():
     """L2: T-CAP-78 makes no further live change after a change that leaves the camera not `ready`."""
-    controls = {"focus": dict(present=True, min=0, max=250, default=30),
-                "gain": dict(present=True, min=0, max=255, default=64),
+    controls = {"focus": dict(present=True, min=0, max=250, step=5, default=30, value=30),
+                "gain": dict(present=True, min=0, max=255, step=1, default=64, value=64),
                 "white_balance": dict(present=True)}
     made = []
 
@@ -396,7 +396,7 @@ def test_live_changes_stop_when_the_camera_is_not_ready():
     changes, problems, notes = hw.run_live_changes(controls, slow)
     assert made == [("focus", 0)] and len(problems) == 1 and "not ready" in notes["stopped"]
     _, problems, notes = hw.run_live_changes({"focus": dict(present=False), "gain": dict(present=True, min=5, max=5,
-                                                                                         default=5)}, change)
+                                                                                         default=5, value=5)}, change)
     assert problems == [] and "gain_not_changed" in notes
     assert hw.run_live_changes({}, change)[1] == ["the status gives no `present: false` for focus",
                                                   "the status gives no `present: false` for gain"]
@@ -484,3 +484,56 @@ def test_a_kiyo_pro_fault_writes_one_hand_restore_block(monkeypatch, tmp_path, r
     with hw.kiyo_pro_rule(app, "C922", "T-CAP-78"):
         pass
     assert len(run_state.HAND_RESTORE) == 2  # another camera gets its own block
+
+
+def recorder(made, fail_at=None):
+    """A `change` of `run_live_changes` that records each change; it raises at the change number `fail_at`."""
+    def change(name, value):
+        made.append((name, value))
+        if len(made) == fail_at:
+            raise AssertionError("timed out: checking")
+        return dict(control=name, value=value, readback=dict(auto=False, value=value), state="ready",
+                    states=["ready", "checking"], rate_before=30.0, rate_after=30.0)
+    return change
+
+
+@pytest.mark.parametrize("gain, made", [
+    (dict(min=0, max=255, step=1, default=0, value=0), [("gain", 1), ("gain", 0)]),  # the C922: it holds the min
+    (dict(min=0, max=255, step=1, default=0, value=51), [("gain", 0), ("gain", 51)]),  # the C930e
+    (dict(min=0, max=3, step=5, default=0, value=0), [("gain", 3), ("gain", 0)]),  # min + step, clamped to the range
+])
+def test_live_changes_never_send_the_held_value_and_end_on_the_value_of_the_open(gain, made):
+    """Round 4: a change to the value that the camera holds is the same config (windows-capture.md 8.3, T-CAP-283):
+    no set and no `checking`. The first value differs from the held value; the second is the value of the open."""
+    seen = []
+    changes, problems, notes = hw.run_live_changes({"focus": dict(present=False), "gain": dict(present=True, **gain)},
+                                                   recorder(seen))
+    assert seen == made and problems == [] and notes == {}
+
+
+def test_live_changes_make_none_when_no_other_value_exists():
+    seen = []
+    controls = {"focus": dict(present=False), "gain": dict(present=True, min=0, max=0, step=1, default=0, value=0)}
+    _, problems, notes = hw.run_live_changes(controls, recorder(seen))
+    assert seen == [] and problems == [] and notes == {"gain_not_changed": "no change possible"}
+
+
+def test_the_changes_before_a_raise_stay_in_the_summary():
+    """Round 4: when a change raises, the changes made before it are still in the list of the summary."""
+    seen, changes = [], []
+    controls = {"focus": dict(present=True, min=0, max=250, step=5, default=30, value=30), "gain": dict(present=False)}
+    with pytest.raises(AssertionError, match="timed out"):
+        hw.run_live_changes(controls, recorder(seen, fail_at=2), changes)
+    assert [c["value"] for c in changes] == [0] and seen == [("focus", 0), ("focus", 30)]
+
+
+def test_a_live_change_refuses_the_held_value():
+    """Round 4: `live_change` reads the value of the status before the apply; the held value is never sent."""
+    from skellycam.tests.capture import test_hardware_focus_gain as hardware
+
+    applied = []
+    app = SimpleNamespace(status=lambda camera_id: {"controls": {"gain": dict(present=True, auto=False, value=0)}},
+                          apply=lambda configs: applied.append(configs), config=lambda camera_id, **c: c)
+    with pytest.raises(AssertionError, match="holds gain 0"):
+        hardware.live_change(app, "cam", SimpleNamespace(frames=[]), "gain", 0)
+    assert applied == []
