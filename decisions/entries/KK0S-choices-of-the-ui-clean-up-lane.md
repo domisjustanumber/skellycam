@@ -17,7 +17,14 @@
 4. The `loading` counter of the cameras slice becomes a list `loadingIds` of request ids. `loading` is its length.
    `serverDisconnected` clears the list. A request that ends after the lost server is not in the list and changes
    nothing. A counter went to 0 at that end and unlocked the box while the next request ran.
+   The handlers of `camerasConnectOrUpdate` and `detectCameras` change `applyingIds`, `error` and `selectionSending`
+   only when the request id is in `loadingIds`. The test T-REQ-204 shows this (it failed without the check).
 5. The lane adds the test T-REQ-195 (B): a refused resolution pick shows the applied size again, with no retry.
+
+6. The custom resolution size is gone with `CameraConfigResolution`. No live UI had it: the settings box offers
+   presets only. This is a visible change for the user to confirm: the UI has no custom resolution size.
+   `specs/windows-capture.md` 22.2 and `specs/camera-requests.md` 1.8a name the deletion.
+7. The i18n key `smallestSizeIs640x360` stays, with its locale test. It has no user in the UI now.
 
 ## Reason
 

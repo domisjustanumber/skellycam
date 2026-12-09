@@ -15,7 +15,7 @@ interface CameraConfigControlProps {
 
 /**
  * One focus or gain control (camera-requests.md 1.8): a range input with the min, the max and the step of the camera,
- * the ends and the value under it as in CameraConfigExposure.tsx, or the text of a control that cannot be set.
+ * the ends and the value under it, or the text of a control that cannot be set.
  */
 export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onCommit, onBackToAuto, showLabel = false }) => {
     const { t } = useTranslation();

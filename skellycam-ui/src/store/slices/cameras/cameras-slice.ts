@@ -232,8 +232,9 @@ export const cameraSlice = createSlice({
                 persistAllCameraSettings(state);
             })
             .addCase(detectCameras.rejected, (state, action) => {
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
                 setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
-                state.error = action.error.message || 'Failed to detect cameras';
+                if (running) state.error = action.error.message || 'Failed to detect cameras';
             })
 
             // ========== Connect Cameras ==========
@@ -252,12 +253,13 @@ export const cameraSlice = createSlice({
                 }
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
                 setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
-                state.applyingIds = [];
+                if (running) state.applyingIds = [];
                 if (state.applyRestore?.requestId === action.meta.requestId) state.applyRestore = null;
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
                 const kind = action.meta.arg?.kind ?? 'settings';
-                if (kind === 'select') state.selectionSending = [];
+                if (kind === 'select' && running) state.selectionSending = [];
                 // An answer to a request that went before the last close of all cameras changes nothing (1.8)
                 if (state.closeCount !== action.payload.closesAtSend) return;
                 // The answer is newer than the live state: it decides the membership until a live state agrees (1.8)
@@ -283,21 +285,22 @@ export const cameraSlice = createSlice({
                 persistAllCameraSettings(state);
             })
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
                 setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
-                state.applyingIds = [];
+                if (running) state.applyingIds = [];
                 // 1.8a: a refused settings request puts the applied configs back; not after a lost server did it
                 if (state.applyRestore?.requestId === action.meta.requestId) {
                     setDesiredConfigs(state, state.applyRestore.configs);
                     state.applyRestore = null;
                 }
-                state.error = action.error.message || 'Failed to connect to cameras';
+                if (running) state.error = action.error.message || 'Failed to connect to cameras';
                 state.rateChecking = false;
                 if (action.meta.arg?.kind !== 'select') return;
                 if (state.closeCount === state.applyCloseCount) {  // a 409 goes again at the next live state; else not again
                     state.selectionPending = pendingAfterReject(state.selectionPending, state.selectionSending, action.error.code);
                     state.selectionWaitsForState = action.error.code === '409';
                 }
-                state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
+                if (running) state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
             })
 
 

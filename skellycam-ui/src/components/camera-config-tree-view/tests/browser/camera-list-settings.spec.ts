@@ -1,4 +1,4 @@
-// ui-browser tests of "each setting applies at once" (specs/camera-requests.md 1.8a, 1.8b): T-REQ-193 to T-REQ-203.
+// ui-browser tests of "each setting applies at once" (specs/camera-requests.md 1.8a, 1.8b): T-REQ-193 to T-REQ-204.
 // The harness page `camera-list` with fake cameras in the store and a fake live state; the apply route answers only
 // when the test releases it.
 import {expect, test} from '@playwright/test';
@@ -192,6 +192,8 @@ test('T-REQ-195 (B) a refused resolution pick shows the applied size again; no r
         await listButton(page, 'Resolution').click();
         await modal(page).getByRole('button', {name: '640 × 480', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
+        expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 640, height: 480});
+        await expect(shown, 'the pick shows while the request is held').toHaveText('640 × 480');
         await page.evaluate(() => window['camera-list'].releaseApply(0, 409));
         await idle(page);
         await expect(page.getByRole('alert')).toContainText('refused 409');
@@ -362,6 +364,37 @@ test('T-REQ-201 the loss of the server ends the lock and puts the applied config
         await noMoreRequests(page, 1);
     });
 });
+
+for (const oldStatus of [200, 409]) {
+    test(`T-REQ-204 an old request that ends ${oldStatus} after a lost server leaves the lock and the line of the new request`, async () => {
+        test.setTimeout(60_000);
+        await withPage(async page => {
+            const loading = () => page.evaluate(() => window['camera-list'].loading());
+            await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: false}));
+            await page.evaluate(() => window['camera-list'].holdApplies());
+            await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
+            await openBox(page, 0);
+            await segment(page, '90°').click();
+            await expect.poll(async () => (await sent(page)).length).toBe(1);
+            await page.evaluate(() => window['camera-list'].disconnect());
+            await idle(page);
+            await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
+            if (!(await modal(page).isVisible())) await openBox(page, 0);
+            await segment(page, '180°').click();
+            await expect.poll(async () => (await sent(page)).length).toBe(2);
+            await expect(lockLine(page)).toHaveText('Applying…');
+            expect(await loading()).toBe(1);
+            await page.evaluate(status => window['camera-list'].releaseApply(0, status), oldStatus);
+            await page.waitForTimeout(500);
+            expect(await loading(), 'the new request still locks').toBe(1);
+            await expect(lockLine(page), 'the new request still shows Applying').toHaveText('Applying…');
+            await expect(segment(page, '180°')).toBeDisabled();
+            await expect(page.getByRole('alert'), 'no text of the old answer').toHaveCount(0);
+            await page.evaluate(() => window['camera-list'].releaseApply(1, 200));
+            await idle(page);
+        });
+    });
+}
 
 test('T-REQ-202 minus and plus of the exposure number send one request for each click, none while locked', async () => {
     test.setTimeout(60_000);

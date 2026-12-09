@@ -70,7 +70,7 @@ src/
 │   │   └── index.ts               # Barrel exports
 │   │
 │   ├── camera-views/            # CameraView, CameraViewsGrid
-│   ├── camera-config-panel/     # Resolution, framerate, exposure controls
+│   ├── camera-config-panel/     # Focus and gain control and the tracking note
 │   ├── camera-config-tree-view/ # Sidebar camera tree
 │   ├── camera-view-settings-overlay/  # Image scale slider
 │   ├── framerate-viewer/        # Real-time FPS D3 charts
