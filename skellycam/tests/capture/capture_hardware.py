@@ -509,6 +509,9 @@ def change_problems(change) -> list:
         moved = [v for v in [r["value"] for r in change.get("reads", [])[1:]] + [readback["value"]] if v != value]
         if set_ok and moved:
             change["note"] = f"the camera moved gain from {value} to {moved[-1]} after the set"
+    elif value == "auto":  # back to auto focus [ADR-01TC]: the lens moves, so only the auto flag is compared
+        if readback["auto"] is not True:
+            problems.append(f"focus auto read back {readback}")
     elif readback["auto"] is not False or readback["value"] != value:
         problems.append(f"{name} {value} read back {readback}")
     if change["state"] != "ready":
@@ -522,11 +525,18 @@ def change_problems(change) -> list:
     return problems
 
 
+def auto_focus_on(name, control) -> bool:
+    """True for a focus whose status gives `auto: true` and `auto_supported: true`. The open of T-CAP-78 writes no focus
+    (11.5.2 item 1), so the config then holds no focus number, and the read value is not the config [ADR-01TC]."""
+    return name == "focus" and control.get("auto") is True and control.get("auto_supported") is True
+
+
 def run_live_changes(controls, change, changes=None) -> tuple:
     """The live changes of T-CAP-78: focus, then gain. A change to the value that the camera holds is the same config
     (windows-capture.md 8.3, T-CAP-283: no set, no `checking`), so each change goes to another value: first the range
     minimum (the minimum plus one step, in the range, when the camera holds the minimum), then back to the value of
-    the open. A control with no range, or with no other value, gets no change. `change(name, value)` makes one change
+    the open. A focus with auto on at the open (`auto_focus_on`) gets the range minimum, then `"auto"`: the state of
+    the open [ADR-01TC]. A control with no range, or with no other value, gets no change. `change(name, value)` makes one change
     and gives its dict (see `change_problems`). After a change that leaves the camera not `ready`, no further change
     comes (L2). `changes`: the list of the caller, so that the changes made before a raise stay in its summary.
     Returns (the changes, the problems, the notes)."""
@@ -543,11 +553,14 @@ def run_live_changes(controls, change, changes=None) -> tuple:
             notes[f"{name}_not_changed"] = "no range, or no value at the open"
             continue
         step = control.get("step") if (control.get("step") or 0) > 0 else 1
-        first = low if held != low else min(low + step, high)
-        if first == held:
-            notes[f"{name}_not_changed"] = "no change possible"
-            continue
-        for value in (first, held):
+        if auto_focus_on(name, control):  # the config holds no focus number: each number is a change [ADR-01TC]
+            first, back = low, "auto"
+        else:
+            first, back = (low if held != low else min(low + step, high)), held
+            if first == held:
+                notes[f"{name}_not_changed"] = "no change possible"
+                continue
+        for value in (first, back):
             changes.append(change(name, value))
             problems.extend(change_problems(changes[-1]))
             if changes[-1]["state"] != "ready":
