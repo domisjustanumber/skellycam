@@ -3127,8 +3127,8 @@ assertion in its report:
 
 The run of T-CAP-78 and T-CAP-288 on the real cameras [AP5N 18] (rules 7 and 8 of
 [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md)): the two tests run
-only after the last lanes of step 3c are merged after their reviews, the quick set passes on the merged head, and no
-other session (for example the FreeMoCap session) uses the cameras. They test one camera at a time, in this order:
+only after the two last lanes of step 3c are merged after their reviews, the quick set passes on the merged head, and the
+FreeMoCap session does not use the cameras. They test one camera at a time, in this order:
 the C930e, the C922, the Kiyo Pro. All hardware tests stop at the first wedge or at the first restore that fails.
 After a restore that fails on a camera that still answers, the supervisor makes one more restore with the restore
 call of the product, reads it back, records both results and stops all hardware tests. A wedged camera gets no call.
