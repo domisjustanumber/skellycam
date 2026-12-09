@@ -33,7 +33,6 @@ playback_router = APIRouter(prefix="/playback", tags=["Playback"])
 
 VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 NEEDS_NEW_PLAYER = "needs the new player"  # a take of the new format (recorder.md 10 item 14) [C7]
-OLD_FIELD = "skellyfileformat"  # the first member of a take written before the format was renamed (recorder.md 6.10)
 TIMESTAMP_EXTENSIONS = {".csv"}
 
 
@@ -65,13 +64,12 @@ class RecordingListEntry(BaseModel):
 # ---------------------------------------------------------------------------
 
 def _new_take_manifest(recording_path: Path) -> dict | None:
-    """The manifest of a take of the new format, also of one with the old in-file name (recorder.md 6.10),
-    or None for an old recording."""
+    """The manifest of a take of the new format, or None for an old recording."""
     try:
         manifest = json.loads((recording_path / "recording_manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if isinstance(manifest, dict) and "recording_manifest" in (manifest.get("skellyspecs"), manifest.get(OLD_FIELD)):
+    if isinstance(manifest, dict) and manifest.get("skellyspecs") == "recording_manifest":
         return manifest
     return None
 

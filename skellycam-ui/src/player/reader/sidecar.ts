@@ -1,9 +1,6 @@
 // The video timing sidecar (specs/player.md sections 6.4 to 6.8; format spec sections 7 and 8).
 
-export const VIDEO_MARK = '# skellyspecs=video_timing';
-/** The old in-file name: a take written before the format was renamed reads as it is (recorder spec 6.10, ADR-XCX0). */
-export const OLD_NAME = 'skellyfileformat';
-export const OLD_VIDEO_MARK = `# ${OLD_NAME}=video_timing`;
+export const VIDEO_MARK = '# skellyspecs=video_timing';  // only this name marks a sidecar (SFF-864, skellyspecs ADR-6PNN)
 
 const REQUIRED_KEYS = [
     'skellyspecs', 'format_version', 'format_prerelease', 'writer', 'take_uuid', 'take_start_host_ns',
@@ -104,7 +101,7 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
         const s = lineText(lines[li]);
         const m = /^# ([a-z0-9_]+)=(.*)$/.exec(s);
         if (!m) break;
-        out.header[li === 0 && m[1] === OLD_NAME ? 'skellyspecs' : m[1]] = m[2];  // only the first line has the name
+        out.header[m[1]] = m[2];
     }
     if (isInt(out.header.format_prerelease) && Number(out.header.format_prerelease) > 0) out.warnings.push('prerelease');
     const version = /^([0-9]+)\.([0-9]+)$/.exec(out.header.format_version ?? '');
