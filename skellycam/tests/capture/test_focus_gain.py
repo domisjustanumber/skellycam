@@ -420,8 +420,11 @@ def test_t_cap_282_manual_gain_and_live_gain_changes(monkeypatch):
 
 def test_t_cap_283_requests_that_are_the_same_config(monkeypatch):
     """T-CAP-283 [8KWZ 9]: a camera in `AUTO` with the held gain 32 is `ready`; apply requests with `gain: None`, with
-    `gain: 10` and with `focus: None`. Each is the same config: no set, no `checking`, HTTP 200; the config keeps 32."""
-    script = FakeScript(brightness=BRIGHTNESS, control_ranges=(GAIN_RANGE,))
+    `gain: 10` and with `focus: None`. Each is the same config: no set, no `checking`, HTTP 200; the config keeps 32.
+    The held gain is the result of the gain search (camera-requests.md 1.3d): a dark scene where the walk at -6
+    (b_e 45, 2.25 gray values for each gain step) stops at 48 (153) and chooses 32 (117)."""
+    dark = ((-12, 5), (-11, 8), (-10, 12), (-9, 18), (-8, 25), (-7, 35), (-6, 45), (-5, 55))
+    script = FakeScript(brightness=dark, gain_brightness=2.25, control_ranges=(GAIN_RANGE,))
     with capture_app(monkeypatch, [script], track=True) as app:
         camera_id = open_one(app, exposure_mode="AUTO", gain=32)
         log = app.factory.logs[camera_id]

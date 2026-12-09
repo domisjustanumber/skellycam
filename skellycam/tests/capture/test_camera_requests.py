@@ -1178,6 +1178,7 @@ def bare_loop(config, state="ready"):
     loop.update_sub, loop.recording_sub, loop.signals, loop.search_replies = (queue.Queue() for _ in range(4))
     loop.search = loop.search_before = loop.search_final = loop.take_writer = loop.check = loop.exposure_range = None
     loop.no_exposure, loop.reference_rate = False, 30.0
+    loop.controls_state = None  # no read of the controls: no gain in the search (1.3d)
     loop.recent_frames = deque(maxlen=RECENT_FRAMES)  # the taken frames that a new check gets (ADR-0R76)
     loop.take_log, loop.rate_verdict = deque(maxlen=RECENT_FRAMES), True  # windows-capture.md 10.6, 10.7 (ADR-N5HR)
     loop.gate_total_ns = loop.read_total_ns = 0
@@ -1547,17 +1548,24 @@ def search_of(app, camera_id):
 
 
 def spy_gain_trials(monkeypatch):
-    """(gain, source frame number, brightness) of each gain trial of each search (1.3d item 3)."""
+    """(gain, source frame number, brightness) of each gain trial of each search (1.3d item 3), and the return time
+    that the loop gives the search for each set that holds the gain."""
     from skellycam.core.camera.capture.exposure_search import ExposureSearch
 
-    trials, gain_trial = [], ExposureSearch._gain_trial
+    trials, returns, gain_trial, set_done = [], [], ExposureSearch._gain_trial, ExposureSearch.set_done
 
     def spy(search, brightness):
         trials.append((search._value, search._last[0], brightness))
         return gain_trial(search, brightness)
 
+    def spy_done(search, value, returned_ns, *args, **kwargs):
+        if isinstance(value, dict) and "exposure" in value:
+            returns.append(returned_ns)
+        return set_done(search, value, returned_ns, *args, **kwargs)
+
     monkeypatch.setattr(ExposureSearch, "_gain_trial", spy)
-    return trials
+    monkeypatch.setattr(ExposureSearch, "set_done", spy_done)
+    return trials, returns
 
 
 def test_t_req_166_the_gain_walk_through_the_loop(monkeypatch):
@@ -1567,36 +1575,44 @@ def test_t_req_166_the_gain_walk_through_the_loop(monkeypatch):
     returned; each set that holds the gain sets the exposure first, in one call; the last set holds -6 and 79. The
     live state holds -6, 79 and 30; the status `exposure_search` has `gain` and `gain_trials`. A second fake whose
     search fails (each value slow) sets gain 0 first, and its last set holds -8 and gain 20 again."""
-    trials = spy_gain_trials(monkeypatch)
-    with capture_app(monkeypatch, [gain_script(), gain_script(rate=25.76)]) as app:
-        good, slow = app.factory.camera_ids
+    trials, returns = spy_gain_trials(monkeypatch)
+    with capture_app(monkeypatch, [gain_script()]) as app:
+        camera_id = app.factory.camera_ids[0]
         app.detect()
-        assert app.apply([auto(app, good, **HELD), auto(app, slow, **HELD)]).status_code == 200
-        app.wait_state(good, "ready")
-        app.wait(lambda: search_of(app, slow).get("state") == "failed", "the search of the slow camera fails")
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait_state(camera_id, "ready")
         walk = [16, 32, 48, 64, 79, 95]
-        assert control_sets(app, good) == (
+        assert control_sets(app, camera_id) == (
             [{"exposure": (False, -8)}, {"gain": (False, 20)}, {"gain": (False, 0)}]
             + [{"exposure": (False, value)} for value in range(-12, -4)]
             + [{"exposure": (False, -6), "gain": (False, gain)} for gain in walk + [79]])
-        log = app.factory.logs[good]
+        log = app.factory.logs[camera_id]
         assert [list(s) for s in log.settings if len(s) > 1] == [["exposure", "gain"]] * 7, "the exposure first"
         set_times = [t for name, t, detail in log.events if name == "set_controls" and len(detail) > 1]
-        assert [gain for gain, _, _ in trials] == walk
-        for (gain, sfn, brightness), t_set in zip(trials, set_times):
-            after = sorted(k for k, (arrival, _) in log.frames.items() if arrival > t_set)
-            assert sfn == after[9], f"the trial of gain {gain} took frame {sfn}, not the 10th frame after its set"
+        assert [gain for gain, _, _ in trials] == walk and len(returns) == len(walk)
+        for (gain, sfn, brightness), t_set, returned in zip(trials, set_times, returns):
+            assert returned >= t_set, f"the return time of the set of gain {gain} is before the set"
+            # 1.3 item 2.2: the 10th delivered frame, counted by its source frame number from the first frame that the
+            # loop took after the set returned
+            first = min(k for k in log.taken if log.frames[k][0] > returned)
+            assert sfn == first + 9, f"the trial of gain {gain} took frame {sfn}, not the 10th frame after its set"
             assert abs(brightness - (45 + gain)) < 2, (gain, brightness)
-        app.wait(lambda: group_state(app)["configs"][good]["gain"] == 79, "the live state holds the chosen gain")
-        held = group_state(app)["configs"][good]
+        app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == 79, "the live state holds the chosen gain")
+        held = group_state(app)["configs"][camera_id]
         assert (held["exposure_mode"], held["exposure"], held["gain"], held["exposure_found_at_fps"]) == (
             "AUTO", -6, 79, 30.0)
-        search = search_of(app, good)
+        search = search_of(app, camera_id)
         assert (search["state"], search["chosen"], search["gain"], search["gain_reason"]) == ("done", -6, 79, None)
         assert [trial["gain"] for trial in search["gain_trials"]] == walk
-        sets = control_sets(app, slow)
+    with capture_app(monkeypatch, [gain_script(rate=25.76)]) as app:
+        camera_id = app.factory.camera_ids[0]
+        app.detect()
+        assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
+        app.wait(lambda: search_of(app, camera_id).get("state") == "failed", "the search of the slow camera fails")
+        app.wait_state(camera_id, "ready", "too_slow")
+        sets = control_sets(app, camera_id)
         assert sets[2] == {"gain": (False, 0)} and sets[-1] == {"exposure": (False, -8), "gain": (False, 20)}, sets
-        assert app.factory.sources[slow]._controls["gain"][1:] == [False, 20]
+        assert app.factory.sources[camera_id]._controls["gain"][1:] == [False, 20]
 
 
 def test_t_req_167_a_failed_gain_floor_leaves_the_exposure_search(monkeypatch):
@@ -1650,7 +1666,7 @@ def test_t_req_168_manual_then_auto_then_manual_with_gain(monkeypatch):
         assert sets[0] == {"gain": (False, 0)} and sets[-1] == {"exposure": (False, -6), "gain": (False, 79)}, sets
         search = search_of(app, camera_id)
         assert (search["chosen"], search["gain"], search["gain_reason"]) == (-6, 79, None)
-        app.wait(lambda: app.group.configs[camera_id].gain == 79, "the config holds the chosen gain")
+        app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == 79, "the live state holds the chosen gain")
         start = len(log.settings)
         response = app.apply([app.config(camera_id, exposure=-6, gain=79)])
         assert response.status_code == 200, response.text
