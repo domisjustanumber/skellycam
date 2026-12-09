@@ -19,7 +19,6 @@ These entries are `accepted`.
 
 | # | Decision | Status |
 |---|----------|--------|
-| [0001](entries/0001-decision-log-agents-md-and-private-data.md) | Decision log and its rules; `AGENTS.md` files hold the instructions; `plans/` is local; no private data | accepted |
 | [9G2W](entries/9G2W-python-api-of-the-frame-ring-as-the-2a-tests-assume-it.md) | Python API of the frame ring, as the 2a tests assume it; clarifications, corrections and decisions on the 2a code (items 52 to 67) | accepted |
 | [5MYA](entries/5MYA-python-api-of-the-bgr-ring-and-the-decode-stage-as-the-2b-tests-assume-it.md) | Python API of the BGR ring and the decode stage, as the 2b tests assume it | accepted |
 | [E817](entries/E817-choices-of-the-2b-code.md) | Choices of the 2b code: `bgr` on the JPEG creator, `set_skipped_count`, `None` payload for a flagged BGR frame, no libjpeg limit on Windows until phase 3 | accepted |
@@ -57,7 +56,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [13D4](entries/13D4-choices-of-the-hot-plug-lane.md) | Choices of the hot-plug lane: `cfgmgr32` seam, camera class, 1 s quiet time, two counts in the state, `new_only` detection, hold of failed cameras, one retry | `skellycam.core.device_detection` | proposed |
 | [SE4P](entries/SE4P-choices-of-the-upstream-development-merge-lane.md) | Choices of the upstream merge lane: `-s ours`, the 23 files of the real delta, the forms of the two ports, the OpenCV exposure order, UTF-8 | none | proposed |
 | [241P](entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) | Design of the first public-API lane: `first_group_frame` in the ring header (layout 2), ring generation, probe pattern, close result | `host_api` | proposed |
-| [Q36X](entries/Q36X-choices-of-the-rename-to-dom-native-jpeg.md) | Choices of the rename lane: no `dom/player` or `dom/recorder` trigger, the `player-macos` condition, CI sentences of the specs, the merge tree | none | proposed |
 | [XCX0](entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md) | Choices of the format sync to skellyspecs: checkout paths, the NV12 row, `FORMAT_FIELD`, the 409 text, the converter | `recorder` | proposed |
 | [K9S3](entries/K9S3-choices-of-the-hung-camera-design-lane.md) | Choices of the hung-camera lane: field `hung`, two extra passes at most, replug by removal link or list, `released_camera_ids`, apply order, lock scope | `skellycam.core.device_detection` | proposed |
 | [31CX](entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md) | Hung camera, build review: `user_act` on Detect (default holds), a cancelled rescan keeps its hang, certify `system:camera-links`, apply order | `skellycam.core.device_detection` | proposed |
@@ -67,7 +65,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md) | Preview group frame of 2026-12-08: camera message version 2 adds `group_frame` at offset 48; the tile label shows it; -1 shows no frame part | `preview` | proposed |
 | [G46F](entries/G46F-choices-of-the-tile-style-lane.md) | Tile style of 2026-12-08: X in the hover header, Inter, button insets, capital states, no Ready label, Paused text, rate-low rates as data | none | proposed |
 | [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
-| [SE6K](entries/SE6K-when-to-run-table-in-agents-md.md) | A "When to run" table in `AGENTS.md` section 3; the full run before a push; CI text of three specs; lane rules read from J0T5 | none | proposed |
 | [8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) | Choices of the step 3c spec: auto focus off at the open and restored at the close, manual focus, gain in the search and the UI | `skellycam.core.camera.capture` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |

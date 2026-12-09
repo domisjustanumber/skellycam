@@ -26,6 +26,10 @@ rule 1). Each rule cites the entry that decided it.
   together when they pass (Q815,
   [ADR-GZS7](../../../decisions/entries/GZS7-decisions-of-the-user-on-the-capture-timings-build-and-the-merge-order.md)
   item 7).
+- A lane that makes a test faster makes only these changes to the test: a change that keeps each check at the same
+  strength or stronger, an item "In" of part 1 of [ADR-J0T5](../../../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md), or a ticked option of part 2 of ADR-J0T5. Each other
+  shorter limit, window or bound needs the yes of the user first (Q912). Phase 3 of the test speed review follows
+  part 3 of ADR-J0T5 ([ADR-SE6K](../../../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
 
 ## Test runs
 
@@ -85,6 +89,10 @@ rule 1). Each rule cites the entry that decided it.
 - The research checkout is in `../skellycam-research`, on `dom/research` (Q1096, ADR-V7TV item 3).
 - The name `dom/integration` is retired. The copy on the fork stays until the user says (Q1097, ADR-V7TV item 4).
 - Pushed decision entries keep their old mentions of `dom/integration` (ADR-V7TV item 5).
+- An older entry, or a history sentence in a spec, that names `dom/integration` means `dom/native-jpeg`. A spec
+  sentence that states a CI rule names `dom/native-jpeg` ([ADR-Q36X](../../../decisions/entries/Q36X-choices-of-the-rename-to-dom-native-jpeg.md) item 3).
+- No work, test run or app start happens in the main folder `skellycam`. A tested commit of another worktree goes
+  into it by a merge. Each move needs the word of the user, at the end of a stage (Q1268, [ADR-J83M](../../../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 3).
 
 ## Kit text
 

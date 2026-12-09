@@ -1,6 +1,6 @@
 # Q36X — Choices of the rename to dom/native-jpeg
 
-**Status:** proposed, 2026-12-02 (agent of the rename lane; the user did not decide these).
+**Status:** absorbed into [`.claude/skills/supervise-lanes/SKILL.md#branches`](../../.claude/skills/supervise-lanes/SKILL.md#branches), [`specs/player.md#126-ci-agent-35`](../../specs/player.md#126-ci-agent-35), [`specs/recorder.md#121-kinds-markers-workflow-and-parity`](../../specs/recorder.md#121-kinds-markers-workflow-and-parity), 2026-12-08 (commit to dom/speed-f8-near; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 
