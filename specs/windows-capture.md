@@ -359,7 +359,7 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   `should_grab_by_id` refuses each camera of the group: the gate freezes until each `waiting` camera has joined
   (9.4). The join relies on this freeze: each camera that joins reads the gate counts while no camera takes a new
   frame, so it joins at one round. This item states the behaviour of the code; it is no new rule
-  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 4, proposed). T-CAP-224 tests it.
+  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 4). T-CAP-224 tests it.
 - A camera that joins the gate again (after "apply again" or a mode change) starts with the largest
   gate count of the group [agent 5]. A camera that joins through a spare place (11.3) does the same.
 - A spare place (11.3) is a status with no camera process. Its state is none until a camera takes it, so
@@ -375,13 +375,13 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
 - The group frame of a frame is its gate count (below). The gate lets a camera take frame n + 1 only when each
   camera in the gate has a gate count of n or more (5.2). Each ring publishes the group frame of its first frame
   [ring 7.9] [U Q1130] ([ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md)). Ring frame k has the group frame `first_group_frame + k` of its ring
-  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 2, proposed). Frames of the cameras of a group with the same group frame have the same
+  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 2). Frames of the cameras of a group with the same group frame have the same
   gate count. The ring frame numbers of two cameras are equal only while their
   rings have the same `first_group_frame`, for example the rings made at the start of the group while no ring was
   made again. After a retry, an untick and a tick, a mode change or a join through a spare place, they differ.
   Before 2026-12-02, this item said that the frame numbers stay equal under the gate; that was true only while no
   ring was made again. [`host-api.md`](host-api.md) section 5 gives the pairing contract for a host
-  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) items 2 and 4, proposed).
+  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) items 2 and 4).
 - Frames with the same group frame (before 2026-12-02: "the same number", ADR-7YBD) can be up to about one frame
   period apart in time, because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
   ([ADR-WWR1](../decisions/entries/WWR1-decision-of-the-user-on-frames-with-the-same-number.md), Q719). The interim relay sends the newest frame of each camera on its own (5.8) [U13].
@@ -459,7 +459,7 @@ Without this rule, each group kept its queues, their pipes and their feeder thre
 - A close that raises, for example for a camera that cannot be killed, keeps the queues. A later close closes
   them.
   Such a close still closes and unlinks the rings of each camera, and a ring that fails to close does not stop
-  the close of the next ring ([`host-api.md`](host-api.md) section 6) ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 7, proposed).
+  the close of the next ring ([`host-api.md`](host-api.md) section 6) ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 7).
 - The shared log queue (`LogsTopic.publication`) is not a queue of a group. It stays open.
 
 ## 6. The Media Foundation source
@@ -790,12 +790,12 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
 Marks of this section: **[U Qn]** is answer Qn of the user of 2026-12-01
 ([ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)).
 **[13D4 n]** is item n of [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md), a choice of
-the agent that the user did not decide (proposed). **[U Q1155]**, **[U Q1156]**, **[U Q1158]** and **[U Q1159]**
+the agent that the user accepted on 2026-12-09. **[U Q1155]**, **[U Q1156]**, **[U Q1158]** and **[U Q1159]**
 to **[U Q1163]** are answers of the user of 2026-12-03 ([ADR-BFP7](../decisions/entries/BFP7-decisions-of-the-user-on-the-hung-camera.md)).
 **[U Q1166]** is an answer of the user of 2026-12-03 ([ADR-DSD9](../decisions/entries/DSD9-decision-of-the-user-camera-changes-wait-for-a-detection.md)).
 **[U Q1165]** is an answer of the user of 2026-12-03 ([ADR-7NM0](../decisions/entries/7NM0-decision-of-the-user-on-detect-and-open-cameras.md)).
 **[K9S3 n]** is item n of [ADR-K9S3](../decisions/entries/K9S3-choices-of-the-hung-camera-design-lane.md), a
-choice of the agent that the user did not decide (proposed). The UI side is in
+choice of the agent that the user accepted on 2026-12-09. The UI side is in
 [`camera-requests.md`](camera-requests.md) 1.8 ("Automatic rescan").
 
 Rules of the user:
@@ -976,7 +976,8 @@ Rules of this spec:
     of a UI that finds an empty list: a reload, a second client) holds each camera of `held_camera_ids()` and
     passes the stored rows of those cameras as `known`: a held camera is not activated and keeps its stored modes,
     and each other camera is read as in 7.1. Thus a client that forgets the flag reads no held camera [U Q1161]
-    [31CX 1]. Marks [31CX n] are items of [ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md), proposed.
+    [31CX 1]. In such a Detect, a held camera that has no modes in the stored result has no modes and has
+    `needs_detect` true [31CX 1]. Marks [31CX n] are items of [ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md).
 18. A replug only makes a hung camera eligible [U Q1161]. Windows cannot tell a replug from a camera that resets
     itself (a drop-off, a hub reset, a restart by a vendor tool), so both give the same result. The camera moves
     from `hung_camera_ids` to `released_camera_ids` of the manager when one of these shows that it was unplugged
@@ -2023,11 +2024,17 @@ the recording info JSON of phase 3 is no longer written [R5].)
   rounded to 2 decimals. The UI shows them with no parse of the reason (`preview-4b.md` 5.6). The reason text does
   not change. No other failure has these fields [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The failure object has them in each place that gives
   it: the `failure` of the camera status in `app_state`, `camera_failures` of the apply response, and the failure
-  that a closed camera carries. `CaptureFailure` keeps them in `facts` across the process boundary.
+  that a closed camera carries. `CaptureFailure` keeps them in `facts` across the process boundary. `_fail` of
+  the loop gives them to each path of the failure
+  ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md) item 5).
 
   `Camera a1b2 failed during rate check: declared 30.00 fps, measured 25.76 fps. ...`
 
 - The first failure of each camera is kept [D40, U9].
+- A `CameraSetupFailure` goes whole through a `SimpleQueue` (pickle). Only its reason is cut, in UTF-8 bytes, and
+  the cut text is decoded with `errors="ignore"`. The status JSON is ASCII (`json.dumps`). Thus no character is
+  cut. A reason with a lone surrogate makes `encode("utf-8")` raise in `report_setup_failure` [NV that one
+  occurs] ([ADR-SE4P](../decisions/entries/SE4P-choices-of-the-upstream-development-merge-lane.md) item 6).
 - The failure is written before any shutdown flag is set [D40]. The current `report_setup_failure`
   (`camera_group/camera_group_ipc.py`) keeps this order. It must stop setting
   `shutdown_camera_group_flag` for a start failure, because the other cameras stay open [D23].
@@ -2653,7 +2660,7 @@ T-CAP-179 comes with the Windows default on 2026-12-01
 ([ADR-8KZZ](../decisions/entries/8KZZ-decision-of-the-user-media-foundation-is-the-default-on-windows.md)) and
 replaces T-CAP-43; its step is 3a, and the counts of 16.6 do not hold it.
 T-CAP-210 to T-CAP-234 come with the first public-API lane on 2026-12-02 ([ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md), Q1129 to
-Q1131; design [ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md), proposed); `host-api.md` 8 lists them. Their step is 3a, and the counts of 16.6
+Q1131; design [ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md)); `host-api.md` 8 lists them. Their step is 3a, and the counts of 16.6
 do not hold them.
 
 ### 16.3 Hardware tests of D49

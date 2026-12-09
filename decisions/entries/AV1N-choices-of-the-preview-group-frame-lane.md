@@ -1,7 +1,6 @@
 # AV1N — Choices of the preview group frame lane
 
-**Status:** accepted, 2026-12-09 (user, Q1393; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the
-lane `dom/preview-group-frame`; the request is the words of the user)).
+**Status:** absorbed into [`specs/preview.md#32-layout-56-bytes-then-the-jpeg-agent-3`](../../specs/preview.md#32-layout-56-bytes-then-the-jpeg-agent-3), [`specs/preview.md#33-field-rules`](../../specs/preview.md#33-field-rules), [`specs/preview.md#43-the-rule-of-the-sender`](../../specs/preview.md#43-the-rule-of-the-sender), [`specs/preview.md#7-python-api-of-4a-agent-1`](../../specs/preview.md#7-python-api-of-4a-agent-1), [`specs/preview.md#92-test-list`](../../specs/preview.md#92-test-list), [`specs/preview-4b.md#52-the-parser`](../../specs/preview-4b.md#52-the-parser), [`specs/preview-4b.md#54-the-tile-for-each-camera`](../../specs/preview-4b.md#54-the-tile-for-each-camera), [`specs/preview-4b.md#72-helpers-agent-11-agent-27-agent-28`](../../specs/preview-4b.md#72-helpers-agent-11-agent-27-agent-28), [`specs/preview-4b.md#74-test-list`](../../specs/preview-4b.md#74-test-list), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1393; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the lane `dom/preview-group-frame`; the request is the words of the user))).
 
 ## Decision
 

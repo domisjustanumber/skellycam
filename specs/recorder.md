@@ -1203,7 +1203,7 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
 ### 9.2 The Electron app at a slow end and at a failed start of the server
 
 Added on 2026-11-27 (Q925 and Q927 [ADR-9V4Y](../decisions/entries/9V4Y-decisions-of-the-user-on-the-shutdown-lane-q924-to-q928.md),
-Q954; choices [ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md), proposed). The code is in
+Q954; choices [ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md)). The code is in
 `skellycam-ui/electron/main/`. No other section owns the Electron side of the end of the server.
 
 Before this section (code reading):
@@ -1255,7 +1255,8 @@ The rules:
    - Any other end of the server shows nothing new.
 3. **Text.** The four texts are the i18n keys `savingRecordingsMessage`, `savingRecordingsDetail`,
    `portInUseMessage` and `portInUseDetail`. The renderer sends them to the main process with the menu labels
-   (`useMenuActions.ts`, channel `update-menu-labels`), with `{{port}}` filled. Until then the main process uses
+   (`useMenuActions.ts`, channel `update-menu-labels`), with `{{port}}` filled. The renderer fills `{{port}}` with
+   53117 (`DEFAULT_PORT`) ([ADR-590X](../decisions/entries/590X-choices-of-the-ui-messages-lane.md) item 6). Until then the main process uses
    the English texts. The English, `es`, `zh-CN` and `ar` files have the keys (Q948); the other locale files fall
    back to English. "Launch server" stays in English in each language, because the button has no translation. No
    native speaker checked the translations.

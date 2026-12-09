@@ -1214,7 +1214,7 @@ What the OpenCV source can do:
   [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). The server
   sends two numbers in the live state: `device_changes`, the count of the device notifications of [cap 7.6], and
   `detected_changes`, that count at the start of the last detection (null before the first). The marks [13D4 n]
-  are the items of [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md), proposed.
+  are the items of [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md).
   - The cameras slice keeps `deviceChanges` and `detectedChanges` from each live state, and `deviceChangesSeen`,
     the `deviceChanges` at the start of the last detection of this UI (each detection sets it). A lost server
     sets the three to null [13D4 5]. A live state that shows a recording, and the answer of a stop request, set
@@ -1254,7 +1254,7 @@ What the OpenCV source can do:
   - A hung camera (`hung` true: its mode read hung in this server process, [cap 7.6 items 16, 17]), after a rescan
     or a Detect. Marks: [U Q1155], [U Q1156] and [U Q1159] to [U Q1161] are of
     [ADR-BFP7](../decisions/entries/BFP7-decisions-of-the-user-on-the-hung-camera.md); [K9S3 n] is item n of
-    [ADR-K9S3](../decisions/entries/K9S3-choices-of-the-hung-camera-design-lane.md), proposed.
+    [ADR-K9S3](../decisions/entries/K9S3-choices-of-the-hung-camera-design-lane.md).
     - The rescan answers 200, so the other cameras show at once and no error line shows [U Q1155]. A Detect lists
       the other cameras and reports the hung one [U Q1156].
     - While the camera is held as hung, its row says that it needs a replug or an app restart [U Q1156, Q1159]:
@@ -1268,10 +1268,9 @@ What the OpenCV source can do:
     - After it leaves and comes back (a replug, or a reset by itself), its row is the ordinary row of
       `needs_detect`: `hung` is false, the line is `modesNotRead`, and its checkbox works. No rescan reads it; a
       Detect reads it, and a tick opens it [cap 7.6 item 18] [U Q1161].
-  - A Detect that a click started (the Detect button, the button of the tree header, the menu) sends `user_act`
-    ([cap 7.6 item 17]). Each other detection sends no flag: the effect that runs Detect when the list is empty
-    (`AUTO_DETECT`), and the rescan. Thus only a click reads a held camera [U Q1161] [31CX 1] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md),
-    proposed). A pure function `detectQuery(request)` of `camera-updates.ts` gives the query.
+  - A Detect that a click started (the Detect button, the button of the tree header, the button of the settings
+    window, the menu) sends `user_act` ([cap 7.6 item 17]). Each other detection sends no flag: each of the four
+    effects that run Detect when the list is empty (`AUTO_DETECT`), and the rescan. Thus only a click reads a held camera [U Q1161] [31CX 1] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)). A pure function `detectQuery(request)` of `camera-updates.ts` gives the query.
   - A row with `needs_detect` true is never ticked by default [K9S3 8]. With no group, it is unticked unless the
     list already holds a tick of the user for it: the stored tick and the default tick do not apply. The stored
     settings of a camera go when a detection does not list it, so a camera that comes back would else be ticked
@@ -1912,7 +1911,7 @@ accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-on
    code (at the request, and again when the fall back runs) is a wedge code (`WEDGE_CODES`: `stalled`,
    `hung`, `device-removed`, `process-ended`); no other `failed` or `dead` camera opens again [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
    It also leaves out each camera of `hung_camera_ids` ([cap 7.6 item 19]) ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)
-   item 6, proposed). The fall back that the watch starts (item 5) has an empty retry list: it starts no camera
+   item 6). The fall back that the watch starts (item 5) has an empty retry list: it starts no camera
    process again ([ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md),
    Q1168 of the user, which changes this item and item 5 of ADR-1T0S for the watch only). A camera that is only
    slow still goes to 30 fps: its running process takes the configs at 30 fps (a settings change, with a reopen

@@ -1,6 +1,6 @@
 # WAD0 — Decision of the user on the short camera label on the tiles, Q1368
 
-**Status:** accepted, 2026-12-08 (user, Q1368).
+**Status:** absorbed into [`specs/preview-4b.md#54-the-tile-for-each-camera`](../../specs/preview-4b.md#54-the-tile-for-each-camera), [`specs/preview-4b.md#55-text-messages-in-the-provider`](../../specs/preview-4b.md#55-text-messages-in-the-provider), [`specs/preview-4b.md#58-the-frame-rate-viewer-a7-p4-q3`](../../specs/preview-4b.md#58-the-frame-rate-viewer-a7-p4-q3), [`specs/player.md#84-the-label-and-the-overlay-e6-agent-24`](../../specs/player.md#84-the-label-and-the-overlay-e6-agent-24), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#6-other-decisions-of-the-same-day-that-this-spec-must-agree-with`](../../specs/camera-requests.md#6-other-decisions-of-the-same-day-that-this-spec-must-agree-with), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-08 (user, Q1368)).
 
 ## Decision
 

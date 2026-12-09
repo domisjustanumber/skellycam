@@ -1,7 +1,6 @@
 # 31CX — Choices of the first build review of the hung camera
 
-**Status:** accepted, 2026-12-09 (user, Q1388; commit to dom/decisions-q1382; was proposed, 2026-12-03 (agent of the
-lane `dom/hung-camera`)).
+**Status:** absorbed into [`specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves`](../../specs/windows-capture.md#76-device-notifications-a-rescan-when-a-camera-arrives-or-leaves), [`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#111-tests`](../../specs/camera-requests.md#111-tests), [`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1388; commit to dom/decisions-q1382; was proposed, 2026-12-03 (agent of the lane `dom/hung-camera`))).
 
 ## Decision
 

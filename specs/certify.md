@@ -1693,7 +1693,7 @@ routes of the product, and reports for each tile the values that 10.5 lists (the
 (3.6.10). It needs the page of the app: a run with no app page gives `not-run` `no-ui`. Until the code
 of the v1 player exists, its name is in `details.not_built` [U Q847].
 
-**Both levels, Windows: the camera links [31CX 3] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md), proposed).**
+**Both levels, Windows: the camera links [31CX 3] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)).**
 `system:camera-links` gives the fact of [`windows-capture.md`](windows-capture.md) 7.6 item 18: is the link of a
 device notification (an interface link of `KSCATEGORY_VIDEO_CAMERA`) the Media Foundation link of the camera?
 It lists the present interface links of that class with `CM_Get_Device_Interface_List` (`interface_links()` of

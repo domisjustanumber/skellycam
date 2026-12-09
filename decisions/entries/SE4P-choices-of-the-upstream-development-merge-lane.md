@@ -1,6 +1,6 @@
 # SE4P — Choices of the lane of the merge of upstream development
 
-**Status:** accepted, 2026-12-09 (user, Q1396; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent)).
+**Status:** absorbed into [`specs/recorder.md#94-the-import-of-the-server-and-the-close-name-of-freemocap`](../../specs/recorder.md#94-the-import-of-the-server-and-the-close-name-of-freemocap), [`specs/host-api.md#6-close-at-exit-u-q1129`](../../specs/host-api.md#6-close-at-exit-u-q1129), [`specs/windows-capture.md#12-failure-reporting-d40`](../../specs/windows-capture.md#12-failure-reporting-d40), [`tools/tests/test_product_imports_no_other_app.py`](../../tools/tests/test_product_imports_no_other_app.py), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1396; commit to dom/decisions-q1382; was proposed, 2026-12-02 (agent))).
 
 ## Decision
 

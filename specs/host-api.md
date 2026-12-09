@@ -11,7 +11,7 @@ lists the later lanes (Q1133).
 ## 0. How to read this spec
 
 - **[U Qn]**: the user decided this (question n, ADR-7YBD).
-- **[Pn]**: item n of the proposed design (ADR-241P). The user has not decided it.
+- **[Pn]**: item n of the design of ADR-241P. The user accepted it on 2026-12-09 (Q1394).
 - **[ring x.y]**: section x.y of [`frame-ring.md`](frame-ring.md). **[cap x.y]**: section x.y of
   [`windows-capture.md`](windows-capture.md). **[prv x.y]**: section x.y of [`preview.md`](preview.md).
 
@@ -67,7 +67,9 @@ lists the later lanes (Q1133).
   that is not the event loop of skellycam.
 - The live state carries the generation: `CameraGroupState.ring_generation`, thus `to_state()`,
   `CameraGroupManager.to_state_dict()`, the `app_state` websocket message and `GET /camera/group/state` [P10]. The
-  websocket server reads the state about once a second. The live state does not carry ring names [P11]: a name is
+  websocket server reads the state about once a second. `ring_generation` is a field of `CameraGroupState`, the
+  state of each group. It is not a field at the top level of `to_state_dict()` [P10]. The live state does not
+  carry ring names [P11]: a name is
   of use only on the same machine, and a host there uses `ring_snapshot()`.
 - What the live state shows while a ring changes [P8]:
   - "Apply again": the key is missing from the close of the old ring until the new process reports its config. The

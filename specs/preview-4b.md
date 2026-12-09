@@ -531,7 +531,7 @@ box and overlay"; "A camera that fails to open should have a more prominent red 
 window area with Retry and Close buttons."; "All camera previews must have an X at the top left to close them.";
 "FPS figure must be on the bottom-right of the preview windows". `CameraGridCell.tsx` draws the first three in the
 DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The way is
-[ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md) (proposed).
+[ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md).
 
 - **The X.** Each tile of a camera of the camera list has a button with an X at its top left corner, in each state.
   The owner asked on 2026-12-08: "The X close button must be thinner and re-use the same style as the Camera settings
@@ -572,12 +572,17 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   (`addLightOrRate`) from the facts, and the buttons from the text above them. The hint gives the declared rate with
   no needless decimals (30, 60, 29.97, 59.94). A failure with no failure object shows one word: "Failed", or
   "Dead" for a `dead` camera (`tileFailed`, `tileDead`). On a short tile the box keeps 4 CSS px from the top and the
-  bottom edges and scrolls, so Retry and Close stay reachable. `failureParts` of `camera-labels.ts` gives the parts [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The row of the camera list shows the
+  bottom edges and scrolls, so Retry and Close stay reachable. `failureParts` of `camera-labels.ts` gives the parts [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
+  The store keeps the failure object of the camera
+  ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md) item 5). The row of the camera list shows the
   same failure on one line: "Failed <stage>: <reason>" (`cameraFailedRow`), and for `rate-low` with its rates
   "Failed rate check: declared 30.00 fps, measured 25.86 fps. Adding more light may help, else this camera may not
   support 30 fps." (`rateFacts`, `addLightOrRate`). **Retry** (`retryCamera`, accessible name
   `Retry <camera list label>`) sends the request of "Update Cameras" for this one camera: `camera_configs` with
-  only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It is enabled when the
+  only this camera, `use_this_camera` true, and `retry_camera_ids` with only this camera. It calls
+  `camerasConnectOrUpdate` with `kind` `update-cameras`, the configs of `updateRequestConfigs` with only this camera
+  in `retry`, and `retry: [id]`. It adds no server request
+  ([ADR-D2P6](../decisions/entries/D2P6-choices-of-the-tile-controls-lane.md) item 2). It is enabled when the
   row shows the hint "Click Update Cameras to retry.": the camera is ticked and no recording runs. **Close**
   (`closeCamera`, accessible name `Close <camera list label>`) does what the X does.
 - **The insets.** The owner asked on 2026-12-08: "All of the other text must float at least the same distance from
@@ -710,9 +715,12 @@ below. The collapsed text of a camera is `<label>: Captured <x> fps, Displayed <
 - The timeline and the histogram show the two series for each camera. Each camera has one colour
   from `d3.schemeTableau10`, in the order of the camera list [Q3]. The Captured line is solid; the
   Displayed line is dashed. The histogram has one panel for each series [agent 23].
-- The statistics table has two rows for each camera, labelled `<camera list label>` with
+- The statistics table has two rows for each camera, labelled `Camera <n> · <name>` (`fullLabel`) with
   "Captured" and "Displayed". Each row has the columns of today (recent, mean, median, standard
   deviation, maximum, minimum). The Captured row also has the four counts [agent 24].
+- The legend and the statistics view of the frame rate viewer keep the long form `Camera <n> · <name>`
+  (`fullLabel`), not the tile label `Cam <n> · <name>`
+  ([ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)).
 - The collapsed view lists `<camera list label>: Captured <x> fps, Displayed <y> fps` for each
   camera [agent 24].
 - "Not shown" counts for this connection since it started [4a 6.2]. Two windows thus show

@@ -173,7 +173,7 @@ be rounded up to a page [NV, Python docs] [A12].
 The creator writes the static fields one time, before it gives out the name of the ring. The writer
 writes `head` and the counters. No other thread writes the block, except the single `closed` store
 of the creator at the end. The writer also stores `first_group_frame` one time (7.9)
-([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 1, proposed).
+([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 1).
 
 | Offset | Size | Type | Name | Meaning | Written by, when |
 |---|---|---|---|---|---|
@@ -296,7 +296,7 @@ only: 106 MiB. Sixteen cameras at 1080p60 with both rings: 7.4 GiB. Today: 1 GiB
 
 - `layout_version` is 2. Version 1 had no `first_group_frame`: bytes 116 to 127 were reserved. The field
   changes the meaning of reserved bytes, so the version increases by one
-  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 16, proposed).
+  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 16).
 - Each change to an offset, size, type or meaning of a field, or to a flag bit, must increase it by
   one.
 - A reader that sees a wrong `magic` or an unknown `layout_version` must refuse to attach. Its
@@ -473,7 +473,7 @@ The wording of the rule comes from the details of the 2026-10-28 study (N:228-23
   machines].
 - It checks `magic` and `layout_version` (3.9). Then it reads the static header fields one time.
   `first_group_frame` is not a static field: the reader loads it at each call of its property (7.9)
-  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 1, proposed).
+  ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 1).
 - It reads through `shm.buf.toreadonly()`. It never writes to the block.
 - It releases each view before `close()`. If it does not, `close()` raises `BufferError` (Python
   behaviour).
@@ -607,7 +607,7 @@ rotation per frame, and the oversize count in the header.
   how [D P:206-211].
 - A host in the process of skellycam gets the info and the ring generation of a group in one call,
   `CameraGroup.ring_snapshot()` ([`host-api.md`](host-api.md) section 3) [U Q1107, Q1131]
-  ([ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md); design [ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 9, proposed).
+  ([ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md); design [ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 9).
 
 ### 7.4 The `closed` field [A35]
 
@@ -1292,5 +1292,5 @@ The user decided items 63 to 67 on 2026-11-19, after items 60 to 62
 The user decided item 70 on 2026-12-02 ([ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md), Q1130).
 
 70. Each ring publishes the group frame of its first frame. Ring frame numbers stay as they are: a new
-    ring still starts at 0 (item 17). Section 7.9 gives the proposed design
-    ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md), proposed). T-RING-52 to T-RING-57 test it.
+    ring still starts at 0 (item 17). Section 7.9 gives the design
+    ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md)). T-RING-52 to T-RING-57 test it.
