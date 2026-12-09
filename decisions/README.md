@@ -67,6 +67,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) | Choices of the step 3c spec: auto focus off at the open and restored at the close, manual focus, gain in the search and the UI | `skellycam.core.camera.capture` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | none | proposed |
+| [9H8G](entries/9H8G-choices-of-the-standalone-certify-command.md) | Command `skellycam certify <level>`: options, console, consent, Ctrl-C as cancel, JSON file, exit codes | `certify` | proposed |
 | [BRH4](entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md) | Ctrl-C in certify: the children that hold a camera ignore it, phase G starts again, the caller keeps its handlers | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,

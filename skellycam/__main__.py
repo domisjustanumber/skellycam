@@ -16,6 +16,7 @@ import logging  # noqa: E402
 import multiprocessing  # noqa: E402
 import os  # noqa: E402
 import signal  # noqa: E402
+import sys  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 from typing import Callable  # noqa: E402
@@ -176,6 +177,9 @@ def entry_point() -> None:
     get_websocket_log_queue().cancel_join_thread()
 
     multiprocessing.freeze_support()
+    if sys.argv[1:2] == ["certify"]:  # specs/certify.md 21.1: only this first argument; each other call starts the server
+        from skellycam.core.certify.command import main as certify_main
+        sys.exit(certify_main(sys.argv[2:]))
     try:
         asyncio.run(main())
     except Exception as e:
