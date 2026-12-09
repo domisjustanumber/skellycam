@@ -23,7 +23,7 @@ copy ([ADR-2S1P](decisions/entries/2S1P-bootstrap-answers-with-binding-specs.md)
 | `CLAUDE.md` | A local file. Git does not track it, because `.gitignore` ignores it. If you want one, put only `@AGENTS.md` in it ([ADR-XT31](decisions/entries/XT31-kit-adoption-choices-camera-media-check-and-fills.md)). |
 | `decisions/` | Decision log ([`README.md`](decisions/README.md)) and its open work ([`open-work.md`](decisions/open-work.md)) |
 | `specs/` | The specifications. An accepted decision entry links each one. |
-| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py` and `check_other_systems.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. The test selector `select_tests.py` prints the tests of a change. Their tests are in `tools/tests/`. |
+| `tools/` | The doc checks: `check_decision_log.py`, `check_links.py`, `check_private_data.py`, `check_camera_media.py`, `check_line_ends.py`, `check_other_systems.py` and `check_spec_counts.py`, and the kit sync `kit_sync.py`. The build tool `build_info.py` writes the build file of the certify report at each build. The test selector `select_tests.py` prints the tests of a change. Their tests are in `tools/tests/`. |
 | `kit.toml` | The values of this repository for the tools, and the kit commit that it took ([section 4](#4-project-rules)) |
 | `certify-tree-rule.toml` | The tree rule of certify: the paths whose change does not make the source tree modified. The `[shared]` block comes from the kit. `[repo]` holds the values of this repository ([specs/certify.md](specs/certify.md) 3.5.16). |
 | `certify-tree-rule-cases.toml` | The shared cases of the tree rule. T-CERT-186 runs each case ([specs/certify.md](specs/certify.md) 3.5.16). |
@@ -68,7 +68,7 @@ Do not depend on an activated virtual environment.
 
 Run `uv run pytest tools/tests` to run only the doc checks.
 The doc checks test the decision log, the relative links, the private-data rule, the camera-media
-rule, the line ends, the other-systems rule and the kit text.
+rule, the line ends, the other-systems rule, the counts of `specs/windows-capture.md` and the kit text.
 Report each new test failure to the user.
 Fix the failures of one root cause in one PR.
 
