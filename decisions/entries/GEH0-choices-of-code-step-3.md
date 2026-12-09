@@ -1,6 +1,6 @@
 # GEH0 — Choices of code step 3 (auto exposure on Windows)
 
-**Status:** proposed, 2026-11-20 (agent); items 9 and 12 to 21 changed on 2026-11-21 after the two reviews.
+**Status:** absorbed into [`specs/camera-requests.md#13-the-search`](../../specs/camera-requests.md#13-the-search), [`specs/camera-requests.md#13a-the-held-value`](../../specs/camera-requests.md#13a-the-held-value), [`specs/camera-requests.md#13b-the-search-at-an-open`](../../specs/camera-requests.md#13b-the-search-at-an-open), [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#19-edge-cases`](../../specs/camera-requests.md#19-edge-cases), [`specs/frame-ring.md#12-test-list`](../../specs/frame-ring.md#12-test-list), 2026-12-09 (commit to dom/decisions-q1370; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6; item 17 is 40 s by Q1377).
 
 ## Decision
 
@@ -46,7 +46,7 @@ Foundation source and the fake source. The spec does not make these choices. The
     change sets no state and starts no check.
 16. Only the reply of the last set ends a search. The brightness comes from the checked bytes; a bad frame
     passes to the next frame. The limit of 20 s starts at the first set.
-17. The endpoint waits at most `SEARCH_WAIT_LIMIT_S` (35 s). At that limit, it marks no camera `failed`
+17. The endpoint waits at most `SEARCH_WAIT_LIMIT_S` (40 s, Q1377 of [NXJ2](NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md); first 35 s). At that limit, it marks no camera `failed`
     whose process is alive and `adjusting`, and the reason of a camera that it gives up names this limit.
     "Apply again" clears `search_requested`.
 18. Choice of the supervisor (2026-11-21): with no range (OpenCV, the default source of Windows), a value

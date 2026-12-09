@@ -378,11 +378,11 @@ The limits [B3]:
   the apply above and the waits of the reopen of the fall back of 2.4, which waits as an apply. A camera
   process that gives no answer in that time is `failed` by `_give_up`, as today [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
   The wait of the endpoint of 1.5 for the end of each search uses `SEARCH_WAIT_LIMIT_S` (40 s: the search
-  limit of 20 s, `GAIN_LIMIT_S` of 5 s of 1.3d, two bounded set calls of 5 s and 5 s of margin) [8KWZ 19]. At that limit, a
+  limit of 20 s, `GAIN_LIMIT_S` of 5 s of 1.3d, two bounded set calls of 5 s and 5 s of margin) [8KWZ 19, ADR-NXJ2](../decisions/entries/NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md). At that limit, a
   camera whose process is alive and still `adjusting` is not marked `failed`; its result comes through the live
   status [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md). A camera whose search has not ended and that is not `adjusting` at that limit is
   `failed`, with the reason `no answer from the camera process in 40 s`. "Apply again" (`reset_for_start`) clears
-  `search_requested` (1.5) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md) item 17, with the limit of 40 s of [8KWZ 19] in place of its 35 s.
+  `search_requested` (1.5) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md) item 17, with the limit of 40 s of [8KWZ 19, ADR-NXJ2] in place of its 35 s.
 - A client that waits for the end of a search waits until no camera is `adjusting` or `checking`. It
   must allow 25 s from the apply response, at 30 fps and at 60 fps: the search limit of 20 s holds at
   each rate, and the check takes about 2.5 s at 30 fps and 1.3 s at 60 fps. The clock starts at the

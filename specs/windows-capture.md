@@ -3132,6 +3132,14 @@ FreeMoCap session does not use the cameras. They test one camera at a time, in t
 the C930e, the C922, the Kiyo Pro. All hardware tests stop at the first wedge or at the first restore that fails.
 After a restore that fails on a camera that still answers, the supervisor makes one more restore with the restore
 call of the product, reads it back, records both results and stops all hardware tests. A wedged camera gets no call.
+This holds also for the Kiyo Pro [ADR-NXJ2](../decisions/entries/NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md)
+(Q1374, Q1379 to Q1381): it is in each hardware run, last, and is not left out. At a wedge of the Kiyo Pro the run records
+the diagnostics, adds the event to the local wedge data set (research outside this repository) and asks the user for a
+replug. The run makes no further call to that camera. The wedge stops each later hardware test, because a camera
+detection opens each plugged camera.
+After a stopped run, the run writes the state before and the last known state into its summary and prints a "restore by
+hand" block. It writes nothing into the data folder of the app (Q1375).
+T-CAP-77 and T-CAP-287 also run with nobody at the machine; T-CAP-287 then runs without its replug part (Q1373).
 
 Mutation targets of the camera-safety review: T-CAP-270 (the restore at the close), T-CAP-271 (the state found),
 T-CAP-272 (no focus control: no write), T-CAP-274 (a failed focus write does not fail the open), T-CAP-275 (no
