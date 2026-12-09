@@ -511,7 +511,7 @@ The product never reads a tile canvas back (`getImageData`, `toDataURL`, `toBlob
 store computes the overlays and the two lists again from the last `app_state` [Q872].
 
 The functions of `server-messages.ts` [Q824]: `appStateValues(message, cameraList)` gives
-`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, cameraState}`;
+`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, fullLabel, cameraState}` (`fullLabel` is `Camera <n> · <name>`, for the legend of the frame rate viewer [U Q1368]);
 `rateTexts(message)` gives the rate text of each camera; `isFramerateUpdate(data)` is the guard.
 
 ### 5.6 The grid and the camera list
