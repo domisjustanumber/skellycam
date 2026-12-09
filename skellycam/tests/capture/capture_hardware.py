@@ -242,12 +242,37 @@ def held_state(state) -> dict:
             for name, value in state.items() if name in RESTORED}
 
 
-def differs(before: dict, after: dict) -> list:
+def differs(before: dict, after: dict, notes: dict | None = None) -> list:
     """The names of `before` whose state `after` does not hold: present and auto, and with auto off the value
-    (16.8, T-CAP-287)."""
-    def key(item):
-        return None if item is None else (item["present"], item["auto"], None if item["auto"] else item["value"])
-    return [name for name in before if key(before[name]) != key(after.get(name))]
+    (16.8, T-CAP-287). [U Q1403]: with auto exposure on before and after, the gain value is not compared (a camera
+    can move its gain itself while its auto exposure is on, also with no auto flag of gain); `notes` gets both
+    values."""
+    exposure_auto = all((state.get("exposure") or {}).get("auto") for state in (before, after))
+
+    def key(name, item):
+        if item is None:
+            return None
+        value = None if item["auto"] or (name == "gain" and exposure_auto) else item["value"]
+        return item["present"], item["auto"], value
+    found = [name for name in before if key(name, before[name]) != key(name, after.get(name))]
+    gain_before, gain_after = before.get("gain"), after.get("gain")
+    if (notes is not None and exposure_auto and gain_before and gain_after and "gain" not in found
+            and gain_before["value"] != gain_after["value"]):
+        notes["gain"] = (f"gain {gain_before['value']} before and {gain_after['value']} after: not compared, because "
+                         f"auto exposure was on before and after [U Q1403]")
+    return found
+
+
+def compare_after_close(test_id, label, camera_id, summary, make_source=None) -> None:
+    """T-CAP-287: compare `summary["after"]` with `summary["before"]` (`differs`). A difference is a failed restore
+    too (ADR-JHK0 rule 8): `second_restore`, then stop all. Writes `differs`, `notes` and `second_restore` into
+    `summary`."""
+    summary["notes"] = {}
+    summary["differs"] = differs(summary["before"], summary["after"], summary["notes"])
+    if summary["differs"] and not STOPPED:
+        summary["second_restore"] = second_restore(
+            test_id, label, camera_id, summary["before"],
+            dict(restore=summary.get("restore"), differs=summary["differs"]), make_source, last=summary["after"])
 
 
 def restore_before(diagnostics: dict) -> dict:

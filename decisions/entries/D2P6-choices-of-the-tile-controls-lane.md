@@ -1,7 +1,8 @@
 # D2P6 — Choices of the tile controls lane
 
-**Status:** proposed, 2026-12-08 (agent of the lane `dom/ui-preview-overlays`; the four requests are the words of the
-user, the way to build them waits for his decision).
+**Status:** accepted, 2026-12-09 (user, Q1389; items 4, 5 and 7 as items 1, 2 and 4 of
+[ADR-G46F](G46F-choices-of-the-tile-style-lane.md) change them; commit to dom/decisions-q1382; was proposed, 2026-12-08
+(agent of the lane `dom/ui-preview-overlays`; the four requests are the words of the user)).
 
 ## Decision
 

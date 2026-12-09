@@ -21,8 +21,8 @@ import time
 import pytest
 
 from skellycam.tests.capture.capture_hardware import (
-    GOOD_IN_ORDER, STOPPED, close_and_check, differs, focus_gate, frame_numbers, hardware_app, held_state,
-    kiyo_pro_rule, rate_of, run_live_changes, search_problems, second_restore, source_in_process, wait_for_detection,
+    GOOD_IN_ORDER, STOPPED, close_and_check, compare_after_close, focus_gate, frame_numbers, hardware_app, held_state,
+    kiyo_pro_rule, rate_of, run_live_changes, search_problems, source_in_process, wait_for_detection,
     write_summary, written_value)
 from skellycam.tests.capture.capture_session import RingWatcher, StateWatcher, product
 
@@ -95,7 +95,8 @@ def live_change(app, camera_id, ring, name, value) -> dict:
     """One live change of `name` to `value` through the product, then the read-back, the state and the states seen.
     Focus: a wait of 3 s; the rate of the ring frames of the 2 s before the change and of the last 2 s. Gain:
     `checking`, then the end of the check (10.2). The camera must not hold `value` already: that is the same config
-    (8.3), with no set and no `checking`."""
+    (8.3), with no set and no `checking`. For diagnosis, `reads` holds the read-backs of the status (reads only, no
+    set) for about 2 s after the apply: the time, the value and auto flag of `name`, and the exposure state."""
     held = app.status(camera_id)["controls"][name]["value"]
     assert held != value, f"the camera holds {name} {held} already: the same config (8.3) makes no change"
     t0 = time.perf_counter_ns()
@@ -104,8 +105,9 @@ def live_change(app, camera_id, ring, name, value) -> dict:
     try:
         response = app.apply([app.config(camera_id, **{name: value})])
         assert response.status_code == 200, response.text
+        reads = read_backs(app, camera_id, name)
         if name == "focus":
-            time.sleep(3.0)
+            time.sleep(1.0)
         else:
             app.wait(lambda: "checking" in watcher.first, f"checking after gain {value}")
             app.wait(lambda: app.state(camera_id) in ("ready", "too_slow", "failed", "dead"), f"the check after gain {value}")
@@ -114,8 +116,20 @@ def live_change(app, camera_id, ring, name, value) -> dict:
     t1 = time.perf_counter_ns() - 2_000_000_000
     status = app.status(camera_id)
     return dict(control=name, value=value, readback=status["controls"][name], state=status["state"],
-                states=list(watcher.first), warnings=response.json().get("warnings"), rate_before=before,
+                states=list(watcher.first), warnings=response.json().get("warnings"), reads=reads, rate_before=before,
                 rate_after=rate_of([f for f in list(ring.frames) if f[1] >= t1]))
+
+
+def read_backs(app, camera_id, name, seconds=2.0, every_s=0.1) -> list:
+    """The read-backs of the status (reads only) each `every_s` for `seconds`: the time from the start, the value and
+    auto flag of `name`, and the exposure state."""
+    t0, reads = time.monotonic(), []
+    while time.monotonic() - t0 < seconds:
+        controls = app.status(camera_id).get("controls") or {}
+        reads.append(dict(t_s=round(time.monotonic() - t0, 3), value=(controls.get(name) or {}).get("value"),
+                          auto=(controls.get(name) or {}).get("auto"), exposure=controls.get("exposure")))
+        time.sleep(every_s)
+    return reads
 
 
 @pytest.mark.parametrize("label", WITH_GENERIC)
@@ -173,7 +187,8 @@ def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, la
     on before).
 
     Reading of the row: when the read after the close differs while the restore of the product said "ok", that is a
-    failed restore too (ADR-JHK0 rule 8): one more restore with the restore call of the product, then stop all. After
+    failed restore too (ADR-JHK0 rule 8): one more restore with the restore call of the product, then stop all. With
+    auto exposure on before and after, the gain value is recorded, not compared [U Q1403]. After
     a stop, the camera gets no more call: no replug read."""
     summary, folder = dict(camera=label), tmp_path / "camera_restore"
     try:
@@ -190,11 +205,7 @@ def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, la
                 summary["close_diagnostics"], summary["restore"] = close_and_check(app, label, "T-CAP-287", camera_id)
             if label != "generic" and not STOPPED:
                 summary["after"], _ = read_state(monkeypatch, label, "T-CAP-287", device, folder)
-                summary["differs"] = differs(summary["before"], summary["after"])
-                if summary["differs"] and not STOPPED:
-                    summary["second_restore"] = second_restore(
-                        "T-CAP-287", label, camera_id, summary["before"],
-                        dict(restore=summary["restore"], differs=summary["differs"]), last=summary["after"])
+                compare_after_close("T-CAP-287", label, camera_id, summary)
             if UNPLUG and label != "generic" and not STOPPED:
                 print(f"\nT-CAP-287: unplug the {label}, then plug it in again", flush=True)
                 wait_for_detection(label, present=False)  # the device list only: it activates no camera (L1)

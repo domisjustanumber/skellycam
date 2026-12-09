@@ -56,8 +56,7 @@ The rules:
 4. **Q1241 was withdrawn.** It asked which Electron version the shared player supports. FreeMoCap moves to the
    Electron version of skellycam on its side.
 5. **Q1242.** At a pause, each preview tile of a group must freeze on the same group frame. The UI asks the server
-   one time for that frame of each camera (option B of
-   [ADR-AV1N](AV1N-choices-of-the-preview-group-frame-lane.md)). This work comes after items 1 and 2 of step 3c
+   one time for that frame of each camera. This work comes after items 1 and 2 of step 3c
    ([ADR-4RBJ](4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)).
 
 ## Reason

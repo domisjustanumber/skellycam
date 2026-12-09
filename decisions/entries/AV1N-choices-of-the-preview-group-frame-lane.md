@@ -1,7 +1,7 @@
 # AV1N — Choices of the preview group frame lane
 
-**Status:** proposed, 2026-12-08 (agent of the lane `dom/preview-group-frame`; the request is the words of the user,
-the way to build it waits for his decision).
+**Status:** accepted, 2026-12-09 (user, Q1393; commit to dom/decisions-q1382; was proposed, 2026-12-08 (agent of the
+lane `dom/preview-group-frame`; the request is the words of the user)).
 
 ## Decision
 
@@ -65,5 +65,3 @@ The lane chose these:
   `frame_number` to find the slot of each message, and "not shown" uses the gaps of the ring count. More tests would
   change, and the message would lose the ring count.
 - **Keep version 1 and use reserved bytes.** Only 3 bytes are reserved. An i64 does not fit.
-</content>
-</invoke>

@@ -1,6 +1,7 @@
 # 31CX — Choices of the first build review of the hung camera
 
-**Status:** proposed, 2026-12-03 (agent of the lane `dom/hung-camera`; the user did not decide these points).
+**Status:** accepted, 2026-12-09 (user, Q1388; commit to dom/decisions-q1382; was proposed, 2026-12-03 (agent of the
+lane `dom/hung-camera`)).
 
 ## Decision
 

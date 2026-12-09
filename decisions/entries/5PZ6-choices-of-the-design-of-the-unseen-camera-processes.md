@@ -1,6 +1,7 @@
 # 5PZ6 — Choices of the design lane for the camera processes that the caller did not see, and one open question
 
-**Status:** proposed, 2026-12-07 (agent of the design lane of Q1218; the user did not decide these choices).
+**Status:** accepted, 2026-12-09 (user, Q1397; commit to dom/decisions-q1382; was proposed, 2026-12-07 (agent of the
+design lane of Q1218)).
 
 ## Decision
 

@@ -1,8 +1,8 @@
 # 4PPS — Choices of the agent that applies the answers Q842 to Q856
 
-**Status:** proposed, 2026-11-26 (agent; applies Q850 to Q852 of
-[ADR-88HQ](88HQ-decisions-of-the-user-on-q842-to-q856.md) and Q863 of
-[ADR-3RJJ](3RJJ-decision-of-the-user-on-the-order-of-the-two-stall-rules.md); commit to dom/answers-q842).
+**Status:** accepted, 2026-12-09 (user, Q1402: items 5 and 7; commit to dom/decisions-q1382; was proposed, 2026-11-26
+(agent; applies Q850 to Q852 of [ADR-88HQ](88HQ-decisions-of-the-user-on-q842-to-q856.md) and Q863 of
+[ADR-3RJJ](3RJJ-decision-of-the-user-on-the-order-of-the-two-stall-rules.md); commit to dom/answers-q842)).
 
 ## Decision
 
