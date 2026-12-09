@@ -41,7 +41,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
     and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
-  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242; option B of ADR-AV1N: the UI asks the server one time for that group frame of each camera) and row k in a paused
+  [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242; option B of ADR-AV1N) and row k in a paused
   player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
   branches `dom/pause-*`. `websocket-protocol.mdx` of the docs site and its 3 copies still give
   camera message version 1. `decisions/scripts/measure_preview_m_prv.py` does not run with version 2.
@@ -65,9 +65,10 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Owed to `player.md` 4.1 (Q851): a `.gitignore` exception for `skellycam-ui/src/player/` that wins over the
     later `index.ts` lines.
   - `player.md` lacks about 30 rules of ADR-4D94 (4MJ4 names, 1ACK 7, 9 to 18, 5FBS 12); then absorb it.
+- **Order of work** ([ADR-J83M](entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 1): step 3c items 1 and 2; the same frame at a pause; phase 7; phase 6 (the v1
+  reader; audio waits); step 5c; step 5d. The 60 fps lane (`camera-requests.md` 2.4) runs beside them (ADR-JHK0 rule 7).
 - **Step 6c part 1 (v1 playback)** (`specs/player-legacy.md`;
-  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Next: its
-  failing tests. Open: the skellyspecs pin `fd41818e4` (2.1) needs the owner's yes to push `dom/v1-player-rules`
+  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Open: the skellyspecs pin `fd41818e4` (2.1) needs the owner's yes to push `dom/v1-player-rules`
   (better: a merge to its main); outside the player, the Origin and Host checks for `/connect` and the other routes
   (Q748); later, the Dependabot entries, the upstream watch and its fork settings (10, Q767); the owner decides the
   patent position (Q733); the full reader result and the conformance run of the JavaScript reader (L2 of

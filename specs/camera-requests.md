@@ -1519,6 +1519,12 @@ the text of a slow camera.
 
 ### 2.4 The real 60 fps check and the fall back
 
+**Note (2026-12-08).** Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md) replaces this fall back: a camera that cannot hold 60 fps fails, and the
+other cameras run at 60 fps. That rule is decided, not built. For now the 60 fps lane only keeps 60 fps off in the
+UI (the note of 2.5, [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 8). The change of rule 10 is its own lane with a design review (rule 7 of ADR-JHK0
+replaces the place of that lane in rule 11 of ADR-YR30). Until then, the fall back of this section stays, with
+[cert 5.3] and T-CERT-58.
+
 This section is the one definition of the fall back to 30 fps. [ux 4.5] and [cert 8.2, 5.3] point
 to it. In short:
 

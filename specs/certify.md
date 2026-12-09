@@ -2818,7 +2818,8 @@ product with no HTTP: an apply of `CameraGroupManager` that opens the camera in 
 
 Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
 replaces the fall back: a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. Its own lane
-(YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58 together. No turn-on rule of 11.3
+([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
+together. No turn-on rule of 11.3
 depends on the fall back: the gate is at `<base>` only.
 
 `exposure_search.count` is the number of searches of the camera since the group started; the main
