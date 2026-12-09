@@ -56,10 +56,10 @@ def test_the_index_limit_is_24000() -> None:
 def test_the_values_of_the_other_systems_check() -> None:
     """The product folders, the CI, the certify spec and the self-test (decisions VV4Q, K3BX, C307, K9B7)."""
     assert cos.EXEMPT_PATHS == ("skellycam/", "skellycam-ui/", "skellycam-docs/", ".github/")
-    assert cos.CERTIFY_SPEC == "specs/certify.md"
+    assert cos.CERTIFY_SPEC == "specs/certify-checks.yaml"
     assert cos.PURPOSE_ADVICE.endswith("test other systems only through skellycam.certify (see AGENTS.md, Project Rules)")
     assert cos.ADD_CHECK_FIRST == (
-        "the check must be in specs/certify.md first: follow sections 5.5 (How a package adds a check) and 5.6"
+        "the check must be in specs/certify-checks.yaml first: follow sections 5.5 (How a package adds a check) and 5.6"
         " (When a check can exist, and its level) of report-format.md of the skellycertify repository (skill"
         " verify-on-other-systems)"
     )
@@ -73,12 +73,16 @@ def test_the_product_folders_of_this_repository_are_exempt(name: str) -> None:
     assert not cos.in_scope(name)
 
 
-def test_the_real_spec_holds_check_names_only() -> None:
+def test_the_real_list_holds_check_names_only() -> None:
+    """The list of check names (format 5.7, decision TGD0) is valid in the one YAML form that the tool reads. It holds
+    the template forms of specs/certify.md 3.1, and no part of a name, name form or filled-in example."""
     names = cos.spec_names(REPO_ROOT)
-    assert names is not None
+    assert isinstance(names, frozenset), names
     real = {"detect", "system:disk", "<label>:usb3-trial", "session:exit", "report:rules", "pipeline:gate",
-            "<model>:gate:rate", "<label>:detect:mjpg-mode", "probe:usb-alt", "release:<label>", "<name>:exit"}
+            "<model>:gate:no-hang", "<label>:detect:mjpg-mode", "release:<label>", "probe:<model>:<approach>:take"}
     assert real <= names
-    parts = {"vvvv:pppp", "vvvv:dddd", "a1-cmio-native:exposure", "clock:base", "rate:1280x720@60", "gate:mode"}
-    forms = {"system:<check>", "<label>:<name>", "<label>:<group>:<condition>", "<group>:<condition>"}
-    assert not (parts | forms | {"record-only", "046d:085c", "cam.media-foundation.046d-085c.0"}) & names
+    parts = {"clock:base", "rate:1280x720@60", "gate:mode", "detect:mjpg-mode", "group:take"}
+    forms = {"system:<check>", "<label>:<name>", "<label>:<group>:<condition>", "<model>:gate:<step>", "<name>:exit"}
+    dropped = {"system:backend", "self:scale-4", "<label>:timings", "probe:kernel", "<label>:control-ep0"}
+    assert not (parts | forms | dropped | {"record-only", "cam.media-foundation.046d-085c.0"}) & names
+    assert cos.matches("cam.v4l2.046d-085c.0:usb3-trial", names)

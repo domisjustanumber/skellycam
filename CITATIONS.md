@@ -16,8 +16,9 @@ holds its entry.
 
 ## Entry
 
-- An entry is a BibTeX entry with braced values, for example `@misc{<key>, title = {<title>}, ...}`.
-  Do not use a value in double quotes, `#` or `@string`.
+- The file is biblatex. Use a regular entry type of the biblatex manual or its alias.
+- Write each value in braces, for example `@misc{<key>, title = {<title>}, ...}`. Do not use a value
+  in double quotes, `#` or `@string`.
 - Each entry must have `title`, `author` or `editor`, `url`, `urldate`, `review` and `claim`.
 - `url` is an `http` or `https` address.
 - `urldate` is the date when you read the source, in the form `YYYY-MM-DD`. It is not the date of
@@ -29,7 +30,26 @@ holds its entry.
 - Write only the metadata that you checked. Do not write a publication date or a DOI that you did not
   see. A `year` has four digits. A `doi` is a bare DOI, for example `10.1234/abc`.
 - Two entries must not have the same `url` or the same `doi`.
+- An entry for a source in a repository points to a commit or a release, not to a branch that moves.
 - Give the licence of a source, of a model and of a dependency in different statements.
+
+## An entry with no citation
+
+When no file cites an entry, give it a citation only when all three are true. Delete each other entry.
+
+1. The source is an external document. A PR, a commit or a source tree of a repository of the project
+   is not an external document. Its record is the PR page or the git history.
+2. This repository owns the subject. If another repository owns it, send the entry to the owner as a
+   request. Delete it here when the owner has answered, not before.
+3. The subject still exists. For a built thing, the code that it supports is at HEAD. For a refused
+   option or an option that is not built, a contributor can propose it again.
+
+For a built thing, put the citation next to the statement, and keep the entry in `references.bib`.
+For a refused option or an option that is not built, a research note cites the entry, and the entry
+is in `research/references.bib`. The note gives the option, the status (`refused` or `not built`)
+and the reason with its decision entry or commit. If nobody wrote the reason, the note says
+"Reason: not recorded" and gives the commit that added the source.
+The commit that deletes an entry gives each deleted key and its reason in its body.
 
 ## Check
 

@@ -46,6 +46,7 @@ The rules in this file also apply.
 |---|---|
 | [`commit-files`](.claude/skills/commit-files/SKILL.md) | Make a commit, or add a recording, a camera frame, an image or another large file |
 | [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md) | Add a decision entry, change a status, absorb or supersede an entry, or move a row of a log |
+| [`kit-or-local`](.claude/skills/kit-or-local/SKILL.md) | Change a text of the kit or of the certify contract, or decide whether a rule stays local or goes to the kit as a request |
 | [`verify-on-other-systems`](.claude/skills/verify-on-other-systems/SKILL.md) | Get a fact from another system: another OS, or hardware that the system that you work on does not have |
 | [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md) | Supervise lanes: start, test, review and merge them, and push the product branch |
 
@@ -194,8 +195,9 @@ The pre-commit hook runs `tools/check_other_systems.py` on the files that the co
 system. It refuses a script outside the product code that names or guards for any system, unless
 one of its first 5 lines is the comment `script-purpose: <kind> ...`. The kinds are
 `certify-check <name>`, `local-study (<what>)`, `tool (<what>)` and `ci (<workflow>)` (see its
-docstring). `<name>` must be a check name of `specs/certify.md`. If the check is not in the spec,
-add it to the spec first (see the skill). The result of a `local-study` is a fact about the system
+docstring). `<name>` must match a check name of the list `specs/certify-checks.yaml`
+([specs/certify.md](specs/certify.md) 3.1). If the check is not in the list, add it to the spec and
+the list first (see the skill). The result of a `local-study` is a fact about the system
 of its author only. Mark it not verified for each other system.
 The rule, the skill and the check come from
 [ADR-VV4Q](decisions/entries/VV4Q-other-systems-only-through-certify.md),
