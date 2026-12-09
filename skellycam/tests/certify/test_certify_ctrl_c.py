@@ -1014,11 +1014,11 @@ class Script:
     def left_after(self, limit_s):
         deadline = time.monotonic() + limit_s
         while time.monotonic() < deadline:
-            left = [p.pid for p in self.tree.values() if p.is_running() and p.status() != psutil.STATUS_ZOMBIE]
+            left = [p.pid for p in self.tree.values() if _running(p)]
             if not left:
                 return []
             time.sleep(0.1)
-        return [p.pid for p in self.tree.values() if p.is_running()]
+        return [p.pid for p in self.tree.values() if _running(p)]
 
     def output(self):
         path = self.folder / "script.out"
@@ -1031,6 +1031,14 @@ class Script:
                     process.kill()  # a process of the tree of this test only
         if self.process.poll() is None:
             self.process.wait(10)
+
+
+def _running(process) -> bool:
+    """A process of the tree that runs and is not a zombie; a process that ends while the test looks does not run."""
+    try:
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 class EndedProcess:
