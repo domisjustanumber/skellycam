@@ -1,6 +1,7 @@
 // The recording manifest (specs/player.md sections 6.2 and 6.3). The reader uses only `take_uuid`,
 // `state`, `cameras[].timing`, `warnings` and `recording_name`, which names the capture info of the labels (8.4).
 import type {TakeFiles} from '../files/take-files.ts';
+import {OLD_NAME} from './sidecar.ts';
 
 export const MANIFEST = 'recording_manifest.json';
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -17,7 +18,7 @@ export interface Manifest {
 export async function readManifest(files: TakeFiles): Promise<Manifest | null> {
     try {
         const m = JSON.parse(new TextDecoder().decode(await files.readWhole(MANIFEST, MAX_BYTES)));
-        if (m?.skellyspecs !== 'recording_manifest' || typeof m.take_uuid !== 'string') return null;
+        if ((m?.skellyspecs ?? m?.[OLD_NAME]) !== 'recording_manifest' || typeof m.take_uuid !== 'string') return null;
         const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []);
         const text = (v: unknown) => (typeof v === 'string' ? v : null);
         return {
@@ -43,7 +44,7 @@ export async function readLabels(files: TakeFiles, manifest: Manifest | null): P
     try {
         const info = JSON.parse(new TextDecoder().decode(await files.readWhole(file, MAX_BYTES)));
         const configs = info?.camera_configs;
-        if (info?.skellyspecs !== 'capture_info' || info.take_uuid !== manifest.takeUuid || !configs || typeof configs !== 'object' || Array.isArray(configs)) return labels;
+        if ((info?.skellyspecs ?? info?.[OLD_NAME]) !== 'capture_info' || info.take_uuid !== manifest.takeUuid || !configs || typeof configs !== 'object' || Array.isArray(configs)) return labels;
         for (const [key, config] of Object.entries(configs)) {
             const d = (config as {device?: {os_index?: unknown; os_name?: unknown}} | null)?.device;
             const index = d?.os_index;

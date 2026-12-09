@@ -271,7 +271,7 @@ The names below are the names that the tests use. The types are TypeScript.
 
 ```ts
 openTake(files: TakeFiles): Promise<TakePlayer>
-isTakeFolder(files: TakeFiles): Promise<boolean>     // a device pair of SFF-864 exists
+isTakeFolder(files: TakeFiles): Promise<boolean>     // a device pair of SFF-864, or of the old name of section 10, exists
 electronTakeFiles(folderPath: string): Promise<TakeFiles>
 
 interface TakePlayer {
@@ -735,7 +735,8 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
 ### 6.4 Device pairs, takes and counts
 
 - A device pair is a `.csv` file of the media folder whose first line is
-  `# skellyspecs=video_timing`, with the `.mkv` file of the same stem, whose first bytes are
+  `# skellyspecs=video_timing`, or `# skellyfileformat=video_timing` (the old name of section 10,
+  [ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md)), with the `.mkv` file of the same stem, whose first bytes are
   `1A 45 DF A3` [SFF-864]. The reader does not read an audio pair in 6a [Y1] [agent 14].
 - A camera file with no sidecar is not in the take. A sidecar with no camera file is `invalid` with
   `missing_media`, and it does not count as a camera file [SFF-865].
@@ -1290,7 +1291,7 @@ overlay [SFF-737].
     no capture info, and each camera shows `camera_label`. A change of the file after the open changes no
     label.
   - **The file.** The reader uses the file only when it is a JSON object with `skellyspecs`
-    `capture_info`, the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
+    `capture_info` (or the old name of section 10, [ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md)), the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
     is larger than 16 MiB, whose read fails, that does not parse or that fails this check gives
     `camera_label` on each camera. The reader checks no other member: the checks of SFF-803 belong to the
     full reader result of 6c [L2].
@@ -1399,17 +1400,12 @@ refreshes, at the current rate. It skips the rows between them. The cost at 8 ti
 - The backend playback list of the recorder spec shows a new-format take with `needs_new_player: true`,
   and its video endpoints give HTTP 409 [recorder spec 10, item 13]. The recording browser shows the
   mark as information only. The mark never stops the UI from opening the take in the new player.
-- A take with the old in-file name `skellyfileformat` (recorder spec 6.10) is not a take folder for
-  the reader: the reader does not accept the old name [SFF-864]. `readManifest` gives null for its
-  manifest, `readSidecar` refuses a header with no `skellyspecs` (`missing_metadata`), no label comes
-  from its capture info, and `isTakeFolder` gives false. T-PLAY-99
-  ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)).
-- The recording browser opens a recording through `openRoute` of `take-route.ts`. A recording of the
-  backend list whose `open_error` is a text that is not empty (a take with the old in-file name,
-  recorder spec 10 item 14) does not open: the browser shows that text as the error of the click, with
-  no route and no other request. A folder that the user picks in the dialog has no list entry. When it
-  holds such a take, the route sends it to the player of today, and the old video list endpoint gives
-  HTTP 409 with the same text, which the browser shows. The text is only in the backend. T-PLAY-100.
+- A take with the old in-file name `skellyfileformat` (recorder spec 6.10) opens and plays as a take
+  of the new name (Q1395, [ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md); the choices of the lane are in [ADR-XCX0](../decisions/entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md)).
+  `readManifest` and `readLabels` accept `skellyfileformat` in place of `skellyspecs`. `isTakeFolder`
+  and `readTake` accept a sidecar whose first line is `# skellyfileformat=video_timing`. `readSidecar`
+  reads the old name on the first line as `skellyspecs`. Each other check stays, also the row CRCs.
+  No file changes, and no message tells the user about the name. This differs from SFF-864. T-PLAY-99.
 - The loading message (F18) counts the cameras whose first image is drawn, and each camera whose tile
   got a mark or black (a refused file, no real row at t, no frame) ([ADR-5FBS](../decisions/entries/5FBS-fixes-of-the-6a-code-review.md)).
 - A take of the new format in a folder that the handler refuses (L7) does not go to the player of
@@ -1677,8 +1673,8 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-96 | unit | Windows: a listed folder with an `icacls` deny of full access for the user, removed in a `finally`; the store opens it, then again after the deny is removed. | The check gives "cannot open"; the store keeps the entry, writes nothing and fails with "folder cannot be opened"; after the removal the open passes. Skipped, with the reason, when `icacls` cannot set the deny. |
 | T-PLAY-98 | component | Host view (`host.spec.ts` set-up) with a take of 2 cameras whose `nominal_rate` is `25033/1000` (the player state holds 25.033), then a take of 2 cameras at `30/1`. | The frame counter reads "Rec: 25.03 fps", then "Rec: 30 fps" (8.4) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). 30000/1001 reads 29.97 with 3 and with 2 decimals, so it cannot test the rounding ([ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md) item 13). |
 | T-PLAY-97 | unit | `recentOpenMessage` of `take-route.ts` with the errors "folder gone", "drive not connected", "folder cannot be opened", "drive cannot be read", "folder not allowed" and another error, each as the text of an IPC error. | The keys `recentFolderGone`, `recentDriveNotConnected`, `recentFolderCannotOpen` and `recentDriveUnreadable` with their English texts, the entry kept for the second to the fourth; no message for the last two. |
-| T-PLAY-99 | unit | A take of the fixture `normal`; the same take with `skellyfileformat` in place of `skellyspecs` in each file (the manifest, the capture info, the first line of each sidecar). | The first is a take folder and opens; for the second, `isTakeFolder` gives false, `readManifest` gives null, `readSidecar` of a sidecar gives `invalid` with `missing_metadata`, `readLabels` gives no label, and `readTake` has no camera (10, SFF-864). |
-| T-PLAY-100 | unit | `openRoute` of `take-route.ts` with a bridge double: a listed entry with `open_error` text; an entry with `open_error` null, and one with no member, for a folder of today and for a refused folder. | The first gives `{error: <the text>}` and opens no take files; the others give the route of `routeTake` (`video`, `not_allowed`) (10). |
+| T-PLAY-99 | unit | A take of the fixture `normal`; the same take with `skellyfileformat` in place of `skellyspecs` in each file (the manifest, the capture info, the first line of each sidecar); a sidecar of each with a changed byte in its first row; the old sidecar with no name line, and with `format_version` 3.0. | `isTakeFolder`, `readManifest`, `readLabels`, `readTake` and `readSidecar` give the same result for the two takes, and the player shows the same frames at frame 10; each changed sidecar is `damaged` with `crc_mismatch` at row 0; the sidecar with no name is `invalid` with `missing_metadata`, the one with 3.0 `unsupported_version`; no byte of the old take changes (10, H606). |
+| T-PLAY-100 | - | Retired: no list entry has `open_error`, and `openRoute` is deleted (10) [H606, Q1395]. | - |
 | T-PLAY-101 | unit | `Tile` on the canvas double with a `draw` that records its calls: an image of 256 × 128 with rotation 90 on a 640 × 320 canvas; an update with no new image; rotation 180 and 270; an image of 256 × 64 (a letterbox above and below); a tile with no image; a tile with no `draw`; a call after `close()`. | The calls are in this order: `drawImage`, `save`, `setTransform(1.25, 0, 0, 1.25, 240, 0)`, `rect(0, 0, 128, 256)`, `clip`, `beginPath`, the callback, `restore`, the text boxes. The info is `{width: 128, height: 256}`. The update with no new image calls the callback again; a tile with no image does not call it; a tile with no `draw` makes no `save`, `rect`, `clip` or `restore` call; rotation 180 gives `setTransform(2.5, 0, 0, 2.5, 0, 0)`, 270 the transform of 90, the 256 × 64 image `setTransform(2.5, 0, 0, 2.5, 0, 80)`; after `close()` no call (8.3). |
 | T-PLAY-102 | unit | `Tile` with a decode double that the test resolves: update A, then update B before A decodes; a JPEG that does not decode; an update with no new image and other `drawData`; a `blank` update; updates with `image` and `row`, with no new image and another label, and with `image` and no `row`. | `drawData` of A never reaches the callback; the failed decode and the update with no new image keep the data of B; after `blank` no call; `info.row` is the row of the image and `info.label` the newest label; with no row, both are null (8.3). |
 | T-PLAY-103 | unit | `Tile` with `setOptions({draw})`, then `setOptions({draw: undefined})`; a `draw` that throws, in two draws; on a canvas double that keeps a state stack, three frames each of a `draw` that throws after its own `save()` and `clip()`, one that returns with a `save()` open, and one that does one `restore()` too many; a tile with a timing handle on a fake clock and a `draw` that moves the clock 3 ms. | `setOptions` calls the new callback at once and then no more; the throw gives one `console.error`, the text boxes still draw, and the update gives `'drawn'`; with the three bad hosts, no text box draws under a clip, the state box draws in each frame, and the stack depth is 0 after each frame; the `ui_draw` sample holds the 3 ms of the callback (8.3, `capture-timings.md` 7). |
@@ -1717,7 +1713,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | E5, SFF-751 | T-PLAY-08, T-PLAY-41 |
 | E6 | T-PLAY-37, T-PLAY-44 |
 | The label of 8.4 (Q11 of ADR-VYS7, Q919), SFF-803 | T-PLAY-83, T-PLAY-84 |
-| The old in-file name ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)), SFF-864 | T-PLAY-99, T-PLAY-100 |
+| The old in-file name ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md), [ADR-H606](../decisions/entries/H606-decision-of-the-user-on-takes-with-the-old-name-q1395.md)), SFF-864 | T-PLAY-99 |
 | The draw callback of a host (rule 1 of ADR-7HA2, ADR-ASB7) | T-PLAY-101 to T-PLAY-106 |
 | The recently opened folders of 5.10 (ADR-8J08, ADR-MA1J, ADR-Y6HZ) | T-PLAY-62, T-PLAY-87 to T-PLAY-97 |
 | E7, SFF-706 | T-PLAY-10 |

@@ -1,12 +1,14 @@
 """T-REC-52 and T-REC-53: the in-file name `skellyspecs` (specs/recorder.md, 6.5 to 6.7, 6.10 and 10 item 14;
-ADR-CY2V, skellyspecs ADR-6PNN)."""
+ADR-CY2V, ADR-XCX0, skellyspecs ADR-6PNN)."""
 
 import json
+from pathlib import Path
 
 from skellycam.tests.take_recorder.rec_api import MEDIA, OLD_FIELD, old_name_take, simple_take
 
-RENAMED_TEXT = ("This take was recorded before the format was renamed to skellyspecs. Convert it with "
-                "`python -m skellycam.core.take_recorder.convert_old_name <take folder>`, then open it again.")
+
+def _bytes(folder: Path) -> dict:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
 def test_t_rec_52_each_file_carries_skellyspecs(tmp_path, runs):
@@ -25,18 +27,19 @@ def test_t_rec_52_each_file_carries_skellyspecs(tmp_path, runs):
     assert [p.name for p in files if OLD_FIELD.encode() in p.read_bytes()] == []
 
 
-def test_t_rec_53_playback_refuses_a_take_with_the_old_name(tmp_path, runs, monkeypatch):
-    """T-REC-53 (10 item 14, 6.10): a take whose manifest has `skellyfileformat` is listed with `open_error`, the text
-    of 10 item 14, and `needs_new_player: true`; a take of the new name has `open_error` null; the video list and a
-    stream of the first give HTTP 409 with that text."""
+def test_t_rec_53_playback_lists_a_take_with_the_old_name_as_a_new_take(tmp_path, runs, monkeypatch):
+    """T-REC-53 (10 item 14, 6.10, ADR-XCX0, Q1395): a take whose manifest has `skellyfileformat` gets the list entry
+    of a take of the new name, with no other member and no text; the video list and a stream of each give HTTP 409
+    with the text "needs the new player"; no request changes a byte of the old take."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from skellycam.api.http.playback.playback_router import playback_router
+    from skellycam.api.http.playback.playback_router import NEEDS_NEW_PLAYER, playback_router
 
     run = old_name_take(tmp_path / "old_name", runs, monkeypatch)
     simple_take(tmp_path / "new_name", runs, frames=3)
     assert json.loads((run.folder / "recording_manifest.json").read_bytes())[OLD_FIELD] == "recording_manifest"
+    before = _bytes(run.folder)
     app = FastAPI()
     app.include_router(playback_router, prefix="/skellycam")
     client = TestClient(app)
@@ -44,12 +47,16 @@ def test_t_rec_53_playback_refuses_a_take_with_the_old_name(tmp_path, runs, monk
     listed = client.get("/skellycam/playback/recordings", params=params)
     assert listed.status_code == 200, listed.text
     entries = {entry["name"]: entry for entry in listed.json()}
-    entry = entries["old_name"]
-    assert set(entries) == {"old_name", "new_name"} and entry["open_error"] == RENAMED_TEXT
-    assert entry["needs_new_player"] is True and entry["video_count"] == 2
-    assert entries["new_name"]["open_error"] is None and entries["new_name"]["needs_new_player"] is True
-    videos = client.get("/skellycam/playback/old_name/videos", params=params)
-    assert videos.status_code == 409 and videos.json()["detail"] == RENAMED_TEXT, videos.text
-    mkv = sorted((run.folder / MEDIA).glob("*.mkv"))[0].name
-    stream = client.get(f"/skellycam/playback/old_name/videos/{mkv}", params=params)
-    assert stream.status_code == 409 and stream.json()["detail"] == RENAMED_TEXT, stream.text
+    assert set(entries) == {"old_name", "new_name"}
+    old, new = entries["old_name"], entries["new_name"]
+    assert old["needs_new_player"] is True and old["video_count"] == 2
+    same = lambda entry: {k: v for k, v in entry.items() if k not in ("name", "path", "total_size_bytes", "created_timestamp", "video_count")}
+    assert same(old) == same(new) and set(old) == set(new), (old, new)
+    assert "open_error" not in old and "convert" not in listed.text, listed.text
+    for name, folder in (("old_name", run.folder), ("new_name", tmp_path / "new_name")):
+        videos = client.get(f"/skellycam/playback/{name}/videos", params=params)
+        assert videos.status_code == 409 and videos.json()["detail"] == NEEDS_NEW_PLAYER, videos.text
+        mkv = sorted((folder / MEDIA).glob("*.mkv"))[0].name
+        stream = client.get(f"/skellycam/playback/{name}/videos/{mkv}", params=params)
+        assert stream.status_code == 409 and stream.json()["detail"] == NEEDS_NEW_PLAYER, stream.text
+    assert _bytes(run.folder) == before, "the open path changes no file of the old take"
