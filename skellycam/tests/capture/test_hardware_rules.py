@@ -21,6 +21,7 @@ def run_state(monkeypatch, tmp_path):
     """A clean stop list, dead set and results file for each test."""
     monkeypatch.setattr(hw, "STOPPED", [])
     monkeypatch.setattr(hw, "DEAD", set())
+    monkeypatch.setattr(hw, "HAND_RESTORE", [], raising=False)
     monkeypatch.setattr(hw, "RESULTS", tmp_path / "results.jsonl")
     return hw
 
@@ -141,9 +142,53 @@ def test_a_wedge_stops_all_and_gets_no_call(run_state):
 
 
 def test_a_good_restore_does_not_stop(run_state):
+    """A restore that read back, and a close with no first read (nothing was read, so nothing was set), do not stop."""
     assert hw.check_restore("T-CAP-78", "C922", "cam", {"restore_ok": True}) == "ok"
-    assert hw.check_restore("T-CAP-78", "C922", "cam", {"restore_ok": None}) == "no restore"
+    assert hw.check_restore("T-CAP-78", "C922", "cam", {"restore_ok": None, "focus_before_auto": None}) == (
+        "nothing to restore")
     assert run_state.STOPPED == []
+
+
+def test_a_restore_that_did_not_run_after_a_first_read_stops_all_with_no_call(run_state, capsys):
+    """H2: `restore_ok` null after a first read (for example `control_stuck`, or a close with restore=False) is a
+    failed restore. It stops all, and the camera gets no further call."""
+    def no_call():
+        raise AssertionError("a restore that did not run gets no further call")
+    diagnostics = dict(restore_ok=None, focus_before=30, focus_before_auto=True, focus_present=True, focus_auto=False,
+                       focus_value=30)
+    assert hw.check_restore("T-CAP-78", "C922", "cam", diagnostics, make_source=no_call) == "not run"
+    assert len(run_state.STOPPED) == 1
+    block = run_state.HAND_RESTORE[-1]
+    assert block["controls"]["focus"] == dict(before=dict(present=True, auto=True, value=30),
+                                              last=dict(present=True, auto=False, value=30))
+    assert "restore by hand" in capsys.readouterr().out
+
+
+def test_close_and_check_stops_all_when_the_close_fails(run_state):
+    """H2: a group close that does not give HTTP 200 (for example CamerasNotClosed) stops all: the product can still
+    hold the camera."""
+    def app_of(code, diagnostics):
+        return SimpleNamespace(client=SimpleNamespace(delete=lambda path: SimpleNamespace(status_code=code)),
+                               manager=SimpleNamespace(diagnostics=lambda: diagnostics))
+    assert hw.close_and_check(app_of(200, {"cam": {"restore_ok": True}}), "C922", "T-CAP-78", "cam") == (
+        {"restore_ok": True}, "ok")
+    assert run_state.STOPPED == []
+    assert hw.close_and_check(app_of(500, {}), "C922", "T-CAP-78", "cam")[1] == "close failed"
+    assert len(run_state.STOPPED) == 1 and run_state.HAND_RESTORE[-1]["action"] == "restore by hand"
+
+
+def test_stop_all_prints_the_hand_restore_block_and_the_summary_holds_it(run_state, tmp_path, capsys):
+    """M2: each stop gives one block (the camera, each control with its state before and its last known state, and
+    "restore by hand"), printed and in the JSON summary."""
+    before = {"gain": dict(present=True, auto=True, value=12)}
+    last = {"gain": dict(present=True, auto=False, value=12)}
+    hw.stop_all("T-CAP-287", "C930e", "failed restore", before=before, last=last)
+    out = capsys.readouterr().out
+    assert "C930e" in out and "gain" in out and "restore by hand" in out
+    path = hw.write_summary(tmp_path, "T-CAP-287", dict(camera="C930e"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["hand_restore"][0]["controls"]["gain"] == dict(before=before["gain"], last=last["gain"])
+    assert saved["stopped"] == run_state.STOPPED
 
 
 def test_a_failed_restore_gets_one_restore_with_the_product_call_then_stops_all(run_state):
@@ -236,5 +281,162 @@ def test_a_kiyo_pro_fault_in_the_source_session_marks_it_dead(monkeypatch, tmp_p
                                   make_source=lambda: FakeSource(script, camera_id="cam")):
             raise RuntimeError("a fault")
     assert run_state.DEAD == {"Kiyo Pro"}
-    record = results(run_state)[-1]
+    record = next(r for r in results(run_state) if "kiyo_pro_fault" in r)
     assert "a fault" in record["kiyo_pro_fault"] and "restore_ok" in record["diagnostics"]  # the source diagnostics
+    assert len(run_state.STOPPED) == 1  # H1: each Kiyo Pro fault stops all, also one with no wedge code
+
+
+def test_each_kiyo_pro_fault_in_the_kiyo_pro_rule_stops_all(run_state):
+    """H1: a Kiyo Pro fault with no wedge code (here a failed assertion, or a `first-frame-timeout` failure) marks it
+    dead and stops all, so that no later detection activates it."""
+    statuses = {"cam": {"state": "failed", "failure": {"code": "first-frame-timeout"}}}
+    app = SimpleNamespace(devices={"Kiyo Pro": {"camera_id": "cam"}}, status=lambda camera_id: statuses[camera_id])
+    with hw.kiyo_pro_rule(app, "Kiyo Pro", "T-CAP-78"):
+        pass
+    assert run_state.DEAD == {"Kiyo Pro"} and len(run_state.STOPPED) == 1
+    run_state.STOPPED.clear()
+    run_state.DEAD.clear()
+    statuses["cam"] = {"state": "ready", "failure": None}
+    with pytest.raises(AssertionError):
+        with hw.kiyo_pro_rule(app, "Kiyo Pro", "T-CAP-78"):
+            raise AssertionError("not a wedge")
+    assert run_state.DEAD == {"Kiyo Pro"} and len(run_state.STOPPED) == 1
+
+
+@pytest.mark.parametrize("state", ["dead", "stopped"])
+def test_detection_is_never_reached_after_a_dead_camera_or_a_stop(monkeypatch, run_state, state):
+    """H1: a detection activates each camera, so after a dead camera or a stop no test makes a `HardwareApp`."""
+    made = []
+    monkeypatch.setattr(hw, "HardwareApp", lambda *args, **kwargs: made.append(args) or pytest.fail("a detection"))
+    if state == "dead":
+        run_state.DEAD.add("Kiyo Pro")
+    else:
+        run_state.STOPPED.append("T-CAP-77 C930e: wedged")
+    with pytest.raises(pytest.skip.Exception):
+        with hw.hardware_app(monkeypatch):
+            pass
+    assert made == []
+
+
+def test_a_hung_call_in_the_source_session_stops_all_with_no_close(monkeypatch, tmp_path, run_state):
+    """M1: a hung call in pytest stops all, and the session makes no call after it (no close, 6.8)."""
+    from skellycam.core.camera.capture.source import CaptureFailure
+
+    source = FakeSource(FakeScript(modes=HD, controls=(("focus", True, True, 30),)), camera_id="cam")
+    closes = []
+    original_close = source.close
+    monkeypatch.setattr(source, "close", lambda *a, **k: closes.append(a) or original_close(*a, **k))
+
+    def hang(changes):
+        raise CaptureFailure("set controls", "a control call did not return", hung=True)
+    with pytest.raises(CaptureFailure):
+        with hw.source_in_process(monkeypatch, "C922", "T-CAP-77", device(), tmp_path, make_source=lambda: source):
+            monkeypatch.setattr(source, "set_controls", hang)
+            source.set_controls({})
+    assert closes == [] and len(run_state.STOPPED) == 1
+    source._stop.set()  # the fake delivery thread ends (a real hung source ends with the process, M1)
+
+
+def test_a_failed_close_in_the_source_session_stops_all(monkeypatch, tmp_path, run_state):
+    """A close that fails after the first read: the restore did not run, so the session stops all and raises."""
+    from skellycam.core.camera.capture.source import CaptureFailure
+
+    source = FakeSource(FakeScript(modes=HD, controls=(("focus", True, True, 30),)), camera_id="cam")
+
+    def failing_close(restore=True, keep=()):
+        source._stop.set()
+        raise CaptureFailure("close", "Flush failed")
+    with pytest.raises(CaptureFailure, match="Flush failed"):
+        with hw.source_in_process(monkeypatch, "C922", "T-CAP-77", device(), tmp_path, make_source=lambda: source) as s:
+            s.source.set_controls({})
+            monkeypatch.setattr(source, "close", failing_close)
+    assert s.restore == "not run" and len(run_state.STOPPED) == 1
+
+
+def test_the_session_end_exits_hard_after_an_abandoned_call(monkeypatch):
+    """M1: after a hung bounded call in a hardware run, the session end flushes the output and ends the process with
+    the exit status (as the product does, camera_loop.py), so that the exit cannot block with the camera held. A run
+    with no hardware (the fake hang tests of the quick set) ends as usual."""
+    import os
+    import sys
+
+    from skellycam.tests.capture import conftest
+
+    exits = []
+    monkeypatch.setattr(os, "_exit", lambda code: exits.append(code))
+    session = SimpleNamespace(exitstatus=1)
+    for hardware, abandoned, expected in ((True, 0, []), (False, 1, []), (True, 1, [1])):
+        monkeypatch.setattr(conftest, "HARDWARE", hardware)
+        monkeypatch.setitem(sys.modules, "skellycam.core.camera.capture.bounded",
+                            SimpleNamespace(abandoned=lambda count=abandoned: count))
+        step = conftest.pytest_sessionfinish(session, 1)
+        next(step)
+        with pytest.raises(StopIteration):
+            step.send(None)
+        assert exits == expected
+
+
+def test_live_changes_stop_when_the_camera_is_not_ready():
+    """L2: T-CAP-78 makes no further live change after a change that leaves the camera not `ready`."""
+    controls = {"focus": dict(present=True, min=0, max=250, default=30),
+                "gain": dict(present=True, min=0, max=255, default=64),
+                "white_balance": dict(present=True)}
+    made = []
+
+    def change(name, value):
+        made.append((name, value))
+        return dict(control=name, value=value, readback=dict(auto=False, value=value), state="ready", states=["ready"],
+                    rate_before=30.0, rate_after=30.0)
+    changes, problems, notes = hw.run_live_changes(controls, change)
+    assert made == [("focus", 0), ("focus", 30), ("gain", 0), ("gain", 64)] and problems == [] and notes == {}
+    made.clear()
+
+    def slow(name, value):
+        return dict(change(name, value), state="too_slow")
+    changes, problems, notes = hw.run_live_changes(controls, slow)
+    assert made == [("focus", 0)] and len(problems) == 1 and "not ready" in notes["stopped"]
+    _, problems, notes = hw.run_live_changes({"focus": dict(present=False), "gain": dict(present=True, min=5, max=5,
+                                                                                         default=5)}, change)
+    assert problems == [] and "gain_not_changed" in notes
+    assert hw.run_live_changes({}, change)[1] == ["the status gives no `present: false` for focus",
+                                                  "the status gives no `present: false` for gain"]
+
+
+def test_the_replug_wait_detects_with_no_mode_list():
+    """L1: the wait for the unplug and the plug lists the devices only (`modes=False`, which activates no camera)."""
+    kiyo = SimpleNamespace(model_dump=lambda: dict(name="USB Video Device", vendor_id=0x1532, product_id=0x0E05,
+                                                   camera_id="k1", path="p"))
+    seen, answers = [], iter([[kiyo], [], [], [kiyo]])
+
+    def detect(**kwargs):
+        seen.append(kwargs)
+        return next(answers)
+    assert hw.wait_for_detection("Kiyo Pro", False, detect=detect, pause_s=0) is None
+    assert hw.wait_for_detection("Kiyo Pro", True, detect=detect, pause_s=0)["camera_id"] == "k1"
+    assert seen and all(kwargs == {"modes": False} for kwargs in seen)
+    with pytest.raises(AssertionError, match="after"):
+        hw.wait_for_detection("Kiyo Pro", True, detect=lambda **kwargs: [], timeout_s=0.0, pause_s=0)
+
+
+KIYO_ID = "skellycam/tests/capture/test_hardware_focus_gain.py::test_t_cap_77_focus_holds_after_auto_off[Kiyo Pro]"
+
+
+def test_each_kiyo_pro_hardware_item_comes_last_also_with_failed_first(tmp_path):
+    """H1: a real collection of the hardware files, with `--ff` and a last failure of a Kiyo Pro item in the cache:
+    each item whose `label` is the Kiyo Pro comes after each other hardware item; the other items keep their order."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    cache = tmp_path / "cache"
+    (cache / "v" / "cache").mkdir(parents=True)
+    (cache / "v" / "cache" / "lastfailed").write_text(json.dumps({KIYO_ID: True}), encoding="utf-8")
+    files = [f"skellycam/tests/capture/{name}.py" for name in ("test_hardware", "test_hardware_focus_gain")]
+    run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "--ff", "-o", f"cache_dir={cache}",
+                          "-p", "no:randomly", *files], cwd=root, capture_output=True, text=True, timeout=120)
+    ids = [line for line in run.stdout.splitlines() if "::" in line]
+    assert ids and KIYO_ID in ids, run.stdout + run.stderr
+    kiyo = [k for k, node in enumerate(ids) if "Kiyo Pro" in node.partition("[")[2]]
+    assert kiyo == list(range(len(ids) - len(kiyo), len(ids))), ids
+    print("\n".join(ids))

@@ -36,6 +36,7 @@ GOOD = ("C922", "C930e", "Kiyo Pro")
 GOOD_IN_ORDER = ("C930e", "C922", "Kiyo Pro")  # ADR-JHK0 rule 8 (Q1332): the C930e, the C922, the Kiyo Pro last
 DEAD = set()  # labels of cameras that this run must not use again (Kiyo Pro rule)
 STOPPED = []  # ADR-JHK0 rule 8: the reason of the first wedge or failed restore of this run
+HAND_RESTORE = []  # each block of `stop_all`: the controls of a camera that the owner restores by hand
 RESTORED = ("exposure", "focus", "gain")  # the controls that the product changes (windows-capture.md 11.5)
 RESULTS = Path(os.environ.get("SKELLYCAM_HARDWARE_RESULTS",
                               Path(tempfile.gettempdir()) / "skellycam_capture_hardware.jsonl"))
@@ -119,6 +120,9 @@ class HardwareApp(CaptureApp):
 
 @contextlib.contextmanager
 def hardware_app(monkeypatch, **args):
+    # a detection activates each camera, also a dead Kiyo Pro: after a stop or a dead camera no test detects (H1)
+    if STOPPED or DEAD:
+        pytest.skip(f"no detection after a stop or a dead camera (ADR-JHK0 rule 8): {STOPPED or sorted(DEAD)}")
     app = HardwareApp(monkeypatch, **args)
     try:
         app.detect()
@@ -150,16 +154,18 @@ def _stop_on_wedge(app, label, test_id, error=None):
     with contextlib.suppress(Exception):
         status = app.status(app.devices[label]["camera_id"])
     if wedged(status=status, error=error):
-        stop_all(test_id, label, "wedged", status=status, error=None if error is None else repr(error))
+        stop_all(test_id, label, "wedged", last=status_state(status), status=status,
+                 error=None if error is None else repr(error))
     return status
 
 
 def _mark_dead(app, label, test_id, diagnostics):
+    """The Kiyo Pro rule (16.1, D23), and each Kiyo Pro fault stops all, also one with no wedge code (H1)."""
     status = None
     with contextlib.suppress(Exception):
         status = app.status(app.devices[label]["camera_id"])
-    record_result(test_id, camera=label, kiyo_pro_fault=diagnostics, status=status)
     DEAD.add(label)
+    stop_all(test_id, label, "Kiyo Pro fault", last=status_state(status), kiyo_pro_fault=diagnostics, status=status)
 
 
 def mode_list_follows_7_3(modes):
@@ -180,16 +186,30 @@ SEARCH_REASONS = ("no-value-in-range", "no-value-kept-rate", "set-failed", "read
 
 
 def write_summary(folder, test_id, data) -> Path:
-    """The recorded numbers of one test as JSON in `folder` (the temporary folder of pytest). No image."""
+    """The recorded numbers of one test as JSON in `folder` (the temporary folder of pytest). No image. After a stop it
+    also holds `stopped` and the `hand_restore` blocks (M2)."""
     path = Path(folder) / f"{test_id}.json"
-    path.write_text(json.dumps(dict(test=test_id, **data), default=str, indent=1), encoding="utf-8")
+    extra = dict(stopped=list(STOPPED), hand_restore=list(HAND_RESTORE)) if STOPPED or HAND_RESTORE else {}
+    path.write_text(json.dumps(dict(test=test_id, **data, **extra), default=str, indent=1), encoding="utf-8")
     print(f"{test_id}: summary written to {path}")
     return path
 
 
-def stop_all(test_id, label, reason, **data):
-    """ADR-JHK0 rule 8: record the reason; the conftest then skips each later hardware test of this run."""
-    record_result(test_id, camera=label, stop_all=reason, **data)
+def stop_all(test_id, label, reason, before=None, last=None, **data):
+    """ADR-JHK0 rule 8: record the reason; the conftest then skips each later hardware test of this run. M2: one block
+    for the owner (the camera, each control with its state before and its last known state, "restore by hand"),
+    printed, recorded and kept for the JSON summary. Nothing goes into the data folder of the app."""
+    before, last = before or {}, last or {}
+    block = dict(camera=label, test=test_id, reason=reason, action="restore by hand",
+                 controls={name: dict(before=before.get(name), last=last.get(name)) for name in dict.fromkeys([*before,
+                                                                                                           *last])})
+    HAND_RESTORE.append(block)
+    lines = [f"===== {test_id}: the hardware tests stop (ADR-JHK0 rule 8). Camera: {label}. Reason: {reason}"]
+    lines += [f"  {name}: before {state['before']}, last known {state['last']}" for name, state in block["controls"].items()]
+    lines += ["  The state of the controls is not known." if not block["controls"] else "",
+              f"  restore by hand: the {label}", "====="]
+    print("\n" + "\n".join(line for line in lines if line), flush=True)
+    record_result(test_id, camera=label, stop_all=reason, hand_restore=block, **data)
     STOPPED.append(f"{test_id} {label}: {reason}")
 
 
@@ -223,46 +243,80 @@ def restore_before(diagnostics: dict) -> dict:
             for name in RESTORED if diagnostics.get(f"{name}_before") is not None}
 
 
-def second_restore(test_id, label, camera_id, before, first, make_source=None):
+def last_state(diagnostics: dict) -> dict:
+    """The last known state of the restored controls from the D-4 keys (the last read of the source)."""
+    return {name: dict(present=diagnostics[f"{name}_present"], auto=diagnostics.get(f"{name}_auto"),
+                       value=diagnostics.get(f"{name}_value"))
+            for name in RESTORED if (diagnostics or {}).get(f"{name}_present") is not None}
+
+
+def status_state(status) -> dict:
+    """The last known state of the restored controls from the `controls` of a status."""
+    controls = (status or {}).get("controls") or {}
+    return {name: {key: controls[name].get(key) for key in ("present", "auto", "value")}
+            for name in RESTORED if controls.get(name)}
+
+
+def first_read_ran(diagnostics: dict) -> bool:
+    """The source made its first read of the controls (a not-null `<name>_before_auto`), so it could change them."""
+    return any(key.endswith("_before_auto") and value is not None for key, value in (diagnostics or {}).items())
+
+
+def second_restore(test_id, label, camera_id, before, first, make_source=None, last=None):
     """ADR-JHK0 rule 8: one more restore with the restore call of the product (`recheck` of certify, 8.3: a plain
     open, a set of each control that differs from `before`, a read-back, a close with no restore), then stop all.
-    The Kiyo Pro gets no second call: it is marked dead with the diagnostics (16.1, D23). `make_source`: a test seam;
-    None for the Media Foundation source."""
+    `make_source`: a test seam; None for the Media Foundation source."""
     from skellycam.core.camera.camera_worker import media_foundation_process
     from skellycam.core.camera.capture.source import CaptureRequest
     from skellycam.core.certify.run import recheck
 
     second = "not made: the Kiyo Pro rule"
-    if label == "Kiyo Pro":
+    if label == "Kiyo Pro":  # the Kiyo Pro gets no second call (16.1, D23, no retry); the owner decides (M3)
         DEAD.add(label)
     else:
         request = CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0)
         try:
             with media_foundation_process(make_source is None):
                 second = recheck(make_source() if make_source else _media_foundation_source(), request, before)
-        except Exception as error:  # the open or a call failed: record it; nothing more is tried
+        except Exception as error:  # the open or a call failed (also a hang): record it; nothing more is tried
             second = f"failed: {error!r}"
-    stop_all(test_id, label, "failed restore", before=before, first=first, second=second)
+    stop_all(test_id, label, "failed restore", before=before, last=last, first=first, second=second)
     return second
 
 
 def check_restore(test_id, label, camera_id, diagnostics, error=None, make_source=None) -> str:
-    """ADR-JHK0 rule 8 after each close: a wedge stops all with no call; a failed restore gets `second_restore`.
-    Returns "ok", "no restore", "wedged" or the result of the second restore."""
+    """ADR-JHK0 rule 8 after each close. A wedge stops all with no call. A restore that did not run after a first read
+    (for example `control_stuck`, or a close with restore=False) stops all with no call (H2). A failed restore gets
+    `second_restore`. Returns "ok", "nothing to restore" (no first read), "wedged", "not run" or the result of the
+    second restore."""
+    before, last = restore_before(diagnostics), last_state(diagnostics)
     if wedged(diagnostics=diagnostics, error=error):
-        stop_all(test_id, label, "wedged: no call", diagnostics=diagnostics)
+        stop_all(test_id, label, "wedged: no call", before=before, last=last, diagnostics=diagnostics)
         return "wedged"
-    if diagnostics.get("restore_ok") is not False:
-        return "ok" if diagnostics.get("restore_ok") else "no restore"
-    return second_restore(test_id, label, camera_id, restore_before(diagnostics),
-                          dict(restore_ok=False, restore_failed=diagnostics.get("restore_failed")), make_source)
+    if diagnostics.get("restore_ok"):
+        return "ok"
+    if diagnostics.get("restore_ok") is None:
+        if not first_read_ran(diagnostics):
+            return "nothing to restore"
+        stop_all(test_id, label, "the restore did not run: no call", before=before, last=last, diagnostics=diagnostics)
+        return "not run"
+    return second_restore(test_id, label, camera_id, before,
+                          dict(restore_ok=False, restore_failed=diagnostics.get("restore_failed")), make_source, last)
 
 
 def close_and_check(app, label, test_id, camera_id) -> tuple:
     """Close the group (the restore of the product), then `check_restore` on the dict that the camera sent at its
-    close. Returns (the diagnostics, the result of `check_restore`)."""
-    app.client.delete("/skellycam/camera/group/close/all")
-    diagnostics = app.manager.diagnostics().get(camera_id) or {}
+    close. A close that does not give HTTP 200 stops all with no call: the product can still hold the camera (H2).
+    Returns (the diagnostics, the result of `check_restore` or "close failed")."""
+    response = app.client.delete("/skellycam/camera/group/close/all")
+    diagnostics = {}
+    with contextlib.suppress(Exception):
+        diagnostics = app.manager.diagnostics().get(camera_id) or {}
+    if response.status_code != 200:
+        stop_all(test_id, label, f"the group close gave HTTP {response.status_code}: the product can still hold the "
+                                 f"camera; no call", before=restore_before(diagnostics), last=last_state(diagnostics),
+                 diagnostics=diagnostics)
+        return diagnostics, "close failed"
     return diagnostics, check_restore(test_id, label, camera_id, diagnostics)
 
 
@@ -275,9 +329,10 @@ def _media_foundation_source():
 def source_in_process(monkeypatch, label, test_id, device, folder, make_source=None):
     """A source of one camera in the test process (16.8), open at 1280x720 MJPG 30. A restore keeper in
     `RESTORE_RECORDS` writes each record to the restore folder `folder`, so that a crash or a hang leaves a record.
-    The close (the restore) is in a `finally`. A fault of the Kiyo Pro records the diagnostics of the source and
-    marks it dead, with no retry. After the close: `check_restore`. Yields a namespace with `source`, `records`
-    (each record that the source wrote), and after the block `diagnostics` and `restore`."""
+    The close (the restore) is in a `finally`; after a hung call the session makes no call (6.8), and `check_restore`
+    stops all. A fault of the Kiyo Pro records the diagnostics of the source, marks it dead and stops all, with no
+    retry. Yields a namespace with `source`, `records` (each record that the source wrote), and after the block
+    `diagnostics` and `restore`."""
     from skellycam.core.camera.camera_worker import media_foundation_process
     from skellycam.core.camera.capture import restore_store, source as shared
     from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
@@ -304,16 +359,17 @@ def source_in_process(monkeypatch, label, test_id, device, folder, make_source=N
             error = failure
             raise
         finally:
-            if opened:  # a failed open closed itself (6.4 step 2)
+            if opened and not getattr(error, "hung", False):  # a failed open closed itself (6.4 step 2)
                 try:
                     source.close()
                 except CaptureFailure as failure:
                     close_error = failure
             session.diagnostics = source.diagnostics()
             if label == "Kiyo Pro" and (error is not None or close_error is not None):
-                record_result(test_id, camera=label, kiyo_pro_fault=repr(error or close_error),
-                              diagnostics=session.diagnostics)
                 DEAD.add(label)
+                stop_all(test_id, label, "Kiyo Pro fault", before=restore_before(session.diagnostics),
+                         last=last_state(session.diagnostics), kiyo_pro_fault=repr(error or close_error),
+                         diagnostics=session.diagnostics)
             session.restore = check_restore(test_id, label, camera_id, session.diagnostics, close_error or error,
                                             make_source)
     if close_error is not None:
@@ -408,3 +464,43 @@ def change_problems(change) -> list:
                 change["rate_after"] < (1 - RATE_TOLERANCE) * change["rate_before"]):
             problems.append(f"focus {change['value']}: the rate went from {change['rate_before']} to {change['rate_after']}")
     return problems
+
+
+def run_live_changes(controls, change) -> tuple:
+    """The live changes of T-CAP-78: focus, then gain, each to the range minimum and to the default. `change(name,
+    value)` makes one change and gives its dict (see `change_problems`). A control with no range, or with `min` equal
+    to `max`, gets no change. After a change that leaves the camera not `ready`, no further change comes (L2). Returns
+    (the changes, the problems, the notes)."""
+    changes, problems, notes = [], [], {}
+    for name in ("focus", "gain"):
+        control = controls.get(name)
+        if not control or not control.get("present"):
+            if not control or control.get("present") is not False:
+                problems.append(f"the status gives no `present: false` for {name}")
+            continue
+        if None in (control.get("min"), control.get("default")) or control["min"] == control.get("max"):
+            notes[f"{name}_not_changed"] = "no range, or a fixed range"
+            continue
+        for value in (control["min"], control["default"]):
+            changes.append(change(name, value))
+            problems.extend(change_problems(changes[-1]))
+            if changes[-1]["state"] != "ready":
+                notes["stopped"] = f"{name} {value}: the camera is {changes[-1]['state']}, not ready; no further change"
+                return changes, problems, notes
+    return changes, problems, notes
+
+
+def wait_for_detection(label, present, detect=None, timeout_s=120.0, pause_s=1.0):
+    """List the devices each `pause_s` until the camera `label` is (or is not) connected. The list has no mode list
+    (`modes=False`): it activates no camera (L1). Returns the device dict of `label`, or None when it is gone."""
+    if detect is None:
+        from skellycam.core.device_detection.detect_cameras_devices import detect_available_cameras as detect
+    deadline = time.monotonic() + timeout_s
+    while True:
+        found = {}
+        for device in (camera.model_dump() for camera in detect(modes=False)):
+            found.setdefault(label_of(device), device)
+        if (label in found) == present:
+            return found.get(label)
+        assert time.monotonic() < deadline, f"the {label} is {'not ' if present else ''}connected after {timeout_s:g} s"
+        time.sleep(pause_s)

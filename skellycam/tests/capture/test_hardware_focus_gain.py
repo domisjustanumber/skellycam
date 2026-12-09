@@ -19,8 +19,9 @@ import time
 import pytest
 
 from skellycam.tests.capture.capture_hardware import (
-    GOOD_IN_ORDER, STOPPED, change_problems, close_and_check, differs, focus_gate, frame_numbers, hardware_app, held_state,
-    kiyo_pro_rule, rate_of, search_problems, second_restore, source_in_process, write_summary, written_value)
+    GOOD_IN_ORDER, STOPPED, close_and_check, differs, focus_gate, frame_numbers, hardware_app, held_state,
+    kiyo_pro_rule, rate_of, run_live_changes, search_problems, second_restore, source_in_process, wait_for_detection,
+    write_summary, written_value)
 from skellycam.tests.capture.capture_session import RingWatcher, StateWatcher, product
 
 pytestmark = [pytest.mark.camera_hardware,
@@ -30,6 +31,7 @@ WITH_GENERIC = ("C930e", "C922", "generic", "Kiyo Pro")  # the Kiyo Pro last
 DARK = os.environ.get("SKELLYCAM_HARDWARE_DARK") == "1"
 UNPLUG = os.environ.get("SKELLYCAM_HARDWARE_UNPLUG") == "1"
 OPEN_AND_SEARCH_S = 90.0  # the ready limit of 15 s, `SEARCH_WAIT_LIMIT_S` of 40 s, the check, and margin
+RESTORE_PASSED = ("ok", "nothing to restore")  # `check_restore`: read back, or no first read (nothing was set)
 
 
 def open_camera(app, camera_id, **config):
@@ -79,12 +81,12 @@ def test_t_cap_77_focus_holds_after_auto_off(monkeypatch, tmp_path, label):
                        focus_auto_after_restore=session.diagnostics["focus_auto"])
     finally:
         write_summary(tmp_path, "T-CAP-77", summary)
+    assert summary["restore"] in RESTORE_PASSED, f"{label}: the restore: {summary['restore']}"
     if not summary["focus_present"]:
         return  # the pass rule is for a camera with a focus control
     assert summary["focus_auto_found"], f"{label}: auto focus read off as found; the gate needs it on: {summary}"
     problems = focus_gate(summary["written"], summary["readback"], summary["before"], summary["after"])
     assert not problems, f"{label}: {problems}; {summary}"
-    assert summary["restore"] == "ok", f"{label}: the restore: {summary['restore']}"
 
 
 def live_change(app, camera_id, ring, name, value) -> dict:
@@ -119,8 +121,9 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
     value; a focus change keeps `ready` with no check, and the measured rate does not drop; each gain change ends
     `ready`; absent controls show `present: false`; the read-only values are recorded.
 
-    Reading of the row: a control whose status gives no range (or a range with `min` equal to `max`) gets no change,
-    and the summary says so."""
+    Readings of the row: a control whose status gives no range (or a range with `min` equal to `max`) gets no change,
+    and the summary says so. After a change that leaves the camera not `ready`, no further change comes. The restore at
+    the close must pass (`check_restore`)."""
     summary, problems = dict(camera=label), []
     try:
         with hardware_app(monkeypatch) as app:
@@ -136,19 +139,10 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
                         ring = RingWatcher(app.ring_name(camera_id))
                         try:
                             time.sleep(2.0)
-                            summary["changes"] = changes = []
-                            for name in ("focus", "gain"):
-                                control = controls.get(name)
-                                if not control or not control["present"]:
-                                    if not control or control["present"] is not False:
-                                        problems.append(f"the status gives no `present: false` for {name}")
-                                    continue
-                                if None in (control["min"], control["default"]) or control["min"] == control["max"]:
-                                    summary[f"{name}_not_changed"] = "no range, or a fixed range"
-                                    continue
-                                for value in (control["min"], control["default"]):
-                                    changes.append(live_change(app, camera_id, ring, name, value))
-                                    problems.extend(change_problems(changes[-1]))
+                            summary["changes"], found, notes = run_live_changes(
+                                controls, lambda name, value: live_change(app, camera_id, ring, name, value))
+                            problems.extend(found)
+                            summary.update(notes)
                         finally:
                             ring.stop()
             finally:
@@ -157,15 +151,7 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
         summary["problems"] = problems
         write_summary(tmp_path, "T-CAP-78", summary)
     assert not problems, f"{label}: {problems}"
-
-
-def wait_for_detection(app, label, present, timeout_s=120.0):
-    """Detect each 1 s until the camera `label` is (or is not) connected."""
-    deadline = time.monotonic() + timeout_s
-    while (label in app.devices) != present:
-        assert time.monotonic() < deadline, f"the {label} is {'not ' if present else ''}connected after {timeout_s:g} s"
-        time.sleep(1.0)
-        app.detect()
+    assert summary["restore"] in RESTORE_PASSED, f"{label}: the restore: {summary['restore']}"
 
 
 @pytest.mark.parametrize("label", WITH_GENERIC)
@@ -200,15 +186,15 @@ def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, la
                 if summary["differs"] and not STOPPED:
                     summary["second_restore"] = second_restore(
                         "T-CAP-287", label, camera_id, summary["before"],
-                        dict(restore=summary["restore"], differs=summary["differs"], after=summary["after"]))
+                        dict(restore=summary["restore"], differs=summary["differs"]), last=summary["after"])
             if UNPLUG and label != "generic" and not STOPPED:
                 print(f"\nT-CAP-287: unplug the {label}, then plug it in again", flush=True)
-                wait_for_detection(app, label, present=False)
-                wait_for_detection(app, label, present=True)
-                device = dict(app.devices[label], camera_id=app.devices[label]["camera_id"])
+                wait_for_detection(label, present=False)  # the device list only: it activates no camera (L1)
+                device = wait_for_detection(label, present=True)
                 summary["after_replug"], _ = read_state(monkeypatch, label, "T-CAP-287", device, folder)
     finally:
         write_summary(tmp_path, "T-CAP-287", summary)
+    assert summary["restore"] in RESTORE_PASSED, f"{label}: the restore: {summary['restore']}"
     if label == "generic" or not (summary["before"].get("focus") or {}).get("present"):
         return  # the generic camera: its status only; the pass rule is for a camera with a focus control
     assert (summary.get("controls") or {}).get("focus", {}).get("auto") is False, f"{label}: {summary.get('controls')}"
@@ -225,10 +211,10 @@ def test_t_cap_288_gain_search_on_the_cameras(monkeypatch, tmp_path, label, room
     ends `ready` or `too_slow`. Recorded: the trials, the gain trials, the chosen exposure and gain, `add_light`,
     the search time, and `GAIN_TARGET` and `GAIN_CAP_SHARE`, so that the run can set their starting values.
 
-    Readings of the row: the search time is from the first `adjusting` to the first `checking` after it, and its
-    limit is `SEARCH_WAIT_LIMIT_S` (camera-requests.md 1.3b: 20 s, the gain limit of 5 s, two bounded calls and a
-    margin). With `SKELLYCAM_HARDWARE_DARK=1` only the dim part runs, so that no lights-on result comes from a dim
-    room."""
+    Readings of the row: the restore at the close must pass (`check_restore`). The search time is from the first
+    `adjusting` to the first `checking` after it, and its limit is `SEARCH_WAIT_LIMIT_S` (camera-requests.md 1.3b:
+    20 s, the gain limit of 5 s, two bounded calls and a margin). With `SKELLYCAM_HARDWARE_DARK=1` only the dim part
+    runs, so that no lights-on result comes from a dim room."""
     if (room == "dim") != DARK:
         pytest.skip("the dim part needs SKELLYCAM_HARDWARE_DARK=1" if room == "dim" else "a dim-room run")
     search_module = product("skellycam.core.camera.capture.exposure_search")
@@ -269,3 +255,4 @@ def test_t_cap_288_gain_search_on_the_cameras(monkeypatch, tmp_path, label, room
         summary["problems"] = problems
         write_summary(tmp_path, "T-CAP-288", summary)
     assert not problems, f"{label} ({room}): {problems}"
+    assert summary["restore"] in RESTORE_PASSED, f"{label} ({room}): the restore: {summary['restore']}"
