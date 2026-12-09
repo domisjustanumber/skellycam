@@ -359,9 +359,12 @@ class Player implements TakePlayer {
         const drop = target === null ? [] : s.queue.filter(q => q.row < target).slice(0, this.#playing ? -1 : undefined);
         for (const q of drop) q.image.close();
         s.queue = s.queue.filter(q => !drop.includes(q));
-        const space = Math.min(8, Math.max(2, Math.floor(64 / this.#slots.length))) - s.queue.length;
-        if (space <= 0) return [];
+        const limit = Math.min(8, Math.max(2, Math.floor(64 / this.#slots.length)));
         const have = (r: number) => r === s.shownRow || s.undecodable.has(r) || s.queue.some(q => q.row === r);
+        // not playing: a full queue gives up its farthest image for the row that the tile needs
+        if (!this.#playing && s.queue.length >= limit && target !== null && !have(target)) s.queue.pop()!.image.close();
+        const space = limit - s.queue.length;
+        if (space <= 0) return [];
         const rows: number[] = [];
         if (target !== null && !have(target)) rows.push(target);
         const end = this.#take.frameTimes[K - 1];

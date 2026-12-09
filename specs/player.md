@@ -1356,6 +1356,9 @@ same. By Y3 and L6, phase 4 changes it to this tile.
 - Each camera has at most one range read in flight. One read holds the frames that the queue needs, up
   to 4 MiB. The queue holds only real rows; it skips `missing` rows [M9].
 - After a seek, the queue is emptied, and each image in it is closed.
+- When play is off and the queue is full, the player still reads the row that the tile needs. It closes the
+  image of the queue that is farthest from t, to make room. A tile that attaches late gets its image
+  in this way. During play, a full queue gives no read.
 
 ### 9.2 Back-pressure
 
