@@ -40,6 +40,7 @@ These entries are `accepted`.
 | [J83M](entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) | Q1263 to Q1281: the order of work; native capture on Linux and macOS turns on for a system after a full run; the main folder gets merges only | accepted |
 | [J0T5](entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) | Test speed review: Q912 answers for the Phase 2 test lanes (three trade-offs in, three out; five ticked options); the Phase 3 test classifier | accepted |
 | [WAD0](entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md) | Tile labels are `Cam <n> · <name>`; error texts and recording panel keep `Camera <n>` (Q1368) | accepted |
+| [F6Y6](entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md) | Q1355 to Q1363: 21.10 in the counts; a check of the counts of `windows-capture.md`; open-work pointers | accepted |
 
 ### Proposed
 
