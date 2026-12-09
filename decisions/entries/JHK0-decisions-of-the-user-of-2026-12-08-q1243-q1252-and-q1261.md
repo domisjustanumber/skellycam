@@ -29,8 +29,8 @@ The rules:
    During play, the choice of the image stays by time (`specs/player.md` 7.3). The reason of the question: on a
    real take, a paused player showed row k+1 of one camera at frame k, and the 3D data of FreeMoCap for frame k
    comes from row k of each camera. This changes a rule that comes from the file format (SFF-783). It needs a
-   spec change and a check against skellyfileformat before any code. The work comes after items 1 and 2 of step
-   3c, with the same-frame pause of the preview
+   spec change and a check against skellyfileformat before any code. Deferred on 2026-12-08 (Q1342 to Q1350),
+   with the same-frame pause of the preview: the user reconsiders both when the lockstep gate is removed
    ([ADR-7HA2](7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md)).
 
 4. **Q1291.** Two tests show that the stall watch does not end a camera. The options were: (a) the two tests run
