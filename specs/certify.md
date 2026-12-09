@@ -2966,14 +2966,16 @@ The native control tests are written after the release 2.0.0 pre, not before. Th
 The auto focus step of 5.4.1 is the one exception: it comes before the push for the end-to-end test of the user
 [U Q1421, [ADR-4E3A](../decisions/entries/4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rule 4].
 
-#### 5.4.1 The auto focus step [U Q1419, Q1421 to Q1423; P]
+#### 5.4.1 The auto focus step [U Q1419, Q1421 to Q1423, Q1468 to Q1471; P]
 
 Status: specified, not built. The user decided the purpose and the result rule
 ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
 rule 7; [ADR-4E3A](../decisions/entries/4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and
-5). Each other rule of this section is a proposed choice of the agent: the mark [C8GP n] is item n of
-[ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md). The tests are T-CERT-265 to
-T-CERT-279 (section 17).
+5). On 2026-12-09 the user also decided the place, the restore at once, the stop rule, the notice, the stop of the
+run in the step and the gate (Q1468 to Q1471,
+[ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md)).
+Each other rule of this section is a proposed choice of the agent: the mark [C8GP n] is item n of
+[ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md). The tests are T-CERT-265 to T-CERT-283 (section 17).
 
 **The question [U Q1419].** Does the image of a camera model blur when auto focus goes off at the focus value that
 the camera reports? When it blurs, the value that the camera reads with auto focus on is not the lens position. A
@@ -2986,32 +2988,42 @@ sharpness; the Kiyo Pro does not (sharpness 1612 before, 524 after, with the rea
 
 | Check | Test | Result |
 |---|---|---|
-| `<label>:auto-off:af` | The product turns auto focus off at the value that the camera read. | `pass` when the status after the write gives focus `auto: false` at the value written. `fail` with `auto-not-off` when it gives `auto: true`, with `readback-differs` when it gives `auto: false` at another value. A product failure code of the camera during the write gives `fail` with that code (B1, 3.6.1). The `not-run` reasons of the table "Which camera gets a write". |
-| `<label>:control:autofocus` | The sharpness with auto focus on, and with auto focus off at the value that the camera read. | `pass` when the step measured both sharpness values [U Q1422]. A blur is a fact of the model in `focus_read_true`. It is never a `fail`, and it does not make the `full` run fail [U Q1422]. A product failure code of the camera after the write gives `fail` with that code (B1). `not-run` with `prior-check-failed` when `auto-off:af` is not `pass`, with `no-frame` when step 4 got no 30 frames, and with the reasons of the table below. |
+| `<label>:auto-off:af` | The product turns auto focus off at the value that the camera read. | `pass` when the status after the write gives focus `auto: false` at `focus_value`. `fail` with `auto-not-off` when it gives `auto: true`, with `readback-differs` when it gives `auto: false` at another value. A product failure code of the camera under test in steps 1 and 2 gives `fail` with that code (B1, 3.6.1). The `not-run` reasons of the table "Which camera gets a write". |
+| `<label>:control:autofocus` | The sharpness with auto focus on, and with auto focus off at the value that the camera read. | `pass` when the step measured `sharpness_auto` and `sharpness_off` [U Q1422]. A blur is a fact of the model in `focus_read_true`. It is never a `fail`, and it does not make the `full` run fail [U Q1422]. A product failure code of the camera under test in steps 3 to 6 gives `fail` with that code (B1). `not-run` with `prior-check-failed` when `auto-off:af` is not `pass`, with `no-frame` when step 4 got no 30 frames, and with the reasons of the table below. |
 
 Neither check is in a group of 3.4 or in a gate of 11.3. Thus neither changes the summary item or the gate of a
-model (3.4: a check of a `full` camera block is its own row) [C8GP 2]. The one exception is a product failure
-code: B1 (3.6.1) applies. A hang, a stall or a crash in the step makes the model item `fail`, `live-at-close`
-`not-run` (`prior-failure` after a wedge code, else `prior-check-failed`), and `<model>:gate:no-hang` `fail`. The focus slider of the UI makes the same call, so a hang there
-is a fault of the product path of that model [C8GP 3].
+model with its own result (3.4: a check of a `full` camera block is its own row) [C8GP 2]. **A hang in the step [U
+Q1470].** A blur never blocks a model, and a failed check of the step (`auto-not-off`, `readback-differs`) does not
+block either: 11.3 keeps "a failed gain or focus does not block" [U]. A product failure code of the camera under
+test follows B1 (3.6.1): the model item is `fail`, and a hang, a crash or a stall at the focus write fails
+`<model>:gate:no-hang`.
 
-**Level, phase and place [C8GP 4].**
+**Level, phase and place [U Q1471; C8GP 3].**
 
 - Level `full` only. One camera of each model (5.1): a second unit of a model gets no row.
-- Phase F, after each other check of phase F. It is the last step that writes to a camera through a product
-  session. It adds no open: it uses the cameras that the session has open, after the take of 4.5 and its checks,
-  and before the close step. Each open is a stream start, and stream starts are the known cause of a Kiyo Pro
-  wedge (8.1). In the run of today the session child holds the one product session of the run. The step runs there,
-  after the rows of the take and of the clock, and before `live-at-close` starts. When the other checks of phase F
-  are built, the step stays the last step of the last product session that holds the camera.
+- The step is the last step of the last product session that holds the camera. Thus it comes after each other
+  check of phase F that writes to that camera through a product session. It adds no open: it uses the cameras that
+  the session has open, after the take of 4.5 and its checks, and before the close step. Each open is a stream
+  start, and stream starts are the known cause of a Kiyo Pro wedge (8.1). In the run of today the session child
+  holds the one product session of the run, so the step runs there, after the rows of the take and of the clock.
+- `live-at-close` keeps its window: from the end of the take checks of the camera to the end of the close (3.6.2).
+  The step runs inside that window. A camera that leaves during the step of another camera gets its B1 row on its
+  own `live-at-close`, as after the take rows (Q646), never on one of its focus checks; its focus checks are then
+  `not-run` with `prior-failure` or `prior-check-failed`; the stop rule does not count it. The progress message
+  of `live-at-close` comes after the step.
 - One camera at a time. The other cameras of the group keep their stream and get no call. The order is the order
   of the run, with each Kiyo Pro last: the USB id `1532:0e05`, or with no USB ids the words `Kiyo Pro` in its name
   (as 10.8).
 - The exposure stays as the take had it (manual -8, 4.3; the own auto exposure of a camera with no manual
-  exposure). A live focus change starts no rate check (cap 11.5.4), so the camera stays `ready` or `too_slow`.
+  exposure). A live focus change starts no rate check (cap 11.5.4), so the state stays `ready` or `too_slow`.
+- **The plan** (C 5.8 rule 1). On a backend whose capture source takes no focus write, the plan has neither check,
+  and the run writes no row of them: today Linux and macOS, where the session uses the OpenCV source
+  (`takes_focus_gain` false, cap 11.5.1; `_native_capture` of `run.py`). Windows always uses Media Foundation in a
+  run (2.1). The checks come on Linux and macOS with a native source that takes the focus write [C8GP 4].
 
-**Which camera gets a write [U Q1423; C8GP 5].** Before each write, the step reads the status of the camera (cap
-8.4). The read makes no camera call. The first row that applies gives the result of both checks:
+**Which camera gets a write [U Q1423; C8GP 5].** Before step 1, the step reads the status of the camera (cap 8.4)
+and the first "before" values of the run (8.3, `focus_before_auto`). The reads make no camera call. The first row
+that applies gives the result of both checks:
 
 | The camera | Write | Both checks |
 |---|---|---|
@@ -3019,54 +3031,75 @@ is a fault of the product path of that model [C8GP 3].
 | Left the run (B1), or its state is not `ready` or `too_slow` | none | `not-run` `prior-check-failed` |
 | The step stopped at an earlier camera (the stop rule below) | none | `not-run` `focus-step-stopped` |
 | `controls.focus.present` is false | none | `not-run` `control-absent` |
-| `controls.focus.settable` is false: a source with `takes_focus_gain` false (cap 11.5.1), for example the OpenCV source | none | `not-run` `focus-not-settable` |
-| Focus reads `auto: false`, and `auto_supported` is false or the range has `min` equal to `max` (manual or fixed focus only) | none | `not-run` `no-auto-focus` |
-| Focus reads `auto: false` in each other case | none | `not-run` `auto-off-as-found` [U Q1423] |
-| Focus reads `auto: true` | after step 1 | the steps below |
+| `controls.focus.settable` is false: a source with `takes_focus_gain` false that the plan did not know (a source factory) | none | `not-run` `focus-not-settable` |
+| `auto_supported` is not true (false, or `null` with no range), or the range has `min` equal to `max`. The request `focus: "auto"` of the product makes no call then (cap 11.5.4), so step 5 could not restore | none | `not-run` `no-auto-focus` |
+| Focus reads `auto: false` now, or `focus_before_auto` of the run is not true | none | `not-run` `auto-off-as-found` [U Q1423] |
+| Focus reads `auto: true`, and `focus_before_auto` is true | after step 1 | the steps below |
 
-The step never switches auto focus on for a camera that it found with auto focus off [U Q1423]. A failed check of
-another kind on the camera (for example a settings check or a take check) does not stop the step: it does not
-touch focus [C8GP 6].
+A `too_slow` camera gets the step: it still gives frames, and the product takes a live focus change in that state
+(cap 11.5.4). The step never switches auto focus on for a camera that it found with auto focus off [U Q1423]. A
+failed check of another kind on the camera (for example a settings check or a take check) does not stop the step:
+it does not touch focus [C8GP 6].
 
-**The steps [C8GP 7].** Each wait has its own limit. "The next frames" are the frames that the ring of the camera
-gets after the start of the wait (4.4).
+**The steps [C8GP 7].** "The next frames" are the frames that the ring of the camera gets after the start of the
+wait (4.4). Each wait has its own limit.
 
 1. **Measure A, auto focus on.** The next 30 frames that decode, from at most 90 frames, in at most 5 s.
    `sharpness_auto` is the mean, over the 30 frames, of the variance of a Laplacian of the gray frame at 1/8 size
    (`cv2.IMREAD_REDUCED_GRAYSCALE_8`, then `cv2.Laplacian` with `cv2.CV_64F`): the measure of T-CAP-77. `luma_mean`
-   is the mean grey value of the same frames (4.6). The camera has had auto focus since its open, so the lens has
-   settled. With fewer than 30 frames, both checks are `not-run` `no-frame`. Then the scene rules below apply.
-   After a `not-run` of this step, the step makes no write.
-2. **The write.** `v` is `controls.focus.value` of the last status read (the control thread reads each second,
-   cap 11.4). The step sends one live change through the product, as a move of the focus slider of the UI:
-   `create_or_update_camera_group` with `focus: v` for this camera (cap 11.5.4). The product makes one bounded
-   call (cap 6.6, 5 s) with `ControlSetting(auto=False, value=v)` and updates the status. Certify waits at most
-   10 s for the apply, then reads the status. `auto-off:af` takes its result from that read. When it is not
-   `pass`, `control:autofocus` is `not-run` `prior-check-failed`. The step then goes to step 5 when the status
-   gives `auto: false`, and it ends for this camera when the status gives `auto: true` (nothing to restore).
-3. **Settle.** The next 30 frames (about 1 s at 30 fps), in at most 5 s. The lens moves to `v`.
+   is the mean grey value of the same frames (4.6). With fewer than 30 frames, both checks are `not-run`
+   `no-frame`. Then the scene rules below apply. After a `not-run` of this step, the step makes no write.
+2. **The write.** Certify waits 2.2 s after the end of step 1, then reads the status: the control thread reads the
+   controls each second (cap 11.4), and auto focus can move the lens
+   ([ADR-01TC](../decisions/entries/01TC-t-cap-78-goes-back-to-auto-focus-for-a-camera-opened-with-auto-focus-on.md)).
+   The status has no time of its read, so this read can still be older when the control thread is busy [NV]. `v`
+   is `controls.focus.value` of that read. When `v` is `null`, both checks are `not-run` `no-focus-value`, with no
+   write. Else `focus_value` is `v` on the step grid of the range (the nearest value, `grid_value` of the product):
+   the product sets that value and gives `control_value_clamped` when it differs from `v` (cap 11.5.4). The step
+   sends one live change through the product, as a move of the focus slider of the UI:
+   `create_or_update_camera_group` with `focus: v` for this camera. The product makes one bounded call (cap 6.6,
+   5 s) with `ControlSetting(auto=False, value=focus_value)`, then updates the status. Certify then reads the status.
+   `auto-off:af` takes its result from that read. When it is not `pass`, `control:autofocus` is `not-run`
+   `prior-check-failed`, and the step goes to step 5.
+3. **Settle.** The next 30 frames (about 1 s at 30 fps), in at most 5 s. The lens moves to `focus_value`.
 4. **Measure B, auto focus off.** As step 1: `sharpness_off`. With fewer than 30 frames, `control:autofocus` is
    `not-run` `no-frame`. The step goes on to step 5 in each case.
-5. **The restore at once.** One live change with `focus: "auto"`: the button "Auto" of the UI, which makes the call
-   of the restore in one bounded call (cap 11.5.4;
+5. **The restore at once.** Step 5 runs after each write that the product answered, also when the status after
+   the write gives `auto: true`: that status can be older than the write. One live change with `focus: "auto"`:
+   the button "Auto" of the UI, which makes the call of the restore in one bounded call (cap 11.5.4;
    [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
-   rule 8). Certify waits at most 10 s for the apply, then reads the status. When the status gives `auto: true`,
-   the step goes to step 6. Else (`auto: false`, or an error): certify makes no other focus call to this camera.
-   The close of the product restores it one more time (cap 11.5.3), and the stop rule applies.
+   rule 8). The product makes no call when its own read gives `auto: true`. Certify then reads the status. When it
+   gives `auto: true`, the step goes to step 6. Else certify makes no other focus call to this camera, the close of
+   the product restores it one more time (cap 11.5.3), and the stop rule applies.
 6. **Measure C, auto focus on again.** The next 60 frames are skipped (about 2 s: the camera finds its focus
-   again), in at most 5 s. Then as step 1: `sharpness_auto_again`. No rule reads it. It is a fact of the report: it
-   shows whether the camera focuses again after the restore ([NV] in [`windows-capture.md`](windows-capture.md)
-   11.5.7), and whether the scene changed during the step.
+   again), in at most 5 s. Then as step 1: `sharpness_auto_again`. It shows whether the camera focuses again after
+   the restore ([NV] in [`windows-capture.md`](windows-capture.md) 11.5.7), and whether the scene changed.
 
-After each step, the scan of 2.3 and B1 runs for the camera, with the running check: `auto-off:af` in steps 1 and
-2, `control:autofocus` in steps 3 to 6.
+After each step, the scan of 2.3 and B1 runs for each camera of the group, with the running check of the camera
+under test (`auto-off:af` in steps 1 and 2, `control:autofocus` in steps 3 to 6) and `live-at-close` for each
+other camera.
 
-**The flag [U Q1422; C8GP 8].** `focus_read_true` is true when `sharpness_off` is at least `sharpness_ratio_min`
-times `sharpness_auto`, else false. `sharpness_ratio_min` is 0.8: the note rule of T-CAP-77 [A, not calibrated]. The
-flag is only on a `pass` row of `control:autofocus`.
+**The waits [C8GP 8].** The control thread of a camera makes its calls one at a time: a control read can take up
+to 5 s before the set, and the set up to 5 s (cap 6.6, 11.4). The product waits at most 30 s for the answer of the
+camera process to an apply (`PARENT_WAIT_LIMIT_S`). Then it gives up: the camera is `failed` with `open-failed`
+and closes, and its close restores when no control call is stuck (cap 11.5.4). Thus:
 
-**The scene [C8GP 9].** The step asks the person for no setup (C 5.6 item 4). It uses the scene and the light of the
-rest of the run. A scene with too little detail cannot show a blur, so step 1 judges the scene before the write:
+- Certify waits for the apply call itself, at most 35 s. It does not cancel the apply. A give-up of the product
+  is a product failure code of the camera under test: B1, and the stop rule.
+- When the apply call does not end in 35 s (a fault of the product), the running check is `fail` `timed-out`,
+  certify makes no further call to this camera, the close of the session restores it, and the stop rule applies.
+- No limit of the step cuts step 5. The sum of the waits for one camera is at most 100 s (2.2 s, four sets of
+  frames of 5 s, two applies of 35 s, and margin). The time limit of the session child grows by 100 s for each
+  camera of the step (9.3). A stop of the run in the step follows Q1469 (below).
+
+**The flag [U Q1422; C8GP 9].** `focus_read_true` is true when `sharpness_off` is at least `sharpness_ratio_min`
+times `sharpness_auto`, else false. It is `null` when `sharpness_auto_again` is `null` or below
+`sharpness_ratio_min` times `sharpness_auto`: auto focus did not find the lens position again, or the scene moved,
+so the step cannot tell a blur from a change. `sharpness_ratio_min` is 0.8: the note rule of T-CAP-77 [A, not
+calibrated]. The flag is only on a `pass` row of `control:autofocus`.
+
+**The scene [C8GP 10].** The step asks the person for no setup (C 5.6 item 4). It uses the scene and the light of
+the rest of the run. Step 1 judges the scene before the write:
 
 | After step 1 | Both checks |
 |---|---|
@@ -3074,15 +3107,14 @@ rest of the run. A scene with too little detail cannot show a blur, so step 1 ju
 | `luma_mean` above `bright_luma` (230, 4.6) | `not-run` `too-bright` |
 | `sharpness_auto` below `sharpness_floor` (100) [A, not calibrated] | `not-run` `too-little-detail` |
 
-When only `sharpness_off` is low, that is the blur: the row is `pass` with `focus_read_true` false. A scene that
-changes between step 1 and step 4 (for example a person who moves) can give a false flag. Then
-`sharpness_auto_again` is far from `sharpness_auto`. One run gives a fact of one camera, one system and one scene.
+When only `sharpness_off` is low, that is the blur: the row is `pass` with `focus_read_true` false. One run gives a
+fact of one camera, one system and one scene.
 
-**Numbers [C8GP 10].**
+**Numbers [C8GP 11].**
 
 | Check | Numbers |
 |---|---|
-| `<label>:auto-off:af` | `focus_value` (`v`); fail: `readback_auto`, `readback_value` |
+| `<label>:auto-off:af` | `focus_value`; fail: `readback_auto`, `readback_value` |
 | `<label>:control:autofocus` | `focus_read_true`, `sharpness_auto`, `sharpness_off`, `sharpness_auto_again` (`null` when step 6 did not run), `luma_mean`; a `not-run` of step 1: only the numbers that step 1 measured |
 
 Each sharpness has 4 significant digits (C 5.8 rule 6). `details.limits` of `full` holds `sharpness_floor` and
@@ -3090,59 +3122,94 @@ Each sharpness has 4 significant digits (C 5.8 rule 6). `details.limits` of `ful
 such a value is not in `numbers` beside its inputs. The user asked for the flag and both numbers in the report [U
 Q1422], so the row keeps them.
 
-**Safety [C8GP 11].**
+**Safety [C8GP 12].**
 
-- The write is one control write of the value that the camera reported, inside its range: the product sets a
-  value outside the range at the nearest value of the range (cap 11.5.4). The focus slider of the UI and the
-  restore of the product make the same call. No case is known where such a write damaged a camera. On the Windows
-  machine of the owner, T-CAP-77 made this write 4 times on the Kiyo Pro, and on the C930e and the C922, with no
-  wedge and with each restore `ok` (M-CAP-7). Each other camera and system: [NV].
+- The write is one control write of the value that the camera reported, on the grid of its range (cap 11.5.4).
+  The focus slider of the UI and the restore of the product make the same call. No case is known where such a
+  write damaged a camera. On the Windows machine of the owner, T-CAP-77 made this write 4 times on the Kiyo Pro,
+  and on the C930e and the C922, with no wedge and with each restore `ok` (M-CAP-7). Each other camera and system:
+  [NV].
 - The step adds no open, so it adds no stream start.
 - Each call of the product is bounded (cap 6.6, 5 s). When a focus call does not return, the product gives `hung`,
-  ends the camera process hard and makes no further call. Its restore record on disk keeps the "before" state
-  (cap 11.5.2 item 7, 11.5.3 item 5). Certify gives the running check `fail` `hung` with the failure facts (3.5.3).
-  The camera is wedged (2.3): no further call in the run, `prior-failure` for its later checks, and phase G gives
-  `camera-wedged` with its notice "please replug".
-- Each wait of certify has a limit: 10 s for an apply, 5 s for a set of frames. When the apply wait ends with no
-  answer, the running check is `fail` `timed-out`, certify makes no further call to this camera, and the close of
-  the session restores it (cap 11.5.3). The time limit of the step for one camera is 45 s [A, not calibrated]. The
-  time limit of the session child grows by 45 s for each camera of the step (9.3).
-- **The stop rule [C8GP 12].** After a product failure code, a `timed-out` or a failed restore in step 5 on one
-  camera, the step makes no write to a later camera. The two checks of each later camera are `not-run`
-  `focus-step-stopped`. This follows the rule of the owner for the hardware tests: after a restore that fails,
-  stop ([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule
-  8). The Kiyo Pro is last, so its wedge stops no other camera.
+  ends the camera process hard and makes no further call. Certify gives the running check `fail` `hung` with the
+  failure facts (3.5.3). The camera is wedged (2.3): no further call in the run, `prior-failure` for its later
+  checks, and phase G gives `camera-wedged` with its notice.
+- **No restore record in a certify run.** The session child makes `CameraGroupManager` with no `restore_store`
+  (`run.py`, `_session_child`; the default `None` in `camera_group_manager.py`). Only the app server gives a folder.
+  Thus a certify run keeps the restore record of a camera in memory only, and a later open of SkellyCam does not
+  repair a focus that a certify run left off ([`windows-capture.md`](windows-capture.md) 11.5.3 item 9). The notice below is enough for
+  now [U Q1468]. A restore record on disk for a certify run is later work, with the record of Q608 (8.3): not built.
+- **The focus notice [U Q1468; C8GP 13].** Each camera whose focus the step wrote, and for which certify has no later
+  status with `auto: true` (from step 5) and no close restore with a good read-back, gets the notice
+  `camera-focus-off` (a notice code of skellycam, C 5.4; section 15): "Camera <name>: auto focus is still off after the run. Open it in SkellyCam and
+  press Auto in the Focus row, or unplug it and plug it in again." It comes in addition to the notice of its
+  cleanup row. [NV] that a replug turns auto focus on again (T-CAP-287).
+- **The stop rule [U Q1471; C8GP 14].** After a product failure code of the camera under test, a `timed-out` or a failed
+  restore in step 5, the step makes no write to a later camera. The two checks of each later camera are `not-run`
+  `focus-step-stopped`. The rule of the owner for the hardware tests is the model for it, as an analogy only
+  ([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 8).
+  The later phases make no focus write, so they do not skip such a camera. The Kiyo Pro is last, so its wedge stops
+  no other camera.
 
-**The state of the camera after each end [C8GP 13].** "Before" is the state at the first open of the run: auto
-focus on (the step writes only to such a camera).
+**A stop of the run in the step [U Q1469; C8GP 19].** A cancel, an abandon, Ctrl-C (9.3.1) or the end of the budget in
+steps 2 to 5 first switches auto focus on again, and only then stops. Auto focus is off in that window, so the
+window is treated as the close of a group (9.3, "the close of the group is never cut"):
+
+- The session tells the caller when step 2 starts and when step 5 ends. In that window the caller defers the kill
+  of a stop, at most `FOCUS_RESTORE_LIMIT_S` (11 s: a control read and a set of 5 s each, and 1 s) from the stop
+  [A, not calibrated]. A stop that came in the window stays a stop for the report.
+- The session sends a message to the caller at the end of each step, and it learns the stop from the answer (a
+  refused `begin`, 9.3.1 rule 6). It then skips steps 3 and 4, and it runs step 5 at once. A write
+  that is in its apply ends first. Step 6 does not run. `control:autofocus` is `not-run` `cancelled` (`over-budget`
+  for the budget); `auto-off:af` keeps its result when it has one.
+- When step 5 gives `auto: true`, the step ends, so the camera has no step running, and phase G gives it the plain
+  open of 8.3. Else, at the limit the caller kills the session child with its tree: the camera has a step running,
+  phase G does not open it (8.3), and it gets `camera-not-restored` with its notice and `camera-focus-off`.
+- A stop in step 1 or step 6 stops at once, as before: auto focus is on.
+
+This is in tension with C 2.4: "the caller stops the running check at once". The stop waits at most 11 s, for the
+same reason as the close of a group: a kill in that window leaves a control of the camera changed.
+
+**The state of the camera after each end [C8GP 15].** "Before" is the state at the first open of the run: auto
+focus on (the step writes only to such a camera). "Off at `focus_value`" means: manual focus at `focus_value`
+until the person presses "Auto" in the Focus row of SkellyCam, or replugs the camera ([NV] that a replug resets
+focus, T-CAP-287). A later open of SkellyCam does not repair it (no restore record, above).
 
 | End | Focus of the camera after the run | The report |
 |---|---|---|
-| A `not-run` before step 2 | As found: the step wrote nothing. | no cleanup row |
-| `auto-off:af` `fail` with the status `auto: true` | Auto focus on: the write did not take. | no cleanup row |
+| A `not-run` before the write | As found: the step wrote nothing. | no cleanup row |
 | Steps 2 to 6 with no fault | Auto focus on after step 5. The close of the product restores the state found one more time (cap 11.5.3). | no cleanup row |
-| Step 5 fails, and the close restores | Auto focus on (the close restore). | no cleanup row |
-| Step 5 fails, and the close restore fails | Auto focus off at `v`, until the next open and close of the camera in SkellyCam (the restore record, cap 11.5.3 item 9). | `release:<label>` `camera-not-restored` and its notice (8.3) |
-| A hang, a crash or a removal in steps 2 to 6 | Auto focus off at `v`, until a replug, or until the next open and close in SkellyCam reads the record ([NV] that a replug resets focus: T-CAP-287). | `release:<label>` `camera-wedged` and its notice |
-| A stall in steps 2 to 6 | The product does not restore after a stall (B1). Auto focus off at `v`, until the next open and close in SkellyCam. | `release:<label>` `camera-not-restored` and its notice |
-| A cancel or Ctrl-C (9.3, 9.3.1) in steps 1 to 6 | The caller kills the session child with its tree, so no restore runs. The camera had a step running, so phase G does not open it again (8.3). Auto focus off at `v` (after step 2) until the next open and close in SkellyCam. | `release:<label>` `camera-not-restored` and its notice |
-| A time-out of the session child | The camera process sees the dead server after 10 s and restores at its close (9.3). Phase G judges the camera again. | as phase G finds it |
+| Step 5 fails, and the close restores with a good read-back | Auto focus on. | no cleanup row |
+| Step 5 fails, and the close restore fails | Off at `focus_value`. | `release:<label>` `camera-not-restored`, its notice, and `camera-focus-off` |
+| A hang, a crash or a removal in steps 2 to 6 | Off at `focus_value`. | `release:<label>` `camera-wedged`, its notice, and `camera-focus-off` |
+| A stall in steps 2 to 6 | The product does not restore after a stall (B1). Off at `focus_value`. | `release:<label>` `camera-not-restored`, its notice, and `camera-focus-off` |
+| A stop (cancel, abandon, Ctrl-C, budget) in steps 2 to 5, and step 5 gives `auto: true` in 11 s [U Q1469] | Auto focus on. Phase G gives the plain open (8.3). | as phase G finds it; no `camera-focus-off` |
+| A stop in steps 2 to 5, and step 5 does not give `auto: true` in 11 s | The caller kills the session child with its tree: no restore. Phase G does not open the camera (8.3). Off at `focus_value`. | `release:<label>` `camera-not-restored`, its notice and `camera-focus-off` |
+| A stop in step 1 or step 6 | As found (step 1) or auto focus on (step 6). The camera had a step running, so phase G does not open it (8.3). | `release:<label>` `camera-not-restored` and its notice |
+| A time-out of the session child in steps 1 to 6 | The camera process sees the dead server after 10 s and restores at its close (9.3), but certify does not see that read-back. The camera had a step running, so phase G does not open it, and it is `not-restored` (8.3, ADR-X8XE question 6). | `release:<label>` `camera-not-restored` and its notice; after the write also `camera-focus-off` |
 | The caller dies | The session child closes its group in 15 s, and the close restores (9.3). | no report |
-| A kill of the whole process tree | No restore. The next open and close in SkellyCam reads the record. | no report |
+| A kill of the whole process tree | No restore. Off at `focus_value`. | no report |
 
-**Time [C8GP 14].** About 8 s for each camera that gets a write: step 1 1 s, the write and its status 1.5 s, step 3
-1 s, step 4 1 s, step 5 1.5 s, step 6 3 s. At most 45 s. A camera with no write adds less than 1 s (16).
+**Time [C8GP 16].** About 11 s for each camera that gets a write: step 1 1 s, the wait for a fresh read 2.2 s, the
+write and its status 1.5 s, step 3 1 s, step 4 1 s, step 5 1.5 s, step 6 3 s. At most 100 s. A camera with no
+write adds less than 1 s (16).
 
-**Linux and macOS [NV].** On the OpenCV source of today (`takes_focus_gain` false), both checks are `not-run`
-`focus-not-settable`. With the native sources ([`unix-capture.md`](unix-capture.md) 4.3.5, 4.4.6), these facts are
-[NV]: the focus write and its read-back, the call `focus: "auto"` and the restore, and whether the value that a
-camera reads with auto focus on is its lens position. A report of this step settles each one. This Windows machine
-cannot verify them (AGENTS.md, "Other systems only through certify").
+**Risks of the plan [C8GP 17].** When the step is built, `risks` of the plan of `full` gets this sentence (8.4,
+3.6.4): "The full run turns off the auto focus of each camera for a few seconds and turns it on again. If a camera
+stops answering at that moment, its auto focus can stay off until you press Auto in SkellyCam or replug the
+camera."
 
-**Not built.** Until its code comes, `<label>:auto-off:af` stays in `details.not_built`, and
-`<label>:control:autofocus` is in the list of check names with `built: false` (3.1). The build adds both rows in
-one commit, and T-CERT-121 then no longer names `control:autofocus` as dropped. The record of checked models (2.5)
-does not read either check [C8GP 15].
+**Linux and macOS [NV].** Today neither check is in the plan there (the OpenCV source). With a native source
+([`unix-capture.md`](unix-capture.md) 4.3.5, 4.4.6), these facts are [NV]: the focus write and its read-back, the
+call `focus: "auto"` and the restore, and whether the value that a camera reads with auto focus on is its lens
+position. A report of this step settles each one. This Windows machine cannot verify them (AGENTS.md, "Other
+systems only through certify").
+
+**Not built.** Until the code comes, `<label>:auto-off:af` stays in `details.not_built`, and
+`<label>:control:autofocus` is in the list of check names with `built: false` (3.1). A known gap: 3.6.1 puts each
+check with no code in `details.not_built`, but the code of today leaves `control:autofocus` out of it, and
+T-CERT-121 asserts that. The build adds both rows in one commit, and T-CERT-121 then no longer names
+`control:autofocus` as dropped. The record of checked models (2.5) does not read either check [C8GP 18].
 
 ### 5.5 Start-up times and timestamps
 
@@ -3340,7 +3407,10 @@ sentences of the risks in `risks` [C 2.6]. The app shows them at the one consent
 > until it is unplugged and plugged in again. The run puts back the settings of each camera at the end.
 
 On macOS, `risks` also holds: "The last part of the full run sends direct USB requests to each camera
-model and can make a camera stop until it is replugged." (the probes A5 to A8 of 10.7). The plan of a
+model and can make a camera stop until it is replugged." (the probes A5 to A8 of 10.7). When the auto focus step
+of 5.4.1 is built, `risks` of `full` also holds its sentence, and the consent shows it: "The full run turns off the
+auto focus of each camera for a few seconds and turns it on again. If a camera stops answering at that moment, its
+auto focus can stay off until you press Auto in SkellyCam or replug the camera." The plan of a
 quick run has an empty `risks` list [C 2.6].
 
 ## 9. The plan, cancel, privacy, cleanup
@@ -3435,7 +3505,8 @@ Quick: section 4.7. Full: section 16.
   take its length plus 30 s; a self-check 40 s; `system:disk` 60 s; the benchmark 45 s; phase G 20 s
   for each camera; a probe child of 10.7: the listing 15 s, a JPEG probe 60 s, a control probe 60 s,
   an endpoint-0 probe 90 s, the device-open probes 20 s each; a probe child of 10.8 30 s with no message, 300 s in
-  all and 60 s for its start [A, not calibrated]. A child over its
+  all and 60 s for its start; when it is built, the auto focus step of 5.4.1 adds 100 s for each camera of the step
+  to the limit of the session child [A, not calibrated]. A child over its
   limit gives `fail` with `timed-out` [C 2.5].
 - A check that cannot start because the time limit of the level was used up is `not-run` with the
   common code `over-budget` [C 5.3].
@@ -3448,6 +3519,8 @@ Quick: section 4.7. Full: section 16.
 - The git read of a source checkout (3.5.16) comes after the run, in `_report`, outside the budget. It adds at most
   11 s to each bound above: a deadline of 10 s and about 1 s to kill the process tree of git. After a cancel or an
   abandon, certify does not read git [A, QW2Z].
+- The auto focus step of 5.4.1 is never cut in steps 2 to 5 [U Q1469]: the caller defers the kill of a stop until
+  step 5 ended, at most 11 s from the stop (5.4.1, "A stop of the run in the step").
 - The close of the group is never cut [A]. When the session starts the close of its camera group, it tells the
   caller. From then on the caller applies no budget stop and no cancel kill until the close ended or the close limit
   passed: 5 s + 8 s for each camera, from the bounds of the product close (a join of 3 s, a terminate and 3 s, a
@@ -4780,7 +4853,9 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   The gate of a model on Linux and macOS is a fixed list of named checks of a `full` run at the base mode only
   (`<base>`, 720p at 30) [U]. Since 2026-12-08 it decides whether a model passes or fails in a full run, and one
   model that passes turns the system on (above) [J83M 7]. The summary item plays no part.
-  Failed gain and focus checks do not block: the control is then absent in the UI [U]. Since 2026-12-08 the
+  Failed gain and focus checks do not block: the control is then absent in the UI [U]. A hang, a crash or a stall
+  at a focus write of the auto focus step (5.4.1) is not a failed check: it fails `<model>:gate:no-hang` [U Q1470,
+  [ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md)]. Since 2026-12-08 the
   exposure read-back is part of the turn-on of a model (above) [YR30 6]. Each
   gate step is a roll-up check of the model [C 3.4], `<model>:gate:<step>`, with `module` = the model
   name. It runs no test of its own. It is `pass` only when each check that it requires is `pass` for
@@ -5126,7 +5201,8 @@ of a product failure gives the product code as its reason, with one exception: t
 | `no-frame` | light-dependent checks | The check got no frame, or no ratio, to judge its brightness (4.6, 20.7) [U Q818]. |
 | `readback-differs`, `setting-reverted`, `no-image-effect`, `control-failed`, `exposure-not-applied` | settings and control checks | A set value reads back different; it changed back later; the image did not change; the set call failed; a set exposure did not apply. |
 | `control-absent` | control checks | The camera has no such control. |
-| `no-auto-focus`, `auto-off-as-found`, `focus-not-settable`, `too-little-detail`, `focus-step-stopped` | `<label>:auto-off:af`, `<label>:control:autofocus` (5.4.1), not built | The camera has manual or fixed focus only; the camera had auto focus off before the step, so the step wrote nothing [U Q1423]; the source of the camera does not set focus; the image with auto focus on has too little detail to show a blur; the step stopped at an earlier camera after a fault there. Each is `not-run`. |
+| `no-auto-focus`, `auto-off-as-found`, `focus-not-settable`, `no-focus-value`, `too-little-detail`, `focus-step-stopped` | `<label>:auto-off:af`, `<label>:control:autofocus` (5.4.1), not built | The camera has no auto focus that SkellyCam can turn on again (`auto_supported` not true, or a fixed focus); the camera had auto focus off now or at the first open of the run, so the step wrote nothing [U Q1423]; the source of the camera does not set focus; the status gives no focus value to write; the image with auto focus on has too little detail to show a blur; the step stopped at an earlier camera after a fault there. Each is `not-run`. |
+| `camera-focus-off` | notice [C 3.8], 5.4.1, not built | The auto focus step turned auto focus off, and the run saw no read-back of auto focus on again. Text: "Camera <name>: auto focus is still off after the run. Open it in SkellyCam and press Auto in the Focus row, or unplug it and plug it in again." |
 | `no-native-jpeg`, `jpeg-damaged`, `jpeg-size-differs` | `native-jpeg` | skellycam encoded the frames; a frame is damaged; its size is not the size of the mode. |
 | `wrong-reason` | `<label>:in-use` | The product gave a failure that is not "in use". |
 | `not-refused` | `<label>:in-use`, `<label>:in-use:other-program` | The product opened a camera that another process holds (`shared`). The product did not stop the sharing (20.2). |
@@ -5186,7 +5262,7 @@ of cap 10.2 about 2.5 s at 30 and 1.3 s at 60):
 | F | Two 60 fps modes and the sweep at 60 | 18 |
 | F | The Auto search after the change to 60 | 8 [NV] |
 | F | Five cycles | 10 |
-| F | The auto focus step of 5.4.1, for a camera with auto focus on (no open) | 8 [NV] |
+| F | The auto focus step of 5.4.1, for a camera with auto focus on (no open) | 11 [NV] |
 | G | Plain open | 2 |
 | | Start and end of the camera block children | 6 |
 | | Sum | about 100 |
@@ -5536,21 +5612,25 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-262 | 3 OS, no camera [C 5.7; P, 3.1, 3.7] (`skellycam/tests/certify/test_certify_check_list.py`). The list `specs/certify-checks.yaml`, a fake run at each level, and each name that the code can write at each level on each backend: `planned_checks`, the names of `not_built`, the cleanup rows, `<label>:not-reached`, `session:exit` and the names of the OpenCV block, with a camera of each kind (a mode of `<base>`, no `<base>`, a phone). | The file has the top-level key `checks` and the form of 3.1; each name is unique and is not one placeholder alone; each name that the code writes as a row matches an entry with `built: true` whose `level` holds that level; each entry with `built: true` matches a name that the code writes at each level of its `level`, and no other level; each name of `not_built` matches an entry with `built: false` whose `level` holds that level; each entry with `device_classes` is `built: false` and names only classes of 3.1. A run of two good fakes at each level on the backend of the system: each name of `checks` and `cleanup` matches an entry with `built: true` of that level. |
 | T-CERT-263 | 3 OS, fakes [C 2.2, 2.6, 3.2, 3.3, 5.3, 7.1; P, 3.7]. A quick run with no camera for each source of the values: git with a clean tree, git with a change, git with a commit with no rule file, a build file with `false`, no build file; the plan; `certify()` and `certify_plan()` with `setups=["x"]`; `memory_bytes` of `_host` with a fake total. | `schema` `skellycertify.report/1.11.0`; `tree_check` `git`, `git`, `none`, `build-file`, `none`; `tree_rule` the sha256 of the committed rule file, the same, `null`, absent, absent; with `no-git`, `git-failed`, `git-timed-out` and `not-top`, `tree_check` `none` and no `tree_rule`; `tree-not-checked` only for the build file with `false`; the plan has `setups` `[]`; the option changes no check; `memory_bytes` is a multiple of 1048576 and at most the fake total. |
 | T-CERT-264 | 3 OS, fakes, a thread session [C 2.6, C 2.7; U Q1429, Q1458, 3.6.1, 9.1]. A clean quick run and a clean full run with 0, 1 and 4 fake cameras, and the plan of each before the run. A quick and a full run with no camera whose detection fails (`crashed`). | `details.checks` of the plan names the rows of `checks` of the run in the same order; no `session:exit` row; `total` and the last `done` equal the count of those rows in each case; with 0 cameras quick has `total` 0, no row and `no-camera`. The failed detection gives `detect` `fail` `crashed` and the other rows of the level; the last `done` equals the `total` of the run, the count of those rows; no `done` is above `total`. |
-| T-CERT-265 | 3 OS, no camera [5.4.1; P C8GP 4]. The plans of quick and full on each backend with a C922, a second C922, a Kiyo Pro (`1532:0e05`) listed first and a C930e. | Full: `<label>:auto-off:af`, then `<label>:control:autofocus`, for the first unit of each model only, after the take and clock rows and before `live-at-close` of each camera; the Kiyo Pro pair last; `total` counts them; `details.limits` has `sharpness_floor` 100 and `sharpness_ratio_min` 0.8. Quick: no such name and no such limit. |
-| T-CERT-266 | 3 OS, fakes [5.4.1 steps 1 to 6]. A full run; a fake with focus `auto: true`, `auto_supported` true, value 30, and a detailed pattern at each focus state. | `auto-off:af` `pass` with `focus_value` 30 and no other number; `control:autofocus` `pass` with `focus_read_true` true and `sharpness_auto`, `sharpness_off`, `sharpness_auto_again`, `luma_mean`, each with at most 4 significant digits, and no ratio key; the fake log has exactly two focus sets in the step, `auto=False, value=30` and then `auto=True`; the status gives `auto: true` at the end of the step; no cleanup row; the model item and `<model>:gate` are the same as in a run with the step left out. |
-| T-CERT-267 | 3 OS, fakes [U Q1422]. As T-CERT-266, but the fake gives a blurred pattern after a manual focus write (sharpness below 0.8 of before), and the sharp pattern again after `auto=True`. | `control:autofocus` `pass` with `focus_read_true` false; no `fail` row; no notice; the model item and the gate do not change. A case with the sharpness after at 0.8 of before exactly gives `focus_read_true` true. |
-| T-CERT-268 | 3 OS, fakes [U Q1423]. Fakes with focus `auto: false`: `auto_supported` true; `auto_supported` null; `auto_supported` false; a range with `min` equal to `max`. | `not-run` with `auto-off-as-found`, `auto-off-as-found`, `no-auto-focus`, `no-auto-focus` on both checks; the fake log has no focus set in the whole run; no numbers on the rows. |
-| T-CERT-269 | 3 OS, fakes [5.4.1]. A fake with no focus control (`present: false`); a fake with `takes_focus_gain` false; on the backends `v4l2` and `avfoundation` the OpenCV source of today. | `not-run` `control-absent`; `not-run` `focus-not-settable`; `not-run` `focus-not-settable`; no focus set in each case. |
+| T-CERT-265 | 3 OS, no camera [5.4.1 place and plan; P C8GP 3, 4, 17]. The plans of quick and full on each backend with a C922, a second C922, a Kiyo Pro (`1532:0e05`) listed first and a C930e. | Full on `media-foundation`: `<label>:auto-off:af`, then `<label>:control:autofocus`, for the first unit of each model only, after the take and clock rows and before `live-at-close` of each camera; the Kiyo Pro pair last; `total` counts them; `details.limits` has `sharpness_floor` 100 and `sharpness_ratio_min` 0.8; `risks` holds the focus sentence of 5.4.1. Full on `v4l2` and `avfoundation` (the OpenCV source): no such name and no focus sentence. Quick: no such name, no such limit, no focus sentence. |
+| T-CERT-266 | 3 OS, fakes [5.4.1 steps 1 to 6]. A full run; a fake with focus `auto: true`, `auto_supported` true, value 30, `focus_before_auto` true, and a detailed pattern at each focus state. | `auto-off:af` `pass` with `focus_value` 30 and no other number; `control:autofocus` `pass` with `focus_read_true` true and `sharpness_auto`, `sharpness_off`, `sharpness_auto_again`, `luma_mean`, each with at most 4 significant digits, and no ratio key; the fake log has exactly two focus sets in the step, `auto=False, value=30` and then `auto=True`, and no exposure or gain set in the step; the state stays `ready` through the step; the status gives `auto: true` at the end of the step; no cleanup row and no notice; the model item and `<model>:gate` are the same as in a run with the step left out. |
+| T-CERT-267 | 3 OS, fakes [U Q1422; C8GP 9]. As T-CERT-266, with a fake whose three sharpness levels the test sets: (a) A high, B below 0.8 of A, C equal to A; (b) B at 0.8 of A exactly, C equal to A; (c) B below 0.8 of A, C below 0.8 of A; (d) the `"auto"` change fails, so C is not measured. | `control:autofocus` `pass` in each case; `focus_read_true` false, true, `null`, `null`; `sharpness_auto_again` `null` in (d); no `fail` row; the model item and the gate do not change. |
+| T-CERT-268 | 3 OS, fakes [U Q1423; C8GP 5]. Fakes with focus `auto: false` and `auto_supported` true; `auto: false` and `auto_supported` false; a range with `min` equal to `max`; `auto: true` with `auto_supported` false; `auto: true` with no range (`auto_supported` `null`); `auto: true` now but `focus_before_auto` false. | `not-run` with `auto-off-as-found`, `no-auto-focus`, `no-auto-focus`, `no-auto-focus`, `no-auto-focus`, `auto-off-as-found` on both checks; the fake log has no focus set in the whole run; no numbers on the rows. |
+| T-CERT-269 | 3 OS, fakes [5.4.1]. A fake with no focus control (`present: false`); a fake with `takes_focus_gain` false through a source factory; a fake whose status gives focus `auto: true` with value `null`. | `not-run` `control-absent`; `not-run` `focus-not-settable`; `not-run` `no-focus-value` after step 1; no focus set in each case. |
 | T-CERT-270 | 3 OS, fakes [5.4.1, the scene]. Fakes with focus auto on: a flat grey image (sharpness below 100); a dark image (luma below 24); a bright image (luma above 230); payloads that do not decode. | Both checks `not-run` with `too-little-detail`, `too-dark`, `too-bright`, `no-frame`; `control:autofocus` holds `luma_mean` and `sharpness_auto` where step 1 measured them; no focus set in each case. |
-| T-CERT-271 | 3 OS, fakes [5.4.1 step 2]. `live_set_faults` of the first focus change: `"error"` with the read still `auto: true`; `"readback:31"`. | Case 1: `auto-off:af` `fail` `auto-not-off` with `readback_auto` true; `control:autofocus` `not-run` `prior-check-failed`; no `"auto"` change; no cleanup row. Case 2: `fail` `readback-differs` with `readback_value` 31; `prior-check-failed`; one `"auto"` change; the status ends `auto: true`; no cleanup row. Neither case stops the step for the next camera. |
-| T-CERT-272 | 3 OS, fakes [5.4.1 safety, the stop rule]. Two models, the first with `hang_on_control` `focus` armed; then the same with `exit_on_control` `focus`. | Hang: `auto-off:af` `fail` `hung` with its failure facts; `control:autofocus` `not-run` `prior-failure`; no call to that camera after the hang; `live-at-close` `not-run` `prior-failure`; `<model>:gate:no-hang` `fail`; `release:<label>` `camera-wedged` and its notice; the second model `not-run` `focus-step-stopped` on both checks with no focus set; the report is valid. Exit: the same with `crashed` and `exit_code` 3. |
-| T-CERT-273 | 3 OS, fakes [5.4.1 step 5, the stop rule]. Two models; the first answers the `"auto"` change with `auto: false` (`live_set_faults` of the second change): (a) its close restore works; (b) its close gives `restore_ok` false. | Both: `control:autofocus` `pass` with `sharpness_auto_again` `null`; no third focus call from certify; the close of the product makes the restore set `auto=True`; the second model `not-run` `focus-step-stopped`. (a): no cleanup row. (b): `release:<label>` `camera-not-restored` and its notice. |
-| T-CERT-274 | 3 OS, fakes [5.4.1 safety]. A fake that hangs at the `"auto"` change; a fake that stalls (no frame for 2 s) in step 4. | Hang: `control:autofocus` `fail` `hung`, `release:<label>` `camera-wedged` and its notice. Stall: `fail` `stalled`, `release:<label>` `camera-not-restored` and its notice. Both: no later call to that camera; `<model>:gate:no-hang` `fail`; the next model `focus-step-stopped`. |
-| T-CERT-275 | 3 OS, fakes [5.4.1 safety, the waits]. The apply of the focus change patched to give no answer; the ring of a camera that gets no new frame in step 3 with the camera still `ready`. | `auto-off:af` `fail` `timed-out` within 10 s plus 1 s; no further focus call from certify; the close restores focus (`auto=True` in the fake log); the next model `focus-step-stopped`. The ring case: `control:autofocus` `not-run` `no-frame` within 5 s plus 1 s, then step 5 runs. The step of one camera never takes more than 45 s. |
-| T-CERT-276 | 3 OS, fakes, the child seam [5.4.1, 8.3, 9.3.1]. A cancel in step 1, while the focus write is held (`hold_first_change`), in step 4, and while the `"auto"` change is held; a second camera that the step did not reach. | The running check `not-run` `cancelled`; no check starts after the cancel; phase G does not open the camera of the step, and it gets `release:<label>` `camera-not-restored` and its notice; the second camera gets the plain open of phase G and no cleanup row; the run returns within the bound of 9.3. |
-| T-CERT-277 | 3 OS, fakes [5.4.1, 9.3]. The caller dies in step 4; a time-out of the session child in step 4. | Caller dies: the session child closes its group within 15 s, and the fake log has the restore set `auto=True`. Time-out: the camera process restores at its close after the dead server, and phase G gives no `camera-not-restored` for it. |
+| T-CERT-271 | 3 OS, fakes [5.4.1 steps 2 and 5; C8GP 7]. `live_set_faults` of the first focus change: `"error"` with the read still `auto: true`; `"readback:31"`. | Case 1: `auto-off:af` `fail` `auto-not-off` with `readback_auto` true; `control:autofocus` `not-run` `prior-check-failed`; the `"auto"` change is still sent (step 5), and the product makes no call for it; no cleanup row. Case 2: `fail` `readback-differs` with `readback_value` 31; `prior-check-failed`; one `"auto"` change with a call; the status ends `auto: true`; no cleanup row. Neither case stops the step for the next camera. |
+| T-CERT-272 | 3 OS, fakes [5.4.1 safety, the stop rule, the notice]. Two models, the first with `hang_on_control` `focus` armed; the same with `exit_on_control` `focus`; the same with a removal (`device-removed`) after the write. | Hang: `auto-off:af` `fail` `hung` with its failure facts; `control:autofocus` `not-run` `prior-failure`; no call to that camera after the hang; `release:<label>` `camera-wedged`, its notice and `camera-focus-off`; the second model `not-run` `focus-step-stopped` on both checks with no focus set; the report is valid. Exit: the same with `crashed` and `exit_code` 3. Removal: `control:autofocus` `fail` `device-removed`, `camera-wedged`, `camera-focus-off`, the second model stopped. Each case: the model item `fail` and `<model>:gate:no-hang` `fail` (B1, U Q1470). |
+| T-CERT-273 | 3 OS, fakes [5.4.1 step 5, the stop rule]. Two models; the first answers the `"auto"` change with `auto: false` (`live_set_faults` of the second change): (a) its close restore works; (b) its close gives `restore_ok` false. | Both: `control:autofocus` `pass` with `sharpness_auto_again` `null` and `focus_read_true` `null`; no third focus call from certify; the close of the product makes the restore set `auto=True`; the second model `not-run` `focus-step-stopped`. (a): no cleanup row, no notice. (b): `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`. |
+| T-CERT-274 | 3 OS, fakes [5.4.1 safety]. A fake that hangs at the `"auto"` change; a fake that stalls (no frame for 2 s) in step 4. | Hang: `control:autofocus` `fail` `hung`, `release:<label>` `camera-wedged`, its notice and `camera-focus-off`. Stall: `fail` `stalled`, `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`. Both: no later call to that camera; the next model `focus-step-stopped`. |
+| T-CERT-275 | 3 OS, fakes [5.4.1 the waits; C8GP 8]. (a) A camera process that gives no answer to the focus change (`hold_first_change`, never released): the product gives up at 30 s; (b) the apply of the focus change patched to never end; (c) the same for the `"auto"` change; (d) a ring with no new frame in step 3 while the camera stays `ready`; (e) a fake whose control read takes 4.5 s before each set. | (a) `auto-off:af` `fail` `open-failed` (the give-up of the product) after about 30 s, with no `timed-out`; the camera closes; the next model `focus-step-stopped`. (b) `fail` `timed-out` after 35 s plus 1 s; no further focus call from certify; the close restores focus (`auto=True` in the fake log); the next model stopped. (c) `control:autofocus` `fail` `timed-out`; the close restores; `camera-focus-off` when the close gives no good read-back. (d) `not-run` `no-frame` within 5 s plus 1 s, then step 5 runs. (e) both checks judge with no `timed-out`. In each case step 5 runs after each write that the product answered. |
+| T-CERT-276 | 3 OS, fakes, the child seam [5.4.1, 8.3, 9.3, 9.3.1; U Q1469]. A cancel in step 1, while the focus write is held (`hold_first_change`, released after 2 s), in step 4, and in step 6; an abandon, a console Ctrl-C and the end of the budget in step 4; a cancel in step 4 with a fake whose `"auto"` change never answers; a second camera that the step did not reach. | Steps 2 to 5: no kill before step 5 ends; steps 3 and 4 are skipped after the stop; one `"auto"` set in the fake log before the end of the session child; `control:autofocus` `not-run` `cancelled` (`over-budget` for the budget); phase G gives the camera the plain open and no `camera-focus-off`. The `"auto"` that never answers: the kill comes 11 s plus 1 s after the stop; `camera-not-restored`, its notice and `camera-focus-off`. Steps 1 and 6: the kill at once; `camera-not-restored` and its notice, no `camera-focus-off`. No check starts after the stop; the second camera gets the plain open of phase G and no cleanup row; the run returns within the bound of 9.3 plus 11 s. |
+| T-CERT-277 | 3 OS, fakes [5.4.1, 8.3 N2, 9.3]. The caller dies in step 4; a time-out of the session child in step 4. | Caller dies: the session child closes its group within 15 s, and the fake log has the restore set `auto=True`. Time-out: phase G does not open the camera of the step; it gets `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`; a camera with no step running gets the plain open of phase G. |
 | T-CERT-278 | 3 OS, fakes [5.4.1 place, U Q1423]. Three models with focus auto on, the Kiyo Pro listed first; per-call times in the fake logs. | The focus sets of the Kiyo Pro come after the last set of each other camera; at each time at most one camera has focus `auto: false`; a camera gets no set while the step of another camera runs; no focus set before the take rows end. |
-| T-CERT-279 | 3 OS, fakes [5.4.1, which camera gets a write]. A camera that hung in the take; a camera that stalled in the take; a camera that failed `settings-stick:readback`. | Both checks `not-run` `prior-failure`; both `not-run` `prior-check-failed`; the step runs, and both checks `pass`. No focus set on the first two cameras. |
+| T-CERT-279 | 3 OS, fakes [5.4.1, which camera gets a write]. A camera that hung in the take; a camera that stalled in the take; a camera that failed `settings-stick:readback`; a `too_slow` camera. | Both checks `not-run` `prior-failure`; both `not-run` `prior-check-failed`; the step runs, and both checks `pass`; the step runs, and both checks `pass`. No focus set on the first two cameras. |
+| T-CERT-280 | 3 OS, fakes [5.4.1 place; C8GP 3]. Two models; the second stalls during step 4 of the first. | The stall of the second gives its B1 row on its own `live-at-close`, not on its `auto-off:af`; its focus checks are `not-run` `prior-check-failed` with no focus set; the stop rule does not fire, and the first camera gets its two rows and its restore. |
+| T-CERT-281 | 3 OS, fakes [5.4.1 step 2; ADR-01TC]. A fake whose focus value moves from 30 to 34 during step 1 (auto focus on); a fake whose status gives `v` 31 on a range with step 2 (`min` 0). | Case 1: the write uses 34, the value of the status read 2.2 s after step 1, not 30. Case 2: `focus_value` 30 or 32, the grid value of the product; the response has `control_value_clamped`; `auto-off:af` `pass` when the read-back equals that grid value. |
+| T-CERT-282 | 3 OS, fakes [5.4.1 step 5; C8GP 7]. A fake whose status read after the write is held at the value before the write (`auto: true`), while the set worked. | `auto-off:af` `fail` `auto-not-off`; step 5 still sends `"auto"`; the fake ends with focus `auto: true`; no `camera-focus-off`. |
+| T-CERT-283 | 3 OS, fakes [5.4.1 the waits]. The time of the step for one camera with each wait at its limit (the frame waits 5 s, the applies 35 s). | The step of that camera ends within 100 s plus 2 s; step 5 runs; the session child limit of 9.3 holds the 100 s. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
