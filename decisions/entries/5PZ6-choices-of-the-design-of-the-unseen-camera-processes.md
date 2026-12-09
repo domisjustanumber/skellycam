@@ -1,7 +1,6 @@
 # 5PZ6 — Choices of the design lane for the camera processes that the caller did not see, and one open question
 
-**Status:** accepted, 2026-12-09 (user, Q1397; commit to dom/decisions-q1382; was proposed, 2026-12-07 (agent of the
-design lane of Q1218)).
+**Status:** absorbed into [`specs/certify.md#93-cancel-and-time-limits-a`](../../specs/certify.md#93-cancel-and-time-limits-a), [`specs/certify.md#95-cleanup-a`](../../specs/certify.md#95-cleanup-a), [`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code), [`specs/certify.md#192-the-review-fixes-and-format-160-u`](../../specs/certify.md#192-the-review-fixes-and-format-160-u), 2026-12-09 (commit to dom/absorb-pass; was accepted, 2026-12-09 (user, Q1397; commit to dom/decisions-q1382; was proposed, 2026-12-07 (agent of the design lane of Q1218))).
 
 ## Decision
 
