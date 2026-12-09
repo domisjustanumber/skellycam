@@ -14,6 +14,8 @@ The answers of the user, word for word:
 - "Q1291 b" (a later answer of the same day; rule 4)
 - "Q1320 - Q1322 agree"
 - "Q1326 b" and "Otherwise Q1323-1329 agree" (the unattended session; rule 7)
+- "Q1330-1332 agree" and "The 60fps lane is just to disable 60fps in the UI for now. We'll still want to run 60fps
+  full certify tests" (rule 8)
 
 The rules:
 
@@ -65,6 +67,14 @@ The rules:
      waits unmerged when it needs the item to be correct. The question waits for the user (Q1327).
    - The UI offers no 60 fps until the user tested 60 fps on his cameras (Q1328).
    - At most two build lanes run at one time (Q1329).
+
+8. **Q1330 to Q1332, and 60 fps.** The hardware tests start only when the two last lanes of step 3c are merged
+   after their reviews, the quick set passes on the merged head, and the FreeMoCap session does not use the
+   cameras (Q1330). After a restore that fails on a camera that still answers, the supervisor makes one more
+   restore with the restore call of the product, reads back, records both results, and stops all hardware tests.
+   A wedged camera gets no call (Q1331). The cameras are the C930e, the c922 and the Kiyo Pro, in that order
+   (Q1332). For now the 60 fps lane only keeps 60 fps off in the UI. The full run of certify still tests 60 fps.
+   The change of the fall back (YR30 rule 10) is not built now.
 
 ## Reason
 
