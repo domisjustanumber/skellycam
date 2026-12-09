@@ -1995,12 +1995,11 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   least 0.8 of before): the value read with auto on is the true position. The Kiyo Pro does not: the value read is
   not the lens position, and the image blurs (4 runs of 4: read 65 each time, read-back auto off 65, sharpness
   before/after 1612/524, 1374/557, 1554/561, 1543/565; each restore ok; no wedge). Linux and macOS: [NV].
-- Later work (ADR-GXE9 rule 7; not specified here): a check of auto focus in the certify level `full` that flags a
-  camera model whose image blurs when auto focus goes off, with the steps of T-CAP-77 (Q1419); and the focus
-  setting in a calibration process. The certify check `<label>:auto-off:af` of [`certify.md`](certify.md) still
-  names a focus write at each open; the certify lane changes it. Since 2026-12-09 `af_off_ok` null has two meanings:
-  focus absent, or no focus value in the config (no write asked, 11.5.2 item 5). The certify lane must tell them
-  apart (for example by `focus_present`). Auto focus of the app stays a later item
+- Later work (ADR-GXE9 rule 7): the check of auto focus in the certify level `full` that flags a camera model
+  whose image blurs when auto focus goes off (Q1419) is specified in [`certify.md`](certify.md) 5.4.1, not built.
+  It uses the live focus change and the request `focus: "auto"` of 11.5.4, not `af_off_ok`. Since 2026-12-09
+  `af_off_ok` null has two meanings: focus absent, or no focus value in the config (no write asked, 11.5.2 item 5).
+  The focus setting in a calibration process stays later work. Auto focus of the app stays a later item
   (ADR-4RBJ rule 3).
 
 ### 11.6 Capture data of a recording [agent 32]

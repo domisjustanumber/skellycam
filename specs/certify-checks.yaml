@@ -257,6 +257,9 @@ checks:
   - name: "<label>:auto-off:af"
     level: [full]
     built: false
+  - name: "<label>:control:autofocus"
+    level: [full]
+    built: false
   - name: "<label>:auto-off:ae-stays"
     level: [full]
     built: false
