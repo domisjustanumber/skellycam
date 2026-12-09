@@ -122,6 +122,10 @@ def main():
     from skellycam.tests.certify.conftest import WORKS, rate_answer
 
     folder, case = Path(sys.argv[1]), sys.argv[2]
+    if sys.platform == "win32":  # a keyboard console: Ctrl-C is on, also when the test runner started with it off
+        import ctypes
+
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)  # as server_take_child.py; the children inherit it
     cancel = threading.Event()
 
     def handler(signum, frame):
@@ -134,10 +138,8 @@ def main():
             signal.signal(signal.SIGBREAK, handler)
 
     def answered(step, call):
-        try:
-            value = call()
-        finally:
-            (folder / f"answered-{step}.json").write_text("{}", encoding="utf-8")
+        value = call()  # an exception (the child ended with no answer) writes no file
+        (folder / f"answered-{step}.json").write_text("{}", encoding="utf-8")
         return value
 
     def in_child(step):

@@ -15,6 +15,7 @@ import contextlib
 import faulthandler
 import json
 import multiprocessing
+import os
 import pickle
 import queue
 import signal
@@ -711,8 +712,6 @@ def test_t_cert_260_the_start_window_imports_no_capture_module(monkeypatch, tmp_
 def test_t_cert_261_a_cancel_sends_no_signal_to_a_child(monkeypatch, tmp_path):
     """T-CERT-261 (rule 6): a cancelled run with the child seam: no `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child,
     and no child gets `terminate`; each child ends by its own end or by `kill_tree`."""
-    import os
-
     sent = []
     real_kill, real_send = os.kill, psutil.Process.send_signal
     monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append(("os.kill", sig)) or real_kill(pid, sig))
@@ -758,7 +757,7 @@ def _start(folder, case, kind):
     out = open(folder / "script.out", "w")
     try:
         return subprocess.Popen([sys.executable, str(CHILD), str(folder), case], stdout=out,
-                                stderr=subprocess.STDOUT, **flags)
+                                stderr=subprocess.STDOUT, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **flags)
     finally:
         out.close()
 
