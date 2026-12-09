@@ -40,9 +40,11 @@ and 4.14.
     this entry and rule 5 of ADR-GXE9.
 12. The status (8.4) gives `auto_supported` for focus: the fifth value of `control_ranges()` (Media Foundation:
     the auto flag of the `GetRange` capabilities), null with no range. Linux and macOS: [NV].
+    A source must give 5 values or None for each control of `control_ranges()`, because `control_range[4]`
+    assumes 5 values.
 13. The config never stores "auto". The camera loop gives None in each config that it publishes. `CameraGroup`
-    stores a request with "auto" as None where it keeps a request with no loop (a failed camera left alone, a new
-    camera, a carried failure). A restart gives the request with "auto" to the new camera process.
+    stores a request with "auto" as None where it keeps a request with no loop (the first connect, a failed camera
+    left alone, a new camera, a carried failure). A restart gives the request with "auto" to the new camera process.
 14. A fixed lens (range `min` equal to `max`): the config holds `focus: None`. No write is possible, so there is no
     value to hold (item 1). Gain keeps the read.
 15. After "auto" the restore keeps its design: the record holds the ask `[true, v]` as each other ask, and the close

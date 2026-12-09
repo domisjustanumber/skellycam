@@ -1862,12 +1862,18 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   - The camera loop: `_set_focus_gain` (the open; no `_clamped` of "auto") gives None after the rows of 11.5.2 item 4;
     `_focus_gain_changes` (a live request; no `_clamped` of "auto") makes the change `ControlSetting(auto=True,
     value=None)` or no change, with the value None; `_ControlThread._live_change` takes a read-back with `auto: true`
-    as the success of "auto" and publishes `focus: None`, not the read value. A failed "auto" keeps the earlier value.
+    as the success of "auto" and publishes `focus: None`, not the read value, also when another control of the same
+    request failed (T-CAP-306). A failed "auto" keeps the earlier value. An "auto" that makes no call clears the focus
+    items, because the config then holds None (T-CAP-307).
     The docstring of `_set_start_controls` ("no call of an open has `auto=True`") changes: the one call of an open
     with `auto=True` is the write of "auto".
-  - `CameraGroup.apply` (`camera_group.py`) keeps a request in `self.configs` with no loop in three places: a failed
-    camera that an unselect and a select keep failed (`keep_failed`), a new camera that takes a spare status, and
-    `carry_failed`. There it stores "auto" as None. A restart gives the request with "auto" to the new camera
+  - `camera_group.py` keeps a request in `self.configs` with no loop in four places, and there it stores "auto" as
+    None (`no_auto_focus`): `CameraGroup.create` (the first connect; changed on 2026-12-09 by the code review), and in
+    `CameraGroup.apply` a failed camera that an unselect and a select keep failed (`keep_failed`), a new camera that
+    takes a spare status, and `carry_failed`. Each other write of `self.configs` stores a config that a camera loop
+    published (`start`, `apply` after `_await_results`) or a copy of a stored config (the framerate of a camera left
+    alone, the number and the name of a same config, the held values of the search). The apply response, the response
+    of the exposure search and the state of the group give `self.configs`, so they never hold "auto" (T-CAP-309). A restart gives the request with "auto" to the new camera
     process, which applies 11.5.2 item 4; when that process fails before its config comes, `self.configs` keeps None.
   - `CameraConfig.focus` takes `int | Literal["auto"] | None`; `same_config` needs no change ("auto" never equals a
     number or None).
@@ -2770,8 +2776,8 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 3a | 167 (167 / 140 / 140) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 182 (182 / 141 / 141) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
-| 3c | 34 (34 / 33 / 33) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 41 (41 / 34 / 34) |
-| All | 222 (221 / 194 / 194) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 257 (256 / 207 / 207) |
+| 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
+| All | 227 (226 / 199 / 199) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 262 (261 / 212 / 212) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3097,8 +3103,13 @@ Reasons:
 | T-CAP-302 | runs | runs | runs |
 | T-CAP-303 | runs | runs | runs |
 | T-CAP-304 | runs | runs | runs |
+| T-CAP-305 | runs | runs | runs |
+| T-CAP-306 | runs | runs | runs |
+| T-CAP-307 | runs | runs | runs |
+| T-CAP-308 | runs | runs | runs |
+| T-CAP-309 | runs | runs | runs |
 
-Short form: Windows runs 256 tests, Linux 207 and macOS 207 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 261 tests, Linux 212 and macOS 212 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 10 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -3223,8 +3234,13 @@ assertion in its report:
 | T-CAP-299 | 3c | fake | (1) The camera of T-CAP-269 (1): a live focus set whose read-back is 65 for an ask of 60 (`live_set_faults` "readback:65"); (2) the camera of T-CAP-269 with an open with `focus: 120` whose read-back is 125. | (1) A failed change (U14): the config keeps `focus: None` (changed on 2026-12-09), `control_change_failed`. (2) The open goes on with no warning; the config stores 125 (11.5.2 item 6). |
 | T-CAP-300 | 3c | fake | Changed on 2026-12-09 to gain: an open writes no focus with no value, and gain keeps the None ask. A script with gain auto on, 12, `keeps_controls`, a restore folder, `moves_before_write` ("gain", 40) and `exit_on_control` gain; `MANUAL` -7, config `gain: None`. Then a new group opens the same fake (it reads gain auto off, 40). | The ask in the record is `[false, 40]`, the value that the write used (not 12). The second open takes "before" auto on; its close sets gain auto on. A mutation target of the camera-safety review. |
 | T-CAP-301 | 3c | fake | A script with gain auto on, 12, and focus auto on, 30, `keeps_controls`, `MANUAL` -7, `gain: None`, `focus: 30` (changed on 2026-12-09); a reopen for a resolution change, and the fake gives gain 40 and focus 90, both manual, at the first read of the new open (a camera that changed the kept values by itself: `reopen_shift` (("gain", 28), ("focus", 60))). Then the group closes. | The new open writes gain 12 and focus 30 again (more than one step from the read, [AP5N 17]); its "before" state of gain and focus is auto on, from `kept_before`, not the drifted manual values; the last close sets gain auto on and focus auto on. A mutation target of the camera-safety review. |
-| T-CAP-303 | 3c | fake | Added on 2026-12-09 (11.5.2 item 4, 11.5.4 [T34V 4]). The camera of T-CAP-269 (1) (range `auto_supported` true) is `ready`, with a restore folder. (1) A live apply with `focus: "auto"`. (2) `focus: 60`, then `focus: "auto"`. (3) A fake whose focus reads auto off, 50 (config `focus: None`): `focus: 60`, then `focus: "auto"`, then close. (4) As (2), and the auto set returns an error (`live_set_faults`). (5) `focus: 60`, then an apply that changes the resolution with `focus: "auto"` (a reopen). (6) `same_config` with `focus: "auto"` against a current `focus: None`. (7) A fake whose range gives `auto_supported` false, reading auto off, 50: `focus: "auto"`. (8) A first open with `focus: "auto"` of a fake that reads auto off, 50; then close. (9) `focus: "auto"` for a fake with focus absent, and for a fake with `takes_focus_gain` false. (10) `focus: 60`, then `focus: "auto"` while a recording runs. (11) As (2), with `FakeScript.refuse_auto_on` focus (the set returns success and the read stays auto off). | (1) No set call; HTTP 200; the config holds `focus: None`. (2) After 60, one set `{"focus": ControlSetting(auto=True, value=None)}`, with no `checking`; the status gives focus `auto: true`; the config holds `focus: None`; the record holds the ask `[true, 60]` until its read-back; the close makes one focus set, auto on, 30 (the state found). (3) The close sets focus auto off, 50 (the state found). (4) and (11) `control_change_failed` (control `focus`) with the text `Camera <id>: auto focus could not be turned on: <reason>.`; the config keeps 60. (5) The close of the reopen sets no focus; the new open reads auto off, 60, and sets focus auto on; the config holds `focus: None`. (6) Not the same config. (7) No set call; one log line `... does not support auto focus ...`; the config holds `focus: None`. (8) The open sets focus auto on after the exposure call; the config holds `focus: None`; the close sets auto off, 50. (9) No set call names focus; one log line each; no warning item. (10) HTTP 409; no set; the config keeps 60. A mutation target of the camera-safety review. |
+| T-CAP-303 | 3c | fake | Added on 2026-12-09 (11.5.2 item 4, 11.5.4 [T34V 4]). The camera of T-CAP-269 (1) (range `auto_supported` true) is `ready`, with a restore folder. (1) A live apply with `focus: "auto"`. (2) `focus: 60`, then `focus: "auto"`. (3) A fake whose focus reads auto off, 50 (config `focus: None`): `focus: 60`, then `focus: "auto"`, then close. (4) As (2), and the auto set returns an error (`live_set_faults`). (5) `focus: 60`, then an apply that changes the resolution with `focus: "auto"` (a reopen). (6) `same_config` with `focus: "auto"` against a current `focus: None`. (7) A fake whose range gives `auto_supported` false, reading auto off, 50: `focus: "auto"`. (8) A first open with `focus: "auto"` of a fake that reads auto off, 50; then close. (9) `focus: "auto"` for a fake with focus absent, and for a fake with `takes_focus_gain` false. (10) `focus: 60`, then `focus: "auto"` while a recording runs. (11) As (2), with `FakeScript.refuse_auto_on` focus (the set returns success and the read stays auto off). | (1) No set call; HTTP 200; the config holds `focus: None`. (2) After 60, one set `{"focus": ControlSetting(auto=True, value=None)}`, with no `checking`; the status gives focus `auto: true`; the config holds `focus: None`; the saved record keeps the ask `[true, 60]`, because its read-back equals the ask and `after_set` makes no second write (11.5.3 item 5; changed on 2026-12-09 by the code review); the close makes one focus set, auto on, 30 (the state found). (3) The saved record keeps the ask `[true, 60]`, as in (2); the close sets focus auto off, 50 (the state found). (4) and (11) `control_change_failed` (control `focus`) with the text `Camera <id>: auto focus could not be turned on: <reason>.`; the config keeps 60. (5) The close of the reopen sets no focus; the new open reads auto off, 60, and sets focus auto on; the config holds `focus: None`. (6) Not the same config. (7) No set call; one log line `... does not support auto focus ...`; the config holds `focus: None`. (8) The open sets focus auto on after the exposure call; the config holds `focus: None`; the close sets auto off, 50. (9) No set call names focus; one log line each; no warning item. (10) HTTP 409; no set; the config keeps 60. A mutation target of the camera-safety review. |
 | T-CAP-304 | 3c | fake | Added on 2026-12-09 (11.5.3 item 9). Source level, as T-CAP-289 and T-CAP-290: focus reads auto on, 30; `open_like_the_loop` with `focus=60` (auto off, 60); then the write of "auto" (`{"focus": ControlSetting(auto=True, value=None)}`): (1) hangs after `changed()` (`hang_on_control`); (2) ends the process after `changed()` (`exit_on_control`). Then a new group opens the same fake with `focus: None`: (a) it reads auto on (the driver took the write); (b) it reads auto off, 60. | The record file holds "before" `[true, true, 30]` and the ask `[true, 60]` (no null). In (a) and (b) the second open takes "before" auto on from the record and makes no focus write; its close sets `{"focus": ControlSetting(auto=True, value=30)}` and clears the record. A mutation target of the camera-safety review. |
+| T-CAP-305 | 3c | fake | Added on 2026-12-09 by the code review (11.5.2 item 4 [T34V 4]). A first open with `focus: "auto"` of (1) a camera that reads auto on; (2) a camera whose range gives `auto_supported` false, reading auto off, 50; (3) a source with `takes_focus_gain` false. | No set call names focus; the camera is `ready`; the config holds `focus: None`; (2) and (3) log the line of 11.5.2 item 4 one time. A mutation target of the camera-safety review. |
+| T-CAP-306 | 3c | fake | Added on 2026-12-09 by the code review (11.5.4 [T34V 4], U14). The camera of T-CAP-269 (1) with a gain range: `focus: 60`; then one request with `focus: "auto"` and (1) an exposure change whose set returns an error; (2) a gain change whose set returns an error. | The auto set works: the status gives focus `auto: true`; the server config and the response give `focus: None`, also when the failed exposure change keeps the earlier config; the record start gives no `auto_control` for focus. A mutation target of the camera-safety review. |
+| T-CAP-307 | 3c | fake | Added on 2026-12-09 by the code review (11.5.4 [T34V 4]). An open with `focus: 60` whose write fails (`refuse_auto_off` for the first set: the camera still reads auto on); then a live apply with `focus: "auto"`. | The open gives `control_change_failed` for focus. The "auto" makes no set call (the camera reads auto on); the config holds `focus: None`; the focus items clear. |
+| T-CAP-308 | 3c | fake | Added on 2026-12-09 by the code review (11.5.4, 6.6). The camera of T-CAP-269 (1): `focus: 60`; then `focus: "auto"` whose set hangs after `changed()` (`hang_on_control` focus armed, `hang_s` 1.5). | `dead`, stage `streaming`, code `hung`; after the hang no call of the source comes (no set, no close step); the record holds "before" `[true, true, 30]` and the ask `[true, 60]`. A mutation target of the camera-safety review. |
+| T-CAP-309 | 3c | fake | Added on 2026-12-09 by the code review (11.5.4 [T34V 13]). `focus: "auto"` on each path where the group keeps a request with no camera loop: (1) a first connect whose open fails (`fail_opens`); (2) a new camera of a running group that takes a spare status, and whose open fails; (3) a `dead` camera that an unselect and a select keep failed; (4) a `dead` camera of a closed group carried into the new group (`carry_failures`). | In each case `CameraGroup.configs` and the apply response give `focus: None`. A mutation target of the camera-safety review. |
 
 The run of T-CAP-78 and T-CAP-288 on the real cameras [AP5N 18] (rules 7 and 8 of
 [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md)): the two tests run
@@ -3244,7 +3260,7 @@ T-CAP-77 and T-CAP-287 also run with nobody at the machine; T-CAP-287 then runs 
 
 Mutation targets of the camera-safety review: T-CAP-269 case (1) (no focus write with no focus value, 2026-12-09),
 T-CAP-303 (the request `focus: "auto"`, 2026-12-09), T-CAP-276 case (2) (no focus write and no focus restore after a
-replug, 2026-12-09), T-CAP-304 (the record after a kill or a hang during "auto", 2026-12-09), T-CAP-270 (the restore at the close), T-CAP-271 (the state found),
+replug, 2026-12-09), T-CAP-304 (the record after a kill or a hang during "auto", 2026-12-09), T-CAP-305, T-CAP-306, T-CAP-308 and T-CAP-309 (the open with "auto" and no call, a worked "auto" beside a failed change, a hang of the live "auto" set, the group never stores "auto"; the code review, 2026-12-09), T-CAP-270 (the restore at the close), T-CAP-271 (the state found),
 T-CAP-272 (no focus control: no write), T-CAP-274 (a failed focus write does not fail the open), T-CAP-275 (no
 call after a hang), T-CAP-276 (the record after a kill), T-CAP-278 (no restore after a removal), T-CAP-281 (the
 restore of gain), T-CAP-289 to T-CAP-293, T-CAP-300 and T-CAP-301 (the record paths of 11.5.3 items 5 and 6), T-CAP-295 and T-CAP-296 (no write on
@@ -3263,7 +3279,7 @@ on the branch `dom/3bc-tests` (2026-11-19) are replaced by this list and are not
 
 Decisions to tests: D31 by T-CAP-279 and T-CAP-282; D36 by T-CAP-279; D37 by T-CAP-274 and T-CAP-285; D43 by T-CAP-272,
 T-CAP-279 and T-CAP-282; D44 by T-CAP-74 and T-CAP-78; D49 by T-CAP-77; U14 by T-CAP-280; ADR-4RBJ rule 2 as
-ADR-GXE9 changes it by T-CAP-269, T-CAP-270, T-CAP-276, T-CAP-279, T-CAP-287, T-CAP-303, T-CAP-304 and T-CAP-289 to T-CAP-293; ADR-4RBJ rule 4 by T-CAP-288 and T-REQ-161 to
+ADR-GXE9 changes it by T-CAP-269, T-CAP-270, T-CAP-276, T-CAP-279, T-CAP-287, T-CAP-303 to T-CAP-309 and T-CAP-289 to T-CAP-293; ADR-4RBJ rule 4 by T-CAP-288 and T-REQ-161 to
 T-REQ-169 and T-REQ-178 to T-REQ-180.
 
 ## 17. Measurements, open points, weak points
