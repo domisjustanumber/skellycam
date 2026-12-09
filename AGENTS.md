@@ -98,7 +98,7 @@ It does not match the row "Each other file"
 [ADR-Y1NP](decisions/entries/Y1NP-choices-of-the-test-selector-tool.md)).
 
 The quick set is
-`uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not sample_data and not real_data"`.
+`uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not certify_slow and not sample_data and not real_data"`.
 
 `uv run python tools/select_tests.py` prints the rows that a change matches and their commands.
 
