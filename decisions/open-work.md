@@ -92,9 +92,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
     ([ADR-H2A0](entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
     [ADR-BW5M](entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps 5 and 8
     are built in part (3.6.7). Open points: 3.6.14 (Q1177).
-  - Contract format (from its owner, 2026-12-07; not verified here): 1.8.0 needs the keyword-only option `setups`
-    on `certify` and `certify_plan`, and the plan returns `setups`; skellycam does not accept it. skellycam writes
-    `skellycertify.report/1.7.0` (`SCHEMA`, `run.py`); the format is at 1.10.0. Move the schema with `setups`.
+  - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built: the
+    camera-name order of rule 16 of C 6, the exact `total`, `package.dependencies`. Not checked: C 5.6 and C 5.8
+    for each check. The owner decides.
   - `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code
     makes `group:take-300:*`. The code is behind the spec; the spec does not mark it not built (2026-12-08).
   - FreeMoCap and the skellycertify contract must learn `opencv_checks`

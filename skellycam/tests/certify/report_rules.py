@@ -1,9 +1,10 @@
-"""The rules of a module report of `report-format.md` format 1.7.0 (repository `skellycertify`) that code can
+"""The rules of a module report of `report-format.md` format 1.11.0 (repository `skellycertify`) that code can
 check (specs/certify.md T-CERT-03, T-CERT-04, T-CERT-30, T-CERT-67, T-CERT-70). Test code only.
 
 `problems(report)` gives one text for each broken rule; an empty list means that the report obeys each rule
 below. The rules: the fields of C 3.1 and their forms (C 3.2, C 3.3), the check form of C 3.4 (name pattern,
-unique names, one result, a reason for `fail` and `not-run`, flat `numbers`, `module` length), the summary items
+unique names, one result, a reason for `fail` and `not-run`, flat `numbers`, `module` length; format 1.11.0:
+`package.tree_check` and `package.tree_rule`), the summary items
 of C 3.7 (group, name, device of the form `vvvv:pppp` for a camera, result, `reason` only for `skipped`, and
 `not-installed` only for a `component`, `gate` names a roll-up check of the report, one `camera` item for each
 `device`), `notices` of C 3.8, `cleanup` as `fail` check objects, `test_media` of C 3.9,
@@ -19,7 +20,8 @@ import json
 import re
 from pathlib import Path
 
-SCHEMA = "skellycertify.report/1.7.0"
+SCHEMA = "skellycertify.report/1.11.0"
+PROVED = ("git", "record", "manifest")  # C 3.2: the values of `tree_check` that prove a `false`
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$")
 REASON = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 RESULTS = ("pass", "fail", "not-run", "record-only")
@@ -115,6 +117,11 @@ def problems(report) -> list[str]:
         out.append("package.commit")
     if package.get("tree_modified") not in (True, False, None):
         out.append("package.tree_modified")
+    if "tree_check" in package and package["tree_check"] not in (*PROVED, "build-file", "none"):
+        out.append("package.tree_check")
+    if "tree_rule" in package and not (package["tree_rule"] is None
+                                       or re.fullmatch(r"[0-9a-f]{64}", str(package["tree_rule"]))):
+        out.append("package.tree_rule")
     if report.get("kind") not in ("quick", "full"):
         out.append(f"kind {report.get('kind')!r}")
     if not CREATED.match(str(report.get("created_utc"))):
@@ -219,6 +226,7 @@ def problems(report) -> list[str]:
         needed = {"no-version": not SEMVER.match(version),
                   "no-commit": not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)),
                   "modified-tree": package.get("tree_modified") is not False,
+                  "tree-not-checked": package.get("tree_modified") is False and package.get("tree_check") not in PROVED,
                   "cancelled": any(c.get("reason") == "cancelled" for c in checks if isinstance(c, dict))}
         for reason, due in needed.items():
             if due and reason not in reasons:

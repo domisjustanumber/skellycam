@@ -119,9 +119,11 @@ def test_t_cert_77_the_build_file(monkeypatch, tmp_path):
     bad[1].write_text("{not json", encoding="utf-8")
     for path in bad:
         assert run.read_build_info(path) == (None, None, None), path
-        reasons = run.evidence_reasons("2.0.0-alpha.6", *run.read_build_info(path)[:2], [])
+        reasons = run.evidence_reasons("2.0.0-alpha.6", *run.read_build_info(path)[:2], "none", [])
         assert {"no-commit", "modified-tree"} <= set(reasons), path
-    assert run.evidence_reasons("2.0.0-alpha.6", COMMIT, False, []) == []
+    assert run.evidence_reasons("2.0.0-alpha.6", COMMIT, False, "git", []) == []
+    # format 1.11.0 (3.7): a `false` of the build file is not checked
+    assert run.evidence_reasons("2.0.0-alpha.6", COMMIT, False, "build-file", []) == ["tree-not-checked"]
     real_popen = subprocess.Popen
 
     class NoGit(real_popen):
@@ -134,6 +136,7 @@ def test_t_cert_77_the_build_file(monkeypatch, tmp_path):
         report = run_with(app, tmp_path)
     assert_valid(report)
     assert report["package"]["commit"] == COMMIT and report["package"]["tree_modified"] is False
+    assert report["package"]["tree_check"] == "build-file" and "tree_rule" not in report["package"]
     assert not {"no-commit", "modified-tree"} & set(report["evidence"]["reasons"])
 
 
@@ -144,16 +147,16 @@ def test_a_build_file_in_a_source_checkout_is_ignored(monkeypatch, tmp_path):
     run = product(RUN)
     source_tree = product("skellycam.core.certify.source_tree")
     roots = []
-    monkeypatch.setattr(source_tree, "read", lambda root: roots.append(root) or ("f" * 40, True, "1.2", "git"))
+    monkeypatch.setattr(source_tree, "read", lambda root: roots.append(root) or ("f" * 40, True, "1.2", "git", "e" * 64))
     package = tmp_path / "skellycam"
     package.mkdir()
     build = write_build_file(package / "build_info.json", commit=COMMIT, tree_modified=False)
-    assert run.build_values(build) == (COMMIT, False, None, "build-file")
+    assert run.build_values(build) == (COMMIT, False, None, "build-file", None)
     (tmp_path / ".git").mkdir()
-    assert run.build_values(build) == ("f" * 40, True, "1.2", "git")
+    assert run.build_values(build) == ("f" * 40, True, "1.2", "git", "e" * 64)
     (tmp_path / ".git").rmdir()
     (tmp_path / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
-    assert run.build_values(build) == ("f" * 40, True, "1.2", "git")
+    assert run.build_values(build) == ("f" * 40, True, "1.2", "git", "e" * 64)
     assert roots == [tmp_path, tmp_path]
 
 
@@ -163,8 +166,8 @@ def test_t_cert_27_versions_the_tree_and_a_part_of_the_cameras(monkeypatch, tmp_
     labels gives no `partial-run`."""
     import skellycam
     run = product(RUN)
-    assert "no-version" in run.evidence_reasons("2.0.0a6", COMMIT, False, [])
-    assert run.evidence_reasons("2.0.0-a6", COMMIT, False, []) == []
+    assert "no-version" in run.evidence_reasons("2.0.0a6", COMMIT, False, "git", [])
+    assert run.evidence_reasons("2.0.0-a6", COMMIT, False, "git", []) == []
     monkeypatch.setattr(skellycam, "__version__", "v2.0.0a6")
     monkeypatch.setattr(run, "BUILD_INFO", write_build_file(tmp_path / "build_info.json", commit=COMMIT,
                                                             tree_modified=True))
@@ -172,7 +175,8 @@ def test_t_cert_27_versions_the_tree_and_a_part_of_the_cameras(monkeypatch, tmp_
         first, *others = labels(app.factory.device_infos())
         report = run_with(app, tmp_path, cameras=[first])
     assert_valid(report)
-    assert report["package"] == {"name": "skellycam", "version": "2.0.0a6", "commit": COMMIT, "tree_modified": True}
+    assert report["package"] == {"name": "skellycam", "version": "2.0.0a6", "commit": COMMIT, "tree_modified": True,
+                                 "tree_check": "build-file"}
     reasons = report["evidence"]["reasons"]
     assert "no-version" in reasons and "modified-tree" in reasons
     assert "no-commit" not in reasons and "partial-run" not in reasons

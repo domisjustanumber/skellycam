@@ -41,9 +41,10 @@ Each choice keeps the rules of this repository and takes the kit text with no ch
 ## Consequences
 
 - The kit check `test_each_marker_names_an_entry_that_its_file_can_cite_and_closes_on_its_line`
-  fails on line 27 of `skellycam/core/camera_group/camera_start_failure.py`. The XPath text
-  `[@SystemTime>=...]` has the form of a citation marker. The agent did not change the product code
-  or the kit check. The user or the kit session decides the repair.
+  failed on line 27 of `skellycam/core/camera_group/camera_start_failure.py`. The XPath text
+  `[@SystemTime>=...]` had the form of a citation marker. The agent did not change the product code
+  or the kit check. Kit commit `cb6f6f8` repaired the check, and the pull of
+  [ADR-TGD0](TGD0-choices-of-the-format-1-11-0-lane.md) takes it.
 - This repository has no `research/` module. The block `sources` says that it is a module with a
   log. A new module log needs the approval of the user (section 5 of `AGENTS.md`).
 
