@@ -7,10 +7,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-XT31](entries/XT31-kit-adoption-choices-camera-media-check-and-fills.md)): `tools/check_camera_media.py`
   must refuse a PNG, GIF, WebP or SVG file and allow a chart, diagram or UI screenshot by its path; today it only
   prints a reminder. Its docstring and the `commit-files` skill change with it.
-- **An exact name lookup in `tools/check_other_systems.py`** (Q649): the user asked how the `certify-check` name
-  lookup can be exact, and what an inexact lookup means. Today it takes the code spans of `specs/certify.md` with
-  the form of a check name ([ADR-K9B7](entries/K9B7-design-of-the-other-systems-rule-skill-and-check.md) item 6).
-  The supervisor gives the user the options; a later entry changes the lookup source.
 - **The index limit** is 24,000 characters (ADR-XT31). It goes down again after the clean-up. In the clean-up, the
   user decides each `proposed` entry. Then the small choice entries of the agents merge into one entry for each step
   on the merged branch. If the index fills again, give the user the bigger restructurings of decision 4 of
@@ -38,8 +34,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
     after the redaction decision of that file.
   - Step 3b (22): no test of the raw Media Foundation path; 22.5 not run. Quick Sync is [NV] elsewhere until a
     certify report (22.7). Q809: the 3c tests of `dom/3bc-tests` come later.
-  - Step 3c ([ADR-4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)): items 1
-    and 2 are not built; their spec is answered ([ADR-8KWZ](entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md)). No push before both.
 - **Review of 2026-12-08** ([ADR-7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md),
   [ADR-AV1N](entries/AV1N-choices-of-the-preview-group-frame-lane.md)): the pause on one group frame (Q1242) and row k in a paused
   player (Q1261, ADR-JHK0; spec first) are deferred until the lockstep gate is removed (ADR-JHK0 rule 3); a spec and two built lanes wait on the local
@@ -161,10 +155,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 12), one CI lane: fix the type error of
   `vite.config.ts` and type-check it; the player's own type check; a 1920 x 1080 virtual screen for the Linux player
   job. Also: no tsconfig type-checks `electron/main/services/tests/`; no CI path has a space.
-- **The kit change of Q964** ([ADR-JT9R](entries/JT9R-decisions-of-the-user-on-q979-to-q982.md)). The block
-  `AGENTS.md#decision-log` waits for the kit (`[kit.pending]` of `kit.toml`); its kit commit is on the local kit
-  branch `dom/tools-import-no-product`. Next: the user's yes to push it, a PR to freemocap/project, a `pull` here.
-  skellytracker's own session changes that repo to the rule (Q982, Q1005; 18 files); the kit PR may open first.
 - **Exclusive access** ([ADR-5PAR](entries/5PAR-decisions-of-the-user-on-the-control-read-the-holder-and-the-exclusive-access-drafts.md)):
   the Windows lane writes the failing tests of `windows-capture.md` 21, then the code; Linux and macOS come with
   phase 7. Owed: `camera_shared` and `camera_control_changed` in `recorder.md` 6.6 and the skellyspecs format; three
@@ -175,13 +165,13 @@ task. Delete an item when its work is done. The PR that closes an item records t
   `_cleanup_log_queue` cancels the join of the log queue in place of the join (a branch there; no push without a
   yes). The start with no output limit (`recorder.md` 9.3, ADR-YR3G, ADR-D6YZ): the user tries the packaged Windows
   app (Q975). Q990 (ADR-XJA8), test first: a second close of one camera group does nothing (today `ValueError`).
-- **Docs** (Q951, [ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 10): the front matter
-  `description` of the streaming page and the feature text of `content.config` (`preview-4b.md` 5.9).
+- **Docs** (Q951, [ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 10): `preview-4b.md` 5.9
+  states the work of Q951.
   `docs/core/generic-usb-cameras.mdx` and the technical pages of skellycam-docs still describe OpenCV; Media
   Foundation is the Windows default, with the translations (ADR-EK5S item 7).
-- **Recently opened folders** (`player.md` 5.10;
-  [ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): not tried by hand: the
-  dialog start folder, the `api.ts` wiring, the section, an offline drive on Linux and macOS.
+- **Recently opened folders**
+  ([ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): `player.md` 5.10
+  ("Tests") states the checks by hand that are open.
 - **The user decides** these UI gaps: Q1092 ([ADR-60YZ](entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)
   item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079
   ([ADR-0YV1](entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)): the list drops the row of a camera
@@ -198,4 +188,3 @@ task. Delete an item when its work is done. The PR that closes an item records t
   Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
 - **The player module for FreeMoCap** ([ADR-KMJ3](entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)):
   code steps 1 and 2, then Q1443 and Q1450 after the push; `player.md` 4.5 states them.
-- **Shorter test waits** (rule Q912): the owner answers the open items of `certify.md` 17 ([ADR-59M0](entries/59M0-choices-of-the-certify-test-speed-lane.md)), `windows-capture.md` 17.2 item 15 and `recorder.md` 15.2 item 7.
