@@ -76,6 +76,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md) | Format 1.11.0: kit 4e67134, the check list `specs/certify-checks.yaml`, calls 1a and 1b, `tree_check`, `tree_rule` as sha256, `tree-not-checked`, MiB, `setups` | `certify` | proposed |
 | [T34V](entries/T34V-choices-of-the-auto-focus-stays-on-spec.md) | Auto focus stays on: config holds only a user value, `focus: "auto"` back to auto, the "Auto" row, old stored focus dropped, no D37 item | `skellycam.core.camera.capture` | proposed |
 | [SW0V](entries/SW0V-choices-of-the-apply-at-once-lane.md) | Apply at once: the box is the only settings UI, release triggers, one lock, no queue, a lost server ends the lock, Reset keeps ticks and rate | `skellycam_ui` | proposed |
+| [YA3T](entries/YA3T-choices-of-the-kit-pull-to-d2c1daf.md) | Kit pull to d2c1daf: "Way of work" in `AGENTS.md` (lanes, permanent worktrees, camera-safety work), local "Worktrees" section out | none | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

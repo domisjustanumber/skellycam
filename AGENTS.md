@@ -47,8 +47,17 @@ The rules in this file also apply.
 | [`commit-files`](.claude/skills/commit-files/SKILL.md) | Make a commit, or add a recording, a camera frame, an image or another large file |
 | [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md) | Add a decision entry, change a status, absorb or supersede an entry, or move a row of a log |
 | [`kit-or-local`](.claude/skills/kit-or-local/SKILL.md) | Change a text of the kit or of the certify contract, or decide whether a rule stays local or goes to the kit as a request |
+| [`lanes-and-worktrees`](.claude/skills/lanes-and-worktrees/SKILL.md) | Give work to lanes or sub-agents, review or merge it, or make or remove a worktree |
 | [`verify-on-other-systems`](.claude/skills/verify-on-other-systems/SKILL.md) | Get a fact from another system: another OS, or hardware that the system that you work on does not have |
 | [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md) | Supervise lanes: start, test, review and merge them, and push the product branch |
+
+### Way of work
+
+This repository works in lanes ([`lanes-and-worktrees`](.claude/skills/lanes-and-worktrees/SKILL.md)).
+The permanent worktrees are the main folder `skellycam`, the integration worktree `../skellycam-int` and the
+research worktree `../skellycam-research`.
+Camera-safety work can damage hardware or data: the open, the read or the close of a camera, the detection, the
+capture, the recording and the frame ring.
 
 ## 3. Install and Test
 
@@ -275,14 +284,17 @@ Keep the evidence of a measurement in this form:
 
 `references.bib` in the repository root and each decision log outside `research/` hold only the
 source of a published or decided thing.
-Research-only work goes in `research/`: its note, and its sources in `research/references.bib`.
-Only a file under `research/` cites an entry of `research/references.bib`.
-A key is in one of the two bibliography files only.
-When the work of a research note is decided, move its sources to `references.bib` in the commit of
-the decision entry. Keep each key.
-`research/` is a module. Its `AGENTS.md` gives the rules of a research note. Its decision log is in
-`research/decisions/`.
-`uv run pytest tools/tests` checks the markers and the two bibliography files.
+When the repository has a `research/` module, these rules also apply:
+
+- Research-only work goes in `research/`: its note, and its sources in `research/references.bib`.
+- Only a file under `research/` cites an entry of `research/references.bib`.
+- A key is in one of the two bibliography files only.
+- When the work of a research note is decided, move its sources to `references.bib` in the commit
+  of the decision entry. Keep each key.
+- `research/` is a module. Its `AGENTS.md` gives the rules of a research note. Its decision log is
+  in `research/decisions/`.
+
+`uv run pytest tools/tests` checks the markers and the bibliography files.
 <!-- /kit -->
 
 ## 6. Git Rules

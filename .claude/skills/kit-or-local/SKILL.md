@@ -6,7 +6,7 @@ description: Use this skill before you add, reword or remove a text that came fr
 # Kit or local
 
 This skill uses ASD-STE100 Simplified Technical English.
-The kit-text rules of [`AGENTS.md`](../../../AGENTS.md#4-project-rules) also apply.
+The kit-text rules of [`AGENTS.md`](../../../AGENTS.md) also apply.
 The kit must stay the best practice for each repository that uses it. This skill tells which change
 stays local and which change goes to the kit as a request.
 
