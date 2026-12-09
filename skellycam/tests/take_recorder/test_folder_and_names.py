@@ -98,3 +98,22 @@ def test_t_rec_03_keys_labels_and_manifest_cameras(tmp_path, runs):
         assert info["camera_configs"][key]["key_origin"] == "provisional"
         assert info["camera_configs"][key]["camera_label"] == label
     assert list(info["camera_configs"]) == [camera_key("0a1b"), camera_key("ff00")]
+
+
+def test_t_rec_03_public_camera_key_function(tmp_path, runs):
+    """T-REC-03 [C3]: the public function gives the key and label of 6.2 (expected values from the written
+    rule); a non-ASCII `camera_id` works (UTF-8); a take uses the same key and label."""
+    import hashlib
+
+    from skellycam import camera_key_and_label
+
+    for camera_id in ("0a1b", "ff00", "Kamera-é"):
+        key = camera_id + hashlib.sha256(camera_id.encode("utf-8")).hexdigest()[:12]
+        assert camera_key_and_label(camera_id) == (key, key[:6])
+    assert camera_key_and_label("0a1b")[0] == "0a1b" + hashlib.sha256(b"0a1b").hexdigest()[:12]
+    run = simple_take(tmp_path / "take", runs, frames=3)
+    info = run.info()
+    for camera_id in ("0a1b", "ff00"):
+        key, label = camera_key_and_label(camera_id)
+        assert info["camera_configs"][key]["camera_label"] == label
+        assert run.mkv(camera_id).name.split(".")[-2] == label

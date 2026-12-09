@@ -47,6 +47,14 @@ def certify_plan(level: str, *, cameras=None, recording_folder=None, test_media_
                 opencv_checks=opencv_checks)
 
 
+def camera_key_and_label(camera_id: str) -> tuple[str, str]:
+    """The `(camera_key, camera_label)` of a live `camera_id` (specs/recorder.md 6.2). Imported on call.
+    The key is provisional until step 5d, when it comes from the identity of the camera in the operating
+    system. A key of today will not equal the key after 5d."""
+    from skellycam.core.take_recorder.camera_key import camera_key_and_label as rule
+    return rule(camera_id)
+
+
 __all__ = [
     "__author__",
     "__email__",
@@ -58,4 +66,5 @@ __all__ = [
     "__pypi_url__",
     "certify",
     "certify_plan",
+    "camera_key_and_label",
 ]

@@ -430,6 +430,8 @@ measures it [R11].
   - `camera_label` = the first 6 characters of `camera_key` [SFF-720]. It starts with `camera_id`
     and has the form of SFF-753.
   - Two cameras of one take never have one `camera_id` [D13]. Thus their labels differ.
+- The function `skellycam.camera_key_and_label(camera_id)` returns `(camera_key, camera_label)` by this rule. A host app
+  must call it and must not copy the rule. The key of today does not equal the key after 5d.
 - The capture info marks the key as provisional with `key_origin` `"provisional"` [C3, F-6].
 - A reader finds the files through the manifest `cameras` items (`video`, `timing`), not by a
   guess of the name [R8, SFF-730].
