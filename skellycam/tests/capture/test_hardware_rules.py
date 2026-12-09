@@ -555,6 +555,80 @@ def test_a_live_change_refuses_the_held_value():
     assert applied == []
 
 
+class Applied(Exception):
+    """Raised by the fake apply of `focus_app`: the test stops after the apply."""
+
+
+def focus_app(focus, applied):
+    """A fake app for `live_change` whose status gives `focus`; its apply records the config and raises `Applied`."""
+    def apply(configs):
+        applied.append(configs)
+        raise Applied
+    return SimpleNamespace(status=lambda camera_id: {"controls": {"focus": dict(present=True, **focus)}},
+                           apply=apply, config=lambda camera_id, **c: c, group_or_none=lambda: None)
+
+
+@pytest.mark.parametrize("focus, value, sent", [
+    (dict(auto=True, auto_supported=True, value=0), 0, True),  # the hw_run7 failure: auto focus moved the lens to 0
+    (dict(auto=False, auto_supported=True, value=0), "auto", True),
+    (dict(auto=False, auto_supported=True, value=0), 0, False),  # auto off: the lens holds still, the read counts
+    (dict(auto=True, auto_supported=False, value=0), 0, True),  # auto on with no auto support: the lens moves too
+])
+def test_a_live_focus_change_compares_with_the_read_only_while_auto_focus_is_off(focus, value, sent):
+    """T-CAP-78 [ADR-01TC]: each T-CAP-78 camera opens with config focus None (11.5.2 item 1), so a number is a real
+    change (8.3 compares the config, 11.5.4). The guard compares with the read only while the status reads focus auto
+    off: then the lens holds still, and the read is the value that the last change set. While auto focus is on, the lens
+    moves by itself, and the read can equal the target with no change sent."""
+    from skellycam.tests.capture import test_hardware_focus_gain as hardware
+
+    applied = []
+    with pytest.raises(Applied if sent else AssertionError):
+        hardware.live_change(focus_app(focus, applied), "cam", SimpleNamespace(frames=[]), "focus", value)
+    assert applied == ([[{"focus": value}]] if sent else [])
+
+
+def auto_change(made):
+    """A `change` of `run_live_changes` whose focus "auto" reads back auto on."""
+    def change(name, value):
+        made.append((name, value))
+        readback = dict(auto=True, value=40) if value == "auto" else dict(auto=False, value=value)
+        return dict(control=name, value=value, readback=readback, state="ready", states=["ready"],
+                    reads=[readback], rate_before=30.0, rate_after=30.0)
+    return change
+
+
+FOCUS_RANGE = dict(present=True, min=0, max=255, step=5, default=0)
+
+
+@pytest.mark.parametrize("focus, made", [
+    (dict(auto=True, auto_supported=True, value=65), [("focus", 0), ("focus", "auto")]),  # the C930e of hw_run7
+    (dict(auto=True, auto_supported=True, value=0), [("focus", 0), ("focus", "auto")]),  # the lens reads the minimum
+    (dict(auto=False, auto_supported=True, value=65), [("focus", 0), ("focus", 65)]),  # found with auto off
+    (dict(auto=True, auto_supported=False, value=65), [("focus", 0), ("focus", 65)]),  # no auto support
+    (dict(auto=False, auto_supported=True, value=0), [("focus", 5), ("focus", 0)]),
+])
+def test_live_focus_changes_of_a_camera_opened_with_auto_focus_on_end_on_auto(focus, made):
+    """T-CAP-78 [ADR-01TC]: a camera whose status at the open gives focus `auto: true` and `auto_supported: true` gets
+    the range minimum, then `"auto"` (the state of the open). Each other camera keeps the number rule. Two focus
+    changes at most."""
+    seen = []
+    _, problems, notes = hw.run_live_changes({"focus": dict(FOCUS_RANGE, **focus), "gain": dict(present=False)},
+                                             auto_change(seen))
+    assert seen == made and problems == [] and notes == {}
+
+
+def test_the_change_rule_of_focus_back_to_auto():
+    """T-CAP-78 [ADR-01TC]: a change to "auto" passes when the read-back gives `auto: true` (any value), the camera is
+    `ready`, no check starts and the rate does not drop."""
+    back = dict(control="focus", value="auto", readback=dict(auto=True, value=40), state="ready", states=["ready"],
+                rate_before=30.0, rate_after=30.0)
+    assert hw.change_problems(back) == []
+    assert len(hw.change_problems(dict(back, readback=dict(auto=False, value=0)))) == 1
+    assert len(hw.change_problems(dict(back, states=["ready", "checking"]))) == 1
+    assert len(hw.change_problems(dict(back, rate_after=29.0))) == 1
+    assert len(hw.change_problems(dict(back, state="too_slow"))) == 1
+
+
 def state(exposure_auto, gain, focus=45, gain_auto=False):
     return {"exposure": dict(present=True, auto=exposure_auto, value=-7), "focus": dict(present=True, auto=True,
                                                                                      value=focus),
