@@ -758,41 +758,77 @@ def test_no_control_call_after_the_stop_of_the_control_thread(monkeypatch):
         assert closed.status_code == 200, closed.text
         assert any(item["control"] == "gain" and item["kind"] == "control_change_failed" and "not applied" in item["text"]
                    for item in status.warning_items("camera_warnings")), status.warning_items("camera_warnings")
-        response = result["response"]
-        if response.status_code == 200:  # the camera ends before its answer: the config keeps the value of the camera
-            assert response.json()["camera_configs"][camera_id]["gain"] != 4, response.text
+        response = result["response"]  # the camera ends before its answer: the config keeps the earlier gain
+        assert response.status_code == 200 and response.json()["camera_configs"][camera_id]["gain"] == 0, response.text
 
 
-def test_the_close_does_not_restore_while_a_control_call_still_runs(monkeypatch):
-    """6.6, 11.5.3 item 5: the control thread is still in a call after the wait of the stop. `_reopen` and `_end` close
-    the source with no restore, so no restore set meets the late write, and the record stays."""
+def stuck_loop(monkeypatch, config, source):
+    """A hand-built loop whose control thread is still in a call after the wait of the stop (1.05 s here)."""
     import queue
     from types import SimpleNamespace
 
     from skellycam.core.camera.capture import camera_loop
-    from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.tests.capture.test_camera_requests import bare_loop
 
-    monkeypatch.setattr(camera_loop, "BOUNDED_CALL_LIMIT_S", 0.05)  # the wait of the stop is 1.05 s
+    monkeypatch.setattr(camera_loop, "BOUNDED_CALL_LIMIT_S", 0.05)
     release = threading.Event()
-    config = CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7)
-    for path in ("reopen", "end"):
-        loop = bare_loop(config)
-        busy = threading.Thread(target=lambda: release.wait(10), daemon=True)  # a control call that runs on
-        busy.start()
-        loop.control = SimpleNamespace(stop=threading.Event(), requests=queue.Queue(), thread=busy)
-        closes = []
-        loop.source = SimpleNamespace(close=lambda **kwargs: closes.append(kwargs))
-        loop._close_rings = loop._add_replaced = loop._start_up = loop._close_encoder = lambda: None
-        loop._retire = lambda role: None
-        loop._publish_diagnostics = loop._flush_diagnostics = loop._stop_decode = lambda: None
-        loop.failure_code, loop.end_state, loop.replaced_total, loop.failed = None, None, 0, False
-        if path == "reopen":
-            loop._reopen(config)
-        else:
-            loop._end(False)
-        assert closes and closes[0]["restore"] is False, (path, closes)
+    busy = threading.Thread(target=lambda: release.wait(10), daemon=True)  # a control call that runs on
+    busy.start()
+    loop = bare_loop(config)
+    loop.control = SimpleNamespace(stop=threading.Event(), requests=queue.Queue(), thread=busy)
+    loop.source, loop.starts = source, []
+    loop._start_up = lambda: loop.starts.append(1)
+    loop._close_rings = loop._add_replaced = loop._close_encoder = lambda: None
+    loop._retire = lambda role: None
+    loop._publish_diagnostics = loop._flush_diagnostics = loop._stop_decode = lambda: None
+    loop.failure_code, loop.end_state, loop.replaced_total, loop.failed = None, None, 0, False
+    return loop, release
+
+
+def test_the_close_does_not_restore_while_a_control_call_still_runs(monkeypatch):
+    """6.6, 11.5.3 item 5: the control thread is still in a call after the wait of the stop. `_end` closes the source
+    with no restore, so no restore set meets the late write, and the record stays."""
+    from types import SimpleNamespace
+
+    from skellycam.core.camera.config.camera_config import CameraConfig
+
+    closes = []
+    loop, release = stuck_loop(monkeypatch, CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7),
+                               SimpleNamespace(close=lambda **kwargs: closes.append(kwargs)))
+    loop._end(False)
     release.set()
+    assert closes and closes[0]["restore"] is False, closes
+
+
+def test_a_reopen_while_a_control_call_still_runs_fails_the_camera(monkeypatch, tmp_path):
+    """11.5.3 items 5 and 6: a reopen whose control thread is still in a call after the wait of the stop. The loop does
+    not open the camera again: `_reopen` raises `control-failed`, and the later `_end` closes the source with no restore
+    (the camera failure is not a wedge code). The restore record stays on disk, complete: focus with "before" auto on."""
+    from skellycam.core.camera.capture.source import CaptureFailure
+    from skellycam.core.camera.config.camera_config import CameraConfig
+    from skellycam.tests.capture.test_restore_focus_gain import Camera, open_like_the_loop
+
+    camera = Camera(focus_script(), tmp_path)
+    camera.keeper(monkeypatch)
+    source = camera.source()
+    open_like_the_loop(source)
+    entry = camera.entry()
+    assert entry["record"]["before"]["focus"] == [True, True, 30], entry
+    config = CameraConfig(camera_id=camera.camera_id, exposure_mode="MANUAL", exposure=-7)
+    loop, release = stuck_loop(monkeypatch, config, source)
+    try:
+        with pytest.raises(CaptureFailure) as failure:
+            loop._reopen(config.model_copy(update=dict(resolution=dict(width=1280, height=720))))
+        assert failure.value.code == "control-failed" and "did not end" in failure.value.reason, failure.value
+        assert loop.starts == [] and camera.log.closes.value == 0
+        loop.failure_code = failure.value.code  # as `_fail` does in `run`
+        loop._end(False)
+    finally:
+        release.set()
+    close = last_event(camera.log, "close")
+    assert camera.log.opens.value == 1 and camera.log.closes.value == 1
+    assert [event for event, _, _ in camera.log.events[close:] if event == "set_controls"] == []
+    assert camera.entry() == entry
 
 
 def test_a_switch_to_auto_applies_the_focus_of_the_request(monkeypatch):
@@ -804,6 +840,7 @@ def test_a_switch_to_auto_applies_the_focus_of_the_request(monkeypatch):
         start = len(log.settings)
         response = app.apply([app.config(camera_id, exposure_mode="AUTO", focus=60)])
         assert response.status_code == 200, response.text
+        assert response.json()["camera_configs"][camera_id]["focus"] == 60, response.text
         app.wait_state(camera_id, "ready", "too_slow")
         later = [s for s in log.settings[start:] if s]
         assert later[0] == {"focus": ControlSetting(auto=False, value=60)}, later
