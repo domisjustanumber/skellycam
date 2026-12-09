@@ -182,6 +182,24 @@ def test_t_cert_216_what_the_filter_cannot_do(firmware):
     assert name_of("Anna Beispiel Webcam", terms=("abeispiel", HOST)) == "Anna Beispiel Webcam"
 
 
+@pytest.mark.parametrize(("text", "terms", "expected"), [
+    ("Anna'\u202es Webcam", TERMS, "Webcam"),  # the possessive of the text with the controls removed
+    ("Bob\u2019\u2067s\u2069 Webcam", TERMS, "Webcam"),
+    ("Bob'\u200es Webcam", TERMS, "Webcam"),
+    ("Cam SN12\u202e345678", TERMS, "Cam"),  # the serial of the text with the controls removed
+    ("Cam (SN\u202eAB12CD34)", TERMS, "Cam"),
+    ("\u0430\u202enna Cam", ("anna",), REFUSED),  # the mixed script of the text with the controls removed
+    ("Logi\u202eтех Cam", (), REFUSED),
+    ("Annas i\u202ePhone", TERMS, "iPhone used as camera"),  # rule 2 on the text with the controls removed
+    ("Web\u202ecam HD", TERMS, "Web cam HD"),  # no rule touches it: the form of rule 16 of C 6
+])
+def test_t_cert_216_a_direction_control_never_gives_more_text(firmware, text, terms, expected):
+    """T-CERT-216, 9.4 filter step 2 [U Q1428, the review of 2026-12-09]: the steps 5, 6 and 9, each refusal and rule 2
+    read both forms of the text (the controls removed, and the controls as spaces) and keep the stricter result, so a
+    direction control never gives more text than the text without it."""
+    assert name_of(text, terms=terms) == expected
+
+
 @pytest.mark.parametrize("apostrophe", ["'", "\u2019", "\u02bc"])
 def test_t_cert_216_a_possessive_with_each_apostrophe(firmware, apostrophe):
     """T-CERT-216, filter step 5 [ADR-51AH, awaiting the owner]: U+2019 and U+02BC count as `'`."""
@@ -211,8 +229,9 @@ def test_t_cert_216_steps_6_7_8_and_11(firmware):
 
 def test_t_cert_216_the_list_comes_before_the_class(firmware, monkeypatch):
     """T-CERT-216, 9.4 [U Q1428]: rule 1 (the list) before rule 2 (the class), the order of rule 16 of C 6, also in the
-    OpenCV block; `kind` `phone` from an Apple word in the firmware text only, and in the detection name only of a
-    camera with no USB id (rule 2 before rule 4)."""
+    OpenCV block. In the OpenCV block rule 2 reads the firmware text and the name of the detection, for each camera
+    that is not in the list, with or without a USB id: `kind` `phone` from an Apple word in the firmware text only,
+    and from one in the detection name only of a camera with no USB id (rule 2 before rule 4)."""
     assert name_of("FaceTime HD Camera", vendor=0x046D, product_id=0x085C) == "Logitech C922"
     units = product(CATALOG).opencv_units([device("USB Video Device", 0x05AC, 0x1234, "iPhone"),
                                            device("Example's iPhone", None, None, None, path="p2"),

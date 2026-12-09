@@ -47,13 +47,17 @@ def device(path):
 def test_t_cert_185_the_row_counts_the_links_that_match(monkeypatch, tmp_path, backend, level):
     """T-CERT-185: the row follows `system:quick-sync`, `record-only` with no reason and no `module`; it counts the
     interface links, the links of the detection and the links of the detection that are interface links, case aside.
-    It holds no link (a link can hold a serial number)."""
+    It holds no link (a link can hold a serial number). With only virtual cameras quick checks nothing: no row
+    [U Q1458, 3.6.1]."""
     links(monkeypatch, [LINK, r"\\?\usb#other"])
     monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (product(RUN)._row(
         "system:quick-sync", "record-only", None), None))
     report = run(tmp_path, [device(LINK.upper()), device(r"\\?\usb#third")], level)
     assert_valid(report)
     names = [check["name"] for check in report["checks"]]
+    if level == "quick":
+        assert names == [], names
+        return
     assert names[:3] == ["detect", "system:quick-sync", NAME], names
     row = by_name(report)[NAME]
     assert (row["result"], row["reason"], row.get("module")) == ("record-only", None, None), row
@@ -62,16 +66,16 @@ def test_t_cert_185_the_row_counts_the_links_that_match(monkeypatch, tmp_path, b
 
 
 def test_t_cert_185_a_failed_list_and_other_systems(monkeypatch, tmp_path, backend):
-    """T-CERT-185: a list that raises gives `not-run` `crashed`; with no camera the row still runs; on Linux and
-    macOS there is no row."""
+    """T-CERT-185: a list that raises gives `not-run` `crashed`; with no camera the row still runs in full (quick
+    checks nothing, U Q1458); on Linux and macOS there is no row."""
     links(monkeypatch, OSError("CM_Get_Device_Interface_List_SizeW returned 3"))
     monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (product(RUN)._row(
         "system:quick-sync", "record-only", None), None))
-    row = by_name(run(tmp_path, []))[NAME]
+    row = by_name(run(tmp_path, [], "full"))[NAME]
     assert (row["result"], row["reason"]) == ("not-run", "crashed"), row
     for name in ("v4l2", "avfoundation"):
         backend(name)
-        assert NAME not in by_name(run(tmp_path, [])), name
+        assert NAME not in by_name(run(tmp_path, [], "full")), name
 
 
 def test_t_cert_185_the_interface_list_reads_only_the_list(fake_camera_links):

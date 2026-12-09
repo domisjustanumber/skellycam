@@ -309,8 +309,10 @@ def test_t_cert_01_the_plan(tmp_path):
         cameras = quick["details"]["cameras"]
         assert len(cameras) == count
         to_check = [c for c in cameras if c["evidence"] != "verified"]
-        # 3.6.1 [U Q1429]: `total` counts no `session:exit` and no check with no code; 9.1: 0 with no camera to check
-        assert quick["total"] == (len(quick["details"]["checks"]) if to_check else 0)
+        # 3.6.1 [U Q1429]: `total` counts no `session:exit` and no check with no code; 9.1 [U Q1458]: with no camera
+        # to check quick checks nothing
+        assert quick["total"] == len(quick["details"]["checks"])
+        assert bool(quick["details"]["checks"]) == bool(to_check)
         assert quick["seconds_estimate"] == (min(30, -(-(20 * 4 + len(to_check)) // 4) + 10) if to_check else 0)
         assert full["total"] == len(full["details"]["checks"])
         # no check with no code; `system:quick-sync`, `system:camera-links` and the rate rows have code (3.6.2, Q879,
@@ -785,12 +787,18 @@ def test_t_cert_43_an_open_camera_group_refuses_the_run(monkeypatch, tmp_path):
     assert not factory.sources
 
 
-def test_t_cert_06_no_camera(tmp_path):
-    """T-CERT-06, 2.5: `detect` `pass` with `cameras` 0; no `fail`; no `camera` summary item; `no-camera` in
-    `evidence.reasons`; no record row."""
+@pytest.mark.parametrize("level", ["quick", "full"])
+def test_t_cert_06_no_camera(tmp_path, level):
+    """T-CERT-06, 2.5: no `camera` summary item; `no-camera` in `evidence.reasons`; no record row. Quick checks
+    nothing and writes no row [U Q1458, 9.1]; full has `detect` `pass` with `cameras` 0 and no `fail`."""
     factory = FakeSourceFactory([good(name="Virtual camera")])
-    report = product(RUN).run("quick", devices=factory.device_infos(), source_factory=factory, **paths(tmp_path))
+    report = product(RUN).run(level, devices=factory.device_infos(), source_factory=factory, **paths(tmp_path))
     assert_valid(report)
+    assert "no-camera" in report["evidence"]["reasons"]
+    assert not (tmp_path / "camera_checks.json").exists()
+    if level == "quick":
+        assert report["checks"] == [] and not report.get("summary")
+        return
     checks = by_name(report)
     assert checks["detect"]["result"] == "pass" and checks["detect"]["numbers"]["cameras"] == 0
     assert checks["detect"]["numbers"]["virtual"] == 1

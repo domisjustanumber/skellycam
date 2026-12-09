@@ -1,12 +1,13 @@
-# ZP56 — Decisions of the user on the camera-name order and the exact plan total (Q1428 to Q1430)
+# ZP56 — Decisions of the user on the camera-name order and the exact plan total (Q1428 to Q1430, Q1458)
 
 **Status:** absorbed into
 [`specs/certify.md#361-rules-of-the-rows`](../../specs/certify.md#361-rules-of-the-rows),
+[`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level),
 [`specs/certify.md#37-format-1110-u-q1413-p`](../../specs/certify.md#37-format-1110-u-q1413-p),
 [`specs/certify.md#91-certify_planlevel-a`](../../specs/certify.md#91-certify_planlevel-a),
 [`specs/certify.md#94-privacy-and-camera-names-u-a`](../../specs/certify.md#94-privacy-and-camera-names-u-a),
-2026-12-09 (commit to dom/certify-names; was accepted, 2026-12-09 (user, Q1428 to Q1430; relayed by the
-supervisor)).
+2026-12-09 (commit to dom/certify-names; was accepted, 2026-12-09 (user, Q1428 to Q1430 and Q1458; relayed
+by the supervisor)).
 
 ## Decision
 
@@ -22,6 +23,9 @@ recommendations, as the supervisor relayed them:
    high when cameras are present. The contract asks for the exact number." Recommendation: "fix it in the same
    small lane."
 3. **Q1430.** `package.dependencies` is later. The lane does not build it. The lane does not build `seconds`.
+4. **Q1458** (2026-12-09, after the review of the lane; his answer: "agree"). A quick run with no camera to check
+   writes no rows, so `total` 0 is exact and `done` stays 0. This reverses Q879 and question 2 of ADR-X8XE for
+   that run only.
 
 Thus:
 
@@ -30,8 +34,8 @@ Thus:
   filter does the steps of rule 16. Step 2 replaces a direction control with a space. Each rule of 9.4 that is
   stricter than rule 16 and does not contradict it stays (9.4, "This rule and rule 16 of the contract").
 - `total` of the plan is the exact count of the rows of `checks` of a run in which nothing goes wrong. It does not
-  count `session:exit` (3.6.1, 9.1). A quick run with no camera to check is not yet exact. It waits for the owner
-  (item 2 of [ADR-SPZ0](SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)).
+  count `session:exit` (3.6.1, 9.1). A quick run with no camera to check writes no row in `checks` (Q1458; 3.6.1,
+  3.6.2, 9.1).
 - `package.dependencies` and `seconds` stay not built (3.7).
 
 These sentences of earlier decisions change. Each entry stays absorbed: the text under its heading changes, and
@@ -44,6 +48,11 @@ the changed text cites this entry.
   control characters", now replaces them with a space.
 - 10.8, from Q1074 and Q1076: "a name with an Apple device word gets its class text also when the camera has no USB
   ids (rule 2 before rule 1)": the list name now comes first; the class still comes before `Camera (no USB id)`.
+- Question 2 of [ADR-X8XE](X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md), 9.1 (Q1458): "With no
+  camera to check, the run still reports `detect`, one check more than `total`: the user accepts this difference of
+  one." A quick run with no camera to check now writes no row.
+- Q879, 3.6.2 (Q1458): `system:quick-sync` "also runs with no camera", and `system:camera-links` comes "also with
+  no camera". A quick run with no camera to check and a detection with no failure now writes neither row.
 - Item 10 of [ADR-0Z6Q](0Z6Q-choices-of-the-certify-report-shape-build.md) and item 7 of
   [ADR-MEE1](MEE1-choices-of-the-certify-report-shape.md), 3.6.1: "`total` counts `session:exit` only with a camera
   to check". `total` now never counts `session:exit`.

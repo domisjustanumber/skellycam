@@ -56,13 +56,17 @@ def quick_no_camera(tmp_path, level="quick", **options):
 @pytest.mark.parametrize("level", ["quick", "full"])
 @pytest.mark.parametrize("kind", list(ANSWERS))
 def test_t_cert_152_each_answer_gives_one_record_only_row(monkeypatch, tmp_path, backend, level, kind):
-    """T-CERT-152: with no camera, each answer of cap 22.7 item 4 gives one row `system:quick-sync` right after
-    `detect`, `record-only` with no reason and no `module`, and the five numbers of the fake."""
+    """T-CERT-152: with no camera, each answer of cap 22.7 item 4 gives in full one row `system:quick-sync` right after
+    `detect`, `record-only` with no reason and no `module`, and the five numbers of the fake. Quick with no camera
+    checks nothing: no row and no call [U Q1458, 3.6.1]."""
     calls = []
     answer(monkeypatch, ANSWERS[kind], calls)
     report = quick_no_camera(tmp_path, level)
     assert_valid(report)
     names = [check["name"] for check in report["checks"]]
+    if level == "quick":
+        assert names == [] and not calls, (names, calls)
+        return
     assert names[:2] == ["detect", NAME], names
     row = by_name(report)[NAME]
     assert (row["result"], row["reason"], row.get("module")) == ("record-only", None, None), row
@@ -84,7 +88,8 @@ def test_t_cert_152_the_row_changes_no_summary_item(monkeypatch, tmp_path, backe
 
 
 def test_t_cert_152_a_cancel_during_the_check(monkeypatch, tmp_path, backend):
-    """T-CERT-152, 9.3: a cancel while the fake check still runs gives `not-run` `cancelled` within 1 s."""
+    """T-CERT-152, 9.3: a cancel while the fake check still runs gives `not-run` `cancelled` within 1 s. Full: with no
+    camera, quick has no row [U Q1458]."""
     gate, started = threading.Event(), threading.Event()
     cancel = threading.Event()
     encoder = product(ENCODER)
@@ -97,7 +102,7 @@ def test_t_cert_152_a_cancel_during_the_check(monkeypatch, tmp_path, backend):
     threading.Thread(target=lambda: started.wait(30) and cancel.set(), daemon=True).start()
     t0 = time.monotonic()
     try:
-        report = quick_no_camera(tmp_path, cancel=cancel)
+        report = quick_no_camera(tmp_path, "full", cancel=cancel)
         seconds = time.monotonic() - t0
     finally:
         gate.set()
@@ -108,11 +113,12 @@ def test_t_cert_152_a_cancel_during_the_check(monkeypatch, tmp_path, backend):
 
 
 def test_t_cert_152_a_refused_run(monkeypatch, tmp_path, backend):
-    """T-CERT-152, 9.7: a refused run gives `not-run` `cameras-busy` and calls no check."""
+    """T-CERT-152, 9.7: a refused run gives `not-run` `cameras-busy` and calls no check. Full: with no camera, quick
+    has no row [U Q1458]."""
     calls = []
     answer(monkeypatch, ANSWERS["works"], calls)
     monkeypatch.setattr(product(RUN), "_group_open", lambda: True)
-    report = quick_no_camera(tmp_path)
+    report = quick_no_camera(tmp_path, "full")
     row = by_name(report)[NAME]
     assert (row["result"], row["reason"]) == ("not-run", "cameras-busy"), row
     assert not calls

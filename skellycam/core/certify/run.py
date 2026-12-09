@@ -161,7 +161,9 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
     if devices is None:
         devices = _enumerate(backend)
     context = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms)
-    checks = [name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend)]
+    # 9.1 [U Q1458]: a quick run with no camera to check checks nothing (C 2.7)
+    checks = [] if _nothing_to_check(level, context) else [
+        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend)]
     opencv_units = []
     if block:
         _, found = _opencv_devices(backend, devices, opencv, _Stops(None, None))
@@ -180,9 +182,7 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
         "kind": level,
         "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models))
         + catalog.OPENCV_SECONDS * len(opencv_units),
-        # 3.6.1 [U Q1429, C 2.6]: no row that only an event writes (`session:exit`); 9.1: 0 for quick with no camera
-        # to check, which still writes `detect` (question 2 of ADR-X8XE)
-        "total": len(checks) if context.units or level == "full" else 0,
+        "total": len(checks),  # 3.6.1 [U Q1429, C 2.6]: exact; no row that only an event writes (`session:exit`)
         "risks": risks,
         "downloads": [],
         "system_changes": [],
@@ -1310,6 +1310,10 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
     return report
 
 
+def _nothing_to_check(level, context) -> bool:
+    return level == "quick" and not context.units
+
+
 def _unit_of(name, units):
     return next((unit.label for unit in units if name.startswith(unit.label + ":")), None)
 
@@ -1327,7 +1331,10 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
         detect_row, devices = _detect(backend, stops, deadline, over, modes=not busy)
     context = out["context"] = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi,
                                         private_terms)
-    planned = catalog.planned_checks(level, context.unit_specs(), backend)
+    # 9.1 [U Q1458]: with no camera to check, quick writes no row; a failed or stopped detection is an event and keeps
+    # its rows, so the report tells why no camera was found (3.6.1)
+    nothing = _nothing_to_check(level, context) and (detect_row is None or detect_row["reason"] == "not-built")
+    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend)
     opencv_row, opencv_units = None, []
     if block and not busy:
         reporter.send("running", out["rows"], step=catalog.OPENCV_DETECT)
@@ -1341,12 +1348,14 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
         planned += [(name, None) for name in _opencv_planned(opencv_units)]
     modules = dict(planned)
     rows = out["rows"] = {name: None for name, _ in planned}
-    reporter.total = len(rows) if context.units or level == "full" else 0
+    reporter.total = len(rows)  # 3.6.1: also after a failed detection, `done` ends at `total`
     if busy:  # 9.5, 9.7: the run is refused; it opens no camera. No summary item, so no `module` (C 3.4)
         out["rows"] = {name: _row(name, "not-run", refused) for name in rows}
         out["reasons"].append(refused)
         return
-    detect = rows["detect"] = detect_row or _detect_row(devices, time.monotonic() - t0)
+    detect = detect_row or _detect_row(devices, time.monotonic() - t0)
+    if not nothing:
+        rows["detect"] = detect
     if block:
         rows[catalog.OPENCV_DETECT] = opencv_row
     stop = stops.cause() if detect["reason"] == "cancelled" else None

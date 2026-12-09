@@ -276,7 +276,9 @@ def seconds_estimate(level: str, cameras: int, models: int) -> int:
 def apple_class(name: str | None) -> str | None:
     """9.4 rule 2: the class text of a name with an Apple device word as a whole word (a run of letters or a run of
     digits, after NFKC and case folding), else None."""
-    words = set(re.findall(r"[^\W\d_]+|\d+", unicodedata.normalize("NFKC", name or "").casefold()))
+    folded = unicodedata.normalize("NFKC", name or "").casefold()
+    # both forms of step 2: a direction control splits a word, and with the control removed the word is whole
+    words = {word for form in (folded, folded.translate(_DIRECTION)) for word in re.findall(r"[^\W\d_]+|\d+", form)}
     return next((text for word, text in APPLE_CLASSES if word in words), None)
 
 
@@ -539,17 +541,33 @@ def _words(text: str) -> list:
 
 
 def name_filter(text: str | None, key: str, private_terms) -> str:
-    """The filter of 9.4 (steps 1 to 11) on a firmware text: the filtered text, or `Camera vvvv:pppp`."""
+    """The filter of 9.4 (steps 1 to 11) on a firmware text: the filtered text, or `Camera vvvv:pppp`. Steps 3 to 11
+    run on two forms of the text: the direction controls as spaces (rule 16 of C 6) and the direction controls removed.
+    A refusal of either form refuses; else the form with fewer letters, marks and numbers wins, and the form of rule
+    16 on a tie. So a direction control never gives more text than the same text without it."""
     refused = f"Camera {key}"
     if not text:
         return refused
     spaced = unicodedata.normalize("NFKC", text)  # 1
-    raw = spaced.translate(_DIRECTION)  # 2: the refusals and the tests of steps 8 and 10 read the text without them
+    raw = spaced.translate(_DIRECTION)  # 2: removed, for the refusals of steps 2, 8 and 10
     if any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Cn")
            or any(low <= ord(c) <= high for low, high in _IGNORABLE) for c in raw):  # 2
         return refused
+    if _REFUSED.search(raw):  # 8: also on the text before step 3, which turns `<`, `\`, `@` and `~` into spaces
+        return refused
+    terms = [t for t in (unicodedata.normalize("NFKC", term or "").casefold().strip() for term in private_terms) if t]
+    if any(len(term) >= 3 and term in raw.casefold() for term in terms):  # 10, on the raw string
+        return refused
+    names = [_steps(form, terms) for form in (spaced, raw)]  # 2: a direction control is a space, or nothing
+    if None in names:
+        return refused
+    return min(names, key=lambda name: sum(unicodedata.category(c)[0] in "LMN" for c in name))  # the first on a tie
+
+
+def _steps(form: str, terms: list) -> str | None:
+    """Steps 3 to 11 of 9.4 on one form of the text: the name, or None for a refusal."""
     name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " "
-                   for c in spaced.translate(_APOSTROPHES))  # 2, 3: a space for each direction control (C 6 rule 16)
+                   for c in form.translate(_APOSTROPHES))  # 3 (the apostrophes of step 5 first)
     name = re.sub(r"^.*?'s ", "", " ".join(name.split()), count=1)  # 4, 5
     name = re.sub(r"[^\W_]{8,}", lambda m: "" if sum(c.isdigit() for c in m[0]) >= 4 else m[0], name)  # 6
     name = " ".join(re.sub(r"\(\s*\)", "", name).split())
@@ -558,15 +576,12 @@ def name_filter(text: str | None, key: str, private_terms) -> str:
         while cut and unicodedata.category(name[cut])[0] == "M":
             cut -= 1
         name = name[:cut].strip()
-    # 8: also on the text before step 3, which would turn `<`, `\`, `@` and `~` into spaces [ADR-51AH]
-    if _REFUSED.search(raw) or _REFUSED.search(name):
-        return refused
+    if _REFUSED.search(name):  # 8
+        return None
     for word in _words(name):  # 9: the script of a letter is the first word of its Unicode name
         if len({unicodedata.name(c, "").split(" ")[0] for c in word if unicodedata.category(c)[0] == "L"}) > 1:
-            return refused
-    folded, whole = (raw.casefold(), name.casefold()), _words(name.casefold())
-    for term in private_terms:  # 10
-        term = unicodedata.normalize("NFKC", term or "").casefold().strip()
-        if (len(term) >= 3 and any(term in t for t in folded)) or (term and term in whole):
-            return refused
-    return name or refused  # 11
+            return None
+    folded, whole = name.casefold(), _words(name.casefold())
+    if any((len(term) >= 3 and term in folded) or term in whole for term in terms):  # 10
+        return None
+    return name or None  # 11

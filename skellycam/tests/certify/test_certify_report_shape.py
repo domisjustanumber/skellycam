@@ -272,9 +272,8 @@ def test_t_cert_103_the_plan_total_counts_no_session_exit(monkeypatch, tmp_path,
 def test_t_cert_264_the_plan_total_is_the_count_of_the_rows_of_a_clean_run(monkeypatch, tmp_path, level, count):
     """T-CERT-264, 3.6.1, 9.1 [U Q1429; C 2.6, C 2.7]: with 0, 1 and 4 fakes, `total` of the plan is the count of the
     rows of `checks` of a clean run, and `details.checks` names them in the same order; no `session:exit` row; the
-    last `done` equals `total`. One case differs, as 9.1 states: with 0 cameras quick has `total` 0 and still writes
-    the rows of `details.checks` (`detect` and the system rows of 3.6.2), with `no-camera` (question 2 of ADR-X8XE,
-    a question for the owner)."""
+    last `done` equals `total` in each case. With 0 cameras quick checks nothing [U Q1458]: `total` 0, no row, a last
+    `done` of 0 and `no-camera`."""
     messages = []
     with capture_app(monkeypatch, [good() for _ in range(count)]) as app:
         devices = app.factory.device_infos()[:count]
@@ -283,11 +282,29 @@ def test_t_cert_264_the_plan_total_is_the_count_of_the_rows_of_a_clean_run(monke
     assert_valid(report)
     names = [c["name"] for c in report["checks"]]
     assert plan["details"]["checks"] == names, (plan["details"]["checks"], names)
-    assert "session:exit" not in names and messages[-1]["state"] == "done" and messages[-1]["total"] == plan["total"]
+    assert "session:exit" not in names and messages[-1]["state"] == "done"
+    assert plan["total"] == len(names) == messages[-1]["done"] == messages[-1]["total"]
     if count == 0 and level == "quick":
-        assert plan["total"] == 0 and "no-camera" in report["evidence"]["reasons"]
-    else:
-        assert plan["total"] == len(names) == messages[-1]["done"]
+        assert names == [] and "no-camera" in report["evidence"]["reasons"]
+
+
+@pytest.mark.parametrize("level", ["quick", "full"])
+def test_t_cert_264_a_failed_detection_writes_its_rows(monkeypatch, tmp_path, level):
+    """T-CERT-264, 3.6.1 [U Q1458]: a detection that fails is an event. The run with no camera writes `detect` `fail`
+    and the other rows of its level, and the last `done` equals the `total` of the run, the count of those rows."""
+    run = product(RUN)
+    monkeypatch.setattr(run, "_detect", lambda *args, **kwargs: (
+        dict(name="detect", result="fail", reason="crashed"), []))
+    messages = []
+    (tmp_path / "recordings").mkdir(exist_ok=True)
+    report = run.run(level, messages.append, **paths(tmp_path))
+    assert_valid(report)
+    names = [c["name"] for c in report["checks"]]
+    assert names[0] == "detect" and (by_name(report)["detect"]["result"], by_name(report)["detect"]["reason"]) == (
+        "fail", "crashed"), names
+    assert messages[-1]["state"] == "done" and messages[-1]["done"] == messages[-1]["total"] == len(names), (
+        messages[-1], names)
+    assert all(m["done"] <= m["total"] for m in messages if m["total"] is not None)
 
 
 # ---------------------------------------------------------------------------
