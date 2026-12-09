@@ -1804,6 +1804,19 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   (11.2), with no reopen [D31]. A read-back that differs from the value set is a failed change (U14) [AP5N 16]:
   the camera keeps its earlier value, and the item `control_change_failed` (control `focus`) goes into the
   response `warnings` and into `camera_warnings`.
+- A live change of more than one control makes one bounded call (6.6) for each control. The order is exposure,
+  focus, gain. A failed call does not undo the earlier calls: those controls stay changed. Each control reports
+  its own result. The control thread makes no call after the stop of 6.9. A control that it did not set gets
+  `control_change_failed` with the text `... was not applied: the camera closes`, and the config keeps the value
+  of the camera. When a call still runs after the wait of the stop, the close does not restore, and the record
+  stays (11.5.3 item 5). (Changed on 2026-12-08 by the fix round of lane 3c-B.)
+- A source with `takes_focus_gain` false: at an open, the config keeps the focus and the gain of the request. At a
+  live change, the config keeps the current value.
+- When a write at an open returns an error, the config stores the read from before the write (11.5.2 items 5 and
+  6). Thus, when the next open reads auto on, it writes that value with auto off (11.5.2 item 1).
+- A request that changes `MANUAL` to `AUTO` and gives a focus value also applies the focus. The control thread sets
+  it before the first exposure trial of the search (the owner, 2026-12-08). The gain of such a request is ignored:
+  in `AUTO` the gain is the held gain (11.5.5).
 - A live focus change starts no rate check: the camera keeps its state (`ready` stays `ready`, `too_slow` stays
   `too_slow`, and a check that runs goes on). Focus does not change the frame rate. This changes D31 and D32 for
   focus only [AP5N 3]. A live gain change goes to `checking`, and the check of 10.2 runs, as for exposure.
