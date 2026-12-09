@@ -182,8 +182,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   Foundation is the Windows default, with the translations (ADR-EK5S item 7).
 - **Recently opened folders** (`player.md` 5.10;
   [ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): not tried by hand: the
-  dialog start folder, the `api.ts` wiring, the section, an offline drive on Linux and macOS. The user answers
-  [ADR-FHP6](entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md).
+  dialog start folder, the `api.ts` wiring, the section, an offline drive on Linux and macOS.
 - **The user decides** these UI gaps: Q1092 ([ADR-60YZ](entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)
   item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079
   ([ADR-0YV1](entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)): the list drops the row of a camera

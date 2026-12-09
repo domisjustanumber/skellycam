@@ -535,8 +535,9 @@ The decisions of the user are Q946, Q957, Q959 and Q965 to Q968 of
 [ADR-Y6HZ](../decisions/entries/Y6HZ-decisions-of-the-user-on-q1000-q1001-q1003.md), and Q1004 of
 [ADR-G16H](../decisions/entries/G16H-decision-of-the-user-on-q1004.md), and Q1007 of
 [ADR-Z9JN](../decisions/entries/Z9JN-decision-of-the-user-on-q1007.md). The details that the user did not decide are in
-[ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md) (proposed), marked [agent 41], and in
-[ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md) (proposed), marked [agent 42].
+[ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md), marked [agent 41], and in
+[ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md), marked [agent 42]. The user accepted both entries as a group
+on 2026-12-08 (Q1320).
 
 **The list.**
 
@@ -2018,9 +2019,9 @@ each one [agent n].
 41. The details of the recently opened folders of 5.10: which dialog adds an entry, a click as an open, the time of
     the entry, the file form and its read and write, a folder replaced by a link, "Clear list" and the picks of the
     run, the calls, the texts, the module and the tests. They are in
-    [ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md) (proposed).
+    [ADR-FHP6](../decisions/entries/FHP6-choices-of-the-recently-opened-take-folders-lane.md).
 42. The details of Q1001 in 5.10: the error codes of each outcome, the walk with a parent folder that cannot be read,
-    the Windows root, the message and `recentOpenMessage`, the tests. They are in [ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md) (proposed).
+    the Windows root, the message and `recentOpenMessage`, the tests. They are in [ADR-4DP0](../decisions/entries/4DP0-choices-of-the-recently-opened-errors-lane.md).
 
 ## 17. Questions for the user
 
