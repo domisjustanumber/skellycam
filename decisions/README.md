@@ -58,6 +58,7 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
+| [QZE9](entries/QZE9-choices-of-the-worktree-clean-up-rules.md) | Worktree clean-up details: when a worktree is safe to remove, what stays, no hook, no removal by a lane agent | none | proposed |
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
 | [FC1C](entries/FC1C-choices-of-the-spec-integration.md) | Spec integration choices: hash set, route results, no record in certify, model turn-on, waits, steps, quick order, take error state | none | proposed |
 | [Q2NY](entries/Q2NY-choices-of-code-step-2.md) | Choices of code step 2: stall watch at 3 s (Q850: 2 s) and off in the pause, diagnostics topic and close dict, no OpenCV restore, no restore after a failure | none | proposed |

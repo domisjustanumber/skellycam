@@ -95,6 +95,32 @@ rule 1). Each rule cites the entry that decided it.
 - No work, test run or app start happens in the main folder `skellycam`. A tested commit of another worktree goes
   into it by a merge. Each move needs the word of the user, at the end of a stage (Q1268, [ADR-J83M](../../../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 3).
 
+## Worktrees
+
+Make one worktree and one branch for each lane, as a sibling folder of the main folder. The rules of the user are in
+[ADR-C0MH](../../../decisions/entries/C0MH-decisions-of-the-user-on-the-clean-up-of-worktrees-q1439-q1440.md)
+(Q1439, Q1440):
+
+- Remove at the merge. When a lane is merged and the merged head is green, the supervisor removes the worktree in
+  that step with plain `git worktree remove`. Never use force. If git refuses, the supervisor reports the files.
+- A branch stays until the push. Then it goes with `git branch -d`, which refuses an unmerged branch.
+- Run logs go to the scratchpad, not into the worktree.
+- The status report lists the worktrees that exist and why each one stays.
+- No hook removes a worktree. A hook cannot know that a review is finished.
+
+These details are proposed choices of the supervisor
+([ADR-QZE9](../../../decisions/entries/QZE9-choices-of-the-worktree-clean-up-rules.md)):
+
+- A worktree is safe to remove when all of these hold: each commit of its head is in the integration branch (the
+  head is an ancestor, or `git cherry` marks each commit with `-`); `git status --porcelain` prints nothing; no
+  agent works in it; `git status --porcelain --ignored` shows only folders that a tool builds again, for example
+  `.venv`, `node_modules`, caches and build output.
+- If a worktree has an ignored file that a tool cannot build again, do not remove it. Move the file out, or ask
+  the user.
+- This rule never removes the main folder, the integration worktree, the research worktree, a worktree with
+  unmerged commits, or a worktree whose lane can still get a fix round (for example before a hardware test).
+- A lane agent never removes a worktree. A lane agent leaves its worktree clean when it reports.
+
 ## Kit text
 
 - A change of kit text goes only through `uv run python tools/kit_sync.py propose`. The session of the kit
