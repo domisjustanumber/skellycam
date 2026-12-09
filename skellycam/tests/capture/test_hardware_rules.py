@@ -210,12 +210,27 @@ def test_a_failed_restore_gets_one_restore_with_the_product_call_then_stops_all(
     assert record["second"] == "restored"
 
 
-def test_the_kiyo_pro_gets_no_second_restore(run_state):
+def test_a_kiyo_pro_that_still_answers_gets_the_one_second_restore(run_state):
+    """Q1380 (the owner, 2026-12-09): a Kiyo Pro whose restore failed while it still answers gets the one extra
+    restore call of ADR-JHK0 rule 8, as each other camera. Both results are recorded, and the run stops (Q1381)."""
+    sources = []
+
+    def make_source():
+        sources.append(FakeSource(FakeScript(modes=HD, controls=(("focus", True, False, 80),)), camera_id="cam"))
+        return sources[-1]
+    diagnostics = dict(restore_ok=False, restore_failed=1, focus_before=80, focus_before_auto=True)
+    assert hw.check_restore("T-CAP-77", "Kiyo Pro", "cam", diagnostics, make_source=make_source) == "restored"
+    assert len(sources) == 1 and len(run_state.STOPPED) == 1
+    record = results(run_state)[-1]
+    assert (record["first"]["restore_ok"], record["second"]) == (False, "restored")
+
+
+def test_a_wedged_kiyo_pro_gets_no_second_restore(run_state):
     def no_call():
-        raise AssertionError("the Kiyo Pro gets no second call")
-    assert hw.check_restore("T-CAP-77", "Kiyo Pro", "cam", {"restore_ok": False}, make_source=no_call).startswith(
-        "not made")
-    assert run_state.DEAD == {"Kiyo Pro"} and len(run_state.STOPPED) == 1
+        raise AssertionError("a wedged camera gets no call")
+    diagnostics = dict(restore_ok=False, fail_code="stalled", focus_before=80, focus_before_auto=True)
+    assert hw.check_restore("T-CAP-77", "Kiyo Pro", "cam", diagnostics, make_source=no_call) == "wedged"
+    assert len(run_state.STOPPED) == 1
 
 
 def test_the_kiyo_pro_rule_stops_all_on_a_wedge_of_any_camera(run_state):
