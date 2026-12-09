@@ -1,11 +1,12 @@
 """The build file of skellycam (specs/certify.md 3.5.2, 3.5.15 P7, 3.5.16) [ADR-0Z6Q items 6 and 16, ADR-056Z Q647].
 
 Each build carries `skellycam/build_info.json`, `{"commit": "<40 hex>", "tree_modified": <bool>, "tree_rule":
-"<version>"}`. The values come from git at build time, with the four calls and the tree rule of 3.5.16 on the source
+"<version>"}`. The values come from git at build time, with calls 1, 1a, 2, 3 and 4 and the tree rule of 3.5.16 on the source
 root (`judge`, a copy of the rule of `skellycam/core/certify/source_tree.py`: no file in `tools/` imports the
 product; the shared cases of `certify-tree-rule-cases.toml` keep the two copies equal). A commit comes only from the
-git work tree whose top is the source root; a source tree inside another repository gives none. With no valid rule
-file, `tree_modified` is true and `tree_rule` is null. An installed or frozen run of skellycam reads the file and
+git work tree whose top is the source root; a source tree inside another repository gives none. A commit with no
+rule file (call 1a gives no record) gives no answer (3.7). With a rule file in the commit and no valid rule file in
+the tree, `tree_modified` is true and `tree_rule` is null. The tool runs no call 1b and writes no sha256. An installed or frozen run of skellycam reads the file and
 never runs git. A file with the two keys `commit` and `tree_modified` (an older build) stays valid.
 
 - `BuildPy` (the `build_py` command of setuptools) writes the file into the build folder of a wheel. With no git
@@ -154,6 +155,8 @@ def build_info(root, popen=subprocess.Popen) -> dict | None:
         lines = _git(popen, root, calls([])[0]).splitlines()
         if len(lines) != 2 or lines[0] or not COMMIT.fullmatch(lines[1]):
             return None
+        if not _git(popen, root, ["ls-tree", "-z", "--full-tree", "HEAD", "--", RULE_FILE]):  # call 1a
+            return None  # 3.7: a commit with no rule file is no answer
         rule = load_rule(root)
         if rule is None:
             return {"commit": lines[1], "tree_modified": True, "tree_rule": None}

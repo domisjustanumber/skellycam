@@ -1,5 +1,5 @@
 """The caller part of a certify run of skellycam (specs/certify.md 2.1, 2.5, 4.1, 8.3, 9; contract `report-format.md`
-of `skellycertify`, format 1.7.0): the plan, the progress, the cancel, the time limits, phase G, the local record and
+of `skellycertify`, format 1.11.0): the plan, the progress, the cancel, the time limits, phase G, the local record and
 the module report.
 
 The caller imports no `comtypes` and opens no camera. The camera steps (`session.py`) run in a spawn session child
@@ -38,7 +38,8 @@ from skellycam.core.certify.session import Stopped, Unit, run_session
 
 logger = logging.getLogger(__name__)
 
-SCHEMA = "skellycertify.report/1.7.0"  # 3.6.1
+SCHEMA = "skellycertify.report/1.11.0"  # 3.6.1, 3.7
+MIB = 1048576  # 3.7: `memory_bytes` in whole MiB (format 1.10.0)
 LEVELS = ("quick", "full")
 QUICK_BUDGET_S = 30.0  # 4.1
 FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the session of this step
@@ -71,16 +72,17 @@ BUILD_INFO = Path(__file__).resolve().parents[2] / "build_info.json"  # 3.5.2: `
 # ---------------------------------------------------------------------------
 
 def certify(level: str, progress=None, cancel=None, *, cameras=None, recording_folder=None,
-            test_media_dir=None, abandon=None, opencv_checks: bool = False) -> dict:
+            test_media_dir=None, abandon=None, opencv_checks: bool = False, setups=None) -> dict:
     """Run the certify checks of skellycam and return one module report. skellycam reads and writes nothing in
-    `test_media_dir` (2.4). `abandon` (C 1.6.0 2.4) stops the run as a cancel does, and the run stores no result."""
+    `test_media_dir` (2.4). `abandon` (C 1.6.0 2.4) stops the run as a cancel does, and the run stores no result.
+    skellycam has no setup check, so `setups` changes nothing (3.7)."""
     return run(level, progress, cancel, cameras=cameras, recording_folder=recording_folder, abandon=abandon,
                opencv_checks=opencv_checks)
 
 
 def certify_plan(level: str, *, cameras=None, recording_folder=None, test_media_dir=None,
-                 opencv_checks: bool = False) -> dict:
-    """The plan of a run (9.1). It opens no camera and activates no device."""
+                 opencv_checks: bool = False, setups=None) -> dict:
+    """The plan of a run (9.1). It opens no camera and activates no device. `setups` changes nothing (3.7)."""
     return plan(level, cameras=cameras, opencv_checks=opencv_checks)
 
 
@@ -184,6 +186,7 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
         "downloads": [],
         "system_changes": [],
         "questions": QUESTIONS + ([QUESTION_FULL] if level == "full" else []),
+        "setups": [],  # 3.7: no setup check
         "details": {
             "cameras": [dict(label=c["label"], name=c["name"], device=c["device"], evidence=c["evidence"],
                              checked=c["checked"]) for c in context.cameras],
@@ -1263,7 +1266,7 @@ def _host() -> dict:
                        if line.startswith("model name"))
     memory = None
     with contextlib.suppress(Exception):
-        memory = int(psutil.virtual_memory().total)
+        memory = int(psutil.virtual_memory().total) // MIB * MIB
     return dict(os=os_info, cpu=dict(name=cpu), memory_bytes=memory)
 
 
@@ -1641,33 +1644,41 @@ def read_build_info(path) -> tuple:
 
 
 def build_values(path, skip_git=False) -> tuple:
-    """3.5.16: (commit, tree_modified, tree_rule, tree_read) for the build file at `path`. A frozen build and an
+    """3.5.16: (commit, tree_modified, tree_rule, tree_read, rule_sha256) for the build file at `path`. Only a read
+    of git gives `rule_sha256` (3.7). A frozen build and an
     installed package read only the file (`build-file`). A source checkout (a `.git` folder, or the `.git` file of a
     worktree, beside the package folder) ignores the file and reads git in the source root; with `skip_git` (a
     cancel or an abandon) it reads nothing (`skipped`)."""
     root = Path(path).parents[1]
     if not getattr(sys, "frozen", False) and (root / ".git").exists():
-        return (None, None, None, "skipped") if skip_git else source_tree.read(root)
-    return (*read_build_info(path), "build-file")
+        return (None, None, None, "skipped", None) if skip_git else source_tree.read(root)
+    return (*read_build_info(path), "build-file", None)
 
 
-def evidence_reasons(version, commit, tree_modified, reasons) -> list:
-    """C 7.1: `no-version`, `no-commit` and `modified-tree` only when they apply (3.5.2), then the reasons of the
-    run, each one time."""
+def evidence_reasons(version, commit, tree_modified, tree_check, reasons) -> list:
+    """C 7.1: `no-version`, `no-commit`, `modified-tree` and `tree-not-checked` only when they apply (3.5.2, 3.7),
+    then the reasons of the run, each one time."""
     common = (["no-version"] if not SEMVER.match(version) else []) + (
         ["no-commit"] if not (isinstance(commit, str) and COMMIT.fullmatch(commit)) else []) + (
-        ["modified-tree"] if tree_modified is not False else [])
+        ["modified-tree"] if tree_modified is not False else []) + (
+        ["tree-not-checked"] if tree_modified is False and tree_check != "git" else [])
     return list(dict.fromkeys(common + list(reasons)))
 
 
 def _report(level, created, out, backend, skip_git=False) -> dict:
     version = _version()
     context = out["context"]
-    commit, tree_modified, tree_rule, tree_read = build_values(BUILD_INFO, skip_git)  # 3.5.16: outside the budget
-    evidence = evidence_reasons(version, commit, tree_modified, out["reasons"])
+    commit, tree_modified, tree_rule, tree_read, rule_sha256 = build_values(BUILD_INFO, skip_git)  # 3.5.16: outside
+    # the budget; 3.7: `tree_check` says which source gave the value, and only a source checkout writes `tree_rule`
+    tree_check = "none" if tree_modified is None else "git" if tree_read == "git" else "build-file"
+    package = {"name": "skellycam", "version": version, "commit": commit, "tree_modified": tree_modified,
+               "tree_check": tree_check}
+    if tree_read != "build-file":
+        package["tree_rule"] = rule_sha256
+    evidence = evidence_reasons(version, commit, tree_modified, tree_check, out["reasons"])
     report = {
         "schema": SCHEMA,
-        "package": {"name": "skellycam", "version": version, "commit": commit, "tree_modified": tree_modified},
+        "package": package,
         "kind": level,
         "created_utc": created,
         "host": _host(),
@@ -1676,7 +1687,7 @@ def _report(level, created, out, backend, skip_git=False) -> dict:
         "details": {"backend": backend, "os_key": context.os_key if context else None,
                     "abi": context.abi if context else None,
                     "not_built": catalog.not_built(level, context.unit_specs() if context else [], backend),
-                    "tree_rule": tree_rule, "tree_read": tree_read},  # 3.5.16: `package.tree_rule` from format 1.11.0
+                    "tree_rule": tree_rule, "tree_read": tree_read},  # 3.5.16: the rule version; 3.7
         "evidence": {"valid": not evidence, "reasons": evidence},
     }
     if out.get("opencv") is not None:  # 10.8

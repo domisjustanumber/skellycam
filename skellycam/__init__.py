@@ -31,17 +31,19 @@ LOG_LEVEL = LogLevels.TRACE
 
 
 def certify(level: str, progress=None, cancel=None, *, cameras=None, recording_folder=None, test_media_dir=None,
-            abandon=None, opencv_checks: bool = False) -> dict:
+            abandon=None, opencv_checks: bool = False, setups=None) -> dict:
     """The certify run of skellycam (specs/certify.md 1; contract `report-format.md` 2.1, 2.4). Imported on call.
-    `opencv_checks=True` adds the OpenCV block of `full` (specs/certify.md 2.4, 10.8)."""
+    `opencv_checks=True` adds the OpenCV block of `full` (specs/certify.md 2.4, 10.8). skellycam has no setup check,
+    so `setups` changes nothing (specs/certify.md 3.7)."""
     from skellycam.core.certify.run import certify as run
     return run(level, progress, cancel, cameras=cameras, recording_folder=recording_folder,
                test_media_dir=test_media_dir, abandon=abandon, opencv_checks=opencv_checks)
 
 
 def certify_plan(level: str, *, cameras=None, recording_folder=None, test_media_dir=None,
-                 opencv_checks: bool = False) -> dict:
-    """The plan of a certify run (specs/certify.md 9.1; contract 2.6). It opens no camera."""
+                 opencv_checks: bool = False, setups=None) -> dict:
+    """The plan of a certify run (specs/certify.md 9.1; contract 2.6). It opens no camera. `setups` changes nothing
+    (specs/certify.md 3.7)."""
     from skellycam.core.certify.run import certify_plan as plan
     return plan(level, cameras=cameras, recording_folder=recording_folder, test_media_dir=test_media_dir,
                 opencv_checks=opencv_checks)
