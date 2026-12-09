@@ -20,7 +20,6 @@ These entries are `accepted`.
 | # | Decision | Status |
 |---|----------|--------|
 | [0001](entries/0001-decision-log-agents-md-and-private-data.md) | Decision log and its rules; `AGENTS.md` files hold the instructions; `plans/` is local; no private data | accepted |
-| [2S1P](entries/2S1P-bootstrap-answers-with-binding-specs.md) | Answers to the bootstrap questions of the kit adoption; supersedes S222: the specs in `specs/` are normative (item 4) | accepted |
 | [9G2W](entries/9G2W-python-api-of-the-frame-ring-as-the-2a-tests-assume-it.md) | Python API of the frame ring, as the 2a tests assume it; clarifications, corrections and decisions on the 2a code (items 52 to 67) | accepted |
 | [5MYA](entries/5MYA-python-api-of-the-bgr-ring-and-the-decode-stage-as-the-2b-tests-assume-it.md) | Python API of the BGR ring and the decode stage, as the 2b tests assume it | accepted |
 | [E817](entries/E817-choices-of-the-2b-code.md) | Choices of the 2b code: `bgr` on the JPEG creator, `set_skipped_count`, `None` payload for a flagged BGR frame, no libjpeg limit on Windows until phase 3 | accepted |
@@ -31,12 +30,9 @@ These entries are `accepted`.
 | [P98T](entries/P98T-step-5a-choices-of-the-recorder-and-its-connection.md) | Supersedes Q03C, QEQ8, T24F, YNM2, P5VE: step 5a recorder and connection choices; F-1 to F-10 as one request; 15 s writer limit | accepted |
 | [4D94](entries/4D94-step-6a-choices-of-the-canvas-player.md) | Supersedes 4K7V, 4MJ4, 1ACK, 5FBS: step 6a player choices; picked folders only for the app run, no list file; test names; review fixes | accepted |
 | [6T78](entries/6T78-choices-of-the-sfn26-integration.md) | Choices of the `sfn26` integration: OpenCV helpers stay ours, kept and dropped items, forms of the four ports, Rust removal | accepted |
-| [6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md) | Q752 to Q757, Q759 to Q762, Q770: HQE5 Q-A to Q-C, DC43 1 to 4, KY81 rest, items of 8CP7 and FC1C accepted as built | accepted |
 | [ZRA6](entries/ZRA6-choices-of-the-certify-test-lane.md) | Certify test lane (Q772, Q773, Q775): `no-frame`, the dark rule as pure functions, `bad-output`, `exit_code` of a crash, the native choice, Q624 names | accepted |
-| [A56K](entries/A56K-choices-of-the-v1-playback-spec.md) | Draft `specs/player-legacy.md` rev. 5, T-LEG-01 to 72: WebCodecs route and WASM fallback, frame table and seek rules, locked play, decoder build, Dependabot | accepted |
 | [8MTY](entries/8MTY-answers-v1-to-v7-of-the-user-to-the-3b-and-3c-tests.md) | Answers V1 to V7: `capture_modes` in 3b, auto rate of a raw format, `jpeg_encoder`, OpenCV parity, range tests | accepted |
 | [16ZV](entries/16ZV-decisions-of-the-user-on-the-clean-up-of-the-decision-log-q1225-to-q1231.md) | Q1225 to Q1231, the clean-up of the log: a skill `supervise-lanes`; a complete one-off action needs no absorb text; the Proposed table gets its own file | accepted |
-| [4RBJ](entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md) | Step 3c: auto focus off at open, on at close, manual focus in the UI; gain in the UI and in the exposure search; the OpenCV deletion is a later stage | accepted |
 | [7HA2](entries/7HA2-decisions-of-the-user-on-the-review-of-the-standalone-app-q1238-to-q1242.md) | Q1238 to Q1242: a draw callback in the tile; no Ready label; the legacy reader waits; the same group frame on each tile at a pause, after step 3c | accepted |
 | [AP5N](entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md) | Q1244 to Q1260: focus and gain of step 3c; the Kiyo Pro as each other camera; gain only in low light; a reopen keeps focus and gain | accepted |
 | [JHK0](entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) | Q1243, Q1252, Q1261: the test changes of J0T5 stand; the main folder gets the callback; a paused player shows row k of each camera | accepted |

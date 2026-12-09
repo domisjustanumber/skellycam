@@ -13,6 +13,9 @@ Keep technical names, field names, values, formulas, code and YAML unchanged.
 SkellyCam captures synchronized frames from two or more USB cameras, records them, and streams them.
 It is the camera backend of FreeMoCap, and it is also usable alone. Its main parts are the Python
 package in `skellycam/`, the Electron UI in `skellycam-ui/` and the docs site in `skellycam-docs/`.
+This repository has no module log. `skellycam-ui/` and `skellycam-docs/` have no `AGENTS.md`.
+skellytracker and skellyfileformat use the same decision-log rules through the kit. Each keeps its own
+copy ([ADR-2S1P](decisions/entries/2S1P-bootstrap-answers-with-binding-specs.md) items 5 and 8).
 
 | Path | Role |
 |---|---|
