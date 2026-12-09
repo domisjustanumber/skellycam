@@ -493,8 +493,10 @@ def test_t_cap_42_status_shows_values_that_change_in_auto(monkeypatch):
 
         def shown():
             for t, cid, _, controls in app.tracker.history:
+                # W 11.5.4: the status also gives the range fields, null with no range
                 if cid == camera_id and t >= t_drift and controls and controls["exposure"] == \
-                        {"present": True, "auto": True, "value": -5} and controls["gain"]["value"] == 4 \
+                        {"present": True, "auto": True, "value": -5, "min": None, "max": None, "step": None,
+                         "default": None} and controls["gain"]["value"] == 4 \
                         and controls["focus"]["value"] == 40:
                     return t
             return None

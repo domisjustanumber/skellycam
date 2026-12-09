@@ -1374,7 +1374,7 @@ def test_a_reopen_cancels_the_search_and_publishes_its_result():
     loop = bare_loop(config)
     loop._start_search()
     loop._stop_control = loop._close_rings = loop._add_replaced = loop._start_up = lambda: None
-    loop.source = SimpleNamespace(close=lambda: None)
+    loop.source = SimpleNamespace(close=lambda **_: None)  # close(keep=...): W 11.5.3 item 6
     loop._reopen(config)
     result = loop.status.info_dict()["exposure_search"]
     assert loop.search is None and (result["state"], result["reason"]) == ("failed", "camera-closed")

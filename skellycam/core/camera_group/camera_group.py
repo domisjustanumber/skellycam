@@ -101,6 +101,10 @@ def same_config(requested: CameraConfig, current: CameraConfig) -> bool:
         update["framerate"] = current.framerate
     if requested.exposure_mode == "AUTO":
         update["exposure"] = current.exposure
+    if requested.focus is None:  # windows-capture.md 11.5.4, 11.5.5 [8KWZ 9]: None is each current value
+        update["focus"] = current.focus
+    if requested.gain is None or requested.exposure_mode == "AUTO":
+        update["gain"] = current.gain
     return requested.model_copy(update=update) == current
 
 
@@ -372,6 +376,7 @@ class CameraGroup:
                     if message.control_change_failed:
                         warnings.append(dict(kind="control_change_failed", camera_ids=[camera_id],
                                              control="exposure", text=message.control_change_failed))
+                    warnings.extend(message.warnings or ())  # focus and gain (windows-capture.md 11.5.4)
             for camera_id in list(pending):
                 worker = self.cameras.camera_workers.get(camera_id)
                 if worker is not None and worker.worker.exitcode is not None:
@@ -694,10 +699,11 @@ class CameraGroup:
         warnings = []
         for camera_id, status in list(statuses.items()):
             controls = status.info_dict().get("controls") or {}
-            # 3a sets exposure only; gain and focus come through the config from 3c (D30, D43)
-            auto = [name for name in ("exposure",) if (controls.get(name) or {}).get("auto")]
+            # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them
+            auto = [name for name in ("exposure", "focus", "gain") if (controls.get(name) or {}).get("auto")
+                    and (controls.get(name) or {}).get("settable", True)]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
-                          text=f"Camera {camera_id}: exposure is in auto mode at the start of the recording")
+                          text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
                      for name in auto]
             status.set_warning_items(items)
             warnings += items
