@@ -1033,6 +1033,25 @@ class Script:
             self.process.wait(10)
 
 
+class EndedProcess:
+    """A process of the tree that ends between `is_running()` and `status()`."""
+    pid = 1
+
+    def is_running(self):
+        return True
+
+    def status(self):
+        raise psutil.NoSuchProcess(self.pid)
+
+
+def test_the_helper_counts_a_process_that_ends_during_the_look_as_ended():
+    """The helper of the console tests: a process that ends while the test looks at it is not left (T-CERT-254 failed
+    once with `NoSuchProcess` from `status()`)."""
+    script = Script.__new__(Script)
+    script.tree = {1: EndedProcess()}
+    assert script.left_after(1.0) == []
+
+
 @contextlib.contextmanager
 def a_script(tmp_path, case, kind):
     folder = tmp_path / f"{case}-{kind}"
