@@ -1,4 +1,4 @@
-"""T-CAP-289 to T-CAP-294, T-CAP-298, T-CAP-300 and T-CAP-301: the restore record of focus and gain (step 3c;
+"""T-CAP-289 to T-CAP-294, T-CAP-298, T-CAP-300, T-CAP-301 and T-CAP-304: the restore record of focus and gain (step 3c;
 specs/windows-capture.md 11.5.3 items 4 to 6 and 16.8; specs/unix-capture.md 4.7 and 4.7.1).
 
 These tests drive `FakeSource` and the product `ControlRestore` directly, on the virtual clock. A `Keeper` is the
@@ -24,6 +24,7 @@ from skellycam.tests.capture.fake_source import FakeScript, FakeSource, FakeSour
 
 FOCUS_AUTO = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 30))
 FOCUS_GAIN_AUTO = (("exposure", True, False, -6), ("gain", True, True, 12), ("focus", True, True, 30))
+GAIN_AUTO = (("exposure", True, False, -6), ("gain", True, True, 12), ("focus", True, False, 30))
 ALL_AUTO = (("exposure", True, True, -6), ("gain", True, True, 12), ("focus", True, True, 30))
 
 
@@ -75,27 +76,35 @@ class Camera:
 
 
 def open_like_the_loop(source, *, focus=None, gain=None, exposure=-7):
-    """The calls of an open of the shared loop: the read, the exposure set, then focus and gain with auto off when the
-    read gives auto on or another value than the config (windows-capture.md 11.5.2 items 1 and 4, 11.5.5)."""
+    """The calls of an open of the shared loop: the read, the exposure set, then focus and gain with auto off. Focus is
+    written only for a focus value, when the read gives auto on or another value (windows-capture.md 11.5.2 items 1
+    and 4, ADR-GXE9); gain also with no value when the read gives auto on (11.5.5)."""
     source.open(CaptureRequest(camera_id=source.camera_id, width=640, height=480, framerate=30.0))
     state = source.set_controls({})
     source.set_controls({"exposure": ControlSetting(auto=False, value=exposure)})
     for name, wanted in (("focus", focus), ("gain", gain)):
         got = state[name]
-        if got.present and (got.auto or wanted is not None and got.value != wanted):
+        if got.present and (name == "gain" or wanted is not None) and (
+                got.auto or wanted is not None and got.value != wanted):
             source.set_controls({name: ControlSetting(auto=False, value=wanted)})
     return state
 
 
-def first_open_in_a_child(script, folder):
-    """The first open in a camera process that `FakeScript.exit_on_control` ends (os._exit(3))."""
+def first_open_in_a_child(script, folder, config=None, then=None):
+    """The first open in a camera process that `FakeScript.exit_on_control` ends (os._exit(3)). `then`: a set after
+    the open, with `exit_on_control` armed only for it."""
     camera = Camera(script, folder)
     camera.keeper(None)
-    open_like_the_loop(camera.source())
+    source = camera.source(replace(script, exit_on_control=None) if then else script)
+    open_like_the_loop(source, **(config or {}))
+    if then:
+        source.script = script
+        source.set_controls(then)
 
 
-def run_first_open_in_a_child(script, folder):
-    child = multiprocessing.get_context("spawn").Process(target=first_open_in_a_child, args=(script, folder))
+def run_first_open_in_a_child(script, folder, config=None, then=None):
+    child = multiprocessing.get_context("spawn").Process(target=first_open_in_a_child,
+                                                         args=(script, folder, config, then))
     child.start()
     child.join(120)
     assert child.exitcode == 3, child.exitcode
@@ -108,15 +117,17 @@ def close_settings(camera, source, **close):
     return [setting for setting in camera.log.settings[start:] if setting]
 
 
-def second_open_restores_focus(camera, monkeypatch, script=None, value=30):
-    """A new group opens the camera: its first read takes "before" auto on from the record, and its close sets focus
-    auto on and clears the record."""
+def second_open_restores_focus(camera, monkeypatch, script=None, value=30, name="focus"):
+    """A new group opens the camera with no focus value: its first read takes "before" auto on from the record, it makes
+    no write of `name`, and its close sets `name` auto on and clears the record."""
     camera.keeper(monkeypatch)
     source = camera.source(script)
+    start = len(camera.log.settings)
     open_like_the_loop(source)
-    assert source._restore.before["focus"] == ControlValue(True, True, value)
-    focus = [setting for setting in close_settings(camera, source) if "focus" in setting]
-    assert focus == [{"focus": ControlSetting(auto=True, value=value)}]
+    assert not [setting for setting in camera.log.settings[start:] if name in setting]
+    assert source._restore.before[name] == ControlValue(True, True, value)
+    sets = [setting for setting in close_settings(camera, source) if name in setting]
+    assert sets == [{name: ControlSetting(auto=True, value=value)}]
     assert source.diagnostics()["restore_ok"] is True
     assert not camera.path().exists()
 
@@ -126,7 +137,7 @@ def assert_no_null_ask(record):
 
 
 def test_t_cap_289_a_hang_of_the_focus_write_of_the_open_keeps_auto_focus_for_the_next_open(monkeypatch, tmp_path):
-    """T-CAP-289: focus reads auto on, 30; config `focus: None`. The focus write of the open hangs after the ask. The
+    """T-CAP-289: focus reads auto on, 30; config `focus: 30`. The focus write of the open hangs after the ask. The
     record file (version 2) holds "before" `[true, true, 30]` and the ask `[false, 30]`, no null. The camera took the
     write (it reads auto off, 30). A new group takes "before" auto on from the record; its close sets focus auto on."""
     script = FakeScript(controls=FOCUS_AUTO, keeps_controls=True, hang_on_control="focus", hang_s=1.5)
@@ -134,7 +145,7 @@ def test_t_cap_289_a_hang_of_the_focus_write_of_the_open_keeps_auto_focus_for_th
     camera.keeper(monkeypatch)
     camera.log.arm_hang()
     with pytest.raises(CaptureFailure) as hung:
-        open_like_the_loop(camera.source())
+        open_like_the_loop(camera.source(), focus=30)
     assert hung.value.hung
     entry = camera.entry()
     assert entry["version"] == 2
@@ -151,7 +162,7 @@ def test_t_cap_290_a_kill_between_the_ask_and_the_read_back_keeps_auto_focus(mon
     and before `after_set()`. Then a new group opens the camera, which reads auto off, 30."""
     script = FakeScript(controls=FOCUS_AUTO, exit_on_control="focus")
     camera = Camera(script, tmp_path)
-    run_first_open_in_a_child(script, tmp_path)
+    run_first_open_in_a_child(script, tmp_path, dict(focus=30))
     record = camera.entry()["record"]
     assert record["before"]["focus"] == [True, True, 30] and record["ask"]["focus"] == [False, 30], record
     assert_no_null_ask(record)
@@ -160,14 +171,14 @@ def test_t_cap_290_a_kill_between_the_ask_and_the_read_back_keeps_auto_focus(mon
 
 
 def test_t_cap_291_a_failed_restore_set_keeps_auto_focus_for_the_next_open(monkeypatch, tmp_path):
-    """T-CAP-291: the restore set of focus at the close returns an error. `restore_ok` is false; the record holds the
+    """T-CAP-291: config `focus: 30`; the restore set of focus at the close returns an error. `restore_ok` is false; the record holds the
     ask `[true, 30]` and "set last" `[false, 30]`. A new group (the camera reads auto off, 30) takes "before" auto on;
     its close sets auto on and clears the record."""
     script = FakeScript(controls=FOCUS_AUTO, keeps_controls=True, live_set_faults=("error",))
     camera = Camera(script, tmp_path)
     camera.keeper(monkeypatch)
     source = camera.source()
-    open_like_the_loop(source)
+    open_like_the_loop(source, focus=30)
     for _ in range(100):
         source.read_frame(1.0)  # then the restore sets are live sets, and the first one gets the fault
     source.close()
@@ -180,7 +191,7 @@ def test_t_cap_291_a_failed_restore_set_keeps_auto_focus_for_the_next_open(monke
 
 @pytest.mark.parametrize("new_open", ["fails before its first read", "fails after its first read"])
 def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open):
-    """T-CAP-292: focus and gain are auto on before; the close of a reopen keeps them (`keep`). (1) The new open fails
+    """T-CAP-292: focus and gain are auto on before, `focus: 30`; the close of a reopen keeps them (`keep`). (1) The new open fails
     before its first control read: no restore of focus or gain runs; the record keeps both with "before" auto on, and
     a new group takes them from the record, and its close sets both auto on. (2) The new open fails after its first
     read: its close restores both auto on (the last close) and clears the record.
@@ -193,7 +204,7 @@ def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open
     camera = Camera(script, tmp_path)
     keeper = camera.keeper(monkeypatch)
     source = camera.source()
-    open_like_the_loop(source)
+    open_like_the_loop(source, focus=30)
     reopen = close_settings(camera, source, keep=("focus", "gain"))
     assert reopen == [{"exposure": ControlSetting(auto=False, value=-6)}]
     record = camera.entry()["record"]
@@ -222,7 +233,7 @@ def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open
 
 
 def test_t_cap_293_a_hung_restore_set_keeps_auto_focus_for_the_next_open(monkeypatch, tmp_path):
-    """T-CAP-293: the restore set of focus at the close hangs. A new group opens the camera: (1) it reads auto off, 30;
+    """T-CAP-293: config `focus: 30`; the restore set of focus at the close hangs. A new group opens the camera: (1) it reads auto off, 30;
     (2) it reads auto on, 30 (the set took effect). In both cases its first read takes "before" auto on; its close sets
     auto on and clears the record."""
     for case in ("auto off", "auto on"):
@@ -231,7 +242,7 @@ def test_t_cap_293_a_hung_restore_set_keeps_auto_focus_for_the_next_open(monkeyp
         camera = Camera(script, folder)
         camera.keeper(monkeypatch)
         source = camera.source()
-        open_like_the_loop(source)
+        open_like_the_loop(source, focus=30)
         camera.log.arm_hang()
         with pytest.raises(CaptureFailure) as hung:
             source.close()
@@ -297,29 +308,32 @@ def test_t_cap_294_the_record_of_version_2(monkeypatch, tmp_path):
 
 
 def test_t_cap_298_the_restore_order_is_focus_gain_exposure(monkeypatch, tmp_path):
-    """T-CAP-298, windows-capture.md 11.5.3 item 4: exposure, focus and gain are auto on; MANUAL -7. The close sets
+    """T-CAP-298, windows-capture.md 11.5.3 item 4: exposure, focus and gain are auto on; MANUAL -7, `focus: 30`. The
+    close sets
     focus, then gain, then exposure, each auto on."""
     camera = Camera(FakeScript(controls=ALL_AUTO), tmp_path)
     camera.keeper(monkeypatch)
     source = camera.source()
-    open_like_the_loop(source)
+    open_like_the_loop(source, focus=30)
     assert close_settings(camera, source) == [{"focus": ControlSetting(auto=True, value=30)},
                                               {"gain": ControlSetting(auto=True, value=12)},
                                               {"exposure": ControlSetting(auto=True, value=-6)}]
 
 
 def test_t_cap_300_the_ask_holds_the_value_that_the_write_used(monkeypatch, tmp_path):
-    """T-CAP-300, windows-capture.md 11.5.3 item 5: focus reads auto on, 30 at the first read, and 40 at the read just
-    before the focus write (a lens that hunts); the process ends after the ask. The ask in the record is `[false, 40]`.
-    A new group (the camera reads auto off, 40) takes "before" auto on; its close sets auto on."""
-    script = FakeScript(controls=FOCUS_AUTO, moves_before_write=("focus", 40), exit_on_control="focus")
+    """T-CAP-300, windows-capture.md 11.5.3 item 5 (changed on 2026-12-09 to gain: an open writes no focus with no
+    value): gain reads auto on, 12 at the first read, and 40 at the read just before the gain write (a gain that the
+    camera moves); `gain: None`; the process ends after the ask. The ask in the record is `[false, 40]`. A new group
+    (the camera reads gain auto off, 40) takes "before" auto on; its close sets gain auto on."""
+    script = FakeScript(controls=GAIN_AUTO, moves_before_write=("gain", 40), exit_on_control="gain")
     camera = Camera(script, tmp_path)
     run_first_open_in_a_child(script, tmp_path)
     record = camera.entry()["record"]
-    assert record["ask"]["focus"] == [False, 40] and record["before"]["focus"] == [True, True, 30], record
-    after_the_kill = (("exposure", True, False, -7), ("gain", True, False, 0), ("focus", True, False, 40))
+    assert record["ask"]["gain"] == [False, 40] and record["before"]["gain"] == [True, True, 12], record
+    assert "focus" not in record["names"], record
+    after_the_kill = (("exposure", True, False, -7), ("gain", True, False, 40), ("focus", True, False, 30))
     second_open_restores_focus(camera, monkeypatch, replace(script, controls=after_the_kill, exit_on_control=None,
-                                                            moves_before_write=None))
+                                                            moves_before_write=None), value=12, name="gain")
 
 
 def test_t_cap_301_a_reopen_takes_before_from_kept_before_and_not_from_a_drifted_value(monkeypatch, tmp_path):
@@ -335,7 +349,7 @@ def test_t_cap_301_a_reopen_takes_before_from_kept_before_and_not_from_a_drifted
     camera = Camera(script, tmp_path)
     keeper = camera.keeper(monkeypatch)
     source = camera.source()
-    open_like_the_loop(source)
+    open_like_the_loop(source, focus=30)
     assert close_settings(camera, source, keep=("focus", "gain")) == [{"exposure": ControlSetting(auto=False, value=-6)}]
     assert keeper.kept_before == {"focus": [True, True, 30], "gain": [True, True, 12]}
     second = camera.source()
@@ -349,6 +363,40 @@ def test_t_cap_301_a_reopen_takes_before_from_kept_before_and_not_from_a_drifted
     assert close_settings(camera, second)[:2] == [{"focus": ControlSetting(auto=True, value=30)},
                                                   {"gain": ControlSetting(auto=True, value=12)}]
     assert not camera.path().exists()
+
+
+@pytest.mark.parametrize("reads", ["auto on", "auto off"])
+@pytest.mark.parametrize("stop", ["hang", "exit"])
+def test_t_cap_304_a_kill_or_a_hang_during_the_write_of_auto(monkeypatch, tmp_path, stop, reads):
+    """T-CAP-304, windows-capture.md 11.5.3 item 9 [T34V 4]: focus reads auto on, 30; an open with `focus: 60` (auto off,
+    60); then the write of "auto" (`ControlSetting(auto=True, value=None)`): (1) hangs after `changed()`; (2) ends the
+    process after `changed()`. The record holds "before" `[true, true, 30]` and the ask `[true, 60]`, no null. A new
+    group opens with `focus: None`: (a) it reads auto on; (b) it reads auto off, 60. In both, it takes "before" auto on
+    from the record and makes no focus write; its close sets focus auto on, 30 and clears the record."""
+    auto = {"focus": ControlSetting(auto=True, value=None)}
+    if stop == "hang":
+        script = FakeScript(controls=FOCUS_AUTO, keeps_controls=True, hang_on_control="focus", hang_s=1.5)
+        camera = Camera(script, tmp_path)
+        camera.keeper(monkeypatch)
+        source = camera.source()
+        open_like_the_loop(source, focus=60)
+        camera.log.arm_hang()
+        with pytest.raises(CaptureFailure) as hung:
+            source.set_controls(auto)
+        assert hung.value.hung
+        camera.log.hang_armed.value = 0
+        camera.log.device_controls["focus"][1:] = [reads == "auto on", 60]
+        again = replace(script, hang_on_control=None)
+    else:
+        script = FakeScript(controls=FOCUS_AUTO, exit_on_control="focus")
+        camera = Camera(script, tmp_path)
+        run_first_open_in_a_child(script, tmp_path, dict(focus=60), auto)
+        after = (("exposure", True, False, -7), ("gain", True, False, 0), ("focus", True, reads == "auto on", 60))
+        again = replace(script, controls=after, exit_on_control=None)
+    record = camera.entry()["record"]
+    assert record["before"]["focus"] == [True, True, 30] and record["ask"]["focus"] == [True, 60], record
+    assert_no_null_ask(record)
+    second_open_restores_focus(camera, monkeypatch, again)
 
 
 def test_t_cap_294_an_ask_with_no_value_is_refused_before_the_write(monkeypatch):

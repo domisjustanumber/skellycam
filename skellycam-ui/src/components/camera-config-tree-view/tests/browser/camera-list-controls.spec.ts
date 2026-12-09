@@ -27,7 +27,7 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
 const row = (page: Page, i: number): Locator => page.locator('.camera-item-row').nth(i);
 const modal = (page: Page): Locator => page.locator('.camera-settings-modal');
 const openBox = (page: Page, i: number) => row(page, i).locator('button.camera-settings-toggle').dispatchEvent('click');
-const sent = (page: Page) => page.evaluate(() => window['camera-list'].sentApplies() as unknown as {camera_configs: Record<string, {focus?: number | null}>}[]);
+const sent = (page: Page) => page.evaluate(() => window['camera-list'].sentApplies() as unknown as {camera_configs: Record<string, {focus?: number | 'auto' | null}>}[]);
 
 const FOCUS = {present: true, auto: false, value: 30, min: 0, max: 250, step: 5, default: 0};
 const GAIN = {present: true, auto: false, value: 0, min: 0, max: 255, step: 1, default: 0};
@@ -37,16 +37,20 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
     await withPage(async page => {
         await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: false}));
         await page.evaluate(() => window['camera-list'].holdApplies());
-        const statuses = {cam0: {controls: {focus: FOCUS, gain: GAIN}}, cam1: {controls: {focus: {present: false}, gain: GAIN}}};
-        await page.evaluate(s => window['camera-list'].liveStatus(s), statuses);
+        // ADR-GXE9: the camera keeps its own auto focus first; it reads auto off after the apply
+        const autoOn = {cam0: {controls: {focus: {...FOCUS, auto: true, auto_supported: true}, gain: GAIN}}, cam1: {controls: {focus: {present: false}, gain: GAIN}}};
+        await page.evaluate(s => window['camera-list'].liveStatus(s), autoOn);
 
         await openBox(page, 0);
         const focus = modal(page).getByRole('slider', {name: 'Focus'});
+        const focusRow = modal(page).locator('.camera-control', {has: page.getByRole('slider', {name: 'Focus'})});
         await expect(focus).toHaveAttribute('min', '0');
         await expect(focus).toHaveAttribute('max', '250');
         await expect(focus).toHaveAttribute('step', '5');
         await expect(focus).toHaveValue('30');
         await expect(focus).toBeEnabled();
+        await expect(focusRow.locator('.camera-control-note'), 'the text "Auto"').toHaveText('Auto');
+        await expect(focusRow.getByRole('button', {name: 'Auto'})).toHaveCount(0);
         await focus.focus();
         for (let i = 0; i < 18; i++) await focus.press('ArrowRight');
         await expect(focus).toHaveValue('120');
@@ -54,6 +58,25 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         expect((await sent(page))[0].camera_configs.cam0.focus, 'the apply holds the new focus').toBe(120);
         await page.evaluate(() => window['camera-list'].releaseApply(0));
+
+        const manual = {cam0: {controls: {focus: {...FOCUS, value: 120, auto_supported: true}, gain: GAIN}}, cam1: autoOn.cam1};
+        await page.evaluate(s => window['camera-list'].liveStatus(s), manual);
+        await expect(focusRow.locator('.camera-control-note')).toHaveCount(0);
+        const back = focusRow.getByRole('button', {name: 'Auto'});
+        await expect(back).toHaveCount(1);
+        await expect(back).toHaveAttribute('title', "Use the camera's own auto focus");
+        await back.click();
+        await page.evaluate(s => window['camera-list'].liveStatus(s), manual);  // a new live state before the send
+        await expect(focusRow.locator('.camera-control-note')).toHaveText('Auto');
+        await page.getByText('Update Settings', {exact: true}).click();
+        await expect.poll(async () => (await sent(page)).length).toBe(2);
+        expect((await sent(page))[1].camera_configs.cam0.focus, 'the apply holds "auto"').toBe('auto');
+        await page.evaluate(() => window['camera-list'].releaseApply(1));
+
+        const statuses = {cam0: {controls: {focus: {...FOCUS, auto_supported: false}, gain: GAIN}}, cam1: autoOn.cam1};
+        await page.evaluate(s => window['camera-list'].liveStatus(s), statuses);
+        await expect(modal(page).getByRole('slider', {name: 'Focus'})).toHaveCount(1);
+        await expect(focusRow.getByRole('button', {name: 'Auto'}), 'no auto focus on this camera: no button').toHaveCount(0);
 
         await openBox(page, 1);
         await expect(modal(page)).toHaveCount(1);

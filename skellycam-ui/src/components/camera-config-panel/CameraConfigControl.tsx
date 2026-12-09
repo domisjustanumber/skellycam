@@ -9,6 +9,7 @@ interface CameraConfigControlProps {
     label: string;          // the name of the control: the accessible name of the slider
     row: ControlRowView;    // controlRow() of control-row.ts
     onChange: (value: number) => void;
+    onBackToAuto?: () => void;  // focus: the button "Auto" puts `focus: 'auto'` into the desired config (ADR-GXE9)
     showLabel?: boolean;    // the panel shows the name above; the settings box shows it in its row
 }
 
@@ -16,7 +17,7 @@ interface CameraConfigControlProps {
  * One focus or gain control (camera-requests.md 1.8): a range input with the min, the max and the step of the camera,
  * the ends and the value under it as in CameraConfigExposure.tsx, or the text of a control that cannot be set.
  */
-export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onChange, showLabel = false }) => {
+export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onChange, onBackToAuto, showLabel = false }) => {
     const { t } = useTranslation();
     const reasonId = useId();
     if (row.kind === 'hidden') return null;
@@ -47,6 +48,13 @@ export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label,
                         <p className="text sm text-gray">{row.value}</p>
                         <p className="text sm text-darkgray">{row.max}</p>
                     </div>
+                    {row.note && <p className="camera-control-note text sm text-gray">{t(row.note)}</p>}
+                    {row.backToAuto && onBackToAuto && (
+                        <button type="button" className="camera-control-auto text sm" title={t('focusBackToAutoTooltip')}
+                                disabled={row.disabledReason !== null} onClick={onBackToAuto}>
+                            {t('focusBackToAuto')}
+                        </button>
+                    )}
                     {row.disabledReason && (
                         <div id={reasonId} className="tooltip-container elevated-sharp pos-top p-01 br-2 bg-dark">
                             <div className="tooltip-inner br-1 pl-2 pr-2 pt-1 pb-1 border-1 border-mid-black border-solid">

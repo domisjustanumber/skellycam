@@ -27,6 +27,12 @@ new (gain in the search). Sections 1.3b, 1.5 and 1.8 are changed. The tests T-RE
 The camera side of focus and gain is in [`windows-capture.md`](windows-capture.md) 11.5. A mark [8KWZ n] is item n
 of ADR-8KWZ. A mark [AP5N n] is rule n of [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md), the answers of the user.
 
+Note of 2026-12-09 (auto focus stays on at the open, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md),
+[ADR-T34V](../decisions/entries/T34V-choices-of-the-auto-focus-stays-on-spec.md), proposed): the row "Focus" of 1.8
+shows "Auto" until the user moves the slider, and a button "Auto" gives the camera its own auto focus again. A mark
+[T34V n] is item n of ADR-T34V. The changed parts are the focus items of 1.8 and the rows T-REQ-170, T-REQ-171,
+T-REQ-173 and T-REQ-174 of 1.11; T-REQ-188 is new.
+
 ## 0. How to read this spec
 
 Marks:
@@ -896,9 +902,19 @@ What the OpenCV source can do:
   `exposure_found_at_fps: null` [G1].
 - Focus and gain (step 3c, 2026-12-08; [cap 11.5], 1.3d) [8KWZ 22]:
   - Camera settings (`CameraGridSettingsModal.tsx`): a row "Focus" and a row "Gain", after the exposure rows.
-    The row "Focus" has a slider and no mode choice: auto focus is off while the camera is open
-    ([ADR-4RBJ](../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md)). The
-    row "Gain" follows the exposure mode: in `MANUAL` a slider; in `AUTO` the text "Auto: gain 32" (`gainAutoValue`)
+    The row "Focus" has a slider and no mode choice. Changed on 2026-12-09 ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md) rule 2) [T34V 5]:
+    - While the desired and the applied `focus` are null and the status gives focus `auto: true`, the row shows the
+      text "Auto" (`focusAuto`) beside the slider. The slider shows the value of the status. The product does not
+      write focus for this camera ([cap 11.5.2] item 1).
+    - A move of the slider puts the value into the desired config, as before. "Update Settings" sends it; the camera
+      then holds manual focus at that value, and the stored settings keep it for the next open.
+    - While the status gives focus `auto: false` and `auto_supported: true` ([cap 8.4]), the row shows a button "Auto"
+      (`focusBackToAuto`, tooltip "Use the camera's own auto focus", `focusBackToAutoTooltip`) (ADR-GXE9 rule 8,
+      Q1426 and Q1427). With `auto_supported` false or missing there is no button. A click puts `focus: 'auto'` into the desired config, and
+      "Update Settings" sends it ([cap 11.5.4]). After the answer the desired focus is null, and the row shows "Auto".
+    - A camera whose focus reads auto off while its config holds no value (as found) shows the slider at the value
+      of the status, with no text "Auto".
+    The row "Gain" follows the exposure mode: in `MANUAL` a slider; in `AUTO` the text "Auto: gain 32" (`gainAutoValue`)
     with the held gain, or "Auto: set by the exposure search" (`gainAutoNoValue`) before the first open (the held
     gain is null only then, [cap 11.5.5]), and no slider. "Search again" stays the one link of the search.
   - Each slider takes `min`, `max` and `step` from `controls.<name>` of the live status ([cap 8.4]). Its value is
@@ -916,23 +932,40 @@ What the OpenCV source can do:
     change the camera goes to `checking`, and its row shows the state as today. After a focus change the camera
     keeps its state: no `checking` ([cap 11.5.4], [AP5N 3]).
   - The row of the camera list (`CameraTreeItem.tsx`) shows the chip "Focus not set" (`focusNotSet`) or "Gain not
-    set" (`gainNotSet`) in the warning colour for a `control_change_failed` item of that control, and "Gain search
+    set" (`gainNotSet`) in the warning colour for a `control_change_failed` item of that control (for focus, since
+    2026-12-09, only after a failed focus write of the product: an open with a focus value, a live change or the
+    button "Auto" [T34V 8]), and "Gain search
     failed" (`gainSearchFailed`) for `gain_search_failed`, each with its text as the tooltip (`labelText`).
   - The panel `CameraConfigPanel.tsx` gets the same two sliders below `CameraConfigExposure`, through one new
     component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera).
-  - A pure function `controlRow(name, status, desired, streaming, recording)` in
+  - A pure function `controlRow(name, status, desired, streaming, recording, applied)` in
     `skellycam-ui/src/store/slices/cameras/control-row.ts` gives the row: hidden, a text key, or a slider with its
-    range, its value and its disabled reason.
-  - `cameras-types.ts`: `CameraConfigSchema` gets `focus` and `gain` (number or null); `createDefaultCameraConfig`
-    sets both to null. A stored config with `focus_auto` or `gain_auto` loads, and the field is dropped.
+    range, its value and its disabled reason. `applied` is the config of the camera in the group state (empty when
+    the group has no config for it); the text "Auto" needs its `focus` null (changed on 2026-12-09 by the code review).
+  - `cameras-types.ts`: `CameraConfigSchema` gets `focus` (number, `'auto'` or null, since 2026-12-09) and `gain`
+    (number or null); `createDefaultCameraConfig` sets both to null. A stored config with `focus_auto` or
+    `gain_auto` loads, and the field is dropped.
   - `areConfigsEqual`: a desired `focus` or `gain` of null equals each actual value, and in `AUTO` the desired
-    gain is not compared ([cap 11.5.4], 11.5.5).
+    gain is not compared ([cap 11.5.4], 11.5.5). A desired focus `'auto'` never equals an actual value [T34V 5].
   - `copyHeldValues` copies `gain` with `exposure` and `exposure_found_at_fps`.
   - `configCopiedToAll` leaves out `focus` and `gain`: each belongs to one camera and its range.
   - The stored settings keep the desired `focus` and `gain` of each camera, and the next connect sends them
     ([cap 11.5.4]) [AP5N 7]. Before it sends, the UI clamps a desired value to the range of the status
     (the nearest value of the grid) and sets it to null for a control that the status gives as absent or not
-    settable ([cap 11.5.4], [AP5N 15]).
+    settable ([cap 11.5.4], [AP5N 15]). A desired focus `'auto'` goes as it is (see the next item), and the stored settings keep null
+    for it [T34V 5]. Since 2026-12-09 each stored entry has `focusRule: 2`; a stored entry with no `focusRule: 2`
+    loads with `focus: null`, one time, because an older build stored the focus that the camera read as the desired
+    value [T34V 6].
+  - The value `'auto'` in each function of `control-row.ts` (since 2026-12-09) [T34V 5]. Each passes `'auto'`
+    through unchanged and never does arithmetic on it:
+    - `clampToRange` takes only a number; no caller gives it `'auto'`.
+    - `clampControls` (the fit of the desired config at each live state) leaves `'auto'` as it is.
+    - `withControlRanges` (the apply request) sends `'auto'` as it is, also for a control that is absent or not
+      settable: the server ignores it with one log line ([cap 11.5.2] item 4).
+    - `controlRow`: with a desired `'auto'` the slider shows the value of the status, and the row shows the text
+      "Auto" (the state that the request asks for).
+    - `keepControls` takes the focus of the answer (null after "auto"); it keeps the desired `'auto'` only for an
+      answer with no `focus` key (an older server).
   - The warning `control_value_clamped` shows as the chip "Focus changed" (`focusClamped`) or "Gain changed"
     (`gainClamped`), with its text as the tooltip.
   - The English texts go into `en-english.json`. The other locale files fall back to English (Q948 of
@@ -1526,11 +1559,11 @@ the text of a slow camera.
 | T-REQ-167 | fake | Step 3c, 1.3d. A fake with a gain range whose set of the gain floor returns an error. Prevents: a gain failure that changes the exposure search. | The exposure sets and the choice are those of the same fake with no gain control; the warning `gain_search_failed`; `gain_reason` `set-failed`; no other gain set. A mutation target of the camera-safety review. |
 | T-REQ-168 | fake | Step 3c, 1.3d. A fake with a gain range in `MANUAL` -7, `gain: 4`; then a switch to `AUTO`; then a switch back to `MANUAL`. | `MANUAL`: no search, gain 4. `AUTO`: the search with gain runs. Back to `MANUAL` with the held values: one live set of the exposure, and no gain set, because the gain already equals the held value (as [cap 11.5.4] and T-CAP-283); no search. This reading is a choice of the agent (lane 3c-C2). |
 | T-REQ-169 | fake | Step 3c, 1.3d. As T-REQ-03 (the C922 pattern at 60 fps) with a gain range; then a fake whose search keeps no value at 60. | First: the result -7, then the gain walk; the check of [cap 10.2] runs after it. Second: the fall back of 2.4 as before; the text of `rate_fallback` has no gain. |
-| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. |
-| T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32. | Equal, not equal, equal. |
+| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. Added on 2026-12-09 [T34V 5]: focus streaming with status `auto: true`, value 30, and desired and applied focus null; the same with an applied focus 60 (changed on 2026-12-09 by the code review); status `auto: false` with a desired value of null, with `auto_supported` true, false and missing; a desired focus `'auto'`. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. Added: a slider at 30 with the text key `focusAuto` and no button "Auto"; with the applied focus 60, no text key `focusAuto`; a slider at the value of the status with the button "Auto" (only with `auto_supported` true; no button for false or missing) and no text "Auto"; a slider with the text key `focusAuto`. |
+| T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32; a desired focus `'auto'` against an actual null and against 30 (added on 2026-12-09). | Equal, not equal, equal; not equal, not equal [T34V 5]. |
 | T-REQ-172 | ui-unit | Step 3c, 1.8. `copyHeldValues` with a done search that holds -8 and gain 32; `configCopiedToAll` from a camera with focus 120 and gain 8. | The desired config gets -8, the found rate and gain 32; the other cameras keep their own `focus` and `gain`. |
-| T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. |
-| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; move the focus slider to 120; Update Settings. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first; the apply request holds `focus: 120`; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording first". |
+| T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. Added on 2026-12-09 [T34V 6]: a stored entry with `focus: 120` and no `focusRule`; a stored entry with `focus: 120` and `focusRule: 2`; persist a desired focus `'auto'`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. Added: the first loads with `focus: null`; the second keeps 120; the persisted entry has `focus: null` and `focusRule: 2`. |
+| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; move the focus slider to 120; Update Settings. Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a click on the button "Auto", a new live state, and Update Settings; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; the apply request holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"` (the live state between the click and the send does not change it); the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording first". |
 | T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". |
 | T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the chip "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
 | T-REQ-177 | ui-unit | Step 3c, 1.8 ([AP5N 7]). Persist and load the settings of a camera with `focus: 120` and `gain: 8`; build the connect request. | The loaded desired config holds 120 and 8, and the connect request sends them for that camera. |
@@ -1544,6 +1577,7 @@ the text of a slow camera.
 | T-REQ-185 | fake | Step 3c, 1.3d item 8, through the loop. The last set of the walk of T-REQ-166 reads back another exposure. | The search fails with `readback-differs`; the held set (the held exposure and `gain_before`) follows; the camera and the config hold them; the warning `exposure_search_failed`. A mutation target of the camera-safety review. |
 | T-REQ-186 | fake | Step 3c, 1.3d items 1 and 8, 1.5. After a search, the camera moves its gain, and the read of the controls gives the new gain. The button starts a search whose gain floor returns an error. | The last set holds `gain_before`, the gain of the read; the config holds that gain, not the gain of the config before the search; the response of the button and the status have the warning `gain_search_failed`. |
 | T-REQ-187 | fake | Step 3c, 1.3d item 8. A search that fails, and whose held set fails too: (1) the set reads back another gain; (2) the set returns an error. | No retry. (1) The config and the status hold the values of the read-back, and the text of `exposure_search_failed` names them. (2) The text says that the camera did not confirm the held values; the config holds the held values. |
+| T-REQ-188 | ui-unit | Added on 2026-12-09, 1.8 [T34V 5]. A desired focus `'auto'` through `clampControls` with a focus range 0 to 250, step 5; `withControlRanges` with that range, with focus absent and with `settable: false`; `keepControls` with an answer of `focus: null` and with an answer with no `focus` key; `controlRow` with status `auto: false`, value 60; then the sequence: set desired `'auto'`, fit the desired config to a new live state (`clampControls`), build the apply request. | `'auto'` each time (never `NaN`, never a number); `keepControls` gives null, then `'auto'`; `controlRow` gives a slider at 60 with the text key `focusAuto`; the request of the sequence holds `focus: "auto"`. |
 
 ## 2. Part 2: one frame rate for all cameras
 

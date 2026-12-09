@@ -879,13 +879,13 @@ back [W D20, W 6.8].
 | `exposure` (a value) | `V4L2_CID_EXPOSURE_AUTO` = 1 and `V4L2_CID_EXPOSURE_ABSOLUTE` = A-18 value, in one `S_EXT_CTRLS`, menu first | log2 s outside, 100 µs inside |
 | `exposure` (`auto: true`) | Never sent: the camera's own auto exposure is never set (4.5) [U], except by the restore at the close (4.7) [U] | — |
 | `gain` | `V4L2_CID_AUTOGAIN` = 0 when present, then `V4L2_CID_GAIN` | raw |
-| `focus` | `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE` only when a value is due by [W 11.5.2] item 4; never `V4L2_CID_FOCUS_AUTO` = 1, except by the restore (4.7) | raw |
+| `focus` | Only when [W 11.5.2] item 4 gives a write (a focus value of the config, since 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)): `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE`; `V4L2_CID_FOCUS_AUTO` = 1 only by the restore (4.7) and by the request `focus: "auto"` [W 11.5.4] | raw |
 | `white_balance`, `power_line` | read only, from step 5d [J83M 15]; phase 7 does not read them, and their D-4 keys are null until then | raw, menu |
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
 - A control with the flag `inactive` or `disabled` at a set gives `control-failed` [A].
-- Focus and gain follow the rules of [W 11.5] with no change [AP5N 1 to 17]: auto focus
-  and the camera's own auto gain off at each open; one write rule at each open, also at a reopen (a write only when
+- Focus and gain follow the rules of [W 11.5] with no change [AP5N 1 to 17]: the camera's own auto gain off at each
+  open, and auto focus off only for a focus value of the config (changed on 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)); one write rule at each open, also at a reopen (a write only when
   the read differs from the wanted state); a value outside the range clamped, with a log line; a reopen keeps focus
   and gain (`close(keep=("focus", "gain"))` and `kept_before`); the restore at the last close in the order focus,
   gain, exposure; no rate check after a live change of focus, and the rate check after a live change of gain. The
@@ -1030,7 +1030,7 @@ holds one value. The source maps each value onto the ordered scale of the route:
 |---|---|---|
 | `exposure` (a value) | The chosen route: `fcam` = 0, then `fcnv` (A1), `fcnd` (A3) or `fcna` = 1 and `fcav` (A2); and AVFoundation `exposureMode = locked` when `isExposureModeSupported(.locked)`, so that AVFoundation does not apply its own auto mode again [R macctl §1 item 3] | `no_manual_exposure` [U] |
 | `gain` | The chosen route, `fcam` = 0 | absent |
-| `focus` | The chosen route, `fcam` = 0; a value only when one is due by [W 11.5.2] item 4; `fcam` = 1 only by the restore (4.7) | absent |
+| `focus` | Only when [W 11.5.2] item 4 gives a write (a focus value of the config, since 2026-12-09): the chosen route, `fcam` = 0, and the value; `fcam` = 1 only by the restore (4.7) and by the request `focus: "auto"` [W 11.5.4] | absent |
 | `white_balance`, `power_line` | CoreMediaIO read, if published, from step 5d [J83M 15]; phase 7 does not read them | absent |
 
 - The source finds the CoreMediaIO device whose `kCMIODevicePropertyDeviceUID` equals `uniqueID`
@@ -1396,9 +1396,12 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   record through `RESTORE_RECORDS` of `capture/source.py` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
   The record is also on disk (4.7.1), so that a restart of the app keeps it.
 - Step 3c ([W 11.5.3], [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md),
-  proposed): the auto focus off and the camera's own auto gain off at each open are changes under this rule. The
+  proposed): the auto focus off (only for a focus value of the config, since 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)) and the camera's
+  own auto gain off at each open are changes under this rule. The
   close restores them as each other change, and the record holds them. Like the camera's own auto exposure, the
-  restore is the one call that may turn them on again. When the auto focus was off before the open, the close
+  restore is the one call that may turn them on again, with one exception for focus: the request `focus: "auto"`
+  ([W 11.5.4], since 2026-12-09). Its set is a change under this rule too: the record holds its ask `[true, v]`, and a
+  kill or a hang during it leaves the record for the next open ([W 11.5.3] item 9). When the auto focus was off before the open, the close
   restores the state that the first read found (rule 1 of [ADR-AP5N](../decisions/entries/AP5N-decisions-of-the-user-on-focus-and-gain-of-step-3c-q1244-to-q1260.md)).
 - The ask and the read-back (changed on 2026-12-08, step 3c, item 23 of
   [ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed). This replaces "Before each
@@ -1900,7 +1903,7 @@ gives only the differences.
 | Feature | Rule | Linux | macOS |
 |---|---|---|---|
 | The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is `v4l2:port:<interface>` (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
-| Focus and gain: auto off at the open, restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
+| Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
 | `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | optional source calls | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
 | Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority, the `EBUSY` rules and the control events (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
 | A hung camera: the mode read of a detection hangs ([W 7.6] items 16 to 19, `hung_camera_ids`) | shared code of the detection | same rule; the hang is in the detection child (A-13, T-UNX-09). The form of the release: the product does not use the device notifications of Linux (udev) and macOS (`AVCaptureDeviceWasDisconnectedNotification`) yet, so a Detect whose listing no longer has the camera (the sysfs node and its USB device are gone) releases it, as the removal notification does on Windows | the same; the listing is the discovery session (M-1) |

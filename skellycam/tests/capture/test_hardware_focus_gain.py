@@ -55,14 +55,12 @@ def read_state(monkeypatch, label, test_id, device, folder):
 
 @pytest.mark.parametrize("label", GOOD_IN_ORDER)
 def test_t_cap_77_focus_holds_after_auto_off(monkeypatch, tmp_path, label):
-    """T-CAP-77, 16.3 and 16.8 [D49, AP5N 12]: a gate for the release of the focus item. In the test process, on
+    """T-CAP-77, 16.3 and 16.8 [D49, GXE9 5]: a measurement, not a gate (changed on 2026-12-09). In the test process, on
     `MediaFoundationSource`: open; read focus (auto on, as found); the sharpness and the mean of 30 frames; set
     `{"focus": ControlSetting(auto=False, value=None)}`; wait 30 frames; the same two numbers of 30 frames; close (the
-    restore). Pass for a camera with a focus control: the read-back gives auto off and the value written; the
-    sharpness after is at least 0.8 of the sharpness before.
-
-    Reading of the row: a camera that reads auto focus off as found gets no set, and the test fails with its
-    numbers (the gate is for the switch from auto focus to manual focus)."""
+    restore). Pass: the restore passes. The summary gives the ratio of the sharpness after to the sharpness before,
+    and the note "blurs after auto off" when the ratio is below 0.8 or the read-back is not auto off at the value
+    written. A camera that reads auto focus off as found gets no set, and the summary says so."""
     from skellycam.core.camera.capture.source import ControlSetting
 
     with hardware_app(monkeypatch) as app:  # detection only: the source of this test opens the camera
@@ -81,14 +79,16 @@ def test_t_cap_77_focus_holds_after_auto_off(monkeypatch, tmp_path, label):
                 summary["after"] = frame_numbers(source)
         summary.update(restore=session.restore, restore_ok=session.diagnostics["restore_ok"],
                        focus_auto_after_restore=session.diagnostics["focus_auto"])
+        if summary.get("focus_present") and not summary.get("focus_auto_found"):
+            summary["note"] = "auto focus read off as found: no set"
+        elif "after" in summary:
+            summary["sharpness_ratio"] = summary["after"]["sharpness"] / max(summary["before"]["sharpness"], 1e-9)
+            summary["problems"] = focus_gate(summary["written"], summary["readback"], summary["before"], summary["after"])
+            if summary["problems"]:
+                summary["note"] = "blurs after auto off"
     finally:
         write_summary(tmp_path, "T-CAP-77", summary)
     assert summary["restore"] in RESTORE_PASSED, f"{label}: the restore: {summary['restore']}"
-    if not summary["focus_present"]:
-        return  # the pass rule is for a camera with a focus control
-    assert summary["focus_auto_found"], f"{label}: auto focus read off as found; the gate needs it on: {summary}"
-    problems = focus_gate(summary["written"], summary["readback"], summary["before"], summary["after"])
-    assert not problems, f"{label}: {problems}; {summary}"
 
 
 def live_change(app, camera_id, ring, name, value) -> dict:
@@ -180,11 +180,13 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
 def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, label):
     """T-CAP-287, 16.8 and 11.5.3 items 4 and 7: before the open, the test reads exposure, focus and gain with a
     source in the test process; the product opens the camera with `focus: None`, `gain: None`, `MANUAL` -7; the
-    status is read; the group closes; the test reads the state again. With `SKELLYCAM_HARDWARE_UNPLUG=1`, the owner
-    then unplugs and plugs the camera by hand, and the test reads the state again. The generic camera: its status
-    only. Pass for a camera with a focus control: the status gives focus `auto: false` while open; the read after
-    the close equals the state of before for focus, gain and exposure (so auto exposure reads on again when it was
-    on before).
+    status is read; then one live focus change to the focus value of the status (as a move of the slider, changed on
+    2026-12-09 [T34V 9]); the status is read again; the group closes; the test reads the state again. With
+    `SKELLYCAM_HARDWARE_UNPLUG=1`, the owner then unplugs and plugs the camera by hand, and the test reads the state
+    again. The generic camera: its status only. Pass for a camera with a focus control: the first status gives focus
+    with the auto flag of before (no focus write at the open, 11.5.2 item 1); the status after the live change gives
+    focus `auto: false`; the read after the close equals the state of before for focus, gain and exposure (so auto
+    exposure reads on again when it was on before).
 
     Reading of the row: when the read after the close differs while the restore of the product said "ok", that is a
     failed restore too (ADR-JHK0 rule 8): one more restore with the restore call of the product, then stop all. With
@@ -201,6 +203,14 @@ def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, la
                 with kiyo_pro_rule(app, label, "T-CAP-287"):
                     status = open_camera(app, camera_id)
                     summary.update(state=status["state"], failure=status.get("failure"), controls=status.get("controls"))
+                    focus = (status.get("controls") or {}).get("focus") or {}
+                    if label != "generic" and status["state"] == "ready" and focus.get("present") \
+                            and focus.get("value") is not None:
+                        response = app.apply([app.config(camera_id, focus=focus["value"])])  # a move of the slider
+                        summary["focus_change"] = dict(status_code=response.status_code,
+                                                       warnings=response.json().get("warnings"))
+                        time.sleep(1.0)
+                        summary["controls_after_change"] = app.status(camera_id).get("controls")
             finally:
                 summary["close_diagnostics"], summary["restore"] = close_and_check(app, label, "T-CAP-287", camera_id)
             if label != "generic" and not STOPPED:
@@ -216,7 +226,10 @@ def test_t_cap_287_focus_and_gain_back_after_the_close(monkeypatch, tmp_path, la
     assert summary["restore"] in RESTORE_PASSED, f"{label}: the restore: {summary['restore']}"
     if label == "generic" or not (summary["before"].get("focus") or {}).get("present"):
         return  # the generic camera: its status only; the pass rule is for a camera with a focus control
-    assert (summary.get("controls") or {}).get("focus", {}).get("auto") is False, f"{label}: {summary.get('controls')}"
+    first = (summary.get("controls") or {}).get("focus", {})
+    assert first.get("auto") is summary["before"]["focus"]["auto"], f"{label}: a focus write at the open: {first}"
+    changed = (summary.get("controls_after_change") or {}).get("focus", {})
+    assert changed.get("auto") is False, f"{label}: the live focus change: {summary.get('focus_change')}; {changed}"
     assert "after" in summary, f"{label}: no read after the close: {summary['restore']}"
     assert not summary["differs"], f"{label}: not as before the open: {summary['differs']}; {summary}"
 

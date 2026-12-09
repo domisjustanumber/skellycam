@@ -85,7 +85,7 @@ export const detectCameras = createAsyncThunk<
 
             // Priority: existing in-memory state > persisted localStorage > defaults
             const desiredConfig: CameraConfig = existing?.desiredConfig
-                ?? (saved ? storedDesiredConfig(defaultConfig, saved.desiredConfig) : { ...defaultConfig });
+                ?? (saved ? storedDesiredConfig(defaultConfig, saved.desiredConfig, saved.focusRule) : { ...defaultConfig });
 
             // A virtual camera (e.g. NDI) is never ticked, also over a stored selection: the server refuses it.
             // While cameras are open, a new camera is listed unticked: a tick would open it (camera-requests.md 1.8, Q1061)

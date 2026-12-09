@@ -49,6 +49,7 @@ These entries are `accepted`.
 | [9GHT](entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) | Choices of the answers lane of Q929 to Q955: the Q931 split, the Q932 tolerance, the split of WP77, log facts | accepted |
 | [4PPS](entries/4PPS-choices-of-the-answers-lane-of-q842-to-q856.md) | Choices of the answers lane that wait: the Q852 sentences (item 5) and the time of the control-read check (item 7) | accepted |
 | [2BWG](entries/2BWG-decisions-of-the-user-of-2026-12-09-q1382-to-q1403.md) | Q1382 to Q1403: the open-work limit is a hard limit; no focus or gain on Linux and macOS before phase 7; gain compare only with auto exposure off | accepted |
+| [GXE9](entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md) | Supersedes 4RBJ, AP5N: no focus write at an open without a focus value; the row shows "Auto"; T-CAP-77 is a measurement; Kiyo Pro read not true | accepted |
 
 ### Proposed
 
@@ -71,6 +72,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [BRH4](entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md) | Ctrl-C in certify: the children that hold a camera ignore it, phase G starts again, the caller keeps its handlers | `certify` | proposed |
 | [M90G](entries/M90G-choices-of-the-kit-pull-to-087eb97.md) | Kit pull to 087eb97: `--replace CITATIONS.md`, old reference test deleted, `references.bib` repairs, no `SECRET_SCAN_BRANCHES` | none | proposed |
 | [TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md) | Format 1.11.0: kit 4e67134, the check list `specs/certify-checks.yaml`, calls 1a and 1b, `tree_check`, `tree_rule` as sha256, `tree-not-checked`, MiB, `setups` | `certify` | proposed |
+| [T34V](entries/T34V-choices-of-the-auto-focus-stays-on-spec.md) | Auto focus stays on: config holds only a user value, `focus: "auto"` back to auto, the "Auto" row, old stored focus dropped, no D37 item | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

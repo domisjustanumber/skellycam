@@ -449,8 +449,9 @@ def written_value(records, name):
 
 
 def focus_gate(written, readback, before, after) -> list:
-    """The pass rule of T-CAP-77 [AP5N 12]: the read-back gives auto off and the value written; the sharpness after
-    is at least 0.8 of the sharpness before. Returns the problems."""
+    """The note rule of T-CAP-77 (a measurement since 2026-12-09, GXE9 5; it was the gate of AP5N 12): the read-back
+    gives auto off and the value written; the sharpness after is at least 0.8 of the sharpness before. Returns the
+    problems; a problem gives the note "blurs after auto off"."""
     problems = []
     if readback != [False, written]:
         problems.append(f"focus read back {readback}, not [False, {written}]")
