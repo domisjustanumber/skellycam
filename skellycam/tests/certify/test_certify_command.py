@@ -2,9 +2,11 @@
 `skellycam.certify` and `skellycam.certify_plan`, or use the fakes and seams of `run.py`. No test opens a camera."""
 
 import asyncio
+import builtins
 import importlib
 import io
 import json
+import os
 import signal
 import sys
 import threading
@@ -103,7 +105,7 @@ def entry_point_patches(monkeypatch, argv):
     return main_module, calls
 
 
-@pytest.mark.parametrize("argv", [["skellycam"], ["skellycam", "--other"]])
+@pytest.mark.parametrize("argv", [["skellycam"], ["skellycam", "--other"], ["skellycam", "--other", "certify"]])
 def test_t_cert_236_each_other_call_starts_the_server(monkeypatch, fakes, argv):
     main_module, calls = entry_point_patches(monkeypatch, argv)
     main_module.entry_point()
@@ -245,6 +247,55 @@ def test_t_cert_242_exit_codes_of_a_report(fakes, report, code):
     assert len(fakes.files()) == 1
 
 
+@pytest.mark.parametrize("report, code", [(report_of(), 0), (report_of(results=("fail",)), 1)])
+def test_t_cert_242_a_failed_print_after_the_run_keeps_the_file_and_the_code(monkeypatch, fakes, report, code):
+    """21.3 item 5: the file is written before the summary is printed (a pipe to `head` can close the output)."""
+    fakes.report = report
+    original = fakes._certify
+
+    def certify(*args, **kwargs):
+        result = original(*args, **kwargs)
+        monkeypatch.setattr(sys, "stdout", BrokenStdout(BrokenPipeError("pipe")))
+        return result
+
+    monkeypatch.setattr(skellycam, "certify", certify)
+    assert command().main(["quick"]) == code
+    first, = fakes.files()
+    assert json.loads(first.read_text(encoding="utf-8")) == report
+
+
+def test_t_cert_242_an_output_folder_that_cannot_be_written(monkeypatch, fakes, tmp_path, capsys):
+    folder = tmp_path / "locked"
+    real_open = builtins.open
+
+    def refuse(file, *args, **kwargs):
+        if str(file).startswith(str(folder)):
+            raise PermissionError("denied")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", refuse)
+    assert command().main(["quick", "--output-folder", str(folder)]) == 3
+    captured = capsys.readouterr()
+    assert json.loads(captured.out[captured.out.index('{\n'):]) == fakes.report
+    assert "PermissionError" in captured.err
+    assert not any(folder.glob("*")) if folder.exists() else True
+
+
+def test_t_cert_241_a_failure_leaves_no_partial_file(monkeypatch, fakes, tmp_path):
+    """21.3 item 3: the file appears whole (write to a temporary name, then `os.replace`); no file stays after a
+    failure; an existing report is never replaced."""
+    folder = tmp_path / "out"
+    assert command().main(["quick", "--output-folder", str(folder)]) == 0
+    before = [(f.name, f.read_bytes()) for f in folder.iterdir()]
+
+    def fail(source, target):
+        raise OSError("disk")
+
+    monkeypatch.setattr(os, "replace", fail)
+    assert command().main(["quick", "--output-folder", str(folder)]) == 3
+    assert [(f.name, f.read_bytes()) for f in folder.iterdir()] == before
+
+
 def test_t_cert_242_a_failed_write_a_raised_run_and_a_raised_plan(fakes, tmp_path, capsys):
     blocker = tmp_path / "a-file"
     blocker.write_text("x", encoding="utf-8")
@@ -262,13 +313,38 @@ def test_t_cert_242_a_failed_write_a_raised_run_and_a_raised_plan(fakes, tmp_pat
 
 
 @pytest.mark.parametrize("stdin, ran", [("yes\n", True), ("no\n", False), ("\n", False), ("", False)])
-def test_t_cert_243_the_full_run_asks(monkeypatch, fakes, capsys, stdin, ran):
+def test_t_cert_243_the_full_run_asks(monkeypatch, fakes, stdin, ran):
     fakes.plan = plan_of("full", risks=(RISK,))
+    both = io.StringIO()  # one buffer for the two streams: the order is the order of the person's screen
+    monkeypatch.setattr(sys, "stdout", both)
+    monkeypatch.setattr(sys, "stderr", both)
     monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
     assert command().main(["full"]) == (0 if ran else 4)
     assert bool(fakes.certify_calls) == ran and bool(fakes.files()) == ran
-    out = capsys.readouterr().out
+    out = both.getvalue()
     assert out.index("Certify full") < out.index(RISK) < out.index("Start the full run? Type yes to start:")
+
+
+@pytest.mark.parametrize("stdin", [None, "os-error"])
+def test_t_cert_243_a_closed_stdin_is_no_consent(monkeypatch, fakes, stdin):
+    """21.2 item 3: `sys.stdin` is None when the console is closed (`input()` raises RuntimeError)."""
+    fakes.plan = plan_of("full")
+    if stdin is None:
+        monkeypatch.setattr(sys, "stdin", None)
+    else:
+        monkeypatch.setattr(builtins, "input", lambda prompt="": (_ for _ in ()).throw(OSError("closed")))
+    assert command().main(["full"]) == 4
+    assert not fakes.certify_calls and not fakes.files()
+
+
+def test_t_cert_243_the_question_goes_to_stderr(monkeypatch, fakes, capsys):
+    """21.2 item 3: with the output sent to a file, the person still sees the question."""
+    fakes.plan = plan_of("full")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("yes\n"))
+    assert command().main(["full"]) == 0
+    captured = capsys.readouterr()
+    assert "Start the full run? Type yes to start:" in captured.err
+    assert "Start the full run" not in captured.out
 
 
 def test_t_cert_243_quick_reads_no_stdin(monkeypatch, fakes):
@@ -307,6 +383,34 @@ def test_t_cert_244_the_cancel_line_comes_one_time(monkeypatch, fakes, capsys):
     assert capsys.readouterr().out.count(CANCEL_LINE) == 1
 
 
+class BrokenStdout:
+    def __init__(self, error):
+        self.error = error
+
+    def write(self, text):
+        raise self.error
+
+    def flush(self):
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError("pipe"), RuntimeError("reentrant call"), OSError("closed")])
+def test_t_cert_244_the_handler_sets_the_cancel_first_and_never_raises(monkeypatch, fakes, error):
+    """21.5 item 1: a broken stdout must not stop the cancel or raise into the put-back step of `certify()`."""
+    seen = []
+
+    def certify(level, progress=None, cancel=None, **kwargs):
+        monkeypatch.setattr(sys, "stdout", BrokenStdout(error))
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+        seen.append(cancel.is_set())
+        return report_of(reasons=("cancelled",))
+
+    monkeypatch.setattr(skellycam, "certify", certify)
+    monkeypatch.setattr(sys, "stdout", sys.stdout)  # the monkeypatch puts the real stream back
+    assert command().main(["quick"]) == 130
+    assert seen == [True] and len(fakes.files()) == 1
+
+
 def test_t_cert_244_ctrl_c_in_the_plan(fakes):
     fakes.plan = KeyboardInterrupt()
     assert command().main(["quick"]) == 130
@@ -343,6 +447,7 @@ def test_t_cert_245_a_cancel_in_the_quick_take(monkeypatch, fakes, tmp_path):
     assert "cancelled" in report["evidence"]["reasons"]
     assert any(c["result"] == "not-run" and c["reason"] == "cancelled" for c in report["checks"])
     assert not [c for c in report["checks"] if c["result"] == "fail"]
+    assert report["cleanup"] == [] and "notices" not in report  # a thread session closes its group (T-CERT-16)
     assert not list((run_folder / "recordings").iterdir()) and opens == [1, 1]
     assert threading.active_count() <= threads_before
 
