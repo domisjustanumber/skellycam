@@ -45,6 +45,7 @@ FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the sessio
 DETECT_LIMIT_S = 20.0  # 9.3
 RECHECK_LIMIT_S = 5.0  # 8.3: after a cancel, at most 5 s for each touched camera
 RECHECK_CRASH_LIMIT_S = 20.0  # 8.3: after a crash or a time-out, at most 20 s for each camera
+ANSWER_END_S = 1.0  # 9.3.1 rule 7.4: after its answer a phase G child gets this long to end, then the kill
 GRACE_S = 12.0  # 9.3: after a time-out, the camera processes get this long to finish and restore
 EXIT_LIMIT_S = 5.0
 ACK_POLL_S = 1.0  # the session child looks for a dead caller at least this often
@@ -767,7 +768,8 @@ def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
     """9.3.1 rule 7: `start()` gives a new child. The limit holds for all the children of the camera together. A child
     that ended with no `ready` (its sentinel shows the end) is started again within the limit. At the limit with no
     `ready`: `not-restored`; after a `ready` with no answer: `replug`. Rule 9.2: at a `BaseException` the child gets
-    the rest of the limit to end by itself, and only then the kill."""
+    the rest of the limit to end by itself, and only then the kill. After an answer the child gets `ANSWER_END_S` to
+    end, and then the kill."""
     deadline = clock() + limit_s
     child, ready = start(), False
     try:
@@ -780,6 +782,9 @@ def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
             if message == "ready":
                 ready = True
             elif message is not None:
+                child.wait_end(ANSWER_END_S)  # not a daemon: the exit of the caller would wait for it with no limit
+                if not child.ended():
+                    child.kill()
                 return message
             elif child.ended() and ready:
                 return "replug"  # it touched the camera and gave no answer
@@ -1190,13 +1195,14 @@ def _quick_sync_rate(rows, stops):
         for case in catalog.QUICK_SYNC_RATE_CASES:
             if stops.cause() is not None:
                 return
-            done.append((case, encoder.check_quick_sync_rate(*case)))
+            result = encoder.check_quick_sync_rate(*case)
+            done.append((case, result, stops.cause()))  # 9.3.1 rule 5: the cancel at the end of this case
     thread = threading.Thread(target=work, name="certify quick sync rate", daemon=True)
     thread.start()
     while thread.is_alive() and stops.cause() is None:
         thread.join(0.05)
-    for case, result in list(done):
-        if not (result["failure"] == "crashed" and stops.cause() is not None):  # 9.3.1 rule 5, as `_quick_sync`
+    for case, result, cause in list(done):
+        if not (result["failure"] == "crashed" and cause is not None):  # 9.3.1 rule 5, as `_quick_sync`
             rows.update(_rate_rows(case, result))
     return stops.cause()
 
