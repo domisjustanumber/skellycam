@@ -490,10 +490,26 @@ def rate_of(frames) -> float | None:
 
 
 def change_problems(change) -> list:
-    """The pass rule of T-CAP-78 for one change."""
-    problems, readback = [], change["readback"]
-    if readback["auto"] is not False or readback["value"] != change["value"]:
-        problems.append(f"{change['control']} {change['value']} read back {readback}")
+    """The pass rule of T-CAP-78 for one change. Gain [U Q1407]: the first read-back after the set must equal the set
+    value (no tolerance). That is `reads[0]`, the first status read after the apply returned: the apply response waits
+    for the end of the live change, and the live change publishes the read-back of its set before that end, so no read
+    of before the set can come. A `control_change_failed` item for gain in the response (the product found the read-back
+    of the set not equal) is a failure too. A later move of the value by the camera goes in `change["note"]`."""
+    problems, readback, name, value = [], change["readback"], change["control"], change["value"]
+    if name == "gain":
+        first = (change.get("reads") or [None])[0]
+        failed = [w for w in change.get("warnings") or []
+                  if w.get("kind") == "control_change_failed" and w.get("control") == "gain"]
+        set_ok = not (first is None or first["auto"] is not False or first["value"] != value or failed)
+        if not set_ok:
+            problems.append(f"gain {value}: the first read-back is {first}; product warnings {failed}")
+        if readback["auto"] is not False:
+            problems.append(f"gain {value}: auto gain is on at the end: {readback}")
+        moved = [v for v in [r["value"] for r in change.get("reads", [])[1:]] + [readback["value"]] if v != value]
+        if set_ok and moved:
+            change["note"] = f"the camera moved gain from {value} to {moved[-1]} after the set"
+    elif readback["auto"] is not False or readback["value"] != value:
+        problems.append(f"{name} {value} read back {readback}")
     if change["state"] != "ready":
         problems.append(f"{change['control']} {change['value']}: the camera ended {change['state']}")
     if change["control"] == "focus":
