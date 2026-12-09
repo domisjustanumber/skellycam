@@ -5291,7 +5291,8 @@ them on 2026-11-26: item 4 by Q843, the other items by Q844 ([ADR-88HQ](../decis
 
 Status: proposed, not built. The owner said on 2026-12-08: "yes, standalone skellycam certify command as a lane". The
 proposal that he agreed to was: "`skellycam certify quick|full` calls the function, prints the progress and writes the
-report JSON to a folder." Each other rule of this section is a proposed choice of the agent
+report JSON to a folder." The owner answered Q1351 to Q1354 on 2026-12-08: "Q1351-1354 agree". A rule with
+[U Qn] states such an answer. Each other rule of this section is a proposed choice of the agent
 ([ADR-9H8G](../decisions/entries/9H8G-choices-of-the-standalone-certify-command.md)). The tests are T-CERT-236 to
 T-CERT-247 (section 17).
 
@@ -5415,14 +5416,17 @@ example `modified-tree` in a source checkout, does not change the code.
      the controls. The child then answers `replug`, so the camera gets `camera-wedged` and its notice, also when it is
      not wedged. Its controls can stay changed.
 
-   The command does not change this. A fix changes the stop path of the processes that hold the cameras in `run.py`.
-   It is a question for the owner (21.8).
+   The command does not change this. The fix is its own camera-safety lane (`dom/certify-ctrlc`), with a design
+   review and mutation runs. The fix comes first: the command merges only after the fix is merged. Both lanes can be
+   built at the same time [U Q1351].
 5. Another signal, for example `SIGTERM`, keeps its default action. The session child then sees that its caller
    ended. It closes its camera group within 15 s, and the close restores each camera (2.1, `_watch_caller`).
 
 ### 21.6 A server on the same system has the cameras open
 
-The command adds no lock and no check of its own. These are the facts of the code today:
+The command adds no lock against a running server and no check of its own [U Q1354]. A camera that a server holds
+gets `not-run` `camera-in-use`, and the run goes on. Only a second certify run is refused. These are the facts of the
+code today:
 
 1. `cameras-busy` for the whole run comes only from an open camera group in the calling process (`_group_open`, 9.7)
    or from the lock `certify.lock` of another certify run (`_run_lock`, 9.5). The process of the command has no camera
@@ -5464,8 +5468,12 @@ These are the facts of today:
   (AGENTS.md section 4).
 - skellycam has no writer of the Markdown report file and no relay client.
 
-Thus the command only writes the JSON file of 21.3, and it sends nothing. The questions for the owner are in
-[ADR-9H8G](../decisions/entries/9H8G-choices-of-the-standalone-certify-command.md).
+The owner decided on 2026-12-08 ([ADR-9H8G](../decisions/entries/9H8G-choices-of-the-standalone-certify-command.md)):
+
+- The command writes only the JSON file of 21.3 now. A writer of the Markdown report file for the issue form is the
+  next small lane [U Q1352].
+- The command sends nothing. skellycam gets no relay client. A person hands the file in through the issue form
+  [U Q1353].
 
 ### 21.9 Build plan
 
@@ -5477,4 +5485,4 @@ product code apply (AGENTS.md section 3). It is not a camera-safety lane. The re
 `skellycam/core/camera/`, and no line of `run.py` or `session.py`. It does not change a process that opens a camera,
 the order of the checks, the stop path or the restore. Its one effect on a camera is Ctrl-C, and the command maps
 Ctrl-C to the `cancel` that T-CERT-16 already tests. The fix of 21.5 item 4 changes the stop path of the session child
-and of the phase G child. If the owner accepts it, it is a separate camera-safety lane.
+and of the phase G child. It is a separate camera-safety lane, and this lane merges only after it [U Q1351].

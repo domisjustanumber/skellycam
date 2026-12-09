@@ -55,18 +55,19 @@ in `freemocap/system/certify/report_file.py` and sends it in `freemocap/system/c
 - A forced exit at a second Ctrl-C, as the server has: it skips phase G and can leave the controls changed.
 - A new lock against a server: 20.5 already gives `camera-in-use` for a camera of another process.
 
-## Questions that only the owner can decide
+## Answers of the user, 2026-12-08 (Q1351 to Q1354)
 
-1. **The file form.** You agreed to "the report JSON". The issue form and contract 4.1 ask for the Markdown report
-   file of 4.2 with `"app": null`, and skellycam has no writer of it. Recommendation: this lane writes only the JSON;
-   a later lane adds a Markdown writer to skellycam, and the command then also writes the `.md` file for the issue
-   form.
-2. **The relay.** Recommendation: the command sends nothing, and skellycam gets no relay client; a person hands in
-   the file through the issue form.
-3. **Ctrl-C in the children.** Today a console Ctrl-C also stops the session child and the phase G child (21.5 item
-   4). A cancel can then show as `crashed`, and a camera can get a false `camera-wedged` with its controls left
-   changed. Recommendation: a separate camera-safety lane makes these two children ignore `SIGINT` and `SIGBREAK`, as
-   the camera processes do; the command lane does not wait for it.
+The words of the owner: "Q1351-1354 agree". These answers are decided. Items 1 to 11 above stay proposed.
+
+- **Q1351.** The Ctrl-C fix of 21.5 item 4 (the session child and the phase G child ignore `SIGINT` and `SIGBREAK`)
+  is its own camera-safety lane, with a design review and mutation runs. It comes first: the command merges only
+  after the fix is merged. Both lanes can be built at the same time.
+- **Q1352.** The command writes only the JSON file now. A writer of the Markdown report file for the issue form is
+  the next small lane.
+- **Q1353.** The command sends nothing. skellycam gets no relay client. A person hands the file in through the issue
+  form.
+- **Q1354.** No new lock against a running server. A camera that a server holds gets `not-run` `camera-in-use`, and
+  the run goes on. Only a second certify run is refused.
 
 ## Open work
 
