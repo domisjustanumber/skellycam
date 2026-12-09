@@ -241,7 +241,8 @@ const cameraList = {
                 const made = Object.keys(now.configs).length === 0;  // this request makes the group
                 for (const [id, config] of Object.entries(body.camera_configs as Record<string, {use_this_camera: boolean}>)) {
                     if (config.use_this_camera && !(cameraList.closedAll ? [] : options.leaveOut ?? []).includes(id)) {
-                        configs[id] = config;
+                        // the server never stores the request value "auto" of focus (windows-capture.md 11.5.4)
+                        configs[id] = (config as {focus?: unknown}).focus === 'auto' ? {...config, focus: null} : config;
                         if (id in cameraList.unselectedFailures && !retry.includes(id)) failures[id] = cameraList.unselectedFailures[id];
                         if (made && body.carry_failures && id in cameraList.closedFailures && !retry.includes(id)) failures[id] = cameraList.closedFailures[id];
                         delete cameraList.unselectedFailures[id];

@@ -329,6 +329,7 @@ class FakeScript:
     control_ranges: tuple = ()  # (name, min, max, step, default, auto_supported) items of `control_ranges()` (11.5.1)
     refuse_auto_off: tuple = ()  # control names whose set with auto=False raises; (name, n): only the n-th such set
     sticky_auto: tuple = ()  # control names whose set with auto=False succeeds, and whose read still gives auto on
+    refuse_auto_on: tuple = ()  # control names whose set with auto=True succeeds, and whose read still gives auto off
     hang_on_control: str | None = None  # a set that names it hangs when the hang is armed, after `changed()` (16.8 item 5)
     exit_on_control: str | None = None  # the first set that names it ends the process with os._exit(3) after `changed()`
     moves_before_write: tuple | None = None  # (name, value): the read before `changed()` of the first write of name gives value
@@ -683,7 +684,8 @@ class FakeSource:
                 control = self._controls.get(name)
                 if control is None or not control[0]:
                     raise types.CaptureFailure("set controls", f"no {name} control")
-                if setting.auto or name not in self.script.sticky_auto:
+                if (not setting.auto and name not in self.script.sticky_auto
+                        or setting.auto and name not in self.script.refuse_auto_on):
                     control[1] = bool(setting.auto)
                 if setting.value is not None:
                     control[2] = int(setting.value)

@@ -1,5 +1,6 @@
 // Run: node --experimental-strip-types --test src/store/slices/cameras/tests/unit/control-row.test.ts
-// The focus and gain rows of step 3c (specs/camera-requests.md 1.8): T-REQ-170 to T-REQ-173, T-REQ-177 and T-REQ-181.
+// The focus and gain rows of step 3c (specs/camera-requests.md 1.8): T-REQ-170 to T-REQ-173, T-REQ-177, T-REQ-181 and
+// T-REQ-188.
 // The reducer and the thunk parts of T-REQ-172, T-REQ-177 and T-REQ-181 are in camera-list-controls.spec.ts.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,6 +41,24 @@ test('T-REQ-170: controlRow gives a slider with the range of the camera, its val
         'the exposure mode does not govern focus');
 });
 
+test('T-REQ-170: focus with auto on and no value shows "Auto"; auto off gives the button "Auto" with auto_supported (ADR-GXE9)', () => {
+    const slider = { kind: 'slider', min: 0, max: 250, step: 5, value: 30, disabledReason: null };
+    assert.deepEqual(controlRow('focus', { ...range, auto: true, auto_supported: true }, manual, true, false), { ...slider, note: 'focusAuto' },
+        'the camera keeps its own auto focus: the text "Auto" and no button');
+    assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: true }, manual, true, false),
+        { ...slider, value: 60, backToAuto: true }, 'auto off: the button "Auto" and no text "Auto"');
+    assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: false }, manual, true, false), { ...slider, value: 60 },
+        'no auto focus on this camera: no button');
+    assert.deepEqual(controlRow('focus', { ...range, value: 60 }, manual, true, false), { ...slider, value: 60 },
+        'auto_supported missing: no button');
+    assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: true }, { ...manual, focus: 'auto' }, true, false),
+        { ...slider, value: 60, note: 'focusAuto' }, 'a desired "auto": the slider shows the value of the status and the text "Auto"');
+    assert.deepEqual(controlRow('gain', { ...range, auto: true, auto_supported: true }, manual, true, false), slider, 'gain has no "Auto"');
+    assert.equal(en.focusAuto, 'Auto');
+    assert.equal(en.focusBackToAuto, 'Auto');
+    assert.equal(en.focusBackToAutoTooltip, "Use the camera's own auto focus");
+});
+
 test('T-REQ-170: gain in AUTO is the held gain as text, with no slider', () => {
     const auto = { exposure_mode: 'AUTO', focus: null, gain: 32 };
     assert.deepEqual(controlRow('gain', range, auto, true, false), { kind: 'text', key: 'gainAutoValue', value: 32 });
@@ -77,6 +96,9 @@ test('T-REQ-171: areConfigsEqual takes a desired focus or gain of null as each a
     assert.equal(areConfigsEqual(auto, { ...auto, gain: 10 }), true);
     const { focus: _f, gain: _g, ...older } = actual;  // the answer of an older server has no focus and no gain
     assert.equal(areConfigsEqual(older, { ...actual, focus: 120, gain: 8 }), true, 'an actual value that is not known');
+    // ADR-GXE9: a desired focus 'auto' never equals an actual value
+    assert.equal(areConfigsEqual({ ...actual, focus: null }, { ...actual, focus: 'auto' }), false);
+    assert.equal(areConfigsEqual(actual, { ...actual, focus: 'auto' }), false);
 });
 
 test('T-REQ-172: copyHeldValues copies the held gain; configCopiedToAll leaves out focus and gain', () => {
@@ -106,14 +128,22 @@ test('T-REQ-173: stored settings with focus_auto and gain_auto, or with no focus
     assert.equal(missing.gain, null);
     assert.equal(missing.exposure_mode, 'AUTO', 'the other normalizations still run');
     assert.equal(dropOldControlFields({ focus: 4 }).focus, 4);
-    assert.match(source('store/slices/cameras/cameras-thunks.ts'), /storedDesiredConfig\(defaultConfig, saved\.desiredConfig\)/,
-        'a detection loads the stored settings with storedDesiredConfig');
+    assert.match(source('store/slices/cameras/cameras-thunks.ts'), /storedDesiredConfig\(defaultConfig, saved\.desiredConfig, saved\.focusRule\)/,
+        'a detection loads the stored settings with storedDesiredConfig and the marker of the entry');
+    // T34V 6: an older build stored the focus that the camera read; the entry with no marker drops it one time
+    const older = JSON.parse('{"selected": true, "desiredConfig": {"exposure": -8, "focus": 120}}');
+    assert.equal(storedDesiredConfig(base, older.desiredConfig, older.focusRule).focus, null);
+    const marked = JSON.parse('{"selected": true, "desiredConfig": {"exposure": -8, "focus": 120}, "focusRule": 2}');
+    assert.equal(storedDesiredConfig(base, marked.desiredConfig, marked.focusRule).focus, 120);
+    const persisted = JSON.parse(JSON.stringify(buildPersistedEntry({ ...base, focus: 'auto' }, true)));
+    assert.equal(persisted.desiredConfig.focus, null, 'a desired "auto" is stored as null');
+    assert.equal(persisted.focusRule, 2);
 });
 
 test('T-REQ-177: the stored settings keep the focus and the gain of a camera, and the connect request sends them', () => {
     const config = { ...createDefaultCameraConfig('a', 0, 'A'), exposure_mode: 'MANUAL' as const, focus: 120, gain: 8 };
     const stored = JSON.parse(JSON.stringify({ a: buildPersistedEntry(config, true) }));
-    const loaded = storedDesiredConfig(createDefaultCameraConfig('a', 0, 'A'), stored.a.desiredConfig);
+    const loaded = storedDesiredConfig(createDefaultCameraConfig('a', 0, 'A'), stored.a.desiredConfig, stored.a.focusRule);
     assert.equal(loaded.focus, 120);
     assert.equal(loaded.gain, 8);
     const body = applyRequestBody(withControlRanges({ a: loaded }, []), [{ id: 'a', index: 0, name: 'A' }]);
@@ -180,4 +210,24 @@ test('T-REQ-176: the chips of the warnings of focus and gain, each with its text
     assert.equal(en.gainSearchFailed, 'Gain search failed');
     assert.equal(en.focusClamped, 'Focus changed');
     assert.equal(en.gainClamped, 'Gain changed');
+});
+
+test('T-REQ-188: a desired focus "auto" goes through each function of control-row.ts as it is (ADR-GXE9)', () => {
+    const auto = { exposure_mode: 'MANUAL', focus: 'auto' as const, gain: 8 };
+    assert.equal(clampControls(auto, { focus: range }).focus, 'auto', 'the fit at a live state');
+    const groupOf = (focus: object) => [{ configs: { a: {} }, cameras: { a: { status: { controls: { focus } } } } }];
+    assert.equal(withControlRanges({ a: auto }, groupOf(range)).a.focus, 'auto');
+    assert.equal(withControlRanges({ a: auto }, groupOf({ present: false })).a.focus, 'auto', 'the server ignores it with a log line');
+    assert.equal(withControlRanges({ a: auto }, groupOf({ ...range, settable: false })).a.focus, 'auto');
+    assert.equal(keepControls({ exposure_mode: 'MANUAL', focus: null, gain: 8 }, auto).focus, null, 'the answer after "auto"');
+    assert.equal(keepControls({ exposure_mode: 'MANUAL', gain: 8 }, auto).focus, 'auto', 'an answer with no focus key');
+    assert.deepEqual(controlRow('focus', { ...range, value: 60, auto_supported: true }, auto, true, false),
+        { kind: 'slider', min: 0, max: 250, step: 5, value: 60, disabledReason: null, note: 'focusAuto' });
+    // the sequence: set "auto", fit the desired config to a new live state, build the apply request
+    const desired = { ...createDefaultCameraConfig('a', 0, 'A'), exposure_mode: 'MANUAL' as const, focus: 60 };
+    const clicked = { ...desired, focus: 'auto' as const };
+    const fitted = clampControls(clicked, { focus: { ...range, value: 60, auto_supported: true } });
+    const body = applyRequestBody(withControlRanges({ a: fitted }, groupOf(range)), [{ id: 'a', index: 0, name: 'A' }]);
+    assert.equal(body.camera_configs.a.focus, 'auto');
+    assert.equal(JSON.parse(JSON.stringify(body)).camera_configs.a.focus, 'auto', 'never NaN, never a number');
 });

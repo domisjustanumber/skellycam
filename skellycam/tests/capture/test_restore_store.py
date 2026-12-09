@@ -84,9 +84,9 @@ def test_t_unx_96_a_new_server_restores_a_camera_that_a_killed_server_left_in_ma
         entry = json.loads(path.read_text(encoding="utf-8"))
         assert (entry["version"], entry["vendor_id"], entry["product_id"]) == (2, 0xFEED, 0)
         assert entry["key"] == path.stem and len(entry["key"]) == 64 and "camera_id" not in entry
-        # W 11.5.2 item 4: AUTO_BEFORE has auto focus on, so the open writes focus and the record names it (16.8)
-        assert entry["record"]["names"] == ["exposure", "focus"] and entry["record"]["before"]["exposure"] == [True, True, -6]
-        assert entry["record"]["before"]["focus"] == [True, True, 30]
+        # W 11.5.2 item 1 (ADR-GXE9): with `focus: None` the open does not write focus, so the record does not name it
+        assert entry["record"]["names"] == ["exposure"] and entry["record"]["before"]["exposure"] == [True, True, -6]
+        assert "focus" not in entry["record"]["before"]
         text = path.read_text(encoding="utf-8").lower()
         assert "usb#" not in text and "\\" not in text and "fake" not in text  # no link, no name (the key is a SHA-256)
         stall_all(first)

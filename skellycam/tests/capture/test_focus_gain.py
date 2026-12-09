@@ -1,4 +1,4 @@
-"""T-CAP-269 to T-CAP-285, T-CAP-295 to T-CAP-297 and T-CAP-299, and the loop-level cases of T-CAP-292 and T-CAP-301:
+"""T-CAP-269 to T-CAP-285, T-CAP-295 to T-CAP-297, T-CAP-299 and T-CAP-303, and the loop-level cases of T-CAP-292 and T-CAP-301:
 focus and gain through the camera loop (step 3c; specs/windows-capture.md 9.1 step 5, 11.3, 11.5 and 16.8).
 
 Each test runs fake cameras through the HTTP endpoints, with THREAD workers and the virtual clock, unless it says
@@ -86,37 +86,53 @@ def open_one(app, **config):
 # The open (11.5.2, 11.5.5)
 # ---------------------------------------------------------------------------
 
-def test_t_cap_269_the_open_turns_auto_focus_off(monkeypatch, tmp_path):
-    """T-CAP-269: focus reads auto on, 30, range 0 to 250, step 5; config `focus: None`. The settings are the read, the
-    exposure call, then focus auto off with no value, each before warm-up frame 1. The status gives focus auto off, 30
-    and the range; the config holds 30; the record names focus with "before" auto on; `af_off_ok` is true."""
+@pytest.mark.parametrize("focus", [None, 30])
+def test_t_cap_269_the_open_writes_focus_only_for_a_value(monkeypatch, tmp_path, focus):
+    """T-CAP-269 [GXE9 1]: focus reads auto on, 30, range 0 to 250, step 5. (1) `focus: None`: no set names focus; the
+    status gives auto on, 30, the range and `auto_supported` true; the config holds None; the record does not name
+    focus; `af_off_ok` is null. (2) `focus: 30`: the settings are the read, the exposure call, then focus auto off at
+    30, each before warm-up frame 1; the status gives auto off, 30; the config holds 30; the record names focus with
+    "before" auto on; `af_off_ok` is true."""
     with folder_app(monkeypatch, [focus_script()], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=focus)
         log = app.factory.logs[camera_id]
+        status = app.status(camera_id)["controls"]["focus"]
+        assert status == {"present": True, "auto": focus is None, "value": 30, "min": 0, "max": 250, "step": 5,
+                          "default": 0, "settable": True, "auto_supported": True}
+        assert app.group.configs[camera_id].focus == focus
+        record = status_object(app, camera_id).restore_record()
+        app.wait(lambda: "af_off_ok" in app.group.diagnostics(camera_id), "the diagnostics")
+        if focus is None:
+            assert not sets_of(log, "focus") and log.settings[:2] == [{}, {"exposure": ControlSetting(auto=False, value=-7)}]
+            assert "focus" not in record.get("names", []) and "focus" not in record.get("before", {}), record
+            assert app.group.diagnostics(camera_id)["af_off_ok"] is None
+            return
         assert log.settings[:3] == [{}, {"exposure": ControlSetting(auto=False, value=-7)},
-                                    {"focus": ControlSetting(auto=False, value=None)}]
+                                    {"focus": ControlSetting(auto=False, value=30)}]
         focus_set = next(t for event, t, detail in log.events if event == "set_controls" and "focus" in detail)
         assert focus_set <= log.frames[log.first_sfn_after_readback][0]  # before warm-up frame 1
-        assert app.status(camera_id)["controls"]["focus"] == {"present": True, "auto": False, "value": 30, "min": 0,
-                                                             "max": 250, "step": 5, "default": 0, "settable": True}
-        assert app.group.configs[camera_id].focus == 30
-        assert status_object(app, camera_id).restore_record()["before"]["focus"] == [True, True, 30]
+        assert record["before"]["focus"] == [True, True, 30]
         app.wait(lambda: app.group.diagnostics(camera_id).get("af_off_ok") is True, "af_off_ok true")
 
 
-def test_t_cap_270_the_close_turns_auto_focus_on_again(monkeypatch, tmp_path):
-    """T-CAP-270: the camera of T-CAP-269 closes with no failure. The restore sets focus auto on, 30 one time, in the
-    close and before the stream stops, and reads it back; `restore_ok` is true; the record is empty and its file is
-    removed."""
+@pytest.mark.parametrize("focus", [30, None])
+def test_t_cap_270_the_close_turns_auto_focus_on_again(monkeypatch, tmp_path, focus):
+    """T-CAP-270: (2) the camera of T-CAP-269 (2) closes with no failure. The restore sets focus auto on, 30 one time, in
+    the close and before the stream stops, and reads it back; `restore_ok` is true; the record is empty and its file
+    is removed. (1) The camera of T-CAP-269 (1): no set of the close names focus, and the camera still reads auto
+    on."""
     with folder_app(monkeypatch, [focus_script()], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=focus)
         log, source, status = app.factory.logs[camera_id], app.factory.sources[camera_id], status_object(app, camera_id)
         assert [path for path in tmp_path.iterdir() if path.suffix == ".json"]
         close_all(app)
         close = last_event(log, "close")
+        assert source._controls["focus"][1:] == [True, 30]
+        if focus is None:
+            assert sets_of(log, "focus") == []
+            return
         assert sets_of(log, "focus", close) == [ControlSetting(auto=True, value=30)]
         assert sets_of(log, "focus").count(ControlSetting(auto=True, value=30)) == 1
-        assert source._controls["focus"][1:] == [True, 30]
         assert source.diagnostics()["restore_ok"] is True
         assert status.restore_record() == {}
         assert not [path for path in tmp_path.iterdir() if path.suffix == ".json"]
@@ -160,26 +176,28 @@ def test_t_cap_272_a_camera_with_no_focus_control(monkeypatch):
 
 def test_t_cap_273_focus_with_no_auto_mode(monkeypatch):
     """T-CAP-273: the focus range has `auto_supported` false, and focus reads auto off; `focus: None`. No set names
-    focus; `af_off_ok` is true."""
+    focus; `af_off_ok` is null (no focus value, 11.5.2 item 5); the status gives `auto_supported` false."""
     script = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30)),
                         control_ranges=(("focus", 0, 250, 5, 0, False),))
     with capture_app(monkeypatch, [script]) as app:
         camera_id = open_one(app)
         assert not sets_of(app.factory.logs[camera_id], "focus")
-        app.wait(lambda: app.group.diagnostics(camera_id).get("af_off_ok") is True, "af_off_ok true")
+        assert app.status(camera_id)["controls"]["focus"]["auto_supported"] is False
+        app.wait(lambda: app.group.diagnostics(camera_id).get("frames") is not None, "diagnostics")
+        assert app.group.diagnostics(camera_id)["af_off_ok"] is None
 
 
 @pytest.mark.parametrize("fault", ["refuse_auto_off", "sticky_auto"])
 def test_t_cap_274_a_failed_focus_write_does_not_fail_the_open(monkeypatch, tmp_path, fault):
     """T-CAP-274: (1) the camera refuses auto off; (2) it takes the set and still reads auto on. The camera is
     `ready`; `camera_warnings` has one `control_change_failed` for focus with the text of 11.5.2 item 6; `af_off_ok` is
-    false in (2); the record start gives `auto_control` for focus (D37). The next open clears the item when the set
-    works."""
+    false in (2); the record start gives `auto_control` for focus (D37). Config `focus: 30`: the config keeps 30 [T34V
+    2]. The next open clears the item when the set works."""
     script = focus_script(modes=TWO_MODES, **({"refuse_auto_off": (("focus", 1),)} if fault == "refuse_auto_off"
                                               else {"sticky_auto": ("focus",)}))
     with capture_app(monkeypatch, [script]) as app:
-        camera_id = open_one(app)
-        assert app.state(camera_id) == "ready"
+        camera_id = open_one(app, focus=30)
+        assert app.state(camera_id) == "ready" and app.group.configs[camera_id].focus == 30
         failed = items(app, camera_id, "control_change_failed", "focus")
         assert len(failed) == 1, app.status(camera_id)["warnings"]
         text = failed[0]["text"]
@@ -194,7 +212,7 @@ def test_t_cap_274_a_failed_focus_write_does_not_fail_the_open(monkeypatch, tmp_
                 "text": f"Camera {camera_id}: focus is in auto mode at the start of the recording"} in started.json()["warnings"]
         assert app.record_stop().status_code == 200
         script.sticky_auto = ()  # the set works at the next open
-        response = app.apply([app.config(camera_id, width=1280, height=720)])
+        response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert items(app, camera_id, "control_change_failed", "focus") == []
@@ -206,7 +224,8 @@ def test_t_cap_275_a_hang_of_the_focus_write(monkeypatch, case):
     """T-CAP-275: the focus set hangs after `changed()` (`hang_s` 1.5). Open case: `failed`, stage `set controls`, code
     `hung`. Live case (a focus change while `ready`): `dead`, stage `streaming`, code `hung`. In both: after the hang no
     call of the source comes; the record names focus with "before" auto on, 30 and the ask of the hung call (never a
-    null value). The hard end of the process is the path of 6.6, which the hang tests cover (THREAD workers here)."""
+    null value). The open case has `focus: 30`; the live case is the camera of T-CAP-269 (1). The hard end of the
+    process is the path of 6.6, which the hang tests cover (THREAD workers here)."""
     script = focus_script(hang_on_control="focus", hang_s=1.5)
     with capture_app(monkeypatch, [script]) as app:
         camera_id = app.factory.camera_ids[0]
@@ -214,7 +233,7 @@ def test_t_cap_275_a_hang_of_the_focus_write(monkeypatch, case):
         app.detect()
         if case == "open":
             log.arm_hang()
-            assert app.apply([app.config(camera_id)]).status_code == 200
+            assert app.apply([app.config(camera_id, focus=30)]).status_code == 200
             app.wait_state(camera_id, "failed")
             expected = {"stage": "set controls", "code": "hung"}
             ask = [False, 30]
@@ -240,16 +259,17 @@ def test_t_cap_275_a_hang_of_the_focus_write(monkeypatch, case):
 
 @pytest.mark.parametrize("replug", [False, True])
 def test_t_cap_276_the_record_after_a_kill_of_the_camera_process(monkeypatch, tmp_path, replug):
-    """T-CAP-276: a camera process ends with os._exit after the focus call (`exit_at` `frame:100`), with a restore
-    folder. A new group opens the same camera: (1) it still reads auto off, 30: the open takes "before" auto on from
-    the record file; (2) it reads auto on again (a replug): the record drops focus, and the read is the state found.
-    In both, the close sets focus auto on."""
+    """T-CAP-276: a camera process with `focus: 30` ends with os._exit after the focus call (`exit_at` `frame:100`),
+    with a restore folder. A new group opens the same camera with `focus: None`: (1) it still reads auto off, 30: the
+    open takes "before" auto on from the record file, makes no focus call, and its close sets focus auto on; (2) it
+    reads auto on again (a replug): the record drops focus, the read is the state found, the open makes no focus call
+    and its close sets no focus [GXE9 1, GXE9 3]."""
     factory = FakeSourceFactory([focus_script(exit_at="frame:100")])
     camera_id = factory.camera_ids[0]
     first = CaptureApp(monkeypatch, factory, workers="process", restore_store=tmp_path)
     try:
         first.detect()
-        assert first.apply([first.config(camera_id)]).status_code == 200
+        assert first.apply([first.config(camera_id, focus=30)]).status_code == 200
         worker = first.worker(camera_id)
         first.wait(lambda: not worker.is_alive(), "the camera process ends", timeout=60)
     finally:
@@ -263,18 +283,19 @@ def test_t_cap_276_the_record_after_a_kill_of_the_camera_process(monkeypatch, tm
         open_one(app)
         source, log = app.factory.sources[camera_id], app.factory.logs[camera_id]
         assert source._restore.before["focus"] == ControlValue(True, True, 30)
-        assert sets_of(log, "focus") == ([ControlSetting(auto=False, value=None)] if replug else [])
+        assert sets_of(log, "focus") == [] and app.group.configs[camera_id].focus is None
+        assert ("focus" in source._restore.names) is not replug
         close_all(app)
-        assert sets_of(log, "focus", last_event(log, "close")) == [ControlSetting(auto=True, value=30)]
+        assert sets_of(log, "focus", last_event(log, "close")) == ([] if replug else [ControlSetting(auto=True, value=30)])
 
 
 def test_t_cap_277_a_reopen_keeps_focus(monkeypatch, tmp_path):
-    """T-CAP-277 [AP5N 14]: the camera of T-CAP-269 (a camera that keeps its state) is `ready`; an apply changes its
-    resolution and gives `focus: 30`. One focus setting before the last close: auto off (open 1). The close of the
+    """T-CAP-277 [AP5N 14]: the camera of T-CAP-269 (2) (a camera that keeps its state) is `ready`; an apply changes its
+    resolution and gives `focus: 30`. One focus setting before the last close: auto off at 30 (open 1). The close of the
     reopen sets no focus; the new open reads auto off, 30, and makes no focus call; the status gives auto off, 30;
     the last close sets focus auto on."""
     with folder_app(monkeypatch, [focus_script(modes=TWO_MODES, keeps_controls=True)], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
         response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
         assert response.status_code == 200, response.text
@@ -285,15 +306,15 @@ def test_t_cap_277_a_reopen_keeps_focus(monkeypatch, tmp_path):
         close_all(app, closes=2)
         last = last_event(log, "close")
         before_last = [d["focus"] for event, _, d in log.events[:last] if event == "set_controls" and "focus" in d]
-        assert before_last == [ControlSetting(auto=False, value=None)]
+        assert before_last == [ControlSetting(auto=False, value=30)]
         assert sets_of(log, "focus", last) == [ControlSetting(auto=True, value=30)]
 
 
 def test_t_cap_278_no_restore_after_a_removal(monkeypatch, tmp_path):
-    """T-CAP-278: the camera of T-CAP-269 is `ready`; the fake gives device removed. `dead` with `device-removed`; no
-    restore set; the record still names focus."""
+    """T-CAP-278: the camera of T-CAP-269 (2) is `ready`; the fake gives device removed. `dead` with `device-removed`;
+    no restore set; the record still names focus."""
     with folder_app(monkeypatch, [focus_script()], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=30)
         log, status = app.factory.logs[camera_id], status_object(app, camera_id)
         app.factory.sources[camera_id].remove_now()
         app.wait_state(camera_id, "dead")
@@ -304,8 +325,9 @@ def test_t_cap_278_no_restore_after_a_removal(monkeypatch, tmp_path):
 
 
 def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
-    """T-CAP-279 [AP5N 3, AP5N 15, D36]: the camera of T-CAP-269 is `ready`. (1) `focus: 60`: no reopen; the set of 60;
-    `ready` with no `checking`; the config and the status give 60. A second camera in `too_slow` takes a live focus
+    """T-CAP-279 [AP5N 3, AP5N 15, D36]: the camera of T-CAP-269 (1) is `ready`, with no focus write at its open. (1)
+    `focus: 60`: no reopen; the set of 60; `ready` with no `checking`; the config and the status give 60; this first
+    focus write puts focus in the record with "before" auto on, 30. A second camera in `too_slow` takes a live focus
     change and stays `too_slow`. (2) `focus: 300`: the set of 250 and `control_value_clamped` with the text of 11.5.4.
     (3) `focus: 62`: the set of 60 and `control_value_clamped`. (4) `focus: 60` during a recording: HTTP 409; nothing
     changes. (5) `focus: None`: the same config, no set, no `checking`."""
@@ -314,6 +336,7 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
         first, second = app.factory.camera_ids
         ready_app_steps(app)
         log = app.factory.logs[first]
+        assert not sets_of(log, "focus") and app.group.configs[first].focus is None
 
         def change(camera_id, **config):
             mark, count = len(app.tracker.history), len(log.settings)
@@ -326,6 +349,7 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
         assert [s for s in log.settings[count:] if s] == [{"focus": ControlSetting(auto=False, value=60)}]
         assert log.opens.value == 1 and app.state(first) == "ready" and "checking" not in states_since(app, first, mark)
         assert app.group.configs[first].focus == 60 and app.status(first)["controls"]["focus"]["value"] == 60
+        assert status_object(app, first).restore_record()["before"]["focus"] == [True, True, 30]
 
         assert app.apply([app.config(second, exposure=-8)]).status_code == 200
         app.wait_state(second, "too_slow")
@@ -363,22 +387,22 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("fault", ["error", "readback:40"])
 def test_t_cap_280_a_failed_live_focus_change(monkeypatch, fault):
-    """T-CAP-280 [U14]: a live focus change to 60: (1) the set returns an error; (2) the read-back is 40. The camera
-    stays `ready` with focus 30 in its config; the response `warnings` and `camera_warnings` have
+    """T-CAP-280 [U14]: the camera of T-CAP-269 (1); a live focus change to 60: (1) the set returns an error; (2) the
+    read-back is 40. The camera stays `ready` with `focus: None` in its config; the response `warnings` and `camera_warnings` have
     `control_change_failed` for focus."""
     with capture_app(monkeypatch, [focus_script(live_set_faults=(fault,))]) as app:
         camera_id = open_one(app)
         response = app.apply([app.config(camera_id, focus=60)])
         assert response.status_code == 200, response.text
         assert app.state(camera_id) == "ready"
-        assert app.group.configs[camera_id].focus == 30
+        assert app.group.configs[camera_id].focus is None
         assert [w["control"] for w in response.json()["warnings"] if w["kind"] == "control_change_failed"] == ["focus"]
         assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
 
 
 def test_t_cap_281_the_open_turns_auto_gain_off(monkeypatch):
-    """T-CAP-281 [AP5N 2]: gain reads auto on, 12, range 0 to 255; `MANUAL`, `gain: None`. The open sets gain auto off
-    with no value after the focus call; the status gives gain auto off, 12; the close sets gain auto on, 12. A second
+    """T-CAP-281 [AP5N 2]: gain reads auto on, 12, range 0 to 255; `MANUAL`, `gain: None`. The open makes no focus call
+    (`focus: None`) and sets gain auto off with no value after the exposure call; the status gives gain auto off, 12; the close sets gain auto on, 12. A second
     fake with no gain control gets no call that names gain and opens `ready`."""
     no_gain = FakeScript(controls=(("exposure", True, False, -6), ("gain", False, False, None), ("focus", True, False, 30)))
     with capture_app(monkeypatch, [FakeScript(controls=FOCUS_GAIN_AUTO, control_ranges=(FOCUS_RANGE, GAIN_RANGE)),
@@ -386,9 +410,9 @@ def test_t_cap_281_the_open_turns_auto_gain_off(monkeypatch):
         first, second = app.factory.camera_ids
         ready_app_steps(app)
         log = app.factory.logs[first]
-        assert [s for s in log.settings if s][:3] == [{"exposure": ControlSetting(auto=False, value=-7)},
-                                                       {"focus": ControlSetting(auto=False, value=None)},
+        assert [s for s in log.settings if s][:2] == [{"exposure": ControlSetting(auto=False, value=-7)},
                                                        {"gain": ControlSetting(auto=False, value=None)}]
+        assert not sets_of(log, "focus")
         gain = app.status(first)["controls"]["gain"]
         assert (gain["auto"], gain["value"]) == (False, 12)
         assert not sets_of(app.factory.logs[second], "gain") and app.state(second) == "ready"
@@ -456,20 +480,25 @@ def test_t_cap_284_the_ranges_in_the_status_and_the_diagnostics(monkeypatch):
                 assert {key: control[key] for key in expected} == expected, (camera_id, name, control)
                 assert {key: data[f"{name}_{key}"] for key in expected} == expected, (camera_id, name)
                 assert data[f"{name}_auto_supported"] == (values[5] if values else None)
+                if name == "focus":  # 8.4 [T34V 12]
+                    assert control["auto_supported"] == (values[5] if values else None), control
 
 
-def test_t_cap_285_the_capture_info_has_focus_and_gain(monkeypatch, tmp_path):
-    """T-CAP-285: a take of 3 s of the camera of T-CAP-269 with `MANUAL`, `gain: 4`. The capture info has
-    `controls.focus` (30, auto false) and `controls.gain` (4, auto false); no `auto_control` warning."""
+@pytest.mark.parametrize("focus", [30, None])
+def test_t_cap_285_the_capture_info_has_focus_and_gain(monkeypatch, tmp_path, focus):
+    """T-CAP-285: a take of 3 s with `MANUAL`, `gain: 4`. (1) The camera of T-CAP-269 (2): the capture info has
+    `controls.focus` (30, auto false) and `controls.gain` (4, auto false); no `auto_control` warning. (2) The camera of
+    T-CAP-269 (1): `controls.focus` is (30, auto true); the record start gives no `auto_control` for focus (11.3
+    [T34V 7])."""
     with capture_app(monkeypatch, [focus_script(control_ranges=(FOCUS_RANGE, GAIN_RANGE))]) as app:
-        camera_id = open_one(app, gain=4)
+        camera_id = open_one(app, gain=4, focus=focus)
         started = app.record_start(tmp_path)
         assert started.status_code == 200 and started.json()["warnings"] == [], started.text
         app.wait_clock(3.0)
         assert app.record_stop().status_code == 200
     info = json.loads((tmp_path / "take" / "take_info.json").read_text(encoding="utf-8"))
     controls = info["camera_configs"][camera_key_of(tmp_path, camera_id)]["controls"]
-    assert controls["focus"] == {"value": 30, "auto": False} and controls["gain"] == {"value": 4, "auto": False}
+    assert controls["focus"] == {"value": 30, "auto": focus is None} and controls["gain"] == {"value": 4, "auto": False}
 
 
 # ---------------------------------------------------------------------------
@@ -478,7 +507,7 @@ def test_t_cap_285_the_capture_info_has_focus_and_gain(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("new_open", ["open_failure", "rate-low"])
 def test_t_cap_292_a_reopen_whose_new_open_fails_through_the_loop(monkeypatch, tmp_path, new_open):
-    """T-CAP-292, the loop: focus and gain auto on before; `ready`; an apply changes the resolution and the new open
+    """T-CAP-292, the loop: focus and gain auto on before, `focus: 30`; `ready`; an apply changes the resolution and the new open
     fails: (1) with `open_failure` (before the first control read); (2) at the start-up rate check (`rate-low` at 30
     fps). The close of the reopen names no focus or gain. (1) No restore of focus or gain runs; the record keeps both
     with "before" auto on; a new group takes them from the record, and its close sets both auto on. (2) The close of
@@ -486,7 +515,7 @@ def test_t_cap_292_a_reopen_whose_new_open_fails_through_the_loop(monkeypatch, t
     script = FakeScript(controls=FOCUS_GAIN_AUTO, modes=TWO_MODES, keeps_controls=True,
                         fail_opens=(2,) if new_open == "open_failure" else ())
     with folder_app(monkeypatch, [script], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=30)
         log, status = app.factory.logs[camera_id], status_object(app, camera_id)
         if new_open == "rate-low":
             script.rate = 25.0  # the new open delivers 25 fps in its 30 fps mode
@@ -524,13 +553,13 @@ def test_t_cap_292_a_reopen_whose_new_open_fails_through_the_loop(monkeypatch, t
 
 def test_t_cap_301_a_reopen_writes_the_kept_values_again_through_the_loop(monkeypatch, tmp_path):
     """T-CAP-301, the loop [AP5N 17, 8KWZ 37]: gain auto on 12 and focus auto on 30; `MANUAL -7`, `gain: None`, `focus:
-    None`; a reopen for a resolution change, and the camera gives gain 40 and focus 90, both manual, at the first read
+    30`; a reopen for a resolution change, and the camera gives gain 40 and focus 90, both manual, at the first read
     of the new open. The new open writes gain 12 and focus 30 again; its "before" state of both is auto on, from
     `kept_before`; the last close sets focus auto on and gain auto on."""
     script = FakeScript(controls=FOCUS_GAIN_AUTO, modes=TWO_MODES, keeps_controls=True,
                         reopen_shift=(("gain", 28), ("focus", 60)))
     with folder_app(monkeypatch, [script], tmp_path) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
         response = app.apply([app.config(camera_id, width=1280, height=720)])
         assert response.status_code == 200, response.text
@@ -663,13 +692,15 @@ def test_t_cap_297_the_loop_keeps_focus_and_gain_for_a_request_with_none(monkeyp
 
 
 def test_t_cap_297_a_reopen_writes_focus_again_after_a_failed_write(monkeypatch):
-    """T-CAP-297 (4): the first focus write of the camera returns an error; then an apply changes the resolution. The
-    new open reads auto on and writes focus auto off again (11.5.2 item 1); `control_change_failed` clears."""
+    """T-CAP-297 (4): config `focus: 30`; the first focus write of the camera returns an error, and the config keeps 30
+    [T34V 2]; then an apply changes the resolution. The new open reads auto on and writes focus auto off at 30 again
+    (11.5.2 item 1); `control_change_failed` clears."""
     script = focus_script(modes=TWO_MODES, keeps_controls=True, refuse_auto_off=(("focus", 1),))
     with capture_app(monkeypatch, [script]) as app:
-        camera_id = open_one(app)
+        camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
         assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
+        assert app.group.configs[camera_id].focus == 30
         start = len(log.events)
         response = app.apply([app.config(camera_id, width=1280, height=720)])
         assert response.status_code == 200, response.text
@@ -691,19 +722,160 @@ class RoundingFakeSource(FakeSource):
 
 
 def test_t_cap_299_the_read_back_of_a_live_change_and_of_an_open(monkeypatch):
-    """T-CAP-299 [AP5N 16]: (1) a live focus set reads back 65 for an ask of 60: a failed change (U14), the camera keeps
-    30, `control_change_failed`. (2) An open with `focus: 120` whose read-back is 125: the open goes on with no warning,
+    """T-CAP-299 [AP5N 16]: (1) the camera of T-CAP-269 (1): a live focus set reads back 65 for an ask of 60: a failed
+    change (U14), the config keeps `focus: None`, `control_change_failed`. (2) An open with `focus: 120` whose read-back is 125: the open goes on with no warning,
     and the config stores 125 (11.5.2 item 6)."""
     with capture_app(monkeypatch, [focus_script(live_set_faults=("readback:65",))]) as app:
         camera_id = open_one(app)
         response = app.apply([app.config(camera_id, focus=60)])
         assert response.status_code == 200, response.text
-        assert app.group.configs[camera_id].focus == 30
+        assert app.group.configs[camera_id].focus is None
         assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
     with capture_app(monkeypatch, [focus_script()], source_class=RoundingFakeSource) as app:
         camera_id = open_one(app, focus=120)
         assert app.state(camera_id) == "ready" and app.status(camera_id)["warnings"] == []
         assert app.group.configs[camera_id].focus == 125
+
+
+# ---------------------------------------------------------------------------
+# Back to auto: the request value `focus: "auto"` (11.5.2 item 4, 11.5.4 [T34V 4])
+# ---------------------------------------------------------------------------
+
+AUTO_FOCUS = {"focus": ControlSetting(auto=True, value=None)}
+FOCUS_OFF_50 = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 50))
+
+
+def focus_settings(log, start=0):
+    return [setting for setting in log.settings[start:] if "focus" in setting]
+
+
+def live(app, camera_id, **config):
+    """A live apply; returns the tracker mark, the settings count before it, and the response."""
+    mark, count = len(app.tracker.history), len(app.factory.logs[camera_id].settings)
+    response = app.apply([app.config(camera_id, **config)])
+    assert response.status_code == 200, response.text
+    app.wait_clock(1.0)
+    return mark, count, response
+
+
+def auto_text(camera_id, reason):
+    return f"Camera {camera_id}: auto focus could not be turned on: {reason}."
+
+
+@pytest.mark.parametrize("case", ["1 auto on", "2 back to auto", "3 found auto off", "4 auto set fails",
+                                  "11 auto stays off"])
+def test_t_cap_303_back_to_auto_while_the_camera_is_open(monkeypatch, tmp_path, case):
+    """T-CAP-303 (1) to (4) and (11): the camera of T-CAP-269 (1) is `ready`, with a restore folder. (1) `focus: "auto"`
+    on a camera that reads auto on: no set, the config holds None. (2) 60, then "auto": one set auto on with no value
+    and no `checking`; the status gives auto on; the config holds None; the close makes one focus set, auto on, 30. (3)
+    A camera found auto off, 50: the close sets auto off, 50. (4) The auto set returns an error and (11) the read stays
+    auto off: `control_change_failed` with the text of 11.5.4; the config keeps 60."""
+    number = case.split()[0]
+    script = {"3": FakeScript(controls=FOCUS_OFF_50, control_ranges=(FOCUS_RANGE,)),
+              "4": focus_script(live_set_faults=(None, "error")),
+              "11": focus_script(refuse_auto_on=("focus",))}.get(number, focus_script())
+    with folder_app(monkeypatch, [script], tmp_path, track=True) as app:
+        camera_id = open_one(app)
+        log = app.factory.logs[camera_id]
+        if number == "1":
+            _, count, _ = live(app, camera_id, focus="auto")
+            assert not [s for s in log.settings[count:] if s] and app.group.configs[camera_id].focus is None
+            return
+        live(app, camera_id, focus=60)
+        assert app.group.configs[camera_id].focus == 60
+        mark, count, response = live(app, camera_id, focus="auto")
+        assert [s for s in log.settings[count:] if s] == [AUTO_FOCUS]
+        assert "checking" not in states_since(app, camera_id, mark)
+        if number in ("4", "11"):
+            reason = "the camera refused the value" if number == "4" else "it still reads auto off"
+            item = {"kind": "control_change_failed", "camera_ids": [camera_id], "control": "focus",
+                    "text": auto_text(camera_id, reason)}
+            assert item in response.json()["warnings"] and items(app, camera_id, "control_change_failed", "focus") == [item]
+            assert app.group.configs[camera_id].focus == 60
+            return
+        assert app.group.configs[camera_id].focus is None
+        assert app.status(camera_id)["controls"]["focus"]["auto"] is True
+        record = status_object(app, camera_id).restore_record()
+        assert record["set"]["focus"] == [True, 60] and "focus" not in record["ask"], record
+        close_all(app)
+        found = ControlSetting(auto=True, value=30) if number == "2" else ControlSetting(auto=False, value=50)
+        assert sets_of(log, "focus", last_event(log, "close")) == [found]
+
+
+def test_t_cap_303_a_reopen_with_auto(monkeypatch, tmp_path):
+    """T-CAP-303 (5): 60, then a resolution change with `focus: "auto"`. The close of the reopen sets no focus; the new
+    open reads auto off, 60, and sets focus auto on; the config holds None."""
+    with folder_app(monkeypatch, [focus_script(modes=TWO_MODES, keeps_controls=True)], tmp_path) as app:
+        camera_id = open_one(app)
+        log = app.factory.logs[camera_id]
+        response = app.apply([app.config(camera_id, focus=60)])
+        assert response.status_code == 200, response.text
+        app.wait_clock(1.0)
+        response = app.apply([app.config(camera_id, width=1280, height=720, focus="auto")])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready")
+        assert log.opens.value == 2
+        close, second_open = last_event(log, "close"), last_event(log, "open")
+        assert not [d for event, _, d in log.events[close:second_open] if event == "set_controls" and "focus" in d]
+        assert [d for event, _, d in log.events[second_open:] if event == "set_controls" and "focus" in d] == [AUTO_FOCUS]
+        assert app.group.configs[camera_id].focus is None
+        assert app.status(camera_id)["controls"]["focus"]["auto"] is True
+
+
+def test_t_cap_303_auto_is_never_the_same_config():
+    """T-CAP-303 (6): `same_config` with `focus: "auto"` against a current `focus: None` (or a number) is false."""
+    from skellycam.core.camera.config.camera_config import CameraConfig
+    from skellycam.core.camera_group.camera_group import same_config
+
+    current = CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7)
+    request = current.model_copy(update=dict(focus="auto"))
+    assert not same_config(request, current) and not same_config(request, current.model_copy(update=dict(focus=30)))
+
+
+def test_t_cap_303_auto_where_it_cannot_be_set(monkeypatch):
+    """T-CAP-303 (7) and (9): `focus: "auto"` for a camera whose range gives `auto_supported` false (reads auto off,
+    50), for a camera with focus absent, and for a source with `takes_focus_gain` false: no set names focus, one log
+    line each, no warning item; the config holds None."""
+    unsupported = FakeScript(controls=FOCUS_OFF_50, control_ranges=(("focus", 0, 250, 5, 0, False),))
+    absent = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", False, False, None)))
+    not_taken = FakeScript(controls=FOCUS_OFF_50, control_ranges=(FOCUS_RANGE,), takes_focus_gain=False)
+    for script, line in ((unsupported, "Camera {} does not support auto focus. SkellyCam does not set it."),
+                         (absent, "Camera {} has no focus control. SkellyCam does not set its focus."),
+                         (not_taken, "Camera {}: this source does not set the focus. SkellyCam ignores focus auto.")):
+        with capture_logs() as logs, capture_app(monkeypatch, [script]) as app:
+            camera_id = open_one(app)
+            response = app.apply([app.config(camera_id, focus="auto")])
+            assert response.status_code == 200, response.text
+            app.wait_clock(1.0)
+            assert not sets_of(app.factory.logs[camera_id], "focus"), line
+            assert logs.messages().count(line.format(camera_id)) == 1, (line, logs.messages())
+            assert app.group.configs[camera_id].focus is None and app.status(camera_id)["warnings"] == []
+
+
+def test_t_cap_303_a_first_open_with_auto(monkeypatch, tmp_path):
+    """T-CAP-303 (8): a first open with `focus: "auto"` of a camera that reads auto off, 50: the open sets focus auto on
+    after the exposure call; the config holds None; the close sets auto off, 50 (the state found)."""
+    with folder_app(monkeypatch, [FakeScript(controls=FOCUS_OFF_50, control_ranges=(FOCUS_RANGE,))], tmp_path) as app:
+        camera_id = open_one(app, focus="auto")
+        log = app.factory.logs[camera_id]
+        assert log.settings[:3] == [{}, {"exposure": ControlSetting(auto=False, value=-7)}, AUTO_FOCUS]
+        assert app.group.configs[camera_id].focus is None and app.state(camera_id) == "ready"
+        close_all(app)
+        assert sets_of(log, "focus", last_event(log, "close")) == [ControlSetting(auto=False, value=50)]
+
+
+def test_t_cap_303_auto_during_a_recording(monkeypatch, tmp_path):
+    """T-CAP-303 (10): 60, then `focus: "auto"` while a recording runs: HTTP 409; no set; the config keeps 60."""
+    with capture_app(monkeypatch, [focus_script()]) as app:
+        camera_id = open_one(app, focus=60)
+        log = app.factory.logs[camera_id]
+        started = app.record_start(tmp_path)
+        assert started.status_code == 200, started.text
+        count = len(log.settings)
+        refused = app.apply([app.config(camera_id, focus="auto")])
+        assert refused.status_code == 409, refused.text
+        assert not [s for s in log.settings[count:] if s] and app.group.configs[camera_id].focus == 60
+        assert app.record_stop().status_code == 200
 
 
 def test_the_grid_clamp_of_a_focus_or_gain_value():
@@ -814,7 +986,7 @@ def test_a_reopen_while_a_control_call_still_runs_fails_the_camera(monkeypatch, 
     camera = Camera(focus_script(), tmp_path)
     camera.keeper(monkeypatch)
     source = camera.source()
-    open_like_the_loop(source)
+    open_like_the_loop(source, focus=30)
     entry = camera.entry()
     assert entry["record"]["before"]["focus"] == [True, True, 30], entry
     config = CameraConfig(camera_id=camera.camera_id, exposure_mode="MANUAL", exposure=-7)
@@ -897,13 +1069,14 @@ def test_a_focus_change_during_a_rate_check_does_not_hold_its_verdict():
 
 def test_a_fixed_lens_gets_no_focus_call(monkeypatch):
     """11.5.2 item 4: focus with a range whose min equals its max (a fixed lens) gets no call, also when it reads auto
-    on; the config stores the read."""
+    on; the config holds `focus: None` (changed on 2026-12-09) [T34V 14], also for a focus value."""
     script = FakeScript(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 40)),
                         control_ranges=(("focus", 40, 40, 0, 40, True),))
-    with capture_app(monkeypatch, [script]) as app:
-        camera_id = open_one(app)
-        assert sets_of(app.factory.logs[camera_id], "focus") == []
-        assert app.group.configs[camera_id].focus == 40
+    for focus in (None, 40):
+        with capture_app(monkeypatch, [replace(script)]) as app:
+            camera_id = open_one(app, focus=focus)
+            assert sets_of(app.factory.logs[camera_id], "focus") == []
+            assert app.group.configs[camera_id].focus is None
 
 
 def test_the_open_clamps_a_config_value_outside_the_range(monkeypatch):
@@ -944,7 +1117,8 @@ def test_a_failed_live_gain_change(monkeypatch):
 
 def test_a_live_change_of_two_controls_where_one_fails(monkeypatch):
     """11.5.4: a live change of exposure -8 and focus 60; the exposure set works, the focus set fails. The exposure
-    stays changed (with its rate check); the focus keeps 30; only focus has `control_change_failed`."""
+    stays changed (with its rate check); the focus keeps its earlier value (None); only focus has
+    `control_change_failed`."""
     with capture_app(monkeypatch, [focus_script(live_set_faults=(None, "error"))]) as app:
         camera_id = open_one(app)
         log = app.factory.logs[camera_id]
@@ -956,7 +1130,7 @@ def test_a_live_change_of_two_controls_where_one_fails(monkeypatch):
                                                          {"focus": ControlSetting(auto=False, value=60)}]
         assert [(w["kind"], w["control"]) for w in response.json()["warnings"]] == [("control_change_failed", "focus")]
         app.wait(lambda: app.group.configs[camera_id].exposure == -8, "the exposure change lands")
-        assert app.group.configs[camera_id].focus == 30
+        assert app.group.configs[camera_id].focus is None
         assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
 
 
