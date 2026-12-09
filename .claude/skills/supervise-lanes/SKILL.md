@@ -108,8 +108,8 @@ Make one worktree and one branch for each lane, as a sibling folder of the main 
 - The status report lists the worktrees that exist and why each one stays.
 - No hook removes a worktree. A hook cannot know that a review is finished.
 
-These details are proposed choices of the supervisor
-([ADR-QZE9](../../../decisions/entries/QZE9-choices-of-the-worktree-clean-up-rules.md)):
+These details are choices of the supervisor. The user accepted them (Q1461,
+[ADR-QZE9](../../../decisions/entries/QZE9-choices-of-the-worktree-clean-up-rules.md)):
 
 - A worktree is safe to remove when all of these hold: each commit of its head is in the integration branch (the
   head is an ancestor, or `git cherry` marks each commit with `-`); `git status --porcelain` prints nothing; no
