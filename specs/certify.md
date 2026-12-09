@@ -3174,9 +3174,7 @@ Quick: section 4.7. Full: section 16.
     Certify does not change on Linux and macOS for such a process [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md)]. The lookup runs there too and
     finds nothing. The camera process ends at its heartbeat limit, about 10 s after the crash, and holds the camera
     until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
-- Ctrl+C in a console reaches each process of the console. Today the camera processes ignore it; the session child
-  ends, and the camera processes restore their cameras through the heartbeat path within about 12 s. The caller then
-  stops the session and gives no report. Proposed: 9.3.1 replaces this item when it is built.
+- Ctrl+C in a console reaches each process of the console. 9.3.1 gives the rules (rule 9: a caller with no handler).
 - The session child ends when its caller dies: it sets the kill flag, closes its camera group (the close restores
   each camera) within 15 s, and ends. Each wait of the child for its caller has a time limit. The caller stops the
   session child also when the progress callable or the cancel object raises an exception that is not an
@@ -3184,7 +3182,7 @@ Quick: section 4.7. Full: section 16.
 
 #### 9.3.1 Ctrl-C and the child processes of a run [BRH4]
 
-Status: proposed, not built. A camera-safety lane: a design review reads this text before the build, and the review
+Status: proposed, built. A camera-safety lane: a design review reads this text before the build, and the review
 runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
 proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 (section 17).
@@ -4860,8 +4858,8 @@ adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
 (built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
 did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). T-CERT-236 to T-CERT-247 are reserved for the
-command `skellycam certify` (branch `dom/certify-cli`). The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-261 (not
-built); they use fakes only and open no real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
+command `skellycam certify` (branch `dom/certify-cli`). The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-261
+(built); they use fakes only and open no real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
