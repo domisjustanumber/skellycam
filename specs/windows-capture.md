@@ -3125,6 +3125,14 @@ assertion in its report:
 | T-CAP-300 | 3c | fake | A script with focus auto on, 30, `keeps_controls`, a restore folder, `moves_before_write` ("focus", 40) and `exit_on_control` focus; config `focus: None`. Then a new group opens the same fake (it reads auto off, 40). | The ask in the record is `[false, 40]`, the value that the write used (not 30). The second open takes "before" auto on; its close sets auto on. A mutation target of the camera-safety review. |
 | T-CAP-301 | 3c | fake | A script with gain auto on, 12, and focus auto on, 30, `keeps_controls`, `MANUAL` -7, `gain: None`, `focus: None`; a reopen for a resolution change, and the fake gives gain 40 and focus 90, both manual, at the first read of the new open (a camera that changed the kept values by itself: `reopen_shift` (("gain", 28), ("focus", 60))). Then the group closes. | The new open writes gain 12 and focus 30 again (more than one step from the read, [AP5N 17]); its "before" state of gain and focus is auto on, from `kept_before`, not the drifted manual values; the last close sets gain auto on and focus auto on. A mutation target of the camera-safety review. |
 
+The run of T-CAP-78 and T-CAP-288 on the real cameras [AP5N 18] (rules 7 and 8 of
+[ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md)): the two tests run
+only after the last lanes of step 3c are merged after their reviews, the quick set passes on the merged head, and no
+other session (for example the FreeMoCap session) uses the cameras. They test one camera at a time, in this order:
+the C930e, the C922, the Kiyo Pro. All hardware tests stop at the first wedge or at the first restore that fails.
+After a restore that fails on a camera that still answers, the supervisor makes one more restore with the restore
+call of the product, reads it back, records both results and stops all hardware tests. A wedged camera gets no call.
+
 Mutation targets of the camera-safety review: T-CAP-270 (the restore at the close), T-CAP-271 (the state found),
 T-CAP-272 (no focus control: no write), T-CAP-274 (a failed focus write does not fail the open), T-CAP-275 (no
 call after a hang), T-CAP-276 (the record after a kill), T-CAP-278 (no restore after a removal), T-CAP-281 (the

@@ -1,6 +1,6 @@
 # AP5N — Decisions of the user on focus and gain of step 3c, Q1244 to Q1260
 
-**Status:** accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg-next).
+**Status:** absorbed into [`specs/windows-capture.md#1152-focus-at-the-open-item-1`](../../specs/windows-capture.md#1152-focus-at-the-open-item-1), [`specs/windows-capture.md#1153-focus-at-the-close`](../../specs/windows-capture.md#1153-focus-at-the-close), [`specs/windows-capture.md#1154-manual-focus-config-api-and-status`](../../specs/windows-capture.md#1154-manual-focus-config-api-and-status), [`specs/windows-capture.md#1155-gain-item-2`](../../specs/windows-capture.md#1155-gain-item-2), [`specs/windows-capture.md#1157-sources-systems-and-facts-not-verified`](../../specs/windows-capture.md#1157-sources-systems-and-facts-not-verified), [`specs/windows-capture.md#163-hardware-tests-of-d49`](../../specs/windows-capture.md#163-hardware-tests-of-d49), [`specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain`](../../specs/windows-capture.md#168-tests-of-step-3c-items-1-and-2-focus-and-gain), [`specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2`](../../specs/camera-requests.md#13d-gain-in-the-search-step-3c-item-2), [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), 2026-12-09 (commit to dom/speed-f9-near2; was accepted, 2026-12-08 (user, his answers of 2026-12-08; commit to dom/native-jpeg-next)).
 
 ## Decision
 
