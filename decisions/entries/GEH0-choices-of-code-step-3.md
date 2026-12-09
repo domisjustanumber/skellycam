@@ -1,6 +1,6 @@
 # GEH0 — Choices of code step 3 (auto exposure on Windows)
 
-**Status:** proposed, 2026-11-20 (agent); items 9 and 12 to 21 changed on 2026-11-21 after the two reviews.
+**Status:** absorbed into [`specs/camera-requests.md#13-the-search`](../../specs/camera-requests.md#13-the-search), [`specs/camera-requests.md#13a-the-held-value`](../../specs/camera-requests.md#13a-the-held-value), [`specs/camera-requests.md#13b-the-search-at-an-open`](../../specs/camera-requests.md#13b-the-search-at-an-open), [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api), [`specs/camera-requests.md#18-ui`](../../specs/camera-requests.md#18-ui), [`specs/camera-requests.md#19-edge-cases`](../../specs/camera-requests.md#19-edge-cases), [`specs/frame-ring.md#12-test-list`](../../specs/frame-ring.md#12-test-list), 2026-12-09 (commit to dom/speed-f9-near2; was proposed, accepted 2026-12-08 by the user as a group, Q1320, [ADR-JHK0](JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 6).
 
 ## Decision
 
