@@ -39,7 +39,7 @@ of 21.10, and two other specs had the same kind of gap. A check finds such a gap
 
 ## Consequences
 
-Item 2 and item 6 give no rule that stays: item 2 is no action, and item 6 is a one-off correction.
+Item 2 and item 6 give no rule that stays: item 2 is no action, and item 6 is a one-off correction. Item 8 is open work in `decisions/open-work.md`.
 
 ## Open work
 

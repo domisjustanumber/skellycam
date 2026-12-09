@@ -2620,7 +2620,7 @@ sharpness before (16.8, [AP5N 12]).
 | U18 | T-CAP-22, T-CAP-23, T-CAP-24, T-CAP-48 (Windows only) |
 | U19 | no test: the API entry [ADR-HP7D](../decisions/entries/HP7D-python-api-of-capture-as-the-3a-tests-assume-it.md) |
 | U20 | the jobs of section 15; T-CAP-45 and the OpenCV-source tests on three systems |
-| U21 | the certify counterparts in 16.7 of T-CAP-52 to T-CAP-55, T-CAP-57, T-CAP-58 and T-CAP-60 |
+| U21 | the certify counterparts in 16.7 of T-CAP-52 to T-CAP-55, T-CAP-57 and T-CAP-60 (T-CAP-58: not applicable, 16.7) |
 | U22 | no test: the parity table of 16.7 |
 | U23 | T-CAP-99 to T-CAP-104 |
 | W1 | no test: the acceptance of items 65 to 78 |
