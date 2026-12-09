@@ -2,13 +2,14 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import {
     CamerasState,
-    CameraConfig, extractConfigSettings, areConfigsEqual, createDefaultCameraConfig,
+    CameraConfig, extractConfigSettings, areConfigsEqual,
 } from './cameras-types';
 import {
     detectCameras,
     camerasConnectOrUpdate,
     closeCameras,
     searchExposure,
+    desiredConfigsSet,
 } from './cameras-thunks';
 import { copyHeldValues, serverStatusOf } from './exposure-row';
 import { clampControls, keepControls } from './control-row';
@@ -16,7 +17,6 @@ import { serverStateReceived, serverDisconnected } from '../connection/connectio
 import { stopRecording } from '../recording/recording-thunks';
 import {
     savePersistedCameraSettings,
-    clearPersistedCameraSettings,
     buildPersistedEntry,
     PersistedCameraSettingsMap,
 } from './camera-settings-storage';
@@ -84,12 +84,25 @@ const initialState: CamerasState = {
     noSpareNote: null,
     ringNote: null,
     loading: 0,
+    applyingIds: [],
+    applyRestore: null,
     closeCount: 0,
     applyCloseCount: 0,
     deviceChanges: null,
     detectedChanges: null,
     deviceChangesSeen: null,
 };
+
+/** The desired config of each named camera; the stored settings follow (camera-requests.md 1.8a). */
+function setDesiredConfigs(state: CamerasState, configs: Record<string, CameraConfig>): void {
+    state.cameras.forEach(camera => {
+        const config = configs[camera.id];
+        if (!config) return;
+        camera.desiredConfig = config;
+        camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, camera.desiredConfig);
+    });
+    persistAllCameraSettings(state);
+}
 
 /** An apply request or a detection starts or ends: nothing goes while one runs (camera-requests.md 1.8). */
 function setLoading(state: CamerasState, change: number): void {
@@ -191,19 +204,6 @@ export const cameraSlice = createSlice({
             persistAllCameraSettings(state);
         },
 
-        savedSettingsCleared: (state) => {
-            clearPersistedCameraSettings();
-            for (const camera of state.cameras) {
-                const defaultConfig = createDefaultCameraConfig(
-                    camera.id,
-                    camera.index,
-                    camera.name,
-                );
-                camera.desiredConfig = defaultConfig;
-                camera.selected = !camera.deviceInfo.virtual;
-                camera.hasConfigMismatch = !areConfigsEqual(camera.actualConfig, defaultConfig);
-            }
-        },
 
 
     },
@@ -237,7 +237,12 @@ export const cameraSlice = createSlice({
             // ========== Connect Cameras ==========
             .addCase(camerasConnectOrUpdate.pending, (state, action) => {
                 setLoading(state, 1);
+                // 1.8a: the cameras of this request show "Applying…" (with no configs: each selected camera)
+                state.applyingIds = action.meta.arg?.configs ? Object.keys(action.meta.arg.configs)
+                    : state.cameras.filter(camera => camera.selected).map(camera => camera.id);
                 state.applyCloseCount = state.closeCount;
+                const restore = action.meta.arg?.restore;
+                state.applyRestore = restore ? { requestId: action.meta.requestId, configs: restore } : null;
                 state.error = null;
                 if (action.meta.arg?.kind === 'select') {  // the request holds each pending tick (selectionRequest)
                     state.selectionSending = Object.keys(action.meta.arg.configs ?? {});
@@ -246,6 +251,8 @@ export const cameraSlice = createSlice({
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
                 setLoading(state, -1);
+                state.applyingIds = [];
+                if (state.applyRestore?.requestId === action.meta.requestId) state.applyRestore = null;
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
                 const kind = action.meta.arg?.kind ?? 'settings';
                 if (kind === 'select') state.selectionSending = [];
@@ -275,6 +282,12 @@ export const cameraSlice = createSlice({
             })
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
                 setLoading(state, -1);
+                state.applyingIds = [];
+                // 1.8a: a refused settings request puts the applied configs back; not after a lost server did it
+                if (state.applyRestore?.requestId === action.meta.requestId) {
+                    setDesiredConfigs(state, state.applyRestore.configs);
+                    state.applyRestore = null;
+                }
                 state.error = action.error.message || 'Failed to connect to cameras';
                 state.rateChecking = false;
                 if (action.meta.arg?.kind !== 'select') return;
@@ -285,6 +298,9 @@ export const cameraSlice = createSlice({
                 state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
             })
 
+
+            // A reset, or the applied configs after a refused settings apply (camera-requests.md 1.8a)
+            .addCase(desiredConfigsSet, (state, action) => setDesiredConfigs(state, action.payload))
 
             // ========== Close Cameras ==========
             .addCase(stopRecording.fulfilled, (state) => {
@@ -352,6 +368,12 @@ export const cameraSlice = createSlice({
 
             // On websocket disconnect, reset to "not connected" so nothing goes stale.
             .addCase(serverDisconnected, (state) => {
+                // 1.8a: the lock ends with the connection; the request that runs did not change what the UI knows
+                if (state.applyRestore) setDesiredConfigs(state, state.applyRestore.configs);
+                state.applyRestore = null;
+                state.applyingIds = [];
+                state.loading = 0;
+                state.isLoading = false;
                 clearSelection(state);
                 state.ringNote = null;  // not at a Close All: the memory is still held (1.8) [ADR-VV21]
                 state.deviceChanges = null;
@@ -375,5 +397,4 @@ export const {
     frameRateChosen,
     cameraDesiredConfigUpdated,
     configCopiedToAll,
-    savedSettingsCleared,
 } = cameraSlice.actions;

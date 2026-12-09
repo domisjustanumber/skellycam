@@ -118,6 +118,9 @@ export interface CamerasState {
     noSpareNote: string[] | null;  // the line of a reopen of all cameras, with the failed cameras it left closed
     ringNote: string[] | null;  // the cameras of each warning ring_not_closed since the server was found [ADR-W5TP]
     loading: number;  // the apply requests and detections that run; isLoading is loading > 0
+    applyingIds: string[];  // the cameras of the apply request that runs: their box shows "Applying…" (1.8a)
+    // the applied configs of the settings request that runs: a refusal or a lost server puts them back (1.8a)
+    applyRestore: { requestId: string; configs: Record<string, CameraConfig> } | null;
     closeCount: number;  // one more at each close of all cameras
     applyCloseCount: number;  // closeCount when the last apply request started: an older answer changes nothing
     // camera-requests.md 1.8 automatic rescan: the two counts of the last live state, and `deviceChanges` at the start

@@ -32,6 +32,8 @@ const NameDropdownSelector: React.FC<NameDropdownSelectorProps> = ({
   const [selected, setSelected] = useState(initialValue);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // a new value from the parent (a reset or a refused change, camera-requests.md 1.8a) shows with no remount
+  useEffect(() => setSelected(initialValue), [initialValue]);
 
   // Close dropdown on outside click
   useEffect(() => {

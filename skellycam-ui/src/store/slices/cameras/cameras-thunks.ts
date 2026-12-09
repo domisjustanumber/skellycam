@@ -1,5 +1,5 @@
 // cameras-thunks.ts
-import { createAsyncThunk } from '@reduxjs/toolkit';
+import { createAction, createAsyncThunk } from '@reduxjs/toolkit';
 import { RootState } from '../../types';
 import { serverUrls } from '@/services';
 import { backendFetch } from '@/services/electron-ipc/backend-fetch';
@@ -11,10 +11,12 @@ import {
     CamerasConnectOrUpdateRequest,
     ConnectCamerasResponse,
     createDefaultCameraConfig,
+    areConfigsEqual,
 } from './cameras-types';
 import { selectSelectedCameraConfigs } from './cameras-selectors';
 import { applyRequestBody } from './camera-number';
-import { ApplyKind, closeAllAndConnect, detectQuery, reopenConfigs, selectedAfterDetect } from './camera-updates';
+import { ApplyKind, closeAllAndConnect, detectQuery, reopenConfigs, resetConfig, selectedAfterDetect, settingsRequest } from './camera-updates';
+import { serverStatusOf } from './exposure-row';
 import { cameraStatesFromAppState, NOT_IN_GROUP } from './camera-state';
 import { withControlRanges } from './control-row';
 import { errorDetail } from '../error-detail';
@@ -148,7 +150,8 @@ export const camerasConnectOrUpdate = createAsyncThunk<
     ConnectResult,
     // configs: only these cameras ("Update Cameras"), else each selected camera; kind: see closeAllAndConnect;
     // retry: the failed cameras that "Update Cameras" opens again (no other apply restarts a camera, ADR-Z7F3)
-    { configs?: Record<string, CameraConfig>; kind?: ApplyKind; retry?: string[] } | undefined,
+    // restore: the applied configs that a refusal or a lost server puts back (a settings request, camera-requests.md 1.8a)
+    { configs?: Record<string, CameraConfig>; kind?: ApplyKind; retry?: string[]; restore?: Record<string, CameraConfig> } | undefined,
     { state: RootState }
 >(
     'cameras/connect',
@@ -225,3 +228,36 @@ async function groupGoneAfter(before: unknown[], getState: () => RootState): Pro
     }
     return false;
 }
+
+/** A reset, or the applied configs after a refused settings apply (camera-requests.md 1.8a): the desired config of each
+ * named camera; the ticks stay, and the stored settings hold the configs of the list only. */
+export const desiredConfigsSet = createAction<Record<string, CameraConfig>>('cameras/desiredConfigsSet');
+
+/** Each setting applies at once (camera-requests.md 1.8a, 1.8b) [ADR-1P9T]: one settings apply with the cameras of
+ * `ids` (no `ids`: "Update Settings" and "Reset all") that stream, take a change now and differ from their applied
+ * config. A change that does not go stays in the desired config. A refused request puts the applied config back, and
+ * nothing goes again by itself. */
+export const applyCameraSettings = createAsyncThunk<void, string[] | undefined, { state: RootState }>(
+    'cameras/applySettings',
+    async (ids, { getState, dispatch }) => {
+        const state = getState();
+        if (state.recording.isRecording || state.cameras.loading > 0) return;  // locked (1.8b item 1): no queue
+        const applied: Record<string, CameraConfig> = Object.assign({}, ...state.connection.cameraGroups.map(group => group.configs));
+        const configs = settingsRequest(state.cameras.cameras, applied, ids, (a, d) => !areConfigsEqual(a, d));
+        if (!configs) return;
+        // a refusal puts `restore` back (the rejected reducer); the error line shows the reason
+        await dispatch(camerasConnectOrUpdate({ configs, restore: Object.fromEntries(Object.keys(configs).map(id => [id, applied[id]])) }));
+    }
+);
+
+/** "Reset" of one camera (`ids`) or of all cameras (camera-requests.md 1.8a): the defaults, then ONE settings apply. */
+export const resetCameraSettings = createAsyncThunk<void, string[] | undefined, { state: RootState }>(
+    'cameras/resetSettings',
+    async (ids, { getState, dispatch }) => {
+        const { cameras, connection } = getState();
+        dispatch(desiredConfigsSet(Object.fromEntries(cameras.cameras.filter(camera => !ids || ids.includes(camera.id))
+            .map(camera => [camera.id, resetConfig(createDefaultCameraConfig(camera.id, camera.index, camera.name),
+                camera.desiredConfig, serverStatusOf(connection.cameraGroups, camera.id)?.controls?.focus ?? undefined)]))));
+        await dispatch(applyCameraSettings(ids));
+    }
+);

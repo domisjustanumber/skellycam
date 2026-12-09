@@ -1,4 +1,4 @@
-// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-172, T-REQ-174 to T-REQ-177, T-REQ-181
+// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-172, T-REQ-174 to T-REQ-177, T-REQ-181, T-REQ-193 to T-REQ-198
 // (specs/camera-requests.md 0, 1.8, 2.10, 3.9). It mounts the real CameraConfigSidebarPanel in the sidebar of the app (the same panel group, sizes and
 // classes as BasePanelLayout.tsx), with fake detected cameras in the store of the app. It mounts no server
 // connection: the provider never connects. The tests call `window['camera-list']`.
@@ -17,7 +17,7 @@ import {CameraConfigSidebarPanel} from '@/components/camera-config-tree-view/Cam
 import {SidebarPanel} from '@/layout/SidebarPanel';
 import PromptTooltip from '@/components/ui-components/promptTooltip';
 import {CameraGridCell} from '@/components/camera-views/CameraGridCell';
-import {detectCameras} from '@/store/slices/cameras/cameras-thunks';
+import {applyCameraSettings, detectCameras} from '@/store/slices/cameras/cameras-thunks';
 import {USER_DETECT} from '@/store/slices/cameras/camera-updates';
 import {startRecording, stopRecording} from '@/store/slices/recording/recording-thunks';
 import {serverDisconnected, serverStateReceived} from '@/store/slices/connection/connection-slice';
@@ -120,15 +120,17 @@ const cameraList = {
     /** T-REQ-105, T-REQ-107, T-REQ-114, T-REQ-116, T-REQ-119: a live state with one group of the cameras `openIds`, each
      * `ready`, except each camera of `failed` (`failed`) and of `dead` (`dead`, device removed); a ticked failed camera
      * shows "Update Cameras" (Q1052). `recording`: a take runs. `deviceChanges`: `device_changes` of the live state
-     * (windows-capture.md 7.6; T-REQ-142 to T-REQ-144). */
-    group(openIds: string[], options: {failed?: string[]; dead?: string[]; recording?: boolean; deviceChanges?: number; detectedChanges?: number | null} = {}): void {
+     * (windows-capture.md 7.6; T-REQ-142 to T-REQ-144). `statuses`: status fields of a camera over it (`state`,
+     * `controls`; T-REQ-194, T-REQ-197). */
+    group(openIds: string[], options: {failed?: string[]; dead?: string[]; recording?: boolean; deviceChanges?: number; detectedChanges?: number | null;
+                                       statuses?: Record<string, Record<string, unknown>>} = {}): void {
         const cams = store.getState().cameras.cameras.filter(c => openIds.includes(c.id));
         const configs = Object.fromEntries(cams.map(c => [c.id, c.desiredConfig]));
         const failed = options.failed ?? [], dead = options.dead ?? [];
         const cameras = Object.fromEntries(cams.map(c => [c.id, {status: failed.includes(c.id)
             ? {state: 'failed', failure: {stage: 'open', reason: 'in use by another program'}, warnings: []}
             : dead.includes(c.id) ? {state: 'dead', failure: {stage: 'streaming', reason: 'device removed'}, warnings: []}
-            : {state: 'ready', warnings: []}}]));
+            : {state: 'ready', warnings: [], ...options.statuses?.[c.id]}}]));
         const group = {id: 'g', configs, cameras, alive: true, recording_in_progress: Boolean(options.recording)};
         const message = {message_type: 'app_state', server_pid: 1, state: {camera_groups: {g: group}, device_changes: options.deviceChanges, detected_changes: options.detectedChanges ?? null}};
         store.dispatch(serverStateReceived(message as unknown as AppStateMessage));
@@ -157,6 +159,11 @@ const cameraList = {
     camera(cameraId: string): {desired: CameraConfig; actual: CameraConfig; mismatch: boolean} | null {
         const camera = store.getState().cameras.cameras.find(c => c.id === cameraId);
         return camera ? {desired: camera.desiredConfig, actual: camera.actualConfig, mismatch: camera.hasConfigMismatch} : null;
+    },
+
+    /** T-REQ-200: the settings thunk dispatched directly, with no control (its own guard, camera-requests.md 1.8b item 1). */
+    applySettings(ids?: string[]): void {
+        void store.dispatch(applyCameraSettings(ids));
     },
 
     /** T-REQ-177: a Detect of the user through the real thunk (it loads the stored settings); `holdApplies` answers it. */

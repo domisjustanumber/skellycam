@@ -13,6 +13,7 @@ interface InputWithUnitProps {
   min?: number;
   max?: number;
   onEnter?: () => void;
+  onBlur?: () => void;
 }
 
 const InputWithUnit: React.FC<InputWithUnitProps> = ({
@@ -26,6 +27,7 @@ const InputWithUnit: React.FC<InputWithUnitProps> = ({
   min = 1,
   max = 999,
   onEnter, // ✅ new prop
+  onBlur,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -53,6 +55,7 @@ const InputWithUnit: React.FC<InputWithUnitProps> = ({
         }}
         onFocus={(e) => e.target.select()}
         onKeyDown={handleKeyDown} // ✅ handle Enter
+        onBlur={onBlur}
         placeholder={placeholder}
         className={`input-field text md text-center ${inputClassName}`}
       />
@@ -70,6 +73,8 @@ interface ValueSelectorProps {
   min?: number;
   max?: number;
   onChange?: (value: number) => void;
+  // the end of an edit: a click of minus or plus, Enter or the blur of the field (camera-requests.md 1.8a)
+  onCommit?: (value: number) => void;
   value?: number;
 }
 
@@ -81,6 +86,7 @@ const ValueSelector: React.FC<ValueSelectorProps> = ({
   min = 1,
   max = 999,
   onChange,
+  onCommit,
   value,
 }) => {
   const [open, setOpen] = useState(false);
@@ -102,10 +108,10 @@ const ValueSelector: React.FC<ValueSelectorProps> = ({
   }, []);
 
   const increment = () => {
-    if (currentValue < max) onChange?.(currentValue + 1);
+    if (currentValue < max) { onChange?.(currentValue + 1); onCommit?.(currentValue + 1); }
   };
   const decrement = () => {
-    if (currentValue > min) onChange?.(currentValue - 1);
+    if (currentValue > min) { onChange?.(currentValue - 1); onCommit?.(currentValue - 1); }
   };
 
   const handleOpen = () => {
@@ -158,6 +164,7 @@ const ValueSelector: React.FC<ValueSelectorProps> = ({
               min={min}
               max={max}
               onEnter={() => setOpen(false)} // ✅ close tooltip on Enter
+              onBlur={() => onCommit?.(currentValue)}
             />
 
             {/* Plus button */}

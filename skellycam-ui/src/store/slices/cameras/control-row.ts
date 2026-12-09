@@ -62,7 +62,7 @@ export function controlRow(
     const row: ControlRowView = {
         kind: 'slider', min: status.min, max: status.max, step: status.step && status.step > 0 ? status.step : 1,
         value: clampToRange(wanted, status),
-        disabledReason: recording ? 'stopRecordingFirst' : !streaming ? 'controlNeedsOpenCamera' : null,
+        disabledReason: recording ? 'stopRecordingToChangeSettings' : !streaming ? 'controlNeedsOpenCamera' : null,
     };
     if (name !== 'focus') return row;
     // ADR-GXE9: "Auto" while the camera keeps its own auto focus (or a request asks for it); the button "Auto" while it

@@ -231,3 +231,50 @@ export function selectionRowKey(
     if (!camera.selected && camera.inGroup && inTransit) return 'cameraClosing';
     return null;
 }
+
+// ---------- Each setting applies at once (camera-requests.md 1.8a, 1.8b) [ADR-1P9T] ----------
+
+/** The states of a camera that take no changed config: the server answers 409 (agent 45, 1.8b item 2). */
+const NO_CHANGE_STATES = ['starting', 'waiting', 'adjusting'];
+/** The states in which a camera streams and takes a setting at once (1.8a). */
+const SETTING_STATES = ['ready', 'checking', 'too_slow', 'recording'];
+
+export type SettingsLock = 'stopRecordingToChangeSettings' | 'applyingSettings' | 'otherCameraChangeRuns' | 'cameraOpening'
+    | 'settingExposure' | null;
+
+/** The lock of the controls of a camera, as the key of its text; the first row of the table of 1.8a that applies.
+ * `loading`: an apply request or a detection of the UI runs (the server takes one change at a time, 1.8b item 1). */
+export function settingsLock(camera: { id: string; state?: string }, recording: boolean, loading: boolean,
+                             applyingIds: string[]): SettingsLock {
+    if (recording) return 'stopRecordingToChangeSettings';
+    if (loading) return applyingIds.includes(camera.id) ? 'applyingSettings' : 'otherCameraChangeRuns';
+    if (camera.state === 'starting' || camera.state === 'waiting') return 'cameraOpening';
+    if (camera.state === 'adjusting') return 'settingExposure';
+    return null;
+}
+
+/** The configs of a settings apply (1.8a): each camera of `ids` (no `ids`: each camera) that streams, is in the
+ * applied configs of the live group, takes a change now, and whose desired config `differs` from its applied config.
+ * Null when there is none. A failed, dead, unselected or closed camera keeps its change for its next open. */
+export function settingsRequest<C>(
+    cameras: { id: string; connectionStatus: string; state?: string; desiredConfig: C }[],
+    applied: Record<string, C>,
+    ids: string[] | undefined,
+    differs: (applied: C, desired: C) => boolean,
+): Record<string, C> | null {
+    const out = Object.fromEntries(cameras
+        .filter(cam => (!ids || ids.includes(cam.id)) && cam.connectionStatus === 'connected' && cam.id in applied
+                       && SETTING_STATES.includes(cam.state ?? '') && !NO_CHANGE_STATES.includes(cam.state ?? '')
+                       && differs(applied[cam.id], cam.desiredConfig))
+        .map(cam => [cam.id, cam.desiredConfig]));
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The desired config of a reset (1.8a): the defaults, with the frame rate (one value for all cameras, 2.2) and the
+ * tick of the camera. A null focus writes nothing, so `'auto'` undoes a manual focus of a camera with auto focus. */
+export function resetConfig<C extends { framerate: number; use_this_camera: boolean; focus?: number | 'auto' | null }>(
+    defaults: C, current: C, focusStatus?: { auto?: boolean | null; auto_supported?: boolean | null },
+): C {
+    const auto = focusStatus?.auto === false && focusStatus.auto_supported === true;
+    return { ...defaults, framerate: current.framerate, use_this_camera: current.use_this_camera, focus: auto ? 'auto' : null };
+}

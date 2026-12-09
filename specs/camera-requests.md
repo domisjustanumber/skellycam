@@ -33,6 +33,13 @@ shows "Auto" until the user moves the slider, and a button "Auto" gives the came
 [T34V n] is item n of ADR-T34V. The changed parts are the focus items of 1.8 and the rows T-REQ-170, T-REQ-171,
 T-REQ-173 and T-REQ-174 of 1.11; T-REQ-188 is new.
 
+Note of 2026-12-09 (each setting applies at once, [ADR-1P9T](../decisions/entries/1P9T-decisions-of-the-user-each-camera-setting-applies-at-once-q1433-to-q1438.md),
+[ADR-SW0V](../decisions/entries/SW0V-choices-of-the-apply-at-once-lane.md), proposed): sections 1.8a and 1.8b are new.
+The focus items of 1.8 change. "Clear" becomes "Reset". A mark [U Q14nn] is a decision of the user in ADR-1P9T. A mark
+[SW0V n] is item n of ADR-SW0V. The rows T-REQ-174 and T-REQ-121 of 1.11 change; T-REQ-189 to T-REQ-203 are new.
+The marks [U Q1451], [U Q1453], [U Q1454] and [U Q1457] are decisions of the user in
+[ADR-Z35A](../decisions/entries/Z35A-decisions-of-the-user-on-the-choices-of-the-apply-at-once-lane-q1451-to-q1457.md).
+
 ## 0. How to read this spec
 
 Marks:
@@ -906,12 +913,12 @@ What the OpenCV source can do:
     - While the desired and the applied `focus` are null and the status gives focus `auto: true`, the row shows the
       text "Auto" (`focusAuto`) beside the slider. The slider shows the value of the status. The product does not
       write focus for this camera ([cap 11.5.2] item 1).
-    - A move of the slider puts the value into the desired config, as before. "Update Settings" sends it; the camera
-      then holds manual focus at that value, and the stored settings keep it for the next open.
+    - The release of the slider puts the value into the desired config and sends it at once (1.8a) [U Q1434]. The
+      camera then holds manual focus at that value, and the stored settings keep it for the next open.
     - While the status gives focus `auto: false` and `auto_supported: true` ([cap 8.4]), the row shows a button "Auto"
       (`focusBackToAuto`, tooltip "Use the camera's own auto focus", `focusBackToAutoTooltip`) (ADR-GXE9 rule 8,
-      Q1426 and Q1427). With `auto_supported` false or missing there is no button. A click puts `focus: 'auto'` into the desired config, and
-      "Update Settings" sends it ([cap 11.5.4]). After the answer the desired focus is null, and the row shows "Auto".
+      Q1426 and Q1427). With `auto_supported` false or missing there is no button. A click puts `focus: 'auto'` into the desired config and
+      sends it at once (1.8a, [cap 11.5.4]) [U Q1433]. After the answer the desired focus is null, and the row shows "Auto".
     - A camera whose focus reads auto off while its config holds no value (as found) shows the slider at the value
       of the status, with no text "Auto".
     The row "Gain" follows the exposure mode: in `MANUAL` a slider; in `AUTO` the text "Auto: gain 32" (`gainAutoValue`)
@@ -926,9 +933,9 @@ What the OpenCV source can do:
     with the value of the status, for a streaming camera whose control has no range; and "This capture backend
     does not set this control" (`controlNotSettable`), with the value, when the status gives `settable: false`.
   - The slider is disabled, with its reason as the tooltip: "Open the camera to set this control"
-    (`controlNeedsOpenCamera`) while the camera does not stream; "Stop the recording
-    first" (`stopRecordingFirst`) during a recording ([cap 11.5.4], D36, [AP5N 4]).
-  - A change goes into the desired config, and "Update Settings" sends the apply, as for the exposure. After a gain
+    (`controlNeedsOpenCamera`) while the camera does not stream; "Stop the recording to change camera settings"
+    (`stopRecordingToChangeSettings`) during a recording ([cap 11.5.4], D36, [AP5N 4]) [U Q1435] [SW0V 11].
+  - A change goes into the desired config and goes at once, as each setting (1.8a) [U Q1433]. After a gain
     change the camera goes to `checking`, and its row shows the state as today. After a focus change the camera
     keeps its state: no `checking` ([cap 11.5.4], [AP5N 3]).
   - The row of the camera list (`CameraTreeItem.tsx`) shows the chip "Focus not set" (`focusNotSet`) or "Gain not
@@ -937,7 +944,8 @@ What the OpenCV source can do:
     button "Auto" [T34V 8]), and "Gain search
     failed" (`gainSearchFailed`) for `gain_search_failed`, each with its text as the tooltip (`labelText`).
   - The panel `CameraConfigPanel.tsx` gets the same two sliders below `CameraConfigExposure`, through one new
-    component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera).
+    component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera). The app
+    does not mount this panel (1.8a) [SW0V 1].
   - A pure function `controlRow(name, status, desired, streaming, recording, applied)` in
     `skellycam-ui/src/store/slices/cameras/control-row.ts` gives the row: hidden, a text key, or a slider with its
     range, its value and its disabled reason. `applied` is the config of the camera in the group state (empty when
@@ -1280,6 +1288,163 @@ What the OpenCV source can do:
 - A camera on the OpenCV source of Linux or macOS: 1.7. A camera with no working exposure control:
   its exposure row says "No manual exposure on this camera" and has no mode choice (1.9) [K3, B21].
 
+### 1.8a Each setting applies at once
+
+The rule [U Q1433]: each setting of the camera settings box goes to its camera when the user changes it. "Copy to N
+others" is the only control that uses the button "Update Settings". "Clear" becomes "Reset".
+
+- The box (`CameraGridSettingsModal.tsx`) opens from the settings button of a row of the camera list in the side bar
+  (`CameraConfigSidebarPanel.tsx`, which `LeftSidePanelContent.tsx` mounts) and from the tile. It is the only settings UI of a camera in the app. The app does not mount `CameraConfigPanel.tsx`,
+  `CameraConfigTreeSection.tsx`, `CameraConfigTreeView.tsx`, `CameraConfigTreeViewHeader.tsx` and
+  `CameraConfigModal.tsx` since commit 05433c39e ("Update UI using Pooya's frontend code (#120)"): the row opens the
+  box. These files change only as much as the build needs. Thus the rule of the side bar [U Q1437] and its per-camera
+  reset [U Q1436] are the rules of the box. The row gets no reset button of its own [U Q1451] [SW0V 1].
+- The trigger and the request of each control [U Q1433, Q1434] [SW0V 2, 3]:
+
+  | Control | Trigger | Request |
+  |---|---|---|
+  | Rotate (segments) | the click of a segment | the change |
+  | Resolution (list) | the pick of an item | the change; the camera reopens (cap 11.2) |
+  | Exposure (Manual, Auto) | the pick of an item | the change; Auto searches on the open stream (1.2 (c)) |
+  | Change exposure (number) | a click of minus or plus; in the number field, Enter or the blur of the field | the value at that time; a typed key sends nothing |
+  | Focus slider, gain slider | the release: pointer up, key up, blur | the value at the release; a move sends nothing |
+  | Focus button "Auto" | the click | `focus: 'auto'` (1.8) |
+  | Reset (this camera) | the click, with no question | the defaults of this camera (below) |
+  | Reset all (icon) | the click, then "Reset" in the question | the defaults of each camera (below) |
+  | Copy to N others | the click | no request: it prepares the other cameras |
+  | Update Settings | the click | each prepared camera (below) |
+  | Search again | its rule of 1.8, not changed | its own request (1.5) |
+
+- A change puts the new value into the desired config of the camera and into the stored settings. Then the UI
+  sends one apply request (`POST /camera/group/apply`, no `retry_camera_ids`) with only this camera and its whole
+  desired config. It sends it only when the camera streams (it is in the group in `ready`, `checking`, `too_slow` or
+  `recording`), no lock of the next item applies, and its desired config differs from its applied config (the config
+  of the camera in the live group, `areConfigsEqual`). A pure function `settingsRequest(cameras, applied, ids,
+  differs)` of `camera-updates.ts` gives the configs, or null [SW0V 3].
+- A change that the UI does not send stays in the desired config and in the stored settings [SW0V 6]:
+  - a camera with no group, or an unticked camera: Connect or its tick sends it (1.8);
+  - a `failed` or `dead` camera: "Update Cameras" or the Retry button of its tile opens it with that config (1.8);
+  - a camera that a lock blocks (only a race: the controls are disabled): "Update Settings" sends it later.
+- The lock of the controls of a camera (a pure function `settingsLock(camera, recording, loading, applyingIds)` of
+  `camera-updates.ts`). The first row that applies gives the text [U Q1434, Q1435] [SW0V 4]:
+
+  | Condition | Text (key) |
+  |---|---|
+  | A recording runs | "Stop the recording to change camera settings" (`stopRecordingToChangeSettings`) |
+  | An apply request of the UI runs, and it holds this camera | "Applying…" (`applyingSettings`) |
+  | An apply request or a detection of the UI runs (`loading` is not 0) | "Another camera change runs. Wait for it to end." (`otherCameraChangeRuns`) |
+  | The camera is `starting` or `waiting` | "Opening…" (`cameraOpening`) |
+  | The camera is `adjusting` | "Setting exposure…" (`settingExposure`) |
+
+  While a lock applies, the box shows its text in one line under the header (a polite live region,
+  `role="status"`, that stays mounted). Each control of the box is disabled, except "Search again" and the close of
+  the box: the rows, "Copy to N others", "Reset" and the slider button "Auto". The slots `applyingIds` of the
+  cameras slice hold the cameras of the apply request that runs.
+- The refusal of a request [U Q1454] [SW0V 5]. A request that the server refuses (an HTTP error, for example 409 or 422) or
+  that fails with no answer (a network error of the fetch): the error line of the camera list shows the reason, as
+  today. The desired config of each camera of the request goes back to its applied config, so each control shows what
+  the camera does. No request goes again by itself. Reason: a control that keeps a value that the camera does not have tells the user a wrong fact, and the
+  user can pick the value again. An answer 200 that reports the camera as failed (`camera_failures`, for example a
+  reopen that failed) keeps the change in the desired config, as today (`replacesDesired`,
+  [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md)): "Update Cameras" or Retry opens the camera with it.
+  A live change that the camera refused gives the chip of 1.8 (`control_change_failed`), and the desired config takes
+  the value of the answer, as today.
+- The loss of the server connection while a request runs (`serverDisconnected`) [SW0V 16]. The lock ends at once:
+  `loading` becomes 0 and `applyingIds` becomes empty. The desired config of each camera of the settings request that
+  runs goes back to its applied config. Nothing goes. The slot `applyRestore` of the cameras slice holds these applied
+  configs and the `requestId` of the request; only the answer of that request uses them. The UI has no time limit of
+  its own for a request, and it does not retry. Thus a server that hangs with the connection up keeps the lock until
+  its answer or the loss of the connection. An answer that comes after the loss is handled as an answer, but it does
+  not put the applied config back again.
+- A blur of the number field or an Enter with no edit by the user sends nothing [SW0V 2]. Only a typed value, or a
+  click of minus or plus, is an edit. Reason: the field shows the exposure in the range -13 to -5, so a stored value
+  outside that range (or null) differs from the shown value, and a blur alone must not write it to the camera.
+- A slider value or a typed number that the user does not release before the box closes is not sent [SW0V 15].
+- "Copy to N others" (`configCopiedToAll`) copies the settings of this camera, with no focus and no gain (1.8), into
+  the desired config of each other camera. It sends nothing [U Q1433].
+- The close of the box drops a copy that "Update Settings" did not send [U Q1457] [SW0V 18]. At the first "Copy to N
+  others" since the box opened (or since the last drop), the box keeps the desired config of each other camera from
+  before the copy. For a camera that streams, that is its applied config with any change of its own that still
+  waits. A click of "Update Settings" or of "Reset" in the question of "Reset all" drops that memory, and the copy
+  stays. At the close of the box (a click outside, Escape, or the unmount) with a memory, the desired config of each
+  of these cameras goes back to it, also in the stored settings (`desiredConfigsSet`). The close sends no request.
+  Reason: a later change of camera B sends the whole desired config of B; it must not carry a copied resolution and
+  reopen B.
+- "Update Settings" sends one apply request with each camera that streams, has no lock and has a desired config that
+  differs from its applied config (`settingsRequest` with no `ids`). After "Copy to N others", these are the cameras
+  that took the copy. A camera that does not stream keeps the copy for its next open. The button is enabled only
+  when such a camera exists, no recording runs and no apply request or detection of the UI runs. It has no other
+  use [U Q1433] [SW0V 7].
+- `hasConfigMismatch` of the store: the desired config differs from the last config that an answer gave for the
+  camera. No component of the app shows it (no `.tsx` file reads it). Its meaning stays. A difference now comes
+  only from "Copy to N others", from a change of a camera that does not stream, or from a change that a failed open
+  kept. This lane adds no mark [SW0V 13].
+- Reset of one camera: the button "Reset" in the footer of the box, with the tooltip "Reset this camera to the
+  default settings" (`resetCameraTooltip`). It asks no question: it changes one camera, and the user can change it
+  back [U Q1436, Q1453] [SW0V 8]. The desired config of the camera becomes `resetConfig(defaults, current, focusStatus)`
+  of `camera-updates.ts`: the config of `createDefaultCameraConfig` (1280 x 720, rotation none, `AUTO` with
+  `exposure` -7 and `exposure_found_at_fps` null, `focus` null, `gain` null) with the frame rate and
+  `use_this_camera` of the current desired config. The frame rate stays because it is one value for all cameras
+  (2.2). The tick stays. The stored entry of the camera takes the defaults. Then the rule of a change applies: one
+  apply request for this camera.
+- The defaults of focus and gain. A desired `focus` or `gain` of null tells the product to write nothing (1.8, [cap
+  11.5.2]). Thus a null focus does not give auto focus back to a camera that holds manual focus. `resetConfig`
+  therefore sets `focus: 'auto'` when the live status gives focus `auto: false` and `auto_supported: true`, as the
+  button "Auto" does (1.8). Else it sets null: the camera keeps its own auto focus, or it has no auto focus. The
+  answer gives null, and the stored entry holds null. A null gain in `AUTO` (the default mode) leaves the gain to the
+  search (1.3d, [cap 11.5.5]) [SW0V 8].
+- A reset of a camera that is already in `AUTO` starts no search: the server keeps the held value of a camera that
+  stays in `AUTO` (`camera_loop.py` `_apply_change`). "Search again" searches [SW0V 14].
+- Reset of all cameras: the icon button at the place of "Clear" in the footer of the box (the icon `clear-icon`),
+  with the tooltip and the accessible name "Reset all cameras to the default settings" (`resetAllCameraSettings`).
+  A click shows the question "Reset all cameras to the default settings?" (`resetAllQuestion`) in the footer, with the
+  buttons "Cancel" and "Reset". "Reset" sets the desired config of each camera to `resetConfig` and the stored
+  settings to these configs: no stored entry of before stays. Then one apply request goes with each camera that
+  `settingsRequest` gives, as "Update Settings" does. The ticks stay. Reason: the old "Clear" ticked each camera,
+  and while cameras are open a tick opens a camera [U Q1436] [SW0V 9]. The button is disabled while a recording
+  runs or an apply request or a detection of the UI runs.
+- During a recording each control of the box is disabled with the text of the lock, also "Copy to N others",
+  "Update Settings", "Reset" and "Reset all". Thus no setting can stop a recording. The box does not call
+  `requestGuardedAction` [U Q1435] [SW0V 10]. Its other users stay: Connect, Detect and "Close all cameras" of the
+  camera list, Connect of the grid, the menu items "Connect cameras" and "Close cameras", the disconnect of the
+  server, and the files that the app does not mount.
+- "Search again" keeps its rule of 1.8: it is disabled while the camera does not stream, while a recording runs, and
+  while a camera of the group is `starting`, `waiting` or `adjusting` (`searchBlocked`). The lock of this section
+  does not disable it.
+- The English texts go into `en-english.json`. The key `clearCameraSettings` leaves `en-english.json`; the other
+  locale files keep it unused until a cleanup of the locale files, as the key `recommend` (1.8) [SW0V 12].
+
+### 1.8b The order of the requests (camera safety)
+
+These rules hold for each request that a setting of the box sends. The lane that built 1.8a had a camera-safety read of these rules before the push [U Q1438].
+
+1. One apply request of the UI runs at a time, for all cameras. The server takes one change of the cameras of a
+   group at a time: a second apply request gets HTTP 409 while one runs (2.4a item 7; `_check_busy` of
+   `camera_group_manager.py`). Thus while an apply request or a detection of the UI runs, the controls of each camera
+   are locked (1.8a), and no setting request goes. The UI does not queue a change: the disabled control cannot take
+   it, and the box shows why.
+2. A camera that is `starting`, `waiting` or `adjusting` is locked. The server refuses a changed config for it with
+   HTTP 409 (agent 45). After a pick of a resolution, the request lock holds the camera until the answer, and the
+   reopen ends inside the request (`request_runs`). For a camera in `AUTO` the search comes after the answer (1.3b).
+   The UI lock of that search starts only when a live state shows the camera `adjusting`. In the gap between the
+   answer and that live state the controls are enabled. A second pick in the gap goes, and the server refuses it with
+   HTTP 409 (agent 45) with no camera write; the refusal rule of 1.8a applies. Thus no second pick can start a second
+   reopen or a change during the search [SW0V 17].
+3. No path sends a request for each move of a slider or for each typed key. A slider sends at its release, the
+   number field at Enter or blur.
+4. "Reset all" and "Update Settings" send one apply request for all their cameras, not one for each camera.
+5. No request goes again by itself after a refusal or a failure. (The resend of a tick after a 409, 1.8, applies
+   only to ticks.)
+6. A setting request names only cameras that stream, and it has no `retry_camera_ids`. Thus it never opens or
+   reopens a `failed` or `dead` camera (the Kiyo Pro wedge rule, [cap 8.2]).
+7. The largest number of camera control calls of one user action. A setting of one camera is one apply request for
+   one camera. A live change makes at most 3 bounded calls: exposure, focus and gain ([cap 11.2], [cap 11.5.4]). A
+   change of the resolution reopens the camera: at most 3 restore calls at the close ([cap 11.5.3]), 1 read and 1
+   focus write at the open, and in `AUTO` the search: 1 gain floor, at most 8 exposure trials, at most 8 sets of the
+   gain walk and 1 last set (1.3, 1.3d). That is at most 23 control calls for one camera. "Reset all" and "Update
+   Settings" cause at most this for each camera of the request: the same calls as one Connect of these cameras. [NV]
+   The number 23 comes from the spec text. No count on a real camera exists.
+
 ### 1.9 Edge cases
 
 - A camera with no working exposure control (`present: false`; on macOS no route that sets the
@@ -1507,7 +1672,7 @@ the text of a slow camera.
 | T-REQ-118 | fake | Two fakes at 60 fps in a group, one `dead` (device removed); a third fake joins at 30 fps with the live one at 30 fps, first without the `dead` camera, then with it at 30 fps. | Without it: HTTP 422 (the `dead` camera counts at 60 fps). With it: 200; the `dead` camera stays `dead` with no new open, `camera_not_retried` names it, its config is at 30 fps; the third camera joins (1.8, [cap 8.3]) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
 | T-REQ-119 | ui-browser | The page `camera-list` with four fake cameras, three in a group, camera 2 `dead`; the test answers the apply route and leaves camera 3 out (no spare place), and answers the close of all cameras. Tick camera 3. | After the close, the second request holds cameras 0 to 3 with `carry_failures` true and no `retry_camera_ids`; camera 2 stays ticked and failed; the warning line (`role="status"`) names camera 2 in the label form (1.8, Q1055) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
 | T-REQ-120 | ui-unit | `reopenConfigs(selected, cameras)` with a `connected`, a `failed` and a `dead` camera. | The configs of the three cameras; the two failed ones in `failedIds`, for the warning line (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
-| T-REQ-121 | ui-browser | As T-REQ-119; then a live state of the new group (cameras 0, 1, 3, and 2 `dead`, as the server carries it); then "Update Settings" of camera 0 (a settings apply); then "Update Cameras". | Camera 2 stays ticked and shows as failed with its failure; the settings apply names camera 2 with no retry list (the server leaves it alone); "Update Cameras" shows, and its request holds only camera 2, in `retry_camera_ids` (1.8) [U Q1078]. |
+| T-REQ-121 | ui-browser | As T-REQ-119; then a live state of the new group (cameras 0, 1, 3, and 2 `dead`, as the server carries it); then a pick of a rotation in the settings box of camera 0 (a settings apply, changed on 2026-12-09, 1.8a); then "Update Cameras". | Camera 2 stays ticked and shows as failed with its failure; the settings apply holds only camera 0, with no retry list (1.8b item 6); "Update Cameras" shows, and its request holds only camera 2, in `retry_camera_ids` (1.8) [U Q1078]. |
 | T-REQ-122 | ui-unit | `selectionRequest` with a pending ticked camera that is `failed` (status `error`) and not in the group. | null: no open (1.8) [U Q1078]. |
 | T-REQ-126 | ui-browser | As T-REQ-121: (A) then the server is lost and found again, with the new group still holding camera 2 `dead`; (B) a live state of the old group (camera 2 `dead`) comes late, before the one of the new group. Tick camera 2 off and on in each case. | Camera 2 shows as failed; the untick sends a close and the tick an open of camera 2, each with no `retry_camera_ids`, so the server keeps it `dead` with no process (8.3 [cap], T-CAP-186) (1.8) [U Q1078]. |
 | T-REQ-127 | ui-browser | Tick camera 3 with no spare place; the reopen is answered; a live state of the old group (no camera 3) comes late; untick camera 3. | The untick sends a close of camera 3: the answer of the reopen counts, although the reopen closed the cameras (1.8). |
@@ -1563,7 +1728,7 @@ the text of a slow camera.
 | T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32; a desired focus `'auto'` against an actual null and against 30 (added on 2026-12-09). | Equal, not equal, equal; not equal, not equal [T34V 5]. |
 | T-REQ-172 | ui-unit | Step 3c, 1.8. `copyHeldValues` with a done search that holds -8 and gain 32; `configCopiedToAll` from a camera with focus 120 and gain 8. | The desired config gets -8, the found rate and gain 32; the other cameras keep their own `focus` and `gain`. |
 | T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. Added on 2026-12-09 [T34V 6]: a stored entry with `focus: 120` and no `focusRule`; a stored entry with `focus: 120` and `focusRule: 2`; persist a desired focus `'auto'`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. Added: the first loads with `focus: null`; the second keeps 120; the persisted entry has `focus: null` and `focusRule: 2`. |
-| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; move the focus slider to 120; Update Settings. Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a click on the button "Auto", a new live state, and Update Settings; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; the apply request holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"` (the live state between the click and the send does not change it); the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording first". |
+| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; hold the right arrow key on the focus slider for 18 steps (to 120), then release it (changed on 2026-12-09, 1.8a). Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a new live state and a click on the button "Auto"; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; one apply request goes, at the release, and it holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"`; the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording to change camera settings" [U Q1435]. |
 | T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". |
 | T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the chip "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
 | T-REQ-177 | ui-unit | Step 3c, 1.8 ([AP5N 7]). Persist and load the settings of a camera with `focus: 120` and `gain: 8`; build the connect request. | The loaded desired config holds 120 and 8, and the connect request sends them for that camera. |
@@ -1578,6 +1743,21 @@ the text of a slow camera.
 | T-REQ-186 | fake | Step 3c, 1.3d items 1 and 8, 1.5. After a search, the camera moves its gain, and the read of the controls gives the new gain. The button starts a search whose gain floor returns an error. | The last set holds `gain_before`, the gain of the read; the config holds that gain, not the gain of the config before the search; the response of the button and the status have the warning `gain_search_failed`. |
 | T-REQ-187 | fake | Step 3c, 1.3d item 8. A search that fails, and whose held set fails too: (1) the set reads back another gain; (2) the set returns an error. | No retry. (1) The config and the status hold the values of the read-back, and the text of `exposure_search_failed` names them. (2) The text says that the camera did not confirm the held values; the config holds the held values. |
 | T-REQ-188 | ui-unit | Added on 2026-12-09, 1.8 [T34V 5]. A desired focus `'auto'` through `clampControls` with a focus range 0 to 250, step 5; `withControlRanges` with that range, with focus absent and with `settable: false`; `keepControls` with an answer of `focus: null` and with an answer with no `focus` key; `controlRow` with status `auto: false`, value 60; then the sequence: set desired `'auto'`, fit the desired config to a new live state (`clampControls`), build the apply request. | `'auto'` each time (never `NaN`, never a number); `keepControls` gives null, then `'auto'`; `controlRow` gives a slider at 60 with the text key `focusAuto`; the request of the sequence holds `focus: "auto"`. |
+| T-REQ-189 | ui-unit | Added on 2026-12-09, 1.8a [U Q1433]. `settingsRequest(cameras, applied, ids, differs)`: (a) camera a `ready`, desired rotation 1, applied rotation -1, `ids` [a]; (b) as (a) with the desired config equal to the applied config; (c) as (a) with camera a `failed`, `dead`, not in `applied`, and `available`; (d) as (a) with camera a `starting`, `waiting` and `adjusting`; (e) as (a) with camera a `checking`, `too_slow` and `recording`; (f) no `ids`, four cameras: a `ready` with a difference, b `ready` with none, c `failed` with a difference, d `adjusting` with a difference. | (a) `{a: desired of a}`; (b) null; (c) null for each; (d) null for each; (e) `{a: ...}` for each; (f) only `{a: ...}`: one object for one request. |
+| T-REQ-190 | ui-unit | Added on 2026-12-09, 1.8a and 1.8b items 1 and 2 [U Q1434, Q1435]. `settingsLock(camera, recording, loading, applyingIds)` for each row of the lock table and for each pair of rows; the English texts of the keys. | Recording gives `stopRecordingToChangeSettings` over each other row; a request that holds the camera gives `applyingSettings`, another request or a detection gives `otherCameraChangeRuns`; `starting` and `waiting` give `cameraOpening`; `adjusting` gives `settingExposure`; `ready`, `checking`, `too_slow` and no state give null. The texts are, to the character: "Stop the recording to change camera settings", "Applying…", "Another camera change runs. Wait for it to end.", "Reset", "Reset this camera to the default settings", "Reset all cameras to the default settings", "Reset all cameras to the default settings?". `en-english.json` has no key `clearCameraSettings`. |
+| T-REQ-191 | ui-unit | Added on 2026-12-09, 1.8a [U Q1436]. `resetConfig(defaults, current, focusStatus)` with a current config at 60 fps, unticked (`use_this_camera` false), rotation 1, 640 x 480, `MANUAL` -9, focus 120, gain 8; the focus status `{auto: false, auto_supported: true}`, `{auto: false}`, `{auto: true, auto_supported: true}` and none. | The defaults with framerate 60 and `use_this_camera` false; `focus` is `'auto'` only for the first status, else null; `gain` is null; rotation -1, 1280 x 720, `AUTO` -7, `exposure_found_at_fps` null. |
+| T-REQ-192 | ui-unit | Added on 2026-12-09, 1.8a [U Q1435]. The source of `CameraGridSettingsModal.tsx`. | It does not call `requestGuardedAction` and does not import `RecordingGuardProvider`; it has no text "Clear"; it does not dispatch `camerasConnectOrUpdate` itself (only the thunks of 1.8a send). |
+| T-REQ-193 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b items 1 and 3 [U Q1434]. The page `camera-list`, two cameras in a group, `ready`, camera 0 in `MANUAL` with a gain range 0 to 255; the apply route answers only when the test releases it. (A) In the box of camera 0, a mouse drag of the gain slider through five positions, then the release. (B) While that request is held: the box of camera 0, then the box of camera 1. (C) The release of the answer. (D) In the box of camera 0, the number of "Change exposure": type -9, wait 1 s, then Enter. | (A) No request during the drag; one request after the release, with only camera 0 and the gain of the last position, and no `retry_camera_ids`. (B) In the box of camera 0 the gain slider and the rotate segments are disabled, and the line is "Applying…"; "Update Settings" is disabled; in the box of camera 1 the controls are disabled, and the line is "Another camera change runs. Wait for it to end.". (C) The controls are enabled; no other request went. (D) No request before Enter; then one request with only camera 0 and `exposure` -9. |
+| T-REQ-194 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 2 [U Q1433, Q1437, Q1438]. The page `camera-list`, three cameras. (A) No group: in the box of camera 0, a pick of the rotation 90°. (B) A group of cameras 0 and 1, `ready`: in the box of camera 0, a pick of 640 × 480; the answer is held; then released; then a live state with camera 0 `starting`; then `ready`. (C) A group of cameras 0 and 1 with camera 1 `failed`: in the box of camera 1, a pick of the rotation 90°. | (A) No request; the desired config of camera 0 holds rotation 0 (90°); Connect sends it. (B) One request with only camera 0 at 640 x 480; while it is held and while camera 0 is `starting` the list button of the resolution is disabled (the line "Applying…", then "Opening…"); at `ready` it is enabled; no second request. (C) No request; the desired config of camera 1 holds rotation 0; "Update Cameras" sends it with `retry_camera_ids` [cam1]. |
+| T-REQ-195 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 5. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of the rotation 90°; the server answers HTTP 409. | The error line of the list shows the text of the answer; the desired config of camera 0 goes back to rotation -1, and the segment "0°" is active; no other request goes within 1.5 s; the controls are enabled. |
+| T-REQ-196 | ui-browser | Added on 2026-12-09, 1.8a [U Q1435]. The page `camera-list`, two cameras in a group, camera 0 in `AUTO`; a live state with a recording. The box of camera 0; a forced click on a rotate segment. | The line of the box is "Stop the recording to change camera settings"; the rotate segments, the list buttons, "Copy to 1 other", "Update Settings", "Reset", "Reset all cameras to the default settings" and "Search again" are disabled; the forced click sends no request and shows no box "Recording in Progress". |
+| T-REQ-197 | ui-browser | Added on 2026-12-09, 1.8a [U Q1436]. The page `camera-list`, three cameras; cameras 0 and 1 in a group, `ready`, each at rotation 1, camera 0 with focus 120 and a status with focus `auto: false`, `auto_supported: true`; camera 2 unticked, rotation 1. (A) "Reset" in the box of camera 0, then the release of the answer. (B) "Reset all cameras to the default settings", then "Cancel". (C) Again, then "Reset". | (A) No question; one request with only camera 0: rotation -1, 1280 x 720, `AUTO`, `focus: "auto"`, frame rate 30. (B) The question "Reset all cameras to the default settings?" shows; "Cancel" sends nothing. (C) One request with only camera 1 (camera 0 has its defaults already); the desired config of camera 2 has rotation -1 and camera 2 stays unticked; the ticks of cameras 0 and 1 stay; the stored settings of each camera hold rotation -1. |
+| T-REQ-198 | ui-browser | Added on 2026-12-09, 1.8a [U Q1433]. The page `camera-list`, three cameras in a group, `ready`; camera 0 at rotation 1 (applied); camera 2 `failed`. "Copy to 2 others" in the box of camera 0, then "Update Settings", then the release of the answer. | The copy sends no request; "Update Settings" is enabled after it and disabled before it; its one request holds only camera 1 with rotation 1 (camera 0 has no difference; camera 2 does not stream); the desired config of camera 2 keeps rotation 1; after the answer and the next live state "Update Settings" is disabled. |
+| T-REQ-199 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [SW0V 2]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -3 (outside -13 to -5). In the box of camera 0, the number of "Change exposure": focus, then Enter; then focus again, then the blur of the field. | The field shows -5; no request goes after the Enter or after the blur. |
+| T-REQ-200 | ui-browser | Added on 2026-12-09 (fix round), 1.8b item 1 [U Q1435]. The page `camera-list`, two cameras in a group. The thunk `applyCameraSettings` dispatched directly (no control): (A) during a recording, with a difference of camera 0, with `ids` [cam0] and with no `ids`; (B) after the recording, a difference of camera 0 sent and held, then a difference of camera 1, with `ids` [cam1] and with no `ids`. | (A) No request. (B) One request (camera 0) only; after its release no other request goes. |
+| T-REQ-201 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [SW0V 16]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; then the loss of the server connection; then a pick of 90° again (no group now); then the held answer is released with HTTP 409. | After the loss: `loading` is 0, the line of the box is empty, and the desired config of camera 0 has rotation -1 again. The second pick sends nothing and puts rotation 0 into the desired config. The late 409 does not change it back. One request went in all. |
+| T-REQ-202 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1434]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -7. In the box of camera 0, "Change exposure": a click of plus; the answer is held, then released, then the next live state; a click of minus, held; a forced click of plus while it is held. | The plus sends one request with `exposure` -6; the minus sends one request with `exposure` -7; while a request is held the plus button is disabled, and the forced click sends nothing. Two requests in all. |
+| T-REQ-203 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1457]. The page `camera-list`, two cameras in a group, `ready`, both in `MANUAL`; camera 0 at 640 x 480, camera 1 at 1280 x 720 with a gain range 0 to 255. (A) In the box of camera 0, "Copy to 1 other", then Escape. (B) In the box of camera 1, a key ArrowRight on the gain slider. (C) After the answer and the next live state: in the box of camera 0, "Copy to 1 other", "Update Settings", the release of the answer, then Escape. | (A) No request; after the close the desired config of camera 1 has 1280 x 720 again, also in the stored settings. (B) One request with only camera 1, at 1280 x 720, with `gain` 1. (C) One request with only camera 1 at 640 x 480; after the close the desired config of camera 1 keeps 640 x 480. Three requests in all. |
 
 ## 2. Part 2: one frame rate for all cameras
 

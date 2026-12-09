@@ -175,11 +175,12 @@ test('T-REQ-121 a camera that the reopen left closed stays failed; a tick never 
     await withPage(async page => {
         await carriedSetup(page, false);
         await expect(box(page, 2)).toBeChecked();
-        // a settings apply names it with no retry list: the server leaves a dead camera of the group alone
+        // a settings apply (a pick in the box, 1.8a) holds only camera 0 and no retry list (1.8b item 6)
         await row(page, 0).locator('button.camera-settings-toggle').dispatchEvent('click');
-        await page.getByText('Update Settings', {exact: true}).click();
+        await page.locator('.camera-settings-modal').getByRole('button', {name: '90°', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(3);
         expect((await sent(page))[2].retry_camera_ids, 'no retry in a settings apply').toEqual([]);
+        expect(Object.keys((await sent(page))[2].camera_configs), 'only camera 0').toEqual(['cam0']);
         await page.evaluate(() => window['camera-list'].releaseApply(2));
         await idle(page);
         const update = page.getByText('Update Cameras', {exact: true});

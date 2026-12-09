@@ -1,21 +1,20 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { cameraDesiredConfigUpdated, configCopiedToAll } from '@/store/slices/cameras/cameras-slice';
-import { savedSettingsCleared } from '@/store/slices/cameras/cameras-slice';
-import { camerasConnectOrUpdate, searchExposure } from '@/store/slices/cameras/cameras-thunks';
+import { applyCameraSettings, desiredConfigsSet, resetCameraSettings, searchExposure } from '@/store/slices/cameras/cameras-thunks';
+import { settingsLock, settingsRequest } from '@/store/slices/cameras/camera-updates';
 import { searchBlocked, serverStatusOf } from '@/store/slices/cameras/exposure-row';
 import { useServer } from '@/services/server';
 import { useTranslation } from 'react-i18next';
 import { selectCameras } from '@/store/slices/cameras';
 import ButtonSm from '@/components/ui-components/ButtonSm';
-import { Camera, CameraConfig, ExposureMode, RotationValue, ROTATION_OPTIONS, ROTATION_DEGREE_LABELS } from '@/store/slices/cameras/cameras-types';
+import { areConfigsEqual, Camera, CameraConfig, ExposureMode, RotationValue, ROTATION_OPTIONS, ROTATION_DEGREE_LABELS } from '@/store/slices/cameras/cameras-types';
 import NameDropdownSelector from '@/components/ui-components/NameDropdownSelector';
 import { TrackingNote } from '@/components/camera-config-panel/TrackingNote';
 import { trackingLimited } from '@/store/slices/cameras/resolution-floor';
 import SegmentedControl from '@/components/ui-components/SegmentedControl';
 import ValueSelector from '@/components/ui-components/ValueSelector';
 import SubactionHeader from '@/components/ui-components/SubactionHeader';
-import { useRecordingGuard } from '@/components/RecordingGuardProvider';
 import { CameraConfigControl } from '@/components/camera-config-panel/CameraConfigControl';
 import { controlRow, ControlName } from '@/store/slices/cameras/control-row';
 
@@ -63,6 +62,13 @@ const Row:React.FC<{ label: string; indent?: boolean; children: React.ReactNode 
     </div>
 );
 
+/** The rows that the lock of camera-requests.md 1.8a disables: a disabled fieldset disables each control in it. */
+const Lockable: React.FC<{ locked: boolean; children: React.ReactNode }> = ({ locked, children }) => (
+    <fieldset disabled={locked} className="flex flex-col gap-1" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        {children}
+    </fieldset>
+);
+
 export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = ({ camera, initialPos, onClose }) => {
     const dispatch = useAppDispatch();
     const allCameras = useAppSelector(selectCameras);
@@ -70,12 +76,22 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const isRecording = useAppSelector(state => state.recording.isRecording);
     const { connectedCameraIds } = useServer();
     const { t } = useTranslation();
-    const { requestGuardedAction } = useRecordingGuard();
+    const isLoading = useAppSelector(state => state.cameras.isLoading);
+    const applyingIds = useAppSelector(state => state.cameras.applyingIds);
+    const [askResetAll, setAskResetAll] = useState(false);
+    const [exposureDraft, setExposureDraft] = useState<number | null>(null);  // a typed value before Enter or blur
+    const exposureEdited = useRef(false);  // 1.8a: a blur or an Enter with no edit sends nothing
+    // 1.8a [U Q1457]: the other desired configs from before the first copy; the close puts them back if not sent
+    const beforeCopy = useRef<Record<string, CameraConfig> | null>(null);
     const otherCamerasCount = allCameras.length - 1;
     const [pos, setPos] = useState(initialPos);
     const dragRef = useRef<{ startX: number; startY: number; startTop: number; startLeft: number } | null>(null);
     const modalRef = useRef<HTMLDivElement>(null);
     const trackingNoteId = useId();
+
+    useEffect(() => () => {
+        if (beforeCopy.current) dispatch(desiredConfigsSet(beforeCopy.current));  // no request at the close
+    }, [dispatch]);
 
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -91,8 +107,10 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [onClose]);
 
+    // camera-requests.md 1.8a [U Q1433]: each change goes to this camera at once (or waits when it cannot go now)
     const handleConfigChange = (patch: Partial<CameraConfig>) => {
         dispatch(cameraDesiredConfigUpdated({ cameraId: camera.id, config: { ...camera.desiredConfig, ...patch } }));
+        void dispatch(applyCameraSettings([camera.id]));
     };
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -129,6 +147,12 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const controlRows = (['focus', 'gain'] as const).map(name => ({ name, row: controlRowOf(name) }));
     // the link is off with no stream, in a take, and while a camera starts, waits or searches (1.5: else 409)
     const canSearch = connectedCameraIds.includes(camera.id) && !isRecording && !searchBlocked(groups);
+    // 1.8a, 1.8b: the lock of this camera; "Update Settings" and "Reset all" need no recording and no request in work
+    const lock = settingsLock(camera, isRecording, isLoading, applyingIds);
+    const groupLocked = isRecording || isLoading;
+    const appliedConfigs = Object.assign({}, ...groups.map(group => group.configs)) as Record<string, CameraConfig>;
+    const canUpdate = !groupLocked && settingsRequest(allCameras, appliedConfigs, undefined, (a, d) => !areConfigsEqual(a, d)) !== null;
+    const exposureShown = exposureDraft ?? Math.max(EXPOSURE_MIN, Math.min(EXPOSURE_MAX, config.exposure ?? -7));
 
     return (
    
@@ -164,14 +188,20 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               }
               iconClass="copyover-icon"
               buttonType={otherCamerasCount === 0 ? "disabled" : ""}
+              disabled={lock !== null}
               onClick={() => {
-                if (otherCamerasCount > 0)
-                  dispatch(configCopiedToAll(camera.id));
+                if (otherCamerasCount === 0) return;
+                beforeCopy.current ??= Object.fromEntries(allCameras.filter(c => c.id !== camera.id).map(c => [c.id, c.desiredConfig]));
+                dispatch(configCopiedToAll(camera.id));
               }}
             />
        
             </div>
           </div>
+          {/* why the controls are locked (camera-requests.md 1.8a); a live region that stays mounted */}
+          <p role="status" className="settings-lock-line text sm text-gray" style={{ whiteSpace: 'normal' }}>{lock ? t(lock) : ''}</p>
+
+          <Lockable locked={lock !== null}>
 
           {/* Rotate */}
           <Row label="Rotate">
@@ -230,6 +260,7 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
             />
             )}
           </Row>
+          </Lockable>
 
           {/* Auto: the held value and the search for this camera only (camera-requests.md 1.8) [Q2, B9] */}
           {!isManual && !noManualExposure && (
@@ -242,19 +273,22 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
             </Row>
           )}
 
-          {/* Exposure value — only when manual */}
+          <Lockable locked={lock !== null}>
+          {/* Exposure value — only when manual; it sends at a click of minus or plus, Enter or blur (1.8a) */}
           {isManual && (
             
             <Row label="Change exposure" indent>
               <ValueSelector
-                value={Math.max(
-                  EXPOSURE_MIN,
-                  Math.min(EXPOSURE_MAX, config.exposure ?? -7),
-                )}
+                value={exposureShown}
                 min={EXPOSURE_MIN}
                 max={EXPOSURE_MAX}
                 unit=""
-                onChange={(v) => handleConfigChange({ exposure: v })}
+                onChange={(v) => { exposureEdited.current = true; setExposureDraft(v); }}
+                onCommit={(v) => {
+                  setExposureDraft(null);
+                  if (exposureEdited.current && v !== config.exposure) handleConfigChange({ exposure: v });
+                  exposureEdited.current = false;
+                }}
               />
             </Row>
           )}
@@ -262,30 +296,48 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
           {/* Focus and gain, after the exposure rows; no auto focus of the app (camera-requests.md 1.8) */}
           {controlRows.map(({ name, row }) => row.kind !== 'hidden' && (
             <Row key={name} label={t(name)}>
-              <CameraConfigControl label={t(name)} row={row} onChange={(v) => handleConfigChange({ [name]: v })}
+              <CameraConfigControl label={t(name)} row={row} onCommit={(v) => handleConfigChange({ [name]: v })}
                                    onBackToAuto={() => handleConfigChange({ focus: 'auto' })} />
             </Row>
           ))}
+          </Lockable>
 
-          {/* Footer: Update and Clear buttons */}
-          <div className="flex flex-row gap-1 pt-1">
+          {/* Footer: "Update Settings" sends the cameras that "Copy to N others" prepared; Reset of this camera and of
+              all cameras (camera-requests.md 1.8a) [U Q1433, Q1436] */}
+          <div className="camera-settings-footer flex flex-row gap-1 pt-1">
             <button
               className="button sm br-1 flex-1"
-              style={{ background: 'var(--color-text-primary)', color: 'var(--color-bg-primary)' }}
-              onClick={() => requestGuardedAction('Stop Recording & Update Camera Config', () => dispatch(camerasConnectOrUpdate()))}
-              title="Update camera settings"
+              style={{ background: 'var(--color-text-primary)', color: 'var(--color-bg-primary)', opacity: canUpdate ? 1 : 0.5 }}
+              disabled={!canUpdate}
+              onClick={() => { beforeCopy.current = null; void dispatch(applyCameraSettings()); }}
+              title={t('updateSettingsTooltip')}
             >
               <p className="text md" style={{ color: 'var(--color-bg-primary)' }}>Update Settings</p>
             </button>
-                 <button
+            <ButtonSm
+              text={t('resetCamera')}
+              title={t('resetCameraTooltip')}
+              disabled={lock !== null}
+              onClick={() => void dispatch(resetCameraSettings([camera.id]))}
+            />
+            <button
               className="icon-button gap-1 br-1 button sm fit-content flex-inline text-left items-center"
-              onClick={() => requestGuardedAction('Stop Recording & Clear Camera Settings', () => dispatch(savedSettingsCleared()))}
-              title="Reset all cameras to default settings"
+              disabled={groupLocked}
+              onClick={() => setAskResetAll(true)}
+              title={t('resetAllCameraSettings')}
+              aria-label={t('resetAllCameraSettings')}
             >
               <span className="icon icon-size-20 clear-icon"></span>
             </button>
-            
           </div>
+          {askResetAll && (
+            <div className="reset-all-question flex flex-row flex-wrap items-center gap-1 p-1">
+              <p className="text sm text-gray flex-1" style={{ whiteSpace: 'normal' }}>{t('resetAllQuestion')}</p>
+              <ButtonSm text={t('cancel')} onClick={() => setAskResetAll(false)} />
+              <ButtonSm text={t('resetCamera')} disabled={groupLocked} className="btn-danger"
+                        onClick={() => { setAskResetAll(false); beforeCopy.current = null; void dispatch(resetCameraSettings()); }} />
+            </div>
+          )}
           </div>
         </div>
     
