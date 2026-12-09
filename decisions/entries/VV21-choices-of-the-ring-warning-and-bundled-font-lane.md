@@ -1,6 +1,7 @@
 # VV21 — Choices of the ring warning and bundled font lane
 
-**Status:** proposed, 2026-12-03 (agent of the lane `dom/ui-follow-1`; the user did not decide these points).
+**Status:** accepted, 2026-12-09 (user, Q1392; commit to dom/decisions-q1382; was proposed, 2026-12-03 (agent of the
+lane `dom/ui-follow-1`)).
 
 ## Decision
 
