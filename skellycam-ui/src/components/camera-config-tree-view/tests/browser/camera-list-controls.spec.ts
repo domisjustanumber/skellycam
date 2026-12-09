@@ -29,6 +29,8 @@ const modal = (page: Page): Locator => page.locator('.camera-settings-modal');
 const openBox = (page: Page, i: number) => row(page, i).locator('button.camera-settings-toggle').dispatchEvent('click');
 const sent = (page: Page) => page.evaluate(() => window['camera-list'].sentApplies() as unknown as {camera_configs: Record<string, {focus?: number | 'auto' | null}>}[]);
 
+const idle = (page: Page) => expect.poll(() => page.evaluate(() => window['camera-list'].loading())).toBe(0);
+
 const FOCUS = {present: true, auto: false, value: 30, min: 0, max: 250, step: 5, default: 0};
 const GAIN = {present: true, auto: false, value: 0, min: 0, max: 255, step: 1, default: 0};
 
@@ -51,13 +53,17 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
         await expect(focus).toBeEnabled();
         await expect(focusRow.locator('.camera-control-note'), 'the text "Auto"').toHaveText('Auto');
         await expect(focusRow.getByRole('button', {name: 'Auto'})).toHaveCount(0);
+        // 1.8a [U Q1434]: the key is held for 18 steps; one request goes at its release
         await focus.focus();
-        for (let i = 0; i < 18; i++) await focus.press('ArrowRight');
+        for (let i = 0; i < 18; i++) await page.keyboard.down('ArrowRight');
         await expect(focus).toHaveValue('120');
-        await page.getByText('Update Settings', {exact: true}).click();
+        expect((await sent(page)).length, 'no request while the key is held').toBe(0);
+        await page.keyboard.up('ArrowRight');
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         expect((await sent(page))[0].camera_configs.cam0.focus, 'the apply holds the new focus').toBe(120);
+        expect(Object.keys((await sent(page))[0].camera_configs), 'only this camera').toEqual(['cam0']);
         await page.evaluate(() => window['camera-list'].releaseApply(0));
+        await idle(page);
 
         const manual = {cam0: {controls: {focus: {...FOCUS, value: 120, auto_supported: true}, gain: GAIN}}, cam1: autoOn.cam1};
         await page.evaluate(s => window['camera-list'].liveStatus(s), manual);
@@ -66,12 +72,11 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
         await expect(back).toHaveCount(1);
         await expect(back).toHaveAttribute('title', "Use the camera's own auto focus");
         await back.click();
-        await page.evaluate(s => window['camera-list'].liveStatus(s), manual);  // a new live state before the send
-        await expect(focusRow.locator('.camera-control-note')).toHaveText('Auto');
-        await page.getByText('Update Settings', {exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(2);
         expect((await sent(page))[1].camera_configs.cam0.focus, 'the apply holds "auto"').toBe('auto');
+        await expect(focusRow.locator('.camera-control-note')).toHaveText('Auto');
         await page.evaluate(() => window['camera-list'].releaseApply(1));
+        await idle(page);
 
         const statuses = {cam0: {controls: {focus: {...FOCUS, auto_supported: false}, gain: GAIN}}, cam1: autoOn.cam1};
         await page.evaluate(s => window['camera-list'].liveStatus(s), statuses);
@@ -89,9 +94,9 @@ test('T-REQ-174 the focus slider takes the range of the camera and goes in the a
         await expect(during).toBeDisabled();
         const described = await during.getAttribute('aria-describedby');
         const reason = await page.evaluate(id => document.getElementById(id ?? '')?.textContent ?? '', described);
-        expect(reason, 'the slider names its reason').toBe('Stop the recording first');
+        expect(reason, 'the slider names its reason').toBe('Stop the recording to change camera settings');
         await modal(page).locator('.camera-control', {has: page.getByRole('slider', {name: 'Focus'})}).locator('p').first().hover();
-        await expect(page.locator('.tooltip-layer'), 'the reason shows as the tooltip').toHaveText('Stop the recording first');
+        await expect(page.locator('.tooltip-layer'), 'the reason shows as the tooltip').toHaveText('Stop the recording to change camera settings');
     });
 });
 
@@ -138,7 +143,6 @@ test('T-REQ-176 the row shows "Focus not set", then "Gain search failed", in the
 });
 
 const camera = (page: Page, id: string) => page.evaluate(i => window['camera-list'].camera(i), id);
-const idle = (page: Page) => expect.poll(() => page.evaluate(() => window['camera-list'].loading())).toBe(0);
 
 /** T-REQ-177: an apply, then a reload that loads the stored settings, then Connect. `older`: the answer has no focus
  * and no gain key (a server before step 3c). */

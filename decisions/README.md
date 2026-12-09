@@ -50,6 +50,7 @@ These entries are `accepted`.
 | [4PPS](entries/4PPS-choices-of-the-answers-lane-of-q842-to-q856.md) | Choices of the answers lane that wait: the Q852 sentences (item 5) and the time of the control-read check (item 7) | accepted |
 | [2BWG](entries/2BWG-decisions-of-the-user-of-2026-12-09-q1382-to-q1403.md) | Q1382 to Q1403: the open-work limit is a hard limit; no focus or gain on Linux and macOS before phase 7; gain compare only with auto exposure off | accepted |
 | [GXE9](entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md) | Supersedes 4RBJ, AP5N: no focus write at an open without a focus value; the row shows "Auto"; T-CAP-77 is a measurement; Kiyo Pro read not true | accepted |
+| [1P9T](entries/1P9T-decisions-of-the-user-each-camera-setting-applies-at-once-q1433-to-q1438.md) | Q1433 to Q1438: each camera setting applies at once; Copy, then Update Settings; Clear becomes Reset, also for one camera; locked in a request or a recording | accepted |
 
 ### Proposed
 
@@ -74,6 +75,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [M90G](entries/M90G-choices-of-the-kit-pull-to-087eb97.md) | Kit pull to 087eb97: `--replace CITATIONS.md`, old reference test deleted, `references.bib` repairs, no `SECRET_SCAN_BRANCHES` | none | proposed |
 | [TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md) | Format 1.11.0: kit 4e67134, the check list `specs/certify-checks.yaml`, calls 1a and 1b, `tree_check`, `tree_rule` as sha256, `tree-not-checked`, MiB, `setups` | `certify` | proposed |
 | [T34V](entries/T34V-choices-of-the-auto-focus-stays-on-spec.md) | Auto focus stays on: config holds only a user value, `focus: "auto"` back to auto, the "Auto" row, old stored focus dropped, no D37 item | `skellycam.core.camera.capture` | proposed |
+| [SW0V](entries/SW0V-choices-of-the-apply-at-once-lane.md) | Apply at once: the box is the only settings UI, release triggers, one lock, no queue, a refusal restores the applied config, Reset keeps ticks and rate | `skellycam_ui` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
