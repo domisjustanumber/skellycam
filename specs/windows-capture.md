@@ -1761,6 +1761,9 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
      the failed open (a failure that is not a wedge code, for example `rate-low`, gets the restore of 4.7) restores
      focus and gain as the last close. When the open failed before its first read, no restore runs, the record stays, and the next open
      repairs (item 9).
+   - A reopen while a control call still runs after the wait of the stop of the control thread (11.5.4): the loop
+     does not open the camera again. The camera fails with `control-failed`, its close makes no restore, and the
+     record stays (item 9).
 7. A camera that is unplugged: `device-removed` is a wedge code. No restore runs, and the record stays. [NV] that a
    replug resets the focus and the gain of a test camera to its own auto state: T-CAP-287 records it for each
    camera. A replug is done by the hand of the owner, never by software. When the camera reads another state at the
@@ -1778,6 +1781,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    - A Kiyo Pro that the Kiyo Pro rule marks dead (8.2): no further call.
    - A certify child that certify kills at a time-out.
    - A failed restore set at the close (item 5): the camera keeps the state of the failed set.
+   - A close while a control call still runs after the wait of the stop of the control thread (11.5.4): the close
+     makes no restore. At a reopen, the camera fails with `control-failed` (item 6).
 
 #### 11.5.4 Manual focus: config, API and status
 
@@ -1806,17 +1811,23 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   response `warnings` and into `camera_warnings`.
 - A live change of more than one control makes one bounded call (6.6) for each control. The order is exposure,
   focus, gain. A failed call does not undo the earlier calls: those controls stay changed. Each control reports
-  its own result. The control thread makes no call after the stop of 6.9. A control that it did not set gets
-  `control_change_failed` with the text `... was not applied: the camera closes`, and the config keeps the value
-  of the camera. When a call still runs after the wait of the stop, the close does not restore, and the record
-  stays (11.5.3 item 5). (Changed on 2026-12-08 by the fix round of lane 3c-B.)
+  its own result. (Changed on 2026-12-08 by the fix rounds of lane 3c-B.)
+- The stop of the control thread (`CameraLoop._stop_control`, at each close and at each reopen): the control
+  thread makes no call after the stop. The loop waits for the thread for `BOUNDED_CALL_LIMIT_S + 1.0` (6 s), so
+  the wait covers the one call that runs. A control of the change that the thread did not set gets
+  `control_change_failed` with the text `... was not applied: the camera closes`. The config keeps the value that
+  `CameraLoop.config` held before the request for that control.
+- When a call still runs after that wait, the loop sets `control_stuck`. Each later close of that camera makes no
+  restore, and the record stays (11.5.3 item 5). At a reopen, the loop does not open the camera again: the camera
+  fails with `control-failed`, stage `streaming`, and the text `a control call did not end in 6 s; the camera is
+  closed with no restore` (11.5.3 items 6 and 9).
 - A source with `takes_focus_gain` false: at an open, the config keeps the focus and the gain of the request. At a
   live change, the config keeps the current value.
 - When a write at an open returns an error, the config stores the read from before the write (11.5.2 items 5 and
   6). Thus, when the next open reads auto on, it writes that value with auto off (11.5.2 item 1).
 - A request that changes `MANUAL` to `AUTO` and gives a focus value also applies the focus. The control thread sets
-  it before the first exposure trial of the search (the owner, 2026-12-08). The gain of such a request is ignored:
-  in `AUTO` the gain is the held gain (11.5.5).
+  it before the first exposure trial of the search (the owner, 2026-12-08). The camera loop ignores the gain of
+  such a request: in `AUTO` the gain is the held gain (11.5.5).
 - A live focus change starts no rate check: the camera keeps its state (`ready` stays `ready`, `too_slow` stays
   `too_slow`, and a check that runs goes on). Focus does not change the frame rate. This changes D31 and D32 for
   focus only [AP5N 3]. A live gain change goes to `checking`, and the check of 10.2 runs, as for exposure.

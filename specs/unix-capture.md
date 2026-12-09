@@ -1280,6 +1280,7 @@ no code, the default is `open-failed` at the stages before streaming (`open`, `s
 | `media_foundation/source.py:222` | the reason of the stored stream error | the code of that error |
 | `media_foundation/source.py:315` | `the camera set <got> instead of <chosen>` | `no-mode` |
 | `media_foundation/source.py:363`, `:366`; `opencv_source.py:94` | `no <name> control` | `control-failed` |
+| `camera_loop.py` (`_reopen`, windows-capture.md 11.5.3 item 6) | `a control call did not end in 6 s; the camera is closed with no restore` | `control-failed` |
 | `opencv_source.py:57` | `<type>: <text>` | `open-failed` |
 | `media_foundation/detect.py:118`, `:128`, `:132` (detection, not a camera status) | `<type>: <text>`; `... did not answer in 7 s`; `... ended with code <n>` | `open-failed`; `hung`; `process-ended` |
 
