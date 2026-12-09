@@ -113,8 +113,9 @@ def _first_message(target, args, receiver):
 
 def test_t_cert_248_each_child_ignores_ctrl_c(tmp_path):
     """T-CERT-248 (rules 1 and 2): each target runs in a spawn child; at the first call of the fake it reports
-    `SIG_IGN` for `SIGINT` and, on Windows, `SIGBREAK`. The target of `in_child` still gets its arguments and its
-    `sender`, and its answer comes back."""
+    `SIG_IGN` for `SIGINT` and, on Windows, `SIGBREAK`. The target of `in_child` with `ignore_ctrl_c=True` still gets
+    its arguments and its `sender`, and its answer comes back. With no flag (the server, Q1372) the child of `in_child`
+    keeps the default handlers: `default_int_handler` for `SIGINT` and `SIG_DFL` for `SIGBREAK`."""
     children, run = product(CHILDREN), product(RUN)
     factory = FakeSourceFactory([good()])
     unit = a_unit(factory.device_infos()[0])
@@ -139,9 +140,54 @@ def test_t_cert_248_each_child_ignores_ctrl_c(tmp_path):
         assert got == {sig: IGNORED for sig in got} and len(got) == len(SIGNALS), (name, got)
 
     kind, (argument, got) = product(BOUNDED).in_child("test", "the fake child", report_target, ("an argument",),
-                                                      limit_s=WAIT_S, name="skellycam certify test in_child")
+                                                      limit_s=WAIT_S, name="skellycam certify test in_child",
+                                                      ignore_ctrl_c=True)
     assert (kind, argument) == ("ok", "an argument")
     assert got == {sig: IGNORED for sig in got} and len(got) == len(SIGNALS), got
+    kind, (argument, got) = product(BOUNDED).in_child("test", "the fake child", report_target, ("an argument",),
+                                                      limit_s=WAIT_S, name="skellycam server test in_child")
+    assert (kind, argument) == ("ok", "an argument")
+    default = {"SIGINT": repr(signal.default_int_handler), "SIGBREAK": repr(signal.SIG_DFL)}
+    assert got == {sig: default[sig] for sig in got} and len(got) == len(SIGNALS), got
+
+
+def test_t_cert_248_only_a_certify_run_asks_for_the_ignore(monkeypatch):
+    """T-CERT-248 (rule 2, Q1372): each call of `in_child` from a certify run (the device list of the plan, the
+    detection, the Quick Sync check and the Quick Sync rate) asks for the ignore; the detection of the server does
+    not."""
+    run, bounded = product(RUN), product(BOUNDED)
+    detect = product("skellycam.core.camera.capture.media_foundation.detect")
+    encoder = product("skellycam.core.camera.capture.encoder")
+    failure = product("skellycam.core.camera.capture.source").CaptureFailure
+    seen = []
+
+    def in_child(stage, what, target, args=(), **kwargs):
+        seen.append((stage, kwargs.get("ignore_ctrl_c", False)))
+        raise failure(stage, "the fake child of the test", code="hung")
+    monkeypatch.setattr(bounded, "in_child", in_child)
+    with contextlib.suppress(Exception):  # the server: the call of `detect_available_cameras` on Windows
+        detect.detect_media_foundation_cameras(modes=True, known=None, hold=frozenset())
+    if WINDOWS:
+        devices = product("skellycam.core.device_detection.detect_cameras_devices")
+        with contextlib.suppress(Exception):
+            devices.detect_available_cameras(modes=False)
+    server = list(seen)
+    assert server and all(ignore is False for _, ignore in server), server
+    seen.clear()
+    assert run._enumerate("media-foundation") == []
+    run._detect("media-foundation", run._Stops(None, None), time.monotonic() + 60, "over-budget")
+    asked = []
+    monkeypatch.setattr(encoder, "check_quick_sync",
+                        lambda **kwargs: asked.append(("quick sync", kwargs.get("ignore_ctrl_c"))) or SimpleNamespace(
+                            works=True, failure=None, check_ms=1.0, encode_ms=1.0, exit_code=None))
+    monkeypatch.setattr(encoder, "check_quick_sync_rate",
+                        lambda *case, **kwargs: asked.append(("quick sync rate", kwargs.get("ignore_ctrl_c"))) or dict(
+                            failure="crashed", exit_code=1, open_error=None, rows={}))
+    run._quick_sync(run._Stops(None, None))
+    run._quick_sync_rate({}, run._Stops(None, None))
+    assert seen == [("detection", True)] * 2, seen
+    rate_cases = len(product("skellycam.core.certify.catalog").QUICK_SYNC_RATE_CASES)
+    assert asked == [("quick sync", True)] + [("quick sync rate", True)] * rate_cases, asked
 
 
 # ---------------------------------------------------------------------------
@@ -581,8 +627,11 @@ def _ignores_both(tree):
 
 def test_t_cert_257_each_child_target_ignores_ctrl_c_first():
     """T-CERT-257 (rules 1, 2 and 7.1): an AST walk finds each `Process(target=...)` of `skellycam/core/certify/` and
-    of `bounded.py`. Each target is a target of rule 1 in `children.py` or the wrapper of rule 2, and the first
-    statement of each is the ignore."""
+    of `bounded.py`. Each target is a target of rule 1 in `children.py` or the entry of rule 2, and the first
+    statement of each is the ignore (in the entry: when the caller asks for it). Each start of a child in `encoder.py`
+    and `detect.py` goes through `in_child` and passes on the flag of its caller (default False); each call of the
+    detection and of Quick Sync in `run.py` gives `ignore_ctrl_c=True`; the detection of the server gives no flag
+    (Q1372)."""
     files = sorted((ROOT / "skellycam" / "core" / "certify").glob("*.py")) + [
         ROOT / "skellycam" / "core" / "camera" / "capture" / "bounded.py"]
     targets = []
@@ -595,7 +644,7 @@ def test_t_cert_257_each_child_target_ignores_ctrl_c_first():
     assert targets, "no child process found"
     rule_1 = {f"children.{name}" for name in RULE_1}
     for path, target in targets:
-        assert (path != "bounded.py" and target in rule_1) or (path, target) == ("bounded.py", "_ignoring_ctrl_c"), (
+        assert (path != "bounded.py" and target in rule_1) or (path, target) == ("bounded.py", "_child_entry"), (
             path, target)
     assert {target for path, target in targets if path != "bounded.py"} == rule_1
     # the callers of `in_child`: each child of the detection and of Quick Sync starts through `in_child`, which wraps
@@ -603,24 +652,47 @@ def test_t_cert_257_each_child_target_ignores_ctrl_c_first():
     capture = ROOT / "skellycam" / "core" / "camera" / "capture"
     calls = []
     for path in (capture / "encoder.py", capture / "media_foundation" / "detect.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call):
-                continue
-            function = ast.unparse(node.func)
-            assert not function.endswith(("Process", "Popen", "Pool")), (path.name, ast.unparse(node))
-            if function.endswith("in_child"):
-                assert function == "capture_bounded.in_child", (path.name, function)
-                assert {k.arg for k in node.keywords} <= {"limit_s", "name", "times"}, (path.name, ast.unparse(node))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                assert not ast.unparse(node.func).endswith(("Process", "Popen", "Pool")), (path.name, ast.unparse(node))
+        for function in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+            for node in ast.walk(function):
+                if not (isinstance(node, ast.Call) and ast.unparse(node.func).endswith("in_child")):
+                    continue
+                assert ast.unparse(node.func) == "capture_bounded.in_child", (path.name, ast.unparse(node))
+                keywords = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                assert set(keywords) <= {"limit_s", "name", "times", "ignore_ctrl_c"}, (path.name, keywords)
+                assert keywords.get("ignore_ctrl_c") == "ignore_ctrl_c", (path.name, function.name, keywords)
+                flag = dict(zip((a.arg for a in function.args.kwonlyargs), function.args.kw_defaults)).get(
+                    "ignore_ctrl_c")
+                assert flag is not None and ast.unparse(flag) == "False", (path.name, function.name)
                 calls.append((path.name, node.args[0].value, ast.unparse(node.args[2])))
     assert sorted(calls) == [("detect.py", "detection", "_detect_in_child"),
                              ("encoder.py", "quick sync", "_check_in_child"),
                              ("encoder.py", "quick sync rate", "_rate_in_child")], calls
+    # the callers: each call of a certify run asks for the ignore; the detection of the server does not (Q1372)
+    asks = {"detect_media_foundation_cameras", "check_quick_sync", "check_quick_sync_rate"}
+    for path, flag in ((ROOT / "skellycam" / "core" / "certify" / "run.py", "True"),
+                       (ROOT / "skellycam" / "core" / "device_detection" / "detect_cameras_devices.py", None)):
+        found = []
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in asks:
+                given = {k.arg: ast.unparse(k.value) for k in node.keywords}.get("ignore_ctrl_c")
+                assert given == flag, (path.name, ast.unparse(node))
+                found.append(ast.unparse(node.func).split(".")[-1])
+        assert found, path.name
     for path, names in ((ROOT / "skellycam" / "core" / "certify" / "children.py", RULE_1),
-                        (ROOT / "skellycam" / "core" / "camera" / "capture" / "bounded.py", ("_ignoring_ctrl_c",))):
+                        (ROOT / "skellycam" / "core" / "camera" / "capture" / "bounded.py", ("_child_entry",))):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         functions = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
         for name in names:
-            assert _is_ignore_call(_first_statement(functions[name])), f"{path.name} {name}: the ignore is not first"
+            first = _first_statement(functions[name])
+            if name == "_child_entry":  # `if ignore_ctrl_c: _ignore_ctrl_c()`, then the target
+                assert isinstance(first, ast.If) and ast.unparse(first.test) == "ignore_ctrl_c" and not first.orelse \
+                    and len(first.body) == 1, ast.unparse(first)
+                first = first.body[0]
+            assert _is_ignore_call(first), f"{path.name} {name}: the ignore is not first"
         assert _ignores_both(tree), path.name
 
 

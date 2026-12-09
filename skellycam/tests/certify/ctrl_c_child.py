@@ -147,7 +147,7 @@ def main():
 
     def in_child(step):
         return bounded.in_child(step, f"the fake {step} child", fake_child, (step, str(folder)), limit_s=30.0,
-                                name=f"skellycam fake {step}")
+                                name=f"skellycam fake {step}", ignore_ctrl_c=True)  # a child of a certify run
 
     if case in ("in-child", "in-child-no-handler"):
         (folder / "report.json").write_text(json.dumps({"answer": list(in_child("in-child"))}), encoding="utf-8")
