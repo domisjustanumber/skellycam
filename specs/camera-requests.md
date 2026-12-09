@@ -90,7 +90,7 @@ window size with `setViewportSize`, not with a window resize [ADR-A716 items 1, 
 
 In the UI, each text that names a camera uses the form `Camera <list number> · <name>`
 [UI 11-20]. The camera list and the tiles (the preview and the player) use the short form `Cam <list number> · <name>`
-instead; the error texts, the warnings and the recording panel keep the form `Camera <list number> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. The texts of the server name a camera by its ID, as today. Section 1.8 gives the rule
+instead; the error texts and the recording panel keep the form `Camera <list number> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. The agent chose these other places for the long form; the owner can change them: the warnings, the frame rate legend and statistics view, the hover tooltips and the aria-labels of the tiles and of the list, and `data-camera-label` [agent Q1368]. The texts of the server name a camera by its ID, as today. Section 1.8 gives the rule
 that joins the two.
 
 This spec uses British spelling.
@@ -1017,7 +1017,7 @@ What the OpenCV source can do:
   `Camera 5 (USB Camera)`) in its three callers: `CameraConfigSidebarPanel.tsx`, `CameraTreeItem.tsx`
   and `RecordingInfoPanel.tsx`. `camera-labels.test.ts` changes to the new form [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The form
   `Camera <n> · <name>` is the ruling Q13 of [ADR-VYS7](../decisions/entries/VYS7-answers-of-the-user-to-the-step-4b-spec-and-go-ahead-for-its-tests.md).
-  The tile label is the exception: it is `Cam <n> · <name>` (a function `shortCameraLabel`), and `labelText` does not use it [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)].
+  The tile label is the exception: it is `Cam <n> · <name>` (a function `shortCameraLabel`), [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `labelText` does not use it, and it keeps the long form [agent Q1368].
 - "Update Cameras": while cameras are open, the button only retries the failed cameras. It shows only
   when a ticked camera is `failed` or `dead` (Q1052 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); it replaces the adds and the closes of
   [ADR-F2KY](../decisions/entries/F2KY-rulings-of-the-user-after-the-third-consistency-check.md) ruling 2, which the next bullet does). It does not reopen the other cameras. It
@@ -2228,7 +2228,7 @@ them, or cites the entry that holds them. This spec agrees with them:
   **Now decided: [ux 4.6.3] holds the codes (1.5).**
 - The label form for a camera everywhere in the UI is `Camera <list number> · <name>` (0, 1.8;
   Q13 of [ADR-VYS7](../decisions/entries/VYS7-answers-of-the-user-to-the-step-4b-spec-and-go-ahead-for-its-tests.md)),
-  except the camera list and the tiles: they use `Cam <list number> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)].
+  except the camera list and the tiles: they use `Cam <list number> · <name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. The tooltips and the aria-labels of the tiles and of the list keep the long form [agent Q1368].
 
 ## 7. What must be tried on real cameras before the code is trusted
 

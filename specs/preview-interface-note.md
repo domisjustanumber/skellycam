@@ -110,7 +110,7 @@ The server sends one message for each group every 0.25 s, with one item for each
   `label` = `{frame: groupFrame < 0n ? null : Number(groupFrame), frameDigits: 6, camera: <camera list label>, timeNs: null, nominalFps: 0}`,
   `rateText` = the Captured rate to 1 decimal and " fps" (or `null`), `cameraState` from `app_state`, and `mark`
   `{kind: 'flagged'}` for a flagged message. Before the first frame, `label.frame` is `null`.
-- The camera list label is `Camera <number> · <name>`, for example `Camera 6 · c922 Pro Stream Webcam`: the number and
+- The camera list label is `Cam <number> · <name>`, for example `Cam 6 · c922 Pro Stream Webcam` [U Q1368]: the number and
   the name of the camera list, else `camera_index` and `camera_name` of the config. It never holds the camera id.
 
 ## 7. Compression

@@ -1274,7 +1274,7 @@ overlay [SFF-737].
 - For the player: `frame` = k*, `frameDigits` = the digits of K, `camera` = the label below, `timeNs` =
   the player time of the image row, `nominalFps` = the nominal rate of the camera.
 - The label on the tile (`label.camera`) is `Cam <os_index> · <os_name>` [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `CameraState.label` keeps
-  the form below, because a host reads it. The camera label of the player is `Camera <os_index> · <os_name>`, from `device.os_index` and `device.os_name`
+  the form below, because a host reads it [agent Q1368]. The camera label of the player is `Camera <os_index> · <os_name>`, from `device.os_index` and `device.os_name`
   of the member of the camera in `camera_configs` of the capture info JSON ([`recorder.md`](recorder.md) 6.7). The
   tiles are in the order of `group_position`. A take without these values (an older take, a take with no
   manifest, a capture info that is missing or does not parse, or a null value) shows `camera_label`
@@ -1307,8 +1307,8 @@ overlay [SFF-737].
     `duplicate_label` (6.4). Each tile shows its label as it is, with no added text; the tiles stay in the
     order of `group_position`. `duplicate_label` comes only from the `camera_label` of the sidecars
     [SFF-870], never from the label of the player.
-  - The state member `label` (4.4), the `camera` part of the overlay and `data-camera-label` of the host
-    view (10) hold this label. T-PLAY-83 and T-PLAY-84 test these rules.
+  - The `camera` part of the overlay holds the short form `Cam <os_index> · <os_name>` [U Q1368]. The state member
+    `label` (4.4) and `data-camera-label` of the host view (10) keep the long form [agent Q1368]. T-PLAY-83 and T-PLAY-84 test these rules.
   - A FreeMoCap v1 recording has no capture info of this format: its label is the stem of the video
     file (T-LEG-09 of [`player-legacy.md`](player-legacy.md)). The rules of this item do not apply to it.
 - `nominalFps` of the player state, for "Rec: fps", is the nominal rate of the camera with the lowest

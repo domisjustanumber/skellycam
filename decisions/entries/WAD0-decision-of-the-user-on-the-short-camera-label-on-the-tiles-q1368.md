@@ -13,6 +13,13 @@ The user then agreed to this scope:
 2. The error texts, the warnings and the recording panel keep `Camera <n> · <name>`.
 3. `CameraState.label` of the player keeps `Camera <os_index> · <os_name>`, because a host reads it.
 
+Choices of the agent, the owner can change them:
+
+- The warnings keep `Camera <n> · <name>`.
+- The legend and the statistics view of the frame rate viewer keep the long form (`fullLabel`).
+- The hover tooltips and the aria-labels of the tiles and of the list keep the long form.
+- `data-camera-label` of the player host view keeps the long form.
+
 ## Reason
 
 The user decided. The camera list already shows `Cam <n>` (Q1157, ADR-YK71).

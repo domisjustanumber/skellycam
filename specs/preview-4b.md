@@ -453,11 +453,12 @@ The update of rule 3 of 5.3:
   "Recording" and "Dead". The player defaults and the exported names of `src/player/` do not change.
 - **The camera list label** [Q5] [agent 20]. It is `Cam <number> · <name>`, for example
   `Cam 6 · c922 Pro Stream Webcam`, as the row of the camera list shows the camera
-  (`CameraTreeItem.tsx`: `Cam {camera.index}`, then `{camera.name}`); `shortCameraLabel` of `camera-labels.ts` gives it [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `<number>` and `<name>`
+  (`CameraTreeItem.tsx`: `Cam {camera.index}`, then `{camera.name}`); `shortCameraLabel({ id, index, name })` of `camera-labels.ts` gives it [U Q1368] [[ADR-WAD0](../decisions/entries/WAD0-decision-of-the-user-on-the-short-camera-label-on-the-tiles-q1368.md)]. `<number>` and `<name>`
   are `index` and `name` of the camera in the camera list of the store (`cameras` of the cameras
   slice). When the camera id is not in that list, they are `camera_index` and `camera_name` of
-  `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. One function,
-  `cameraLabel({ id, index, name })` in `camera-labels.ts`, makes it [Q825]. The separator is
+  `configs[<camera id>]` in `app_state`. The label never holds the hex camera id. Two functions in
+  `camera-labels.ts` make the label: `shortCameraLabel({ id, index, name })` gives `Cam <n> · <name>` for the tile and
+  the row; `cameraLabel({ id, index, name })` gives `Camera <n> · <name>` for the other texts [Q825]. The separator is
   `" · "` (U+00B7 with one space on each side). This replaces the label `camera_name` of [4a 6.1]
   for the UI; the 4a spec does not change. The UI does not get a separate display name of a camera. It shows
   the name that Media Foundation gives, so the Kiyo Pro stays "USB Video Device". Do not ask this question again
@@ -511,7 +512,7 @@ The product never reads a tile canvas back (`getImageData`, `toDataURL`, `toBlob
 store computes the overlays and the two lists again from the last `app_state` [Q872].
 
 The functions of `server-messages.ts` [Q824]: `appStateValues(message, cameraList)` gives
-`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, fullLabel, cameraState}` (`fullLabel` is `Camera <n> · <name>`, for the legend of the frame rate viewer [U Q1368]);
+`{overlays, gridCameraIds, connectedCameraIds}`, with `overlays[id]` = `{label, fullLabel, cameraState}` (`fullLabel` is `Camera <n> · <name>`, for the legend of the frame rate viewer [agent Q1368]);
 `rateTexts(message)` gives the rate text of each camera; `isFramerateUpdate(data)` is the guard.
 
 ### 5.6 The grid and the camera list
