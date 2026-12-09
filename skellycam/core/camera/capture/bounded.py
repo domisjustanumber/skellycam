@@ -12,6 +12,7 @@ the result, for example the MTA of Media Foundation (`media_foundation/bounded.p
 import contextlib
 import logging
 import multiprocessing
+import signal
 import threading
 import time
 
@@ -76,26 +77,55 @@ def call(stage: str, what: str, function, on_late=None, *, limit_s: float = DEFA
     return value
 
 
-def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: str, times: dict | None = None):
+def _ignore_ctrl_c() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl-Break reaches each process of the group too
+        signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+
+
+def _child_entry(ignore_ctrl_c: bool, target, *args) -> None:
+    """The start of each child of `in_child`. specs/certify.md 9.3.1 rule 2 [U Q1372]: a child of a certify run
+    (`ignore_ctrl_c`) ignores a console Ctrl-C or Ctrl-Break, and the caller ends it at its limit or after its answer;
+    the detection child of the server keeps the default handlers."""
+    if ignore_ctrl_c:
+        _ignore_ctrl_c()
+    target(*args)
+
+
+def _poll(receiver, limit_s: float) -> bool:
+    """`receiver.poll(limit_s)`. Windows: a console Ctrl-C with a handler in the caller ends the wait of the main thread
+    with `InterruptedError` (certify.md 9.3.1); the wait then goes on for the rest of the limit."""
+    deadline = time.monotonic() + limit_s
+    while True:
+        try:
+            return receiver.poll(max(0.0, deadline - time.monotonic()))
+        except InterruptedError:
+            continue
+
+
+def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: str, times: dict | None = None,
+             ignore_ctrl_c: bool = False):
     """The bounded child call of the detection (windows-capture.md 7.1) and of the Quick Sync check (22.7 item 1).
 
     Run `target(*args, sender)` in a new `spawn` child and return the first message `(kind, value)` whose kind is not
     "alive". Each message must come within `limit_s`. A child with no message in time is killed: `CaptureFailure`
-    with the code `hung`. A child that ends with no message gives `CaptureFailure` with the code `process-ended` and
-    its exit code in `exit_code`. The call joins the child at its end, and kills a child that is still alive.
+    with the code `hung`. A child that ends with no answer gives `CaptureFailure` with the code `process-ended`, its
+    exit code in `exit_code`, and `silent` True when no message at all came (certify.md 9.3.1 rule 5). With
+    `ignore_ctrl_c` (only a certify run) the child ignores Ctrl-C (`_child_entry`). The call joins the child at its end, and kills a child that is still alive.
     `times["answer"]` gets the `time.perf_counter()` of the answer, the kill or the end, before that join (22.7 item 2).
     """
     times = {} if times is None else times
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    child = context.Process(target=target, args=(*args, sender), name=name, daemon=True)
+    child = context.Process(target=_child_entry, args=(ignore_ctrl_c, target, *args, sender), name=name, daemon=True)
+    heard = False
     try:
         try:
             child.start()
         finally:
             sender.close()
         while True:
-            if not receiver.poll(limit_s):
+            if not _poll(receiver, limit_s):
                 times["answer"] = time.perf_counter()
                 child.kill()
                 raise CaptureFailure(stage, f"{what} did not answer in {limit_s:g} s", code="hung")
@@ -106,10 +136,12 @@ def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: st
                 child.join(DEFAULT_LIMIT_S)  # the pipe can close before the exit code is known
                 failure = CaptureFailure(stage, f"{what} ended with code {child.exitcode}", code="process-ended")
                 failure.exit_code = child.exitcode
+                failure.silent = not heard
                 raise failure from None
             if kind != "alive":
                 times["answer"] = time.perf_counter()
                 return kind, value
+            heard = True
             times["alive"] = value  # windows-capture.md 7.6 item 16: what the child works on now, or None
     finally:
         receiver.close()

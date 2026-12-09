@@ -117,14 +117,16 @@ def _check_in_child(check, sender) -> None:
         sender.send(("ok", (works, (time.perf_counter() - t0) * 1e3)))
 
 
-def check_quick_sync(*, limit_s: float = QUICK_SYNC_LIMIT_S, check=None) -> QuickSyncCheck:
+def check_quick_sync(*, limit_s: float = QUICK_SYNC_LIMIT_S, check=None,
+                     ignore_ctrl_c: bool = False) -> QuickSyncCheck:
     """The Quick Sync check in a child process with a time limit (22.7 items 2 to 5). Never raises an `Exception`."""
     t0 = time.perf_counter()
     encode_ms = exit_code = None
     times = {}  # the time of the answer or the kill, before the join of the child (22.7 item 2)
     try:
         kind, value = capture_bounded.in_child("quick sync", "the Quick Sync check process", _check_in_child, (check,),
-                                               limit_s=limit_s, name="skellycam quick sync check", times=times)
+                                               limit_s=limit_s, name="skellycam quick sync check", times=times,
+                                               ignore_ctrl_c=ignore_ctrl_c)  # certify.md 9.3.1 rule 2
         if kind == "ok":
             works, encode_ms = value
             failure = None if works else "no-jpeg"
@@ -217,14 +219,15 @@ def _rate_in_child(fmt, width, height, opener, sender) -> None:
 
 
 def check_quick_sync_rate(format: str, width: int, height: int, *, limit_s: float = RATE_LIMIT_S,  # noqa: A002
-                          opener=None) -> dict:
+                          opener=None, ignore_ctrl_c: bool = False) -> dict:
     """The Quick Sync rate of one format and size, in a child with a hard limit (22.7 item 10; certify.md 3.6.2).
     Never raises an `Exception`; opens no camera and writes no file."""
     out = dict(failure=None, exit_code=None, open_error=None, rows={})
     try:
         kind, value = capture_bounded.in_child("quick sync rate", "the Quick Sync rate process", _rate_in_child,
                                                (format, width, height, opener), limit_s=limit_s,
-                                               name="skellycam quick sync rate")
+                                               name="skellycam quick sync rate",
+                                               ignore_ctrl_c=ignore_ctrl_c)  # certify.md 9.3.1 rule 2
         if kind == "ok":
             out.update(value)
         else:

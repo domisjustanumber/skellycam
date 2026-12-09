@@ -57,6 +57,12 @@ def test_the_quick_set_is_the_quick_set_of_agents_md() -> None:
     assert found and found[1] == st.QUICK, "The quick set of AGENTS.md and QUICK of tools/select_tests.py differ."
 
 
+def test_the_quick_set_leaves_out_certify_slow() -> None:
+    """specs/certify.md 9.3.1 rule 15.4: the console tests of certify are not in the quick set, and a change to
+    their test file needs the exclusive test lock."""
+    assert "certify_slow" in st.slow_markers(AGENTS.parent)
+
+
 def test_a_docs_or_test_file_in_a_mixed_change_follows_the_sentence_of_agents_md(root: Path) -> None:
     assert st.MIXED in " ".join(section().split()), "The sentence MIXED is not under the table. Edit both together."
     rows = {r["command"]: r["row"] for r in st.select(["skellycam/tests/x/test_slow.py", "kit.toml"], root)}

@@ -12,6 +12,7 @@ import contextlib
 import dataclasses
 import datetime
 import getpass
+import importlib
 import json
 import logging
 import multiprocessing
@@ -32,7 +33,7 @@ import psutil
 
 from skellycam.core.camera.capture import camera_checks
 from skellycam.core.camera.capture.source import CaptureRequest, ControlSetting
-from skellycam.core.certify import catalog, opencv_rate, source_tree
+from skellycam.core.certify import catalog, children, opencv_rate, source_tree
 from skellycam.core.certify.session import Stopped, Unit, run_session
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the sessio
 DETECT_LIMIT_S = 20.0  # 9.3
 RECHECK_LIMIT_S = 5.0  # 8.3: after a cancel, at most 5 s for each touched camera
 RECHECK_CRASH_LIMIT_S = 20.0  # 8.3: after a crash or a time-out, at most 20 s for each camera
+ANSWER_END_S = 1.0  # 9.3.1 rule 7.4: after its answer a phase G child gets this long to end, then the kill
 GRACE_S = 12.0  # 9.3: after a time-out, the camera processes get this long to finish and restore
 EXIT_LIMIT_S = 5.0
 ACK_POLL_S = 1.0  # the session child looks for a dead caller at least this often
@@ -106,7 +108,7 @@ def _enumerate(backend: str) -> list:
         return []
     from skellycam.core.camera.capture.media_foundation.detect import detect_media_foundation_cameras
     try:
-        return detect_media_foundation_cameras(modes=False)
+        return detect_media_foundation_cameras(modes=False, ignore_ctrl_c=True)  # 9.3.1 rule 2
     except Exception as error:
         logger.warning(f"certify plan: the device list failed: {error!r}")
         return []
@@ -259,6 +261,16 @@ def _kill(processes) -> None:
     psutil.wait_procs(processes, timeout=5)
 
 
+def _sentinels(objects, timeout) -> list:
+    """`multiprocessing.connection.wait`. Windows: a console Ctrl-C with a handler in the caller ends a wait of the
+    main thread with `InterruptedError` (9.3.1): that wait then gives nothing, and the caller looks again."""
+    from multiprocessing.connection import wait
+    try:
+        return wait(objects, timeout)
+    except InterruptedError:
+        return []
+
+
 def _watch_caller(parent, kill, manager, loop_box) -> None:
     """2.1: the session child must not outlive its caller. On the death of the caller: set the kill flag (each camera
     loop ends and its close restores the camera), close the group within a limit, and end the child."""
@@ -291,12 +303,37 @@ def _native_capture(source_factory):
     return restore
 
 
-def _session_child(events, acks, units, work, level, unix, source_factory) -> None:
-    """The session child: one `CameraGroupManager` with real camera processes and the native source (2.1)."""
+def plain_unit(unit: Unit) -> dict:
+    """9.3.1 rule 7.1: a `Unit` as plain data for a child. The device is its class (module, name) and its fields."""
+    device = unit.device
+    return dict(label=unit.label, camera_id=unit.camera_id, index=unit.index, base=unit.base, module=unit.module,
+                device=(type(device).__module__, type(device).__qualname__, device.model_dump(mode="json")))
+
+
+def _unit_of_plain(item: dict) -> Unit:
+    module, name, fields = item["device"]
+    return Unit(**{**item, "device": getattr(importlib.import_module(module), name).model_validate(fields)})
+
+
+def _config_and_request(camera_id, index, base, **extra) -> tuple:
+    """The `CameraConfig` and the `CaptureRequest` of one camera at `base` (width, height, rate)."""
+    from skellycam.core.camera.config.camera_config import CameraConfig
+    from skellycam.core.camera.config.image_resolution import ImageResolution
+
+    width, height, rate = base
+    return (CameraConfig(camera_id=camera_id, camera_index=index, resolution=ImageResolution(width=width, height=height),
+                         framerate=rate, **extra),
+            CaptureRequest(camera_id=camera_id, width=width, height=height, framerate=rate, **extra))
+
+
+def session_in_child(events, acks, units, work, level, unix, source_factory) -> None:
+    """The work of the session child (`children._session_child`): one `CameraGroupManager` with real camera processes
+    and the native source (2.1). `units` are plain dicts (`plain_unit`)."""
     from skellycam.core.camera_group.camera_group_manager import CameraGroupManager
     from skellycam.core.ipc.process_management.managed_worker import WorkerMode
     from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 
+    units = [_unit_of_plain(item) for item in units]
     _native_capture(source_factory)
     # 9.5: the log file of each camera process goes into the work folder (a log folder that the caller set stays)
     os.environ.setdefault("SKELLYLOGS_LOG_DIR", str(Path(work) / "logs"))
@@ -360,8 +397,9 @@ class _ChildSession:
     def __init__(self, units, work, level, unix, source_factory):
         context = multiprocessing.get_context("spawn")
         self.events, self.acks = context.Queue(), context.Queue()
-        self.process = context.Process(target=_session_child, name="skellycam certify session",
-                                       args=(self.events, self.acks, units, work, level, unix, source_factory))
+        self.process = context.Process(target=children._session_child, name="skellycam certify session",
+                                       args=(self.events, self.acks, tuple(plain_unit(u) for u in units), str(work),
+                                             level, unix, source_factory))
         self.process.start()
         self.tree: dict[int, psutil.Process] = {}  # each process of the tree that the caller has seen
         self.closed = False
@@ -373,8 +411,7 @@ class _ChildSession:
     def alive(self):
         # The sentinel, not `is_alive()`: `kill_tree` reaps the child with psutil, and on POSIX `is_alive()` of a child
         # that another call reaped stays True for ever (the drive loop then never ended on Linux) [ADR-HQE5].
-        from multiprocessing.connection import wait
-        return not wait([self.process.sentinel], timeout=0)
+        return not _sentinels([self.process.sentinel], 0)
 
     def remember(self):
         """Keep the camera processes of the child: after the child ends, its children have no parent to find."""
@@ -420,9 +457,8 @@ class _ChildSession:
                 self.process.kill()
         if not self.waited:  # one wait for each session, not in each stop
             self.waited = True
-            from multiprocessing.connection import wait
             with contextlib.suppress(ValueError):  # a closed handle: the lookup finds nothing
-                wait([self.process.sentinel], timeout=EXIT_LIMIT_S)
+                _sentinels([self.process.sentinel], EXIT_LIMIT_S)
         self._find_unseen()
         if mode == "grace":
             with contextlib.suppress(psutil.Error):
@@ -582,6 +618,7 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
     last_seen = 0.0
     closing_at = [None]
     deferred = None
+    heard = False  # 9.3.1 rule 5: a message came from the session child
     while True:
         if out.stop is None:
             cause = stops.cause() or (over if time.monotonic() > deadline else None)
@@ -605,16 +642,19 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
             last_seen = time.monotonic()
         try:
             event = session.events.get(timeout=0.2)
+        except InterruptedError:  # Windows: a console Ctrl-C with a handler in the caller (9.3.1); the loop reads the stop
+            continue
         except queue.Empty:
             if not session.alive():
-                out.stop = out.stop or "crashed"
+                out.stop = out.stop or _silent_end(heard, stops)
                 break
             continue
         except (EOFError, OSError):
-            out.stop = out.stop or "crashed"
+            out.stop = out.stop or _silent_end(heard, stops)
             break
         except Exception:  # bytes that do not unpickle
             event = None
+        heard = True
         if not _well_formed(event, rows):  # C 2.5: output that is not a result
             out.stop = out.stop or "bad-output"
             session.stop("grace")
@@ -629,6 +669,13 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
             break
         handle(kind, value, before_stop=False)
     return out
+
+
+def _silent_end(heard, stops):
+    """9.3.1 rule 5: a child that ended with no message while the cancel is set gives the stop of the caller; else (also
+    after a first message, which can come after a camera call) it is `crashed`."""
+    cause = stops.cause()
+    return cause if not heard and cause is not None else "crashed"
 
 
 def _is_set(flag) -> bool:
@@ -660,32 +707,104 @@ def recheck(source, request, before) -> str:
         source.close(restore=False)
 
 
-def _recheck_child(source_factory, config, request, before, sender) -> None:
+def recheck_in_child(source_factory, camera_id, index, base, before) -> str:
+    """The work of the phase G child (`children._recheck_child`), after its `ready`; an open that fails raises."""
     from skellycam.core.camera.camera_worker import media_foundation_process
 
+    config, request = _config_and_request(camera_id, index, base)
+    with media_foundation_process(source_factory is None):
+        if source_factory is None:
+            from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
+            source = MediaFoundationSource()
+        else:
+            source = source_factory(config)
+        return recheck(source, request, before)
+
+
+class _RecheckChild:
+    """One phase G child: its pipe and its sentinel (9.3.1 rule 7)."""
+
+    def __init__(self, source_factory, unit: Unit, before: dict):
+        context = multiprocessing.get_context("spawn")
+        self.receiver, sender = context.Pipe(duplex=False)
+        self.process = context.Process(target=children._recheck_child, name="skellycam certify recheck",
+                                       args=(source_factory, unit.camera_id, unit.index, tuple(unit.base), before,
+                                             sender))
+        self.eof = False
+        try:
+            self.process.start()
+        finally:
+            sender.close()
+
+    def wait(self, timeout):
+        """Until a message, the end of the child or `timeout`."""
+        _sentinels([self.process.sentinel] if self.eof else [self.receiver, self.process.sentinel], max(0.0, timeout))
+
+    def message(self):
+        """The next message, or None."""
+        if self.eof:
+            return None
+        try:
+            return self.receiver.recv() if self.receiver.poll(0) else None
+        except (EOFError, OSError):
+            self.eof = True
+            return None
+
+    def ended(self) -> bool:
+        return bool(_sentinels([self.process.sentinel], 0))
+
+    def wait_end(self, timeout):
+        from multiprocessing.connection import wait
+        wait([self.process.sentinel], max(0.0, timeout))
+
+    def kill(self):
+        kill_tree(self.process.pid)
+
+    def close(self):
+        self.receiver.close()
+
+
+def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
+    """9.3.1 rule 7: `start()` gives a new child. The limit holds for all the children of the camera together. A child
+    that ended with no `ready` (its sentinel shows the end) is started again within the limit. At the limit with no
+    `ready`: `not-restored`; after a `ready` with no answer: `replug`. Rule 9.2: at a `BaseException` the child gets
+    the rest of the limit to end by itself, and only then the kill. After an answer the child gets `ANSWER_END_S` to
+    end, and then the kill."""
+    deadline = clock() + limit_s
+    child, ready = start(), False
     try:
-        with media_foundation_process(source_factory is None):
-            if source_factory is None:
-                from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
-                source = MediaFoundationSource()
-            else:
-                source = source_factory(config)
-            sender.send(recheck(source, request, before))
+        while True:
+            if clock() >= deadline:
+                child.kill()
+                return "replug" if ready else "not-restored"
+            child.wait(deadline - clock())
+            message = child.message()
+            if message == "ready":
+                ready = True
+            elif message is not None:
+                child.wait_end(ANSWER_END_S)  # not a daemon: the exit of the caller would wait for it with no limit
+                if not child.ended():
+                    child.kill()
+                return message
+            elif child.ended() and ready:
+                return "replug"  # it touched the camera and gave no answer
+            elif child.ended() and clock() < deadline:
+                child.close()
+                child = start()
     except BaseException:
-        sender.send("replug")
+        child.wait_end(deadline - clock())  # a second Ctrl-C ends this wait: the child ignores it and ends by itself
+        if not child.ended():
+            child.kill()
+        raise
+    finally:
+        child.close()
 
 
 def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) -> str:
-    """One camera, at most `limit_s` from the start of its child: in a spawn child (its process tree is killed at the
-    limit), or in a thread with the source factory of the test manager."""
-    from skellycam.core.camera.config.camera_config import CameraConfig
-    from skellycam.core.camera.config.image_resolution import ImageResolution
-
-    width, height, rate = unit.base
-    config = CameraConfig(camera_id=unit.camera_id, camera_index=unit.index,
-                          resolution=ImageResolution(width=width, height=height), framerate=rate)
-    request = CaptureRequest(camera_id=unit.camera_id, width=width, height=height, framerate=rate)
+    """One camera, at most `limit_s` for all its children (`_recheck_loop`), or in a thread with the source factory
+    of the test manager."""
     if manager is not None:
+        config, request = _config_and_request(unit.camera_id, unit.index, unit.base)
         box = []
 
         def target():
@@ -697,21 +816,7 @@ def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) 
         thread.start()
         thread.join(limit_s)
         return box[0] if box else "replug"
-    context = multiprocessing.get_context("spawn")
-    receiver, sender = context.Pipe(duplex=False)
-    child = context.Process(target=_recheck_child, args=(source_factory, config, request, before, sender),
-                            name="skellycam certify recheck")
-    child.start()
-    sender.close()
-    try:
-        return receiver.recv() if receiver.poll(limit_s) else "replug"
-    except EOFError:
-        return "replug"
-    finally:
-        receiver.close()
-        child.join(1.0)
-        if child.is_alive():
-            kill_tree(child.pid)
+    return _recheck_loop(lambda: _RecheckChild(source_factory, unit, before), limit_s)
 
 
 # ---------------------------------------------------------------------------
@@ -794,12 +899,13 @@ def _opencv_devices(backend, devices, seam, stops) -> tuple:
                 virtual=sum(1 for d in found if d.virtual)), found
 
 
-def _opencv_child(factory, config, request, kind, backend, sender) -> None:
-    """The probe child of one camera (10.8): the product `OpenCVSource`, or the fake of a test."""
-    from skellycam.core.certify import opencv_rate
+def opencv_in_child(factory, camera_id, index, base, kind, backend, sender) -> None:
+    """The work of the probe child of one camera (10.8, `children._opencv_child`): the product `OpenCVSource`, or the
+    fake of a test."""
     if factory is None:
         from skellycam.core.camera.capture.opencv_source import OpenCVSource
         factory = OpenCVSource
+    config, request = _config_and_request(camera_id, index, base, capture_fourcc="MJPG")
     opencv_rate.measure(factory(config), request, kind, backend, sender.send)
 
 
@@ -807,8 +913,9 @@ class _ChildProbe:
     def __init__(self, factory, config, request, kind, backend):
         context = multiprocessing.get_context("spawn")
         self.receiver, sender = context.Pipe(duplex=False)
-        self.process = context.Process(target=_opencv_child, args=(factory, config, request, kind, backend, sender),
-                                       name="skellycam certify opencv probe")
+        self.process = context.Process(target=children._opencv_child, name="skellycam certify opencv probe",
+                                       args=(factory, request.camera_id, config.camera_index,
+                                             (request.width, request.height, request.framerate), kind, backend, sender))
         self.process.start()
         sender.close()
 
@@ -820,8 +927,7 @@ class _ChildProbe:
             return None
 
     def alive(self):
-        from multiprocessing.connection import wait
-        return not wait([self.process.sentinel], timeout=0)
+        return not _sentinels([self.process.sentinel], 0)
 
     def stop(self):
         kill_tree(self.process.pid)
@@ -865,50 +971,47 @@ class _ThreadProbe:
 def _opencv_camera(unit, backend, seam, stops, reporter, rows, names) -> tuple:
     """One camera of the block: (outcome, the stage reached, the cleanup codes of the probe). The rows of the camera
     are in `rows` after the call (9.3: a cancel gives `cancelled`; a time-out or a crash is a wedge, 2.3)."""
-    from skellycam.core.camera.config.camera_config import CameraConfig
-    from skellycam.core.camera.config.image_resolution import ImageResolution
-    from skellycam.core.certify import opencv_rate
-
-    device, (width, height, rate) = unit["device"], OPENCV_BASE
-    config = CameraConfig(camera_id=device.camera_id, camera_index=device.index, framerate=rate, capture_fourcc="MJPG",
-                          resolution=ImageResolution(width=width, height=height))
-    request = CaptureRequest(camera_id=device.camera_id, width=width, height=height, framerate=rate,
-                             capture_fourcc="MJPG")
+    device = unit["device"]
+    config, request = _config_and_request(device.camera_id, device.index, OPENCV_BASE, capture_fourcc="MJPG")
     by_suffix = {name.split(":", 1)[1]: name for name in names}
     probe = (_ThreadProbe if seam.get("thread") else _ChildProbe)(seam.get("factory"), config, request, unit["kind"],
                                                                   backend)
     silence, total = seam.get("limit_s", opencv_rate.SILENCE_S), seam.get("total_s", opencv_rate.TOTAL_S)
     started, last_at, stage, codes, outcome = time.monotonic(), None, None, [], None
-    while outcome is None:
-        if stops.cause() is not None:
-            probe.stop()
-            outcome = "cancelled"
-            break
-        event = probe.get(0.2)
-        now = time.monotonic()
-        if event is not None:
-            last_at = now
-            if event[0] == "stage":
-                stage = event[1]
-                running = opencv_rate.stage_row(stage, unit["kind"])
-                if running is not None and rows.get(by_suffix[running]) is None:
-                    reporter.send("running", rows, step=by_suffix[running])  # 9.6
-            elif event[0] == "row":
-                name = by_suffix[event[1]]
-                rows[name] = _row(name, event[2], event[3], None, **event[4])
-            elif event[0] == "cleanup":
-                codes.append(event[1])
-            elif event[0] == "end":
-                outcome = "ended"
+    try:
+        while outcome is None:
+            if stops.cause() is not None:
+                probe.stop()
+                outcome = "cancelled"
                 break
-        # 9.3: a limit with no message (the probe sends one at least each 10 frames) and a limit in all
-        if now - started > total or (now - last_at > silence if last_at is not None
-                                     else now - started > opencv_rate.START_LIMIT_S):
+            event = probe.get(0.2)
+            now = time.monotonic()
+            if event is not None:
+                last_at = now
+                if event[0] == "stage":
+                    stage = event[1]
+                    running = opencv_rate.stage_row(stage, unit["kind"])
+                    if running is not None and rows.get(by_suffix[running]) is None:
+                        reporter.send("running", rows, step=by_suffix[running])  # 9.6
+                elif event[0] == "row":
+                    name = by_suffix[event[1]]
+                    rows[name] = _row(name, event[2], event[3], None, **event[4])
+                elif event[0] == "cleanup":
+                    codes.append(event[1])
+                elif event[0] == "end":
+                    outcome = "ended"
+                    break
+            # 9.3: a limit with no message (the probe sends one at least each 10 frames) and a limit in all
+            if now - started > total or (now - last_at > silence if last_at is not None
+                                         else now - started > opencv_rate.START_LIMIT_S):
+                probe.stop()
+                outcome = "timed-out"
+            elif event is None and not probe.alive():  # 9.3.1 rule 5: with no message at a cancel, `cancelled`
+                outcome = "cancelled" if last_at is None and stops.cause() is not None else "crashed"
+    finally:
+        if outcome is None:  # 9.3.1 rule 9.3: an exception (a KeyboardInterrupt) leaves no probe child behind
             probe.stop()
-            outcome = "timed-out"
-        elif event is None and not probe.alive():
-            outcome = "crashed"
-    probe.finish()
+        probe.finish()
     running = by_suffix.get(opencv_rate.stage_row(stage, unit["kind"])) if stage else None
     for name in names:
         if rows.get(name) is not None:
@@ -1023,7 +1126,7 @@ def _detect(backend, stops, deadline, over, modes=True):
 
     def target():
         try:
-            box["devices"] = detect.detect_media_foundation_cameras(modes=modes)
+            box["devices"] = detect.detect_media_foundation_cameras(modes=modes, ignore_ctrl_c=True)  # 9.3.1 rule 2
         except BaseException as error:
             box["error"] = error
     t0 = time.monotonic()
@@ -1035,7 +1138,7 @@ def _detect(backend, stops, deadline, over, modes=True):
     if "devices" in box:
         return None, box["devices"]
     error = box.get("error")
-    if error is not None:
+    if error is not None and not (getattr(error, "silent", False) and stops.cause() is not None):  # 9.3.1 rule 5
         return dict(name="detect", result="fail", reason="timed-out" if getattr(error, "code", None) == "hung"
                     else "crashed"), []
     if stops.cause() is not None:
@@ -1051,13 +1154,15 @@ def _quick_sync(stops):
     from skellycam.core.camera.capture import encoder
 
     box = {}
-    thread = threading.Thread(target=lambda: box.setdefault("check", encoder.check_quick_sync()),
+    thread = threading.Thread(target=lambda: box.setdefault("check", encoder.check_quick_sync(ignore_ctrl_c=True)),
                               name="certify quick sync", daemon=True)
     thread.start()
     while thread.is_alive() and stops.cause() is None:
         thread.join(0.05)
     check = box.get("check")
-    if check is None:  # a cancel, else the call ended with no answer
+    # a cancel, else the call ended with no answer; 9.3.1 rule 5: `crashed` is an end with no message (its one
+    # message is its answer), at a cancel `cancelled`
+    if check is None or (check.failure == "crashed" and stops.cause() is not None):
         return _row(catalog.QUICK_SYNC, "not-run", "cancelled" if stops.cause() else "crashed"), stops.cause()
     return _row(catalog.QUICK_SYNC, "record-only", None, works=check.works, check_ms=round(check.check_ms, 1),
                 encode_ms=None if check.encode_ms is None else round(check.encode_ms, 1), failure=check.failure,
@@ -1090,13 +1195,15 @@ def _quick_sync_rate(rows, stops):
         for case in catalog.QUICK_SYNC_RATE_CASES:
             if stops.cause() is not None:
                 return
-            done.append((case, encoder.check_quick_sync_rate(*case)))
+            result = encoder.check_quick_sync_rate(*case, ignore_ctrl_c=True)  # 9.3.1 rule 2
+            done.append((case, result, stops.cause()))  # 9.3.1 rule 5: the cancel at the end of this case
     thread = threading.Thread(target=work, name="certify quick sync rate", daemon=True)
     thread.start()
     while thread.is_alive() and stops.cause() is None:
         thread.join(0.05)
-    for case, result in list(done):
-        rows.update(_rate_rows(case, result))
+    for case, result, cause in list(done):
+        if not (result["failure"] == "crashed" and cause is not None):  # 9.3.1 rule 5, as `_quick_sync`
+            rows.update(_rate_rows(case, result))
     return stops.cause()
 
 
