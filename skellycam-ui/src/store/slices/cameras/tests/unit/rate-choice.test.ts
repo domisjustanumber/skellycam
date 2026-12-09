@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    chosenRate, groupRate, nextRateChecking, normalizeFramerate, rateCheckingAtResponse, rateChoice, rateFallbackText,
+    chosenRate, groupRate, nextRateChecking, normalizeFramerate, OFFER_60, offeredRate, rateCheckingAtResponse, rateChoice, rateFallbackText,
     rateRequestConfigs, replacesDesired, withChosenRate,
 } from '../../rate-choice.ts';
 
@@ -110,4 +110,12 @@ test('T-REQ-147: a failed camera whose rescan kept its modes keeps 60 fps offere
     const dropped = rateChoice([cam(0, at60), cam(1, []), cam(2, at60)]);
     assert.equal(dropped.can60, false);
     assert.match(dropped.reasons[0], /has no 60 fps mode/);
+});
+
+// The answer of the user of 2026-12-08: 60 fps stays off in the UI until he tested 60 fps on his cameras (ADR-JHK0 rule 8, ADR-0XH1).
+// setRate of cameras-slice.ts sends each stored or picked rate through offeredRate, so a 60 ends at 30 there (the browser test T-REQ-160 runs that path).
+test('with the product switch off, offeredRate turns 60 into 30 (camera-requests.md 2.5)', () => {
+    assert.equal(OFFER_60, false);
+    assert.equal(offeredRate(60), 30);
+    assert.equal(offeredRate(30), 30);
 });
