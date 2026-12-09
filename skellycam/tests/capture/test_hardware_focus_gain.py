@@ -143,7 +143,7 @@ def test_t_cap_78_live_focus_and_gain_changes(monkeypatch, tmp_path, label):
 
     Readings of the row: a control whose status gives no range (or a range with `min` equal to `max`) gets no change,
     and the summary says so. After a change that leaves the camera not `ready`, no further change comes. The restore at
-    the close must pass (`check_restore`)."""
+    the close must pass (`check_restore`). A gain change passes on its first read-back [U Q1407] (`change_problems`)."""
     summary, problems = dict(camera=label), []
     try:
         with hardware_app(monkeypatch) as app:

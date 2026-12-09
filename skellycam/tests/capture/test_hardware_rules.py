@@ -115,9 +115,9 @@ def test_the_change_rule_of_t_cap_78():
     assert len(hw.change_problems(dict(focus, states=["ready", "checking"]))) == 1
     assert len(hw.change_problems(dict(focus, readback=dict(auto=True, value=0)))) == 1
     gain = dict(control="gain", value=4, readback=dict(auto=False, value=4), state="ready", states=["checking"],
-                rate_before=None, rate_after=None)
+                reads=[dict(value=4, auto=False)], rate_before=None, rate_after=None)
     assert hw.change_problems(gain) == []
-    assert len(hw.change_problems(dict(gain, state="too_slow", readback=dict(auto=False, value=5)))) == 2
+    assert len(hw.change_problems(dict(gain, state="too_slow", reads=[dict(auto=False, value=5)]))) == 2
 
 
 def test_rate_of_ring_frames():
@@ -401,7 +401,7 @@ def test_live_changes_stop_when_the_camera_is_not_ready():
     def change(name, value):
         made.append((name, value))
         return dict(control=name, value=value, readback=dict(auto=False, value=value), state="ready", states=["ready"],
-                    rate_before=30.0, rate_after=30.0)
+                    reads=[dict(value=value, auto=False)], rate_before=30.0, rate_after=30.0)
     changes, problems, notes = hw.run_live_changes(controls, change)
     assert made == [("focus", 0), ("focus", 30), ("gain", 0), ("gain", 64)] and problems == [] and notes == {}
     made.clear()
@@ -508,7 +508,8 @@ def recorder(made, fail_at=None):
         if len(made) == fail_at:
             raise AssertionError("timed out: checking")
         return dict(control=name, value=value, readback=dict(auto=False, value=value), state="ready",
-                    states=["ready", "checking"], rate_before=30.0, rate_after=30.0)
+                    states=["ready", "checking"], reads=[dict(value=value, auto=False)], rate_before=30.0,
+                    rate_after=30.0)
     return change
 
 
@@ -590,3 +591,36 @@ def test_auto_exposure_that_went_off_differs(run_state):
     hw.compare_after_close("T-CAP-287", "C930e", "cam", summary, make_source=failing)
     assert summary["differs"] == ["exposure"] and summary["second_restore"].startswith("failed")
     assert len(run_state.STOPPED) == 1
+
+
+def gain_change(reads_of):
+    """A `change` of `run_live_changes` for gain whose status reads after the set are `reads_of[value]`."""
+    def change(name, value):
+        reads = [dict(t_s=0.1 * k, value=v, auto=False, exposure=None) for k, v in enumerate(reads_of[value])]
+        return dict(control=name, value=value, readback=dict(auto=False, value=reads[-1]["value"]), state="ready",
+                    states=["ready", "checking"], reads=reads, rate_before=None, rate_after=None)
+    return change
+
+
+CONTROLS_1407 = {"focus": dict(present=False), "gain": dict(present=True, min=15, max=255, step=1, default=0, value=20)}
+
+
+@pytest.mark.parametrize("reads_15, problems, note", [
+    ([15, 14], 0, "the camera moved gain from 15 to 14 after the set"),  # (a) the C930e settles one step lower
+    ([14, 14], 1, None),  # (b) the first read-back is not the value set
+    ([14, 15], 1, None),  # (b) also when the camera reads the value set later
+    ([15, 15], 0, None),  # (c)
+])
+def test_a_gain_set_passes_on_its_first_read_back(reads_15, problems, note):
+    """Q1407: a gain set passes when the first read-back after the set equals the set value. A later move of the camera
+    is a note in the summary, not a failure. No tolerance on the first read-back."""
+    changes, found, _ = hw.run_live_changes(CONTROLS_1407, gain_change({15: reads_15, 20: [20, 20]}))
+    assert [c["value"] for c in changes] == [15, 20] and len(found) == problems, found
+    assert changes[0].get("note") == note and changes[1].get("note") is None
+
+
+def test_a_gain_set_with_a_product_warning_fails():
+    """Q1407: a `control_change_failed` item for gain in the apply response is a failure, also with good status reads."""
+    change = gain_change({15: [15, 15]})("gain", 15)
+    change["warnings"] = [dict(kind="control_change_failed", camera_ids=[0], control="gain", text="t")]
+    assert len(hw.change_problems(change)) == 1 and "note" not in change
