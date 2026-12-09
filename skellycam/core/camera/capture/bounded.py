@@ -83,10 +83,12 @@ def _ignore_ctrl_c() -> None:
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
 
 
-def _ignoring_ctrl_c(target, *args) -> None:
-    """The start of each child of `in_child` (specs/certify.md 9.3.1 rule 2): a console Ctrl-C or Ctrl-Break does not
-    end it; the caller ends it at its limit or after its answer."""
-    _ignore_ctrl_c()
+def _child_entry(ignore_ctrl_c: bool, target, *args) -> None:
+    """The start of each child of `in_child`. specs/certify.md 9.3.1 rule 2 [U Q1372]: a child of a certify run
+    (`ignore_ctrl_c`) ignores a console Ctrl-C or Ctrl-Break, and the caller ends it at its limit or after its answer;
+    the detection child of the server keeps the default handlers."""
+    if ignore_ctrl_c:
+        _ignore_ctrl_c()
     target(*args)
 
 
@@ -101,20 +103,21 @@ def _poll(receiver, limit_s: float) -> bool:
             continue
 
 
-def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: str, times: dict | None = None):
+def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: str, times: dict | None = None,
+             ignore_ctrl_c: bool = False):
     """The bounded child call of the detection (windows-capture.md 7.1) and of the Quick Sync check (22.7 item 1).
 
     Run `target(*args, sender)` in a new `spawn` child and return the first message `(kind, value)` whose kind is not
     "alive". Each message must come within `limit_s`. A child with no message in time is killed: `CaptureFailure`
     with the code `hung`. A child that ends with no answer gives `CaptureFailure` with the code `process-ended`, its
-    exit code in `exit_code`, and `silent` True when no message at all came (certify.md 9.3.1 rule 5). The child
-    ignores Ctrl-C (`_ignoring_ctrl_c`). The call joins the child at its end, and kills a child that is still alive.
+    exit code in `exit_code`, and `silent` True when no message at all came (certify.md 9.3.1 rule 5). With
+    `ignore_ctrl_c` (only a certify run) the child ignores Ctrl-C (`_child_entry`). The call joins the child at its end, and kills a child that is still alive.
     `times["answer"]` gets the `time.perf_counter()` of the answer, the kill or the end, before that join (22.7 item 2).
     """
     times = {} if times is None else times
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    child = context.Process(target=_ignoring_ctrl_c, args=(target, *args, sender), name=name, daemon=True)
+    child = context.Process(target=_child_entry, args=(ignore_ctrl_c, target, *args, sender), name=name, daemon=True)
     heard = False
     try:
         try:

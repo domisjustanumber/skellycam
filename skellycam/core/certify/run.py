@@ -108,7 +108,7 @@ def _enumerate(backend: str) -> list:
         return []
     from skellycam.core.camera.capture.media_foundation.detect import detect_media_foundation_cameras
     try:
-        return detect_media_foundation_cameras(modes=False)
+        return detect_media_foundation_cameras(modes=False, ignore_ctrl_c=True)  # 9.3.1 rule 2
     except Exception as error:
         logger.warning(f"certify plan: the device list failed: {error!r}")
         return []
@@ -1126,7 +1126,7 @@ def _detect(backend, stops, deadline, over, modes=True):
 
     def target():
         try:
-            box["devices"] = detect.detect_media_foundation_cameras(modes=modes)
+            box["devices"] = detect.detect_media_foundation_cameras(modes=modes, ignore_ctrl_c=True)  # 9.3.1 rule 2
         except BaseException as error:
             box["error"] = error
     t0 = time.monotonic()
@@ -1154,7 +1154,7 @@ def _quick_sync(stops):
     from skellycam.core.camera.capture import encoder
 
     box = {}
-    thread = threading.Thread(target=lambda: box.setdefault("check", encoder.check_quick_sync()),
+    thread = threading.Thread(target=lambda: box.setdefault("check", encoder.check_quick_sync(ignore_ctrl_c=True)),
                               name="certify quick sync", daemon=True)
     thread.start()
     while thread.is_alive() and stops.cause() is None:
@@ -1195,7 +1195,7 @@ def _quick_sync_rate(rows, stops):
         for case in catalog.QUICK_SYNC_RATE_CASES:
             if stops.cause() is not None:
                 return
-            result = encoder.check_quick_sync_rate(*case)
+            result = encoder.check_quick_sync_rate(*case, ignore_ctrl_c=True)  # 9.3.1 rule 2
             done.append((case, result, stops.cause()))  # 9.3.1 rule 5: the cancel at the end of this case
     thread = threading.Thread(target=work, name="certify quick sync rate", daemon=True)
     thread.start()
