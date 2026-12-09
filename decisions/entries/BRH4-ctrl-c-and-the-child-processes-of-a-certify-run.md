@@ -14,7 +14,8 @@ rules. Its tests are T-CERT-248 to T-CERT-261. The choices of the agent:
 
 1. **Children that ignore.** The session, phase G and OpenCV probe children ignore `SIGINT` and `SIGBREAK` from the
    first statement of the target. The targets move to the light module `children.py`, with plain-data arguments.
-2. **The bounded children** (detection, Quick Sync) ignore them too, through one wrapper in `bounded.py`.
+2. **The bounded children of a certify run** (the detection, Quick Sync) ignore them too: `in_child` has the flag
+   `ignore_ctrl_c`, and only `run.py` gives it (Q1372).
 3. **The window** before the first statement stays: only the parent could close it.
 4. **No message:** a child that ends with no message while the cancel is set gives `cancelled`.
 5. **Phase G** sends `ready` before the factory call. It starts again only after the sentinel shows the end and no
@@ -45,18 +46,17 @@ then kills; `_opencv_camera` has no `finally`. One import measurement on the sys
 - Close the window from the caller: it changes the signal handling of the caller or the start code of
   `multiprocessing`.
 
-## Answers of the user, 2026-12-08 (Q1364 to Q1367, Q1369)
+## Answers of the user, 2026-12-08 and 2026-12-09 (Q1364 to Q1367, Q1369, Q1372)
 
 These answers are decided. Choices 1 to 7 above stay proposed.
 
 - **Q1365.** Yes: the bounded children of the server (detection, Quick Sync check and rate) also ignore Ctrl-C, in
   this lane, through the one wrapper in `bounded.py`.
-- **The server part of Q1365: [owner question, open].** The review of 2026-12-08 found an effect that the question
-  did not state. The server calls only the detection through `in_child`, through `asyncio.to_thread`; it never calls
-  the Quick Sync check or rate. With the ignore, a Ctrl-C during a detection of the server does not end the
-  detection child. The server ends with the forced `os._exit`, so `multiprocessing` does not terminate the child: it
-  is an orphan that can still activate cameras, and a quick restart can activate one camera from two processes. The
-  owner decides if the ignore stays for the server. Until the answer, the code keeps it.
+- **Q1372 (2026-12-09), option (a).** Only the children of a certify run ignore `SIGINT` and `SIGBREAK`. The
+  detection child of the server ends at a console Ctrl-C, as before this lane, and the server does not change. This
+  answer replaces Q1365 for the server. The reason, from the review of 2026-12-08: the server ends with the forced
+  `os._exit`, so `multiprocessing` does not terminate its children; a detection child that ignored the Ctrl-C would
+  be an orphan that can still activate cameras, and a quick restart could activate one camera from two processes.
 - **Q1366.** Yes: the owner accepts the start-up window. With held keys through the whole limit, the camera is
   `camera-not-restored`, never `camera-wedged`.
 - **Q1367.** Yes: this lane does not cover the close of the console window, a logoff, `SIGHUP` or `SIGTERM`. The fix
