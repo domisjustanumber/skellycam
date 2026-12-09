@@ -4663,7 +4663,7 @@ adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
 (built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
 did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). The command of section 21 adds T-CERT-236 to
-T-CERT-247 (not built). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, and open no
+T-CERT-247 (built; it merges after the Ctrl-C fix of 9.3.1). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, and open no
 real camera. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
 after the table (not built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
@@ -5289,7 +5289,7 @@ them on 2026-11-26: item 4 by Q843, the other items by Q844 ([ADR-88HQ](../decis
 
 ## 21. The command `skellycam certify` [9H8G]
 
-Status: proposed, not built. The owner said on 2026-12-08: "yes, standalone skellycam certify command as a lane". The
+Status: built on the branch `dom/certify-cli-build`; it merges only after the Ctrl-C fix lane (21.5 item 4). The owner said on 2026-12-08: "yes, standalone skellycam certify command as a lane". The
 proposal that he agreed to was: "`skellycam certify quick|full` calls the function, prints the progress and writes the
 report JSON to a folder." The owner answered Q1351 to Q1354 on 2026-12-08: "Q1351-1354 agree". A rule with
 [U Qn] states such an answer. Each other rule of this section is a proposed choice of the agent
