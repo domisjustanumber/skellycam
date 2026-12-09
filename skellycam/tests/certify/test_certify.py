@@ -309,10 +309,10 @@ def test_t_cert_01_the_plan(tmp_path):
         cameras = quick["details"]["cameras"]
         assert len(cameras) == count
         to_check = [c for c in cameras if c["evidence"] != "verified"]
-        # 3.6.1: `total` counts `session:exit` when a session child runs, and no check with no code
-        assert quick["total"] == (len(quick["details"]["checks"]) + 1 if to_check else 0)
+        # 3.6.1 [U Q1429]: `total` counts no `session:exit` and no check with no code; 9.1: 0 with no camera to check
+        assert quick["total"] == (len(quick["details"]["checks"]) if to_check else 0)
         assert quick["seconds_estimate"] == (min(30, -(-(20 * 4 + len(to_check)) // 4) + 10) if to_check else 0)
-        assert full["total"] == len(full["details"]["checks"]) + (1 if count else 0)
+        assert full["total"] == len(full["details"]["checks"])
         # no check with no code; `system:quick-sync`, `system:camera-links` and the rate rows have code (3.6.2, Q879,
         # Q1146) and T-CERT-152, T-CERT-185 and T-CERT-175 check their places
         assert not [n for n in quick["details"]["checks"] + full["details"]["checks"]
@@ -388,7 +388,7 @@ def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path, n
     plan = product(RUN).plan("quick", devices=devices, **{k: v for k, v in paths(tmp_path).items()
                                                          if k != "recording_folder"})
     assert plan["details"]["unchecked"] == []
-    assert plan["total"] == len(report["checks"]) + 1  # `session:exit` (3.6.1): no row with a clean exit
+    assert plan["total"] == len(report["checks"])  # 3.6.1 [U Q1429]: no `session:exit` row with a clean exit
     # progress (C 2.3, 9.6)
     states = [m["state"] for _, m in messages]
     assert states[0] == "starting" and states[-1] == "done"

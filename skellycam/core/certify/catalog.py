@@ -1,6 +1,6 @@
 """The names, the check list, the summary item rule, the gate, the camera names and the local record of a certify
 run of skellycam (specs/certify.md 2.5, 3, 9.4, 11.3). Pure functions: no camera, no process. The one read of the
-system is the firmware product text of a camera (`firmware_text`, 9.4 rule 4), with no open of the camera, and the
+system is the firmware product text of a camera (`firmware_text`, 9.4 rule 3), with no open of the camera, and the
 read of the shipped list of known cameras.
 
 The plan and the run use the same check list (`planned_checks`), so `total` of the plan is the count of the checks
@@ -115,10 +115,10 @@ OPENCV_RATE = ("opencv-rate:auto", "opencv-rate:sweep", "opencv-rate:chosen")
 OPENCV_CONTROLS = "opencv-controls"
 OPENCV_SECONDS = 40  # 10.8: the plan adds this for each camera of the block
 KIYO_PRO = "1532:0e05"  # 8.1: last
-# 9.4 rule 2: the Apple device words, tested in this order, and their class texts
+# 9.4 rule 2: the personal-device words, tested in this order, and their class texts (rule 16 of C 6)
 APPLE_CLASSES = (("ipad", "iPad used as camera"), ("iphone", "iPhone used as camera"),
                  ("continuity", "iPhone used as camera"), ("macbook", "Mac built-in camera"),
-                 ("imac", "Mac built-in camera"), ("facetime", "Mac built-in camera"))
+                 ("imac", "Mac built-in camera"), ("mac", "Mac built-in camera"), ("facetime", "Mac built-in camera"))
 PHONE_CLASSES = ("iPhone used as camera", "iPad used as camera")  # 10.8 [U Q1076]: the controls row
 RISK = ("The full run opens each camera many times and at each of its modes. A camera can stop answering until it is "
         "unplugged and plugged in again. The run puts back the settings of each camera at the end.")
@@ -472,8 +472,8 @@ def write_record(path: Path, rows: list) -> None:
 
 # ----- camera names (9.4) -----
 
-NO_USB_ID = "Camera (no USB id)"  # rule 1
-KNOWN_CAMERAS = Path(__file__).resolve().parents[1] / "camera" / "known_cameras.json"  # rule 3
+NO_USB_ID = "Camera (no USB id)"  # rule 4
+KNOWN_CAMERAS = Path(__file__).resolve().parents[1] / "camera" / "known_cameras.json"  # rule 1
 _DIRECTION = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))  # filter step 2
 # step 2 [U Q1203]: Default_Ignorable_Code_Point of DerivedCoreProperties.txt, Unicode 15.1 (the version of
 # `unicodedata` of Python 3.13); the standard library has no such property. A text that holds one after the removal
@@ -500,9 +500,9 @@ _REFUSED = re.compile("|".join((  # step 8: the ASCII patterns of C 6 rules 1, 3
 
 @functools.cache
 def known_cameras() -> dict:
-    """Rule 3: `{vvvv:pppp: {name, usb3_capable}}` of the shipped list (T-CERT-100 checks the file). A missing,
-    damaged or wrongly formed file gives no list, so each camera gets the name of rule 4, and one log line with no
-    path [ADR-51AH]."""
+    """Rule 1: `{vvvv:pppp: {name, usb3_capable}}` of the shipped list (T-CERT-100 checks the file). A missing,
+    damaged or wrongly formed file gives no list, so each camera gets the name of rule 2, 3 or 4, and one log line
+    with no path [ADR-51AH]."""
     try:
         cameras = json.loads(KNOWN_CAMERAS.read_text(encoding="utf-8"))["cameras"]
         if not isinstance(cameras, dict) or not all(
@@ -515,21 +515,22 @@ def known_cameras() -> dict:
 
 
 def firmware_text(device) -> str | None:
-    """Rule 4: the product text in the firmware of the camera (iProduct), read with no open; None when it cannot be
+    """Rule 3: the product text in the firmware of the camera (iProduct), read with no open; None when it cannot be
     read. The display name of the OS is never read here."""
     return usb_connection.usb_product_text(device.path)
 
 
 def camera_name(device, private_terms, detection_apple=False) -> str:
-    """9.4: the name of a camera in each output of a run and a plan; the first rule that applies. With
-    `detection_apple` (the OpenCV block, 10.8) an Apple word in the name of the detection gives its class before
-    rule 1."""
+    """9.4: the name of a camera in each output of a run and a plan; the first rule that applies, in the order of the
+    sources of rule 16 of C 6 [U Q1428]. With `detection_apple` (the OpenCV block, 10.8) rule 2 also tests the name
+    of the detection, so a phone with no USB id gets its class before rule 4."""
     key = device_key(device)
-    apple = apple_class(device.name) if detection_apple else None
-    if apple or key is None:
-        return apple or NO_USB_ID
-    text = firmware_text(device)
-    return apple_class(text) or known_cameras().get(key, {}).get("name") or name_filter(text, key, private_terms)
+    listed = known_cameras().get(key, {}).get("name") if key else None
+    if listed:
+        return listed
+    text = firmware_text(device) if key else None
+    apple = apple_class(text) or (apple_class(device.name) if detection_apple else None)
+    return apple or (NO_USB_ID if key is None else name_filter(text, key, private_terms))
 
 
 def _words(text: str) -> list:
@@ -542,12 +543,13 @@ def name_filter(text: str | None, key: str, private_terms) -> str:
     refused = f"Camera {key}"
     if not text:
         return refused
-    raw = unicodedata.normalize("NFKC", text).translate(_DIRECTION)  # 1, 2
+    spaced = unicodedata.normalize("NFKC", text)  # 1
+    raw = spaced.translate(_DIRECTION)  # 2: the refusals and the tests of steps 8 and 10 read the text without them
     if any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Cn")
            or any(low <= ord(c) <= high for low, high in _IGNORABLE) for c in raw):  # 2
         return refused
     name = "".join(c if unicodedata.category(c)[0] in "LMN" or c in _SIGNS else " "
-                   for c in raw.translate(_APOSTROPHES))  # 3 (the apostrophes of step 5 first)
+                   for c in spaced.translate(_APOSTROPHES))  # 2, 3: a space for each direction control (C 6 rule 16)
     name = re.sub(r"^.*?'s ", "", " ".join(name.split()), count=1)  # 4, 5
     name = re.sub(r"[^\W_]{8,}", lambda m: "" if sum(c.isdigit() for c in m[0]) >= 4 else m[0], name)  # 6
     name = " ".join(re.sub(r"\(\s*\)", "", name).split())

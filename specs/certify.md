@@ -90,8 +90,9 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   Section 3.6 was written against format 1.7.0 (commit `e569c29` of `main`, read on 2026-11-23). The user
   decided that the code writes the schema `skellycertify.report/1.7.0` (3.6.1; built in step 2 of 3.6.7 [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md)). Commit `cf9c7a2` of the contract allows a local unit id of a camera [C 6]. skellycam does not use it
   [U Q595].
-  The pin is now commit `2874c9c` of `main`, format 1.11.0 (read on 2026-12-09; skellycertify ADR-BDJ3 and
-  ADR-J96E). Section 3.7 lists each change from 1.7.0 to 1.11.0 that touches what skellycam writes, and tells
+  The pin is now commit `48b553a` of `main`, format 1.11.0 (read on 2026-12-09; skellycertify ADR-BDJ3 and
+  ADR-J96E). From `2874c9c` to `48b553a` the contract changed only the schema ids to 1.11.0 and the row of
+  skellytracker in section 9. Section 3.7 lists each change from 1.7.0 to 1.11.0 that touches what skellycam writes, and tells
   which change is built [U Q1413]. Where 3.7 and an older text of this spec differ, 3.7 is the rule.
 - **[cap x.y]** is a section of [`windows-capture.md`](windows-capture.md). **[rec x.y]** is a section
   of [`recorder.md`](recorder.md). **[P §n]** is section n of `research/NATIVE_JPEG_CAPTURE_PLAN.md`.
@@ -1548,12 +1549,17 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
   request [U Q627, MEE1 9]. A key of a failure fact is in a row only when it has a value (3.5.3) [U Q594].
 - **Rounding [U Q627, MEE1 10].** `measured_fps`, `take_fps` and the take `rate`: 2 decimals. `free_gb`: an integer. A time in
   ms: 1 decimal, and 2 decimals for the clock keys.
-- **The plan total [U Q627, MEE1 7].** `total` of the plan [C 2.6] is the count of the rows of a run in which each planned
-  check gives its own row. It counts `session:exit` [review pass 2, finding 5], but only when the run has a camera
-  to check: a run with no camera starts no session child [A, 0Z6Q item 10]. In the progress messages,
-  `done` counts a `<label>:not-reached` row as the count of the checks that it stands for, and counts the end
-  of the session child as one ended check, with or without a `session:exit` row. Thus `done` equals `total` at
-  `state` `done`, and `done` is never above `total`.
+- **The plan total [U Q627, MEE1 7; U Q1429, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)].** `total` of the plan [C 2.6] is the exact count of the rows of
+  `checks` of a run in which nothing goes wrong and each planned check gives its own row. A row that the run writes
+  only after an event does not count [C 2.6, format 1.10.0]: `session:exit` (only after a fault of the exit of the
+  session child), `<label>:not-reached` (only when a camera cannot go on; it replaces rows that count) and the
+  cleanup rows `release:<label>`, `delete-work-folder` and `write-record` (in `cleanup`, not in `checks`). In the
+  progress messages, `done` counts a `<label>:not-reached` row as the count of the checks that it stands for, and
+  does not count a `session:exit` row. Thus `done` equals `total` at `state` `done`, and `done` is never above
+  `total`. Before Q1429 the plan counted `session:exit` [review pass 2, finding 5; A, 0Z6Q item 10]. One case is
+  not exact: a quick run with no camera to check has `total` 0 and still writes `detect` and, on Windows,
+  `system:quick-sync` and `system:camera-links`, so `done` ends above `total` (9.1). It waits for the owner
+  [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)].
 - **Checks that never judge on a backend [U Q627, MEE1 8].** On Media Foundation, `clock:base` is not planned: the source can
   never tell its clock (`clock-unknown`, ADR-Z7F3). The gate then requires the two measured clock checks [U Q585].
   Of the pair `sequence` and `time-gaps`, the run writes only the check that judges, and the plan counts one
@@ -2546,7 +2552,7 @@ A point that another section of this spec already states has a pointer here, and
 - **The name rule of Q596 and the contract.** Rule 16 of the contract now has the name of the list of known
   cameras, the fixed class texts and a name in any script (skellycertify ADR-PS04). The user decided to build the
   rule of 9.4 (Q1197, [ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)).
-  Open: the order of rule 16 of the contract differs from the order of 9.4 (9.4, "The code").
+  The order and the filter of 9.4 now follow rule 16 (9.4, "This rule and rule 16 of the contract") [U Q1428].
 - **Not verified [NV].** The Windows hub flag on hardware (a Kiyo Pro on a USB 2 port), the Linux kernel release of
   `bos_descriptors`, and each macOS method of 3.6.13. The trial `<label>:usb3-trial` at the end of a full run on
   macOS and Linux reports each method (Q629, 3.6.13). When the reports show that the camera request is safe or not safe, the user
@@ -2573,7 +2579,7 @@ A point that another section of this spec already states has a pointer here, and
 ### 3.7 Format 1.11.0 [U Q1413; P]
 
 The owner agreed on 2026-12-09 that skellycam does the work that format 1.11.0 gives it, in one lane, spec and
-tests first (Q1413). The contract is `report-format.md` at commit `2874c9c` of `main` of skellycertify (section 0).
+tests first (Q1413). The contract is `report-format.md` at commit `48b553a` of `main` of skellycertify (section 0).
 [P] marks a choice of the lane ([ADR-TGD0](../decisions/entries/TGD0-choices-of-the-format-1-11-0-lane.md)).
 
 **What the code writes.**
@@ -2606,15 +2612,15 @@ tests first (Q1413). The contract is `report-format.md` at commit `2874c9c` of `
 | 1.8.0 | The level rules and the order rule [C 2.7, C 5.6]. | Not changed. The levels of the list (3.1) follow 3.6.2. An audit of each check against C 5.6 is open work. |
 | 1.9.0 | The `skipped` reason `declined` [C 3.7]. | Not used: no setup check. |
 | 1.9.0, 1.11.0 | One list of check names, as one YAML file with a fixed form [C 5.7]. | Built: `certify-checks.yaml` (3.1), T-CERT-262. |
-| 1.10.0 | The optional field `seconds` of a module report [C 3.1]. | Not built. The field is optional. |
+| 1.10.0 | The optional field `seconds` of a module report [C 3.1]. | Not built. The field is optional. Later [U Q1430]. |
 | 1.10.0 | Memory in whole MiB [C 3.3]. | Built (above). |
-| 1.10.0 | The exact count of `total` [C 2.6]: a row that the run writes only after an event does not count. | Not built. The plan counts `session:exit` (3.6.1), which a clean run does not write (T-CERT-103). Open work. |
+| 1.10.0 | The exact count of `total` [C 2.6]: a row that the run writes only after an event does not count. | Built: the plan counts no `session:exit` (3.6.1, 9.1; T-CERT-103, T-CERT-264) [U Q1429]. Not exact: a quick run with no camera to check writes `detect` with `total` 0 (9.1). It waits for the owner. |
 | 1.10.0 | What a check writes [C 5.8]. | Not checked. An audit of each check is open work. |
 | 1.10.0 | `device` `null` for a camera item with no USB id [C 3.7]. | Already true: `device_key` gives `None`. |
 | 1.10.0 | Each check on one line of the data block of a report file [C 4.2]. | Not used: skellycam writes no report file of C 4 (21.3 item 6). |
-| 1.7.0 (patch) | The sources of a camera name, in the order of rule 16 of C 6 (skellycertify ADR-PS04). | Not built. 9.4 gives another order (no USB id first, then the Apple class, then the list) and another filter. Open work for the owner. |
+| 1.7.0 (patch) | The sources of a camera name, in the order of rule 16 of C 6 (skellycertify ADR-PS04). | Built: 9.4 has the order and the filter of rule 16, with its stricter rules (T-CERT-94, T-CERT-216) [U Q1428]. |
 | 1.11.0 | `tree_check`, `tree_rule`, `tree-not-checked`; `null` for a commit with no rule file [C 3.2, C 5.3, C 7.1]. | Built (above; 3.5.16 rule 7). |
-| 1.11.0 | `package.dependencies` and `dependency-modified` [C 3.2, C 5.3]. | Not built. The run loads the siblings `skellylogs` and `skellypings`. The field is optional, and a value with no `git`, `record` or `manifest` check of a sibling gives `dependency-modified`. Open work for the owner. |
+| 1.11.0 | `package.dependencies` and `dependency-modified` [C 3.2, C 5.3]. | Not built. The run loads the siblings `skellylogs` and `skellypings`. The field is optional, and a value with no `git`, `record` or `manifest` check of a sibling gives `dependency-modified`. Later [U Q1430]. |
 | 1.11.0 | The pair check `<label>:pair` [C 3.6]. | Not used: it is a check of skellytracker. |
 
 ## 4. Level `quick`
@@ -3197,14 +3203,18 @@ the record of checked models (2.5) and the evidence file (11.2).
   `risks` of `full` holds only the sentences of checks that are built, so it is empty today, and
   `seconds_estimate` of `full` comes from the built checks (about 30 s).
 - `total` is the count of checks that the run will do [C 2.6]. In the shape of 3.6.1 it counts no check with no
-  code, and it counts `session:exit`; `details.checks` lists the same checks. A quick run with no camera model to
+  code, and no row that the run writes only after an event, for example `session:exit` [U Q1429, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)];
+  `details.checks` lists the same checks. A quick run with no camera model to
   check (for example, each model is reviewed, 2.5) has `total` 0: it checks nothing, and the app does
   not ask the person [C 2.7]. A model that the record holds as checked does not give `total` 0: a
   quick run with no option `cameras` checks it again (2.4). The app gives the option `cameras` from
   `details.unchecked`, so the pop-up run checks only the unchecked models (2.5) [U, question 1 of
   [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md)].
   With no camera to check, the run still reports `detect`, one check more than `total`: the user
-  accepts this difference of one [U, question 2 of ADR-X8XE]. The quick self-check `self:hang-100ms`
+  accepts this difference of one [U, question 2 of ADR-X8XE]. On Windows the run also reports `system:quick-sync`
+  and `system:camera-links` there, "also with no camera" (3.6.2, Q879). C 2.6 of format 1.10.0 asks for the exact
+  count, and C 2.7 says that such a run checks nothing. This difference waits for the owner [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)]. The quick
+  self-check `self:hang-100ms`
   runs only when the run checks at least one camera model [A, question 8].
 - `questions` holds `camera-ok-after` only for `full`.
 - `details.cameras[].evidence` and `details.system_evidence` come from the known-systems file
@@ -3526,18 +3536,21 @@ latin letters only is not sufficient" [U, ADR-63D9]. The rule below works for an
 not say were choices of the agent ([ADR-M7JC](../decisions/entries/M7JC-choices-of-the-any-language-camera-name-and-the-usb-capability.md));
 the user agreed to the rule as written (Q628, [ADR-BG8P](../decisions/entries/BG8P-decision-of-the-user-on-the-any-language-camera-name.md)), so they are marked [U Q628]. The rule uses no language model and no name recognition. It replaces the name cleaning of draft 3
 (the steps 1 to 5 of `clean_name`). Each name of a summary item, a `module`, a notice and the plan comes from it.
-The first rule that applies gives the name:
+The first rule that applies gives the name. The rules have the order of the sources of rule 16 of the contract
+[C 6] [U Q1428, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)]:
 
-1. **No USB id**: `Camera (no USB id)` [U Q596]. The text of such a camera is never copied. This protects a
-   phone or a computer that a person named in any script, for example a Continuity camera.
-2. **An Apple device word** in the firmware product text, after NFKC and case folding: `iPhone`, `iPad`,
-   `MacBook`, `iMac`, `FaceTime`, `Continuity`, as a whole word. A word is a run of letters or a run of digits, so
-   `Annas-iPhone`, `iPhone15` and a fullwidth `ｉＰｈｏｎｅ` hold the word, and `Primacam` does not hold `iMac` [U Q628].
-   The text is never copied. The name is a fixed class [U Q596; the map U Q628]: `iPad` gives `iPad used as
-   camera`; `iPhone` or `Continuity` gives `iPhone used as camera`; `MacBook`, `iMac` or `FaceTime` gives `Mac
-   built-in camera`. The words are tested in this order.
-3. **A USB id in the list of known cameras**: the name of the list.
-4. **A real USB camera with a USB id that is not in the list**: the product text of the firmware (the iProduct
+1. **A USB id in the list of known cameras**: the name of the list.
+2. **A personal-device word** in the firmware product text, after NFKC and case folding: `iPhone`, `iPad`,
+   `MacBook`, `iMac`, `Mac`, `FaceTime`, `Continuity`, as a whole word. A word is a run of letters or a run of
+   digits, so `Annas-iPhone`, `iPhone15` and a fullwidth `ｉＰｈｏｎｅ` hold the word, and `Primacam` does not hold
+   `iMac` [U Q628]. The text is never copied. The name is a fixed class [U Q596; the map U Q628]: `iPad` gives
+   `iPad used as camera`; `iPhone` or `Continuity` gives `iPhone used as camera`; `MacBook`, `iMac`, `Mac` or
+   `FaceTime` gives `Mac built-in camera`. The words are tested in this order. The word `Mac` is an example word of
+   rule 16 of the contract [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)].
+   This list and these class texts are the documentation of the personal-device words that rule 16 asks for. The
+   OpenCV block (10.8) also tests the name of its detection for these words. The native path never reads the
+   display name of the OS.
+3. **A real USB camera with a USB id that is not in the list**: the product text of the firmware (the iProduct
    string of the device), through the filter below [U Q596, Q628]. The display name of the
    OS is not copied, because a person or the OS can set or translate it [U Q628]. When the firmware text cannot be
    read, or the filter refuses it: `Camera vvvv:pppp`. `details.cameras[].name_usb` holds the filtered text, or
@@ -3552,6 +3565,9 @@ The first rule that applies gives the name:
    - Linux: the sysfs file `product` of the USB device: the first folder above the video interface that has
      `idProduct` [NV] [A, 51AH].
    - macOS: the IORegistry property `USB Product Name` of the `IOUSBHostDevice` [NV].
+4. **No USB id**: `Camera (no USB id)` [U Q596]. The text of such a camera is never copied. This protects a
+   phone or a computer that a person named in any script, for example a Continuity camera. A camera with no USB id
+   has no USB product text, so rule 3 never applies to it.
 
 The relay publishes a report before a person of the project reads it [C 4.1, `relay/README.md` of the contract].
 The protection is the filter below, and the person who sends the report sees the exact file and gives a clear
@@ -3561,9 +3577,13 @@ format needs no change.
 **The filter [U Q596, Q628].** It works on one string, in this order:
 
 1. Normalise with Unicode NFKC.
-2. Remove the direction control characters U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069, so that a name
-   cannot reorder the text around it in the Markdown part. When another character of the categories Cf, Cc, Co,
-   Cs or Cn is left, the result is `Camera vvvv:pppp`. When a code point with the Unicode property
+2. Replace the direction control characters U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 with a space,
+   so that a name cannot reorder the text around it in the Markdown part. Rule 16 of the contract replaces them
+   with a space, so `Web<U+202E>cam HD` gives `Web cam HD` [C 6 rule 16; U Q1428,
+   [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)].
+   The refusals of this step and the tests of steps 8 and 10 read the raw text with these characters removed, not
+   replaced, so `some<U+202E>one` still gives the user name `someone` to step 10. When another character of the
+   categories Cf, Cc, Co, Cs or Cn is in that text, the result is `Camera vvvv:pppp`. When a code point with the Unicode property
    `Default_Ignorable_Code_Point` is left, the result is also `Camera vvvv:pppp`, so that an invisible character
    cannot make a name display as the user name and pass step 10 [U Q1203,
    [ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md)]. The
@@ -3577,7 +3597,8 @@ format needs no change.
    `(` `)` `'` `%` `/` `?` `·` `-`. Each other character becomes a space. The earlier stricter set (with no `:`
    `/` `;` `=` `%` `?`) is not needed: step 8 refuses each path, URL and email form [U Q628].
 4. Join each run of spaces into one space, and remove the spaces at the ends.
-5. Remove a possessive head: the text up to and with `'s ` (`Bob's Webcam` gives `Webcam`) [C 6 rule 16]. Before
+5. Remove a possessive head: the text up to and with `'s ` (`Bob's Webcam` gives `Webcam`) [an earlier text of
+   C 6 rule 16; rule 16 of 1.11.0 has no such step, and this step stays as a stricter rule (below)]. Before
    step 3, U+2019 (`’`) becomes `'`, so `Anna’s Webcam` also gives `Webcam` [U Q1202,
    [ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md)]; so does
    U+02BC [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
@@ -3612,9 +3633,19 @@ format needs no change.
 When the filter gives `Camera vvvv:pppp`, `name_usb` is `null`. A name of a person in any script, for example
 `Kamera von Jürgen`, can pass the filter. Only the person who sends the report sees it there, in the exact file
 [C 4.1]. The firmware text of a USB camera rarely holds such a name, and a camera with no USB id never has its
-text copied. Rule 16 of the contract now gives the list name, the fixed class texts and the filter of a product
-text in any script (skellycertify ADR-PS04). Its order differs from the rules above: the list name comes before the
-class text, and no USB id comes after the product text (3.6.14).
+text copied.
+
+**This rule and rule 16 of the contract [U Q1428, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)].**
+The rules 1 to 4 have the order of the sources 1 to 4 of rule 16 (skellycertify ADR-PS04). The filter does the
+steps of rule 16: NFKC (step 1), a space for each character that is not a letter, a mark, a number, the space or a
+character of rule 18 (steps 2 and 3), one space for each run of spaces (step 4) and at most 60 characters (step 7).
+These rules of this section are stricter than rule 16. They stay, because each one gives less text and none
+contradicts rule 16: the possessive head (step 5) and the serial (step 6), because rule 16 says that a camera name
+holds no name of a person and the allowed facts of C 6 hold no serial number; the refusals of steps 2, 8, 9 and 10,
+which give the name `Camera vvvv:pppp` of source 5 of rule 16; the word list of rule 2, which is longer than the
+examples of rule 16. Rule 16 gives no name for a firmware text that cannot be read or that the filter makes empty.
+This spec gives `Camera vvvv:pppp` for both, the form of source 5 [P,
+[ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)].
 
 **The code.** The user decided to build the rule (Q1197,
 [ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)). The rest of this
@@ -3627,7 +3658,7 @@ list names and one log line with no path. The record key of 2.5 is the raw displ
 `details.cameras` (3.6.3, 3.6.7 step 8, T-CERT-95).
 
 **The check of the firmware read (specified, not built) [A,
-[ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].** The read of rule 4 is not
+[ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].** The read of rule 3 is not
 verified on a camera on any system [NV]: the node of the Windows read (the USB device above an `&MI_` interface),
 the sysfs folder on Linux and the `IOUSBHostDevice` on macOS. A `record-only` row `<label>:firmware-text`, one for
 each camera with a USB id, both levels, before `<label>:opens`, gives the fact in each report. Its numbers:
@@ -4112,10 +4143,11 @@ with the limit of 20 s of the detection (9.3). Windows: the detection of the run
 the counts. The label is `cam.opencv.<vid>-<pid>.<n>` (3.1 with the backend word `opencv`), so no row of the block
 mixes with a row of a native source or with the local record. The block takes the first unit of each model with
 USB ids, and each unit with no USB ids, because its model is not known. It leaves out each virtual camera. A camera
-of the Kiyo Pro runs last (8.1): the USB id `1532:0e05`, or with no USB ids the words `Kiyo Pro` in its name. The name of a camera follows 9.4, with one change of order: a name
-with an Apple device word gets its class text also when the camera has no USB ids (rule 2 before rule 1), because
-on macOS the OpenCV detection often gives no USB ids. Each other camera with no USB ids is `Camera (no USB id)`. The
-text itself is never copied.
+of the Kiyo Pro runs last (8.1): the USB id `1532:0e05`, or with no USB ids the words `Kiyo Pro` in its name. The name of a camera follows 9.4. Rule 2 also tests the name of the
+detection, so a camera with a personal-device word in that name gets its class text also when it has no USB ids
+(rule 2 comes before rule 4), because on macOS the OpenCV detection often gives no USB ids. A USB id of the list
+of known cameras still gives the list name first (rule 1) [U Q1428]. Each other camera with no USB ids is
+`Camera (no USB id)`. The text itself is never copied.
 
 **Alone, through the product source [U Q1068; A].** One camera at a time, in its own spawn probe child (10.4). The
 child uses the product `OpenCVSource` (`open`, `read_frame`, `set_controls`, `close`), the product
@@ -5039,7 +5071,7 @@ same strength or makes it stronger, or is an answer of the owner in
 
 | ID | What it does | Pass criterion |
 |---|---|---|
-| T-CERT-01 | 3 OS. `certify_plan("quick")` and `("full")` with a fake enumeration of 0, 1, 4 and 8 cameras and 4 virtual cameras, a fake evidence file with one `verified` model, and a fake `camera_checks.json` that holds one other model. | The fields of C 2.6; empty `downloads` and `system_changes`; `risks` empty for `quick` and the sentences of 8.4 for `full`; `total` equal to the count of checks that the run then reports (with no camera to check, the run also reports `detect`, 9.1); `seconds_estimate` = min(30, ⌈20 + N/4⌉ + 10) for quick (0 with no model to check) and by 16 for full; `evidence` and `checked` of each camera; `details.unchecked` holds neither the checked nor the reviewed model; the checked model counts in `total` (2.4); with each model reviewed, quick has `total` 0; no activate call; `comtypes` not imported in the caller. |
+| T-CERT-01 | 3 OS. `certify_plan("quick")` and `("full")` with a fake enumeration of 0, 1, 4 and 8 cameras and 4 virtual cameras, a fake evidence file with one `verified` model, and a fake `camera_checks.json` that holds one other model. | The fields of C 2.6; empty `downloads` and `system_changes`; `risks` empty for `quick` and the sentences of 8.4 for `full`; `total` equal to the count of checks that the run then reports, with no `session:exit` [U Q1429] (with no camera to check, the run also reports `detect`, 9.1); `seconds_estimate` = min(30, ⌈20 + N/4⌉ + 10) for quick (0 with no model to check) and by 16 for full; `evidence` and `checked` of each camera; `details.unchecked` holds neither the checked nor the reviewed model; the checked model counts in `total` (2.4); with each model reviewed, quick has `total` 0; no activate call; `comtypes` not imported in the caller. |
 | T-CERT-02 | `certify("slow")`, `certify_plan("")`. | `ValueError` [C 2.2]. |
 | T-CERT-03 | 3 OS. Quick with 4 fake cameras of 3 models. Validate the report. | Each required field of C 3.1; the schema id `skellycertify.report/1.6.0`; `kind` = level; each name matches C 3.4 and is unique; each check has one result, never `partial`; each `fail` and `not-run` has a reason of C 5.2; each `numbers` value has an allowed type; each summary item has a `group` of C 3.7, a `name` of 1 to 80 characters, a `device` of at most 40 characters or `null`, a `reason` only for `skipped`; the `module` of each camera check equals the `name` of its summary item [C 3.4]. |
 | T-CERT-04 | Fakes with planted values: a host name and a user name in a camera name, a path, a MAC-like string, a serial, `take.mkv`, a long string. | C 6 rules 1 to 11 hold; the planted values are gone. |
@@ -5132,7 +5164,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-91 | 3 OS. Quick and full plans and runs with 4 fakes of 3 models, two of one model. | No row has the reason `not-built` for a check with no code, and no row has `same-model`; `details.not_built.camera` and `.run` hold each such name one time, sorted, with `base` for the mode of `<base>`; the plan `total` and `details.checks` count no such check; a check with code whose diagnostics key is `null` keeps `not-run` `not-built` and counts in `total` (3.6.1). |
 | T-CERT-92 | 3 OS. Fakes that stop at each step: no MJPG mode; in use; a hang at the open; a rate failure; a cancel during the take; the end of the budget before the take. | Each such camera has one `<label>:not-reached` row with `not-run`, the reason of the first check that it stands for, `module` = the name of its summary item and `numbers.checks` equal to the count of the checks it stands for; each check that a progress message named keeps its own row; the last progress message has `done` equal to `total`, and no message has `done` above `total` (3.6.1). |
 | T-CERT-93 | 3 OS, session child. B1: a fake that stalls after `ready` and before the settings change; one whose camera process ends there with `os._exit(3)`; one with a stream error in the take; one removed in the take [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md). | Each gets one `fail` row on the first check that has no result (`settings-stick:readback` `fail` `stalled`; `crashed` with `exit_code` 3; `stream-error`; `device-removed`), with the failure facts that have a value and `module` = its model; its other checks are one `not-reached` row; `<model>:gate:no-hang` is `fail` for the stall and the crash, `pass` for the removal; `details.cameras[].failed` names the row (3.6.1). |
-| T-CERT-94 | 3 OS. Camera names of 9.4 with made-up firmware texts: `Caméra HD Pro`; `Kamera von Jürgen`; `Bob's Webcam`; `HD Webcam SN12AB34CD56`; `Logitech® C920`; `Primacam`; CJK `网络摄像头 HD`; Cyrillic `Веб-камера Logi`; Arabic, right to left, `كاميرا ويب`; Devanagari `वेबकैम`; decomposed `Came\u0301ra`; a name with U+202E inside; a name with U+200B (Cf, not a direction mark); a mixed-script spoof `Logitеch` (Cyrillic `е`); `Cam <x>`; `See https://x`; `www.cam.example`; `Cam 192.0.2.7`; `Cam 00-1A-2B-3C-4D-5E`; `Webcam.jpg`; a string of 70 letters with a mark at code point 60; the user name `李明` inside the text; a one-letter user name `a` with the text `HD Camera A1` and with `Camera a`; the host name inside a word; the Apple texts `Annas-iPhone`, `iPhone15`, a fullwidth `ｉＰｈｏｎｅ`, `iPad von Jürgen`, `FaceTime HD Camera`, `iMac Kamera`, `Continuity Camera`; a camera with no USB id and the text `李明的 iPhone`; the ids `046d:085c` and `4c4a:4a55` with the text `USB Camera`; a camera whose firmware text cannot be read. | `Caméra HD Pro`, `Kamera von Jürgen`, `Webcam`, `HD Webcam`, `Logitech C920`, `Primacam`, `网络摄像头 HD`, `Веб-камера Logi`, the Arabic and the Devanagari texts unchanged (each mark kept), `Caméra` (NFKC composes it); the U+202E name without U+202E; `Camera vvvv:pppp` for U+200B, the spoof, `Cam <x>`, the URL, `www.`, the IPv4 and MAC forms, the media extension, `李明` and the host name; the 70-letter string cut before the base of the mark; `HD Camera A1` kept and `Camera a` refused for the user name `a`; the Apple texts give their fixed classes; no USB id gives `Camera (no USB id)`; `046d:085c` gives `Logitech C922`; `4c4a:4a55` gives `USB Camera` with `name_usb`; the unreadable text gives `Camera vvvv:pppp`; no report holds a display name of the OS. |
+| T-CERT-94 | 3 OS. Camera names of 9.4 with made-up firmware texts: `Caméra HD Pro`; `Kamera von Jürgen`; `Bob's Webcam`; `HD Webcam SN12AB34CD56`; `Logitech® C920`; `Primacam`; CJK `网络摄像头 HD`; Cyrillic `Веб-камера Logi`; Arabic, right to left, `كاميرا ويب`; Devanagari `वेबकैम`; decomposed `Came\u0301ra`; a name with U+202E inside; a name with U+200B (Cf, not a direction mark); a mixed-script spoof `Logitеch` (Cyrillic `е`); `Cam <x>`; `See https://x`; `www.cam.example`; `Cam 192.0.2.7`; `Cam 00-1A-2B-3C-4D-5E`; `Webcam.jpg`; a string of 70 letters with a mark at code point 60; the user name `李明` inside the text; a one-letter user name `a` with the text `HD Camera A1` and with `Camera a`; the host name inside a word; the Apple texts `Annas-iPhone`, `iPhone15`, a fullwidth `ｉＰｈｏｎｅ`, `iPad von Jürgen`, `FaceTime HD Camera`, `iMac Kamera`, `Continuity Camera`; a camera with no USB id and the text `李明的 iPhone`; the ids `046d:085c` and `4c4a:4a55` with the text `USB Camera`; a camera whose firmware text cannot be read; the texts `Anna's Mac` and `Mac Camera`; the id `046d:085c` with the text `Annas-iPhone`. | `Caméra HD Pro`, `Kamera von Jürgen`, `Webcam`, `HD Webcam`, `Logitech C920`, `Primacam`, `网络摄像头 HD`, `Веб-камера Logi`, the Arabic and the Devanagari texts unchanged (each mark kept), `Caméra` (NFKC composes it); the U+202E name with a space for U+202E (`Webcam HD` becomes `Web cam HD`) [U Q1428]; `Camera vvvv:pppp` for U+200B, the spoof, `Cam <x>`, the URL, `www.`, the IPv4 and MAC forms, the media extension, `李明` and the host name; the 70-letter string cut before the base of the mark; `HD Camera A1` kept and `Camera a` refused for the user name `a`; the Apple texts give their fixed classes; no USB id gives `Camera (no USB id)`; `046d:085c` gives `Logitech C922`; `4c4a:4a55` gives `USB Camera` with `name_usb`; the unreadable text gives `Camera vvvv:pppp`; `Anna's Mac` and `Mac Camera` give `Mac built-in camera`; `046d:085c` with `Annas-iPhone` gives `Logitech C922` (rule 1 before rule 2) [U Q1428]; no report holds a display name of the OS. |
 | T-CERT-95 | 3 OS. `details.cameras[]` with fakes: a pass; a rate failure; a `too-dark` image check (full); a busy unit; two units of one model with different results. | Each unit has `result`, `failed` and `reason` by the rules of 3.6.3 (`pass`/`null`/`null`; `fail`/`rate`/`rate-low`; `partial`/`settings-stick:image-effect`/`too-dark`; `skipped`/`opens`/`camera-in-use`); `reason` is a reason code or `null`; the summary item of the model with two units follows 3.4. |
 | T-CERT-96 | 3 OS. One number, one row: a quick and a full report of 4 fakes. | No two rows hold an equal `numbers` object; each key stands only on the row that 3.6.2 names; a `pass` row of `modes:granted` and of `detect:mjpg-mode` has no `numbers`; no row has `t_start_s`, `seconds` (except `detect` with no key), `failed_calls`, `window_frames`, `grid_16ms_share`, `grain_ms`, `exposure` on a rate row, `has_serial`, `unit_id`; `details.limits` holds each limit of 3.6.3; `measured_fps`, `take_fps` and `rate` have at most 2 decimals; no `clock:base` row on Media Foundation; one row of the pair `sequence` and `time-gaps`. |
 | T-CERT-97 | 3 OS. A fake with 40 modes, one mode string of 50 characters. | `modes` has 32 strings of the largest area, each at most 48 characters; `modes_cut` is 8 (the long string and the 7 modes of the smallest area) (3.6.5); a camera with 32 modes or fewer has no `modes_cut`. |
@@ -5141,7 +5173,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-100 | 3 OS. The file `known_cameras.json`: the shipped file; a file with a key `46d:85c`, a name of 61 characters, a name with `<`, an entry with `usb3_capable` `"yes"`. | The shipped file has the three entries of 9.4 with their `usb3_capable` (Kiyo Pro `true`, C922 and C930e `false`) and no `4c4a:4a55`; the checker refuses each bad entry. |
 | T-CERT-101 | 3 OS. `clock:near-arrival` with fake `frame_log` rows: each sample 0 to 16.5 ms before its arrival; one with p5 at -60 ms. | The first `pass`, the second `fail` `sample-too-early`; the limit is read from `details.limits`; with `clock:base` `not-run` `clock-unknown` the gate needs only `before-arrival` and `near-arrival` (Q585). |
 | T-CERT-102 | 3 OS. Counters in the take window: fake D-3 counters with `discontinuity_flags` 1 and `frames` 300 before the take, and 1 and 390 after. | The take rows hold `discontinuity_flags` 0 and `frames` 90 (3.6.6 item 4). |
-| T-CERT-103 | 3 OS. The plan total with a clean exit and with a hang at exit. The clean exit runs in a thread session and also in a real session child (no `manager`, one fake camera). | The plan counts `session:exit`; with a clean exit no `session:exit` row and the last `done` equals `total`; with a hang, the row `record-only` `hung-at-exit` and `done` equals `total`. The real session child ends by itself within `EXIT_LIMIT_S` after its result: no `session:exit` row. |
+| T-CERT-103 | 3 OS. The plan total with a clean exit and with a hang at exit. The clean exit runs in a thread session and also in a real session child (no `manager`, one fake camera). | The plan counts no `session:exit` [C 2.6; U Q1429]; with a clean exit no `session:exit` row and the last `done` equals `total`; with a hang, the row `record-only` `hung-at-exit`, which `done` does not count, and `done` equals `total`. The real session child ends by itself within `EXIT_LIMIT_S` after its result: no `session:exit` row. |
 | T-CERT-104 | Windows, fake detection. Four fake cameras, one marked as dead; `certify_plan("quick")`, then `certify("quick", cameras=<the three other labels>)`. | The run lists the cameras with no activation; it reads the modes and activates only the three; the dead one gets no activate call, no row and no item; the labels of the plan and of the run agree (3.6.6 item 9). |
 | T-CERT-105 | 3 OS. The two verdicts, rule (a) and (b): 4 fakes of 4 models; one fails `rate`; then one fails `ring-equals-mkv` while the others pass. | First: the model `fail`, the pipeline `pass`, the `rate` row `module` = the model. Second: the row `module` = that model, the model `partial`, the pipeline `pass` (quick) or `partial` (full today); each passing pipeline row has `module` = the pipeline name (3.6.10). |
 | T-CERT-106 | 3 OS. Rule (c): 3 fakes of 3 models whose `records:blocks-decode` all fail. | Each row `module` = the pipeline name; the pipeline item `fail`; `details.pipeline.failed` names the first such row; the model items keep the results of their own checks. |
@@ -5219,7 +5251,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-177 | 3 OS. A full run of one fake camera that passes each check, with the rate answer `timed-out` (each rate row `fail` or `not-run`). | The item of the camera stays `pass`: each rate row is a "no verdict" check (3.6.10). |
 | T-CERT-178 | 3 OS. A cancel while the fake rate call of the second case still runs; a refused run. | The rows of the first case keep their results; each other rate row is `not-run` `cancelled`; the run returns within 2 s of the cancel. The refused run gives `not-run` `cameras-busy` on each rate row and calls no check. |
 | T-CERT-185 | 3 OS, a fake `interface_links` and the backend patched to `media-foundation`. Quick and full with two links of the detection (virtual devices), one of them an interface link in another case; a list that raises; the backends `v4l2` and `avfoundation`; `interface_links` with a fake API of the two list functions. | The row follows `system:quick-sync`, `record-only` with no reason and no `module`, numbers `interfaces` 2, `devices` 2, `matched` 1, and no link in the row; a list that raises gives `not-run` `crashed`; no row on Linux and macOS; the list call asks for the present interfaces of the class (flag 0) and gives the lower-case links (3.6.2) [31CX 3]. |
-| T-CERT-216 | 3 OS, fakes [U Q1202 to Q1204, P 51AH; the audit and the review of 2026-12-04]. Firmware texts that hold a user folder of Windows, Linux or macOS, or `~/`; a `\\?\usb#` link; an email address; a media extension; `PCIROOT(0)#...`; a PCI address; a MAC address; a Windows device instance id; `/dev/video0`; `/Volumes/...`; `/mnt/c/users/...`; an IPv4 address; the user name or the host name inside a word, with separators, in another case or in an NFKC form; direction controls; each kind of `Default_Ignorable_Code_Point` of step 2; mixed scripts; a possessive with `'`, `’` and U+02BC; a bracketed serial; 59 letters, a space and 20 letters; a text that becomes empty; a listed USB id with `FaceTime HD Camera`; an OpenCV unit with an Apple word only in its firmware text; a short serial; a serial with a separator; the name of a person; a missing, damaged or wrongly formed list of known cameras. Then a quick run and its plan with four fakes whose display names and firmware texts hold the user name or the host name (one raw name in CJK), and the OpenCV block names and plan of the same fakes. Each test gives `private_terms` with made-up names; the autouse fixture gives no terms of the machine. | Each path, address, device id, ignorable code point and form of the user name or the host name gives `Camera vvvv:pppp`; the direction controls go; each possessive goes; the empty brackets go; the cut leaves no space at the end; the empty text gives `Camera vvvv:pppp`; the listed id gives `Mac built-in camera`; the OpenCV unit is `phone`; the short serial, the serial with a separator and the name of a person pass (the limits of 9.4); a bad list gives no list and one log line with no path; no summary name, `module`, cleanup row, notice, plan item, progress message or OpenCV block name holds a display name or a private text; the record has one row `nousb:<raw name>` for each camera with no USB id. |
+| T-CERT-216 | 3 OS, fakes [U Q1202 to Q1204, P 51AH; the audit and the review of 2026-12-04]. Firmware texts that hold a user folder of Windows, Linux or macOS, or `~/`; a `\\?\usb#` link; an email address; a media extension; `PCIROOT(0)#...`; a PCI address; a MAC address; a Windows device instance id; `/dev/video0`; `/Volumes/...`; `/mnt/c/users/...`; an IPv4 address; the user name or the host name inside a word, with separators, in another case or in an NFKC form; direction controls; each kind of `Default_Ignorable_Code_Point` of step 2; mixed scripts; a possessive with `'`, `’` and U+02BC; a bracketed serial; 59 letters, a space and 20 letters; a text that becomes empty; a listed USB id with `FaceTime HD Camera`; an OpenCV unit with no USB id and an Apple word only in its detection name; an OpenCV unit with an Apple word only in its firmware text; a short serial; a serial with a separator; the name of a person; a missing, damaged or wrongly formed list of known cameras. Then a quick run and its plan with four fakes whose display names and firmware texts hold the user name or the host name (one raw name in CJK), and the OpenCV block names and plan of the same fakes. Each test gives `private_terms` with made-up names; the autouse fixture gives no terms of the machine. | Each path, address, device id, ignorable code point and form of the user name or the host name gives `Camera vvvv:pppp`; each direction control becomes a space; each possessive goes; the empty brackets go; the cut leaves no space at the end; the empty text gives `Camera vvvv:pppp`; the listed id gives its list name (rule 1 before rule 2) [U Q1428]; each OpenCV unit with an Apple word is `phone`; the short serial, the serial with a separator and the name of a person pass (the limits of 9.4); a bad list gives no list and one log line with no path; no summary name, `module`, cleanup row, notice, plan item, progress message or OpenCV block name holds a display name or a private text; the record has one row `nousb:<raw name>` for each camera with no USB id. |
 | T-CERT-168 | 3 OS, fakes [U Q1082]. A camera of the rate rows whose capture reads and accepts controls; a camera whose capture gives none; the plan. | Each has the four rows `auto`, `sweep`, `chosen`, `opencv-controls` in this order; the controls row is `record-only` with the control numbers and no auto numbers; each change is back; the last set is the camera's own auto exposure; an iPhone still has only its one row. |
 | T-CERT-162 | 3 OS, fakes [U Q1076]. A macOS run with a fake iPhone: one control that changes and comes back, one that refuses the change, one that cannot be read, one whose old value does not come back. | One `opencv-controls` row, `record-only`, with `measured_fps` and `brightness`; for each control `<c>_read`, `<c>_accepted`, `<c>_restored` as the fake gives them; `null` for the control that cannot be read and no set of it; each changed control was set back; the control that did not come back gives `release:<label>` `camera-not-restored`; the camera ends on its own auto exposure. |
 | T-CERT-186 | 3 OS, no git [U Q1183 to Q1187, Q1194, Q1198, Q1199] (3.5.16; `skellycam/tests/certify/test_source_tree.py`). Each case of `certify-tree-rule-cases.toml` through `source_tree.judge(listing, changes, ignored, rule)`, with the shared block of the rule file and the `[repo]` values of the case; a case with `rule = "not-in-commit"` through `source_tree.read` with a fake git whose call 1a gives no record (3.7). | Each case gives its expected `tree_modified`; `"no-rule"` is `null` with the word `no-rule`. The test reads the cases file and holds no copy of a case. |
@@ -5299,6 +5331,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-261 | 3 OS, unit (rule 6). A cancelled run with the child seam and fakes; `os.kill`, `psutil.Process.send_signal` and `multiprocessing.Process.terminate` patched to record. | No `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child, and no child gets `terminate`; each child of the run ends by its own end or by `kill_tree` (`SIGKILL`, or `TerminateProcess` on Windows). Mutation M18 fails this test. |
 | T-CERT-262 | 3 OS, no camera [C 5.7; P, 3.1, 3.7] (`skellycam/tests/certify/test_certify_check_list.py`). The list `specs/certify-checks.yaml`, a fake run at each level, and each name that the code can write at each level on each backend: `planned_checks`, the names of `not_built`, the cleanup rows, `<label>:not-reached`, `session:exit` and the names of the OpenCV block, with a camera of each kind (a mode of `<base>`, no `<base>`, a phone). | The file has the top-level key `checks` and the form of 3.1; each name is unique and is not one placeholder alone; each name that the code writes as a row matches an entry with `built: true` whose `level` holds that level; each entry with `built: true` matches a name that the code writes at each level of its `level`, and no other level; each name of `not_built` matches an entry with `built: false` whose `level` holds that level; each entry with `device_classes` is `built: false` and names only classes of 3.1. A run of two good fakes at each level on the backend of the system: each name of `checks` and `cleanup` matches an entry with `built: true` of that level. |
 | T-CERT-263 | 3 OS, fakes [C 2.2, 2.6, 3.2, 3.3, 5.3, 7.1; P, 3.7]. A quick run with no camera for each source of the values: git with a clean tree, git with a change, git with a commit with no rule file, a build file with `false`, no build file; the plan; `certify()` and `certify_plan()` with `setups=["x"]`; `memory_bytes` of `_host` with a fake total. | `schema` `skellycertify.report/1.11.0`; `tree_check` `git`, `git`, `none`, `build-file`, `none`; `tree_rule` the sha256 of the committed rule file, the same, `null`, absent, absent; with `no-git`, `git-failed`, `git-timed-out` and `not-top`, `tree_check` `none` and no `tree_rule`; `tree-not-checked` only for the build file with `false`; the plan has `setups` `[]`; the option changes no check; `memory_bytes` is a multiple of 1048576 and at most the fake total. |
+| T-CERT-264 | 3 OS, fakes, a thread session [C 2.6, C 2.7; U Q1429, 3.6.1, 9.1]. A clean quick run and a clean full run with 0, 1 and 4 fake cameras, and the plan of each before the run. | `details.checks` of the plan names the rows of `checks` of the run in the same order; no `session:exit` row; `total` and the last `done` equal the count of those rows; with 0 cameras the quick plan has `total` 0 and `no-camera` is in `evidence.reasons` (the difference of 9.1). |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
