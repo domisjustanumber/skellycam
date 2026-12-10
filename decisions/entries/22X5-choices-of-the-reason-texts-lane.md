@@ -1,11 +1,11 @@
 # 22X5 — Choices of the reason texts lane: format 1.12.0, the list column, the read path, two report facts
 
-**Status:** proposed, 2026-12-10 (agent; a relay from a FreeMoCap session).
+**Status:** accepted, 2026-12-10 (user, Q1512; was proposed, 2026-12-10 (agent; a relay from a FreeMoCap session)).
 
 ## Decision
 
-The lane wrote the data of the list and the spec. The code is not built. The rules are in
-[`specs/certify.md`](../../specs/certify.md#38-format-1120-and-the-reason-texts-p) 3.8 and the test rows T-CERT-295
+The user accepted these choices and the build in Q1512, with an ASCII `x` in the text of `below-floor`. The rules are in
+[`specs/certify.md`](../../specs/certify.md#38-format-1120-and-the-reason-texts-u-q1512) 3.8 and the test rows T-CERT-295
 to T-CERT-299.
 
 1. The source. A FreeMoCap session relayed on 2026-12-10 that the user decided there (its Q8) that the camera texts
@@ -18,8 +18,8 @@ to T-CERT-299.
    `A note for the team: no row.`, the spelling of C 5.3. The tables "Common codes" and "Notice codes" do not change.
 3. The texts. Each code of that table that item 15 of the FreeMoCap plan of commit `e18cc832` has (freemocap
    ADR-3BJ7) gets that text, word for word: 65 texts. The 7 codes of the table that the relay names as notes get the
-   mark. The row `<ExceptionClass>` gets `did not pass a check`. The list gives no text for a common code, because
-   C 5.3 gives them. The build adds the rows `camera-wedged` and `camera-not-restored` with the texts of item 15,
+   mark. The row `<ExceptionClass>` gets `did not pass a check`. The list gives no row to a common code of C 5.3,
+   also `gpu-busy`, `interrupted` and `not-selected` (T-CERT-296), because C 5.3 gives their texts. The build adds the rows `camera-wedged` and `camera-not-restored` with the texts of item 15,
    with the change of T-CERT-30 and T-CERT-67 that they need.
 4. The read path for a host is the file `REASON_CODES.md` of the package folder, found with
    `importlib.util.find_spec("skellycam")`. There is no Python function. The package data and `skellycam.spec` ship
@@ -28,7 +28,7 @@ to T-CERT-299.
    NV12 mode of `capture_modes` at 1280x720 and 30 fps or more, or `null` when the modes were not read.
 6. The focus fact. In the table "Which camera gets a write" of 5.4.1, a new row before the row of
    `focus-not-settable` gives `no-auto-focus` when `auto_supported` is false or `min` equals `max`. No write in
-   either case.
+   either case. A range with `min` and `max` `null` is not known, so it does not match the new row.
 7. The schema moves to `skellycertify.report/1.12.0` only when T-CERT-295 and T-CERT-296 pass.
 
 ## Reason
@@ -40,8 +40,8 @@ to T-CERT-299.
   `evidence.reasons`. So the contract owns those texts, not FreeMoCap and not skellycam.
 - `import skellycam` attaches the warning pipe and starts beartype. A host that only needs the texts reads the file
   and does not import the package.
-- `camera-wedged` and `camera-not-restored` in the first table now would make T-CERT-30 and T-CERT-67 fail: they
-  read the first row of the code. This lane changes no test.
+- With `camera-wedged` and `camera-not-restored` in the first table, T-CERT-30 and T-CERT-67 must read the table
+  "Notice codes".
 - Only Media Foundation fills `capture_modes` today, and the OpenCV detection does not read modes. `null` keeps a
   fact that is not known apart from `false`.
 - `settable` is false only on a source with `takes_focus_gain` false. Such a source can still give
@@ -57,9 +57,10 @@ Code facts at commit `8f5818ce8`: `detect_rows` in `skellycam/core/certify/sessi
 `control_ranges()`. Only `skellycam/core/camera/capture/media_foundation/detect.py` fills `capture_modes`.
 `OpenCVSource` in `skellycam/core/camera/capture/opencv_source.py` has `takes_focus_gain = False` and no
 `control_ranges()`. The comparison of the two lists: item 15 has 78 texts and 8 notes. Each of these 86 codes is in
-the list. The list has two rows that item 15 does not have: `<ExceptionClass>` and `camera-focus-off`. One text
-breaks rule 18 of C 6: `below-floor` holds `×` (U+00D7). `uv build` of commit `8f5818ce8` into a temporary folder
-gave an sdist and a wheel whose only data files are `known_cameras.json` and `build_info.json`.
+the list. The list has two rows that item 15 does not have: `<ExceptionClass>` and `camera-focus-off`. At the spec
+commit, the text of `below-floor` held U+00D7, which rule 18 of C 6 does not allow; it now has an ASCII `x`. `uv build`
+of commit `8f5818ce8` into a temporary folder gave an sdist and a wheel whose only data files are
+`known_cameras.json` and `build_info.json`. After the build they also hold the list.
 
 ## Alternatives rejected
 

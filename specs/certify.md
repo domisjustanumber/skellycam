@@ -83,7 +83,7 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   gives one check for each test, the roll-up check, `notices`, the plan fields `risks` and `total`,
   the table of the checks that did not pass, and `over-budget`. Each module report of skellycam had
   the schema `skellycertify.report/1.6.0` until step 2 of 3.6.7, then `skellycertify.report/1.7.0` (3.6.1);
-  it now has `skellycertify.report/1.11.0` (3.7). Commit `9e6d575` of `main` (skellycertify ADR-T191 and
+  it now has `skellycertify.report/1.12.0` (3.8). Commit `9e6d575` of `main` (skellycertify ADR-T191 and
   ADR-MM1F, still format 1.4.0) adds the optional `gate` of a summary item [C 3.7], the reviewed row of
   a `partial` item whose `gate` check is `pass` [C 7.2], the forms of `host` [C 3.3] and the privacy
   rules 17 to 20 [C 6]. "[C x.y]" cites that commit.
@@ -96,7 +96,8 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   product text that cannot be read or that the filter empties ([skellycertify ADR-W2TK](https://github.com/domisjustanumber/skellycertify/blob/c6a0518305bf5b6478a62fdac69b697edcb24fe2/decisions/entries/W2TK-camera-name-when-the-product-text-is-empty.md)), and section 9 gives the
   new state of the skellycam row and the place of its list. Section 3.7 lists each change from 1.7.0 to 1.11.0 that touches what skellycam writes, and tells
   which change is built [U Q1413]. Where 3.7 and an older text of this spec differ, 3.7 is the rule.
-  Section 3.8 moves the pin to commit `bb8f5f7` of `main`, format 1.12.0 (skellycertify ADR-MC3T). It is not built.
+  Section 3.8 moves the pin to commit `bb8f5f7` of `main`, format 1.12.0 (skellycertify ADR-MC3T). It is built
+  [U Q1512]. Where 3.8 and an older text of this spec differ, 3.8 is the rule.
 - **[cap x.y]** is a section of [`windows-capture.md`](windows-capture.md). **[rec x.y]** is a section
   of [`recorder.md`](recorder.md). **[P §n]** is section n of `research/NATIVE_JPEG_CAPTURE_PLAN.md`.
 - **[ux x.y]** is section x.y of [`unix-capture.md`](unix-capture.md). It owns the diagnostics keys
@@ -2633,10 +2634,10 @@ tests first (Q1413). The contract is `report-format.md` at commit `c6a0518` of `
 | 1.11.0 | `package.dependencies` and `dependency-modified` [C 3.2, C 5.3]. | Not built. The run loads the siblings `skellylogs` and `skellypings`. The field is optional, and a value with no `git`, `record` or `manifest` check of a sibling gives `dependency-modified`. Later [U Q1430]. |
 | 1.11.0 | The pair check `<label>:pair` [C 3.6]. | Not used: it is a check of skellytracker. |
 
-### 3.8 Format 1.12.0 and the reason texts [P]
+### 3.8 Format 1.12.0 and the reason texts [U Q1512]
 
-Status: not built. This section and its tests come first. The code waits for the user. [P] marks a proposed choice
-of the lane ([ADR-22X5](../decisions/entries/22X5-choices-of-the-reason-texts-lane.md)). The contract is
+Status: built. The user accepted the choices of the lane and the build in Q1512 on 2026-12-10
+([ADR-22X5](../decisions/entries/22X5-choices-of-the-reason-texts-lane.md)). [P] in this section marks such a choice. The contract is
 `report-format.md` at commit `bb8f5f7` of `main` of skellycertify (format 1.12.0, skellycertify ADR-MC3T). A session
 of FreeMoCap relayed on 2026-12-10 that the user decided there (its Q8) that the camera texts of FreeMoCap move into
 the list of skellycam, and that FreeMoCap then reads them from skellycam. This is a relay. It is not a decision of
@@ -2655,8 +2656,8 @@ the user to skellycam.
 
 | Format | Change | skellycam |
 |---|---|---|
-| 1.12.0 | The schema id [C 3.1]. | Not built (item 1). |
-| 1.12.0 | The list gives each reason code its text for the person, or marks it as a note for the team. A text has at most 200 characters, uses only the characters of rule 18 and obeys rule 17 [C 5.4]. | The data is in `skellycam/REASON_CODES.md` (item 2). Two rows wait for the build (item 2). The text of `below-floor` holds `×` (U+00D7), which rule 18 does not allow [owner question]. |
+| 1.12.0 | The schema id [C 3.1]. | Built (item 1). |
+| 1.12.0 | The list gives each reason code its text for the person, or marks it as a note for the team. A text has at most 200 characters, uses only the characters of rule 18 and obeys rule 17 [C 5.4]. | Built. The data is in `skellycam/REASON_CODES.md` (item 2). The text of `below-floor` has an ASCII `x` in `640 x 360`, because rule 18 does not allow `×` (U+00D7) [U Q1512]. T-CERT-295 checks each text. |
 | 1.12.0 | The texts of the common codes. A code of `evidence.reasons` has no text [C 5.3]. | The list gives no text for a common code: C 5.3 gives them. |
 | 1.12.0 | Part 8 of C 4.2 is the table `\| Package \| Module \| Reason \|` with the texts. | Not used: skellycam writes no report file of C 4 (21.3 item 6). FreeMoCap writes the file, and it reads the list file (item 3). The Markdown writer of 21.8 [U Q1352] reads it by the same rules when it is built. |
 | no format change | Section 9 of the contract still gives `section 15 of specs/certify.md` as the place of the list of skellycam, and schema 1.11.0. | A request to the contract owner after the build [C 5.5]: the place is `skellycam/REASON_CODES.md`. |
@@ -2681,13 +2682,12 @@ the user to skellycam.
   Part 8 shows no cleanup row. C 5.4 still asks for a text for each reason code. So the build adds their two rows to
   the table "Codes of skellycam", with the texts of item 15: `stopped responding; unplug it and plug it in again` and
   `a setting was not put back after the check`. In the same commit it changes T-CERT-30 and T-CERT-67 to read the text
-  of a notice from the table "Notice codes". Today these two tests read the first row of the code in the file, and
-  this lane changes no test. `camera-focus-off` is only a notice code. It gets no text.
+  of a notice from the table "Notice codes" (built). `camera-focus-off` is only a notice code. It gets no text.
 - `known_codes()` of `report_rules.py` reads the first cell of each row. The new column does not change it.
-- The package ships the file. The sdist and the wheel of today do not hold it: `uv build` of commit `8f5818ce8` gives
-  only `known_cameras.json` and `build_info.json` as data files (2026-12-10). The build adds
-  `"skellycam" = ["REASON_CODES.md"]` to `[tool.setuptools.package-data]` of `pyproject.toml`, and a `datas` line to
-  `skellycam.spec` that puts the file in `skellycam`.
+- The package ships the file. `"skellycam" = ["REASON_CODES.md"]` is in `[tool.setuptools.package-data]` of
+  `pyproject.toml`, and a `datas` line of `skellycam.spec` puts the file in `skellycam` (built). Before the build,
+  `uv build` of commit `8f5818ce8` gave only `known_cameras.json` and `build_info.json` as data files. After it, the
+  sdist and the wheel also hold `skellycam/REASON_CODES.md` (2026-12-10).
 
 **3. The read path for a host [P].**
 
@@ -3153,13 +3153,12 @@ that applies gives the result of both checks:
 | Left the run (B1), or its state is not `ready` or `too_slow` | none | `not-run` `prior-check-failed` |
 | The step stopped at an earlier camera (the stop rule below) | none | `not-run` `focus-step-stopped` |
 | `controls.focus.present` is false | none | `not-run` `control-absent` |
+| `auto_supported` is false, or the range has `min` equal to `max`, also on a source that does not set focus. A range with `min` and `max` `null` is not known, so it does not match this row (3.8 item 5 [P]) | none | `not-run` `no-auto-focus` |
 | `controls.focus.settable` is false: a source with `takes_focus_gain` false that the plan did not know (a source factory) | none | `not-run` `focus-not-settable` |
 | `auto_supported` is not true (false, or `null` with no range), or the range has `min` equal to `max`. The request `focus: "auto"` of the product makes no call then (cap 11.5.4), so step 5 could not restore | none | `not-run` `no-auto-focus` |
 | Focus reads `auto: false` now, or `focus_before_auto` of the run is false | none | `not-run` `auto-off-as-found` [U Q1423] |
 | `focus_before_auto` of the run is `null`: the run has no known "before" state of focus, and the close restore skips a control with no "before" state (`restore` in `capture/source.py`) | none | `not-run` `focus-before-unknown` [C8GP 5] |
 | Focus reads `auto: true`, and `focus_before_auto` is true | after step 1 | the steps below |
-
-Not built: item 5 of 3.8 adds a row directly before the row of `focus-not-settable`.
 
 A `too_slow` camera gets the step: it still gives frames, and the product takes a live focus change in that state
 (cap 11.5.4). In the run of today no camera is `too_slow` at the step: `take_step` takes a camera that is not `ready`
@@ -5648,7 +5647,7 @@ did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). The comma
 T-CERT-247 (built). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, and open no real
 camera. The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-261 (built); they use fakes only and open no real camera. In
 their rows, "rule n" is rule n of 9.3.1. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
-after the table (not built). Format 1.12.0 and the reason texts of 3.8 add T-CERT-295 to T-CERT-299 (not built). Each
+after the table (not built). Format 1.12.0 and the reason texts of 3.8 add T-CERT-295 to T-CERT-299 (built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
 
@@ -6300,7 +6299,7 @@ section 14.
    camera process and no device. The busy check of 9.7 ignores such a group: a group counts as open only when it
    has a `CameraManager`. [NV] which attributes freemocap's check reads; freemocap names them before the code
    (open work). The close path of `CameraGroup` belongs to another lane today; the code waits for it.
-4. **The reason texts** (not built). A host reads the text for the person of each reason code from the file
+4. **The reason texts** (built). A host reads the text for the person of each reason code from the file
    `REASON_CODES.md` of the package folder, with no import of skellycam (3.8 item 3) [P].
 
 ### 20.7 The light data for `DARK_LUMA` [Q773, Q774]

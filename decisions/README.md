@@ -49,6 +49,7 @@ These entries are `accepted`.
 | [8HHG](entries/8HHG-no-request-outside-the-browser-test-harness.md) | A browser test sends no request outside its harness: the main process blocks, the close fails the test, the page fetch refuses; T-REQ-108 fixed | accepted |
 | [6KDS](entries/6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md) | Q1475 to Q1488: the focus step runs on real cameras with the user away; the push waits for that run; 23 s cancel limit; 8HHG, SPZ0, KK0S accepted; later lanes | accepted |
 | [KK0S](entries/KK0S-choices-of-the-ui-clean-up-lane.md) | UI clean-up: nine dead panel and tree view files deleted, `loading` counter becomes a list of request ids, refused resolution pick test | accepted |
+| [22X5](entries/22X5-choices-of-the-reason-texts-lane.md) | Reason texts: `Text for the person` on the first table, the C 5.3 note mark, the file as read path, `has_raw_720p30`, a focus row, format 1.12.0 | accepted |
 
 ### Proposed
 
@@ -62,7 +63,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [C8GP](entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md) | Certify auto focus check: two checks from one live write, the write conditions, the waits, the flag, the notice, the window that defers a stop | `certify` | proposed |
 | [6NQA](entries/6NQA-choices-of-the-build-of-the-certify-auto-focus-step.md) | Certify auto focus build: the deadline grows at each write, the live-at-close of a camera that left in its step, `set_log`, process workers for close dicts | `certify` | proposed |
-| [22X5](entries/22X5-choices-of-the-reason-texts-lane.md) | Reason texts: `Text for the person` on the first table, the C 5.3 note mark, the file as read path, `has_raw_720p30`, a focus row, format 1.12.0 | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
