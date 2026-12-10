@@ -1,6 +1,6 @@
 # 22X5 — Choices of the reason texts lane: format 1.12.0, the list column, the read path, two report facts
 
-**Status:** accepted, 2026-12-10 (user, Q1512; commit to dom/reason-texts; was proposed, 2026-12-10 (agent; a relay from a FreeMoCap session)).
+**Status:** absorbed into [`specs/certify.md#38-format-1120-and-the-reason-texts-u-q1512`](../../specs/certify.md#38-format-1120-and-the-reason-texts-u-q1512), [`specs/certify.md#541-the-auto-focus-step-u-q1419-q1421-to-q1423-q1468-to-q1471-p`](../../specs/certify.md#541-the-auto-focus-step-u-q1419-q1421-to-q1423-q1468-to-q1471-p), 2026-12-10 (commit to dom/native-jpeg-next; was accepted, 2026-12-10 (user, Q1512; commit to dom/reason-texts; was proposed, 2026-12-10 (agent; a relay from a FreeMoCap session))).
 
 ## Decision
 
