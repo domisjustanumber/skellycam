@@ -1,6 +1,6 @@
 # KK0S — Choices of the UI clean-up lane
 
-**Status:** proposed, 2026-12-09 (UI lane, Q1452 of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md)).
+**Status:** accepted, 2026-12-09 (user, Q1481 of [ADR-6KDS](6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md); commit to dom/native-jpeg-next; was proposed, 2026-12-09 (UI lane, Q1452 of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md))). It stays accepted: the check that the absorb documents state each of its rules is not done.
 
 ## Decision
 
