@@ -52,6 +52,40 @@ def known_codes() -> frozenset:
     return frozenset(re.findall(r"^\| `([^`<]+)` \|", text, flags=re.MULTILINE))
 
 
+# C 5.3: the common codes (of a check or a section, and of `evidence.reasons`); the contract gives the texts of the
+# first group, and none to the second, so the list gives no text for any of them [C 4.2 part 8]
+COMMON_CODES = ("timed-out", "crashed", "bad-output", "hung-at-exit", "cancelled", "gpu-busy", "cameras-busy",
+                "interrupted", "not-selected", "not-built", "over-budget", "no-version", "no-commit", "modified-tree",
+                "tree-not-checked")
+NOTE_MARK = "A note for the team: no row."  # C 5.3, 5.4
+
+
+def reason_tables() -> list[tuple[str, list[str], list[list[str]]]]:
+    """The tables of `skellycam/REASON_CODES.md` in file order: (the `## ` heading above it, the header cells, the
+    rows of cells, with no separator row) (T-CERT-30, T-CERT-67, T-CERT-296)."""
+    import skellycam
+    tables, heading, in_table = [], None, False
+    for line in (Path(skellycam.__file__).parent / "REASON_CODES.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            heading = line[3:].strip()
+        if not line.startswith("|"):
+            in_table = False
+            continue
+        cells = [cell.strip() for cell in line.strip()[1:-1].split("|")]
+        if not in_table:
+            tables.append((heading, cells, []))
+        elif not set("".join(cells)) <= set("-:"):
+            tables[-1][2].append(cells)
+        in_table = True
+    return tables
+
+
+def reason_table(heading: str) -> dict[str, list[str]]:
+    """The rows of the table under `## <heading>`, by the code of the first cell without its backticks."""
+    _, _, rows = next(t for t in reason_tables() if t[0] == heading)
+    return {cells[0].strip("`"): cells for cells in rows}
+
+
 def _known(code, exception_class=False) -> bool:
     """A code of the file; for a reason (not a notice code, C 3.8) also the class name of an exception (15: "any")."""
     return not isinstance(code, str) or code in known_codes() or (exception_class and bool(EXCEPTION_CLASS.match(code)))
