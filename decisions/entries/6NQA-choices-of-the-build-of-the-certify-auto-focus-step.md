@@ -26,6 +26,10 @@ items are in this entry.
 8. `handle` of `_drive` compares the deadline at each `begin`, also with no open window: a deadline that passed
    before `begin("<label>:auto-off:af")` refuses it, so no window opens and no write comes. `FOCUS_STEP_S` is added
    one time for each label, and only for a name in the rows.
+9. Before step 5 after an error, one more scan must find the camera live; when that scan raises, no step 5 comes.
+   An error in that step 5 is raised `from` the first error, and the label stays in `windows`. A
+   `begin("<label>:auto-off:af")` that a stop refuses in its progress call puts `current` back, so `_blame` does not
+   blame it. Another check keeps `current` there.
 
 ## Reason
 
@@ -45,7 +49,9 @@ items are in this entry.
   `camera-focus-off` (the safe side). T-CERT-273a and T-CERT-275b can fail at random for this reason.
 - Item 6: own `not-run` rows with no progress message broke the existing tests T-CERT-93 (B1) and `test_review_1`.
   They require one `not-reached` row for all the later checks of a failed camera. The reasons do not change.
-- Items 7 and 8: the code review of the build found them. Before item 8, a time-out just before the `begin` was lost:
+- Items 7 to 9: the code reviews of the build found them. Item 9 for each check broke `test_review_9`: a time-out in
+  the progress call of a check of the open camera must give a `timed-out` row. So it is for `auto-off:af` only.
+  Before item 8, a time-out just before the `begin` was lost:
   the caller opened the window and added 120 s. Outside the focus step, a `begin` after the deadline now does not
   start its check; the time-out applies at once, as it does in the next pass of the loop.
 
