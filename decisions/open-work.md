@@ -189,3 +189,9 @@ task. Delete an item when its work is done. The PR that closes an item records t
   Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
 - **The player module for FreeMoCap** ([ADR-KMJ3](entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)):
   code steps 1 and 2, then Q1443 and Q1450 after the push; `player.md` 4.5 states them.
+- **Answers of 2026-12-09** ([ADR-6KDS](entries/6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md)).
+  - Before the push (Q1475, Q1476): one run of the certify focus step on real cameras, one at a time, each Kiyo Pro
+    last; the user can be away. At a wedge: log it, stop the hardware runs, tell the user.
+  - After the push: a second UI clean-up lane, about 12 unreached files, one review round (Q1484); one docs lane for
+    eight stale spec sentences (Q1488).
+  - After the end-to-end test of the user, minor (Q1485): a host setting for the folder of the camera restore store.

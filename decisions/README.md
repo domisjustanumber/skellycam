@@ -45,6 +45,9 @@ These entries are `accepted`.
 | [XCX0](entries/XCX0-choices-of-the-format-sync-to-skellyspecs.md) | Format sync choices: checkout paths, NV12 row, `FORMAT_FIELD`; converter deleted; the old-name choices are void (H606) | accepted |
 | [Y1NP](entries/Y1NP-choices-of-the-test-selector-tool.md) | Test selector `tools/select_tests.py`: "When to run" rows as data, a drift test; docs and test files in a mix add their row; direct-import search | accepted |
 | [YJB5](entries/YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md) | Q1464 to Q1467, Q1472 to Q1474: 14 entries accepted; a full open-work file moves items out by kind (to the kit); FreeMoCap must set `spawn`; one-off permissions | accepted |
+| [SPZ0](entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md) | Q1428, Q1429, Q1458 lane: pin c6a0518, no `session:exit`, rows of a failed detection, both forms of step 2, the word `Mac` | accepted |
+| [8HHG](entries/8HHG-no-request-outside-the-browser-test-harness.md) | A browser test sends no request outside its harness: the main process blocks, the close fails the test, the page fetch refuses; T-REQ-108 fixed | accepted |
+| [6KDS](entries/6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md) | Q1475 to Q1488: the focus step runs on real cameras with the user away; the push waits for that run; 23 s cancel limit; 8HHG, SPZ0, KK0S accepted; later lanes | accepted |
 
 ### Proposed
 
@@ -56,8 +59,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
 | [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
-| [SPZ0](entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md) | Q1428, Q1429, Q1458 lane: pin c6a0518, no `session:exit`, rows of a failed detection, both forms of step 2, the word `Mac` | `certify` | proposed |
-| [8HHG](entries/8HHG-no-request-outside-the-browser-test-harness.md) | A browser test sends no request outside its harness: the main process blocks, the close fails the test, the page fetch refuses; T-REQ-108 fixed | `skellycam_ui` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
