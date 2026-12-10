@@ -21,6 +21,11 @@ items are in this entry.
    rows of the table of 5.4.1), and none after a camera leaves in its own step. `_fill` gives these checks the reason
    of the camera (`prior-failure` or `prior-check-failed`), and `_not_reached` puts them in the `not-reached` row of
    the camera [ADR-0Z6Q item 11].
+7. An unexpected error in steps 3 or 4 does not skip step 5: the step catches it, runs step 5, and then raises it
+   again. A wedged camera, a camera that left, and an apply that did not end still get no step 5.
+8. `handle` of `_drive` compares the deadline at each `begin`, also with no open window: a deadline that passed
+   before `begin("<label>:auto-off:af")` refuses it, so no window opens and no write comes. `FOCUS_STEP_S` is added
+   one time for each label, and only for a name in the rows.
 
 ## Reason
 
@@ -33,9 +38,16 @@ items are in this entry.
 - Item 4: `take_step` takes each camera that is not `ready` out of the group, and nothing later starts a rate check,
   so no camera is `too_slow` at the step today. The status read raised `KeyError` for a camera out of the group.
 - Item 5: the lists of `FakeLog` are not visible across processes. With THREAD workers the last dict of a camera can
-  miss its close dict (seen in about 1 run of 3 in the tests; the cause is not proven: [NV]).
+  miss its close dict (seen in about 1 run of 3 in the tests). The probable cause, read in the code by the review
+  and not reproduced [NV]: `camera_loop.py` calls `cancel_join_thread()` on the diagnostics queue, and
+  `CameraGroup.close` drains the queue one last time right after the joins. The feeder thread can write the close
+  dict after that drain; with PROCESS workers this is possible but less frequent. The effect is a false
+  `camera-focus-off` (the safe side). T-CERT-273a and T-CERT-275b can fail at random for this reason.
 - Item 6: own `not-run` rows with no progress message broke the existing tests T-CERT-93 (B1) and `test_review_1`.
   They require one `not-reached` row for all the later checks of a failed camera. The reasons do not change.
+- Items 7 and 8: the code review of the build found them. Before item 8, a time-out just before the `begin` was lost:
+  the caller opened the window and added 120 s. Outside the focus step, a `begin` after the deadline now does not
+  start its check; the time-out applies at once, as it does in the next pass of the loop.
 
 ## Consequences
 

@@ -188,3 +188,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
 - **The player module for FreeMoCap** ([ADR-KMJ3](entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)):
   code steps 1 and 2, then Q1443 and Q1450 after the push; `player.md` 4.5 states them.
+- **A cancelled full run** ([ADR-6NQA](entries/6NQA-choices-of-the-build-of-the-certify-auto-focus-step.md)): its
+  summary has a `gate` whose row is `not-run` `cancelled`, so the validator refuses the report (since before 2c11faeb0).
+  Own lane; then the skip in `test_certify_focus_stops.py` goes.
