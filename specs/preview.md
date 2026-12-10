@@ -767,6 +767,14 @@ The earlier specs are accepted, so this spec does not edit them:
 - Phase 3 must keep `CameraGroup.ring_readers` as a dict from camera id to reader, and must put a
   new reader object there for each new ring. 4b adapts the sender if phase 3 changes it.
 
+### 12.3 Not verified
+
+This list holds open work that moved from [`decisions/open-work.md`](../decisions/open-work.md) by rule 3 of
+[ADR-YJB5](../decisions/entries/YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md).
+
+- **Phase 4 (live preview).** Open: M-PRV-4 on Linux
+  ([ADR-HDC9](../decisions/entries/HDC9-measurements-m-prv-1-to-m-prv-5-of-the-preview-sender.md)).
+
 ## 13. Choices of the agent
 
 Each item fills a gap that the decisions, the answers and the earlier specs do not fix. The body

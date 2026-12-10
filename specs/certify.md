@@ -6438,3 +6438,41 @@ product code apply (AGENTS.md section 3). It is not a camera-safety lane. The re
 the order of the checks, the stop path or the restore. Its one effect on a camera is Ctrl-C, and the command maps
 Ctrl-C to the `cancel` that T-CERT-16 already tests. The fix of 21.5 item 4 changes the stop path of the session child
 and of the phase G child. It is a separate camera-safety lane, and this lane merges only after it [U Q1351].
+
+## 22. Not built, not verified, weak points
+
+This section holds open work that moved from [`decisions/open-work.md`](../decisions/open-work.md) by rule 3 of
+[ADR-YJB5](../decisions/entries/YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md).
+Each item is word for word.
+
+### 22.1 Not built
+
+- Q941 ([ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority:
+  measure the wait of quick for the hash set (3.6.1), then remove it.
+- Q776 ([ADR-N6X6](../decisions/entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4):
+  move the fake source into the package, build `self:server-gone`, `self:crash-take` and `self:hang-100ms`, write
+  T-CERT-25, 64.
+- Not built: steps 5 to 14 of the build order 3.6.7, the report fields
+  ([ADR-F6C3](../decisions/entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md)) and the report shape
+  ([ADR-H2A0](../decisions/entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
+  [ADR-BW5M](../decisions/entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps
+  5 and 8 are built in part (3.6.7). Open points: 3.6.14 (Q1177).
+- `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code makes
+  `group:take-300:*`. The code is behind the spec; the spec does not mark it not built (2026-12-08).
+- After 2.0.0 pre: the native control tests of `full` (5.4).
+
+### 22.2 Not verified
+
+- T-CERT-218 on macOS is not verified (the macOS jobs run only on a PR (`test.yml`) or by hand).
+
+### 22.3 Weak points
+
+- **T-CERT-218.** Low review points: on Linux and macOS, assert the close count and that the kept process still runs
+  at the return; `_kill` in `run.py` catches only `NoSuchProcess`.
+- Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
+  `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
+- **Camera names of 9.4.** Low review findings: lines 181 and 188 of
+  `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M decided it);
+  `known_cameras()` caches `{}` after a read error until the process ends.
+- **Git in a source checkout and the tree rule** (spec 3.5.16). Code: `git` as a resolved path on Windows (L1); `_call`
+  can leak its first temporary file (L5); four flags have only the exact-argument test (T-CERT-198, 208).
