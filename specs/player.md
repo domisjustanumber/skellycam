@@ -1568,6 +1568,10 @@ cold disk; a low-end laptop; a file that a writer still writes; real clock align
   checks of 5.3 see each file of the harness ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)). It has two test-only
   hooks: one records a dialog pick (with `{recent: true}`, a pick of the player dialog of 5.10), one makes the
   reads of one path fail.
+- **No request outside the harness** [ADR-8HHG](../decisions/entries/8HHG-no-request-outside-the-browser-test-harness.md): a browser test sends no request outside its harness. The
+  harness main process blocks each `http`, `https`, `ws` and `wss` request, except to a loopback port that the
+  test started (`allowServerPort`, never 53117). The fetch of each harness page refuses each server URL that the
+  page did not allow. The close of the app fails the test with each blocked or refused request.
 - **benchmark**: timed runs on the Windows test machine, started by hand. They record results and
   compare them with the targets of 11.3. They do not run in CI.
 
@@ -1764,6 +1768,8 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-104 | unit | `missing` with the tile double: a seek to each frame, then play to the end. | Each update with a JPEG has `row` = the camera-file row of that JPEG; each update with no new image has `row` = the row of the image that the tile keeps; a `blank` update has `row` null (7.3). |
 | T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image, a flagged frame (the mark box in the middle), two updates with no wait, a resize, and a `draw` that throws, one that throws after its own `save()` and `clip()`, and one that returns with a `save()` open. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the mark text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; with each bad `draw`, the image and the state text box in the letterbox draw in that frame and in the next frames, and a next frame with no state clears the letterbox; then the callback draws again (8.3). |
 | T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). `freemocap-skeleton-draw.ts` names its source file and the freemocap commit a4636199. The 795 kB `synthetic-skeleton.json` is not in git: `synthetic-skeleton.ts` makes the same 300 frames with the same random generator and seed [[ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 9]. | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
+| T-PLAY-107 | electron | `src/player/tests/browser/no-network.spec.ts`, the page `harness`. (A) A fetch of the page to `http://localhost:53117/health`; then an `XMLHttpRequest` to port 53117 of `localhost`, `127.0.0.1` and `[::1]`, and to `http://no-server.invalid/health`; then `allowServerPort` with 53117. (B) An `XMLHttpRequest` to port 53117 that the test does not take. No listener on port 53117. | (A) The fetch rejects with "no fake answer for GET http://localhost:53117/health"; each request gets no answer (status 0); the main process keeps the refused fetch and each blocked request; `allowServerPort` refuses 53117. (B) The close of the app fails the test (an expected failure) (12.1). |
+| T-PLAY-108 | electron | The page `harness`: a WebSocket to `ws://localhost:53117/skellycam/websocket/connect` and to `ws://127.0.0.1:53117/skellycam/websocket/connect`. No listener on port 53117. | Each WebSocket gets `error`, then `close`, and never `open`; the main process keeps each one as blocked (12.1). |
 
 ### 12.4 Decisions and reader rules to tests
 
@@ -1797,6 +1803,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | E6 | T-PLAY-37, T-PLAY-44 |
 | The label of 8.4 (Q11 of ADR-VYS7, Q919), SFF-803 | T-PLAY-83, T-PLAY-84 |
 | The draw callback of a host (rule 1 of ADR-7HA2, ADR-ASB7) | T-PLAY-101 to T-PLAY-106 |
+| No request outside the harness (12.1, ADR-8HHG) | T-PLAY-107, T-PLAY-108 |
 | The recently opened folders of 5.10 (ADR-8J08, ADR-MA1J, ADR-Y6HZ) | T-PLAY-62, T-PLAY-87 to T-PLAY-97 |
 | E7, SFF-706 | T-PLAY-10 |
 | E8, SFF-781 | T-PLAY-14, T-PLAY-15, T-PLAY-20 |
@@ -1829,7 +1836,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | SFF-890 | T-PLAY-02 |
 | F1 to F21 | T-PLAY-31, T-PLAY-37, T-PLAY-44, T-PLAY-50 to T-PLAY-53 |
 
-Counts: 64 unit, 19 component, 16 electron, 7 benchmark: 106 tests.
+Counts: 64 unit, 19 component, 18 electron, 7 benchmark: 108 tests.
 
 ### 12.5 Parity of the systems [Y7]
 

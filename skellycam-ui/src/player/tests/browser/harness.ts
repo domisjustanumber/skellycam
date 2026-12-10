@@ -1,6 +1,6 @@
 // The Playwright side of the test Electron app: launch, temporary folders, close. Each test gets a new
 // recordings folder, and the app is closed after the test.
-import {_electron, test as base} from '@playwright/test';
+import {_electron, expect, test as base} from '@playwright/test';
 import type {ElectronApplication, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
@@ -35,6 +35,14 @@ export async function launch(recordings: string, pageName: 'harness' | 'host' | 
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
     Object.assign(env, {PLAYER_HARNESS_RECORDINGS: recordings, PLAYER_HARNESS_USER_DATA: userDataOf(recordings), PLAYER_HARNESS_PAGE: pageName}, extraEnv);
     const app = await _electron.launch({args: [HARNESS_MAIN, '--no-sandbox'], env});
+    // The main process blocks each request outside the harness (main.ts): each close of the app fails the test with
+    // the blocked or refused requests, as a soft expect, so it hides no earlier error and a swallowed close still fails.
+    const close = app.close.bind(app);
+    app.close = async () => {
+        const blocked = await outsideRequests(app).catch(() => []);
+        await close();
+        expect.soft(blocked, 'requests outside the harness, blocked or refused: a browser test sends no request outside its harness').toEqual([]);
+    };
     const page = await app.firstWindow();
     await page.waitForFunction(name => name in window, pageName);
     // The bundled font Inter (styles/font.css) before a test measures text: each face loaded (T-REQ-157; T-REQ-108
@@ -50,6 +58,15 @@ export async function launch(recordings: string, pageName: 'harness' | 'host' | 
     }
     return {app, page};
 }
+
+type Hooks = {__harness: {takeOutside(): string[]; allowServerPort(port: number): void}};
+
+/** The requests outside the harness that the main process blocked since the last call ("<method> <url>"). */
+export const outsideRequests = (app: ElectronApplication) => app.evaluate(() => (globalThis as never as Hooks).__harness.takeOutside());
+
+/** Let the pages of `app` reach the loopback server of the test on `port` (never 53117). */
+export const allowServerPort = (app: ElectronApplication, port: number) =>
+    app.evaluate((_e, p) => (globalThis as never as Hooks).__harness.allowServerPort(p), port);
 
 /** The display refreshes per second of the page over 0.5 s (at most 2 s): a slow window makes clicks time out. */
 export const rafRate = (page: Page) => page.evaluate(() => new Promise<number>(resolve => {

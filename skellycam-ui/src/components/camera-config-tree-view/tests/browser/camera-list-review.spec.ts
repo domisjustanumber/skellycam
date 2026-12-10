@@ -145,10 +145,18 @@ test('T-REQ-157 the app bundles the font Inter: no built file and no request of 
     });
 });
 
+/** The fake answer (200) of each apply request that a selection sent: no request leaves the harness (ADR-8HHG). */
+const answerApplies = (page: Page) => expect.poll(() => page.evaluate(() => {
+    const list = window['camera-list'];
+    for (const apply of list.applies.splice(0)) apply.release();
+    return list.loading();
+}), {message: 'each apply request answered'}).toBe(0);
+
 test('T-REQ-108 the drop-downs of the settings box are as wide as their widest option', async () => {
     test.setTimeout(120_000);
     await withPage(async page => {
         await seed(page, ['cam0', 'cam1', 'cam2', 'cam3']);
+        await page.evaluate(() => window['camera-list'].holdApplies());
         await page.setViewportSize({width: 1280, height: 900});
         await click(gear(page, 0));
         const modal = page.locator('.camera-settings-modal');
@@ -178,6 +186,7 @@ test('T-REQ-108 the drop-downs of the settings box are as wide as their widest o
                     if (!o.inside) faults.push(`drop-down ${d}: "${o.text}" goes outside the list`);
                 }
                 await dropdown.locator('.dropdown-container button', {hasText: option}).first().click();
+                await answerApplies(page);
                 const t = await trigger.evaluate(b => ({width: b.getBoundingClientRect().width, text: b.querySelector('p')!.clientWidth}));
                 widths.push(t.width);
                 const widest = Math.max(...list.map(o => o.scroll));

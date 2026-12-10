@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {launch, logEndRate} from '../../../../player/tests/browser/harness.ts';
+import {allowServerPort, launch, logEndRate} from '../../../../player/tests/browser/harness.ts';
 import {observe, readings} from '../../../../player/tests/harness/observer.ts';
 import type {PreviewApi, SeedCamera, ViewerMode} from '../harness/preview/page.tsx';
 
@@ -227,6 +227,7 @@ export class PreviewKit {
     async open(server: UiServer, cameras: SeedCamera[], o: OpenOptions = {}): Promise<PreviewWindow> {
         const {app, page} = await launch(path.join(this.root, 'recordings'), 'preview', o.env);
         this.apps.push(app);
+        await allowServerPort(app, server.port);
         const win = await wrap(app, page);
         await page.evaluate(opts => window.preview.start(opts), {port: server.port, cameras, viewer: o.viewer ?? null, gridHeight: o.gridHeight});
         return win;
@@ -240,6 +241,7 @@ export class PreviewKit {
                 {productThrottling: o.productThrottling ?? false}),
         ]);
         await page.waitForFunction(() => 'preview' in window);
+        await allowServerPort(first.app, server.port);
         const win = await wrap(first.app, page);
         await page.evaluate(opts => window.preview.start(opts), {port: server.port, cameras, viewer: o.viewer ?? null, gridHeight: o.gridHeight});
         return win;
