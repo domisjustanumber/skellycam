@@ -28,9 +28,12 @@
 ## Reason
 
 The user decided the lane (Q1484). The proof by the import graph, as in
-[ADR-KK0S](KK0S-choices-of-the-ui-clean-up-lane.md), keeps the deletion safe. The live
-`ServerConnectionStatus.tsx`, `RecordingPathTreeItem.tsx`, `WelcomeModal.tsx` and the menu (`toggle-theme`) give each
-control of the deleted files that a user can reach.
+[ADR-KK0S](KK0S-choices-of-the-ui-clean-up-lane.md), keeps the deletion safe. No deleted control was mounted, so a
+user loses nothing. The live `ServerConnectionStatus.tsx`, `RecordingPathTreeItem.tsx`, `WelcomeModal.tsx` and the
+menu (`toggle-theme`) give the connection controls, the folder pick, the language switch and the theme toggle. No
+live file gives these controls of the deleted files: the Donate button, the "Help translate" link, the switch of
+the translation indicator, the image scale slider, the typed base folder and the open-folder button of the path
+preview. The theme toggle is only in the Electron menu.
 
 ## Evidence
 
