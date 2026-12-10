@@ -170,6 +170,11 @@ export class UiServer {
     }
 }
 
+/** Let the pages of `app` reach `server` (ADR-8HHG). It takes a started UiServer, not a number: the only port that a
+ * test can allow is one that ui_server.py bound (the system chose it; never 53117). */
+const allowServer = (app: ElectronApplication, server: UiServer) =>
+    app.evaluate((_e, port) => (globalThis as never as {__harness: {allowServerPort(p: number): void}}).__harness.allowServerPort(port), server.port);
+
 /** One step of the clean-up with a time limit: at a time-out, `kill` ends the process and the log names the step
  * (specs/preview-4b.md 7.2, Q896). */
 async function limited(step: string, work: Promise<unknown>, ms: number, kill: () => void): Promise<boolean> {
@@ -227,6 +232,7 @@ export class PreviewKit {
     async open(server: UiServer, cameras: SeedCamera[], o: OpenOptions = {}): Promise<PreviewWindow> {
         const {app, page} = await launch(path.join(this.root, 'recordings'), 'preview', o.env);
         this.apps.push(app);
+        await allowServer(app, server);
         const win = await wrap(app, page);
         await page.evaluate(opts => window.preview.start(opts), {port: server.port, cameras, viewer: o.viewer ?? null, gridHeight: o.gridHeight});
         return win;
@@ -240,6 +246,7 @@ export class PreviewKit {
                 {productThrottling: o.productThrottling ?? false}),
         ]);
         await page.waitForFunction(() => 'preview' in window);
+        await allowServer(first.app, server);
         const win = await wrap(first.app, page);
         await page.evaluate(opts => window.preview.start(opts), {port: server.port, cameras, viewer: o.viewer ?? null, gridHeight: o.gridHeight});
         return win;

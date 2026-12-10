@@ -3356,6 +3356,9 @@ Other open points:
 - The cause of the 25.76 fps of the generic camera is not known.
 - Opens during control changes showed dips to 20 to 25 fps on the C930e and the Kiyo Pro in a few
   percent of opens in older data. The cause is not known.
+- After a live change to `focus: "auto"` (11.5.4), the close restore still writes `Set(Focus, before, Auto)` (11.5.3),
+  although the camera reads auto on already. The call is not necessary. A later product change can skip it
+  [ADR-01TC](../decisions/entries/01TC-t-cap-78-goes-back-to-auto-focus-for-a-camera-opened-with-auto-focus-on.md).
 
 - No test camera declares 29.97 fps. All four declare 30.00003 and 60.0002 fps (frame intervals
   333333 and 166666 in units of 100 ns) in the USB descriptors of the suite run of 2026-11-19

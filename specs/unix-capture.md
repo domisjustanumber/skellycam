@@ -1756,8 +1756,10 @@ The signal and the watch [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-thi
   `entry_point`) sets the start method `spawn` as its first action, before any `multiprocessing`
   object exists, on each system. Where `spawn` is the default (Windows, macOS) this changes nothing.
   The test session does the same in the root `conftest.py`, so the tests run as the app runs.
-- A host program owns the start method of its process. Nothing is decided for FreeMoCap: a change there
-  is a candidate of a wider review of FreeMoCap on Linux ([`open-work.md`](../decisions/open-work.md)).
+- A host program owns the start method of its process. FreeMoCap on Linux must set `spawn`. The user
+  decided this on 2026-12-09 (Q1400 of
+  [ADR-2BWG](../decisions/entries/2BWG-decisions-of-the-user-of-2026-12-09-q1382-to-q1403.md)). The change is
+  in FreeMoCap ([`open-work.md`](../decisions/open-work.md)).
 - The start of a camera process refuses the method `fork`. The user decided the refusal on Linux; the
   agent applies it on each system (with `fork` on macOS a fork of a process with threads is not safe
   either). The camera does not start:

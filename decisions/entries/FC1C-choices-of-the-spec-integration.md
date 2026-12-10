@@ -1,8 +1,17 @@
 # FC1C — Choices of the spec integration of 2026-11-20
 
-**Status:** proposed, 2026-11-20 (supervisor and agent).
-Accepted in part by [ADR-6YGH](6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md) on 2026-11-25: items 1 to 3, 5 to 12 and 14 to 19 (Q759 to Q762).
-Item 13 accepted by [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) on 2026-12-09 (Q1405).
+**Status:** absorbed into
+[`specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3`](../../specs/certify.md#certify-specification-what-a-certify-run-of-skellycam-measures-draft-3),
+[`specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label`](../../specs/camera-requests.md#camera-requests-of-2026-11-20-exposure-one-frame-rate-usb-link-label),
+[`specs/unix-capture.md#446-controls-m-15`](../../specs/unix-capture.md#446-controls-m-15),
+[`specs/unix-capture.md#463-failure-codes-and-call-names`](../../specs/unix-capture.md#463-failure-codes-and-call-names),
+[`specs/recorder.md#84-the-state-ended-with-an-error-added-on-2026-11-20`](../../specs/recorder.md#84-the-state-ended-with-an-error-added-on-2026-11-20),
+[`specs/recorder.md#122-test-list`](../../specs/recorder.md#122-test-list),
+[`specs/windows-capture.md#13-non-goals`](../../specs/windows-capture.md#13-non-goals),
+[`specs/windows-capture.md#71-detection-on-windows-d11`](../../specs/windows-capture.md#71-detection-on-windows-d11),
+[`specs/windows-capture.md#141-linux-and-macos-d46`](../../specs/windows-capture.md#141-linux-and-macos-d46),
+[`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list),
+2026-12-09 (commit to dom/answers-q1462; rule 6 of [ADR-J83M](J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) replaced item 4; N14 is void (Q617); [ADR-8KWZ](8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md) item 19 adds 5 s to the waits of item 6; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md); before, items 1 to 3, 5 to 12 and 14 to 19 by [ADR-6YGH](6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md) on 2026-11-25 and item 13 by [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) on 2026-12-09); was proposed, 2026-11-20 (supervisor and agent)).
 
 ## Decision
 

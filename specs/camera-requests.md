@@ -97,7 +97,9 @@ ADR-B4CD item 13]. **ui-manual** is a check that a person makes
 in the running app. **ui-browser** is a Playwright test of a component in a page of the player harness
 (`playwright.player.config.ts`, `npm run test:player:browser`). Its file is in `tests/browser/` of the
 folder of the component. It uses fake cameras in the store and no server
-[ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md). The harness page
+[ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md). It sends no request
+outside its harness: the page `camera-list` answers each server request with a fake answer, and the rule of
+`specs/player.md` 12.1 fails a test that sends one more [ADR-8HHG](../decisions/entries/8HHG-no-request-outside-the-browser-test-harness.md). The harness page
 `camera-list` copies the sidebar of the app: it mounts the real `CameraConfigSidebarPanel` in the panel group of
 `BasePanelLayout.tsx` (panel sizes 24 and 60, the same classes) and the wrappers of `LeftSidePanelContent.tsx`, not
 the whole app. A change of the panel sizes or of the wrappers in the app must also be made in the page. A test sets the

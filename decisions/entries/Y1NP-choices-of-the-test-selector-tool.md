@@ -1,6 +1,6 @@
 # Y1NP — Choices of the test selector tool
 
-**Status:** proposed, 2026-12-08 (agent: the Phase 3 lane of the test speed review).
+**Status:** accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md); commit to dom/answers-q1462; was proposed, 2026-12-08 (agent: the Phase 3 lane of the test speed review)). It stays accepted: only the code of `tools/select_tests.py` states items A, D, F and H and parts of items 1, C and E.
 
 ## Decision
 

@@ -1,6 +1,9 @@
 # SW0V — Choices of the apply-at-once lane
 
-**Status:** proposed, 2026-12-09 (agent, the lane dom/ui-apply-at-once; built on these choices).
+**Status:** absorbed into
+[`specs/camera-requests.md#18a-each-setting-applies-at-once`](../../specs/camera-requests.md#18a-each-setting-applies-at-once),
+[`specs/camera-requests.md#18b-the-order-of-the-requests-camera-safety`](../../specs/camera-requests.md#18b-the-order-of-the-requests-camera-safety),
+2026-12-09 (commit to dom/answers-q1462; was accepted, 2026-12-09 (user, Q1464 of [ADR-YJB5](YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md)); was proposed, 2026-12-09 (agent, the lane dom/ui-apply-at-once; built on these choices)).
 
 ## Decision
 
