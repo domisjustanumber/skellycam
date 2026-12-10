@@ -17,7 +17,7 @@ The rules:
 1. **Q1475.** The supervisor can run the certify focus step on real cameras while the user is away. The earlier
    rules stay: the cameras run one at a time, and each Kiyo Pro runs last
    ([ADR-NXJ2](NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md)). At a wedge, the supervisor logs it,
-   stops the hardware runs and tells the user. The user fixes the camera when he is back.
+   stops the hardware runs and tells the user. The user fixes the camera after the return.
 2. **Q1476.** The focus check "comes before" the push means three things: the focus branch is merged, it is green
    on fake cameras, and it ran one time on real cameras. The push and the move of the main folder wait for that
    run. The reason of the user: the first write to a real camera must not be on a pushed branch that freemocap
