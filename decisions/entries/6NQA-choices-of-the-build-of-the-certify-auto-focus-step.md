@@ -1,0 +1,51 @@
+# 6NQA — Choices of the build of the certify auto focus step
+
+**Status:** proposed, 2026-12-09 (agent; build lane of [ADR-C8GP](C8GP-choices-of-the-certify-auto-focus-check-spec.md)).
+
+## Decision
+
+The build of [`specs/certify.md`](../../specs/certify.md) 5.4.1 follows ADR-C8GP and
+[ADR-YTK3](YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md). These items are the places
+where 5.4.1 could not be built as written. 5.4.1 marks item n as [6NQA n]. ADR-C8GP is at its size limit, so these
+items are in this entry.
+
+1. `_drive` adds 120 s (`FOCUS_STEP_S`) to its deadline at each answer `True` to `begin("<label>:auto-off:af")`.
+   `_run` adds nothing for the planned rows.
+2. T-CERT-293 uses no cancel: step 5 gets no answer, so the label stays in `windows` and the OpenCV block runs.
+3. A camera that leaves in its own step: its B1 row is on a focus check, and its `live-at-close` is `not-run`
+   `prior-failure` or `prior-check-failed`, with no progress message.
+4. A camera that is not in the group (no status) gets `not-run` `prior-check-failed`. T-CERT-279 gives a camera the
+   state `too_slow` with a patch of the test.
+5. The fake source gets the knob `set_log`. The tests that read the close dict use PROCESS workers.
+6. The step writes no row for a camera that is wedged, that left, or that is not `ready` or `too_slow` (the first two
+   rows of the table of 5.4.1), and none after a camera leaves in its own step. `_fill` gives these checks the reason
+   of the camera (`prior-failure` or `prior-check-failed`), and `_not_reached` puts them in the `not-reached` row of
+   the camera [ADR-0Z6Q item 11].
+
+## Reason
+
+- Item 1: a static addition in `_run` moves the deadline of each full run with a planned row. The existing tests
+  `test_review_9` (`test_certify_review.py`) and T-CERT-164 (`test_certify_opencv_rate.py`) then fail: they stop a
+  full run at its deadline before the step. The camera safety stays: the time is added before the write.
+- Item 2: `_run` starts the OpenCV block only when the run has no stop (10.8), so a cancel never reaches it.
+- Item 3: the close step gave `pass` to `live-at-close` of a camera that left in the step. B1 gives one `fail` row,
+  and the later checks of the camera are `not-run`.
+- Item 4: `take_step` takes each camera that is not `ready` out of the group, and nothing later starts a rate check,
+  so no camera is `too_slow` at the step today. The status read raised `KeyError` for a camera out of the group.
+- Item 5: the lists of `FakeLog` are not visible across processes. With THREAD workers the last dict of a camera can
+  miss its close dict (seen in about 1 run of 3 in the tests; the cause is not proven: [NV]).
+- Item 6: own `not-run` rows with no progress message broke the existing tests T-CERT-93 (B1) and `test_review_1`.
+  They require one `not-reached` row for all the later checks of a failed camera. The reasons do not change.
+
+## Consequences
+
+- No product change in `skellycam/core/camera/` or `skellycam/core/camera_group/`.
+
+## Alternatives rejected
+
+- Item 1: a change of the two existing tests (rule Q912).
+- Item 4: a product rate check after a focus write, only to make a `too_slow` camera.
+
+## Open work
+
+[open-work.md](../open-work.md)

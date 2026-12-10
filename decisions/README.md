@@ -67,6 +67,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [YA3T](entries/YA3T-choices-of-the-kit-pull-to-d2c1daf.md) | Kit pull to d2c1daf: "Way of work" in `AGENTS.md` (lanes, permanent worktrees, camera-safety work), local "Worktrees" section out | none | proposed |
 | [SPZ0](entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md) | Q1428, Q1429, Q1458 lane: pin c6a0518, no `session:exit`, rows of a failed detection, both forms of step 2, the word `Mac` | `certify` | proposed |
 | [C8GP](entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md) | Certify auto focus check: two checks from one live write, the write conditions, the waits, the flag, the notice, the window that defers a stop | `certify` | proposed |
+| [6NQA](entries/6NQA-choices-of-the-build-of-the-certify-auto-focus-step.md) | Certify auto focus build: the deadline grows at each write, the live-at-close of a camera that left in its step, `set_log`, process workers for close dicts | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
