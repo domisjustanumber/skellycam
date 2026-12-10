@@ -1,6 +1,6 @@
 # SPZ0 — Choices of the camera-name order and plan total lane
 
-**Status:** proposed, 2026-12-09 (agent; waits for the user).
+**Status:** accepted, 2026-12-09 (user, Q1481 of [ADR-6KDS](6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md); commit to dom/answers-q1475; was proposed, 2026-12-09 (agent; waits for the user)). It stays accepted: no absorb document states the known limits of item 5 (`MAC Address Cam` gives `Mac built-in camera`) and of item 7b (U+00B4, U+2018, U+2032 and the grave accent as an apostrophe; a Unicode space in a possessive or a serial). `specs/certify.md` (section 0, 3.6.1, 9.4 and the test rows) states the other items.
 
 ## Decision
 
