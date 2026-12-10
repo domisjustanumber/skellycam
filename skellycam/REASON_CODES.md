@@ -110,6 +110,8 @@ item 15 of the FreeMoCap plan of commit `e18cc832` (freemocap ADR-3BJ7). The rul
 | `too-little-detail` | The image with auto focus on has too little detail to show a blur. | the image has too little detail to check focus |
 | `focus-step-stopped` | The auto focus step stopped at an earlier camera after a fault there. | the focus check stopped at an earlier camera |
 | `focus-before-unknown` | The run has no known state of focus from before the run, so the close cannot put focus back. | A note for the team: no row. |
+| `camera-wedged` | The camera hung, its process ended, or its open after the run failed (the cleanup row `release:<label>`). | stopped responding; unplug it and plug it in again |
+| `camera-not-restored` | A setting of the camera is not as it was before the run (the cleanup row `release:<label>`). | a setting was not put back after the check |
 | `<ExceptionClass>` | A step raised an exception of this class. The report never holds the message. | did not pass a check |
 
 ## Notice codes

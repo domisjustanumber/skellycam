@@ -20,7 +20,7 @@ import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid
+from skellycam.tests.certify.report_rules import assert_valid, reason_table
 
 RUN = "skellycam.core.certify.run"
 CATALOG = "skellycam.core.certify.catalog"
@@ -267,14 +267,15 @@ def test_t_cert_41_the_record_rule_and_a_damaged_file(tmp_path):
 
 def test_t_cert_30_each_code_is_in_the_reason_codes_file():
     """T-CERT-30, C 5.4: each reason code and each notice code that the code can give is in
-    `skellycam/REASON_CODES.md` with one sentence; each notice code has its text for the person."""
+    `skellycam/REASON_CODES.md` with one sentence; each notice code has its text for the person in the table "Notice
+    codes" (3.8 item 2: `camera-wedged` and `camera-not-restored` are also reason codes, with a row before it)."""
     catalog = product(CATALOG)
     text = (Path(product("skellycam").__file__).parent / "REASON_CODES.md").read_text(encoding="utf-8")
     missing = [code for code in catalog.REASON_CODES if f"| `{code}` |" not in text]
     assert not missing, missing
+    notices = reason_table("Notice codes")
     for code in catalog.NOTICE_CODES:
-        line = next(line for line in text.splitlines() if line.startswith(f"| `{code}` |"))
-        assert "Camera <name>" in line, line
+        assert "Camera <name>" in notices[code][-1], notices[code]
 
 
 # ---------------------------------------------------------------------------
