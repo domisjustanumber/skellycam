@@ -71,8 +71,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   order (item 1) waits for a camera check; the UI does not show the `start_failure` warning item. Not verified: real
   cameras, Linux, macOS, the installer build.
 - **The certify run of skellycam** (`specs/certify.md`). Open: the `not-run` `not-built` checks (status line); [NV]
-  of 10.8. Not decided: FC1C item 13
-  ([ADR-6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)).
+  of 10.8.
   - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built:
     `package.dependencies`. Not checked: C 5.6 and C 5.8
     for each check. The owner decides.
