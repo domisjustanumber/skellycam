@@ -2,6 +2,7 @@
 // (specs/camera-requests.md 0, 1.8, 2.10, 3.9). It mounts the real CameraConfigSidebarPanel in the sidebar of the app (the same panel group, sizes and
 // classes as BasePanelLayout.tsx), with fake detected cameras in the store of the app. It mounts no server
 // connection: the provider never connects. The tests call `window['camera-list']`.
+import '../../../../../player/tests/harness/no-network.ts';   // first: no request leaves the page (ADR-8HHG)
 import {createRef, useEffect} from 'react';
 import ReactDOM from 'react-dom/client';
 import {flushSync} from 'react-dom';
@@ -12,6 +13,7 @@ import '@/index.css';
 import i18n from '@/i18n/i18n';
 import {store} from '@/store';
 import {ServerContextProvider} from '@/services/server/ServerContextProvider';
+import {serverUrls} from '@/services/server/server-helpers/server-urls';
 import {RecordingGuardProvider} from '@/components/RecordingGuardProvider';
 import {CameraConfigSidebarPanel} from '@/components/camera-config-tree-view/CameraConfigSidebarPanel';
 import {SidebarPanel} from '@/layout/SidebarPanel';
@@ -33,6 +35,10 @@ export interface StartOptions {
     indexes?: Record<number, number>;  // T-REQ-129: the index of camera i in place of i
     framerate?: number;   // T-REQ-160: the desired rate of each detected camera, as a saved config gives it
 }
+
+// no server: a server URL that a missed fake answer sends to reaches nothing (RFC 2606: .invalid never resolves; ADR-8HHG)
+serverUrls.setHost('no-server.invalid');
+serverUrls.setPort(9);
 
 const NAMES = ['Logitech BRIO', 'Razer Kiyo Pro', 'HD Pro Webcam C920', 'USB Camera'];
 

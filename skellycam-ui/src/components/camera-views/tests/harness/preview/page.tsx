@@ -4,6 +4,7 @@
 // puts the PreviewTiles of the provider on `window.__previewTiles`. The page reads no canvas back: it gives
 // the outside observer the place of each tile from getBoundingClientRect() and canvasPoint (layout). The
 // tests call `window.preview`.
+import {allowServerOrigin} from '../../../../../player/tests/harness/no-network.ts';   // first (ADR-8HHG)
 import {useEffect, useState} from 'react';
 import ReactDOM from 'react-dom/client';
 import {Provider} from 'react-redux';
@@ -129,6 +130,7 @@ const preview = {
     /** Seed the camera list, mount, set the server host and port, then connect. */
     async start(options: StartOptions): Promise<void> {
         if (options.port === 53117) throw new Error('never the port of the product server');
+        allowServerOrigin(`http://${HOST}:${options.port}`);
         serverUrls.setHost(HOST);
         serverUrls.setPort(options.port);
         await i18n.changeLanguage('en');
