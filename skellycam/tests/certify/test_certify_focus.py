@@ -471,6 +471,33 @@ def test_t_cert_282_step_5_after_a_read_back_that_stays_auto(monkeypatch, tmp_pa
     assert rows_of(out.report, second) == [("not-run", "focus-step-stopped")] * 2
 
 
+def test_t_cert_282_b_step_5_after_an_error_in_step_4(monkeypatch, tmp_path):
+    """Safety property (b): an unexpected error in measure B, after the answered write: step 5 still sends
+    `focus: "auto"` before the close, the caller gets `"on"`, and then the error ends the session [6NQA 7]."""
+    measure, calls = SESSION.Session.measure, []
+
+    async def failing(session, unit):
+        calls.append(unit.label)
+        if len(calls) == 2:  # measure A is call 1; measure B is call 2
+            raise RuntimeError("an error in measure B")
+        return await measure(session, unit)
+    monkeypatch.setattr(SESSION.Session, "measure", failing)
+
+    def prepare(app, out):
+        close = app.manager.close_all_camera_groups
+
+        async def closing(*args, **kwargs):
+            out.watch.order.append(("close", None))
+            return await close(*args, **kwargs)
+        app.manager.close_all_camera_groups = closing
+    out = full_run(monkeypatch, tmp_path, [focus()], prepare=prepare)
+    label = out.labels[0]
+    kinds = [(kind, value) for kind, value in out.watch.order if kind in ("focus", "close")]
+    assert len(calls) == 2 and kinds[:2] == [("focus", {out.ids[0]: 30}), ("focus", {out.ids[0]: "auto"})], kinds
+    assert out.watch.on(label)
+    assert not [n for n in out.report.get("notices", []) if n["code"] == "camera-focus-off"]
+
+
 def test_t_cert_283_each_wait_just_under_its_limit(monkeypatch, tmp_path):
     """T-CERT-283: each frame wait and each apply just under its limit: the step ends within the sum of the limits
     plus 2 s, with no `timed-out`, and step 5 runs. The limits are scaled by 1/10 (0.5 s and 3.5 s) to keep the test
@@ -519,6 +546,41 @@ def test_t_cert_283_the_deadline_grows_for_each_camera_of_the_step():
     assert out.stop is None and session.acked == [True]
 
 
+class SlowProgress(RUN._Progress):
+    """The progress call of the first `running` message takes `delay` seconds (a slow UI)."""
+
+    def __init__(self, delay):
+        super().__init__(None, "full")
+        self.delay = delay
+
+    def send(self, kind, *args, **kwargs):
+        if kind == "running" and self.delay:
+            time.sleep(self.delay)
+            self.delay = 0
+        return super().send(kind, *args, **kwargs)
+
+
+def test_t_cert_283_a_deadline_that_passes_just_before_the_begin():
+    """The deadline passes in the progress call of `begin("<label>:auto-off:af")`: no answer True, no window, no
+    added time, and the time-out applies at once [6NQA 8]."""
+    session = Scripted([("begin", "cam.0:auto-off:af"), ("wait", 1.0), ("end", None)])
+    session.alive()
+    out = RUN._drive(session, {"cam.0:auto-off:af": None}, SlowProgress(0.4), RUN._Stops(None, None),
+                     time.monotonic() + 0.2, "timed-out")
+    assert True not in session.acked and out.windows == set() and out.pending == []
+    assert out.stop == "timed-out" and session.stops == ["grace"]
+
+
+def test_t_cert_283_a_repeated_begin_adds_no_time(monkeypatch):
+    """A second `begin` of the same `auto-off:af` does not grow the deadline again [6NQA 8]: with 0.5 s for each
+    camera, the time-out comes 0.5 s after the first deadline, not 1 s after it."""
+    monkeypatch.setattr(RUN, "FOCUS_STEP_S", 0.5)
+    session, out = drive([("begin", "c:auto-off:af"), ("begin", "c:auto-off:af"), ("fact", ("focus", ("c", "on"))),
+                          ("wait", 0.9), ("end", None)], limit=0.1)
+    assert session.acked[:2] == [True, True]
+    assert out.stop == "timed-out" and session.stops == ["grace"]
+
+
 # ---------------------------------------------------------------------------
 # T-CERT-288: the fact and the caller
 # ---------------------------------------------------------------------------
@@ -529,6 +591,7 @@ class Scripted:
 
     def __init__(self, script):
         self.events, self.acked, self.windows_at_ack, self.stops = queue.Queue(), [], [], []
+        self.put_at, self.stop_at = [], []  # (event, time) of each event; the time of each stop
         self.thread = threading.Thread(target=self._feed, args=(script,), daemon=True)
         self.started = False
 
@@ -541,6 +604,7 @@ class Scripted:
                 while not item[1]() and time.monotonic() < deadline:
                     time.sleep(0.01)
             else:
+                self.put_at.append((item, time.monotonic()))
                 self.events.put(item)
 
     def ack(self, ok):
@@ -549,6 +613,7 @@ class Scripted:
 
     def stop(self, mode="kill"):
         self.stops.append(mode)
+        self.stop_at.append(time.monotonic())
 
     def alive(self):
         if not self.started:
@@ -605,6 +670,8 @@ def test_t_cert_288_a_cancel_in_a_window_with_no_refused_begin():
                           ("end", None)], cause=_SetAfter(cancel, 0.2))
     assert out.stop == "cancelled" and session.stops[0] == "kill"
     assert out.windows == set()
+    on_at = next(t for event, t in session.put_at if event == ("fact", ("focus", ("c", "on"))))
+    assert session.stop_at[0] > on_at  # the kill waits for "on"
 
 
 class _SetAfter:

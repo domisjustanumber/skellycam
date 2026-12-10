@@ -549,8 +549,9 @@ def test_t_cert_14_native_jpeg(monkeypatch, tmp_path, level):
 
 def test_t_cert_153_the_quick_plan_leaves_out_the_six_full_checks():
     """T-CERT-153, 3.6.1 (Q902): on each backend the camera checks of the quick plan are those of the full plan less
-    the six of Q593 and less the clock checks that quick does not have (10.6), in the same order; `details.not_built`
-    names none of the six, in either level."""
+    the six of Q593, less the clock checks that quick does not have (10.6), and on `media-foundation` less
+    `auto-off:af` and `control:autofocus` (5.4.1, full only; Q1480), in the same order; `details.not_built` names none
+    of the six, in either level."""
     catalog = product(CATALOG)
     label = "cam.x.0001-0002.0"
     units = [(label, (640, 480, 30.0), "C")]
@@ -559,9 +560,11 @@ def test_t_cert_153_the_quick_plan_leaves_out_the_six_full_checks():
             return [n.split(":", 1)[1] for n, _ in catalog.planned_checks(level, units, backend)
                     if n.startswith(label + ":")]
         clock = catalog.CLOCK if backend == "media-foundation" else ()
+        focus = ("auto-off:af", "control:autofocus") if backend == "media-foundation" else ()
         quick, full = camera("quick"), camera("full")
         assert set(FULL_ONLY) <= set(full), backend
-        assert quick == [n for n in full if n not in FULL_ONLY and n not in clock], backend
+        assert set(focus) <= set(full) and not set(focus) & set(quick), backend
+        assert quick == [n for n in full if n not in FULL_ONLY and n not in clock and n not in focus], backend
         for level in ("quick", "full"):
             assert not set(FULL_ONLY) & set(catalog.not_built(level, units, backend)["camera"]), (backend, level)
 

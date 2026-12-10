@@ -617,6 +617,7 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
     stopped = False
     deadline = [deadline]  # 5.4.1: it grows for each camera of the auto focus step
     held_at = [None]  # the time at which the caller saw a cause in a window
+    granted = set()  # the labels whose af begin added FOCUS_STEP_S
 
     def hold(cause):
         nonlocal deferred
@@ -635,7 +636,7 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
                 return
             current, out.current = out.current, value
             reporter.send("running", rows, step=value)
-            cause = stops.cause() or (over if out.windows and time.monotonic() > deadline[0] else None)
+            cause = stops.cause() or (over if time.monotonic() > deadline[0] else None)  # a passed deadline: no window
             if cause is not None and out.windows:  # 5.4.1 item 3: held, the check does not start
                 hold(cause)
                 out.current, out.refused = current, True
@@ -646,8 +647,11 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
                 return
             out.pending.append(value)
             if value.endswith(":" + catalog.FOCUS[0]):  # 5.4.1 item 1: the window is open when the answer leaves
-                out.windows.add(value.split(":", 1)[0])
-                deadline[0] += FOCUS_STEP_S
+                label = value.split(":", 1)[0]
+                if value in rows and label not in granted:  # a repeated begin does not grow the deadline
+                    granted.add(label)
+                    deadline[0] += FOCUS_STEP_S
+                out.windows.add(label)
             session.ack(True)
         elif kind == "done" and (out.stop is None or before_stop):  # C 2.4: a check that had ended keeps its result
             rows[value["name"]] = value

@@ -990,15 +990,20 @@ class Session:
             self.done(row(af, "fail", "auto-not-off" if focus.get("auto") else "readback-differs", module,
                           focus_value=focus_value, readback_auto=focus.get("auto"), readback_value=focus.get("value")))
             self.focus_stopped = True
-        sharpness_off = None
+        sharpness_off = error = None
         if passed:  # steps 3 and 4: settle, then measure B (a stop cause waits for their end)
-            await self.next_frames(unit, FOCUS_FRAMES, FOCUS_FRAMES)
-            self.step_scan(unit, autofocus)
-            if not self.gone(unit):
-                sharpness_off, _ = await self.measure(unit)
+            try:
+                await self.next_frames(unit, FOCUS_FRAMES, FOCUS_FRAMES)
                 self.step_scan(unit, autofocus)
+                if not self.gone(unit):
+                    sharpness_off, _ = await self.measure(unit)
+                    self.step_scan(unit, autofocus)
+            except Exception as caught:  # step 5 still runs after the answered write; the error goes on after it
+                error = caught
             if self.gone(unit):
                 self.focus_stopped = True
+                if error is not None:
+                    raise error
                 return
         # step 5: the restore at once
         on = False
@@ -1018,6 +1023,8 @@ class Session:
             self.fact("focus", (label, "on"))
         else:
             self.focus_stopped = True
+        if error is not None:
+            raise error
         if refused:
             raise Stopped()
         if autofocus in self.results:

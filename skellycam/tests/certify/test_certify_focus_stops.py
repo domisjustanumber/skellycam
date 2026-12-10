@@ -104,9 +104,9 @@ def row_of(report, name):
 
 
 def assert_valid_report(report):
-    """`assert_valid`, with one known exception. After a stop of `STOPS` (a cancel or an abandon), `_run` computes no
-    gate rows, so a `full` summary item names a gate row `not-run` `cancelled`, and the validator refuses it ("is not
-    a roll-up check"). This comes from the code before the auto focus step: each cancelled `full` run has it.
+    """`assert_valid`, with one known exception: the validator refuses a cancelled `full` run ("is not a roll-up check").
+    The cause (proved on 2c11faeb0, before this step): after a stop `_computed_rows` does not run, but `_summary`
+    still sets `item["gate"]`, so the summary names a gate row `not-run` `cancelled` (decisions/open-work.md).
     shortcut: this test file skips only that one problem, and only on such a gate row; remove the skip when the
     product or the validator changes."""
     checks = by_name(report)
