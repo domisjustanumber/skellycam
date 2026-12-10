@@ -149,6 +149,15 @@ A marker gives the condition under which a test runs, for example `pace`, `captu
 `capture_local`, `camera_hardware`, `ring_slow` or `recorder_slow`. The list `markers` in
 `[tool.pytest.ini_options]` of `pyproject.toml` gives each marker and its condition.
 
+<!-- kit:tests -->
+### Tests
+
+A test never sends a request to the port of a real service on the machine.
+A test harness blocks each network request by default.
+It allows only a server that the test started on a port that the system chose.
+A blocked request fails the test.
+<!-- /kit -->
+
 ## 4. Project Rules
 
 Pin each Python package, npm package, git revision, CI action and toolchain to one exact version.
@@ -296,6 +305,14 @@ When the repository has a `research/` module, these rules also apply:
 
 `uv run pytest tools/tests` checks the markers and the bibliography files.
 <!-- /kit -->
+
+### Lists of the open-work move-out
+
+The move-out rule of the skill [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md#rules) moves
+an item to a list of the spec that owns it. A list is a section of that spec whose heading names its kind: not
+built, not verified (or unverified) or weak points, for example `specs/certify.md` 22.1 to 22.3,
+`specs/frame-ring.md` 13 and `specs/preview.md` 12.2 and 12.3. A spec with no such list gets it as a subsection of
+a last section "Not built, not verified, weak points", as in `specs/certify.md` 22.
 
 ## 6. Git Rules
 
