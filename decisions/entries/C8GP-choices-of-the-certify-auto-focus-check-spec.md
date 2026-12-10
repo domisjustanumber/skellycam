@@ -1,6 +1,6 @@
 # C8GP — Choices of the spec of the certify auto focus check
 
-**Status:** proposed, 2026-12-09 (agent; design lane of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and 5; fix rounds 1 and 2 after the design reviews).
+**Status:** proposed, 2026-12-09 (agent; design lane of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and 5; fix rounds 1 to 3 after the design reviews).
 
 ## Decision
 
@@ -33,43 +33,43 @@ holds the other choices. [`specs/certify.md`](../../specs/certify.md) 5.4.1 mark
 14. The stop rule cites ADR-JHK0 rule 8 as an analogy only.
 15. The table of the state after each end. 16. About 11 s for each camera with a write. 17. The `risks` sentence.
 18. The record of checked models does not read either check.
-19. The window of rule 2 of ADR-YTK3: the event `("focus-window", "open" | "poll" | "closed")` with a
-    `True`/`False` answer, in `_well_formed`, not in `FACTS` or `pending`. The write waits for the answer to
-    `"open"`. In the window the caller answers `False` with no kill; the session then runs step 5.
+19. The window of rule 2 of ADR-YTK3: the write comes after the answer `True` to `begin` of `auto-off:af`; the
+    fact `("focus", (label, "written" | "on"))`. While a label has `"written"` and no `"on"`, the caller holds a
+    stop as after `closing` and answers `begin` `False`; such a label counts as running for phase G.
 20. A failed check of the step does not block (11.3). An `open-failed` or a `timed-out` does not fail no-hang.
 21. A time-out of `full` in the window waits as a cancel does. A Ctrl-C with no handler cannot wait.
-22. `FOCUS_RESTORE_LIMIT_S` is 21 s from the cause (a write in its apply, then step 5), not 11 s.
-23. After step 5 the session goes to the close of the group (N3), not to a kill.
+22. `FOCUS_RESTORE_LIMIT_S` is 21 s from the cause (a write in its apply or steps 3 and 4, then step 5).
+23. After a refused `begin` and step 5 the session goes to the close (N3); the end is clean. `"on"` after the
+    close needs `t_close_ms`, `restore_ok` not null and `focus_auto` true.
 24. After `open-failed` or `timed-out` in step 2 or 5: `camera-not-restored` unless the close dict gives
     `restore_ok` and `focus_auto` true.
 
 ## Reason
 
-- Item 1: a failed write and a blur are two tests (3.3). GXE9 says that the certify lane must change
-  `auto-off:af`.
-- Item 3: B1 must not put a fault of another camera on a focus check that wrote nothing.
+- Item 1: a failed write and a blur are two tests (3.3).
+- Item 3: B1 must not blame a focus check that wrote nothing.
 - Item 5: with `auto_supported` not true the product makes no call for `"auto"` (`camera_loop.py`, the live change
-  of "auto"), so step 5 could not restore. The "before" read keeps the rule of Q1423 for a camera that a person
-  changed during the run.
+  of "auto"), so step 5 could not restore.
 - Item 7: auto focus moves the lens (ADR-01TC). A status after a write error can be older than the write.
 - Item 8: the control thread makes a read (up to 5 s) and a set (up to 5 s) one after the other, so a short wait
   gives a false `timed-out`. A cancel of the apply leaves an untested state.
 - Item 9: a C far from A shows a hunting lens or a moved scene.
 - Item 12: `_session_child` of `run.py` gives no `restore_store`.
-- Item 19: a stop must reach the session between its calls, with no kill, and no cause may come between the
-  answer and the write. An unknown kind is `bad-output` today, and `running` reads `pending`.
+- Item 19: `begin` is already an answered question with the label, so a stop before its answer means no write.
+  A refused `begin` leaves nothing in `pending`, so the window must count as running. Three rounds showed that an
+  answered event with polls is too complex.
 - Item 20: they are not in `HANG_REASONS` (`catalog.py`).
 - Items 21, 22: camera safety. A kill in the window can leave auto focus off. The user named only a cancel and
   "about 10 s" (Q1469); both items are questions for the user.
-- Item 23: the close restores each control of each camera; a kill restores none.
+- Item 23: the close restores each control; a kill restores none. Media Foundation refreshes `focus_auto` only
+  after a finished set, so a dict after a hang is stale.
 - Item 24: the camera is in `left`, so `late_codes` skips it, and `restore_ok` can be missing.
 
 ## Points for the audit of Q1460 (ADR-4E3A rule 8)
 
 - A camera with no auto focus gets two `not-run` rows. C 5.8 rule 1 asks for no row, but the plan cannot know the
   focus before the open, and `total` must be exact (ADR-ZP56).
-- `control:autofocus` "passes when it measured" (Q1422) and cannot fail on a blur. C 5.1 has `record-only` for a
-  check that only records facts.
+- `control:autofocus` passes when it measured (Q1422); C 5.1 has `record-only` for that.
 - C 5.6 item 5: "the check puts back each thing that it changed". A kill of the tree, a hang or a failed restore
   can leave auto focus off; the notice tells the person.
 - `focus_read_true` beside its inputs breaks C 5.8 rule 6 (the user asked for it).

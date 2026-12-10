@@ -12,8 +12,8 @@ and 5. The Evidence section gives each question word for word. The rules say onl
 1. **Q1468.** A clear notice is enough for now: "auto focus is still off; press Auto in the Focus row, or replug".
    The restore record on disk for certify is later work.
 2. **Q1469.** A cancel in that window may first switch auto focus on again (at most about 10 s), and only then
-   stop. The close of a camera group already works this way. It bends the contract rule "stop at once" by a few
-   seconds to leave the camera as found.
+   stop. The close of a camera group already works this way. The recommendation of the question is in the
+   Evidence section; it is not part of the answer.
 3. **Q1470.** A hang (not a blur) at the focus write fails the no-hang gate of the model, because the UI focus
    slider makes the same call. A blur never blocks; a hang does.
 4. **Q1471.** The check runs in the open session at the end of the `full` run, with no extra camera open. It
