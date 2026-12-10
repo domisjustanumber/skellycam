@@ -24,8 +24,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - The BGR read at 1080p misses its target (p99 3.13 to 4.05 ms, target 3 ms). The user decided on 2026-11-19
     that the reader does not change in phase 2. A read into a reader buffer waits for the first BGR consumer.
   - Fact, 2026-11-18: the four-camera timing of step 2a ([evidence](evidence/four-camera-timing-of-step-2a-20261118.md)).
-  - T-RING-49 (optional four-camera smoke test) is not written; the user runs it with cameras.
-  - T-RING-34 (Apple Silicon) waits for the certify suite, not a run by hand (item 67).
   - M4 and M8 of 11.3 come before a performance number is fixed. Open questions: section 13.
 - **Phase 3 (Windows native capture)** ([ADR-2GS1](entries/2GS1-step-3a-choices-of-the-capture-code-and-its-fixes.md),
   `specs/windows-capture.md`).
@@ -69,47 +67,24 @@ task. Delete an item when its work is done. The PR that closes an item records t
   [ADR-4HNY](entries/4HNY-missing-frames-m1-to-m10-and-player-decisions-l1-to-l8.md)).
 - **Option B for the take files of the player** (Y2 of [ADR-J2BQ](entries/J2BQ-phase-6-player-decisions-y1-to-y7.md)):
   `specs/player.md` 14.4 states the work and the measured gap.
-- **Phase 4 (live preview).** Open: M-PRV-4 on Linux
-  ([ADR-HDC9](entries/HDC9-measurements-m-prv-1-to-m-prv-5-of-the-preview-sender.md)).
 - **The `sfn26` integration** ([ADR-6T78](entries/6T78-choices-of-the-sfn26-integration.md)): the DirectShow open
   order (item 1) waits for a camera check; the UI does not show the `start_failure` warning item. Not verified: real
   cameras, Linux, macOS, the installer build.
 - **The certify run of skellycam** (`specs/certify.md`). Open: the `not-run` `not-built` checks (status line); [NV]
   of 10.8. Not decided: FC1C item 13
-  ([ADR-6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)). Q941
-  ([ADR-6PJ2](entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority: measure the wait of
-  quick for the hash set (3.6.1), then remove it.
-  Q776 ([ADR-N6X6](entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4): move the fake
-  source into the package, build `self:server-gone`, `self:crash-take` and `self:hang-100ms`, write T-CERT-25, 64.
-  - Not built: steps 5 to 14 of the build order 3.6.7, the report fields
-    ([ADR-F6C3](entries/F6C3-decisions-of-the-user-on-the-certify-report-fields.md)) and the report shape
-    ([ADR-H2A0](entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md),
-    [ADR-BW5M](entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps 5 and 8
-    are built in part (3.6.7). Open points: 3.6.14 (Q1177).
+  ([ADR-6YGH](entries/6YGH-acceptance-of-the-as-built-choices-of-fix-lanes-4-and-5-and-of-certify.md)).
   - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built:
     `package.dependencies`. Not checked: C 5.6 and C 5.8
     for each check. The owner decides.
-  - `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code
-    makes `group:take-300:*`. The code is behind the spec; the spec does not mark it not built (2026-12-08).
   - FreeMoCap and the skellycertify contract must learn `opencv_checks`
     ([ADR-V87Y](entries/V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)).
-    After 2.0.0 pre: the native control tests of `full` (5.4).
-  - T-CERT-218 on macOS is not verified (the macOS jobs run only on a PR (`test.yml`) or by hand). Low review
-    points: on Linux and macOS, assert the close count and that the kept process still runs at the return; `_kill`
-    in `run.py` catches only `NoSuchProcess`.
-  - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
-    `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
   [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)). Open: the record-only check
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
-  T-CERT-146 needs the contract file in the tests. Low review findings:
-  lines 181 and 188 of `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M
-  decided it); `known_cameras()` caches `{}` after a read error until the process ends.
+  T-CERT-146 needs the contract file in the tests.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
-  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)). Code: `git` as a resolved path on
-  Windows (L1); `_call` can leak its first temporary file (L5); four flags have only the exact-argument test
-  (T-CERT-198, 208).
+  [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)).
   Owed outside: `freemocap/skellycam` (Q1196), `package.tree_rule` (Q1193); freemocap takes the kit units;
   freemocap, skellyforge, skellysync, skellylogs take the line-ends block (Q1188); the other sibling repos wait
   (Q1190). Here: tester steps in the docs (Q1185). [NV]: 3.5.16.

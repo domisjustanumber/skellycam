@@ -1051,6 +1051,8 @@ Not verified [NV]:
 - Whether the log level of OpenCV 5.1.0 silences the warnings of libjpeg.
 - Slot size above 1080p; decode speed on Linux, macOS and other CPUs.
 - That `perf_counter_ns` is system-wide on macOS.
+- T-RING-34 (Apple Silicon) waits for the certify suite, not a run by hand (item 67).
+- T-RING-49 (optional four-camera smoke test) is not written; the user runs it with cameras.
 
 Conflicts between the sources, and how this spec resolves them:
 
