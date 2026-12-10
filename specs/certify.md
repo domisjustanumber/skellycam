@@ -6360,17 +6360,13 @@ example `modified-tree` in a source checkout, does not change the code.
 4. The Ctrl-C of a console also goes to each process of that console (9.3) [NV on Linux and macOS: the terminal sends
    `SIGINT` to each process of the foreground process group]. These are the facts of the code today:
    - Each camera process ignores `SIGINT` and `SIGBREAK` (`skellycam/core/ipc/process_management/managed_worker.py`).
-   - The session child (`_session_child`) does not ignore them. It catches the `KeyboardInterrupt` as a fault of the
-     session, calls `registry.shutdown_all()` and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end`
-     before it reads the cancel, the stop is `crashed`, not `cancelled`. The report can then blame the running check
-     with `fail` `crashed`, and phase G uses the limit of 20 s for each camera.
-   - The phase G child (`_recheck_child`) does not ignore them. A Ctrl-C during phase G stops its open or its set of
-     the controls. The child then answers `replug`, so the camera gets `camera-wedged` and its notice, also when it is
-     not wedged. Its controls can stay changed.
+   - The session child (`_session_child`), the phase G child (`_recheck_child`) and the OpenCV probe child
+     (`_opencv_child`) ignore them as the first statement of the target (`skellycam/core/certify/children.py`). The
+     bounded children of the run ignore them too. Thus a Ctrl-C stops the run only through the `cancel` of the
+     command (9.3.1 rules 1 and 2, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)).
 
-   The command does not change this. The fix is its own camera-safety lane (`dom/certify-ctrlc`), with a design
-   review and mutation runs. The fix comes first: the command merges only after the fix is merged. Both lanes can be
-   built at the same time [U Q1351].
+   The fix was its own camera-safety lane (`dom/certify-ctrlc`), with a design review and mutation runs. It merged
+   before the command [U Q1351].
 5. Another signal, for example `SIGTERM`, keeps its default action. The session child then sees that its caller
    ended. It closes its camera group within 15 s, and the close restores each camera (2.1, `_watch_caller`).
 
@@ -6458,7 +6454,7 @@ Each item is word for word.
   [ADR-BW5M](../decisions/entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Steps
   5 and 8 are built in part (3.6.7). Open points: 3.6.14 (Q1177).
 - `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code makes
-  `group:take-300:*`. The code is behind the spec; the spec does not mark it not built (2026-12-08).
+  `group:take-300:*`. The code is behind the spec; 2.4 does not mark it not built (2026-12-08). This list marks it.
 - After 2.0.0 pre: the native control tests of `full` (5.4).
 
 ### 22.2 Not verified
@@ -6471,7 +6467,7 @@ Each item is word for word.
   at the return; `_kill` in `run.py` catches only `NoSuchProcess`.
 - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
   `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
-- **Camera names of 9.4.** Low review findings: lines 181 and 188 of
+- **Camera names of 9.4.** Low review findings: lines 213 and 220 of
   `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M decided it);
   `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16). Code: `git` as a resolved path on Windows (L1); `_call`
