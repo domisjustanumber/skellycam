@@ -51,6 +51,8 @@ GRACE_S = 12.0  # 9.3: after a time-out, the camera processes get this long to f
 EXIT_LIMIT_S = 5.0
 ACK_POLL_S = 1.0  # the session child looks for a dead caller at least this often
 CALLER_GONE_CLOSE_S = 15.0  # the session child closes its group within this time after its caller died
+FOCUS_RESTORE_LIMIT_S = 23.0  # 5.4.1: a stop cause in a window of the auto focus step waits at most this long
+FOCUS_STEP_S = 120.0  # 5.4.1, 9.3: the time limit of the session grows by this for each camera of the step
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
 # 9.3: the product closes the camera processes one after the other: a join of 3 s, a terminate and 3 s, a kill and 2 s
 CLOSE_BASE_S, CLOSE_PER_CAMERA_S = 5.0, 8.0
@@ -151,6 +153,15 @@ class _Context:
     def unit_specs(self):
         return [(c["label"], c["base"], c["module"]) for c in self.units]
 
+    def kiyo_labels(self):
+        """5.4.1: the Kiyo Pros, whose focus rows come last."""
+        return tuple(c["label"] for c in self.units if catalog.kiyo_pro(c["raw"]))
+
+
+def _focus_rows(names) -> int:
+    """The count of the planned `<label>:control:autofocus` rows (5.4.1)."""
+    return sum(1 for name in names if name.endswith(":" + catalog.FOCUS[1]))
+
 
 def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=camera_checks.EVIDENCE_PATH,
          os_key=None, abi=None, private_terms=None, opencv=None, opencv_checks=False) -> dict:
@@ -163,7 +174,8 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
     context = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms)
     # 9.1 [U Q1458]: a quick run with no camera to check checks nothing (C 2.7)
     checks = [] if _nothing_to_check(level, context) else [
-        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend)]
+        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels())]
+    focus = _focus_rows(checks)
     opencv_units = []
     if block:
         _, found = _opencv_devices(backend, devices, opencv, _Stops(None, None))
@@ -173,14 +185,15 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
     unchecked = [dict(label=m["units"][0]["label"], name=m["module"], device=m["device"])
                  for model, m in context.models.items()
                  if not m["units"][0]["checked"] and m["units"][0]["evidence"] != "verified"]
-    risks = [] if level == "quick" else [catalog.RISK] + ([catalog.RISK_MACOS] if backend == "avfoundation" else [])
+    risks = [] if level == "quick" else [catalog.RISK] + ([catalog.RISK_FOCUS] if focus else []) + (
+        [catalog.RISK_MACOS] if backend == "avfoundation" else [])
     systems = camera_checks._read(evidence_path, "systems", lambda data: data.get("schema") == 1)
     system = next((r for r in reversed(systems) if (r.get("os_key"), r.get("backend")) == (context.os_key, backend)
                    and r.get("state") in ("verified", "known-bad")), None)
     return {
         "package": "skellycam",
         "kind": level,
-        "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models))
+        "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models), focus)
         + catalog.OPENCV_SECONDS * len(opencv_units),
         "total": len(checks),  # 3.6.1 [U Q1429, C 2.6]: exact; no row that only an event writes (`session:exit`)
         "risks": risks,
@@ -195,8 +208,15 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
             "system_evidence": system["state"] if system else "unknown",
             "virtual": context.virtual,
             "checks": checks,
+            **_limits(focus),
         },
     }
+
+
+def _limits(focus) -> dict:
+    """3.6.3 `details.limits`: the limits of the auto focus step when a row of it is planned (5.4.1)."""
+    return {"limits": dict(sharpness_floor=catalog.SHARPNESS_FLOOR,
+                           sharpness_ratio_min=catalog.SHARPNESS_RATIO_MIN)} if focus else {}
 
 
 # ---------------------------------------------------------------------------
@@ -560,12 +580,17 @@ class _Driven:
     pending: list  # each check that started and has no result, in order
     closing: bool = False  # the session started the close of its group
     clean: bool = False  # the session closed its group itself and ended: the close restored each camera
+    # 5.4.1: the labels whose auto focus can be off (the answer True to `begin("<label>:auto-off:af")`, no "on" yet),
+    # and whether the caller refused a `begin` in such a window
+    windows: set = dataclasses.field(default_factory=set)
+    refused: bool = False
 
 
 RESULTS = ("pass", "fail", "not-run", "record-only")  # C 3.4
 _PAIR = lambda item: isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str)  # noqa: E731
 FACTS = {"closing": lambda item: item is None, "touched": lambda item: isinstance(item, list),
-         "before": _PAIR, "release": _PAIR, "prior": _PAIR}
+         "before": _PAIR, "release": _PAIR, "prior": _PAIR,
+         "focus": lambda item: _PAIR(item) and item[1] == "on"}  # 5.4.1
 
 
 def _well_formed(event, rows) -> bool:
@@ -585,22 +610,44 @@ def _well_formed(event, rows) -> bool:
 
 
 def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_BASE_S) -> _Driven:
-    """Serve the session until its end, a stop of the caller or the end of the time (9.3)."""
+    """Serve the session until its end, a stop of the caller or the end of the time (9.3). A stop cause in a window of
+    the auto focus step is held (5.4.1, "The caller"): it applies when the windows are empty and no `begin` was
+    refused in them, at `closing` (then the close rule N3), or `FOCUS_RESTORE_LIMIT_S` after the cause."""
     out = _Driven(None, None, None, dict(touched=[], before={}, release={}, prior={}), [])
     stopped = False
+    deadline = [deadline]  # 5.4.1: it grows for each camera of the auto focus step
+    held_at = [None]  # the time at which the caller saw a cause in a window
+
+    def hold(cause):
+        nonlocal deferred
+        deferred = cause
+        if held_at[0] is None:
+            held_at[0] = time.monotonic()
 
     def handle(kind, value, *, before_stop):
         if kind == "begin":
             if out.stop is not None:
                 session.ack(False)
                 return
-            out.current = value
+            if deferred is not None and (out.windows or out.refused):  # a held stop: no check starts
+                out.refused = True
+                session.ack(False)
+                return
+            current, out.current = out.current, value
             reporter.send("running", rows, step=value)
-            cause = stops.cause()
+            cause = stops.cause() or (over if out.windows and time.monotonic() > deadline[0] else None)
+            if cause is not None and out.windows:  # 5.4.1 item 3: held, the check does not start
+                hold(cause)
+                out.current, out.refused = current, True
+                session.ack(False)
+                return
             if cause is not None:  # a stop during the progress call: the check does not start
                 out.stop = cause
                 return
             out.pending.append(value)
+            if value.endswith(":" + catalog.FOCUS[0]):  # 5.4.1 item 1: the window is open when the answer leaves
+                out.windows.add(value.split(":", 1)[0])
+                deadline[0] += FOCUS_STEP_S
             session.ack(True)
         elif kind == "done" and (out.stop is None or before_stop):  # C 2.4: a check that had ended keeps its result
             rows[value["name"]] = value
@@ -615,6 +662,8 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
                 out.facts["touched"] += item
             elif name in ("before", "release", "prior"):
                 out.facts[name].setdefault(item[0], item[1])
+            elif name == "focus":
+                out.windows.discard(item[0])
 
     last_seen = 0.0
     closing_at = [None]
@@ -622,9 +671,12 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
     heard = False  # 9.3.1 rule 5: a message came from the session child
     while True:
         if out.stop is None:
-            cause = stops.cause() or (over if time.monotonic() > deadline else None)
+            cause = stops.cause() or (over if time.monotonic() > deadline[0] else None)
             if cause is not None and closing_at[0] is not None and time.monotonic() < closing_at[0] + close_limit_s:
                 deferred = cause  # N3: never kill a camera in the middle of its restore; wait for the close
+            elif cause is not None and closing_at[0] is None and (out.windows or out.refused) and (
+                    held_at[0] is None or time.monotonic() < held_at[0] + FOCUS_RESTORE_LIMIT_S):
+                hold(cause)  # 5.4.1: step 5 turns auto focus on again first
             elif cause is not None:
                 out.stop = cause
         if out.stop is not None and not stopped:
@@ -847,11 +899,13 @@ def _opencv_keep(cameras, context):
     return lambda label, device: label in named or device.camera_id in native
 
 
-def opencv_skip(native_units, release, stalled=()):
+def opencv_skip(native_units, release, stalled=(), windows=()):
     """2.3: a camera that wedged in the session is never opened again (Q1084); a camera that stalled in the session
-    (`stalled`, its labels) counts as wedged too (G770). With such a camera, an OpenCV camera with no sure match (its
+    (`stalled`, its labels) counts as wedged too (G770), and so does a camera whose window of the auto focus step is
+    still open (`windows`, 5.4.1 item 9). With such a camera, an OpenCV camera with no sure match (its
     `camera_id` is no camera of the session) is skipped too when it has the model of that camera or no USB ids."""
-    wedged = [u for u in native_units if release.get(u.label) == "camera-wedged" or u.label in stalled]
+    wedged = [u for u in native_units if release.get(u.label) == "camera-wedged" or u.label in stalled
+              or u.label in windows]
     ids, models = {u.camera_id for u in wedged}, {catalog.device_key(u.device) for u in wedged}
     known = {u.camera_id for u in native_units}
 
@@ -1334,7 +1388,8 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
     # 9.1 [U Q1458]: with no camera to check, quick writes no row; a failed or stopped detection is an event and keeps
     # its rows, so the report tells why no camera was found (3.6.1)
     nothing = _nothing_to_check(level, context) and (detect_row is None or detect_row["reason"] == "not-built")
-    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend)
+    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels())
+    out["focus"] = _focus_rows(name for name, _ in planned)
     opencv_row, opencv_units = None, []
     if block and not busy:
         reporter.send("running", out["rows"], step=catalog.OPENCV_DETECT)
@@ -1393,7 +1448,8 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
         before = {unit.camera_id: facts["before"][unit.label] for unit in units if unit.label in facts["before"]}
         block_cleanup, block_notices = opencv_block(opencv_units, backend, opencv, stops, reporter, rows, before,
                                                     source_factory, manager,
-                                                    skip=opencv_skip(units, facts["release"], _stalled(rows, units)),
+                                                    skip=opencv_skip(units, facts["release"], _stalled(rows, units),
+                                                                     driven.windows if driven else ()),
                                                     mapped={unit.camera_id: unit.label for unit in units},
                                                     release=facts["release"])
         stop = stops.cause()
@@ -1402,9 +1458,7 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
     if driven is not None and stop in ("crashed", "timed-out", "bad-output"):
         _blame(rows, modules, driven, units, session.exit_code())
     # N2: a camera with a step running at the stop can be in a hang that the product has not yet declared
-    running = set() if driven is None or driven.clean else {
-        label for name in driven.pending for label in ([_unit_of(name, units)] if _unit_of(name, units) else
-                                                        [unit.label for unit in units])}
+    running = _running(driven, units, facts["touched"])
     computed = {name for name in rows if name.endswith(":units") or ":gate" in name}
     filled = _fill(rows, modules, context, level, stop, facts["prior"], skip=computed)
     _not_reached(rows, context, reporter.named, filled)
@@ -1415,6 +1469,10 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
     clean = driven is not None and driven.clean
     _phase_g(context, units, facts, stop, judged - running, clean, source_factory, manager, out["cleanup"],
              out["notices"])
+    names = {c["label"]: c["name"] for c in context.cameras}
+    for unit in units if driven is not None else ():  # 5.4.1 [U Q1468]: auto focus can still be off
+        if unit.label in driven.windows:
+            out["notices"].append({"code": "camera-focus-off", "values": {"camera": names[unit.label]}})
     out["cleanup"] += block_cleanup
     out["notices"] += block_notices
     if stops.cause() == "abandoned":  # N5: an abandon that came late still stops each store of a result
@@ -1429,6 +1487,17 @@ def _run(out, level, reporter, stops, cameras, devices, manager, source_factory,
     except Exception as error:  # C 2.5: a failed cleanup step is a row, and the report still returns
         logger.exception("certify: the record of checked models could not be written")
         out["cleanup"].append(_row("write-record", "fail", type(error).__name__))
+
+
+def _running(driven, units, touched) -> set:
+    """N2: the labels of the cameras with a step running at the stop: the cameras of `pending` (all for a group check),
+    each label still in a window of the auto focus step, and each touched label after a refused `begin` in a window
+    (5.4.1 item 5). None after a clean end."""
+    if driven is None or driven.clean:
+        return set()
+    out = {label for name in driven.pending for label in ([_unit_of(name, units)] if _unit_of(name, units) else
+                                                          [unit.label for unit in units])}
+    return out | driven.windows | (set(touched) if driven.refused else set())
 
 
 def _blame(rows, modules, driven, units, exit_code):
@@ -1692,7 +1761,8 @@ def _report(level, created, out, backend, skip_git=False) -> dict:
         "details": {"backend": backend, "os_key": context.os_key if context else None,
                     "abi": context.abi if context else None,
                     "not_built": catalog.not_built(level, context.unit_specs() if context else [], backend),
-                    "tree_rule": tree_rule, "tree_read": tree_read},  # 3.5.16: the rule version; 3.7
+                    "tree_rule": tree_rule, "tree_read": tree_read,  # 3.5.16: the rule version; 3.7
+                    **_limits(out.get("focus"))},
         "evidence": {"valid": not evidence, "reasons": evidence},
     }
     if out.get("opencv") is not None:  # 10.8

@@ -93,6 +93,15 @@ The common codes of the contract keep the meaning of the contract (section 5.3):
 | `no-jpeg` | The Quick Sync check gave no JPEG (`numbers.failure` of `system:quick-sync`). |
 | `no-quick-sync` | The Quick Sync JPEG encoder does not open on this system, so its rate rows cannot run (`system:quick-sync-rate:...`). |
 | `frames-late` | Too many frames came out of Quick Sync later than two frame periods after they were due, or never (`system:quick-sync-rate:...`). |
+| `auto-not-off` | The camera still reads auto focus on after SkellyCam turned it off. |
+| `control-absent` | The camera has no such control. |
+| `no-auto-focus` | The camera has no auto focus that SkellyCam can turn on again. |
+| `auto-off-as-found` | The camera had auto focus off now or at the first open of the run, so the auto focus step wrote nothing. |
+| `focus-not-settable` | The capture source of the camera does not set focus. |
+| `no-focus-value` | The camera gave no focus value to write. |
+| `too-little-detail` | The image with auto focus on has too little detail to show a blur. |
+| `focus-step-stopped` | The auto focus step stopped at an earlier camera after a fault there. |
+| `focus-before-unknown` | The run has no known state of focus from before the run, so the close cannot put focus back. |
 | `<ExceptionClass>` | A step raised an exception of this class. The report never holds the message. |
 
 ## Notice codes
@@ -101,3 +110,4 @@ The common codes of the contract keep the meaning of the contract (section 5.3):
 |---|---|---|
 | `camera-wedged` | The camera hung, its process ended, or its open after the run failed. | Camera <name>: wedged, please replug |
 | `camera-not-restored` | A setting of the camera is not as it was before the run. | Camera <name>: a setting is not as it was before the run. Open the camera in SkellyCam and set it again. |
+| `camera-focus-off` | The auto focus step turned auto focus off, and nothing shows that it is on again. | Camera <name>: auto focus is still off after the run. Open it in SkellyCam and press Auto in the Focus row, or unplug it and plug it in again. |
