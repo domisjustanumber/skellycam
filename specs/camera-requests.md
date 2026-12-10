@@ -36,7 +36,7 @@ T-REQ-173 and T-REQ-174 of 1.11; T-REQ-188 is new.
 Note of 2026-12-09 (each setting applies at once, [ADR-1P9T](../decisions/entries/1P9T-decisions-of-the-user-each-camera-setting-applies-at-once-q1433-to-q1438.md),
 [ADR-SW0V](../decisions/entries/SW0V-choices-of-the-apply-at-once-lane.md), proposed): sections 1.8a and 1.8b are new.
 The focus items of 1.8 change. "Clear" becomes "Reset". A mark [U Q14nn] is a decision of the user in ADR-1P9T. A mark
-[SW0V n] is item n of ADR-SW0V. The rows T-REQ-174 and T-REQ-121 of 1.11 change; T-REQ-189 to T-REQ-203 are new.
+[SW0V n] is item n of ADR-SW0V. The rows T-REQ-174 and T-REQ-121 of 1.11 change; T-REQ-189 to T-REQ-204 are new.
 The marks [U Q1451], [U Q1453], [U Q1454] and [U Q1457] are decisions of the user in
 [ADR-Z35A](../decisions/entries/Z35A-decisions-of-the-user-on-the-choices-of-the-apply-at-once-lane-q1451-to-q1457.md).
 
@@ -902,7 +902,7 @@ What the OpenCV source can do:
   the text is "Auto: no value found yet" [B9], and the link reads "Search". The link is disabled
   while the camera does not stream or a recording runs, and while a camera of a group is `starting`, `waiting` or
   `adjusting` (`searchBlocked` of `exposure-row.ts`) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md) item 12.
-- `CameraConfigExposure.tsx` (the panel): the third choice "Recommend" goes. `isDisabled` becomes
+- `CameraConfigExposure.tsx` (the panel; deleted by Q1452, ADR-KK0S): the third choice "Recommend" went. `isDisabled` becomes
   `exposureMode === 'AUTO'`.
 - `cameras-types.ts`: `EXPOSURE_MODES = ['MANUAL', 'AUTO']`; `CameraConfigSchema` gets
   `exposure_found_at_fps` (number or null). A saved config with `RECOMMEND` becomes `AUTO` when the
@@ -928,7 +928,7 @@ What the OpenCV source can do:
     gain is null only then, [cap 11.5.5]), and no slider. "Search again" stays the one link of the search.
   - Each slider takes `min`, `max` and `step` from `controls.<name>` of the live status ([cap 8.4]). Its value is
     the desired value, or the value of the status when the desired value is null. The ends and the value show
-    under it, as `CameraConfigExposure.tsx` does.
+    under it, as the exposure row of the box does.
   - The row shows a text and no slider for a camera with no such control: "No focus control on this camera"
     (`noFocusControl`), "No gain control on this camera" (`noGainControl`); "Fixed focus" (`fixedFocus`) for
     a focus range whose `min` equals its `max`; "This camera gives no range for this control" (`noControlRange`),
@@ -945,9 +945,9 @@ What the OpenCV source can do:
     2026-12-09, only after a failed focus write of the product: an open with a focus value, a live change or the
     button "Auto" [T34V 8]), and "Gain search
     failed" (`gainSearchFailed`) for `gain_search_failed`, each with its text as the tooltip (`labelText`).
-  - The panel `CameraConfigPanel.tsx` gets the same two sliders below `CameraConfigExposure`, through one new
-    component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera). The app
-    does not mount this panel (1.8a) [SW0V 1].
+  - The box gets the two sliders through one new
+    component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera). The panel
+    `CameraConfigPanel.tsx` is deleted (1.8a) [SW0V 1].
   - A pure function `controlRow(name, status, desired, streaming, recording, applied)` in
     `skellycam-ui/src/store/slices/cameras/control-row.ts` gives the row: hidden, a text key, or a slider with its
     range, its value and its disabled reason. `applied` is the config of the camera in the group state (empty when
@@ -1066,7 +1066,7 @@ What the OpenCV source can do:
   list are as wide as the widest option, whatever option is selected. No option text is cut
   [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). Only these
   two drop-downs set `fitWidest`. Each other `NameDropdownSelector` (microphone, connection, server
-  executable, `CameraConfigResolution`) is not widened to its widest option, so a long device name does not widen its panel; its
+  executable, the resolution list of the box) is not widened to its widest option, so a long device name does not widen its panel; its
   trigger wraps its text in an inline-grid span, and in a narrow parent the text ends in an ellipsis
   [ADR-B4CD items 9, 17].
 - Each camera row (`CameraTreeItem.tsx`):
@@ -1295,10 +1295,11 @@ The rule [U Q1433]: each setting of the camera settings box goes to its camera w
 others" is the only control that uses the button "Update Settings". "Clear" becomes "Reset".
 
 - The box (`CameraGridSettingsModal.tsx`) opens from the settings button of a row of the camera list in the side bar
-  (`CameraConfigSidebarPanel.tsx`, which `LeftSidePanelContent.tsx` mounts) and from the tile. It is the only settings UI of a camera in the app. The app does not mount `CameraConfigPanel.tsx`,
+  (`CameraConfigSidebarPanel.tsx`, which `LeftSidePanelContent.tsx` mounts) and from the tile. It is the only settings UI of a camera in the app. The app did not mount `CameraConfigPanel.tsx`,
   `CameraConfigTreeSection.tsx`, `CameraConfigTreeView.tsx`, `CameraConfigTreeViewHeader.tsx` and
   `CameraConfigModal.tsx` since commit 05433c39e ("Update UI using Pooya's frontend code (#120)"): the row opens the
-  box. These files change only as much as the build needs. Thus the rule of the side bar [U Q1437] and its per-camera
+  box. They are deleted, with `CameraGroupTreeItem.tsx` and the panel files `CameraConfigExposure.tsx`,
+  `CameraConfigResolution.tsx` and `CameraConfigRotation.tsx` [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. Thus the rule of the side bar [U Q1437] and its per-camera
   reset [U Q1436] are the rules of the box. The row gets no reset button of its own [U Q1451] [SW0V 1].
 - The trigger and the request of each control [U Q1433, Q1434] [SW0V 2, 3]:
 
@@ -1355,7 +1356,9 @@ others" is the only control that uses the button "Update Settings". "Clear" beco
   runs goes back to its applied config. Nothing goes. The slot `applyRestore` of the cameras slice holds these applied
   configs and the `requestId` of the request; only the answer of that request uses them. The UI has no time limit of
   its own for a request, and it does not retry. Thus a server that hangs with the connection up keeps the lock until
-  its answer or the loss of the connection. An answer that comes after the loss is handled as an answer, but it does
+  its answer or the loss of the connection. `loading` is the list `loadingIds` of the request ids that run, and its
+  length. An end of a request that is not in the list (it ended after the loss) changes no part of the state of the
+  request that runs now: not `loading`, `applyingIds`, `error` and `selectionSending` (T-REQ-204). An answer that comes after the loss is handled as an answer, but it does
   not put the applied config back again.
 - A blur of the number field or an Enter with no edit by the user sends nothing [SW0V 2]. Only a typed value, or a
   click of minus or plus, is an edit. Reason: the field shows the exposure in the range -13 to -5, so a stored value
@@ -1750,7 +1753,7 @@ the text of a slow camera.
 | T-REQ-192 | ui-unit | Added on 2026-12-09, 1.8a [U Q1435]. The source of `CameraGridSettingsModal.tsx`. | It does not call `requestGuardedAction` and does not import `RecordingGuardProvider`; it has no text "Clear"; it does not dispatch `camerasConnectOrUpdate` itself (only the thunks of 1.8a send). |
 | T-REQ-193 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b items 1 and 3 [U Q1434]. The page `camera-list`, two cameras in a group, `ready`, camera 0 in `MANUAL` with a gain range 0 to 255; the apply route answers only when the test releases it. (A) In the box of camera 0, a mouse drag of the gain slider through five positions, then the release. (B) While that request is held: the box of camera 0, then the box of camera 1. (C) The release of the answer. (D) In the box of camera 0, the number of "Change exposure": type -9, wait 1 s, then Enter. | (A) No request during the drag; one request after the release, with only camera 0 and the gain of the last position, and no `retry_camera_ids`. (B) In the box of camera 0 the gain slider and the rotate segments are disabled, and the line is "Applying…"; "Update Settings" is disabled; in the box of camera 1 the controls are disabled, and the line is "Another camera change runs. Wait for it to end.". (C) The controls are enabled; no other request went. (D) No request before Enter; then one request with only camera 0 and `exposure` -9. |
 | T-REQ-194 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 2 [U Q1433, Q1437, Q1438]. The page `camera-list`, three cameras. (A) No group: in the box of camera 0, a pick of the rotation 90°. (B) A group of cameras 0 and 1, `ready`: in the box of camera 0, a pick of 640 × 480; the answer is held; then released; then a live state with camera 0 `starting`; then `ready`. (C) A group of cameras 0 and 1 with camera 1 `failed`: in the box of camera 1, a pick of the rotation 90°. | (A) No request; the desired config of camera 0 holds rotation 0 (90°); Connect sends it. (B) One request with only camera 0 at 640 x 480; while it is held and while camera 0 is `starting` the list button of the resolution is disabled (the line "Applying…", then "Opening…"); at `ready` it is enabled; no second request. (C) No request; the desired config of camera 1 holds rotation 0; "Update Cameras" sends it with `retry_camera_ids` [cam1]. |
-| T-REQ-195 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 5. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of the rotation 90°; the server answers HTTP 409. | The error line of the list shows the text of the answer; the desired config of camera 0 goes back to rotation -1, and the segment "0°" is active; no other request goes within 1.5 s; the controls are enabled. |
+| T-REQ-195 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 5. The page `camera-list`, two cameras in a group, `ready`, rotation none. (A) In the box of camera 0, a pick of the rotation 90°; the server answers HTTP 409. (B) The same with the pick of the resolution 640 x 480 from the list. | (A) The error line of the list shows the text of the answer; the desired config of camera 0 goes back to rotation -1, and the segment "0°" is active; no other request goes within 1.5 s; the controls are enabled. (B) The request holds 640 x 480 for camera 0 and the list shows 640 × 480 while it is held; after the 409 the error line shows, the desired resolution and the shown item are the applied ones, the list is enabled, and no other request goes within 1.5 s. |
 | T-REQ-196 | ui-browser | Added on 2026-12-09, 1.8a [U Q1435]. The page `camera-list`, two cameras in a group, camera 0 in `AUTO`; a live state with a recording. The box of camera 0; a forced click on a rotate segment. | The line of the box is "Stop the recording to change camera settings"; the rotate segments, the list buttons, "Copy to 1 other", "Update Settings", "Reset", "Reset all cameras to the default settings" and "Search again" are disabled; the forced click sends no request and shows no box "Recording in Progress". |
 | T-REQ-197 | ui-browser | Added on 2026-12-09, 1.8a [U Q1436]. The page `camera-list`, three cameras; cameras 0 and 1 in a group, `ready`, each at rotation 1, camera 0 with focus 120 and a status with focus `auto: false`, `auto_supported: true`; camera 2 unticked, rotation 1. (A) "Reset" in the box of camera 0, then the release of the answer. (B) "Reset all cameras to the default settings", then "Cancel". (C) Again, then "Reset". | (A) No question; one request with only camera 0: rotation -1, 1280 x 720, `AUTO`, `focus: "auto"`, frame rate 30. (B) The question "Reset all cameras to the default settings?" shows; "Cancel" sends nothing. (C) One request with only camera 1 (camera 0 has its defaults already); the desired config of camera 2 has rotation -1 and camera 2 stays unticked; the ticks of cameras 0 and 1 stay; the stored settings of each camera hold rotation -1. |
 | T-REQ-198 | ui-browser | Added on 2026-12-09, 1.8a [U Q1433]. The page `camera-list`, three cameras in a group, `ready`; camera 0 at rotation 1 (applied); camera 2 `failed`. "Copy to 2 others" in the box of camera 0, then "Update Settings", then the release of the answer. | The copy sends no request; "Update Settings" is enabled after it and disabled before it; its one request holds only camera 1 with rotation 1 (camera 0 has no difference; camera 2 does not stream); the desired config of camera 2 keeps rotation 1; after the answer and the next live state "Update Settings" is disabled. |
@@ -1759,6 +1762,7 @@ the text of a slow camera.
 | T-REQ-201 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [SW0V 16]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; then the loss of the server connection; then a pick of 90° again (no group now); then the held answer is released with HTTP 409. | After the loss: `loading` is 0, the line of the box is empty, and the desired config of camera 0 has rotation -1 again. The second pick sends nothing and puts rotation 0 into the desired config. The late 409 does not change it back. One request went in all. |
 | T-REQ-202 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1434]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -7. In the box of camera 0, "Change exposure": a click of plus; the answer is held, then released, then the next live state; a click of minus, held; a forced click of plus while it is held. | The plus sends one request with `exposure` -6; the minus sends one request with `exposure` -7; while a request is held the plus button is disabled, and the forced click sends nothing. Two requests in all. |
 | T-REQ-203 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1457]. The page `camera-list`, two cameras in a group, `ready`, both in `MANUAL`; camera 0 at 640 x 480, camera 1 at 1280 x 720 with a gain range 0 to 255. (A) In the box of camera 0, "Copy to 1 other", then Escape. (B) In the box of camera 1, a key ArrowRight on the gain slider. (C) After the answer and the next live state: in the box of camera 0, "Copy to 1 other", "Update Settings", the release of the answer, then Escape. | (A) No request; after the close the desired config of camera 1 has 1280 x 720 again, also in the stored settings. (B) One request with only camera 1, at 1280 x 720, with `gain` 1. (C) One request with only camera 1 at 640 x 480; after the close the desired config of camera 1 keeps 640 x 480. Three requests in all. |
+| T-REQ-204 | ui-browser | Added on 2026-12-09 (review fix), 1.8a [SW0V 16, ADR-KK0S]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; the loss of the server connection; a new live group; a pick of 180°, also held. Then the first answer is released, once with HTTP 200 and once (a new run) with HTTP 409. | After the late first answer: `loading` is still 1, the line of the box says "Applying…", the segment 180° is disabled, and the error line of the list shows no text of the old answer. After the release of the second answer `loading` is 0. |
 
 ## 2. Part 2: one frame rate for all cameras
 

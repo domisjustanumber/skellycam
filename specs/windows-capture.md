@@ -4107,20 +4107,17 @@ side of these rules is the certify checks of section 20 of [`certify.md`](certif
   640x360. When a mode of the camera is below the size floor, the text names that floor:
   "camera `<id>` has no mode of 640x360 or more at 30 fps", with no list of modes [YQN1 9]; else the text
   of 7.5 stays.
-- **The size in the UI [U Q888, Q889].** The resolution control (`CameraConfigResolution`) offers only
-  sizes at the floor: its presets are 640x480, 1280x720 and 1920x1080, and a custom size below the floor
-  is not applied [YQN1 5]. When the chosen size is below 1280x720 (a width below 1280 or a height below
+- **The size in the UI [U Q888, Q889].** The one resolution control, in the camera settings box
+  (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 640x480, 1280x720 and 1920x1080, and
+  it has no custom size [YQN1 5]. The custom size and its error line went with the deleted `CameraConfigResolution`,
+  which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. When the chosen size is below 1280x720 (a width below 1280 or a height below
   720), a note under the control tells the user that hand and face tracking will be limited by the
   resolution. The note does not block the choice. Its English text is "Hand and face tracking will be
   limited at this resolution. 1280 × 720 or more gives the best tracking." (key
   `trackingLimitedByResolution`) [YQN1 6, U Q900]. The note shows when the width is below 1280 or the height is
-  below 720, so 960x960 shows it too [YQN1 11]. The second resolution control, in the settings of a grid
-  tile (`CameraGridSettingsModal`), shows the same note; each control points at it with
-  `aria-describedby` [YQN1 6]. A custom size below the floor is not applied: the typed numbers stay, and
-  an error line under the control says "The smallest size is 640 × 360" (key `smallestSizeIs640x360`,
-  in the error style of the camera list, `role="alert"`); the inputs point at it with `aria-describedby`
-  [U Q899]. The line goes at a valid custom size, at a preset, at an empty field and when the resolution
-  changes from another control. The two texts are also in the locale files of Spanish, Chinese
+  below 720, so 960x960 shows it too [YQN1 11]. The control points at the note with
+  `aria-describedby` [YQN1 6]. The key `smallestSizeIs640x360` ("The smallest size is 640 × 360") has no user in the
+  UI now [U Q899, Q1452]. The two texts are also in the locale files of Spanish, Chinese
   (Simplified) and Arabic, the three languages of the docs copies; the other 37 locales fall back to English until
   there are native-speaker translations, and a native speaker reviews the three before a release [U Q900, Q948,
   ADR-CM9S 2]. A translation keeps "1280 × 720" and "640 × 360" as in English (T-CAP-165). In the Arabic file each

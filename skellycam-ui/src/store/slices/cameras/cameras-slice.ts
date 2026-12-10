@@ -26,7 +26,7 @@ import {
     withChosenRate,
 } from './rate-choice';
 import { labelText } from './camera-labels';
-import { keepTicks, pendingAfterDetect, pendingAfterReject, ringNotClosedIds } from './camera-updates';
+import { keepTicks, loadingEnded, loadingStarted, pendingAfterDetect, pendingAfterReject, ringNotClosedIds } from './camera-updates';
 
 /** One rate for each camera (camera-requests.md 2.2, 2.8): the desired config of each camera gets it. */
 const anyBusy = (state: CamerasState) => state.cameras.some(camera => BUSY_STATES.includes(camera.state ?? ''));
@@ -83,6 +83,7 @@ const initialState: CamerasState = {
     selectionAnswered: {},
     noSpareNote: null,
     ringNote: null,
+    loadingIds: [],
     loading: 0,
     applyingIds: [],
     applyRestore: null,
@@ -105,8 +106,9 @@ function setDesiredConfigs(state: CamerasState, configs: Record<string, CameraCo
 }
 
 /** An apply request or a detection starts or ends: nothing goes while one runs (camera-requests.md 1.8). */
-function setLoading(state: CamerasState, change: number): void {
-    state.loading = Math.max(0, state.loading + change);
+function setLoading(state: CamerasState, ids: string[]): void {
+    state.loadingIds = ids;
+    state.loading = ids.length;
     state.isLoading = state.loading > 0;
 }
 
@@ -211,13 +213,13 @@ export const cameraSlice = createSlice({
     extraReducers: (builder) => {
         builder
             // ========== Detect Cameras ==========
-            .addCase(detectCameras.pending, (state) => {
-                setLoading(state, 1);
+            .addCase(detectCameras.pending, (state, action) => {
+                setLoading(state, loadingStarted(state.loadingIds, action.meta.requestId));
                 state.error = null;
                 state.deviceChangesSeen = state.deviceChanges;  // each detection covers the changes so far (1.8)
             })
             .addCase(detectCameras.fulfilled, (state, action) => {
-                setLoading(state, -1);
+                setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
                 // 1.8: while cameras are open, a new number or name, and a camera that is gone, go at once [B4CD 18]
                 const groupIds = [...state.cameras, ...action.payload].filter(cam => cam.inGroup).map(cam => cam.id);
                 const sendNow = pendingAfterDetect(action.payload, [...new Set(groupIds)]);
@@ -230,13 +232,14 @@ export const cameraSlice = createSlice({
                 persistAllCameraSettings(state);
             })
             .addCase(detectCameras.rejected, (state, action) => {
-                setLoading(state, -1);
-                state.error = action.error.message || 'Failed to detect cameras';
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
+                setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
+                if (running) state.error = action.error.message || 'Failed to detect cameras';
             })
 
             // ========== Connect Cameras ==========
             .addCase(camerasConnectOrUpdate.pending, (state, action) => {
-                setLoading(state, 1);
+                setLoading(state, loadingStarted(state.loadingIds, action.meta.requestId));
                 // 1.8a: the cameras of this request show "Applying…" (with no configs: each selected camera)
                 state.applyingIds = action.meta.arg?.configs ? Object.keys(action.meta.arg.configs)
                     : state.cameras.filter(camera => camera.selected).map(camera => camera.id);
@@ -250,12 +253,13 @@ export const cameraSlice = createSlice({
                 }
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
-                setLoading(state, -1);
-                state.applyingIds = [];
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
+                setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
+                if (running) state.applyingIds = [];
                 if (state.applyRestore?.requestId === action.meta.requestId) state.applyRestore = null;
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
                 const kind = action.meta.arg?.kind ?? 'settings';
-                if (kind === 'select') state.selectionSending = [];
+                if (kind === 'select' && running) state.selectionSending = [];
                 // An answer to a request that went before the last close of all cameras changes nothing (1.8)
                 if (state.closeCount !== action.payload.closesAtSend) return;
                 // The answer is newer than the live state: it decides the membership until a live state agrees (1.8)
@@ -281,21 +285,22 @@ export const cameraSlice = createSlice({
                 persistAllCameraSettings(state);
             })
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
-                setLoading(state, -1);
-                state.applyingIds = [];
+                const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
+                setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
+                if (running) state.applyingIds = [];
                 // 1.8a: a refused settings request puts the applied configs back; not after a lost server did it
                 if (state.applyRestore?.requestId === action.meta.requestId) {
                     setDesiredConfigs(state, state.applyRestore.configs);
                     state.applyRestore = null;
                 }
-                state.error = action.error.message || 'Failed to connect to cameras';
+                if (running) state.error = action.error.message || 'Failed to connect to cameras';
                 state.rateChecking = false;
                 if (action.meta.arg?.kind !== 'select') return;
                 if (state.closeCount === state.applyCloseCount) {  // a 409 goes again at the next live state; else not again
                     state.selectionPending = pendingAfterReject(state.selectionPending, state.selectionSending, action.error.code);
                     state.selectionWaitsForState = action.error.code === '409';
                 }
-                state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
+                if (running) state.selectionSending = [];  // also when the request failed after a close: no "Opening…" stays
             })
 
 
@@ -372,8 +377,7 @@ export const cameraSlice = createSlice({
                 if (state.applyRestore) setDesiredConfigs(state, state.applyRestore.configs);
                 state.applyRestore = null;
                 state.applyingIds = [];
-                state.loading = 0;
-                state.isLoading = false;
+                setLoading(state, []);
                 clearSelection(state);
                 state.ringNote = null;  // not at a Close All: the memory is still held (1.8) [ADR-VV21]
                 state.deviceChanges = null;

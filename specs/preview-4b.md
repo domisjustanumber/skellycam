@@ -619,7 +619,7 @@ cells of the camera grid have no transition: a tile does not grow or slide into 
 | User | Use |
 |---|---|
 | `CameraTreeItem.tsx` | `isStreaming`, the streaming mark of a camera |
-| `CameraConfigSidebarPanel.tsx`, `CameraConfigModal.tsx` | the count "N Streaming" of the camera list. It changes from `selectConnectedCameras` to `connectedCameraIds` [Q10]. |
+| `CameraConfigSidebarPanel.tsx` (`CameraConfigModal.tsx` was deleted, ADR-KK0S) | the count "N Streaming" of the camera list. It changes from `selectConnectedCameras` to `connectedCameraIds` [Q10]. |
 | `CamerasViewSettingsOverlay.tsx` | the count "Connected Cameras" and `getAutoColumns`. The columns change to `gridCameraIds.length`, because they lay out the grid [agent 8]. |
 | `ConnectionSettingsModal.tsx`, `ServerConnectionStatus.tsx` | the count of cameras in the status text |
 | `RecordingInfoPanel.tsx`, `LeftSidePanelContent.tsx` | "no camera" checks |

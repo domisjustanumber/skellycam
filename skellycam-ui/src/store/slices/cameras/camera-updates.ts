@@ -239,6 +239,11 @@ const NO_CHANGE_STATES = ['starting', 'waiting', 'adjusting'];
 /** The states in which a camera streams and takes a setting at once (1.8a). */
 const SETTING_STATES = ['ready', 'checking', 'too_slow', 'recording'];
 
+/** The requests of the UI that run, by thunk request id. A request that ends after a lost server (which cleared the list)
+ * is not in the list and changes nothing: a counter would go below zero or end the lock of the next request early. */
+export const loadingStarted = (ids: string[], id: string): string[] => [...ids, id];
+export const loadingEnded = (ids: string[], id: string): string[] => ids.filter(known => known !== id);
+
 export type SettingsLock = 'stopRecordingToChangeSettings' | 'applyingSettings' | 'otherCameraChangeRuns' | 'cameraOpening'
     | 'settingExposure' | null;
 

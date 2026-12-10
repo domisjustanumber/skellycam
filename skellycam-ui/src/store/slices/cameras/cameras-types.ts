@@ -117,7 +117,8 @@ export interface CamerasState {
     selectionAnswered: Record<string, boolean>;  // the last answer for each camera, until a live state agrees
     noSpareNote: string[] | null;  // the line of a reopen of all cameras, with the failed cameras it left closed
     ringNote: string[] | null;  // the cameras of each warning ring_not_closed since the server was found [ADR-W5TP]
-    loading: number;  // the apply requests and detections that run; isLoading is loading > 0
+    loadingIds: string[];  // the request ids of the apply requests and detections that run (loadingStarted, loadingEnded)
+    loading: number;  // loadingIds.length; isLoading is loading > 0
     applyingIds: string[];  // the cameras of the apply request that runs: their box shows "Applying…" (1.8a)
     // the applied configs of the settings request that runs: a refusal or a lost server puts them back (1.8a)
     applyRestore: { requestId: string; configs: Record<string, CameraConfig> } | null;
