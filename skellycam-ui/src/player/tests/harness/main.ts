@@ -100,8 +100,9 @@ function installVariant(mode: 'ok-exact' | 'ok-whole' | 'bad-start'): void {
 }
 
 // No request outside the harness (specs/player.md 12.1, ADR-8HHG): each http, https, ws and wss request is blocked
-// and kept, except to a loopback port that the test started (allowServerPort, the port of ui_server.py), never 53117.
-// The close of the app in harness.ts fails the test with the kept list.
+// and kept, except to a loopback port that allowServerPort registered: from a started UiServer (preview-kit.ts) or the
+// bench config. This hook itself refuses only 53117. The close of the app in harness.ts, or the end of the bench run,
+// fails with the kept list.
 const PRODUCT_PORT = 53117;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const serverPorts = new Set<number>();
@@ -176,7 +177,7 @@ void app.whenReady().then(async () => {
     // the preview bench runs in this process, with no Playwright attached (preview-bench-run.ts, Q869)
     if (process.env.PREVIEW_BENCH_RUN) {
         allowServerPort((JSON.parse(readFileSync(process.env.PREVIEW_BENCH_RUN, 'utf8')) as {port: number}).port);  // the ui_server.py of the bench
-        void runPreviewBench(name => openWindow(name), process.env.PREVIEW_BENCH_RUN);
+        void runPreviewBench(name => openWindow(name), process.env.PREVIEW_BENCH_RUN, () => outside.splice(0));
     } else openWindow();
 });
 

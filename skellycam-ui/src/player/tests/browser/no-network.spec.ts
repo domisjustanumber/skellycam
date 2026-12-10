@@ -3,7 +3,7 @@
 // and the close of the app fails the test with the kept list. No listener on port 53117 is needed: nothing leaves.
 import {expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-import {allowServerPort, harnessTest, outsideRequests} from './harness.ts';
+import {harnessTest, outsideRequests} from './harness.ts';
 
 const test = harnessTest('harness');
 
@@ -26,7 +26,8 @@ test('T-PLAY-107 (A) an http request to port 53117 or to another origin is block
 
     for (const url of HTTP) expect(await xhr(h.page, url), `${url}: no answer`).toBe(0);
     expect((await outsideRequests(h.app)).sort(), 'the blocked requests').toEqual(HTTP.map(u => `GET ${u}`).sort());
-    await expect(allowServerPort(h.app, 53117), 'never the port of the product server').rejects.toThrow(/never the port of the product server/);
+    const allow53117 = h.app.evaluate(() => (globalThis as never as {__harness: {allowServerPort(p: number): void}}).__harness.allowServerPort(53117));
+    await expect(allow53117, 'the main hook refuses the port of the product server').rejects.toThrow(/never the port of the product server/);
 });
 
 test('T-PLAY-107 (B) a blocked request that the test does not take fails the test at the close of the app', async ({harness: h}) => {

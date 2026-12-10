@@ -1569,9 +1569,12 @@ cold disk; a low-end laptop; a file that a writer still writes; real clock align
   hooks: one records a dialog pick (with `{recent: true}`, a pick of the player dialog of 5.10), one makes the
   reads of one path fail.
 - **No request outside the harness** [ADR-8HHG](../decisions/entries/8HHG-no-request-outside-the-browser-test-harness.md): a browser test sends no request outside its harness. The
-  harness main process blocks each `http`, `https`, `ws` and `wss` request, except to a loopback port that the
-  test started (`allowServerPort`, never 53117). The fetch of each harness page refuses each server URL that the
-  page did not allow. The close of the app fails the test with each blocked or refused request.
+  harness main process blocks each `http`, `https`, `ws` and `wss` request, except to a loopback port that its hook
+  `allowServerPort` registered. The hook refuses 53117. A browser test registers a port only from a started
+  `UiServer` of `preview-kit.ts` (the port that `ui_server.py` bound); the preview bench registers the port of its
+  config. The fetch of each harness page refuses each server URL that the page did not allow. The close of the app
+  fails the test with each blocked or refused request; the check runs before the close, so a close that fails does
+  not hide it. The preview bench run fails with the same list at its end.
 - **benchmark**: timed runs on the Windows test machine, started by hand. They record results and
   compare them with the targets of 11.3. They do not run in CI.
 

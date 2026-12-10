@@ -10,14 +10,18 @@ guards apply. Only test code changes. `specs/player.md` 12.1 states the rule.
 1. **The main process blocks.** The harness main process (`src/player/tests/harness/main.ts`) installs
    `session.defaultSession.webRequest.onBeforeRequest` before the first window. It blocks each `http`, `https`,
    `ws` and `wss` request and keeps it as `<method> <url>`. The one exception is a loopback host (`127.0.0.1`,
-   `localhost`, `[::1]`) on a port that the test allowed with `allowServerPort`: the port of the `ui_server.py`
-   of the test. `allowServerPort` refuses 53117. Other schemes (`file`, `data`, `blob`, `skellycam-take`) reach
+   `localhost`, `[::1]`) on a port that the hook `allowServerPort` registered. The hook refuses 53117. A browser
+   test registers a port only through `allowServer` of `preview-kit.ts`, which takes a started `UiServer` (the
+   port that `ui_server.py` bound, which the system chose), not a number. The preview bench registers the port of
+   its config. Other schemes (`file`, `data`, `blob`, `skellycam-take`) reach
    no server and pass.
 2. **The close of the app fails the test.** `launch()` in `src/player/tests/browser/harness.ts` wraps
-   `app.close()`. Before the close, it takes the kept list from the main process. After the close, a soft
-   `expect` fails the test when the list is not empty. Every spec launches through `launch()`, so the check
-   applies to each spec. A soft `expect` hides no earlier error, and the preview kit, which ignores an error of
-   `app.close()`, still fails.
+   `app.close()`. Before the close, it takes the kept list from the main process, and a soft `expect` fails the
+   test when the list is not empty. Then it closes the app. Every spec launches through `launch()`, so the check
+   applies to each spec. A soft `expect` hides no earlier error. Because the check runs before the close, a close
+   that rejects or hangs, or whose error the preview kit ignores (`limited`), still reports the list. A request
+   that starts during the close is not checked. The preview bench starts Electron itself, not through `launch()`:
+   at its end, `runPreviewBench` takes the kept list and its result fails when the list is not empty.
 3. **The page refuses.** Each harness page imports `src/player/tests/harness/no-network.ts` first. It replaces
    `window.fetch` at page load. The real `fetch` gets an `http` or `https` URL only for the origin that the page
    allowed (`allowServerOrigin`, the `ui_server.py` of the page `preview`). Each other one rejects with "no fake
@@ -47,7 +51,7 @@ close or reconfigure the cameras or stop a recording.
 
 - Code facts: `skellycam-ui/src/services/server/server-helpers/server-urls.ts` (`DEFAULT_HOST`, `DEFAULT_PORT`);
   `holdApplies()` in `src/components/camera-config-tree-view/tests/harness/camera-list/page.tsx`
-  (`return real(input, init)` for each other URL); no spec used `page.route` or `context.route`.
+  (`return real(input, init)` for each other URL).
 - A run of the suite with guard 1 and the check of guard 2 only (Playwright 1.65.1, Electron 45.3.4,
   2026-12-09; nothing answered on port 53117 before the run): 117 passed, 1 failed. The one failure was T-REQ-108
   (`camera-list-review.spec.ts`) with three blocked `POST http://localhost:53117/skellycam/camera/group/apply`.
@@ -64,11 +68,9 @@ close or reconfigure the cameras or stop a recording.
 - `context.route` or `context.routeWebSocket` of Playwright: Playwright can install them only after
   `firstWindow()`, so the first requests of a page load are not covered. The session hook of the main process
   covers each request from the start, also a WebSocket.
-- A listener on port 53117 as a recorder: a real server can be on that port.
 - A change of `DEFAULT_PORT` or of the product for test builds: a product change. The public setters of
   `serverUrls` give the same result in the harness page.
-- A hard `throw` at the close: it hides the earlier error of a test, and the preview kit ignores errors of
-  `app.close()`.
+- A hard `throw` at the close: it hides the earlier error of a test.
 
 ## Not repeated
 
