@@ -195,3 +195,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - After the push: a second UI clean-up lane, about 12 unreached files, one review round (Q1484); one docs lane for
     eight stale spec sentences (Q1488).
   - After the end-to-end test of the user, minor (Q1485): a host setting for the folder of the camera restore store.
+- **A cancelled full run** ([ADR-6NQA](entries/6NQA-choices-of-the-build-of-the-certify-auto-focus-step.md)): its
+  summary has a `gate` whose row is `not-run` `cancelled`, so the validator refuses the report (since before 2c11faeb0).
+  Own lane; then the skip in `test_certify_focus_stops.py` goes.

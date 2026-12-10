@@ -27,6 +27,7 @@ Clocks:
 import contextlib
 import hashlib
 import importlib
+import json
 import multiprocessing
 import os
 import struct
@@ -381,6 +382,13 @@ class FakeScript:
     os_range: str | None = None  # YUY2, NV12: the range flag of the OS ("limited", "full"; None: not set)
     y_outside: tuple = ()  # YUY2, NV12: (from frame, share of Y outside 16 to 235) pairs; else 0
     short_frames: tuple = ()  # YUY2, NV12: frames that are 100 bytes short
+    # specs/certify.md 5.4.1, the test support [C8GP 25]:
+    control_at_frame: tuple = ()  # (name, auto, value, frame): from that frame of each open the control reads that state
+    skip_before: tuple = ()  # control names whose "before" state the restore record does not get (no restore of them)
+    # blur sizes in pixels, one for each count of focus sets so far (the last one after): each frame is a detailed
+    # pattern blurred by that size, so that the sharpness of the frames follows the focus writes
+    detail_by_focus: tuple = ()
+    set_log: str | None = None  # a file: one JSON line for each set with changes that passed the hang (also across processes)
 
     def __post_init__(self):
         assert self.hang_s is None or self.hang_s > 0, f"hang_s {self.hang_s}: give None or a time above 0"
@@ -440,6 +448,21 @@ def synthetic_jpeg(width, height, gray=None):
         else:
             image = np.full((height, width, 3), gray, np.uint8)
         _JPEG_CACHE[key] = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 90])[1].tobytes()
+    return _JPEG_CACHE[key]
+
+
+def detailed_jpeg(width, height, blur, gray=None):
+    """A q90 JPEG of a checkerboard of 32 px squares (mean `gray`, else 128, +-40), blurred by a box of `blur` pixels
+    (0: sharp): a pattern whose sharpness at 1/8 size (certify.md 5.4.1) falls as the blur grows."""
+    key = ("detail", width, height, blur, gray)
+    if key not in _JPEG_CACHE:
+        mean = 128 if gray is None else gray
+        y, x = np.indices((height, width))
+        image = np.where((x // 32 + y // 32) % 2, mean + 40, mean - 40).clip(0, 255).astype(np.uint8)
+        if blur:
+            image = cv2.blur(image, (blur, blur))
+        _JPEG_CACHE[key] = cv2.imencode(".jpg", cv2.cvtColor(image, cv2.COLOR_GRAY2BGR),
+                                        [int(cv2.IMWRITE_JPEG_QUALITY), 90])[1].tobytes()
     return _JPEG_CACHE[key]
 
 
@@ -511,6 +534,7 @@ class FakeSource:
         self.short = []  # YUY2, NV12: frames that were 100 bytes short
         self.removed_frame = None
         self._restore = None  # the product `ControlRestore` of the open (unix-capture.md 4.7)
+        self.focus_sets = 0  # the sets that named focus and passed the hang (`detail_by_focus`)
         self.t_close_ms = None
 
     # ----- the capture interface (4.1) -----
@@ -640,6 +664,8 @@ class FakeSource:
                 lows = {**({"exposure": exposure[:2]} if exposure else {}), **{n: r[:2] for n, r in ranges.items()}}
                 self._restore.read(self._read_back(), {"exposure": (exposure or (0, 0, None))[2],
                                                        **{n: r[2] for n, r in ranges.items()}}, lows or None)
+                for name in self.script.skip_before:  # `focus_before_auto` null: the close restore skips it
+                    (self._restore.before or {}).pop(name, None)
                 for name in changes:  # an absent control fails before `changed()`, as Media Foundation (16.8)
                     if not self._controls.get(name, [False])[0]:
                         raise types.CaptureFailure("set controls", f"no {name} control")
@@ -650,6 +676,12 @@ class FakeSource:
         if self.script.hang_on_control in changes and (self.script.hang_armed or self.log.hang_armed.value):
             self._hang("set_controls", "set controls")  # after `changed()`, before the write; outside the lock
         with self._lock:
+            if "focus" in changes:
+                self.focus_sets += 1  # `detail_by_focus`
+            if changes and self.script.set_log:
+                with open(self.script.set_log, "a", encoding="utf-8") as log:
+                    log.write(json.dumps(dict(camera_id=self.camera_id, t=time.time(), changes={
+                        name: [bool(setting.auto), setting.value] for name, setting in changes.items()})) + "\n")
             if self.script.set_faults:
                 key = tuple((name, setting.value) for name, setting in changes.items())
                 count = self.log.set_counts[key] = self.log.set_counts.get(key, 0) + 1
@@ -735,6 +767,8 @@ class FakeSource:
         data = {**self.types.empty_diagnostics(), "frames": len(self.log.taken), "t_close_ms": self.t_close_ms}
         if self._restore is not None:
             self._restore.fill(data)
+        with self._lock:  # `<name>_auto` of the last read, as Media Foundation gives it (certify.md 5.4.1)
+            data.update({f"{name}_auto": value.auto for name, value in self._read_back().items()})
         return {**data, **(self.script.diagnostics or {})}
 
     def exposure_range(self):
@@ -928,6 +962,9 @@ class FakeSource:
                     self._upcoming.popleft()
                 if self.script.exit_at == f"frame:{k}":
                     os._exit(3)  # a camera process that ends without unwinding (a native crash)
+                for name, auto, value, at in self.script.control_at_frame:
+                    if k == at:  # a lens that moves in auto focus, or a person who changes a control
+                        self._controls[name][1:] = [bool(auto), value]
                 frame = self._make_frame(k, arrival)
                 self.log.frames[k] = (arrival, frame.sample_ns)
                 self._next_sfn = k + 1
@@ -938,7 +975,11 @@ class FakeSource:
         width, height = self._mode.width, self._mode.height
         if self._mode.format in RAW_FORMATS:
             return self._make_raw_frame(k, arrival)
-        jpeg = synthetic_jpeg(width, height, self._gray())
+        if self.script.detail_by_focus:
+            blurs = self.script.detail_by_focus
+            jpeg = detailed_jpeg(width, height, blurs[min(self.focus_sets, len(blurs) - 1)], self._gray())
+        else:
+            jpeg = synthetic_jpeg(width, height, self._gray())
         payload = with_comment(without_dht(jpeg) if self.script.no_dht else jpeg, k)
         if k in self.script.cut_off_frames or self._cut_next:
             self._cut_next = False

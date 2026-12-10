@@ -38,6 +38,9 @@ AFTER_TAKE = ("native-jpeg:valid", "native-jpeg:size", "native-jpeg:ring-equals-
 FULL_ONLY = ("native-jpeg:not-reencoded", "native-jpeg:source-equals-ring", "settings-stick:image-effect",
              "native-jpeg:size", "native-jpeg:ring-equals-mkv", "records:gaps-explained")
 CLOCK = ("clock:base", "clock:before-arrival", "clock:near-arrival", "sequence", "time-gaps")  # 10.2, 10.6
+FOCUS = ("auto-off:af", "control:autofocus")  # 5.4.1 [C8GP 1, 3]: full, the first unit of a model, before the close
+SHARPNESS_FLOOR, SHARPNESS_RATIO_MIN = 100, 0.8  # 5.4.1, `details.limits`; not calibrated
+FOCUS_SECONDS = 12  # 16 and 5.4.1 "Time": about 12 s for each model with the focus step
 LIVE = "live-at-close"  # 3.6.2 [U Q646]: the last check of each camera [ADR-0Z6Q item 15]
 QUICK_SYNC = "system:quick-sync"  # 3.6.2 [U Q879]: record-only, both levels, Windows, right after `detect`
 CAMERA_LINKS = "system:camera-links"  # 3.6.2 [31CX 3]: record-only, both levels, Windows, after the Quick Sync check
@@ -65,7 +68,7 @@ SELF_QUICK = ("self:hang-100ms:gap", "self:hang-100ms:hard-end")  # 7: not built
 FULL_CAMERA_NOT_BUILT = (
     "identity:stable", "identity:unique", "controls", "controls:exposure-scale",
     "exposure:{base}", "exposure:{base}:readback", "settings-stick:each-open", "auto-exposure:searched:{base}",
-    "auto-exposure:holds-rate:{base}", "control:gain", "control:focus", "auto-off:ae", "auto-off:af",
+    "auto-exposure:holds-rate:{base}", "control:gain", "control:focus", "auto-off:ae",
     "auto-off:ae-stays", "group-open", "timestamps", "in-use", "cycles", "bursts")  # Q624: no `timings`, four controls
 CAMERA_NOT_BUILT = {"v4l2": ("usb3-trial",), "avfoundation": ("usb3-trial",)}  # 3.6.13: full, Linux and macOS
 FULL_NOT_BUILT = (
@@ -89,7 +92,7 @@ FATAL = ("opens", "rate", "modes:granted", "records:rows-complete", "records:blo
 ITEM = FATAL + SETTINGS + ("native-jpeg:format", "native-jpeg:not-reencoded", "native-jpeg:valid",
                            "native-jpeg:size", "native-jpeg:ring-equals-mkv", "native-jpeg:source-equals-ring")
 
-NOTICE_CODES = ("camera-wedged", "camera-not-restored")
+NOTICE_CODES = ("camera-wedged", "camera-not-restored", "camera-focus-off")
 DARK_LUMA, BRIGHT_LUMA = 24, 230  # 4.6, 4.3; not calibrated
 TIME_UNIT_RATIO, UNITLESS_RATIO = 0.85, 0.97  # 4.3; not calibrated
 UNITLESS = ("ev", "native", "native-data")  # 10.2: the exposure routes with no time unit
@@ -108,7 +111,10 @@ REASON_CODES = (
     # the product failure codes of unix-capture.md 4.6.3 that a failed open gives as its reason
     "not-found", "no-access", "no-permission", "usb-bandwidth", "no-mode", "below-floor", "open-failed",
     "first-frame-timeout", "not-ready", "control-failed", "device-removed", "stalled",
-    "previous-process-alive", "stream-error", "format-changed", "start-method-fork")
+    "previous-process-alive", "stream-error", "format-changed", "start-method-fork",
+    # 5.4.1: the auto focus step
+    "auto-not-off", "control-absent", "no-auto-focus", "auto-off-as-found", "focus-not-settable", "no-focus-value",
+    "too-little-detail", "focus-step-stopped", "focus-before-unknown")
 # 10.8 [U Q1065 to Q1076]: the block of the OpenCV source
 OPENCV_DETECT = "opencv:detect"
 OPENCV_RATE = ("opencv-rate:auto", "opencv-rate:sweep", "opencv-rate:chosen")
@@ -122,6 +128,9 @@ APPLE_CLASSES = (("ipad", "iPad used as camera"), ("iphone", "iPhone used as cam
 PHONE_CLASSES = ("iPhone used as camera", "iPad used as camera")  # 10.8 [U Q1076]: the controls row
 RISK = ("The full run opens each camera many times and at each of its modes. A camera can stop answering until it is "
         "unplugged and plugged in again. The run puts back the settings of each camera at the end.")
+RISK_FOCUS = ("The full run turns off the auto focus of each camera for a few seconds and turns it on again. If a camera "
+              "stops answering at that moment, its auto focus can stay off until you press Auto in SkellyCam or replug "
+              "the camera.")  # 5.4.1 [C8GP 17]
 RISK_MACOS = ("The last part of the full run sends direct USB requests to each camera model and can make a camera stop "
               "until it is replugged.")
 
@@ -184,8 +193,9 @@ def granted_name(base) -> str:
     return f"modes:granted:{mode_name(*base)}" if base else "modes:granted"
 
 
-def camera_names(unit_label: str, base, level: str, unix: bool) -> dict:
-    """The check names of one camera by step (4.1): {step: [name, ...]}."""
+def camera_names(unit_label: str, base, level: str, unix: bool, focus: bool = True) -> dict:
+    """The check names of one camera by step (4.1): {step: [name, ...]}. `focus`: False for a second unit of a
+    model, which gets no focus row (5.4.1)."""
     open_names = [f"{unit_label}:opens", f"{unit_label}:rate", f"{unit_label}:{granted_name(base)}"]
     names = {
         "detect": [f"{unit_label}:{c}" for c in DETECT],
@@ -194,6 +204,8 @@ def camera_names(unit_label: str, base, level: str, unix: bool) -> dict:
         "settings": [f"{unit_label}:{c}" for c in SETTINGS],
         "take": [f"{unit_label}:{c}" for c in AFTER_TAKE],
         "clock": [f"{unit_label}:{c}" for c in CLOCK] if unix or level == "full" else [],
+        # 5.4.1 [C8GP 3, 4]: the source of Linux and macOS (OpenCV) takes no focus write
+        "focus": [f"{unit_label}:{c}" for c in FOCUS] if focus and level == "full" and not unix else [],
         "close": [f"{unit_label}:{LIVE}"],
     }
     if level != "full":  # 3.6.1 [U Q902]
@@ -201,13 +213,25 @@ def camera_names(unit_label: str, base, level: str, unix: bool) -> dict:
     return names
 
 
-def planned_checks(level: str, units: list, backend: str) -> list:
+def focus_order(units: list, last=()) -> list:
+    """5.4.1 [U Q1471; C8GP 3]: the labels of the cameras of the focus step: the first unit of each model, in the order
+    of the run, with each label of `last` (a Kiyo Pro) at the end."""
+    seen, out = set(), []
+    for lab in units:
+        if lab.rsplit(".", 1)[0] not in seen:
+            seen.add(lab.rsplit(".", 1)[0])
+            out.append(lab)
+    return sorted(out, key=lambda lab: lab in last)
+
+
+def planned_checks(level: str, units: list, backend: str, last=()) -> list:
     """(name, module) of each check of the run that has code, in the order of the report. `units`: (label, base,
     module) of each camera to check, in the detection order. A check with no code is not planned and gives no row: it
     is in `not_built` (3.6.1). A check of the camera block of `full` for a second unit of a model gives no row
-    either (no `same-model`)."""
+    either (no `same-model`). `last`: the labels of the Kiyo Pros, whose focus rows come last (5.4.1)."""
     unix = backend != "media-foundation"
-    by_unit = [(lab, module, camera_names(lab, base, level, unix)) for lab, base, module in units]
+    stepped = focus_order([lab for lab, _, _ in units], last)
+    by_unit = [(lab, module, camera_names(lab, base, level, unix, lab in stepped)) for lab, base, module in units]
     models = {}
     for lab, _, module in units:
         models.setdefault(lab.rsplit(".", 1)[0], module)
@@ -220,8 +244,11 @@ def planned_checks(level: str, units: list, backend: str) -> list:
         out += [(name, module) for _, module, names in by_unit for name in names[step]]
     if units:
         out += [(name, None) for name in TAKE]
-    for step in ("take", "clock", "close"):
+    for step in ("take", "clock"):
         out += [(name, module) for _, module, names in by_unit for name in names[step]]
+    focus = {lab: (module, names["focus"]) for lab, module, names in by_unit}
+    out += [(name, focus[lab][0]) for lab in stepped for name in focus[lab][1]]
+    out += [(name, module) for _, module, names in by_unit for name in names["close"]]
     out += [(f"{model}:units", module) for model, module in models.items()]
     if level == "full":
         out += [(f"{model}:gate{step}", module) for model, module in models.items()
@@ -264,11 +291,11 @@ def image_effect(luma_m7, luma_m8, exposure_unit) -> tuple:
     return in_the_dark(("fail", "no-image-effect"), luma_m7)
 
 
-def seconds_estimate(level: str, cameras: int, models: int) -> int:
-    """4.7 for quick (0 with no camera to check); 16 for full."""
+def seconds_estimate(level: str, cameras: int, models: int, focus_models: int = 0) -> int:
+    """4.7 for quick (0 with no camera to check); 16 for full, with `focus_models` the models with the focus step."""
     if level == "quick":
         return min(30, -(-(80 + cameras) // 4) + 10) if cameras else 0
-    return 265 + QUICK_SYNC_RATE_SECONDS + 100 * models
+    return 265 + QUICK_SYNC_RATE_SECONDS + 100 * models + FOCUS_SECONDS * focus_models
 
 
 # ----- the block of the OpenCV source (10.8) -----

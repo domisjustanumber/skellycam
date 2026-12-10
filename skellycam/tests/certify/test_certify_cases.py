@@ -344,9 +344,10 @@ def test_t_cert_01_18_33_a_caller_with_no_streams_no_comtypes_and_no_socket(tmp_
 
 def test_t_cert_121_the_not_built_list_after_q624():
     """T-CERT-121 in part, 3.6.12 (Q624): the plan and `details.not_built` name no check that Q624 dropped
-    (`system:backend`, `system:virtual-cameras`, `control:focus:sharpness`, `control:autofocus`,
-    `control:white-balance`, `control:power-line`, `timings`); they name `self:scale-3` and `self:scale-12`, and keep
-    `self:idle-cpu`, the two ring self-checks, `identity:stable` and `identity:unique`. Not covered: the x86-64
+    (`system:backend`, `system:virtual-cameras`, `control:focus:sharpness`, `control:white-balance`,
+    `control:power-line`, `timings`); they name `self:scale-3` and `self:scale-12`, and keep `self:idle-cpu`, the two
+    ring self-checks, `identity:stable` and `identity:unique`. 5.4.1: the plan of `media-foundation` has
+    `control:autofocus` and `auto-off:af`; neither is in `details.not_built`. Not covered: the x86-64
     and the ARM fake systems (the lists do not depend on the CPU today), and `details.cameras`, which is not built."""
     catalog = product(CATALOG)
     units = [("cam.x.0001-0002.0", (640, 480, 30.0), "C")]
@@ -354,9 +355,12 @@ def test_t_cert_121_the_not_built_list_after_q624():
         not_built = catalog.not_built("full", units, backend)
         planned = [name for name, _ in catalog.planned_checks("full", units, backend)]
         names = set(not_built["camera"]) | set(not_built["run"]) | set(planned) | {n.split(":", 1)[-1] for n in planned}
-        dropped = {"system:backend", "system:virtual-cameras", "control:focus:sharpness", "control:autofocus",
+        dropped = {"system:backend", "system:virtual-cameras", "control:focus:sharpness",
                    "control:white-balance", "control:power-line", "timings", "self:scale-4", "self:scale-8"}
         assert not names & dropped, names & dropped
+        focus = {"control:autofocus", "auto-off:af"}
+        assert not focus & (set(not_built["camera"]) | set(not_built["run"]))
+        assert (focus <= names) == (backend == "media-foundation")
         assert {"self:scale-3", "self:scale-12", "self:idle-cpu", "self:ring:torn", "self:ring:lapped"} <= set(
             not_built["run"])
         assert {"identity:stable", "identity:unique"} <= set(not_built["camera"])
