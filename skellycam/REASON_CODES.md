@@ -87,7 +87,7 @@ item 15 of the FreeMoCap plan of commit `e18cc832` (freemocap ADR-3BJ7). The rul
 | `no-permission` | The application has no camera permission. | FreeMoCap has no camera permission |
 | `usb-bandwidth` | The USB controller refused the stream for bandwidth. | the USB port does not have enough bandwidth; try another USB port |
 | `no-mode` | The camera does not declare this mode. | does not have the video mode that was asked for |
-| `below-floor` | The nearest mode is below 30 fps, or the size is below 640 wide or 360 high (windows-capture.md 22.2). | has no mode of 30 fps or more at 640 × 360 or larger |
+| `below-floor` | The nearest mode is below 30 fps, or the size is below 640 wide or 360 high (windows-capture.md 22.2). | has no mode of 30 fps or more at 640 x 360 or larger |
 | `open-failed` | The open failed for another cause. | could not be opened |
 | `first-frame-timeout` | No first frame came in 5 seconds. | sent no image within 5 seconds |
 | `not-ready` | The camera was not ready in 15 seconds. | was not ready within 15 seconds |
