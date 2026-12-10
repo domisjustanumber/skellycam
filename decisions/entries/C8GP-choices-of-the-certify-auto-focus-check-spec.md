@@ -1,6 +1,6 @@
 # C8GP — Choices of the spec of the certify auto focus check
 
-**Status:** proposed, 2026-12-09 (agent; design lane of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and 5; fix round 1 after the design review).
+**Status:** proposed, 2026-12-09 (agent; design lane of [ADR-4E3A](4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and 5; fix rounds 1 and 2 after the design reviews).
 
 ## Decision
 
@@ -9,33 +9,39 @@ rule 7; ADR-4E3A rules 4, 5), the place, the restore at once, the stop rule, the
 the gate ([ADR-YTK3](YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md)). This entry
 holds the other choices. [`specs/certify.md`](../../specs/certify.md) 5.4.1 marks item n as [C8GP n].
 
-1. Two checks use one write: `<label>:auto-off:af` and `<label>:control:autofocus` (the name of Q624d comes back).
-   `auto-off:af` takes its result from this write, not from `af_off_ok`.
+1. Two checks use one write: `<label>:auto-off:af` and `<label>:control:autofocus`.
+   `auto-off:af` takes its result from this write.
 2. Neither check is in a group of 3.4 or in a gate of 11.3.
 3. The step runs after the take and clock rows. `live-at-close` keeps its window; a camera that leaves during the
    step of another camera gets its row on its own `live-at-close`, and the stop rule does not count it.
 4. On a backend whose source takes no focus write (Linux and macOS today) the plan has no row (C 5.8 rule 1).
 5. A write needs: state `ready` or `too_slow`, focus present and settable, `auto_supported` true and no fixed
-   range, focus `auto: true` now and in the first "before" values of the run. Else `not-run` with a reason.
+   range, focus `auto: true` now and in the first "before" values of the run. Else `not-run` with a reason;
+   `focus-before-unknown` when that "before" value is `null`.
 6. A failed check of another kind does not stop the step.
 7. Steps: measure A; a status read 2.2 s later gives `v` (`no-focus-value` when null); the write `focus: v` (the
    product puts it on the grid); settle 30 frames; measure B; `focus: "auto"` after each answered write, also with
    a stale `auto: true`; settle 60 frames; measure C. The measure of T-CAP-77 over 30 frames.
 8. Certify waits for each apply at most 35 s (the product gives up at 30 s) and does not cancel it. No limit cuts
-   step 5. At most 100 s for one camera.
+   step 5. Five frame waits, 2.2 s and two applies: 97.2 s; the session limit adds 120 s for each camera.
 9. `focus_read_true`: B at least 0.8 of A; `null` when C is null or below 0.8 of A.
 10. No setup; `too-dark`, `too-bright`, `too-little-detail` (below 100) before the write.
 11. The numbers and the two limits in `details.limits`.
 12. The safety text; no restore record in a certify run (code fact).
-13. The notice `camera-focus-off` and its text.
-14. The stop rule cites ADR-JHK0 rule 8 as an analogy only. The later phases make no focus write, so they do not
-    skip a camera with focus off.
-15. The table of the state after each end.
-16. About 11 s for each camera with a write.
-17. The `risks` sentence and the consent text.
+13. The notice `camera-focus-off` and its text. No notice only with a fact about focus after the last write: the
+    status of step 5 with `auto: true`, or a close dict with `focus_auto` true (not `restore_ok`).
+14. The stop rule cites ADR-JHK0 rule 8 as an analogy only.
+15. The table of the state after each end. 16. About 11 s for each camera with a write. 17. The `risks` sentence.
 18. The record of checked models does not read either check.
-19. The defer of a stop in steps 2 to 5 (rule 2 of ADR-YTK3): at most 11 s from the stop; steps 3 and 4 are
-    skipped; step 6 does not run.
+19. The window of rule 2 of ADR-YTK3: the event `("focus-window", "open" | "poll" | "closed")` with a
+    `True`/`False` answer, in `_well_formed`, not in `FACTS` or `pending`. The write waits for the answer to
+    `"open"`. In the window the caller answers `False` with no kill; the session then runs step 5.
+20. A failed check of the step does not block (11.3). An `open-failed` or a `timed-out` does not fail no-hang.
+21. A time-out of `full` in the window waits as a cancel does. A Ctrl-C with no handler cannot wait.
+22. `FOCUS_RESTORE_LIMIT_S` is 21 s from the cause (a write in its apply, then step 5), not 11 s.
+23. After step 5 the session goes to the close of the group (N3), not to a kill.
+24. After `open-failed` or `timed-out` in step 2 or 5: `camera-not-restored` unless the close dict gives
+    `restore_ok` and `focus_auto` true.
 
 ## Reason
 
@@ -47,10 +53,16 @@ holds the other choices. [`specs/certify.md`](../../specs/certify.md) 5.4.1 mark
   changed during the run.
 - Item 7: auto focus moves the lens (ADR-01TC). A status after a write error can be older than the write.
 - Item 8: the control thread makes a read (up to 5 s) and a set (up to 5 s) one after the other, so a short wait
-  gives a false `timed-out`. A cancel of the apply would leave the group in a state that no test covers.
-- Item 9: a measure C far from A shows a hunting lens or a moved scene; the flag would then be a guess.
+  gives a false `timed-out`. A cancel of the apply leaves an untested state.
+- Item 9: a C far from A shows a hunting lens or a moved scene.
 - Item 12: `_session_child` of `run.py` gives no `restore_store`.
-- Item 19: two bounded calls of 5 s and 1 s, near the "about 10 s" of the user.
+- Item 19: a stop must reach the session between its calls, with no kill, and no cause may come between the
+  answer and the write. An unknown kind is `bad-output` today, and `running` reads `pending`.
+- Item 20: they are not in `HANG_REASONS` (`catalog.py`).
+- Items 21, 22: camera safety. A kill in the window can leave auto focus off. The user named only a cancel and
+  "about 10 s" (Q1469); both items are questions for the user.
+- Item 23: the close restores each control of each camera; a kill restores none.
+- Item 24: the camera is in `left`, so `late_codes` skips it, and `restore_ok` can be missing.
 
 ## Points for the audit of Q1460 (ADR-4E3A rule 8)
 
