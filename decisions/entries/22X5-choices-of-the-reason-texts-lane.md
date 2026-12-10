@@ -1,6 +1,6 @@
 # 22X5 — Choices of the reason texts lane: format 1.12.0, the list column, the read path, two report facts
 
-**Status:** accepted, 2026-12-10 (user, Q1512; was proposed, 2026-12-10 (agent; a relay from a FreeMoCap session)).
+**Status:** accepted, 2026-12-10 (user, Q1512; commit to dom/reason-texts; was proposed, 2026-12-10 (agent; a relay from a FreeMoCap session)).
 
 ## Decision
 

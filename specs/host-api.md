@@ -214,6 +214,10 @@ from.
 - skellycam's own lifespan end and the background close of `/shutdown` log the failures and go on to the kill flag.
   A host decides what it does with the result. A second Ctrl-C does not call the close (recorder.md 9.1 item 9).
 
+The reason texts of certify are not a Python name. A host reads them from the file `REASON_CODES.md` of the
+package folder ([`certify.md`](certify.md) 3.8 item 3,
+[ADR-22X5](../decisions/entries/22X5-choices-of-the-reason-texts-lane.md)).
+
 ## 7. Later lanes
 
 These lanes come after this one [U Q1133]. Each writes its own section here:
@@ -225,9 +229,6 @@ These lanes come after this one [U Q1133]. Each writes its own section here:
 - `CameraGroup.create_without_cameras` with a public ring writer, and `is_model_checked` [U Q1109]. A host object
   that gives `ring_snapshot()` without a subclass of `CameraGroup` belongs there.
 - A typed result of the stop of a take, with the first group frame of the take (section 5) [U Q1141].
-- The reason texts of certify are not a Python name. A host reads them from the file `REASON_CODES.md` of the
-  package folder ([`certify.md`](certify.md) 3.8 item 3, not built,
-  [ADR-22X5](../decisions/entries/22X5-choices-of-the-reason-texts-lane.md)).
 - The camera states, or the set of cameras that open again, in `ring_snapshot()` (not in this lane).
 
 For after the 2.0.0 release [U Q1139]:
