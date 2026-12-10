@@ -643,6 +643,8 @@ def _drive(session, rows, reporter, stops, deadline, over, close_limit_s=CLOSE_B
                 session.ack(False)
                 return
             if cause is not None:  # a stop during the progress call: the check does not start
+                if value.endswith(":" + catalog.FOCUS[0]):  # no write came: `_blame` must not blame it [6NQA 9]
+                    out.current = current
                 out.stop = cause
                 return
             out.pending.append(value)

@@ -1000,6 +1000,11 @@ class Session:
                     self.step_scan(unit, autofocus)
             except Exception as caught:  # step 5 still runs after the answered write; the error goes on after it
                 error = caught
+                try:  # step 5 only for a camera that a scan since the write found live [6NQA 9]
+                    self.scan([unit])
+                except Exception:  # not checked: no step 5; the close restore and the notice apply
+                    self.focus_stopped = True
+                    raise error
             if self.gone(unit):
                 self.focus_stopped = True
                 if error is not None:
@@ -1007,17 +1012,23 @@ class Session:
                 return
         # step 5: the restore at once
         on = False
-        if not self.kill_set():
-            if not await self.focus_apply(unit, "auto"):
-                if autofocus not in self.results and passed:
-                    self.done(row(autofocus, "fail", "timed-out", module))
-                self.unanswered.add(label)
-            else:
-                await asyncio.to_thread(time.sleep, CONTROL_READ_S)  # a failed set publishes nothing (cap 11.4)
-                self.step_scan(unit, autofocus)
-                if self.gone(unit) and self.left.get(label) == "open-failed":
+        try:
+            if not self.kill_set():
+                if not await self.focus_apply(unit, "auto"):
+                    if autofocus not in self.results and passed:
+                        self.done(row(autofocus, "fail", "timed-out", module))
                     self.unanswered.add(label)
-                on = not self.gone(unit) and self.focus_status(unit).get("auto") is True
+                else:
+                    await asyncio.to_thread(time.sleep, CONTROL_READ_S)  # a failed set publishes nothing (cap 11.4)
+                    self.step_scan(unit, autofocus)
+                    if self.gone(unit) and self.left.get(label) == "open-failed":
+                        self.unanswered.add(label)
+                    on = not self.gone(unit) and self.focus_status(unit).get("auto") is True
+        except Exception as late:
+            if error is None:
+                raise
+            self.focus_stopped = True
+            raise late from error  # the first error stays in the chain [6NQA 9]
         if on:
             self.windowed.discard(label)
             self.fact("focus", (label, "on"))

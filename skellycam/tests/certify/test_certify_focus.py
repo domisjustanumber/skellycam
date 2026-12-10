@@ -498,6 +498,41 @@ def test_t_cert_282_b_step_5_after_an_error_in_step_4(monkeypatch, tmp_path):
     assert not [n for n in out.report.get("notices", []) if n["code"] == "camera-focus-off"]
 
 
+def test_t_cert_282_c_no_step_5_when_the_scan_after_the_write_raises(monkeypatch, tmp_path):
+    """Safety property (b): the scan after the answered write raises, and the scan before step 5 raises too: the
+    camera is not checked, so step 5 sends no `focus: "auto"` before the close; `camera-focus-off` comes only when
+    the close did not confirm auto focus on [6NQA 9]."""
+    scan, raises = SESSION.Session.scan, []
+
+    def failing(session, *args, **kwargs):
+        if raises:
+            raises.pop()
+            raise RuntimeError("an error in the scan")
+        return scan(session, *args, **kwargs)
+    monkeypatch.setattr(SESSION.Session, "scan", failing)
+
+    def prepare(app, out):
+        done = SESSION.Session.done  # the one of `Watch`
+
+        def on_done(session, result):
+            if result["name"].endswith(":" + AF) and result["result"] == "pass":
+                raises.extend([True, True])  # the scan of step 3 and the scan before step 5
+            return done(session, result)
+        monkeypatch.setattr(SESSION.Session, "done", on_done)
+        close = app.manager.close_all_camera_groups
+
+        async def closing(*args, **kwargs):
+            out.watch.order.append(("close", None))
+            return await close(*args, **kwargs)
+        app.manager.close_all_camera_groups = closing
+    out = full_run(monkeypatch, tmp_path, [focus()], prepare=prepare)
+    label = out.labels[0]
+    kinds = [(kind, value) for kind, value in out.watch.order if kind in ("focus", "close")]
+    assert raises == [] and kinds[:2] == [("focus", {out.ids[0]: 30}), ("close", None)], kinds
+    focus_off = [n for n in out.report.get("notices", []) if n["code"] == "camera-focus-off"]
+    assert bool(focus_off) == (not out.watch.on(label))
+
+
 def test_t_cert_283_each_wait_just_under_its_limit(monkeypatch, tmp_path):
     """T-CERT-283: each frame wait and each apply just under its limit: the step ends within the sum of the limits
     plus 2 s, with no `timed-out`, and step 5 runs. The limits are scaled by 1/10 (0.5 s and 3.5 s) to keep the test
@@ -569,6 +604,9 @@ def test_t_cert_283_a_deadline_that_passes_just_before_the_begin():
                      time.monotonic() + 0.2, "timed-out")
     assert True not in session.acked and out.windows == set() and out.pending == []
     assert out.stop == "timed-out" and session.stops == ["grace"]
+    rows = {"cam.0:auto-off:af": None}  # `_blame` does not blame the check that did not start [6NQA 9]
+    RUN._blame(rows, {}, out, [SimpleNamespace(label="cam.0", base=None)], None)
+    assert out.current is None and rows["cam.0:auto-off:af"] is None  # `_fill` gives `not-run` `prior-check-failed`
 
 
 def test_t_cert_283_a_repeated_begin_adds_no_time(monkeypatch):
