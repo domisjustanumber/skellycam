@@ -55,6 +55,7 @@ class FrameRead:
     rotation_cw_deg: int
     payload_len: int
     payload: bytes | np.ndarray | None
+    exposure_us: int = 0  # table 3.4, layout version 3: the exposure time of the frame in µs; 0 = not known
 
 
 def _no_frame(result: ReadResult, frame_number: int) -> FrameRead:
@@ -110,7 +111,7 @@ class FrameRingReader:
         for _ in range(2):
             header = view[header_at:header_at + SLOT_HEADER_SIZE].tobytes()  # R4
             fields = _SLOT.unpack(header)
-            number, payload_len, flags, payload_crc, _, header_crc = fields[0], *fields[5:]
+            number, payload_len, flags, payload_crc, _, _, header_crc = fields[0], *fields[5:]
             if number == -1:  # R5, before the CRC check: the writer is in this slot, or died in it [A58]
                 return _no_frame(ReadResult.LAPPED, frame_number)
             if zlib.crc32(header[:_CRC_END]) == header_crc:  # R5
@@ -129,7 +130,8 @@ class FrameRingReader:
                     if zlib.crc32(payload) == payload_crc:  # R12
                         if self._bgr_shape is not None:
                             payload = np.frombuffer(payload, np.uint8).reshape(self._bgr_shape)
-                        return FrameRead(ReadResult.OK, *fields[:5], flags, fields[8], payload_len, payload)  # R13
+                        return FrameRead(ReadResult.OK, *fields[:5], flags, fields[8], payload_len, payload,
+                                         fields[9])  # R13
             self.failed_checks += 1
             if first_header is None:
                 first_header = header
@@ -158,7 +160,7 @@ class FrameRingReader:
         best = arrival = None
         for offset in range(0, len(table), SLOT_HEADER_SIZE):
             row = _SLOT.unpack_from(table, offset)
-            if row[0] < oldest or zlib.crc32(table[offset:offset + _CRC_END]) != row[9]:
+            if row[0] < oldest or zlib.crc32(table[offset:offset + _CRC_END]) != row[10]:
                 continue
             key = (abs(row[1] - t_ns), row[0])  # a tie goes to the lower frame number
             if best is None or key < best:
@@ -178,4 +180,4 @@ class FrameRingReader:
 
 
 def _header_only(result: ReadResult, fields: tuple) -> FrameRead:
-    return FrameRead(result, *fields[:5], fields[6], fields[8], fields[5], None)
+    return FrameRead(result, *fields[:5], fields[6], fields[8], fields[5], None, fields[9])

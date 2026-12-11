@@ -17,7 +17,7 @@ if sys.byteorder != "little":
     raise ImportError("The frame ring needs a little-endian CPU (specs/frame-ring.md 3.2)")
 
 MAGIC = b"SKR2"
-LAYOUT_VERSION = 2  # 3.9: 2 since `first_group_frame` (7.9)
+LAYOUT_VERSION = 3  # 3.9: 2 since `first_group_frame` (7.9); 3 since `exposure_us` and `ts_source` (ADR-6DBD)
 RING_HEADER_SIZE = 4096
 SLOT_HEADER_SIZE = 64
 TABLE_OFFSET = RING_HEADER_SIZE
@@ -41,6 +41,23 @@ class FrameFlag(enum.IntFlag):
 
 
 ERROR_FLAGS = 0x0F
+# Section 4, bits 6 and 7 [ADR-6DBD]: the source of the time stamp of the frame, a 2-bit field and not an error.
+# 0: not given (each camera that is not GigE); 1: the device recovered it from the clock of the camera; 2: the time of
+# the first packet; 3: as 1, with auto exposure on, so `exposure_us` is the last value that the device set.
+TS_SOURCE_SHIFT = 6
+TS_SOURCE_MASK = 0x3 << TS_SOURCE_SHIFT
+
+
+def ts_source_flags(ts_source: int) -> int:
+    """The flag bits of a time stamp source value of 0 to 3."""
+    if not 0 <= ts_source <= 3:
+        raise ValueError(f"ts_source must be 0 to 3, not {ts_source}")
+    return ts_source << TS_SOURCE_SHIFT
+
+
+def ts_source_of(flags: int) -> int:
+    """The time stamp source value of the flags of a slot."""
+    return (flags & TS_SOURCE_MASK) >> TS_SOURCE_SHIFT
 
 # (name, struct code, offset) of tables 3.3 and 3.4. Gaps are reserved bytes.
 _RING_HEADER_FIELDS = (
@@ -59,7 +76,7 @@ _SLOT_HEADER_FIELDS = (
     ("frame_number", "q", 0), ("arrival_ns", "q", 8), ("sample_ns", "q", 16),
     ("published_ns", "q", 24), ("source_frame_number", "q", 32), ("payload_len", "I", 40),
     ("flags", "I", 44), ("payload_crc32", "I", 48), ("rotation_cw_deg", "I", 52),
-    ("header_crc32", "I", 60),
+    ("exposure_us", "I", 56), ("header_crc32", "I", 60),
 )
 _NUMPY_TYPES = {"4s": "S4", "16s": "S16", "I": "<u4", "i": "<i4", "Q": "<u8", "q": "<i8"}
 

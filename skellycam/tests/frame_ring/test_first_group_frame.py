@@ -3,7 +3,7 @@ design ADR-241P items 1, 3, 16 and 17).
 
 Each ring publishes the group frame of its first frame in the ring header field `first_group_frame` (-1: not yet
 known). The writer stores it one time (`FrameRingWriter.set_first_group_frame`); the reader loads it at each call of
-its property `first_group_frame`. `layout_version` is 2.
+its property `first_group_frame`. `layout_version` is 3 (ADR-6DBD).
 """
 import dataclasses
 import struct
@@ -43,16 +43,16 @@ def load_field(name):
 
 @pytest.mark.ring_portable
 @pytest.mark.parametrize("bgr", [False, True], ids=["JPEG", "BGR"])
-def test_t_ring_52_layout_version_2_and_the_field_at_120(cleanup, bgr):
-    """T-RING-52, 3.3 and 3.9: `layout_version` is 2; `first_group_frame` is an i64 at offset 120 that holds -1 at
+def test_t_ring_52_layout_version_3_and_the_field_at_120(cleanup, bgr):
+    """T-RING-52, 3.3 and 3.9: `layout_version` is 3; `first_group_frame` is an i64 at offset 120 that holds -1 at
     creation; bytes 116 to 119 are zero; `head` stays at 128."""
     fr, creator, _, _ = new_ring(cleanup, bgr=bgr)
-    assert fr.LAYOUT_VERSION == 2
+    assert fr.LAYOUT_VERSION == 3
     assert fr.RING_HEADER_DTYPE.fields["first_group_frame"][1] == FIELD_OFFSET
     assert fr.RING_HEADER_DTYPE.fields["head"][1] == 128
     shm = cleanup.handle(open_raw(creator.name))
     header = parse_ring_header(shm.buf)
-    assert header["layout_version"] == 2
+    assert header["layout_version"] == 3
     assert header["first_group_frame"] == -1
     assert bytes(shm.buf[116:120]) == bytes(4)
 
@@ -71,7 +71,7 @@ def test_t_ring_53_the_reader_refuses_a_ring_of_version_1(cleanup):
     else:
         reader.close()
         pytest.fail("the reader attached a ring of version 1")
-    assert repr(MAGIC) in text and "1" in text and "2" in text, text
+    assert repr(MAGIC) in text and "1" in text and "3" in text, text
 
 
 @pytest.mark.ring_portable

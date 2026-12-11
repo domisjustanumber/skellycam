@@ -229,11 +229,11 @@ of the 2026-11-18 decisions.
 | 44 | 4 | u32 | `flags` | section 4 | writer, at commit |
 | 48 | 4 | u32 | `payload_crc32` | CRC-32 of the payload [D N:73]; 0 when no payload was copied | writer, at commit |
 | 52 | 4 | u32 | `rotation_cw_deg` | degrees clockwise to turn the stored image upright: 0, 90, 180, 270 [D N:73] | writer, at commit |
-| 56 | 4 | u32 | reserved | zero | writer, at commit |
+| 56 | 4 | u32 | `exposure_us` | the exposure time of the frame in µs, from the camera; 0 = not known ([ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md)) | writer, at commit |
 | 60 | 4 | u32 | `header_crc32` | CRC-32 of bytes 0 to 59 | writer, at commit |
 
-A BGR slot copies `arrival_ns` and `sample_ns` from its JPEG frame and sets its own `published_ns`
-[D N:79]. Both rings carry the same rotation value [D N:58]. The enum of today maps as follows:
+A BGR slot copies `arrival_ns`, `sample_ns` and `exposure_us` from its JPEG frame and sets its own
+`published_ns` [D N:79]. Both rings carry the same rotation value [D N:58]. The enum of today maps as follows:
 `NO_ROTATION` (-1) to 0, `CLOCKWISE_90` to 90, `ROTATE_180` to 180, `COUNTERCLOCKWISE_90` to 270
 [A9] (mapping from N:295-296).
 
@@ -294,9 +294,12 @@ only: 106 MiB. Sixteen cameras at 1080p60 with both rings: 7.4 GiB. Today: 1 GiB
 
 ### 3.9 Layout version rule [A13]
 
-- `layout_version` is 2. Version 1 had no `first_group_frame`: bytes 116 to 127 were reserved. The field
-  changes the meaning of reserved bytes, so the version increases by one
+- `layout_version` is 3. Version 1 had no `first_group_frame`: bytes 116 to 127 were reserved. The field
+  changes the meaning of reserved bytes, so the version increased to 2
   ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 16).
+  Version 2 had no `exposure_us` (slot header bytes 56 to 59 were reserved) and no time-stamp source
+  (flag bits 6 and 7 were reserved). These two changes increased the version to 3
+  ([ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md)).
 - Each change to an offset, size, type or meaning of a field, or to a flag bit, must increase it by
   one.
 - A reader that sees a wrong `magic` or an unknown `layout_version` must refuse to attach. Its
@@ -326,9 +329,11 @@ only: 106 MiB. Sixteen cameras at 1080p60 with both rings: 7.4 GiB. Today: 1 GiB
 | 3 | 0x08 | `DECODE_ERROR` | yes | the decode of this frame failed [D N:62] | BGR writer |
 | 4 | 0x10 | `DISCONTINUITY` | no | see below | writer |
 | 5 | 0x20 | `DHT_INSERTED` | no | standard Huffman tables were inserted [A14] | capture check |
-| 6-31 | | reserved | | zero | |
+| 6-7 | 0xC0 | `ts_source` | no | the source of `sample_ns`, a 2-bit number: 0 = not known, 1 = device clock, 2 = first packet, 3 = auto exposure (section 6 of [gige-capture](gige-capture.md)) | writer |
+| 8-31 | | reserved | | zero | |
 
-The error mask is 0x0F.
+The error mask is 0x0F. `ts_source` is a number, not two flags: use `ts_source_flags(n)` to set it and
+`ts_source_of(flags)` to read it.
 
 **The rule [D N:75]: a frame with an error flag must never reach a decoder or tracking.** The
 reader returns no payload for it (section 6.3). The BGR stage never decodes it (section 8.5). For a
@@ -342,7 +347,7 @@ The writer sets `DISCONTINUITY` on the first frame after these events:
 
 The first frame of a new ring does not get `DISCONTINUITY` [A55].
 
-A BGR slot copies `DISCONTINUITY` and the error flags of its JPEG frame [A15].
+A BGR slot copies `DISCONTINUITY`, `ts_source` and the error flags of its JPEG frame [A15].
 
 ## 5. Writer
 
@@ -1010,7 +1015,7 @@ are written.
 | T-RING-48 | 2b | BGR on ARM | T-RING-36 on Apple Silicon and on arm64 CI. | All pass. The arm64 CI job runs it with the marker `ring_portable` [A68]. It has not run yet. |
 | T-RING-50 | 2a | One store for each field (item 69) | Unthrottled writer process with 2 kB frames on a ring of 2 slots; the reader loads one field in a loop for 2 s: `head`, the `frame_number` of slot 0, `frames_committed`. | `head` and `frames_committed` never go back; the `frame_number` of slot 0 is never 0 after the writer passed frame 2. One wrong load fails it: no tolerance, no time bound. Markers `ring_portable` (the arm64 job) and `ring_slow` (an unthrottled writer, as T-RING-08), not `pace`: it blocks in the backend job. |
 | T-RING-51 | 2a | No zero-fill store, views released (item 69) | Parse the ring package; open a JPEG ring and a BGR ring, write a frame, a flagged frame, a skip and the skip count, then close and unlink them with no cleanup fixture (the fixture ignores errors, so it would hide the `BufferError` of a view that is not released). | No `struct.pack_into` into the block (only into a private buffer: `self._header` or a local `header`); `close()` of the writer and of the creator raise nothing. |
-| T-RING-52 | host 1 | Layout version 2 (7.9) | Parse a new JPEG ring and a new BGR ring with the test parser of `ring_spec.py`. | `layout_version` is 2; `first_group_frame` is an i64 at offset 120 that holds -1; bytes 116 to 119 are zero; `head` is still at 128. Catches: the field at another offset, 0 at creation, no version change. |
+| T-RING-52 | host 1 | Layout version 3 (7.9) | Parse a new JPEG ring and a new BGR ring with the test parser of `ring_spec.py`. | `layout_version` is 3; `first_group_frame` is an i64 at offset 120 that holds -1; bytes 116 to 119 are zero; `head` is still at 128. Catches: the field at another offset, 0 at creation, no version change. |
 | T-RING-53 | host 1 | An old ring (3.9) | The new reader attaches a block whose header says version 1. | It refuses with `ValueError`, and the text names the magic and both versions; nothing attaches. Catches: a reader that accepts each version. |
 | T-RING-54 | host 1 | One store, one time (7.9) | A reader attaches. The writer calls `set_first_group_frame` with -1, then V (V = 2^32 + 7), then W = V + 1, then writes a frame; a second ring gets `set_first_group_frame(0)` (a stand-in camera). The writer closes with no cleanup fixture. | The property gives -1 after the first call and V after the second, the third and the write; the field holds V; the second ring gives 0; `close()` raises nothing (the new view is released). Catches: W stored, a negative value stored, a reader that keeps the value of its attach, a view that is not released. |
 | T-RING-55 | host 1 | The BGR ring (7.9, 8.6) | A decode stage with a BGR ring; items with the value V; the waiting place replaces the first item. A spy records the thread of each store into the BGR block. | Before the first decoded frame the BGR property gives -1; then V; BGR frame k and JPEG frame k give the same group frame; each store into the BGR block is on the decode thread. Catches: a BGR ring that stays -1, a store from the capture thread. |

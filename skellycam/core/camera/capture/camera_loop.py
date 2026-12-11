@@ -55,6 +55,7 @@ from skellycam.core.ipc.frame_ring import (
     check_jpeg,
     decode_jpeg,
     rotation_to_cw_deg,
+    ts_source_flags,
 )
 from skellycam.core.ipc.pubsub.pubsub_manager import TopicTypes
 from skellycam.core.ipc.pubsub.pubsub_topics import (
@@ -883,6 +884,7 @@ class CameraLoop:
             steps.add("capture_check", t - t0)
         if frame.discontinuity:
             flags |= FrameFlag.DISCONTINUITY  # D34
+        flags |= ts_source_flags(frame.ts_source)  # ring section 4, bits 6 and 7 [ADR-6DBD]
         if not flags & ERROR_FLAGS:
             self.last_good_payload = payload
         if flags & FrameFlag.DHT_INSERTED:
@@ -894,7 +896,7 @@ class CameraLoop:
                 steps.add("frame_hash", t - t0)
         fields = dict(frame_number=self.ring_count, arrival_ns=frame.arrival_ns, sample_ns=frame.sample_ns,
                       source_frame_number=frame.source_frame_number, flags=int(flags),
-                      rotation_cw_deg=rotation_to_cw_deg(self.config.rotation))
+                      rotation_cw_deg=rotation_to_cw_deg(self.config.rotation), exposure_us=frame.exposure_us)
         if should_record:  # the recorder first, then the ring, with the same bytes (ring 5.3, 5.7)
             self._give(RecorderFrame(payload=payload, frame_number=number, arrival_ns=frame.arrival_ns,
                                      sample_ns=frame.sample_ns, source_frame_number=frame.source_frame_number,

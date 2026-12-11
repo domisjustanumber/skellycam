@@ -18,12 +18,16 @@ from skellycam.core.ipc.frame_ring.layout import (
     SLOT_HEADER_DTYPE,
     SLOT_HEADER_FORMAT,
     SLOT_HEADER_SIZE,
+    TS_SOURCE_MASK,
+    TS_SOURCE_SHIFT,
     FrameFlag,
     PixelFormat,
     ring_total_size,
     rotation_to_cw_deg,
     slot_capacity,
     slot_count,
+    ts_source_flags,
+    ts_source_of,
 )
 from skellycam.core.ipc.frame_ring.lifecycle import (
     CameraMode,

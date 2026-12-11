@@ -149,7 +149,7 @@ def test_t_ring_18_reader_api_has_no_call_that_returns_a_flagged_payload(cleanup
                 assert not isinstance(getattr(read, field.name), LEAKY_TYPES), field.name
     assert [field.name for field in dataclasses.fields(fr.FrameRead)] == [
         "result", "frame_number", "arrival_ns", "sample_ns", "published_ns", "source_frame_number",
-        "flags", "rotation_cw_deg", "payload_len", "payload"]
+        "flags", "rotation_cw_deg", "payload_len", "payload", "exposure_us"]
     assert fr.FrameRead.__dataclass_params__.frozen
     assert {member.name for member in fr.ReadResult} == {
         "OK", "NOT_YET_WRITTEN", "LAPPED", "MISSING", "CORRUPT", "OVERSIZE", "FLAGGED", "CLOSED"}

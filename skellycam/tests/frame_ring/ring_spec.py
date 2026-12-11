@@ -39,7 +39,7 @@ RING_HEADER_SIZE = 4096
 SLOT_HEADER_SIZE = 64
 TABLE_OFFSET = 4096
 MAGIC = b"SKR2"
-LAYOUT_VERSION = 2  # 3.9: 2 since the field first_group_frame (ADR-241P item 16)
+LAYOUT_VERSION = 3  # 3.9: 3 since the field exposure_us and the time-stamp source bits (ADR-6DBD)
 
 RING_HEADER_FIELDS = (
     (0, "4s", "magic"),
@@ -86,9 +86,10 @@ SLOT_HEADER_FIELDS = (
     (44, "I", "flags"),
     (48, "I", "payload_crc32"),
     (52, "I", "rotation_cw_deg"),
+    (56, "I", "exposure_us"),
     (60, "I", "header_crc32"),
 )
-SLOT_HEADER_RESERVED = ((56, 60),)
+SLOT_HEADER_RESERVED = ()
 
 # Section 4.
 OVERSIZE = 0x01
@@ -141,13 +142,13 @@ def slot_payload_offset(header, slot):
 
 
 def pack_slot_header(*, frame_number, arrival_ns, sample_ns, published_ns, source_frame_number,
-                     payload_len, flags, payload_crc32, rotation_cw_deg):
+                     payload_len, flags, payload_crc32, rotation_cw_deg, exposure_us=0):
     """Pack 64 bytes per table 3.4, with `header_crc32` over bytes 0 to 59."""
     out = bytearray(SLOT_HEADER_SIZE)
     values = dict(frame_number=frame_number, arrival_ns=arrival_ns, sample_ns=sample_ns,
                   published_ns=published_ns, source_frame_number=source_frame_number,
                   payload_len=payload_len, flags=flags, payload_crc32=payload_crc32,
-                  rotation_cw_deg=rotation_cw_deg)
+                  rotation_cw_deg=rotation_cw_deg, exposure_us=exposure_us)
     for offset, code, name in SLOT_HEADER_FIELDS[:-1]:
         struct.pack_into("<" + code, out, offset, values[name])
     struct.pack_into("<I", out, 60, zlib.crc32(bytes(out[:60])))

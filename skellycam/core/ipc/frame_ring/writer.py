@@ -66,7 +66,7 @@ class FrameRingWriter:
 
     def write(self, payload: bytes | np.ndarray | None, *, frame_number: int, arrival_ns: int, sample_ns: int,
               source_frame_number: int, flags: int, rotation_cw_deg: int,
-              newer_frame_waiting: bool = False) -> None:
+              newer_frame_waiting: bool = False, exposure_us: int = 0) -> None:
         """Write frame `frame_number` (steps W1 to W7 of 5.4, 5.5 on a BGR ring). Never blocks or waits.
 
         On a BGR ring, `payload` is a C-contiguous uint8 array of `shape`, or `None` for a flagged
@@ -101,7 +101,7 @@ class FrameRingWriter:
             buf[payload_at:payload_at + length] = payload.reshape(-1) if self._bgr else payload
         published_ns = time.perf_counter_ns()
         _SLOT_BODY.pack_into(self._header, 0, frame_number, arrival_ns, sample_ns, published_ns,
-                             source_frame_number, length, flags, crc, rotation_cw_deg)
+                             source_frame_number, length, flags, crc, rotation_cw_deg, exposure_us)
         _U32.pack_into(self._header, _SLOT_BODY.size, zlib.crc32(self._header_body))  # W4
         buf[header_at:header_at + SLOT_HEADER_SIZE] = self._header  # W5
         self._head[0] = frame_number  # W6

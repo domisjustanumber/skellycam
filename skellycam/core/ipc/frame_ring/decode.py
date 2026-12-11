@@ -59,6 +59,7 @@ class DecodeInput:
     rotation_cw_deg: int
     full_range: bool = False
     first_group_frame: int = -1  # 7.9: the value of the JPEG ring; the decode thread stores it
+    exposure_us: int = 0  # table 3.4: copied from the JPEG frame [ADR-6DBD]
 
 
 class WaitingPlace:
@@ -151,7 +152,7 @@ class DecodeStage:
                     t0 = control.clock()
                 writer.write(bgr, frame_number=item.frame_number, arrival_ns=item.arrival_ns,
                              sample_ns=item.sample_ns, source_frame_number=item.source_frame_number,
-                             flags=flags, rotation_cw_deg=item.rotation_cw_deg)
+                             flags=flags, rotation_cw_deg=item.rotation_cw_deg, exposure_us=item.exposure_us)
                 if on:
                     steps.add("bgr_ring_write", control.clock() - t0)
                 writer.set_skipped_count(place.skipped)
