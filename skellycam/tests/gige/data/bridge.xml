@@ -1,0 +1,1017 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RegisterDescription ModelName="USB_GigE_Vision_bridge" VendorName="FreeMoCap" ToolTip="USB to GigE Vision camera bridge" StandardNameSpace="GEV" SchemaMajorVersion="1" SchemaMinorVersion="1" SchemaSubMinorVersion="0" MajorVersion="0" MinorVersion="1" SubMinorVersion="0" ProductGuid="6b1e6f2a-6c1d-4b8e-9f0e-2b6f3f9b6a01" VersionGuid="6b1e6f2a-6c1d-4b8e-9f0e-2b6f3f9b6a02" xmlns="http://www.genicam.org/GenApi/Version_1_1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.genicam.org/GenApi/Version_1_1 http://www.genicam.org/GenApi/GenApiSchema_Version_1_1.xsd">
+  <Category Name="Root" NameSpace="Standard">
+    <ToolTip>The features of the bridge.</ToolTip>
+    <pFeature>DeviceControl</pFeature>
+    <pFeature>SourceControl</pFeature>
+    <pFeature>ImageFormatControl</pFeature>
+    <pFeature>AcquisitionControl</pFeature>
+    <pFeature>TransportLayerControl</pFeature>
+    <pFeature>ChunkDataControl</pFeature>
+    <pFeature>BridgeStatistics</pFeature>
+  </Category>
+  <Category Name="DeviceControl" NameSpace="Standard">
+    <ToolTip>Device identity, time and throughput.</ToolTip>
+    <pFeature>DeviceVendorName</pFeature>
+    <pFeature>DeviceModelName</pFeature>
+    <pFeature>DeviceVersion</pFeature>
+    <pFeature>DeviceManufacturerInfo</pFeature>
+    <pFeature>DeviceSerialNumber</pFeature>
+    <pFeature>DeviceUserID</pFeature>
+    <pFeature>DeviceFirmwareVersion</pFeature>
+    <pFeature>DeviceLinkThroughputLimitMode</pFeature>
+    <pFeature>DeviceLinkThroughputLimit</pFeature>
+    <pFeature>TimestampLatch</pFeature>
+    <pFeature>TimestampReset</pFeature>
+    <pFeature>TimestampLatchValue</pFeature>
+  </Category>
+  <Category Name="SourceControl" NameSpace="Standard">
+    <ToolTip>The camera that the per-source features address.</ToolTip>
+    <pFeature>SourceSelector</pFeature>
+    <pFeature>SourceCount</pFeature>
+    <pFeature>BridgeCameraStatus</pFeature>
+  </Category>
+  <Category Name="ImageFormatControl" NameSpace="Standard">
+    <ToolTip>The video mode of the selected source.</ToolTip>
+    <pFeature>Width</pFeature>
+    <pFeature>Height</pFeature>
+    <pFeature>WidthMax</pFeature>
+    <pFeature>HeightMax</pFeature>
+    <pFeature>PixelFormat</pFeature>
+    <pFeature>ImageCompressionMode</pFeature>
+    <pFeature>BridgeVideoMode</pFeature>
+    <pFeature>BridgeModeList</pFeature>
+  </Category>
+  <Category Name="AcquisitionControl" NameSpace="Standard">
+    <ToolTip>Acquisition, exposure and gain of the selected source.</ToolTip>
+    <pFeature>AcquisitionMode</pFeature>
+    <pFeature>AcquisitionStart</pFeature>
+    <pFeature>AcquisitionStop</pFeature>
+    <pFeature>AcquisitionFrameRate</pFeature>
+    <pFeature>ExposureAuto</pFeature>
+    <pFeature>ExposureTime</pFeature>
+    <pFeature>Gain</pFeature>
+    <pFeature>PayloadSize</pFeature>
+  </Category>
+  <Category Name="TransportLayerControl" NameSpace="Standard">
+    <ToolTip>GigE Vision transport features.</ToolTip>
+    <pFeature>GevStreamChannelCount</pFeature>
+    <pFeature>GevStreamChannelSelector</pFeature>
+    <pFeature>GevSCPHostPort</pFeature>
+    <pFeature>GevSCDA</pFeature>
+    <pFeature>GevSCSP</pFeature>
+    <pFeature>GevSCPSPacketSize</pFeature>
+    <pFeature>GevSCPSFireTestPacket</pFeature>
+    <pFeature>GevSCPSDoNotFragment</pFeature>
+    <pFeature>GevSCPD</pFeature>
+    <pFeature>GevHeartbeatTimeout</pFeature>
+    <pFeature>GevTimestampTickFrequency</pFeature>
+    <pFeature>GevTimestampControlLatch</pFeature>
+    <pFeature>GevTimestampControlReset</pFeature>
+    <pFeature>GevTimestampValue</pFeature>
+  </Category>
+  <Category Name="ChunkDataControl" NameSpace="Standard">
+    <ToolTip>Chunk data in each block.</ToolTip>
+    <pFeature>ChunkModeActive</pFeature>
+    <pFeature>ChunkSelector</pFeature>
+    <pFeature>ChunkEnable</pFeature>
+    <pFeature>ChunkTimestamp</pFeature>
+    <pFeature>ChunkExposureTime</pFeature>
+    <pFeature>ChunkGain</pFeature>
+    <pFeature>ChunkBridgeTimestampSource</pFeature>
+    <pFeature>ChunkBridgeUvcPts</pFeature>
+    <pFeature>ChunkBridgeUvcScrStc</pFeature>
+    <pFeature>ChunkBridgeUvcScrSof</pFeature>
+  </Category>
+  <Category Name="BridgeStatistics" NameSpace="Standard">
+    <ToolTip>Counters of the selected source.</ToolTip>
+    <pFeature>BridgeFramesCaptured</pFeature>
+    <pFeature>BridgeFramesSent</pFeature>
+    <pFeature>BridgeFramesDropped</pFeature>
+    <pFeature>BridgeTimestampFallbacks</pFeature>
+    <pFeature>BridgeMeasuredBitrate</pFeature>
+    <pFeature>BridgeAcquisitionActive</pFeature>
+  </Category>
+  <StringReg Name="DeviceVendorName" NameSpace="Standard">
+    <ToolTip>The maker of the device.</ToolTip>
+    <Address>0x48</Address>
+    <Length>32</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <StringReg Name="DeviceModelName" NameSpace="Standard">
+    <ToolTip>The model of the device.</ToolTip>
+    <Address>0x68</Address>
+    <Length>32</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <StringReg Name="DeviceVersion" NameSpace="Standard">
+    <ToolTip>The version of the device.</ToolTip>
+    <Address>0x88</Address>
+    <Length>32</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <StringReg Name="DeviceManufacturerInfo" NameSpace="Standard">
+    <ToolTip>More information from the maker.</ToolTip>
+    <Address>0xA8</Address>
+    <Length>48</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <StringReg Name="DeviceSerialNumber" NameSpace="Standard">
+    <ToolTip>The serial number of the device.</ToolTip>
+    <Address>0xD8</Address>
+    <Length>16</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <StringReg Name="DeviceUserID" NameSpace="Standard">
+    <ToolTip>A name that the user sets.</ToolTip>
+    <Address>0xE8</Address>
+    <Length>16</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+  </StringReg>
+  <StringReg Name="DeviceFirmwareVersion" NameSpace="Standard">
+    <ToolTip>The version of the bridge software.</ToolTip>
+    <Address>0x10000</Address>
+    <Length>32</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+  </StringReg>
+  <IntReg Name="DeviceLinkThroughputLimitModeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x10048</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="DeviceLinkThroughputLimitMode" NameSpace="Standard">
+    <ToolTip>Whether the throughput limit applies.</ToolTip>
+    <EnumEntry Name="Off">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="On">
+      <Value>1</Value>
+    </EnumEntry>
+    <pValue>DeviceLinkThroughputLimitModeReg</pValue>
+  </Enumeration>
+  <IntReg Name="DeviceLinkThroughputLimitReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x10044</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="DeviceLinkThroughputLimit" NameSpace="Standard">
+    <ToolTip>The bandwidth that all streams share, in bits per second.</ToolTip>
+    <pValue>DeviceLinkThroughputLimitReg</pValue>
+    <Min>1000000</Min>
+    <Max>4000000000</Max>
+    <Unit>bps</Unit>
+  </Integer>
+  <IntReg Name="TimestampControlReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x944</Address>
+    <Length>4</Length>
+    <AccessMode>WO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="TimestampValueReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x948</Address>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Command Name="TimestampLatch" NameSpace="Standard">
+    <ToolTip>Latches the device time into TimestampLatchValue.</ToolTip>
+    <pValue>TimestampControlReg</pValue>
+    <CommandValue>2</CommandValue>
+  </Command>
+  <Command Name="TimestampReset" NameSpace="Standard">
+    <ToolTip>Sets the device time to zero.</ToolTip>
+    <pValue>TimestampControlReg</pValue>
+    <CommandValue>1</CommandValue>
+  </Command>
+  <Integer Name="TimestampLatchValue" NameSpace="Standard">
+    <ToolTip>The latched device time, in ticks.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>TimestampValueReg</pValue>
+  </Integer>
+  <Integer Name="SourceSelectorValue" NameSpace="Custom">
+    <ToolTip>The value of SourceSelector.</ToolTip>
+    <Visibility>Invisible</Visibility>
+    <Value>0</Value>
+    <Min>0</Min>
+    <Max>1</Max>
+  </Integer>
+  <Enumeration Name="SourceSelector" NameSpace="Standard">
+    <ToolTip>The camera that the per-source features address. Source i streams on channel i.</ToolTip>
+    <EnumEntry Name="Source0">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="Source1">
+      <Value>1</Value>
+    </EnumEntry>
+    <pValue>SourceSelectorValue</pValue>
+  </Enumeration>
+  <Integer Name="SourceCount" NameSpace="Standard">
+    <ToolTip>The number of cameras.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <Value>2</Value>
+  </Integer>
+  <IntReg Name="BridgeCameraStatusReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x2003C</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="BridgeCameraStatus" NameSpace="Custom">
+    <ToolTip>The state of the camera of the selected source.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <EnumEntry Name="Absent">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="Ready">
+      <Value>1</Value>
+    </EnumEntry>
+    <EnumEntry Name="Streaming">
+      <Value>2</Value>
+    </EnumEntry>
+    <EnumEntry Name="WrongModel">
+      <Value>3</Value>
+    </EnumEntry>
+    <EnumEntry Name="Error">
+      <Value>4</Value>
+    </EnumEntry>
+    <pValue>BridgeCameraStatusReg</pValue>
+  </Enumeration>
+  <IntReg Name="WidthReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20000</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="WidthMaxReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20090</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="Width" NameSpace="Standard">
+    <ToolTip>The image width. Only the advertised modes are accepted.</ToolTip>
+    <pValue>WidthReg</pValue>
+    <Min>1280</Min>
+    <pMax>WidthMaxReg</pMax>
+  </Integer>
+  <Integer Name="WidthMax" NameSpace="Standard">
+    <ToolTip>The largest width of the camera.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>WidthMaxReg</pValue>
+  </Integer>
+  <IntReg Name="HeightReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20004</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="HeightMaxReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20094</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="Height" NameSpace="Standard">
+    <ToolTip>The image height. Only the advertised modes are accepted.</ToolTip>
+    <pValue>HeightReg</pValue>
+    <Min>720</Min>
+    <pMax>HeightMaxReg</pMax>
+  </Integer>
+  <Integer Name="HeightMax" NameSpace="Standard">
+    <ToolTip>The largest height of the camera.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>HeightMaxReg</pValue>
+  </Integer>
+  <IntReg Name="PixelFormatReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20024</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="PixelFormat" NameSpace="Standard">
+    <ToolTip>The colour format of the decoded JPEG. The bridge does not decode.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <EnumEntry Name="YCbCr422_8">
+      <Value>34603067</Value>
+    </EnumEntry>
+    <pValue>PixelFormatReg</pValue>
+  </Enumeration>
+  <IntReg Name="ImageCompressionModeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20038</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="ImageCompressionMode" NameSpace="Standard">
+    <ToolTip>The compression of the payload. Always JPEG.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <EnumEntry Name="JPEG">
+      <Value>1</Value>
+    </EnumEntry>
+    <pValue>ImageCompressionModeReg</pValue>
+  </Enumeration>
+  <IntReg Name="BridgeVideoModeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20068</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="BridgeVideoMode" NameSpace="Custom">
+    <ToolTip>Width, height and frame rate in one step. A mode the camera does not offer is rejected.</ToolTip>
+    <EnumEntry Name="Mode1280x720at120">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="Mode1280x720at60">
+      <Value>1</Value>
+    </EnumEntry>
+    <EnumEntry Name="Mode1920x1080at60">
+      <Value>2</Value>
+    </EnumEntry>
+    <pValue>BridgeVideoModeReg</pValue>
+  </Enumeration>
+  <StringReg Name="BridgeModeList" NameSpace="Custom">
+    <ToolTip>The modes of the camera, as WxH@fps,fps;WxH@fps.</ToolTip>
+    <Address>0x20400</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>1024</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+  </StringReg>
+  <IntReg Name="AcquisitionModeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x2002C</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="AcquisitionMode" NameSpace="Standard">
+    <ToolTip>Only continuous acquisition.</ToolTip>
+    <EnumEntry Name="Continuous">
+      <Value>0</Value>
+    </EnumEntry>
+    <pValue>AcquisitionModeReg</pValue>
+  </Enumeration>
+  <IntReg Name="AcquisitionStartReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20030</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>WO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Command Name="AcquisitionStart" NameSpace="Standard">
+    <ToolTip>Starts the stream of the selected source.</ToolTip>
+    <pValue>AcquisitionStartReg</pValue>
+    <CommandValue>1</CommandValue>
+  </Command>
+  <IntReg Name="AcquisitionStopReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20034</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>WO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Command Name="AcquisitionStop" NameSpace="Standard">
+    <ToolTip>Stops the stream of the selected source.</ToolTip>
+    <pValue>AcquisitionStopReg</pValue>
+    <CommandValue>1</CommandValue>
+  </Command>
+  <FloatReg Name="AcquisitionFrameRateReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20008</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <Float Name="AcquisitionFrameRate" NameSpace="Standard">
+    <ToolTip>The frame rate. Only the advertised rates of the current size are accepted.</ToolTip>
+    <pValue>AcquisitionFrameRateReg</pValue>
+    <Min>1.0</Min>
+    <Max>1000.0</Max>
+    <Unit>Hz</Unit>
+  </Float>
+  <IntReg Name="ExposureAutoReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20020</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Enumeration Name="ExposureAuto" NameSpace="Standard">
+    <ToolTip>Automatic exposure. Off by default.</ToolTip>
+    <EnumEntry Name="Off">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="Continuous">
+      <Value>2</Value>
+    </EnumEntry>
+    <pValue>ExposureAutoReg</pValue>
+  </Enumeration>
+  <FloatReg Name="ExposureTimeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20010</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <FloatReg Name="ExposureTimeMinReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20070</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <FloatReg Name="ExposureTimeMaxReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20078</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <Float Name="ExposureTime" NameSpace="Standard">
+    <ToolTip>The exposure time in microseconds.</ToolTip>
+    <pValue>ExposureTimeReg</pValue>
+    <pMin>ExposureTimeMinReg</pMin>
+    <pMax>ExposureTimeMaxReg</pMax>
+    <Unit>us</Unit>
+  </Float>
+  <FloatReg Name="GainReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20018</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <FloatReg Name="GainMinReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20080</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <FloatReg Name="GainMaxReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20088</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <Float Name="Gain" NameSpace="Standard">
+    <ToolTip>The gain, in the units of the camera.</ToolTip>
+    <pValue>GainReg</pValue>
+    <pMin>GainMinReg</pMin>
+    <pMax>GainMaxReg</pMax>
+  </Float>
+  <IntReg Name="PayloadSizeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20028</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="PayloadSize" NameSpace="Standard">
+    <ToolTip>The largest payload of one block, in bytes.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>PayloadSizeReg</pValue>
+    <Unit>B</Unit>
+  </Integer>
+  <IntReg Name="GevStreamChannelCountReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x904</Address>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevStreamChannelCount" NameSpace="Standard">
+    <ToolTip>The number of stream channels, one for each camera.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>GevStreamChannelCountReg</pValue>
+  </Integer>
+  <Integer Name="GevStreamChannelSelector" NameSpace="Standard">
+    <ToolTip>The stream channel that the GevSC features address.</ToolTip>
+    <Value>0</Value>
+    <Min>0</Min>
+    <Max>1</Max>
+  </Integer>
+  <MaskedIntReg Name="GevSCPHostPortReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD00</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <LSB>31</LSB>
+    <MSB>16</MSB>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </MaskedIntReg>
+  <Integer Name="GevSCPHostPort" NameSpace="Standard">
+    <ToolTip>The UDP port of the receiver of the stream.</ToolTip>
+    <pValue>GevSCPHostPortReg</pValue>
+  </Integer>
+  <IntReg Name="GevSCDAReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD18</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevSCDA" NameSpace="Standard">
+    <ToolTip>The IPv4 address of the receiver of the stream.</ToolTip>
+    <pValue>GevSCDAReg</pValue>
+  </Integer>
+  <IntReg Name="GevSCSPReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD1C</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevSCSP" NameSpace="Standard">
+    <ToolTip>The UDP source port of the stream.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>GevSCSPReg</pValue>
+  </Integer>
+  <MaskedIntReg Name="GevSCPSPacketSizeReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD04</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <LSB>31</LSB>
+    <MSB>16</MSB>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </MaskedIntReg>
+  <Integer Name="GevSCPSPacketSize" NameSpace="Standard">
+    <ToolTip>The stream packet size in bytes, with the IP and UDP headers.</ToolTip>
+    <pValue>GevSCPSPacketSizeReg</pValue>
+    <Min>576</Min>
+    <Max>9000</Max>
+    <Unit>B</Unit>
+  </Integer>
+  <MaskedIntReg Name="GevSCPSFireTestPacketReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD04</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Bit>0</Bit>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </MaskedIntReg>
+  <Boolean Name="GevSCPSFireTestPacket" NameSpace="Standard">
+    <ToolTip>Sends one test packet of the packet size.</ToolTip>
+    <pValue>GevSCPSFireTestPacketReg</pValue>
+    <OnValue>1</OnValue>
+    <OffValue>0</OffValue>
+  </Boolean>
+  <MaskedIntReg Name="GevSCPSDoNotFragmentReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD04</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Bit>1</Bit>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </MaskedIntReg>
+  <Boolean Name="GevSCPSDoNotFragment" NameSpace="Standard">
+    <ToolTip>Sets the do-not-fragment bit on stream packets.</ToolTip>
+    <pValue>GevSCPSDoNotFragmentReg</pValue>
+    <OnValue>1</OnValue>
+    <OffValue>0</OffValue>
+  </Boolean>
+  <IntReg Name="GevSCPDReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0xD08</Address>
+    <pIndex Offset="64">GevStreamChannelSelector</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevSCPD" NameSpace="Standard">
+    <ToolTip>An extra gap between stream packets, in timestamp ticks.</ToolTip>
+    <pValue>GevSCPDReg</pValue>
+  </Integer>
+  <IntReg Name="GevHeartbeatTimeoutReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x938</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevHeartbeatTimeout" NameSpace="Standard">
+    <ToolTip>The heartbeat timeout in milliseconds.</ToolTip>
+    <pValue>GevHeartbeatTimeoutReg</pValue>
+    <Min>500</Min>
+    <Max>600000</Max>
+    <Unit>ms</Unit>
+  </Integer>
+  <IntReg Name="GevTimestampTickFrequencyReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x93C</Address>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="GevTimestampTickFrequency" NameSpace="Standard">
+    <ToolTip>The tick frequency of the device clock, in Hz.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>GevTimestampTickFrequencyReg</pValue>
+    <Unit>Hz</Unit>
+  </Integer>
+  <Command Name="GevTimestampControlLatch" NameSpace="Standard">
+    <ToolTip>Latches the device time into GevTimestampValue.</ToolTip>
+    <pValue>TimestampControlReg</pValue>
+    <CommandValue>2</CommandValue>
+  </Command>
+  <Command Name="GevTimestampControlReset" NameSpace="Standard">
+    <ToolTip>Sets the device time to zero.</ToolTip>
+    <pValue>TimestampControlReg</pValue>
+    <CommandValue>1</CommandValue>
+  </Command>
+  <Integer Name="GevTimestampValue" NameSpace="Standard">
+    <ToolTip>The latched device time, in ticks.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>TimestampValueReg</pValue>
+  </Integer>
+  <IntReg Name="ChunkModeActiveReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x1004C</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Boolean Name="ChunkModeActive" NameSpace="Standard">
+    <ToolTip>Adds chunk data to each block.</ToolTip>
+    <pValue>ChunkModeActiveReg</pValue>
+    <OnValue>1</OnValue>
+    <OffValue>0</OffValue>
+  </Boolean>
+  <Integer Name="ChunkSelectorValue" NameSpace="Custom">
+    <ToolTip>The value of ChunkSelector.</ToolTip>
+    <Visibility>Invisible</Visibility>
+    <Value>0</Value>
+    <Min>0</Min>
+    <Max>4</Max>
+  </Integer>
+  <Enumeration Name="ChunkSelector" NameSpace="Standard">
+    <ToolTip>The chunk that ChunkEnable addresses.</ToolTip>
+    <EnumEntry Name="Timestamp">
+      <Value>0</Value>
+    </EnumEntry>
+    <EnumEntry Name="ExposureTime">
+      <Value>1</Value>
+    </EnumEntry>
+    <EnumEntry Name="Gain">
+      <Value>2</Value>
+    </EnumEntry>
+    <EnumEntry Name="BridgeTimestampSource">
+      <Value>3</Value>
+    </EnumEntry>
+    <EnumEntry Name="BridgeUvcDebug">
+      <Value>4</Value>
+    </EnumEntry>
+    <pValue>ChunkSelectorValue</pValue>
+  </Enumeration>
+  <IntReg Name="ChunkEnableReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x10050</Address>
+    <pIndex Offset="4">ChunkSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Boolean Name="ChunkEnable" NameSpace="Standard">
+    <ToolTip>Adds the selected chunk to each block.</ToolTip>
+    <pValue>ChunkEnableReg</pValue>
+    <OnValue>1</OnValue>
+    <OffValue>0</OffValue>
+  </Boolean>
+  <Port Name="ChunkTimestampPort">
+    <Visibility>Invisible</Visibility>
+    <ChunkID>B0000002</ChunkID>
+  </Port>
+  <IntReg Name="ChunkTimestamp" NameSpace="Standard">
+    <ToolTip>Start of exposure, in device ticks. The leader has the same value.</ToolTip>
+    <Address>0x0</Address>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkTimestampPort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Port Name="ChunkExposureTimePort">
+    <Visibility>Invisible</Visibility>
+    <ChunkID>B0000003</ChunkID>
+  </Port>
+  <FloatReg Name="ChunkExposureTime" NameSpace="Standard">
+    <ToolTip>The exposure of the frame in microseconds. Under auto exposure, the last commanded value.</ToolTip>
+    <Address>0x0</Address>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkExposureTimePort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <Port Name="ChunkGainPort">
+    <Visibility>Invisible</Visibility>
+    <ChunkID>B0000004</ChunkID>
+  </Port>
+  <FloatReg Name="ChunkGain" NameSpace="Standard">
+    <ToolTip>The gain of the frame.</ToolTip>
+    <Address>0x0</Address>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkGainPort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Endianess>BigEndian</Endianess>
+  </FloatReg>
+  <Port Name="ChunkBridgeTimestampSourcePort">
+    <Visibility>Invisible</Visibility>
+    <ChunkID>B0000005</ChunkID>
+  </Port>
+  <IntReg Name="ChunkBridgeTimestampSource" NameSpace="Standard">
+    <ToolTip>0 = recovered from the camera clock, 1 = first-packet fallback, 2 = auto exposure.</ToolTip>
+    <Address>0x0</Address>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkBridgeTimestampSourcePort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Port Name="ChunkBridgeUvcDebugPort">
+    <Visibility>Invisible</Visibility>
+    <ChunkID>B0000006</ChunkID>
+  </Port>
+  <IntReg Name="ChunkBridgeUvcPts" NameSpace="Standard">
+    <ToolTip>The raw UVC PTS of the frame.</ToolTip>
+    <Address>0x0</Address>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkBridgeUvcDebugPort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="ChunkBridgeUvcScrStc" NameSpace="Standard">
+    <ToolTip>The raw UVC SCR source time clock of the frame.</ToolTip>
+    <Address>0x4</Address>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkBridgeUvcDebugPort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="ChunkBridgeUvcScrSof" NameSpace="Standard">
+    <ToolTip>The raw UVC SCR frame counter of the frame.</ToolTip>
+    <Address>0x8</Address>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>ChunkBridgeUvcDebugPort</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <IntReg Name="BridgeFramesCapturedReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20040</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="BridgeFramesCaptured" NameSpace="Custom">
+    <ToolTip>Frames that the camera sent to the bridge.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>BridgeFramesCapturedReg</pValue>
+  </Integer>
+  <IntReg Name="BridgeFramesSentReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20048</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="BridgeFramesSent" NameSpace="Custom">
+    <ToolTip>Frames that the bridge sent on the network.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>BridgeFramesSentReg</pValue>
+  </Integer>
+  <IntReg Name="BridgeFramesDroppedReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20050</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="BridgeFramesDropped" NameSpace="Custom">
+    <ToolTip>Frames that the bridge dropped from a full send queue.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>BridgeFramesDroppedReg</pValue>
+  </Integer>
+  <IntReg Name="BridgeTimestampFallbacksReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20058</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="BridgeTimestampFallbacks" NameSpace="Custom">
+    <ToolTip>Frames with a fallback timestamp.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>BridgeTimestampFallbacksReg</pValue>
+  </Integer>
+  <IntReg Name="BridgeMeasuredBitrateReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x20060</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>8</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Integer Name="BridgeMeasuredBitrate" NameSpace="Custom">
+    <ToolTip>The send bitrate of the stream, in bits per second.</ToolTip>
+    <ImposedAccessMode>RO</ImposedAccessMode>
+    <pValue>BridgeMeasuredBitrateReg</pValue>
+  </Integer>
+  <IntReg Name="BridgeAcquisitionActiveReg">
+    <Visibility>Invisible</Visibility>
+    <Address>0x2006C</Address>
+    <pIndex Offset="4096">SourceSelectorValue</pIndex>
+    <Length>4</Length>
+    <AccessMode>RO</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+  <Boolean Name="BridgeAcquisitionActive" NameSpace="Custom">
+    <ToolTip>Whether the selected source acquires.</ToolTip>
+    <pValue>BridgeAcquisitionActiveReg</pValue>
+    <OnValue>1</OnValue>
+    <OffValue>0</OffValue>
+  </Boolean>
+  <Port Name="Device" NameSpace="Standard">
+    <ToolTip>The register space of the device.</ToolTip>
+  </Port>
+</RegisterDescription>

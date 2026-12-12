@@ -77,13 +77,17 @@ Terms:
 | Call | From | Does |
 |---|---|---|
 | `owns(camera_id)` | camera process | true when the camera ID is a source of a known device |
-| `open(camera_id, request, stream_port)` | GigE source | sets the mode, the controls and the chunks of the source; runs the packet size test; writes the destination of the stream channel; starts the acquisition of the source; answers the opened mode, the packet size, the tick frequency, the chunk map and the clock fit |
+| `open(camera_id, request)` | GigE source | sets the mode, the controls and the chunks of the source; runs the packet size test; answers the opened mode, the packet size, the tick frequency and the chunk map |
+| `start(camera_id, stream_port)` | GigE source | writes the destination of the stream channel; starts the acquisition of the source; answers the clock fit |
 | `set_controls(camera_id, changes)` | GigE source | sets exposure and gain (section 7); answers the control state |
 | `fit(camera_id)` | GigE source | answers the newest clock fit of the device (section 6) |
+| `status(camera_id)` | GigE source | answers `streaming`, `lost` or `device-lost` (section 5.3) |
 | `close(camera_id)` | GigE source | stops the acquisition of the source; writes port 0 to its stream channel |
 | `diagnostics(camera_id)` | GigE source | answers the broker keys of section 10 |
 
-A failure of a call answers a `CaptureFailure` with a stage, a reason and a code of section 8.
+A failure of a call answers a `CaptureFailure` with a stage, a reason and a code of unix-capture.md 4.6.3: `not-found`
+(no source has the camera ID), `camera-in-use` (the device refused control), `no-mode` (the device refused the mode),
+`control-failed`, `open-failed`, `device-removed` and `hung` (no answer in the time limit) [A].
 
 ### 3.3 Configuration of a source at open
 
@@ -91,11 +95,12 @@ The broker does these steps in this order. Each step selects the source first wi
 
 1. Mode: when the device has `BridgeVideoMode`, set the entry that has the width, height and frame rate of the
    request. Else set `Width`, `Height` and `AcquisitionFrameRate`. A mode that the device refuses gives the failure
-   `mode_refused`.
+   `no-mode`.
 2. Exposure and gain: section 7.
 3. Chunks: `ChunkModeActive` true, then `ChunkEnable` true for each of `ChunkTimestamp`, `ChunkExposureTime`,
    `ChunkGain` and `ChunkBridgeTimestampSource` that the XML has. A chunk that the XML does not have is left out.
-4. Packet size: section 3.4.
+4. Packet size: section 3.4. The call `open` ends here. The GigE source binds its socket with this packet size and
+   calls `start`, which does steps 5 and 6 [A].
 5. Destination: `GevStreamChannelSelector` i, then `GevSCDA` (the host address that reaches the device),
    `GevSCPHostPort` (the port of the GigE source) and `GevSCPD` 0.
 6. `AcquisitionStart` for the source.
@@ -153,11 +158,14 @@ frame rate becomes one mode with the format `MJPG`. A device with no `BridgeMode
 
 ### 5.1 Open
 
-1. The GigE source binds its stream socket with `viva_genicam.listen_stream()`: port 0, the address of the device as
-   the only source of datagrams, resend on, the stream channel of the source, and the control port of the device.
-2. On Windows it asks for a receive buffer of 64 MiB [U 12]. On Linux and macOS it asks for 16 MiB. The OS can give
+1. The GigE source calls `open` of the broker. The answer has the opened mode and the packet size.
+2. It binds its stream socket with `viva_genicam.listen_stream()`: the packet size of step 1, port 0, the address of
+   the device as the only source of datagrams, resend on, the stream channel of the source, and the control port of
+   the device. The receiver puts each packet at its place in the frame with the packet size, so the size must be the
+   size of the device [A].
+3. On Windows it asks for a receive buffer of 64 MiB [U 12]. On Linux and macOS it asks for 16 MiB. The OS can give
    less. The size that the OS gave is in the diagnostics [A] [NV].
-3. It calls `open` of the broker with the port of its socket. It answers the opened mode of the broker.
+4. It calls `start` of the broker with the port of its socket. It answers the opened mode of step 1.
 
 ### 5.2 Read
 
@@ -178,9 +186,9 @@ of the block IDs.
 
 1. When no frame comes for 2 s, the GigE source asks the broker for the status of the source
    (`BridgeCameraStatus` when the XML has it) [A].
-2. A source that the bridge reports as lost gives the failure `source_lost`. The camera process then follows the
+2. A source that the bridge reports as lost gives the failure `device-removed` with the fact `gige_lost: "source"`. The camera process then follows the
    reconnect of each other camera [W 11]. The other sources of the device continue.
-3. A device that does not answer gives the failure `device_lost`. The broker drops the device. The next detection
+3. A device that does not answer gives the failure `device-removed` with the fact `gige_lost: "device"`. The broker drops the device. The next detection
    finds it again.
 
 ## 6. Time
@@ -201,7 +209,8 @@ Each time stamp of a GigE frame is on the clock of `time.perf_counter_ns()`, as 
 
 1. The broker fits `host_ns = y0 + b x (device_ns - x0)` by least squares over the samples that it kept in the last
    60 s [A]. `device_ns` is the ticks converted with the tick frequency. `x0` and `y0` are the means of the window.
-2. With one burst only, `b` is 1.
+2. While the kept samples span less than 10 s of host time, `b` is 1 [A]. Over a short span the jitter of the
+   round trips moves a free slope more than the drift of a crystal does.
 3. Each fit has its residuals (the median and the largest absolute value, in ns) and the round trips of its samples
    (the median and the largest). They are in the diagnostics (section 10).
 4. The GigE source asks for the newest fit each 2 s. A fit is a small tuple of numbers.
@@ -278,7 +287,7 @@ The GigE source fills the source keys of [W 4.6] that apply (`backend` is `gige`
 | `gige_packet_size` | packet size after the test |
 | `gige_rcvbuf_bytes` | receive buffer that the OS gave |
 | `gige_frames_lost` | the sum of the gaps of the block IDs |
-| `gige_resend_requested`, `gige_resend_recovered` | from the stream statistics |
+| `gige_resend_requested`, `gige_resend_recovered`, `gige_frames_incomplete` | from the stream statistics |
 | `gige_ts_source_counts` | the count of frames for each value of `ts_source` |
 | `gige_fit_residual_p50_ns`, `gige_fit_residual_max_ns` | section 6.3 |
 | `gige_rtt_p50_ns`, `gige_rtt_max_ns` | section 6.3 |
@@ -286,10 +295,11 @@ The GigE source fills the source keys of [W 4.6] that apply (`backend` is `gige`
 
 ## 11. Tests
 
-The tests use a fake GigE device in Python (`skellycam/tests/gige/fake_device.py`). It answers GVCP on a port that
+The tests use a fake GigE device in Python (`skellycam/tests/gige/fake_bridge.py`). It answers GVCP on a port that
 the system chooses, on `127.0.0.1`, and sends GVSP JPEG frames with the leader, the chunks and the block IDs of the
-bridge. It gives an XML with the features of section 3.3. Its clock is the host clock with an offset and a drift
-that the test sets [A].
+bridge. Its registers follow the bridge, and its XML (`skellycam/tests/gige/data/bridge.xml`) is the output of
+`gige-bridge xml` for two sources. Its clock is the host clock with an offset that the test sets [A]. A test can
+leave out packets or blocks and set the camera status of a source.
 
 | ID | Test |
 |---|---|
@@ -309,6 +319,8 @@ that the test sets [A].
 | T-GIGE-14 | a ring of layout version 3 keeps `exposure_us` and `ts_source`; the reader refuses a ring of version 2 |
 | T-GIGE-15 | discovery is off by default; a typed address finds the fake |
 | T-GIGE-16 (local) | the replay program of the bridge sends two sources, and the receiver loses no frame (only on a machine of the user) |
+| T-GIGE-17 | a payload packet that the first send leaves out comes back with a packet resend, and no frame is lost |
+| T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s |
 
 ## 12. Not built, not verified, weak points
 
