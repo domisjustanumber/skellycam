@@ -22,7 +22,8 @@ def _request(source_module, width=640, height=480, framerate=30.0):
 
 
 FIELDS_4_2 = {"payload": bytes, "format": str, "arrival_ns": int, "sample_ns": int, "delivered_len": int,
-              "driver_error": bool, "source_frame_number": int, "discontinuity": bool}
+              "driver_error": bool, "source_frame_number": int, "discontinuity": bool, "exposure_us": int,
+              "ts_source": int}
 
 
 def test_t_cap_01_each_frame_has_the_fields_of_4_2():

@@ -275,7 +275,7 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 
 ### 4.2 What `read_frame` returns per frame
 
-`CapturedFrame` carries the items of [ring 5.1] that come from capture, plus three more:
+`CapturedFrame` carries the items of [ring 5.1] that come from capture, plus three more, and the two fields of the slot header that the GigE source fills:
 
 | Field | Type | Media Foundation | OpenCV | Fake |
 |---|---|---|---|---|
@@ -287,6 +287,11 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 | `driver_error` | bool | `False` [agent 11] [NV] | `False` | as scripted |
 | `source_frame_number` | int | the running count of delivered frames since the open, from 0 [D27] | the count of successful grabs since the open, from 0 [agent 5]: the frames that the loop took, not the frames that the camera delivered (10.6) | as scripted |
 | `discontinuity` | bool | `MFSampleExtension_Discontinuity` is non-zero [proto mf.py] | `False` | as scripted |
+| `exposure_us` | int | `0` | `0` | `0` |
+| `ts_source` | int | `0` | `0` | `0` |
+
+The GigE source fills `exposure_us` and `ts_source` from the chunk data of each frame (gige-capture.md 5.2). `0` means
+not known. They go into the slot header of the ring (ring 4) [ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md).
 
 A gap in `source_frame_number` between two taken frames shows only the frames that the gate did not
 take, because the count counts delivered samples [D27]. A frame that the camera drops leaves no gap
