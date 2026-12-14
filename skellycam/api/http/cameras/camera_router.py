@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StrictBool
 from skellycam.core.camera.config.camera_config import CameraConfig, DEFAULT_CAMERA_ID, CameraConfigs
 from skellycam.core.camera_group.camera_group import RequestRefused
 from skellycam.core.camera_group.camera_group_manager import get_or_create_camera_group_manager
+from skellycam.core.camera.capture.gige import discovery as gige_discovery
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo, detect_available_cameras
 from skellycam.core.device_detection.detect_microphone_devices import get_available_microphones
 from skellycam.core.recorders.videos.recording_info import RecordingInfo
@@ -139,7 +140,7 @@ async def cameras_detect_endpoint(
                 known = manager.detected_cameras if new_only else None if user else {
                     camera_id: camera for camera_id, camera in manager.detected_cameras.items() if camera_id in held}
                 cameras = await manager.detect_cameras(
-                    detect_available_cameras, known=known, hold_all=not user,
+                    gige_discovery.with_gige(detect_available_cameras), known=known, hold_all=not user,
                     retry_after_s=RETRY_AFTER_S if new_only else None, backend_id=backend_id,
                     filter_virtual=filter_virtual)
             except BaseException:
@@ -153,6 +154,33 @@ async def cameras_detect_endpoint(
     except Exception as e:
         logger.error(f"Error in {request.url}: {type(e).__name__} - {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class GigeSettingsRequest(BaseModel):
+    discovery: StrictBool | None = Field(default=None, description="Turn the GigE broadcast discovery on or off")
+    add_addresses: list[str] = Field(default_factory=list, description='Typed GigE addresses, "ip" or "ip:port"')
+    remove_addresses: list[str] = Field(default_factory=list)
+
+
+@camera_router.get("/gige/settings", summary="The GigE discovery settings")
+def gige_settings_endpoint() -> dict:
+    """gige-capture.md 4.1: discovery on or off, the typed addresses, and whether the GigE library is available."""
+    return gige_discovery.settings()
+
+
+@camera_router.post("/gige/settings", summary="Change the GigE discovery settings")
+def gige_settings_change_endpoint(change: GigeSettingsRequest) -> dict:
+    """4.1 items 1 and 2. The next detection uses the new settings."""
+    try:
+        for text in change.add_addresses:
+            gige_discovery.add_address(text)
+        for text in change.remove_addresses:
+            gige_discovery.remove_address(text)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+    if change.discovery is not None:
+        gige_discovery.set_discovery(change.discovery)
+    return gige_discovery.settings()
 
 
 @camera_router.get("/microphone/detect", summary="Detect available microphone devices")

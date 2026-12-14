@@ -29,6 +29,7 @@ from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
 from skellycam.core.camera.config.camera_config import CameraConfigs, MAX_MANUAL_EXPOSURE
 from skellycam.core.camera_group.camera_group import REQUEST_RUNS, CameraGroup, RequestRefused, failure_keys, same_config
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
+from skellycam.core.camera.capture.gige.discovery import with_gige
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo, detect_available_cameras
 from skellycam.core.ipc.pubsub.pubsub_manager import TopicTypes
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
@@ -224,7 +225,7 @@ class CameraGroupManager:
                 # 7.1, U17: the check needs the detection data, also to refuse a virtual camera (ADR-PDD3 W5); 7.6
                 # item 19 [U Q1158]: with the stored result and the hold, and the hang rule of item 16
                 self.detected_cameras = {camera.camera_id: camera for camera in await self.detect_cameras(
-                    detect_available_cameras, known=self.detected_cameras)}
+                    with_gige(detect_available_cameras), known=self.detected_cameras)}
             opening.update(camera_id for camera_id, config in camera_configs.items() if config.use_this_camera)
             self.opening_camera_ids |= opening
         if self.closes != closes:  # a close came during the wait or the detection: it ends this change (2.4a item 7)

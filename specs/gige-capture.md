@@ -133,6 +133,18 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
    each address with a unicast discovery.
 3. Discovery of a device reads `SourceCount` and, for each source, its mode list. Each source becomes one
    `CameraDeviceInfo`.
+4. The settings: the environment variable `SKELLYCAM_GIGE_DISCOVERY` (`1`, `true`, `yes` or `on`) turns the
+   discovery on. `SKELLYCAM_GIGE_ADDRESSES` gives the typed addresses, as `ip` or `ip:port`, with a comma between
+   them. The port is the GVCP port of the device, 3956 when it is not given. `GET /camera/gige/settings` answers the
+   settings and whether the library is available. `POST /camera/gige/settings` turns the discovery on or off and adds
+   or removes typed addresses. The server does not keep a change after it stops [A].
+5. A detection asks each typed address and, when the discovery is on, sends the broadcast. A device that does not
+   answer in 500 ms gives no camera. A device whose sources cannot be read gives no camera, and the other devices
+   still give theirs [A].
+6. Certify does not use the GigE discovery: certify checks USB cameras only [A].
+7. A camera process asks the broker `owns` at each open of a source (3.2). When the broker answers true, the
+   process makes a GigE source. When the broker is not in its environment or does not answer, the camera opens as a
+   USB camera [A].
 
 ### 4.2 Camera of a source [U 8]
 
@@ -145,6 +157,7 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
 | `id_source` | `"serial"` |
 | `supported_modes` | the modes of the mode list of the source (section 4.3) |
 | `usb_link` | `"unknown"` |
+| `index` | 1000 and up, in the order of the detection: a GigE camera has no OpenCV index [A] |
 
 A device with no serial number uses its MAC address in the path [A].
 

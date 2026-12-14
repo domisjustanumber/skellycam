@@ -50,6 +50,11 @@ def select_capture_source() -> str:
 
 def create_capture_source(config: CameraConfig):
     """The source of 14.2 when the group has no `source_factory` (ADR-HP7D item 10)."""
+    # gige-capture.md 3.2: a source of a GigE device that the broker knows gets the GigE source (ADR-6DBD)
+    from skellycam.core.camera.capture.gige.discovery import capture_source_for
+    gige = capture_source_for(config)
+    if gige is not None:
+        return gige
     if select_capture_source() == "media_foundation":
         # Windows only, and it can load comtypes (U18): import it only when it is chosen.
         from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
