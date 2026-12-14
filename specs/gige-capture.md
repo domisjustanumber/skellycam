@@ -331,7 +331,7 @@ leave out packets or blocks and set the camera status of a source.
 | T-GIGE-13 | the close of a source stops its acquisition and writes port 0; the close of the last source releases control |
 | T-GIGE-14 | a ring of layout version 3 keeps `exposure_us` and `ts_source`; the reader refuses a ring of version 2 |
 | T-GIGE-15 | discovery is off by default; a typed address finds the fake |
-| T-GIGE-16 (local) | the replay program of the bridge sends two sources, and the receiver loses no frame (only on a machine of the user) |
+| T-GIGE-16 (local) | the replay program of the bridge sends two sources, and the receiver loses no frame (only on a machine of the user: marker `gige_local`, and `SKELLYCAM_GIGE_BRIDGE` names the program) [A] |
 | T-GIGE-17 | a payload packet that the first send leaves out comes back with a packet resend, and no frame is lost |
 | T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s |
 
