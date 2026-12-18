@@ -180,3 +180,5 @@ task. Delete an item when its work is done. The PR that closes an item records t
   while the Kiyo Pro held 6, until a rescan moved it back; (2) the replug mark was not set or was lost. Probable cause
   of (2), not verified: each open attempt ends the marks, also a tick that keeps the camera failed, and two ticks came
   before the Detect that listed the camera again. Workaround: Detect, then Update Cameras.
+- **Rates above 30 fps in other repositories** (freemocap, skellytracker, skellyforge):
+  [`specs/camera-requests.md`](../specs/camera-requests.md#91-not-built) 9.1. The user says when each starts.

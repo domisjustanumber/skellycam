@@ -2938,3 +2938,20 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 |---|---|---|---|
 | T-REQ-73 | ui-unit | `endedTakeNotice`: a state with `take_state` `"recording"`; then `"ended_with_error"` with `ended_take_summary`; the same state again; then `"none"`. | `null`; the notice with the error text, the camera label and the summary; `null`; `null` (8.4). |
 | T-REQ-76 | ui-manual | The app with two cameras records; the writer of one is held past the stall limit (a test build), or the disk is removed. | Within about 1 s, the record button shows "Start", and the error and the summary show with no click on "Stop" (8.4). |
+
+## 9. Not built, not verified, weak points
+
+### 9.1 Not built
+
+**Rates above 30 fps in other repositories (2026-12-18).** The user enables the rates above 30 fps in SkellyCam first.
+Other repositories count some limits in frames, so these limits act faster at a higher rate. Nothing is changed in those
+repositories. The user says when each item starts.
+
+| Repository | Work |
+|---|---|
+| freemocap | Measure the realtime pipeline at 60 and 120 fps. It is measured only at 30 fps. |
+| freemocap | `segment_scale_window_frames` of `realtime_filter_config.py` is 30 frames: make it a time. |
+| freemocap | `pyav_video_writer.py` writes a whole rate, so 59.94 becomes 60: keep the true rate. |
+| freemocap | `PREVIEW_LIMIT_MS` of `certification.py` is the frame period at 30 fps: use the rate of the group. |
+| skellytracker | Make these limits times: `n_frames` and `min_shrink_ratio_per_frame` of `temporal_processing_config.py`, `max_velocity` of `keypoint_filtering.py`, `side_vote_frames` of `pipelines/config.py`. |
+| skellyforge | `DEFAULT_SCALE_WINDOW_FRAMES` of `model_scale_fitting.py` is 30 frames: make it a time. |
