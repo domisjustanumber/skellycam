@@ -1342,6 +1342,10 @@ overlay [SFF-737].
 | Camera state | top left: its box starts 36 CSS px from the left edge, on the top line | the state text |
 | Mark | middle, clearly visible | the mark text (Y4) |
 
+- **The option `mono`** (2026-12-18): the canvas texts have the face `"JetBrains Mono Variable"` in place of Inter. The live
+  tile sets it ([`preview-4b.md`](preview-4b.md) 5.11). The player does not set it. A live tile gives an empty text for each
+  camera state, so its top left is empty.
+
 - The places keep each text clear of the buttons of a preview tile (`preview-4b.md` 5.6), also when a button does
   not show, and the player uses the same places ([ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md)).
   The buttons are 4 CSS px from the edges. The X (top left) and the settings button (top right) are 28 CSS px. So the

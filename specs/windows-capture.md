@@ -699,7 +699,7 @@ Rules [D14]:
 - A rate is `fps_num / fps_den`, rounded to 2 decimal places [agent 18]. Thus 30.00003 reports as 30
   and 29.97 stays 29.97. JSON writes 30 as `30.0`. It is the same number for a JSON reader.
 - Rates below 29.97 fps are left out. A size with no rate left is left out [U11]. A size below the size
-  floor is left out too (640 wide and 360 high, 22.2 [U Q887, Q888]).
+  floor is left out too (1280x720 since 2026-12-18, 22.2).
 - A camera whose mode list cannot be read has `supported_modes = []`, as on `sfn26`.
 
 ### 7.4 Full mode list (3c) [D14]
@@ -728,7 +728,7 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
 - Order: sizes as in 7.3, rates ascending, and for one size and rate MJPG first ("JPEG preferred")
   [D14] [agent 19].
 - A mode of a size below the size floor (22.2 [U Q887, Q888]) is listed with `selectable: false` and the
-  reason "below 640x360" [YQN1 2]. A mode below 29.97 fps is listed with `selectable: false` and the reason "below 30 fps" [U11]
+  reason "below 1280x720" [YQN1 2]. A mode below 29.97 fps is listed with `selectable: false` and the reason "below 30 fps" [U11]
   [agent 53]. The field `reason` is null for a selectable mode. H.264 and RAW modes have
   the reason "never opened" [agent 53].
 - `supported_modes` stays as in 7.3.
@@ -739,7 +739,7 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
   the rate nearest to the request within 0.5 fps. Of two equally near rates, the first in the native
   list wins [proto parse.py `select_native_type`]. No such mode: the camera fails, stage `set mode`,
   with a message that lists its modes in the form of 7.3.
-- **Size floor** [U Q887, Q888]: skellycam does not offer a mode below 640 wide and 360 high either.
+- **Size floor** [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md): skellycam does not offer a mode below 1280x720 either.
   The rules of the size floor are in 22.2. A camera whose every mode is below a floor is not usable
   (22.2).
 - **Floor of 30 fps** [U11]: skellycam does not offer a mode below 30 fps. A mode at 29.97 fps counts
@@ -1122,12 +1122,12 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 
 | State | Meaning | Preview | In the gate |
 |---|---|---|---|
-| `starting` | Open, mode, stream start, first frame, controls, read-back, warm-up, rate check [D20, D21, D22]. Also after "apply again" and after a resolution or rate change [D23, D31]. A camera in `AUTO` has no rate check here ([`camera-requests.md`](camera-requests.md) 1.3b). | no | no |
+| `starting` | Open, mode, stream start, first frame, controls, read-back, warm-up, rate check [D20, D21, D22]. Also after "apply again" and after a resolution or rate change [D23, D31]. A camera in `AUTO` has no rate check here ([`camera-requests.md`](camera-requests.md) 1.3b): the check after its search judges it ([`camera-requests.md`](camera-requests.md) 1.8c item 2). | no | no |
 | `waiting` | Warm-up done and rate check passed (a camera in `AUTO`: warm-up done). The camera waits paused for the other selected cameras [D21] [agent 51]. | no | no |
 | `adjusting` | The exposure search runs on the open stream: at an open of a camera in `AUTO`, after a change of the rate, or on request ([`camera-requests.md`](camera-requests.md) 1.2, 1.4). | yes | yes |
 | `failed` | The start failed: cannot open, in use, no mode, not ready in 15 s, rate check failed [D23]; or the writer of the recorder stayed stuck past its limit (disk stall) [C6]. The camera is closed. | no | no |
 | `checking` | The rate check after a live control change runs [D32, D33]. | yes | yes |
-| `too_slow` | The rate check after a live change failed [D32]. The camera stays open. | yes | yes |
+| `too_slow` | The rate check after a live change failed [D32]. Also after the search of an open at 60 fps, or when the camera is too fast ([`camera-requests.md`](camera-requests.md) 1.8c item 2). The camera stays open. | yes | yes |
 | `ready` | Open, checked, no recording. | yes | yes |
 | `recording` | Recording runs. | yes | yes |
 | `dead` | Device removed, or 2 s without a frame [D38]. The camera is closed. | no | no |
@@ -1150,7 +1150,8 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `ready`, `too_slow`, `checking` | live change of exposure or gain [D31] | `checking` |
 | `ready`, `too_slow`, `checking` | live change of focus only (11.5.4, [AP5N 3]) | no change of state |
 | `checking` | rate check passed | `ready` |
-| `checking` | rate check failed | `too_slow` [D32] |
+| `checking` (after a live change or a search on request) | rate check failed | `too_slow` [D32] |
+| `checking` (after the search of an open) | the camera is too slow, at a rate other than 60 fps | `failed`, stage `rate check`, code `rate-low`; then the close ([`camera-requests.md`](camera-requests.md) 1.8c item 2) |
 | `ready`, `too_slow`, `checking` | change of resolution or rate [D31] | `starting` (only this camera) |
 | `ready`, `too_slow`, `checking` | a live control change fails without a hang | the same state: the camera keeps running with its earlier values; the response reports the failed change [U14] |
 | `failed`, `dead` | "apply again": the request names the camera in `retry_camera_ids`, with the same config or a changed config (8.3) | `starting` (only this camera) [D23] [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) |
@@ -1271,6 +1272,8 @@ example, not a measurement. Focus and gain also give `settable`: false for a sou
 capabilities, `_read_range`), or null with no range. The UI shows its button "Auto" only when it is true
 ([`camera-requests.md`](camera-requests.md) 1.8) [T34V 12]. Linux and macOS: [NV].
 
+- Since 2026-12-18: each control has `auto_supported`, not only focus. The UI offers "Camera decides" only when it is true
+  ([`camera-requests.md`](camera-requests.md) 1.8c). The UI has no button "Auto" now. `counts_delivered` is true for a source that counts delivered frames (10.6).
 - `failure` is null or the object of section 12.
 - `measured_fps` is the result of the last rate check, or null. It is not rounded [U17].
 - `replaced_count` is the count of the stop line of 5.2: the frames replaced since the first frame
@@ -1430,7 +1433,8 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   waits at the gate or in a pause gives no decision [agent 88].
 - A rate above the limit is known when the window is complete. That is the earliest time.
 - While the check runs, the state is `checking`. A recording cannot start [D33].
-- A camera that fails is `too_slow`. It stays open with its preview, and recording is blocked until a
+- After the search of an open, a camera that is too slow becomes `failed` (since 2026-12-18, [`camera-requests.md`](camera-requests.md) 1.8c item 2).
+- After a live change, a camera that fails is `too_slow`. It stays open with its preview, and recording is blocked until a
   later change passes the check [D32].
 - On a source that does not count delivered frames (the OpenCV source), the check gives no verdict. It
   measures and logs the rate, and the camera goes to `ready` (10.6).
@@ -1616,6 +1620,8 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   [`host-api.md`](host-api.md) 6, [ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md) item 13, Q1151), `control_change_failed`
   (11.2), and `add_light`, `exposure_search_failed`, `no_manual_exposure` and `rate_fallback`
   ([`camera-requests.md`](camera-requests.md) 1.5, 2.4). On a native source, `auto_control` no longer comes for exposure.
+  It does not come for the exposure and the gain of a camera in the mode `CAMERA` ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The clamp items also have
+  `asked` and `value`.
 - Spare places (Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)): a group makes 4 spare statuses (`SPARE_PLACES` of `camera_manager.py`)
   when it is made, and each camera process gets them at its spawn, with the statuses of the group and of
   each unselected camera. An apply to a running group that selects a camera that was never in the group
@@ -2031,6 +2037,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
 
 #### 11.5.5 Gain (item 2)
 
+- In the mode `CAMERA`, the auto gain of the camera runs. The open and the change of the mode turn it on, and a request
+  cannot set a gain ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The rules below are for `MANUAL` and `AUTO`.
 - `CameraConfig.gain: int | None = None`. One mode governs exposure and gain: `exposure_mode` [AP5N 8]. In `MANUAL`, `gain` is the value to set, and `None` leaves the gain as the camera reads it. In
   `AUTO`, `gain` is the held gain of the exposure search, beside `exposure` ([`camera-requests.md`](camera-requests.md) 1.3a, 1.3d).
   There is no field `gain_auto`. The config stores the read-back of the gain at each open (as for focus, 11.5.2
@@ -4287,30 +4295,31 @@ side of these rules is the certify checks of section 20 of [`certify.md`](certif
   `capture_modes`, so the main process does not refuse a request that the raw mode serves [N72V 3]. A
   camera with an MJPG mode at the floor at that size opens MJPG and logs no such line. No UI flag shows
   the raw-mode open: the log line and the `capture_format` of the take are enough for now [U Q846].
-- **Size floor [U Q887, Q888, Q889].** As with rates below 30 fps, skellycam ignores each mode of a size
-  below 640x480; 640x360 is allowed too. A size is at the floor when its width is 640 or more and its
-  height is 360 or more [U Q898] (one function, `modes.size_at_floor`) [YQN1 1, U Q900]. The floor applies everywhere
+- **Size floor** [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md) (640x360 before 2026-12-18 [U Q887, Q888, Q889, Q898]). As with rates below 30 fps, skellycam
+  ignores each mode of a size below 1280x720. A size is at the floor when its long side is 1280 or more and its
+  short side is 720 or more, so 720x1280 of an upright camera passes (one function, `modes.size_at_floor`) [YQN1 1, U Q900]. The floor applies everywhere
   the rate floor of U11 does: each OS, the native sources and the OpenCV source, and the mode list that
   the UI offers [U Q889]. It leaves a mode out of `supported_modes` (7.3), of the choice of a mode (7.5,
   13.1, the raw-mode open of Q807) and of the auto rate. `capture_modes` (7.4) lists such a mode with
-  `selectable: false` and the reason "below 640x360"; a mode below both floors has this reason
+  `selectable: false` and the reason "below 1280x720"; a mode below both floors has this reason
   [YQN1 2]. A request for a size below the floor is refused as a request with no mode at the floor
   rate is: in the whole-request check (HTTP 422), else at the open, stage `set mode`, code
-  `below-floor`, with the reason "no mode of 640x360 or more" [YQN1 3]. The 422 of a requested size below
-  the floor says so: "camera `<id>`: the requested size `<w>x<h>` is below the smallest size 640x360"
+  `below-floor`, with the reason "no mode of 1280x720 or more" [YQN1 3]. The 422 of a requested size below
+  the floor says so: "camera `<id>`: the requested size `<w>x<h>` is below the smallest size 1280x720"
   [YQN1 9]. After the open, a source that reports a size below the floor (the OpenCV source) fails the
   same way (14.1) [YQN1 4].
 - **A camera with no usable mode [U Q887, Q889].** A camera whose every mode is below the size floor or
   below 30 fps is not usable: each request that selects it gets HTTP 422. This changes the behaviour
-  of step 3a for a camera with modes of 640x360 or more at no rate of 30 fps or more and others below
-  640x360. When a mode of the camera is below the size floor, the text names that floor:
-  "camera `<id>` has no mode of 640x360 or more at 30 fps", with no list of modes [YQN1 9]; else the text
+  of step 3a for a camera with modes of 1280x720 or more at no rate of 30 fps or more and others below
+  1280x720. When a mode of the camera is below the size floor, the text names that floor:
+  "camera `<id>` has no mode of 1280x720 or more at 30 fps", with no list of modes [YQN1 9]; else the text
   of 7.5 stays.
 - **The size in the UI [U Q888, Q889].** The one resolution control, in the camera settings box
-  (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 640x480, 1280x720 and 1920x1080, and
+  (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 1280x720 and 1920x1080, and
   it has no custom size [YQN1 5]. This is a fixed list. It is not the list of the sizes of the camera [U Q1509,
   [ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)]. The custom size and its error line went with the deleted `CameraConfigResolution`,
-  which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. When the chosen size is below 1280x720 (a width below 1280 or a height below
+  which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. Since 2026-12-18 the note on limited tracking that the
+  rest of this item describes is gone, because no size below 1280x720 is left. When the chosen size is below 1280x720 (a width below 1280 or a height below
   720), a note under the control tells the user that hand and face tracking will be limited by the
   resolution. The note does not block the choice. Its English text is "Hand and face tracking will be
   limited at this resolution. 1280 × 720 or more gives the best tracking." (key
@@ -4395,14 +4404,14 @@ missing module, not with an error at collection (22.6 item 20).
 | T-CAP-158 | 3b | fake | Removed on 2026-12-02 [U Q1144]. Quick Sync holds one frame; a reopen (BGR ring on), then the close [U Q881]. | Each encoder closes with one frame more in than out; each JPEG out is a ring frame of its own frame. |
 | T-CAP-159 | 3b | fake | Removed on 2026-12-02 [U Q1144]. The encoder fails while no take runs; then a reopen [ZEK6 7]. | No `encoder_fallback` item; the WARNING line; the reopen opens no Quick Sync encoder; one fallback in the stop line. |
 | T-CAP-161 | 3b | fake | Removed on 2026-12-02, both tests [U Q1144]. The encoder fails; then the group closes and a new group opens the camera in YUY2 again [U Q886]. | No second Quick Sync encoder opens; `jpeg_encoder` is "cv2" in the new group. |
-| T-CAP-162 | 3b | fake | `supported_modes`, `capture_modes` and the mode choice with modes of 320x240, 424x240, 480x360, 600x480, 639x480, 640x359, 640x360 and 640x480 [U Q887, Q888]. | Only 640x480 and 640x360 are in `supported_modes` and selectable; the others have the reason "below 640x360"; a request for each of them fails at `set mode` with "no mode of 640x360 or more"; the raw-mode open of Q807 never opens a size below the floor. |
-| T-CAP-163 | 3b | fake | A request for 320x240 to a fake with a mode there, with the MJPG and with the OpenCV detection data [U Q887, Q889]. | HTTP 422 with "no mode of 640x360 or more"; no camera opens. |
-| T-CAP-164 | 3b | fake | The OpenCV fake opens and reports 320x240 for a request of 640x480 [U Q887, Q889]. | The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 640x360 or more". |
-| T-CAP-165 | 3b | UI unit | `resolution-floor.ts` of the UI: the size floor and the note of 22.2 [U Q888, Q889]. | 640x480, 640x360, 1280x720 are at the floor and 320x240, 424x240, 480x360, 639x480, 640x359 are not; the note shows for 640x480, 640x360, 1279x720 and 1280x719, not for 1280x720 and 1920x1080; the English text is as 22.2; the `es`, `zh-CN` and `ar` files have both keys, with "1280 × 720" and "640 × 360" unchanged. |
+| T-CAP-162 | 3b | fake | `supported_modes`, `capture_modes` and the mode choice with modes of 320x240, 424x240, 480x360, 600x480, 639x480, 640x359, 640x360 and 640x480 [U Q887, Q888]. | Only 640x480 and 640x360 are in `supported_modes` and selectable; the others have the reason "below 640x360"; a request for each of them fails at `set mode` with "no mode of 640x360 or more"; the raw-mode open of Q807 never opens a size below the floor. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the sizes at and around 1280x720; only 1280x720, 720x1280 and more pass, and the reason is "below 1280x720". |
+| T-CAP-163 | 3b | fake | A request for 320x240 to a fake with a mode there, with the MJPG and with the OpenCV detection data [U Q887, Q889]. | HTTP 422 with "no mode of 640x360 or more"; no camera opens. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the reason names 1280x720. |
+| T-CAP-164 | 3b | fake | The OpenCV fake opens and reports 320x240 for a request of 640x480 [U Q887, Q889]. | The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 640x360 or more". **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the request is 1280x720, and the reason names 1280x720. |
+| T-CAP-165 | 3b | UI unit | `resolution-floor.ts` of the UI: the size floor and the note of 22.2 [U Q888, Q889]. | 640x480, 640x360, 1280x720 are at the floor and 320x240, 424x240, 480x360, 639x480, 640x359 are not; the note shows for 640x480, 640x360, 1279x720 and 1280x719, not for 1280x720 and 1920x1080; the English text is as 22.2; the `es`, `zh-CN` and `ar` files have both keys, with "1280 × 720" and "640 × 360" unchanged. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the floor is 1280x720, and the part on the note is removed. |
 | T-CAP-160 | 3b | fake | `input_range` "full" and "limited" against the share of the warm-up; "auto" with the OS flag "full" [ZEK6 4]. | The log gives the set range; the ring JPEG is the full-range BGR of the source with that range, within 3 levels. |
 
-The fake tests use sizes at the size floor of 22.2: 640x480 in place of 320x240, 1280x720 for a second
-size, and 640x360 at 100 fps for T-RING-40 (two rings of about 89 MiB) [YQN1 7, U Q903].
+The fake tests use sizes at the size floor of 22.2: since 2026-12-18 1280x720, and 1920x1080 for a second
+size. T-RING-40 uses 1280x720 at 100 fps (two rings of about 352 MiB; 640x360 and about 89 MiB before) [YQN1 7, U Q903].
 
 T-CAP-150 to T-CAP-153 are T-CAP-105, T-CAP-106, T-CAP-109 and T-CAP-110 of `dom/3bc-tests` and of
 ADR-8MTY. On this branch T-CAP-105 to T-CAP-114 are other tests (22.6 item 16). T-CAP-151 runs on

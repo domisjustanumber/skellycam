@@ -425,6 +425,8 @@ The sender sends one message for each camera group at each tick (every 0.25 s, a
   "cameras": {
     "a1b2": {
       "delivered_framerate": {"mean_frames_per_second": 29.97, "...": "..."},
+      "dropped_count": 0,
+      "rate_warning": false,
       "not_shown_count": 12,
       "ring_skipped_count": 0,
       "oversize_count": 0
@@ -435,6 +437,7 @@ The sender sends one message for each camera group at each tick (every 0.25 s, a
 
 - `delivered_framerate` is a `CurrentFramerate` (`core/recorders/framerate_tracker.py`, unchanged),
   or `null` while the calculator has fewer than 2 frame durations.
+- `dropped_count` and `rate_warning` are the values of 6.4 (since 2026-12-18).
 - `not_shown_count` is `not_shown` of 4.2, for this connection, since the connection started.
 - `ring_skipped_count` and `oversize_count` are the ring header values at the tick.
 - The message has no `backend_framerate` and no `frontend_framerate`. 4b changes the frame rate
@@ -457,13 +460,31 @@ The sender sends one message for each camera group at each tick (every 0.25 s, a
   is ready: about 16 ms each second for 8 cameras (8 x 4 x 0.5 ms, from 8.1).
 - The formula is exact over skipped frames: `(s_b - s_a) / (t_b - t_a)`, as the rate check
   [cap 10.1].
-- After each `framerate_update`, the sender calls `clear()` on each calculator, as the old relay
-  does.
+- Until 2026-12-18, the sender called `clear()` on each calculator after each `framerate_update`. Now the window of 6.4
+  gives the rate.
 - Two changes of `ServerFramerateCalculator`, from the review:
   - `clear()` removes the frame durations, and keeps the last observation. Thus the first update after
     `clear()` gives one interval, and the value does not depend on how often the client answers.
   - `update` adds at most `maxlen` durations of its duration deque for one interval. A large jump of
     the frame counter cannot make a long loop.
+
+### 6.4 The one measurement of a camera rate (2026-12-18)
+
+The rules come from [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). `CameraRateMeter` of `core/recorders/framerate_tracker.py` is the one measurement of the rate of a
+camera for a display. The relay uses it, and a host with its own websocket, for example FreeMoCap, imports it.
+
+- `feed(read, dropped_total)` takes each frame that the host reads from the ring of the camera. `dropped_total` is
+  `CameraGroup.dropped_count(camera_id)`, which takes no lock. `report(counts)` gives `delivered_framerate`,
+  `dropped_count` and `rate_warning`. `counts` is `CameraGroup.capture_counts(camera_id)`.
+- The formula is `measured_rate` of the rate check [cap 10.1], over the last 3 s (`RATE_WINDOW_S`). A frame that the
+  preview skips or that the app drops does not change the rate. With no new frame for 1 s, the camera has no rate.
+- `dropped_count` is the number of frames that came and that the app did not keep: in the window, or in a take since its
+  first frame (`take_replaced_count`). A slow disk also shows in it, because a full recorder queue holds the capture loop.
+  A frame that is lost before the app, for example on USB, shows as a lower rate.
+- `rate_warning` is true when the rate is more than 3 % below the rate of the opened mode (`is_slow`, the limit of the
+  rate check). It needs 1 s of frames [ADR-793T](../decisions/entries/793T-choices-of-the-live-view-work.md). It comes only for a camera in `ready` or `too_slow`. The frames of an opening
+  and of a search do not count.
+- The OpenCV source (Linux, macOS) does not count delivered frames, so `rate_warning` is always false there [cap 10.6].
 
 ## 7. Python API of 4a [agent 1]
 
@@ -643,6 +664,7 @@ Q670) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tes
 | T-PRV-22 | fake | Ring 1: `arrival_ns` in steps of 33,333,333 ns and `source_frame_number` in steps of 2; three frames flagged `OVERSIZE`; one write skipped with `newer_frame_waiting=True`. Ring 2: `arrival_ns` in steps of 33,333,333 ns and `source_frame_number` -1. Two runs of 1.1 s: the fake client answers at once; the fake client never answers. | 3 or more `framerate_update` messages for the group in each run; `delivered_framerate.mean_frames_per_second` is 60.0 ± 0.5 for ring 1 and 30.0 ± 0.5 for ring 2, in both runs; `oversize_count` is 3; `ring_skipped_count` is 1 [A8]; for ring 1, `not_shown_count` equals (last sent − first sent + 1) − the frames sent − the skipped writes between the first and the last sent frame; no `backend_framerate` key. |
 | T-PRV-23 | fake | Set `closing = True` on the fake manager for 0.5 s, then `False`. | No read and no message while it is `True`; messages again after. |
 | T-PRV-24 | fake | `ServerFramerateCalculator`: update, `clear()`, update; also one update with a jump of 10^9 frames. `oversize_count` of a ring after two oversize frames; `skipped_count` of a ring after three writes with `newer_frame_waiting=True`. | After `clear()`, one update gives one exact interval; the jump returns at once and keeps at most `maxlen` durations; `oversize_count` is 2; `skipped_count` is 3. |
+| T-PRV-89 | fake | `CameraRateMeter` (6.4): 30 fps with and with no dropped frames; a slow camera before and after 1 s of frames; no frame for 1 s; a camera that opens; a frame number that goes back; a take. | The rate, the dropped frames of the window or of the take, and the slow flag of 6.4. |
 | T-PRV-70 | fake | (1) `pack_camera_frame` for frame 7 with `first_group_frame` 0, 1000 and -1. (2) Through the sender: ring A stores `first_group_frame` 500 before its first write, ring B 497; A writes frames 0 to 5, B frames 0 to 8 (the newest group frame of both is 505); ring C writes frames 0 and 1 with no store (-1). Then C stores 40 and writes frame 2. (3) Replace the reader of A with a new ring that stores 900 and writes frame 0. | (1) `group_frame` is 7, 1007 and -1; `frame_number` is 7 in each. (2) The newest message of A and of B has `group_frame` 505, with `frame_number` 5 and 8; each message has `group_frame` = `first_group_frame + frame_number`; the messages of C have `group_frame` -1 until the store, then 42. (3) The next message of A has `frame_number` 0 and `group_frame` 900. Catches: the ring frame number in `group_frame`, a `first_group_frame` kept from an old ring, a value other than -1 before the store ([ADR-AV1N](../decisions/entries/AV1N-choices-of-the-preview-group-frame-lane.md)). |
 | T-PRV-54 | ws | Four rings at 30 fps for 5 s; the client answers late. After each camera message, the writer of that ring writes 5 more frames and pauses, as in T-PRV-07. Then the client answers. While the writer pauses, the newest frame at the send is the pause frame. | After each answer, the next camera message of that camera holds the newest frame at the send or one older (4.3): its `frame_number` is at least the pause frame minus 1. `frame_number` increases. Each camera gets more camera messages than the safety net can give. Blocking: the rule does not depend on the pace (Q670) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md). |
 
