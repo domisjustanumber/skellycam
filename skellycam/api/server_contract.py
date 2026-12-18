@@ -18,6 +18,7 @@ from pydantic.json_schema import GenerateJsonSchema
 from skellycam.api.http.cameras.camera_router import (
     CaptureTimingsSwitch,
     DetectedCamerasResponse,
+    UsbTreeResponse,
 )
 from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera_group.camera_status import CameraStateName
@@ -39,12 +40,14 @@ class GroupWarning(TypedDict):
     kind: WarningKind
     camera_ids: list[str]
     control: NotRequired[str]
+    asked: NotRequired[int]  # `control_value_clamped`, `exposure_clamped`: the value of the request
+    value: NotRequired[int]  # and the value that the camera got
     text: str
 
 
 @with_config(CLOSED)
 class CameraFailure(TypedDict):
-    """The failure object of windows-capture.md 12; only `rate-low` has the two rates."""
+    """The failure object of windows-capture.md 12; only `rate-low` and `rate-high` have the two rates."""
     camera_id: NotRequired[str]
     stage: str
     reason: str
@@ -267,6 +270,7 @@ class ServerContract(BaseModel):
     group_state_response: AppState
     capture_timings_message: CaptureTimingsMessage
     detect_response: DetectedCamerasResponse
+    usb_response: UsbTreeResponse
     create_camera_group_response: CreateCameraGroupResponse
     exposure_search_response: ExposureSearchResponse
     capture_timings_switch: CaptureTimingsSwitch

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, no_type_check
 from skellycam.api.websocket.websocket_message_types import WebsocketMessageType
 from skellycam.core.capture_timings import OFF_SET
 from skellycam.core.ipc.frame_ring import FrameRead, ReadResult
-from skellycam.core.recorders.framerate_tracker import ServerFramerateCalculator
+from skellycam.core.recorders.framerate_tracker import CameraRateMeter
 
 if TYPE_CHECKING:
     from skellycam.core.camera_group.camera_group_manager import CameraGroupManager
@@ -48,16 +48,11 @@ def pack_camera_frame(camera_id: str, read: FrameRead, first_group_frame: int) -
                                     read.rotation_cw_deg, len(jpeg), _camera_id_bytes(camera_id), group_frame) + jpeg
 
 
-def _feed(rate: ServerFramerateCalculator, read: FrameRead) -> None:
-    # The OpenCV loop before phase 3 writes source_frame_number -1 (6.3).
-    rate.update(read.frame_number if read.source_frame_number == -1 else read.source_frame_number, read.arrival_ns)
-
-
 @dataclass
 class _CameraState:
     """The state of one camera for one connection (4.2)."""
     reader: object
-    rate: ServerFramerateCalculator
+    rate: CameraRateMeter
     last_tried: int = -1
     last_sent: int = -1
     ready: bool = True
@@ -121,7 +116,7 @@ class PreviewRelay:
         """Step 1 of 4.3: the state of the camera, with the new-ring rule of 4.2."""
         state = self._cameras.get(camera_id)
         if state is None:
-            state = self._cameras[camera_id] = _CameraState(reader, ServerFramerateCalculator(source_name=camera_id))
+            state = self._cameras[camera_id] = _CameraState(reader, CameraRateMeter(camera_id))
         elif state.reader is not reader:
             state.reader = reader
             state.last_tried = state.last_sent = -1
@@ -170,7 +165,7 @@ class PreviewRelay:
                 state.last_sent = read.frame_number
                 state.ready = False
                 state.sent_at = time.monotonic()
-                _feed(state.rate, read)
+                state.rate.feed(read, group.dropped_count(camera_id))
                 async with self._send_lock:
                     if on:
                         t3 = control.clock()
@@ -208,15 +203,15 @@ class PreviewRelay:
             for camera_id, reader in group.ring_readers.items():
                 state = self._state(camera_id, reader)
                 newest = reader.read_newest()
+                counts = group.capture_counts(camera_id)
                 if newest.result in _SENT_RESULTS:
-                    _feed(state.rate, newest)
+                    state.rate.feed(newest, counts[0])
                 cameras[camera_id] = {
-                    "delivered_framerate": state.rate.current_framerate,
+                    **state.rate.report(counts),
                     "not_shown_count": state.not_shown,
                     "ring_skipped_count": reader.skipped_count,
                     "oversize_count": reader.oversize_count,
                 }
-                state.rate.clear()
             if cameras:
                 messages.append({"message_type": WebsocketMessageType.FRAMERATE_UPDATE,
                                  "camera_group_id": group.id, "cameras": cameras})

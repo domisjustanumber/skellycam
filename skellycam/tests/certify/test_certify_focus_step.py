@@ -64,7 +64,7 @@ class Step:
     def __init__(self, monkeypatch, tmp_path, hang=(), kill=False, leave_at=None, measure_error=None, refuse=()):
         self.cameras = [Camera("c0", hang), Camera("d0")]
         self.manager = Manager(self.cameras, kill)
-        self.units = [SESSION.Unit(label=label, camera_id=f"{label}0", index=n, base=(640, 480, 30.0), module="m",
+        self.units = [SESSION.Unit(label=label, camera_id=f"{label}0", index=n, base=(1280, 720, 30.0), module="m",
                                    device=None) for n, label in enumerate("cd")]
         self.rows, self.facts, self.begins, self.scanned = {}, [], [], []
 

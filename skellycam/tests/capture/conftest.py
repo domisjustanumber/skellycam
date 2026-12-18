@@ -21,7 +21,8 @@ HARDWARE = os.environ.get("SKELLYCAM_HARDWARE", "") == "1"
 def no_camera_auto_exposure(monkeypatch):
     """T-REQ-15 (specs/camera-requests.md 1.1, 1.3 item 7), for each test of this folder: a spy on `set_controls` of
     each fake in this process. No exposure set has `auto=True`, except the restore at the close (unix-capture.md
-    4.7) [K4]."""
+    4.7) [K4]. test_live_view.py replaces this fixture: it tests the mode
+    `CAMERA`."""
     import threading
 
     from skellycam.tests.capture.fake_source import FakeSource

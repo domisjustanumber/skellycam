@@ -891,7 +891,7 @@ class OpenCVFakeFactory:
     `fake_args` go to each OpenCV fake; `per_camera` gives other arguments to camera i;
     `fail_open` holds the indexes of cameras whose open fails."""
 
-    def __init__(self, monkeypatch, count=1, width=640, height=480, per_camera=None, fail_open=(), **fake_args):
+    def __init__(self, monkeypatch, count=1, width=1280, height=720, per_camera=None, fail_open=(), **fake_args):
         from skellycam.tests.capture.fake_source import FakeScript, fake_link, spec_camera_id
 
         opencv_source = product("skellycam.core.camera.capture.opencv_source")

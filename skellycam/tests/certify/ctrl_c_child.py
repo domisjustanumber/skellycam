@@ -172,7 +172,7 @@ def main():
                             rate_by_exposure=tuple((v, 30) for v in range(-12, -4)), exposure_range=(-13, 400))
         factory = Fakes([script], source_class=RecordingPullSource, folder=str(folder))
     else:
-        scripts = [FakeScript(modes=((640, 480, 30, 1, "MJPG"),), brightness=((-7, 120), (-8, 60)), controls=controls,
+        scripts = [FakeScript(modes=((1280, 720, 30, 1, "MJPG"),), brightness=((-7, 120), (-8, 60)), controls=controls,
                               diagnostics=dict(SOURCE_FACTS)) for _ in range(2)]  # `good()` of test_certify.py
         factory = Fakes(scripts, source_class=RecordingSource, folder=str(folder), warm_up_frames=20)
     devices = factory.device_infos()

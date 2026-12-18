@@ -419,6 +419,10 @@ class FakeRingsMode:
             self.manager.scripted[camera_id]["state"] = cmd["state"]
             self.manager.scripted[camera_id]["failure"] = cmd.get("failure")  # {"stage", "reason"} or None
             return {}
+        if name == "set_counts":
+            dropped, in_take, rate = cmd["counts"]  # as `CameraGroup.capture_counts`; JSON has no float for 30
+            self.manager.group().counts[camera_id] = (dropped, in_take, None if rate is None else float(rate))
+            return {}
         if name == "set_replaced":
             self.manager.scripted[camera_id]["replaced_count"] = int(cmd["count"])
             return {}

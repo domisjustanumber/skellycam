@@ -23,7 +23,7 @@ FOCUS_RANGE = ("focus", 0, 250, 5, 0, True)
 GAIN_RANGE = ("gain", 0, 255, 1, 0, True)
 FOCUS_AUTO = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 30))
 FOCUS_GAIN_AUTO = (("exposure", True, False, -6), ("gain", True, True, 12), ("focus", True, True, 30))
-TWO_MODES = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+TWO_MODES = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
 BRIGHTNESS = ((-12, 10), (-11, 20), (-10, 40), (-9, 70), (-8, 110), (-7, 150), (-6, 190), (-5, 230))  # T-REQ-01
 CONTROL_KINDS = ("control_change_failed", "control_value_clamped")
 
@@ -212,7 +212,7 @@ def test_t_cap_274_a_failed_focus_write_does_not_fail_the_open(monkeypatch, tmp_
                 "text": f"Camera {camera_id}: focus is in auto mode at the start of the recording"} in started.json()["warnings"]
         assert app.record_stop().status_code == 200
         script.sticky_auto = ()  # the set works at the next open
-        response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080, focus=30)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert items(app, camera_id, "control_change_failed", "focus") == []
@@ -297,7 +297,7 @@ def test_t_cap_277_a_reopen_keeps_focus(monkeypatch, tmp_path):
     with folder_app(monkeypatch, [focus_script(modes=TWO_MODES, keeps_controls=True)], tmp_path) as app:
         camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
-        response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080, focus=30)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert log.opens.value == 2
@@ -359,7 +359,7 @@ def test_t_cap_279_live_focus_changes(monkeypatch, tmp_path):
 
         mark, count, response = change(first, focus=300)
         assert [s for s in log.settings[count:] if s] == [{"focus": ControlSetting(auto=False, value=250)}]
-        item = {"kind": "control_value_clamped", "camera_ids": [first], "control": "focus",
+        item = {"kind": "control_value_clamped", "camera_ids": [first], "control": "focus", "asked": 300, "value": 250,
                 "text": f"Camera {first}: focus 300 is outside the range 0 to 250. SkellyCam set 250."}
         assert item in response.json()["warnings"] and item in app.status(first)["warnings"]
         assert app.group.configs[first].focus == 250
@@ -519,7 +519,7 @@ def test_t_cap_292_a_reopen_whose_new_open_fails_through_the_loop(monkeypatch, t
         log, status = app.factory.logs[camera_id], status_object(app, camera_id)
         if new_open == "rate-low":
             script.rate = 25.0  # the new open delivers 25 fps in its 30 fps mode
-        app.apply([app.config(camera_id, width=1280, height=720)])
+        app.apply([app.config(camera_id, width=1920, height=1080)])
         app.wait_state(camera_id, "failed")
         app.wait(lambda: log.closes.value == 2, "the close of the failed loop")
         assert app.status(camera_id)["failure"]["code"] == ("rate-low" if new_open == "rate-low" else "open-failed")
@@ -561,7 +561,7 @@ def test_t_cap_301_a_reopen_writes_the_kept_values_again_through_the_loop(monkey
     with folder_app(monkeypatch, [script], tmp_path) as app:
         camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
-        response = app.apply([app.config(camera_id, width=1280, height=720)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         reopen = [i for i, (event, _, _) in enumerate(log.events) if event == "open"][1]
@@ -668,7 +668,7 @@ def test_t_cap_297_the_loop_keeps_focus_and_gain_for_a_request_with_none(monkeyp
         log = app.factory.logs[camera_id]
         assert (app.group.configs[camera_id].focus, app.group.configs[camera_id].gain) == (120, 8)
         start = len(log.events)
-        response = app.apply([app.config(camera_id, width=1280, height=720)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert log.opens.value == 2
@@ -677,7 +677,7 @@ def test_t_cap_297_the_loop_keeps_focus_and_gain_for_a_request_with_none(monkeyp
         assert (config.focus, config.gain, controls["focus"]["value"], controls["gain"]["value"]) == (120, 8, 120, 8)
 
         start = len(log.events)
-        response = app.apply([app.config(camera_id, width=1280, height=720, exposure=-8)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080, exposure=-8)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert sets_of(log, "exposure", start) == [ControlSetting(auto=False, value=-8)]
@@ -702,7 +702,7 @@ def test_t_cap_297_a_reopen_writes_focus_again_after_a_failed_write(monkeypatch)
         assert len(items(app, camera_id, "control_change_failed", "focus")) == 1
         assert app.group.configs[camera_id].focus == 30
         start = len(log.events)
-        response = app.apply([app.config(camera_id, width=1280, height=720)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert sets_of(log, "focus", start) == [ControlSetting(auto=False, value=30)]
@@ -813,7 +813,7 @@ def test_t_cap_303_a_reopen_with_auto(monkeypatch, tmp_path):
         response = app.apply([app.config(camera_id, focus=60)])
         assert response.status_code == 200, response.text
         app.wait_clock(1.0)
-        response = app.apply([app.config(camera_id, width=1280, height=720, focus="auto")])
+        response = app.apply([app.config(camera_id, width=1920, height=1080, focus="auto")])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert log.opens.value == 2
@@ -1124,7 +1124,7 @@ def test_a_reopen_while_a_control_call_still_runs_fails_the_camera(monkeypatch, 
     loop, release = stuck_loop(monkeypatch, config, source)
     try:
         with pytest.raises(CaptureFailure) as failure:
-            loop._reopen(config.model_copy(update=dict(resolution=dict(width=1280, height=720))))
+            loop._reopen(config.model_copy(update=dict(resolution=dict(width=1920, height=1080))))
         assert failure.value.code == "control-failed" and "did not end" in failure.value.reason, failure.value
         assert loop.starts == [] and camera.log.closes.value == 0
         loop.failure_code = failure.value.code  # as `_fail` does in `run`
@@ -1162,7 +1162,7 @@ def test_no_focus_write_at_an_open_within_one_step(monkeypatch):
     with capture_app(monkeypatch, [script]) as app:
         camera_id = open_one(app, focus=30)
         log = app.factory.logs[camera_id]
-        response = app.apply([app.config(camera_id, width=1280, height=720, focus=30)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080, focus=30)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert log.opens.value == 2 and sets_of(log, "focus") == []
@@ -1286,6 +1286,6 @@ def test_a_clamp_item_of_a_control_that_keeps_its_value_reaches_camera_warnings(
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         assert [s for s in log.settings[count:] if s] == [{"exposure": ControlSetting(auto=False, value=-8)}]
-        item = {"kind": "control_value_clamped", "camera_ids": [camera_id], "control": "focus",
+        item = {"kind": "control_value_clamped", "camera_ids": [camera_id], "control": "focus", "asked": 300, "value": 250,
                 "text": f"Camera {camera_id}: focus 300 is outside the range 0 to 250. SkellyCam set 250."}
         assert item in response.json()["warnings"] and item in app.status(camera_id)["warnings"]

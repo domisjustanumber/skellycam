@@ -21,7 +21,7 @@ from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, la
 from skellycam.tests.certify.test_certify_review import AtOpen, assert_no_new_process, descendants, record
 
 
-def last_camera_check(label, base=(640, 480, 30.0)):
+def last_camera_check(label, base=(1280, 720, 30.0)):
     catalog = product(CATALOG)
     names = catalog.camera_names(label, base, "quick", catalog.system_backend() != "media-foundation")
     return (names["clock"] or names["take"])[-1]

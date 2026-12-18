@@ -15,10 +15,10 @@ from skellycam.tests.capture.capture_session import capture_app, capture_logs, r
 from skellycam.tests.capture.fake_source import FakeScript
 from skellycam.tests.capture.test_camera_requests import MODEL, auto, group_state, press
 
-MODES = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+MODES = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
 SLOW = 29.66  # the Kiyo Pro in its 60 fps mode (2.4); not slow at 30 fps, where the limit is 29.1
 REQUEST_RUNS = "Another change of the cameras runs now. Send the request again when the cameras are ready."
-FALLBACK_TEXT = r"The group runs at 30 fps\. Camera {} measured {} fps in its 60 fps mode at exposure {}\."
+FALLBACK_TEXT = r"All cameras run at 30 fps: camera {} reached only {} fps\."
 
 
 def opens(app, camera_id):
@@ -123,7 +123,7 @@ def test_t_req_31_a_slow_camera_in_manual_falls_the_group_back(monkeypatch):
         assert {camera_id: config["framerate"] for camera_id, config in body["camera_configs"].items()} == dict.fromkeys(ids, 30.0)
         items = response_items(response)
         assert [item["camera_ids"] for item in items] == [[slow]], items
-        assert re.fullmatch(FALLBACK_TEXT.format(slow, "29.66", "-7"), items[0]["text"]), items
+        assert re.fullmatch(FALLBACK_TEXT.format(slow, "29.7"), items[0]["text"]), items
         wait_ready_at(app, ids, 30)
         assert [opens(app, camera_id) for camera_id in ids] == [3, 3, 3]
         assert fallback_items(app, slow) == items  # the "apply again" of the slow camera kept it
@@ -155,7 +155,7 @@ def test_t_req_32_a_search_with_no_value_at_60_falls_the_group_back(monkeypatch)
                  "the held values found at 30")
         items = fallback_items(app, slow)
         assert len(items) == 1 and items[0]["camera_ids"] == [slow], items
-        assert re.fullmatch(FALLBACK_TEXT.format(slow, r"\d+\.\d\d", r"-\d+"), items[0]["text"]), items
+        assert re.fullmatch(FALLBACK_TEXT.format(slow, r"\d+\.\d"), items[0]["text"]), items
         assert [opens(app, camera_id) for camera_id in ids] == [3, 3, 3]
         assert [app.status(camera_id)["exposure_search"]["count"] for camera_id in ids] == [3, 3, 3]
 
@@ -199,7 +199,7 @@ def test_t_req_32_a_failed_check_after_the_search_falls_the_group_back(monkeypat
         app.wait(lambda: fallback_items(app, camera_id), "the fall back writes rate_fallback")
         wait_ready_at(app, [camera_id], 30)
         items = fallback_items(app, camera_id)
-        assert re.fullmatch(FALLBACK_TEXT.format(camera_id, r"29\.\d\d", "-7"), items[0]["text"]), items
+        assert re.fullmatch(FALLBACK_TEXT.format(camera_id, r"29\.\d"), items[0]["text"]), items
         assert opens(app, camera_id) == 3
 
 
@@ -339,7 +339,7 @@ def test_t_req_85_the_cameras_that_the_request_does_not_name_fall_back_too(monke
 def test_t_req_86_a_failure_at_set_mode_falls_back_with_its_own_text(monkeypatch):
     """T-REQ-86, 2.4a item 4: the detection lists 60 fps, but the source has 30 fps only; connect at 60. The apply
     answers with the config at 30 and the text of a camera with no measured rate; the camera is `ready`."""
-    script = FakeScript(modes=((640, 480, 30, 1, "MJPG"),), detected_modes=MODES)
+    script = FakeScript(modes=((1280, 720, 30, 1, "MJPG"),), detected_modes=MODES)
     with capture_app(monkeypatch, [script]) as app:
         camera_id = app.factory.camera_ids[0]
         app.detect()
@@ -348,7 +348,7 @@ def test_t_req_86_a_failure_at_set_mode_falls_back_with_its_own_text(monkeypatch
         assert response.status_code == 200 and body["camera_failures"] == {}, response.text
         assert body["camera_configs"][camera_id]["framerate"] == 30.0
         assert [item["text"] for item in response_items(response)] == [
-            f"The group runs at 30 fps. Camera {camera_id} could not set its 60 fps mode."]
+            f"All cameras run at 30 fps: camera {camera_id} could not run at 60 fps."]
         wait_ready_at(app, [camera_id], 30)
 
 
@@ -459,11 +459,8 @@ def test_t_req_94_the_texts_of_the_fall_back(monkeypatch):
         camera_id = app.factory.camera_ids[0]
         texts = [on_loop(app, app.group.fall_back(at_30(app), {camera_id: facts}))[1][0]["text"]
                  for facts in ((None, -7, 60.0), (None, None, None), (SLOW, -7, 60.0), (SLOW, None, 60.0))]
-        assert texts == [f"The group runs at 30 fps. Camera {camera_id} found no exposure that keeps 60 fps.",
-                         f"The group runs at 30 fps. Camera {camera_id} could not set its 60 fps mode.",
-                         f"The group runs at 30 fps. Camera {camera_id} measured 29.66 fps in its 60 fps mode at "
-                         f"exposure -7.",
-                         f"The group runs at 30 fps. Camera {camera_id} measured 29.66 fps in its 60 fps mode."]
+        assert texts == [f"All cameras run at 30 fps: camera {camera_id} could not run at 60 fps."] * 2 + [
+            f"All cameras run at 30 fps: camera {camera_id} reached only 29.7 fps."] * 2
         assert opens(app, camera_id) == 1  # the configs did not change: no reopen
 
 

@@ -536,12 +536,12 @@ affects.all = "This failure occurs with {item_name} on {os_name}."
 fix.none = "No workaround is known. Wait for a release with a fix."
 
 [codes.below-floor]
-meaning = "The nearest mode is below 30 fps, or the size is below 640 wide or 360 high."
+meaning = "The nearest mode is below 30 fps, or the size is below 1280 wide or 720 high."
 results = ["fail"]
-text = "has no mode of 30 fps or more at 640 x 360 or larger"
-summary = "{item_name} has no mode of 30 fps or more at 640 x 360 or larger."
+text = "has no mode of 30 fps or more at 1280 x 720 or larger"
+summary = "{item_name} has no mode of 30 fps or more at 1280 x 720 or larger."
 affects.all = "This failure occurs with {item_name} on {os_name}."
-fix.none = "Use a camera with a mode of 30 fps or more at 640 x 360 or larger."
+fix.none = "Use a camera with a mode of 30 fps or more at 1280 x 720 or larger."
 
 [codes.open-failed]
 meaning = "The open failed for another cause."

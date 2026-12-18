@@ -16,7 +16,7 @@ from skellycam.tests.capture.fake_source import FakeScript, FakeSource, RealCloc
 from skellycam.tests.pace import bound, one_run
 
 
-def _request(source_module, width=640, height=480, framerate=30.0):
+def _request(source_module, width=1280, height=720, framerate=30.0):
     return source_module.CaptureRequest(camera_id="0", width=width, height=height, framerate=framerate,
                                         capture_fourcc="MJPG")
 

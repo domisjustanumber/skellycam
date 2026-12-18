@@ -44,7 +44,7 @@ def test_t_unx_76_media_foundation_diagnostics(diagnostics_case):
     times = {key: data[key] for key in source.SOURCE_KEYS if key.startswith("t_")}
     assert times.pop("t_buffers_ms") is None
     assert all(isinstance(value, float) and value >= 0 for value in times.values()), times
-    assert (data["requested_w"], data["granted_w"], data["granted_fps_num"], data["delivered"]) == (640, 640, 30, "jpeg")
+    assert (data["requested_w"], data["granted_w"], data["granted_fps_num"], data["delivered"]) == (1280, 1280, 30, "jpeg")
     assert data["frames"] >= 10 and len(data["frame_log"]) == min(64, data["frames"])
     # The stand-in stamps the sample time (arrival - 4 ms) before the callback stamps the arrival: a delay of the
     # thread between the two stamps (a loaded machine) only makes the value more negative, never above -4 ms.

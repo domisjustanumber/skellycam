@@ -105,7 +105,7 @@ def test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing(monkeypatch):
     """T-UNX-75: in real camera processes, two cameras are `waiting` for 4 s while the third opens; then the
     internal pause of a record start holds each camera for 4 s; then a size change reopens one camera whose
     close takes 3 s. No camera ends; no failure."""
-    scripts = [FakeScript(modes=((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG")), close_delay_s=3.0),
+    scripts = [FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG")), close_delay_s=3.0),
                FakeScript(), FakeScript(open_delay_s=4.0)]
     with capture_app(monkeypatch, scripts, workers="process", warm_up_frames=WARM_UP) as app:
         reopened = app.factory.camera_ids[0]
@@ -121,11 +121,11 @@ def test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing(monkeypatch):
         asyncio.run(orchestrator.pause(await_paused=True))
         time.sleep(4.0)
         asyncio.run(orchestrator.unpause(await_unpaused=True))
-        response = app.apply([app.config(reopened, width=1280, height=720)] +
+        response = app.apply([app.config(reopened, width=1920, height=1080)] +
                              [app.config(cid) for cid in app.factory.camera_ids[1:]])
         assert response.status_code == 200, response.text
         app.wait_state(reopened, "ready")
-        assert app.status(reopened)["mode"]["width"] == 1280
+        assert app.status(reopened)["mode"]["width"] == 1920
         time.sleep(1.0)
         for watcher in watchers.values():
             watcher.stop()
@@ -713,7 +713,7 @@ def test_t_unx_109_frames_that_stop_after_a_reopen_end_by_the_in_process_rule(mo
     end_process = group_module.CameraGroup._end_process
     monkeypatch.setattr(group_module.CameraGroup, "_end_process",
                         staticmethod(lambda worker, status: (trips.append(1), end_process(worker, status))))
-    modes = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+    modes = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
     with capture_app(monkeypatch, [FakeScript(modes=modes)], on_read=stop_in_waiting) as app:
         reads = watch_on_the_clock(monkeypatch, app.clock)
         loop_module = importlib.import_module("skellycam.core.camera.capture.camera_loop")
@@ -728,7 +728,7 @@ def test_t_unx_109_frames_that_stop_after_a_reopen_end_by_the_in_process_rule(mo
         ready_app_steps(app)
         camera_id = app.factory.camera_ids[0]
         stop["app"] = app
-        response = app.apply([app.config(camera_id, width=1280, height=720)])
+        response = app.apply([app.config(camera_id, width=1920, height=1080)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "dead", "failed", timeout=30)
         failure = app.status(camera_id)["failure"]

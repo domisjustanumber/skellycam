@@ -331,7 +331,7 @@ def test_t_cap_186_a_carried_camera_has_the_identity_of_its_restore_file(monkeyp
 
 
 
-MODES_60 = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+MODES_60 = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
 
 
 def test_t_cap_186_a_carried_camera_takes_no_part_in_the_fall_back_at_60_fps(monkeypatch):

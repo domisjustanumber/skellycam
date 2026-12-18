@@ -79,7 +79,7 @@ def open_like_the_loop(source, *, focus=None, gain=None, exposure=-7):
     """The calls of an open of the shared loop: the read, the exposure set, then focus and gain with auto off. Focus is
     written only for a focus value, when the read gives auto on or another value (windows-capture.md 11.5.2 items 1
     and 4, ADR-GXE9); gain also with no value when the read gives auto on (11.5.5)."""
-    source.open(CaptureRequest(camera_id=source.camera_id, width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id=source.camera_id, width=1280, height=720, framerate=30.0))
     state = source.set_controls({})
     source.set_controls({"exposure": ControlSetting(auto=False, value=exposure)})
     for name, wanted in (("focus", focus), ("gain", gain)):
@@ -213,7 +213,7 @@ def test_t_cap_292_a_reopen_whose_new_open_fails(monkeypatch, tmp_path, new_open
     second = camera.source()
     if before_read:
         with pytest.raises(CaptureFailure):
-            second.open(CaptureRequest(camera_id=camera.camera_id, width=640, height=480, framerate=30.0))
+            second.open(CaptureRequest(camera_id=camera.camera_id, width=1280, height=720, framerate=30.0))
         assert camera.entry()["record"]["before"]["gain"] == [True, True, 12]
         third = camera.source()
         camera.keeper(monkeypatch)
@@ -455,7 +455,7 @@ def test_an_absent_control_fails_before_changed(monkeypatch, tmp_path):
     camera = Camera(FakeScript(controls=absent), tmp_path)
     keeper = camera.keeper(monkeypatch)
     source = camera.source()
-    source.open(CaptureRequest(camera_id=camera.camera_id, width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id=camera.camera_id, width=1280, height=720, framerate=30.0))
     source.set_controls({})
     with pytest.raises(CaptureFailure, match="no focus control"):
         source.set_controls({"focus": ControlSetting(auto=False, value=40)})

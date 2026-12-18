@@ -140,9 +140,13 @@ class GroupTake:
             controls = status.info_dict().get("controls") or {}
             # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them; not focus
             # of a camera whose config holds no focus value: its own auto focus is the chosen state (ADR-GXE9 rule 8)
-            no_focus = getattr(self.group.configs.get(camera_id), "focus", None) is None
+            # Not exposure and gain in the mode CAMERA: the auto exposure and the auto gain of the camera are the chosen state
+            config = self.group.configs.get(camera_id)
+            chosen = {"focus"} if getattr(config, "focus", None) is None else set()
+            if getattr(config, "exposure_mode", None) == "CAMERA":
+                chosen |= {"exposure", "gain"}
             auto = [name for name in ("exposure", "focus", "gain") if (controls.get(name) or {}).get("auto")
-                    and (controls.get(name) or {}).get("settable", True) and not (name == "focus" and no_focus)]
+                    and (controls.get(name) or {}).get("settable", True) and name not in chosen]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
                           text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
                      for name in auto]
@@ -168,6 +172,7 @@ class GroupTake:
             self.take = take
             for camera_id in self.recording_ids:
                 statuses[camera_id].update_info(writer_failure=None)
+                statuses[camera_id].take_replaced_count.value = 0  # before the spec goes out, so before the first frame
             sent = True  # from here, a camera can have a writer
             self.group.ipc.pubsub.topics[TopicTypes.RECORDING_INFO].publish(RecordingInfoMessage(take_specs=specs))
             await self._await_writers()
@@ -248,7 +253,8 @@ class GroupTake:
             backend=backend, os_index=device.index if device is not None else config.camera_index,
             requested=dict(width=config.resolution.width, height=config.resolution.height,
                            framerate=config.framerate, capture_format=capture_format,
-                           exposure_mode=config.exposure_mode.lower()),
+                           # the recording format has no word for CAMERA; `controls` gives the auto flag of the camera
+                           exposure_mode="manual" if config.exposure_mode == "MANUAL" else "auto"),
             controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")})
 
     async def _await_writers(self) -> None:

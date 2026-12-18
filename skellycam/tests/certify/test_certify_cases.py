@@ -75,7 +75,7 @@ def test_t_cert_31_the_backend_of_each_os_and_each_check_name(monkeypatch, syste
     monkeypatch.setattr(identity.platform, "system", lambda: system)
     assert identity.system_backend() == backend
     longest, base = identity.label(backend, None, None, 9), (1920, 1080, 29.97)
-    units = [(longest, base, "Camera (no USB id)"), (identity.label(backend, 0xFFFF, 0xFFFF, 9), (640, 480, 30.0), "C")]
+    units = [(longest, base, "Camera (no USB id)"), (identity.label(backend, 0xFFFF, 0xFFFF, 9), (1280, 720, 30.0), "C")]
     names = [f"release:{longest}", "delete-work-folder", "write-record", "session:exit", f"{longest}:not-reached"]
     for level in ("quick", "full"):
         names += [name for name, _ in catalog.planned_checks(level, units, backend)]
@@ -94,7 +94,7 @@ def test_t_cert_67_two_wedged_cameras_and_one_not_restored_give_three_notices():
     each; no free text; each code is in `skellycam/REASON_CODES.md` with its text for the person."""
     session = product("skellycam.core.certify.session")
     units = [session.Unit(label=f"cam.media-foundation.feed-000{i}.0", camera_id=f"c{i}", index=i,
-                          base=(640, 480, 30.0), module=f"Webcam {i}", device=None) for i in range(4)]
+                          base=(1280, 720, 30.0), module=f"Webcam {i}", device=None) for i in range(4)]
     context = SimpleNamespace(cameras=[dict(label=u.label, name=u.module) for u in units])
     release = {units[0].label: "camera-wedged", units[1].label: "camera-not-restored", units[2].label: "camera-wedged"}
     facts = dict(touched=[u.label for u in units], before={}, release=release, prior={})
@@ -351,7 +351,7 @@ def test_t_cert_121_the_not_built_list_after_q624():
     `control:autofocus` and `auto-off:af`; neither is in `details.not_built`. Not covered: the x86-64
     and the ARM fake systems (the lists do not depend on the CPU today), and `details.cameras`, which is not built."""
     catalog = product(CATALOG)
-    units = [("cam.x.0001-0002.0", (640, 480, 30.0), "C")]
+    units = [("cam.x.0001-0002.0", (1280, 720, 30.0), "C")]
     for backend in ("media-foundation", "v4l2", "avfoundation"):
         not_built = catalog.not_built("full", units, backend)
         planned = [name for name, _ in catalog.planned_checks("full", units, backend)]
@@ -373,7 +373,7 @@ def test_t_cert_121_and_122_the_not_built_lists_after_q598_to_q624():
     checks of 3.6.11 and 3.6.12 stand in `details.not_built` at their levels; `<label>:usb3-trial` only in full on
     Linux and macOS (3.6.13); `group:preview-during-take` is not in the plan (T-CERT-122)."""
     catalog = product(CATALOG)
-    units = [("cam.x.0001-0002.0", (640, 480, 30.0), "C")]
+    units = [("cam.x.0001-0002.0", (1280, 720, 30.0), "C")]
     quick_run = {"system:memory", "system:camera-access", "group:in-step", "report:rules"}
     for backend in ("media-foundation", "v4l2", "avfoundation"):
         quick, full = catalog.not_built("quick", units, backend), catalog.not_built("full", units, backend)

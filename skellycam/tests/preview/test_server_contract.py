@@ -107,7 +107,7 @@ def test_t_prv_75_each_warning_kind_of_the_source_is_a_warning_kind():
     written = set(SEARCH_WARNINGS)
     for folder in ("core", "api"):
         for path in (ROOT / "skellycam" / folder).rglob("*.py"):
-            if "certify" not in path.parts:
+            if "certify" not in path.parts and path.name != "usb_tree.py":  # a `kind` there is a box of the USB tree
                 written |= set(re.findall(r'\bkind="([a-z_]+)"', path.read_text(encoding="utf-8")))
     assert len(written) > 10, written
     assert written <= set(get_args(contract.WarningKind.__value__)), written - set(get_args(contract.WarningKind.__value__))

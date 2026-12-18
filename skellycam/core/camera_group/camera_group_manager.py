@@ -832,6 +832,7 @@ def _name(device) -> str:
 def _clamp(camera_configs: CameraConfigs) -> tuple[list, CameraConfigs]:
     """The `exposure_clamped` items, and the configs with each manual exposure above the limit clamped."""
     clamped = [dict(kind="exposure_clamped", camera_ids=[camera_id], control="exposure",  # 1.1, 1.5 [NYT6]
+                    asked=config.exposure, value=MAX_MANUAL_EXPOSURE,
                     text=f"Camera {camera_id}: manual exposure {config.exposure} is above the limit "
                          f"{MAX_MANUAL_EXPOSURE}. The exposure is {MAX_MANUAL_EXPOSURE}.")
                for camera_id, config in camera_configs.items() if config.use_this_camera

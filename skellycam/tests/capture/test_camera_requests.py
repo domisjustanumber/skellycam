@@ -38,7 +38,7 @@ def shows_a_frame(app, camera_id):
 
 def test_t_req_14_default_config_and_the_mode_values():
     """T-REQ-14, 1.5 [G1, G6, H7]: the default of `CameraConfig()` is `AUTO`, -7, `exposure_found_at_fps` None;
-    `RECOMMEND` is read as `AUTO`; each other mode value is refused."""
+    `RECOMMEND` is read as `AUTO`; `CAMERA` is the camera's own auto exposure; each other mode value is refused."""
     from pydantic import ValidationError
 
     from skellycam.core.camera.config.camera_config import CameraConfig
@@ -47,8 +47,9 @@ def test_t_req_14_default_config_and_the_mode_values():
     assert (config.exposure_mode, config.exposure, config.exposure_found_at_fps) == ("AUTO", -7, None)
     assert CameraConfig(exposure_mode="RECOMMEND").exposure_mode == "AUTO"
     assert CameraConfig(exposure_mode="MANUAL").exposure_mode == "MANUAL"
+    assert CameraConfig(exposure_mode="CAMERA").exposure_mode == "CAMERA"
     with pytest.raises(ValidationError):
-        CameraConfig(exposure_mode="CAMERA")
+        CameraConfig(exposure_mode="SCENE")
 
 
 def test_t_req_14_same_config_ignores_the_found_rate_number_and_name():
@@ -67,13 +68,13 @@ def test_t_req_14_same_config_ignores_the_found_rate_number_and_name():
 
 
 def test_t_req_14_the_apply_request_reads_recommend_as_auto_and_refuses_other_modes(monkeypatch):
-    """T-REQ-14 [G6]: an apply request with `RECOMMEND` stores `AUTO`; `CAMERA` gets 422. A same config with
+    """T-REQ-14 [G6]: an apply request with `RECOMMEND` stores `AUTO`; an unknown mode gets 422. A same config with
     another `camera_index` and `camera_name` makes no set call, and the new number and name are stored."""
     with capture_app(monkeypatch, [FakeScript()]) as app:
         camera_id = app.factory.camera_ids[0]
         app.detect()
         bad = app.config(camera_id).model_dump(mode="json")
-        bad["exposure_mode"] = "CAMERA"
+        bad["exposure_mode"] = "SCENE"
         refused = app.client.post("/skellycam/camera/group/apply", json={"camera_configs": {camera_id: bad}})
         assert refused.status_code == 422, refused.text
         ready_app_steps(app)
@@ -237,7 +238,7 @@ def test_t_req_12_and_74_each_open_sets_the_held_value_then_searches(monkeypatch
     change (the requests hold `exposure` -5), "apply again" after a failed open, and an unselect and a reselect.
     Each open sets the held value -9 first, then searches; each ends with -9 found at its mode rate;
     `exposure_search.count` is 1 to 5; a new group starts at 1."""
-    modes = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+    modes = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
     script = FakeScript(modes=modes, brightness=MODEL, fail_opens=(4,))
     with capture_app(monkeypatch, [script]) as app:
         camera_id = app.factory.camera_ids[0]
@@ -253,7 +254,7 @@ def test_t_req_12_and_74_each_open_sets_the_held_value_then_searches(monkeypatch
 
         held = dict(exposure=-9, exposure_found_at_fps=30.0)
         step(auto(app, camera_id, **held), 1, 30.0)
-        step(auto(app, camera_id, width=1280, height=720, exposure=-5), 2, 30.0)
+        step(auto(app, camera_id, width=1920, height=1080, exposure=-5), 2, 30.0)
         step(auto(app, camera_id, framerate=60.0, exposure=-5), 3, 60.0)
         failed = app.apply([auto(app, camera_id, exposure=-5)])
         assert failed.status_code == 200 and camera_id in failed.json()["camera_failures"], failed.text
@@ -274,7 +275,7 @@ def test_t_req_19_the_server_reason_of_a_slow_camera_in_manual(monkeypatch):
 
     from skellycam.tests.capture.capture_session import capture_logs
 
-    with capture_logs() as logs, capture_app(monkeypatch, [FakeScript(modes=((640, 480, 60, 1, "MJPG"),), rate=51.5)]) as app:
+    with capture_logs() as logs, capture_app(monkeypatch, [FakeScript(modes=((1280, 720, 60, 1, "MJPG"),), rate=51.5)]) as app:
         camera_id = app.factory.camera_ids[0]
         app.detect()
         assert app.apply([app.config(camera_id)]).status_code == 200
@@ -284,27 +285,30 @@ def test_t_req_19_the_server_reason_of_a_slow_camera_in_manual(monkeypatch):
             line + r"declared 60\.00 fps, measured \d+\.\d\d fps\. " + re.escape(SLOW_TEXT), m)], logs.messages()
 
 
-def test_t_req_44_a_failed_search_at_an_open_keeps_the_camera(monkeypatch):
-    """T-REQ-44 and T-REQ-19 (the `AUTO` camera), 1.3b [H3], 1.5a: the generic camera (25.76 fps at each value)
-    in `AUTO` held at -7 found at 30: no `failed` state and no start-up reason; the search fails with
-    `exposure_search_failed`; the last set is -7; `exposure_found_at_fps` stays 30; the check gives `too_slow`;
-    the camera keeps its preview."""
-    with capture_app(monkeypatch, [FakeScript(rate=25.76, brightness=MODEL)]) as app:
-        generic = app.factory.camera_ids[0]
+def test_t_req_44_a_camera_that_is_slow_after_the_search_of_its_open_fails(monkeypatch):
+    """T-REQ-44 and T-REQ-19 (the `AUTO` camera), 1.3b: the generic camera (25.76 fps at each value) in `AUTO` held at
+    -7 found at 30, with a good camera beside it. Its search fails with `exposure_search_failed` and gives -7 back;
+    `exposure_found_at_fps` stays 30; the check after the search then fails the camera with `rate-low`, as the start-up
+    check of a camera in `MANUAL`. The good camera stays `ready` at its full rate."""
+    with capture_app(monkeypatch, [FakeScript(rate=25.76, brightness=MODEL), FakeScript(brightness=MODEL)], track=True) as app:
+        generic, good = app.factory.camera_ids
         app.detect()
-        response = app.apply([auto(app, generic, exposure=-7, exposure_found_at_fps=30.0)])
+        response = app.apply([auto(app, generic, exposure=-7, exposure_found_at_fps=30.0), auto(app, good)])
         assert response.status_code == 200 and not response.json()["camera_failures"], response.text
-        app.wait_state(generic, "too_slow", "failed")
+        app.wait_state(generic, "failed")
+        app.wait_state(good, "ready")
         status = app.status(generic)
-        assert status["state"] == "too_slow" and status["failure"] is None, status
+        assert (status["failure"]["stage"], status["failure"]["code"]) == ("rate check", "rate-low"), status
+        assert status["failure"]["reason"].startswith("declared 30.00 fps, measured 25."), status
+        assert "too_slow" not in run_of_states(app, generic), "a slow camera in the gate slows the others"
         assert status["exposure_search"]["reason"] == "no-value-kept-rate"
-        assert exposure_sets(app, generic)[-1] == (False, -7)
+        assert control_sets_before_the_close(app, generic)[-1] == {"exposure": (False, -7)}
         assert group_state(app)["configs"][generic]["exposure_found_at_fps"] == 30.0
         items = [w for w in status["warnings"] if w["kind"] == "exposure_search_failed"]
         assert items == [{"kind": "exposure_search_failed", "camera_ids": [generic], "control": "exposure",
                           "text": f"Camera {generic}: the exposure search failed: no exposure from -12 to -5 keeps "
                                   f"30 fps. The exposure is -7 again."}]
-        assert shows_a_frame(app, generic)
+        assert shows_a_frame(app, good)
 
 
 def test_t_req_42_cameras_that_open_together_search_together(monkeypatch, tmp_path):
@@ -393,7 +397,7 @@ def test_t_req_43_an_added_camera_searches_alone(monkeypatch, tmp_path):
             assert statuses[camera_id].search_count.value == counts[camera_id]
 
 
-MODES_60 = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+MODES_60 = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
 
 
 def test_t_req_118_a_rate_change_with_a_dead_camera_in_the_group(monkeypatch):
@@ -628,7 +632,7 @@ def test_t_req_231_a_detection_that_fails_marks_no_camera_gone(monkeypatch):
 def test_t_req_45_manual_never_searches(monkeypatch):
     """T-REQ-45, 1.3b [G1]: one fake in `MANUAL -6`: a connect and a reopen by a rate change. No search; one set
     of -6 at each open; the start-up rate check judges each open; `waiting`, then `ready`."""
-    modes = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+    modes = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
     with capture_app(monkeypatch, [FakeScript(modes=modes)], track=True) as app:
         camera_id = app.factory.camera_ids[0]
         ready_app_steps(app, [app.config(camera_id, exposure=-6)])
@@ -846,7 +850,7 @@ def test_t_req_78_the_clamp_of_a_manual_exposure_gives_a_warning(monkeypatch):
         app.detect()
         response = app.apply([app.config(camera_id, exposure=-2)])
         assert response.status_code == 200, response.text
-        item = {"kind": "exposure_clamped", "camera_ids": [camera_id], "control": "exposure",
+        item = {"kind": "exposure_clamped", "camera_ids": [camera_id], "control": "exposure", "asked": -2, "value": -5,
                 "text": f"Camera {camera_id}: manual exposure -2 is above the limit -5. The exposure is -5."}
         assert item in response.json()["warnings"]
         app.wait_state(camera_id, "ready")
@@ -1021,7 +1025,7 @@ def test_t_req_10_a_switch_of_one_camera_leaves_the_others(monkeypatch, tmp_path
     searches; A gets no set call; the rings of A and B get frames during the search."""
     from skellycam.tests.capture.capture_session import Spies
 
-    modes = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+    modes = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
     scripts = [FakeScript(modes=modes), FakeScript(modes=modes, brightness=MODEL, hold_first_change=True)]
     with capture_app(monkeypatch, scripts) as app:
         spies = Spies(monkeypatch, app)
@@ -1032,7 +1036,7 @@ def test_t_req_10_a_switch_of_one_camera_leaves_the_others(monkeypatch, tmp_path
         assert app.state(b) == "adjusting"
         refused = app.record_start(tmp_path)
         assert refused.status_code == 409 and f"camera {b} is adjusting" in refused.text, refused.text
-        assert app.apply([auto(app, b, width=1280, height=720)]).status_code == 409
+        assert app.apply([auto(app, b, width=1920, height=1080)]).status_code == 409
         app.factory.sources[b].release()
         app.wait_state(b, "ready")
         assert not [s for s in app.factory.logs[a].settings[before:] if s]
@@ -1409,7 +1413,7 @@ def bare_loop(config, state="ready"):
     loop.update_sub, loop.recording_sub, loop.signals, loop.search_replies = (queue.Queue() for _ in range(4))
     loop.search = loop.search_before = loop.search_final = loop.check = loop.exposure_range = None
     loop.take = SimpleNamespace(writer=None)  # no take (recorder.md section 10)
-    loop.no_exposure, loop.reference_rate = False, 30.0
+    loop.no_exposure, loop.reference_rate, loop.opening_check, loop.failed = False, 30.0, False, False
     loop.controls_state = None  # no read of the controls: no gain in the search (1.3d)
     loop.recent_frames = deque(maxlen=RECENT_FRAMES)  # the taken frames that a new check gets (ADR-0R76)
     loop.take_log, loop.rate_verdict = deque(maxlen=RECENT_FRAMES), True  # windows-capture.md 10.6, 10.7 (ADR-N5HR)
@@ -1715,18 +1719,18 @@ def test_an_open_in_auto_sets_the_held_value_inside_the_reported_range(monkeypat
 def test_a_reopen_in_auto_sets_the_held_value_inside_the_reported_range(monkeypatch):
     """camera-requests.md 1.3a [A8, GEH0]: a camera `ready` in `AUTO` on a camera that reports -11 to -2; a reopen for
     a resolution change opens with the held value inside the range, and searches again."""
-    modes = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+    modes = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
     with capture_app(monkeypatch, [FakeScript(modes=modes, brightness=MODEL, exposure_range=(-11, -2, 1))]) as app:
         camera_id = app.factory.camera_ids[0]
         app.detect()
         assert app.apply([auto(app, camera_id)]).status_code == 200
         app.wait_state(camera_id, "ready", "too_slow")
-        response = app.apply([auto(app, camera_id, width=1280, height=720)])
+        response = app.apply([auto(app, camera_id, width=1920, height=1080)])
         assert response.status_code == 200 and not response.json()["camera_failures"], response.text
         app.wait_state(camera_id, "ready", "too_slow")
         assert open_sets(app, camera_id) == [(False, -7), (False, -9)]
         assert app.status(camera_id)["exposure_search"]["count"] == 2
-        assert app.group.configs[camera_id].resolution.width == 1280
+        assert app.group.configs[camera_id].resolution.width == 1920
 
 
 def test_the_refusal_of_a_changed_config_names_the_search(monkeypatch):
@@ -1790,6 +1794,13 @@ def control_sets(app, camera_id, start=0):
     """Each set call of the fake with changes, from setting `start`, as {name: (auto, value)}."""
     return [{name: (setting.auto, setting.value) for name, setting in settings.items()}
             for settings in app.factory.logs[camera_id].settings[start:] if settings]
+
+
+def control_sets_before_the_close(app, camera_id):
+    """`control_sets` without the restore of the close: a camera that fails after its search becomes `failed`, then closes."""
+    events = [name for name, _, _ in app.factory.logs[camera_id].events] + ["close"]
+    calls = events[:events.index("close")].count("set_controls")
+    return control_sets(app, camera_id)[:sum(1 for s in app.factory.logs[camera_id].settings[:calls] if s)]
 
 
 def search_of(app, camera_id):
@@ -1858,10 +1869,9 @@ def test_t_req_166_the_gain_walk_through_the_loop(monkeypatch):
         app.detect()
         assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
         app.wait(lambda: search_of(app, camera_id).get("state") == "failed", "the search of the slow camera fails")
-        app.wait_state(camera_id, "ready", "too_slow")
-        sets = control_sets(app, camera_id)
+        app.wait_state(camera_id, "failed")
+        sets = control_sets_before_the_close(app, camera_id)
         assert sets[2] == {"gain": (False, 0)} and sets[-1] == {"exposure": (False, -8), "gain": (False, 20)}, sets
-        assert app.factory.sources[camera_id]._controls["gain"][1:] == [False, 20]
 
 
 def test_t_req_167_a_failed_gain_floor_leaves_the_exposure_search(monkeypatch):
@@ -1931,13 +1941,13 @@ def test_t_req_169_the_gain_walk_at_60_fps_and_the_fall_back(monkeypatch):
     with a gain range, in a darker scene: the result -7, then the gain walk at -7 (51 to 130), which chooses 95; the
     check of cap 10.2 starts after the last set of the walk, and the camera is `ready`. (2) A fake whose search keeps
     no value at 60: the fall back of 2.4 as before (three opens, `ready` at 30, one `rate_fallback`); its text names
-    the exposure only, with no gain."""
+    the measured rate only."""
     import re
 
     from skellycam.tests.capture.test_frame_rate import FALLBACK_TEXT, MODES, SLOW, fallback_items, rate
 
     rates = tuple((value, 60.0 if value == -7 else 29.7) for value in range(-12, -4))
-    script = gain_script(modes=((640, 480, 60, 1, "MJPG"),), rate_by_exposure=rates)
+    script = gain_script(modes=((1280, 720, 60, 1, "MJPG"),), rate_by_exposure=rates)
     with capture_app(monkeypatch, [script], track=True) as app:
         camera_id = app.factory.camera_ids[0]
         anchors = spy_check_anchors(monkeypatch)
@@ -1962,8 +1972,7 @@ def test_t_req_169_the_gain_walk_at_60_fps_and_the_fall_back(monkeypatch):
         app.wait(lambda: app.state(camera_id) == "ready" and rate(app, camera_id) == 30, "ready at 30 again")
         items = fallback_items(app, camera_id)
         assert len(items) == 1 and app.factory.logs[camera_id].opens.value == 3, items
-        assert re.fullmatch(FALLBACK_TEXT.format(camera_id, r"\d+\.\d\d", r"-\d+"), items[0]["text"]), items
-        assert "gain" not in items[0]["text"]
+        assert re.fullmatch(FALLBACK_TEXT.format(camera_id, r"\d+\.\d"), items[0]["text"]), items
 
 
 @pytest.mark.parametrize("case", ["no-value-kept-rate", "timed-out"])
@@ -1979,15 +1988,14 @@ def test_t_req_178_a_failed_search_gives_back_the_held_exposure_and_gain(monkeyp
         app.detect()
         assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
         app.wait(lambda: search_of(app, camera_id).get("state") == "failed", "the search fails")
-        app.wait_state(camera_id, "ready", "too_slow")
+        app.wait_state(camera_id, "failed")
         search = search_of(app, camera_id)
         assert (search["reason"], search["gain"]) == (case, None), search
-        sets = control_sets(app, camera_id)
+        sets = control_sets_before_the_close(app, camera_id)
         assert sets[:2] == [{"exposure": (False, -8)}, {"gain": (False, 0)}], sets
         assert sets[-1] == {"exposure": (False, -8), "gain": (False, 20)}, sets
         items = [item for item in app.status(camera_id)["warnings"] if item["kind"] == "exposure_search_failed"]
         assert len(items) == 1 and items[0]["text"].endswith("The exposure is -8 again."), items
-        assert app.factory.sources[camera_id]._controls["gain"][1:] == [False, 20]
         app.wait(lambda: app.status(camera_id)["controls"]["gain"]["value"] == 20, "the status gives gain 20")
         app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == 20, "the config holds gain 20")
         assert group_state(app)["configs"][camera_id]["exposure"] == -8
@@ -2028,15 +2036,18 @@ ADD_LIGHT_DARK = ("Camera {}: add light. At 30 fps the brightest exposure that k
                   "too dark (mean 55 of 255).")
 
 
-def assert_search_end(app, camera_id, state, gain_reason, last_set, exposure, gain, texts):
+def assert_search_end(app, camera_id, state, gain_reason, last_set, exposure, gain, texts, closed=False):
     """The end of a search through the loop (1.3d items 5 and 8): `exposure_search`, the last set of the fake, the
-    exposure and the gain of the camera, the config of the live state and the warnings of the search."""
-    app.wait_state(camera_id, "ready", "too_slow")
+    exposure and the gain of the camera, the config of the live state and the warnings of the search. `closed`: the
+    check after the search failed the camera (1.3b), so its own values are back and the last set is that of the search."""
+    app.wait_state(camera_id, *(["failed"] if closed else ["ready", "too_slow"]))
     search = search_of(app, camera_id)
     assert (search["state"], search["gain_reason"]) == (state, gain_reason), search
-    assert control_sets(app, camera_id)[-1] == last_set, control_sets(app, camera_id)
-    controls = app.factory.sources[camera_id]._controls
-    assert (controls["exposure"][1:], controls["gain"][1:]) == ([False, exposure], [False, gain]), controls
+    sets = control_sets_before_the_close(app, camera_id) if closed else control_sets(app, camera_id)
+    assert sets[-1] == last_set, sets
+    if not closed:
+        controls = app.factory.sources[camera_id]._controls
+        assert (controls["exposure"][1:], controls["gain"][1:]) == ([False, exposure], [False, gain]), controls
     app.wait(lambda: group_state(app)["configs"][camera_id]["gain"] == gain, f"the config holds gain {gain}")
     config = group_state(app)["configs"][camera_id]
     assert (config["exposure_mode"], config["exposure"], config["gain"]) == ("AUTO", exposure, gain), config
@@ -2157,10 +2168,10 @@ def test_t_req_187_a_failed_held_set_gives_what_the_camera_has(monkeypatch, faul
         if fault == "readback":
             assert_search_end(app, camera_id, "failed", None, dict((name, (False, v)) for name, v in held_set), -8, 0, {
                 "exposure_search_failed": f"Camera {{}}: the exposure search failed: {detail}; then gain 20 read back "
-                                          f"as 0. The exposure is -8 and the gain is 0."})
+                                          f"as 0. The exposure is -8 and the gain is 0."}, closed=True)
             return
-        app.wait_state(camera_id, "ready", "too_slow")
-        assert control_sets(app, camera_id)[-1] == {"exposure": (False, -8), "gain": (False, 20)}
+        app.wait_state(camera_id, "failed")
+        assert control_sets_before_the_close(app, camera_id)[-1] == {"exposure": (False, -8), "gain": (False, 20)}
         assert search_items(app, camera_id) == {"exposure_search_failed": (
             f"Camera {camera_id}: the exposure search failed: {detail}; then the camera refused the set of exposure -8 "
             f"and gain 20 (the camera refused the value). The camera did not confirm exposure -8 and gain 20.")}

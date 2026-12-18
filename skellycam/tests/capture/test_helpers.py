@@ -131,7 +131,7 @@ STAND_INS = SimpleNamespace(
     NO_SAMPLE_NS=NO_SAMPLE_NS)
 
 
-def request(width=640, height=480, framerate=30.0):
+def request(width=1280, height=720, framerate=30.0):
     return SimpleNamespace(camera_id="0", width=width, height=height, framerate=framerate, capture_fourcc="MJPG")
 
 
@@ -480,15 +480,15 @@ def test_real_clock_waits_real_time():
 # ---------------------------------------------------------------------------
 
 def test_fake_open_gives_the_mode_and_the_first_frame():
-    source, clock = virtual_source(FakeScript(modes=((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))))
-    opened = source.open(request(1280, 720))
-    assert (opened.width, opened.height, opened.fps_num, opened.fps_den, opened.format) == (1280, 720, 30, 1, "MJPG")
+    source, clock = virtual_source(FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))))
+    opened = source.open(request(1920, 1080))
+    assert (opened.width, opened.height, opened.fps_num, opened.fps_den, opened.format) == (1920, 1080, 30, 1, "MJPG")
     assert opened.device_path == source.link
     frame = source.read_frame(1.0)
     assert frame.source_frame_number == 0
     assert frame.arrival_ns == source.log.first_read_sample_ns.value
     image = cv2.imdecode(np.frombuffer(frame.payload, np.uint8), cv2.IMREAD_COLOR)
-    assert image.shape == (720, 1280, 3)
+    assert image.shape == (1080, 1920, 3)
     assert source.log.names()[:3] == ["open", "read_sample", "first_frame"]
 
 
@@ -661,7 +661,7 @@ def test_fake_hold_waits_until_release_without_stopping_virtual_time():
     assert not other.is_alive(), "a held fake must not stop the clock"
     source.release()
     thread.join(5)
-    assert result and result[0].width == 640
+    assert result and result[0].width == 1280
 
 
 def test_fake_triggers_slow_period_cut_off_remove_and_drift():

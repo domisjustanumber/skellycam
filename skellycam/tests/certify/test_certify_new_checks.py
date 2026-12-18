@@ -108,7 +108,7 @@ def test_usb_controller_items_by_controller_and_mode():
     """One item for each controller; one `capacity` entry for each mode on it; a camera with no controller, no mode
     or no rate in the take gives no item."""
     usb, check_rows = product(USB), product(CHECK_ROWS)
-    units = [unit("a"), unit("b", (640, 480, 29.97)), unit("c"), unit("d"), unit("e", None)]
+    units = [unit("a"), unit("b", (1280, 720, 29.97)), unit("c"), unit("d"), unit("e", None)]
     places = {"a": usb.UsbPlace("8086:a36d", 1), "b": usb.UsbPlace("8086:a36d", 1),
               "c": usb.UsbPlace("AppleT8103USBXHCI", 0), "d": usb.UsbPlace(None, 0), "e": usb.UsbPlace("1022:15b6")}
     fps = dict(a=30.0, b=29.97, c=None, d=30.0, e=30.0)
@@ -116,7 +116,7 @@ def test_usb_controller_items_by_controller_and_mode():
                                              places, fps)
     assert [(i["device"], i["capacity"]) for i in items] == [
         ("8086:a36d", [dict(cameras=1, mode="1280x720@30/MJPG", fps_held=30.0),
-                       dict(cameras=1, mode="640x480@29.97/MJPG", fps_held=30.0)])]
+                       dict(cameras=1, mode="1280x720@29.97/MJPG", fps_held=30.0)])]
 
 
 @pytest.mark.parametrize(("results", "item"), [
@@ -169,7 +169,7 @@ def test_a_full_run_writes_the_disk_row_with_the_load_of_the_cameras(monkeypatch
     fine, slow = labels(devices)
     assert checks[f"{slow}:rate"]["result"] == "fail"
     (loads,) = fake_disk_check
-    assert len(loads) == 1 and loads[0][:3] == (640, 480, 30.0) and loads[0][3] > 0
+    assert len(loads) == 1 and loads[0][:3] == (1280, 720, 30.0) and loads[0][3] > 0
     assert report["host"]["recording_disk"] == dict(kind="ssd", write_mib_s=380)
 
 

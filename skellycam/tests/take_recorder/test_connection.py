@@ -214,7 +214,7 @@ def test_t_rec_41_no_decode_for_the_recorder(monkeypatch, tmp_path, bgr_ring):
     before the stop: the decode stage can fall behind the recorder (ring 8.3) [ADR-2HW5]."""
     # "One decode per frame": no frame is decoded two times, and each BGR ring write with an image has one
     # decode (the decode stage can skip a frame that a newer one replaced, ring 8.3).
-    with capture_app(monkeypatch, [FakeScript(modes=((640, 480, 30, 1, "MJPG"),))]) as app:  # the size floor (Q887)
+    with capture_app(monkeypatch, [FakeScript(modes=((1280, 720, 30, 1, "MJPG"),))]) as app:  # the size floor (Q887)
         spies = Spies(monkeypatch, app)
         camera_id = app.factory.camera_ids[0]
         ready_app_steps(app, [app.config(camera_id, bgr_ring=bgr_ring)])
@@ -575,7 +575,7 @@ def test_t_rec_49_playback_list_marks_new_takes(tmp_path):
     for camera_id in ("0a1b", "ff00"):
         camera_writer = CameraTakeWriter.start(take.camera_spec(camera_id))
         for k in range(3):
-            camera_writer.give(recorder_frame(synthetic_jpeg(640, 480), k,
+            camera_writer.give(recorder_frame(synthetic_jpeg(1280, 720), k,
                                               arrival_ns=take.take_start_host_ns + k * 33_333_333))
         results.append(camera_writer.end(3))
     take.finish(results, frame_count=3)
@@ -1279,7 +1279,7 @@ def _slow_stop_take(monkeypatch, tmp_path, fps, delay):
         return value
 
     monkeypatch.setattr(CameraOrchestrator, "largest_gate_count", slow_largest)
-    modes = ((640, 480, fps, 1, "MJPG"),)
+    modes = ((1280, 720, fps, 1, "MJPG"),)
     with capture_app(monkeypatch, [FakeScript(modes=modes), FakeScript(modes=modes)], virtual=False,
                      warm_up_frames=20) as app:
         ready_app_steps(app, [app.config(cid, framerate=float(fps)) for cid in app.factory.camera_ids])

@@ -27,7 +27,7 @@ class FakeCapture(cv2.VideoCapture):
     """A `cv2.VideoCapture` (beartype checks the type) that serves the frames of
     `MockVideoCapture`, with the grab/retrieve pair that `OpenCVSource.read_frame` calls."""
 
-    def __init__(self, width=640, height=480, fps=30.0):
+    def __init__(self, width=1280, height=720, fps=30.0):
         super().__init__()  # not opened: no device
         _LIVE_CAPTURES.append(self)
         self._mock = MockVideoCapture()
@@ -81,7 +81,7 @@ def patch_fakes(monkeypatch):
     monkeypatch.setattr(opencv_source_module, "create_cv2_video_capture", fake_create_cv2_video_capture)
 
 
-def fake_configs(count=2, width=640, height=480, fps=30.0, bgr_ids=()):
+def fake_configs(count=2, width=1280, height=720, fps=30.0, bgr_ids=()):
     """`bgr_ids`: the camera ids whose config asks for a BGR ring (`bgr_ring=True`, 8.1 [A39])."""
     from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.core.camera.config.image_resolution import ImageResolution

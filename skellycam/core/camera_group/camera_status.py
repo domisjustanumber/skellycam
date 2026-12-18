@@ -46,6 +46,7 @@ class CameraStatus:
     frame_count: Any = field(default_factory=lambda: multiprocessing.Value("q", -1, lock=False))
     # Frames replaced in the waiting place since the first frame in the gate, as the stop line (5.2, 8.4).
     replaced_count: Any = field(default_factory=lambda: multiprocessing.Value("q", 0, lock=False))
+    take_replaced_count: Any = field(default_factory=lambda: multiprocessing.Value("q", 0, lock=False))  # since the first frame of the take
     # The time.monotonic() of the last progress of the camera writer of a take [C6DE D1] (recorder.md 5.3).
     writer_progress_at: Any = field(default_factory=lambda: multiprocessing.Value("d", 0.0, lock=False))
     state_index: Any = field(default_factory=lambda: multiprocessing.Value("b", -1, lock=False))

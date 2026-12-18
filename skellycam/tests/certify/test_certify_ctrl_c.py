@@ -62,7 +62,7 @@ def handlers():
 
 def a_unit(device, label="cam.x.0"):
     session = product("skellycam.core.certify.session")
-    return session.Unit(label=label, camera_id=device.camera_id, index=device.index, base=(640, 480, 30.0),
+    return session.Unit(label=label, camera_id=device.camera_id, index=device.index, base=(1280, 720, 30.0),
                         module="Fake camera", device=device)
 
 

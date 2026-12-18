@@ -159,7 +159,7 @@ def install(case):
                  own=lambda raw, kind: Buffer(), borrow=lambda raw, kind: raw, get_uint32=lambda attributes, key: 0)
     for name, value in names.items():
         setattr(com, name, value)
-    mf._set_mode = lambda reader_, request: NativeMode(640, 480, 30, 1, "MJPG")
+    mf._set_mode = lambda reader_, request: NativeMode(1280, 720, 30, 1, "MJPG")
     return mf, detect.camera_id_of(link), calls, reader
 
 
@@ -192,7 +192,7 @@ def run(case):
         control = capture_timings.TimingControl(lambda: next(reads))
         control.on = True
         source.timing_set = capture_timings.StepSet(control, capture_timings.MEDIA_FOUNDATION_STEPS)
-    source.open(CaptureRequest(camera_id=camera_id, width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0))
     frames = [source.read_frame(1.0) for _ in range(10)]
     source.set_controls({"exposure": ControlSetting(auto=False, value=-7)})
     result = {"exposure_range": source.exposure_range()}  # camera-requests.md 1.3 item 1: GetRange at the first read
@@ -229,7 +229,7 @@ def auto_open(mf, camera_id, calls, held):
     from skellycam.core.camera_group.camera_status import CameraStatus
 
     source = mf.MediaFoundationSource()
-    source.open(CaptureRequest(camera_id=camera_id, width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0))
     loop = CameraLoop.__new__(CameraLoop)
     loop.source, loop.status, loop.camera_id = source, CameraStatus(), camera_id
     loop.config = CameraConfig(camera_id=camera_id, exposure_mode="AUTO", exposure=held)
@@ -259,7 +259,7 @@ def focus_open(mf, camera_id, calls):
         calls.add("record", record)
     shared.RESTORE_RECORDS[camera_id] = SimpleNamespace(restore_record=lambda: store["r"], set_restore_record=keep)
     source = mf.MediaFoundationSource()
-    source.open(CaptureRequest(camera_id=camera_id, width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0))
     source.set_controls({})
     source.set_controls({"exposure": ControlSetting(auto=False, value=-7)})
     result = {}

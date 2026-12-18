@@ -78,16 +78,16 @@ def no_auto_focus(config: CameraConfig) -> CameraConfig:
 
 def same_config(requested: CameraConfig, current: CameraConfig) -> bool:
     """The same config in an apply request has no effect (8.3). "Auto" matches the mode rate (D17). The found rate,
-    the number and the name are not compared; in `AUTO` the server holds the value (camera-requests.md 1.5)."""
+    the number and the name are not compared; in `AUTO` and `CAMERA` the server holds the value (camera-requests.md 1.5)."""
     update = dict(exposure_found_at_fps=current.exposure_found_at_fps, camera_index=current.camera_index,
                   camera_name=current.camera_name)
     if requested.framerate in (-1, 0):
         update["framerate"] = current.framerate
-    if requested.exposure_mode == "AUTO":
+    if requested.exposure_mode != "MANUAL":
         update["exposure"] = current.exposure
     if requested.focus is None:  # windows-capture.md 11.5.4, 11.5.5 [8KWZ 9]: None is each current value
         update["focus"] = current.focus
-    if requested.gain is None or requested.exposure_mode == "AUTO":
+    if requested.gain is None or requested.exposure_mode != "MANUAL":
         update["gain"] = current.gain
     return requested.model_copy(update=update) == current
 
@@ -699,6 +699,25 @@ class CameraGroup:
         mode = self.cameras.orchestrator.camera_statuses[camera_id].info_dict().get("mode") or {}
         return mode["fps_num"] / mode["fps_den"] if mode.get("fps_num") else None
 
+    def capture_counts(self, camera_id: CameraIdString) -> tuple[int, int | None, float | None]:
+        """For the rate text of a preview: the frames of the camera that the app dropped in all, those of the take that
+        runs (None with no take), and the rate that the camera must keep. That rate is None while the camera opens or
+        searches, and on a source that does not count the frames that it delivers (windows-capture.md 10.6).
+        A slow disk also counts: a full recorder queue holds the capture loop, and newer frames replace the waiting one."""
+        status = self.cameras.orchestrator.camera_statuses.get(camera_id)
+        if status is None:
+            return 0, None, None
+        in_take = status.take_replaced_count.value if self.group_take.take is not None else None
+        info = status.info_dict()
+        mode = info.get("mode") or {}
+        judged = status.state in ("ready", "too_slow") and info.get("counts_delivered") and mode.get("fps_num")
+        return status.replaced_count.value, in_take, mode["fps_num"] / mode["fps_den"] if judged else None
+
+    def dropped_count(self, camera_id: CameraIdString) -> int:
+        """The first value of `capture_counts`, for each frame: it takes no lock of the status of the camera."""
+        status = self.cameras.orchestrator.camera_statuses.get(camera_id)
+        return status.replaced_count.value if status is not None else 0
+
     async def fall_back(self, configs: CameraConfigs, slow: dict, restart: bool = True) -> tuple[dict, list]:
         """The one fall back of the group to 30 fps (camera-requests.md 2.4, 2.4a) [ADR-1T0S]: one `rate_fallback` item
         in the status of each camera of `slow`, then an apply of `configs`. `slow`: camera_id: (measured fps, exposure,
@@ -718,7 +737,9 @@ class CameraGroup:
                     "could not set its 60 fps mode." if fps is None else f"found no exposure that keeps {fps:g} fps."
                     if measured is None else f"measured {measured:.2f} fps in its {fps:g} fps mode"
                     + ("." if exposure is None else f" at exposure {exposure:g}."))
-                items.append(dict(kind="rate_fallback", camera_ids=[camera_id], text=text))
+                items.append(dict(kind="rate_fallback", camera_ids=[camera_id], text=(
+                    f"All cameras run at 30 fps: camera {camera_id} " + ("could not run at 60 fps." if measured is None
+                                                                        else f"reached only {measured:.1f} fps."))))
                 logger.warning(text)
                 self.add_group_warning(items[-1])
             statuses = self.cameras.orchestrator.camera_statuses  # [Z7F3]: never a camera with a wedge code now

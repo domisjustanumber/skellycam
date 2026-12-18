@@ -278,7 +278,7 @@ def fake_capture(fourcc="YUY2"):
     """A `cv2.VideoCapture` that opens no device: it is open and gives `fourcc` for `CAP_PROP_FOURCC`."""
     import cv2
 
-    values = {cv2.CAP_PROP_FRAME_WIDTH: 640, cv2.CAP_PROP_FRAME_HEIGHT: 480, cv2.CAP_PROP_EXPOSURE: -6,
+    values = {cv2.CAP_PROP_FRAME_WIDTH: 1280, cv2.CAP_PROP_FRAME_HEIGHT: 720, cv2.CAP_PROP_EXPOSURE: -6,
               cv2.CAP_PROP_FPS: 30.0, cv2.CAP_PROP_FOURCC: float(
                   fourcc if isinstance(fourcc, int) else cv2.VideoWriter.fourcc(*fourcc) if fourcc else 0)}
 
@@ -324,7 +324,7 @@ def test_the_opened_mode_reports_the_fourcc_that_the_camera_delivers(monkeypatch
     monkeypatch.setattr(opencv_source, "create_cv2_video_capture", lambda config: (fake_capture(delivered), config))
     monkeypatch.setattr(opencv_source, "opened_device_path", lambda index: str(index))
     source = opencv_source.OpenCVSource(CameraConfig(camera_id="c1", camera_index=0))
-    opened = source.open(CaptureRequest(camera_id="c1", width=640, height=480, framerate=30.0, capture_fourcc="MJPG"))
+    opened = source.open(CaptureRequest(camera_id="c1", width=1280, height=720, framerate=30.0, capture_fourcc="MJPG"))
     assert opened.format == mode
 
 

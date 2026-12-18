@@ -57,17 +57,17 @@ def test_t_unx_64_the_mode_choice_codes():
     """T-UNX-64, rows `modes.py:84`, `:88`, `:95` (`below-floor`) and `:91` (`no-mode`)."""
     modes, source = product("skellycam.core.camera.capture.modes"), product(SOURCE_MODULE)
 
-    def code(native, width=640, height=480, framerate=30.0, fourcc="MJPG"):
+    def code(native, width=1280, height=720, framerate=30.0, fourcc="MJPG"):
         request = source.CaptureRequest(camera_id="aaaa", width=width, height=height, framerate=framerate,
                                         capture_fourcc=fourcc)
         with pytest.raises(source.CaptureFailure) as error:
             modes.choose_mode([modes.NativeMode(*m) for m in native], request)
         return error.value.stage, error.value.code
 
-    assert code(((640, 480, 15, 1, "MJPG"),), framerate=-1.0) == ("set mode", "below-floor")  # :84, auto
-    assert code(((640, 480, 15, 1, "MJPG"),)) == ("set mode", "below-floor")  # :88, no mode at the floor
-    assert code(((640, 480, 30, 1, "MJPG"),), fourcc="YUY2") == ("set mode", "no-mode")  # :91
-    assert code(((640, 480, 30, 1, "MJPG"), (640, 480, 15, 1, "MJPG")), framerate=15.0) == ("set mode", "below-floor")
+    assert code(((1280, 720, 15, 1, "MJPG"),), framerate=-1.0) == ("set mode", "below-floor")  # :84, auto
+    assert code(((1280, 720, 15, 1, "MJPG"),)) == ("set mode", "below-floor")  # :88, no mode at the floor
+    assert code(((1280, 720, 30, 1, "MJPG"),), fourcc="YUY2") == ("set mode", "no-mode")  # :91
+    assert code(((1280, 720, 30, 1, "MJPG"), (1280, 720, 15, 1, "MJPG")), framerate=15.0) == ("set mode", "below-floor")
 
 
 def test_t_unx_64_a_stall_gives_stalled(monkeypatch):
@@ -133,7 +133,7 @@ def test_t_unx_64_the_opencv_source_sites(monkeypatch, case):
     factory = OpenCVFakeFactory(monkeypatch, fail_open=(0,) if case == "open fails" else ())
     camera_id = factory.camera_ids[0]
     source = factory(CameraConfig(camera_id=camera_id, camera_index=0))
-    request = product(SOURCE_MODULE).CaptureRequest(camera_id=camera_id, width=640, height=480, framerate=30.0)
+    request = product(SOURCE_MODULE).CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0)
     failure_type = product(SOURCE_MODULE).CaptureFailure
     if case == "open fails":
         with pytest.raises(failure_type) as error:

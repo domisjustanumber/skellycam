@@ -252,6 +252,13 @@ class FakeGroup:
     def __init__(self, group_id, ring_readers=None):
         self.id = group_id
         self.ring_readers = dict(ring_readers or {})
+        self.counts = {}  # camera id: the answer of `capture_counts`
+
+    def capture_counts(self, camera_id):
+        return self.counts.get(camera_id, (0, None, None))
+
+    def dropped_count(self, camera_id):
+        return self.capture_counts(camera_id)[0]
 
 
 class FakeManager:

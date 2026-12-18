@@ -335,7 +335,7 @@ def _reads(log) -> list[str]:
 
 def _four_cameras(tmp_path):
     links = [fake_link(k) for k in range(4)]
-    modes = {0: ((1280, 720, 30, 1, "MJPG"),), 1: ((1920, 1080, 30, 1, "MJPG"),), 2: ((640, 480, 30, 1, "MJPG"),),
+    modes = {0: ((1280, 720, 30, 1, "MJPG"),), 1: ((1920, 1080, 30, 1, "MJPG"),), 2: ((2560, 1440, 30, 1, "MJPG"),),
              3: ((1280, 720, 60, 1, "MJPG"),)}
     log = tmp_path / "reads.txt"
     backend = FakeDetectionBackend(tuple((f"Camera {k}", links[k], modes[k]) for k in range(4)), read_log=str(log))

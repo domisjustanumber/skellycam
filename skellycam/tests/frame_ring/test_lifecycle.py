@@ -61,8 +61,8 @@ async def test_t_ring_25_creation_and_names(monkeypatch, caplog, cleanup):
     session with fake cameras. The total and per-ring sizes are logged; the names are in
     `CameraRingInfo`; a reader attaches by name alone; the header matches the config."""
     fr = ring()
-    configs = fake_configs(2, 640, 480, 30.0)
-    per_ring = 8192 + 30 * 311_296  # table 3.6 and section 3.8: 640x480, N = 30
+    configs = fake_configs(2, 1280, 720, 30.0)
+    per_ring = 8192 + 30 * 925_696  # table 3.6 and section 3.8: 1280x720, N = 30
     total = 2 * per_ring
     with caplog.at_level(logging.DEBUG):
         async with fake_session(monkeypatch, configs) as group:
@@ -76,16 +76,16 @@ async def test_t_ring_25_creation_and_names(monkeypatch, caplog, cleanup):
                 assert len(info.jpeg_ring_name) <= 30
                 assert info.rotation_cw_deg == 0
                 mode = info.mode
-                assert (mode.width, mode.height) == (640, 480)
+                assert (mode.width, mode.height) == (1280, 720)
                 assert mode.fps_num / mode.fps_den == pytest.approx(30.0)
                 assert mode.format == config.capture_fourcc
                 assert mode.uncompressed is False and mode.selectable is True
                 reader = cleanup.handle(fr.FrameRingReader.attach(info.jpeg_ring_name))
                 read = await _wait_ok(fr, reader)
-                assert decode(read.payload).shape == (480, 640, 3)
+                assert decode(read.payload).shape == (720, 1280, 3)
                 reader.close()
                 header = parse_ring_header(cleanup.handle(open_raw(info.jpeg_ring_name)).buf)
-                assert (header["width"], header["height"]) == (640, 480)
+                assert (header["width"], header["height"]) == (1280, 720)
                 assert header["fps_num"] / header["fps_den"] == pytest.approx(30.0)
                 assert header["pixel_format"] == 1
                 assert header["camera_index"] == config.camera_index
@@ -106,12 +106,12 @@ async def test_t_ring_26_recreation(monkeypatch, cleanup):
     the old segment is gone after the unlink (Linux: no `/dev/shm` entry; Windows: an open by
     name fails)."""
     fr = ring()
-    async with fake_session(monkeypatch, fake_configs(2, 640, 480, 30.0)) as group:
+    async with fake_session(monkeypatch, fake_configs(2, 1280, 720, 30.0)) as group:
         old = group.ring_infos["0"].jpeg_ring_name
         old_reader = cleanup.handle(fr.FrameRingReader.attach(old))
         old_raw = cleanup.handle(open_raw(old))
         await _wait_ok(fr, old_reader)
-        await group.update_camera_settings(fake_configs(2, 1280, 720, 30.0))
+        await group.update_camera_settings(fake_configs(2, 1920, 1080, 30.0))
         new = group.ring_infos["0"].jpeg_ring_name
         assert new != old
         assert int(new.rsplit("J", 1)[1]) == int(old.rsplit("J", 1)[1]) + 1
@@ -125,7 +125,7 @@ async def test_t_ring_26_recreation(monkeypatch, cleanup):
         new_reader = cleanup.handle(fr.FrameRingReader.attach(new))
         read = await _wait_ok(fr, new_reader)
         assert read.frame_number >= 0
-        assert decode(read.payload).shape == (720, 1280, 3)
+        assert decode(read.payload).shape == (1080, 1920, 3)
         new_reader.close()
 
 

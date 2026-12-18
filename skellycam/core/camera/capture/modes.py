@@ -16,13 +16,13 @@ from skellycam.core.types.type_overloads import NEVER_OPENED_FORMATS, UNCOMPRESS
 
 FLOOR_FPS = 30000 / 1001  # U11: 29.97 counts as 30
 NO_FLOOR_MODE = "no mode at 30 fps or more"
-NO_SIZE_MODE = "no mode of 640x360 or more"  # 22.2 [YQN1 3]
-NO_USABLE_MODE = "has no mode of 640x360 or more at 30 fps"  # 22.2 [YQN1 9]: each mode is below a floor
+NO_SIZE_MODE = "no mode of 1280x720 or more"  # 22.2 [YQN1 3]
+NO_USABLE_MODE = "has no mode of 1280x720 or more at 30 fps"  # 22.2 [YQN1 9]: each mode is below a floor
 
 
 def small_request_text(width: int, height: int) -> str:
     """22.2 [YQN1 9]: the whole-request check of a requested size below the floor."""
-    return f"the requested size {width}x{height} is below the smallest size 640x360"
+    return f"the requested size {width}x{height} is below the smallest size 1280x720"
 RAW_FORMATS = ("YUY2", "NV12")  # 13.1: the uncompressed formats that skellycam opens
 RAW_ORDER = ("YUY2", "NV12")  # 22.2 [N72V 1, Q845]: the raw mode that an MJPG request opens when the size has no MJPG
 
@@ -75,9 +75,9 @@ def at_floor(fps: float) -> bool:
 
 
 def size_at_floor(width: int, height: int) -> bool:
-    """22.2 [U Q887, Q888]: a mode below 640 wide or 360 high is ignored, as a mode below 30 fps is (640x480 and 640x360
-    pass). The one place of the rule on the server [YQN1 1]; the UI has the same two numbers (`resolution-floor.ts`)."""
-    return width >= 640 and height >= 360
+    """22.2: a mode below 720p is ignored, as a mode below 30 fps is. An upright camera has 720p as 720x1280. The one
+    place of the rule on the server [YQN1 1]; the UI has the same two numbers (`resolution-floor.ts`)."""
+    return max(width, height) >= 1280 and min(width, height) >= 720
 
 
 def same_rate_class(a: float, b: float) -> bool:
@@ -133,7 +133,7 @@ def _reason(mode: NativeMode) -> str | None:
     if mode.format in NEVER_OPENED_FORMATS:
         return "never opened"
     if not size_at_floor(mode.width, mode.height):
-        return "below 640x360"
+        return "below 1280x720"
     return None if at_floor(mode.fps) else "below 30 fps"
 
 

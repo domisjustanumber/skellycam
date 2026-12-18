@@ -12,6 +12,7 @@ from tabulate import tabulate
 from skellycam.core.camera.capture.modes import CaptureMode, CaptureModeEntry  # ADR-HP7D item 3, 3WCA 1: also here
 from skellycam.core.camera.determine_backend import determine_opencv_camera_backend, OpenCVBackend
 from skellycam.core.device_detection.usb_connection import usb_link
+from skellycam.core.device_detection.usb_tree import UsbController, controllers_of
 from skellycam.core.types.type_overloads import CameraIndexInt, CameraNameString, CameraBackendInt, CameraVendorIdInt, \
     CameraProductIdInt, CameraDevicePathString, CameraBackendNameString, CameraIdString
 
@@ -49,6 +50,7 @@ class CameraDeviceInfo(BaseModel):
     needs_detect: bool = False  # windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
     hung: bool = False  # 7.6 item 16: its mode read hung in this server process; no rescan or Detect reads it
     usb_link: str = "unknown"  # "USB 3", "USB 2", "USB 1" or "unknown"
+    usb_controller: UsbController | None = None  # Windows only; None: not known
     # unix-capture.md 4.2 item 8: the native backend, the identity source, and the result of certify for the model
     backend: str | None = None  # "v4l2", "avfoundation", "media-foundation"; None for the OpenCV detection
     id_source: str | None = None  # "serial", "id-path", "unique-id", "mf-link"
@@ -103,9 +105,11 @@ class CameraDeviceInfo(BaseModel):
 
 
 def _add_usb_links(cameras: list[CameraDeviceInfo]) -> list[CameraDeviceInfo]:
-    """Set the USB link of each camera from its device path. The lookup never fails the detection."""
+    """Set the USB link and the USB controller of each camera from its device path. The lookup never fails the detection."""
+    controllers = controllers_of({camera.camera_id: camera.path for camera in cameras})
     for camera in cameras:
         camera.usb_link = usb_link(camera.path)
+        camera.usb_controller = controllers.get(camera.camera_id)
     return cameras
 
 
