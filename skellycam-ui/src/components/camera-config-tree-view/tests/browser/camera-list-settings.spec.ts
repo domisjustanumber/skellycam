@@ -1,4 +1,5 @@
-// ui-browser tests of "each setting applies at once" (specs/camera-requests.md 1.8a, 1.8b): T-REQ-193 to T-REQ-204.
+// ui-browser tests of "each setting applies at once" (specs/camera-requests.md 1.8a, 1.8b): T-REQ-193 to T-REQ-201, T-REQ-204,
+// T-REQ-241 (a typed value) and T-REQ-242 ("Camera decides").
 // The harness page `camera-list` with fake cameras in the store and a fake live state; the apply route answers only
 // when the test releases it.
 import {expect, test} from '@playwright/test';
@@ -34,7 +35,13 @@ const lockLine = (page: Page): Locator => modal(page).locator('.settings-lock-li
 const segment = (page: Page, label: string): Locator => modal(page).getByRole('button', {name: label, exact: true});
 const listButton = (page: Page, label: string): Locator =>
     modal(page).locator('.text-input-container', {hasText: label}).locator('button.dropdown');
-const updateSettings = (page: Page): Locator => modal(page).getByRole('button', {name: 'Update Settings'});
+const copyTo = (page: Page, label: string): Locator => modal(page).getByRole('button', {name: label});
+/** The box to type a value in, of the exposure, the gain or the focus. */
+const typed = (page: Page, label: string): Locator => modal(page).getByRole('spinbutton', {name: label, exact: true});
+/** The value of a control at the left of its slider, or alone when the user does not set it. */
+const valueOf = (page: Page, label: string): Locator => modal(page)
+    .locator('.text-input-container', {has: page.locator('.settings-row-label.camera-control-line', {hasText: new RegExp(`^${label}$`)})})
+    .locator('.camera-control-value');
 const resetAll = (page: Page): Locator => modal(page).getByRole('button', {name: 'Reset all cameras to the default settings'});
 const resetOne = (page: Page): Locator => modal(page).locator('.camera-settings-footer').getByRole('button', {name: 'Reset', exact: true});
 const noMoreRequests = async (page: Page, count: number) => {
@@ -73,7 +80,7 @@ test('T-REQ-193 a slider sends one request at its release; the controls lock whi
         await expect(gain, '(B) locked while the request runs').toBeDisabled();
         await expect(segment(page, '90°')).toBeDisabled();
         await expect(lockLine(page)).toHaveText('Applying…');
-        await expect(updateSettings(page)).toBeDisabled();
+        await expect(copyTo(page, 'Copy to 1 other')).toBeDisabled();
         await openBox(page, 1);
         await expect(lockLine(page)).toHaveText('Another camera change runs. Wait for it to end.');
         await expect(segment(page, '90°')).toBeDisabled();
@@ -85,7 +92,7 @@ test('T-REQ-193 a slider sends one request at its release; the controls lock whi
         await noMoreRequests(page, 1);
 
         await openBox(page, 0);
-        const number = modal(page).locator('.value-selector-container input[type="number"]');
+        const number = typed(page, 'Exposure');
         await number.fill('-9');
         await page.waitForTimeout(1000);
         expect((await sent(page)).length, '(D) a typed value sends nothing').toBe(1);
@@ -121,11 +128,11 @@ test('T-REQ-194 (B) a resolution pick reopens one camera; no second pick until i
         await openBox(page, 0);
         await listButton(page, 'Resolution').click();
         // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
-        await page.getByRole('option', {name: '640 × 480', exact: true}).click();
+        await page.getByRole('option', {name: '1920 × 1080', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         const body = (await sent(page))[0];
         expect(Object.keys(body.camera_configs)).toEqual(['cam0']);
-        expect(body.camera_configs.cam0.resolution).toEqual({width: 640, height: 480});
+        expect(body.camera_configs.cam0.resolution).toEqual({width: 1920, height: 1080});
         await expect(listButton(page, 'Resolution')).toBeDisabled();
         await expect(lockLine(page)).toHaveText('Applying…');
         await page.evaluate(() => window['camera-list'].releaseApply(0));
@@ -135,7 +142,7 @@ test('T-REQ-194 (B) a resolution pick reopens one camera; no second pick until i
         await expect(lockLine(page)).toHaveText('Opening…');
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await expect(listButton(page, 'Resolution')).toBeEnabled();
-        await expect(listButton(page, 'Resolution').locator('p').first(), 'the shown item').toHaveText('640 × 480');
+        await expect(listButton(page, 'Resolution').locator('p').first(), 'the shown item').toHaveText('1920 × 1080');
         await noMoreRequests(page, 1);
     });
 });
@@ -188,13 +195,13 @@ test('T-REQ-195 (B) a refused resolution pick shows the applied size again; no r
         const shown = listButton(page, 'Resolution').locator('p').first();
         const applied = (await camera(page, 'cam0'))!.desired.resolution as {width: number; height: number};
         const before = await shown.innerText();
-        expect(before, 'the pick is not the applied size').not.toBe('640 × 480');
+        expect(before, 'the pick is not the applied size').not.toBe('1920 × 1080');
         await listButton(page, 'Resolution').click();
         // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
-        await page.getByRole('option', {name: '640 × 480', exact: true}).click();
+        await page.getByRole('option', {name: '1920 × 1080', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
-        expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 640, height: 480});
-        await expect(shown, 'the pick shows while the request is held').toHaveText('640 × 480');
+        expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 1920, height: 1080});
+        await expect(shown, 'the pick shows while the request is held').toHaveText('1920 × 1080');
         await page.evaluate(() => window['camera-list'].releaseApply(0, 409));
         await idle(page);
         await expect(page.getByRole('alert')).toContainText('refused 409');
@@ -215,7 +222,7 @@ test('T-REQ-196 during a recording each control of the box is locked; no setting
         await openBox(page, 0);
         await expect(lockLine(page)).toHaveText('Stop the recording to change camera settings');
         for (const control of [segment(page, '90°'), listButton(page, 'Resolution'), listButton(page, 'Exposure'),
-                               modal(page).getByRole('button', {name: 'Copy to 1 other'}), updateSettings(page), resetOne(page), resetAll(page)]) {
+                               copyTo(page, 'Copy to 1 other'), resetOne(page), resetAll(page)]) {
             await expect(control).toBeDisabled();
         }
         await expect(modal(page).getByRole('button', {name: 'Search', exact: true}), 'its own rule').toHaveClass(/disabled/);
@@ -273,7 +280,7 @@ test('T-REQ-197 Reset of one camera asks nothing; Reset all asks one question an
     });
 });
 
-test('T-REQ-198 Copy to N others prepares; Update Settings sends one request with the cameras that stream', async () => {
+test('T-REQ-198 Copy to N others sends one request with the cameras that stream; the copy stays', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {
         await page.evaluate(() => window['camera-list'].start({cameras: 3, can60: false}));
@@ -281,11 +288,7 @@ test('T-REQ-198 Copy to N others prepares; Update Settings sends one request wit
         await page.evaluate(() => window['camera-list'].desire('cam0', {rotation: 1}));
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2'], {failed: ['cam2']}));
         await openBox(page, 0);
-        await expect(updateSettings(page), 'nothing to send').toBeDisabled();
-        await modal(page).getByRole('button', {name: 'Copy to 2 others'}).click();
-        await noMoreRequests(page, 0);
-        await expect(updateSettings(page)).toBeEnabled();
-        await updateSettings(page).click();
+        await copyTo(page, 'Copy to 2 others').click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         const body = (await sent(page))[0];
         expect(Object.keys(body.camera_configs), 'camera 0 has no difference; camera 2 does not stream').toEqual(['cam1']);
@@ -294,7 +297,11 @@ test('T-REQ-198 Copy to N others prepares; Update Settings sends one request wit
         await idle(page);
         expect((await camera(page, 'cam2'))?.desired.rotation, 'the failed camera keeps the copy').toBe(1);
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2'], {failed: ['cam2']}));  // the next live state
-        await expect(updateSettings(page)).toBeDisabled();
+        await copyTo(page, 'Copy to 2 others').click();
+        await noMoreRequests(page, 1);   // no camera that streams differs
+        await page.keyboard.press('Escape');
+        await expect(modal(page)).toHaveCount(0);
+        expect([(await camera(page, 'cam1'))?.desired.rotation, (await camera(page, 'cam2'))?.desired.rotation], 'the copy stays after the close').toEqual([1, 1]);
     });
 });
 
@@ -306,7 +313,7 @@ test('T-REQ-199 a blur or an Enter with no edit of the exposure number sends not
         await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -3}));
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await openBox(page, 0);
-        const number = modal(page).locator('.value-selector-container input[type="number"]');
+        const number = typed(page, 'Exposure');
         await expect(number, 'the shown value is in the range').toHaveValue('-5');
         await number.focus();
         await number.press('Enter');
@@ -398,76 +405,108 @@ for (const oldStatus of [200, 409]) {
     });
 }
 
-test('T-REQ-202 minus and plus of the exposure number send one request for each click, none while locked', async () => {
+test('T-REQ-241 a typed exposure, gain or focus goes one time at Enter or at the blur, on the grid and in the range of the camera; Escape drops it; none while locked', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {
         await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: false}));
         await page.evaluate(() => window['camera-list'].holdApplies());
-        await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -7}));
-        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
+        await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -7, gain: 0}));
+        const live = () => page.evaluate(s => window['camera-list'].group(['cam0', 'cam1'], {statuses: s}), {cam0: {controls: {focus: FOCUS, gain: GAIN}}});
+        await live();
         await openBox(page, 0);
-        const minus = modal(page).locator('.value-selector-container button').first();
-        const plus = modal(page).locator('.value-selector-container button').last();
-        await plus.click();
-        await expect.poll(async () => (await sent(page)).length).toBe(1);
-        expect((await sent(page))[0].camera_configs.cam0.exposure).toBe(-6);
-        await page.evaluate(() => window['camera-list'].releaseApply(0));
+        let count = 0;
+        /** The one request that `act` gives holds `value`; then its answer and the next live state come. */
+        const sends = async (name: 'exposure' | 'gain' | 'focus', value: number, act: () => Promise<void>) => {
+            await act();
+            await expect.poll(async () => (await sent(page)).length).toBe(++count);
+            const {camera_configs} = (await sent(page))[count - 1];
+            expect(Object.keys(camera_configs)).toEqual(['cam0']);
+            expect(camera_configs.cam0[name], name).toBe(value);
+            await expect(typed(page, 'Exposure').or(modal(page).getByRole('slider', {name: 'Focus'})).first(), 'locked while the request runs').toBeDisabled();
+            await page.evaluate(i => window['camera-list'].releaseApply(i), count - 1);
+            await idle(page);
+            await live();
+        };
+        const enter = (label: string, value: string) => async () => {
+            await typed(page, label).fill(value);
+            await typed(page, label).press('Enter');
+        };
+        await sends('gain', 8, enter('Gain', '8'));
+        await expect(modal(page).getByRole('slider', {name: 'Gain'}), 'the slider follows').toHaveValue('8');
+        await sends('gain', 255, enter('Gain', '300'));
+        await expect(typed(page, 'Gain')).toHaveValue('255');
+        await sends('focus', 35, enter('Focus', '33'));   // the steps of the camera are 5
+        await sends('exposure', -13, enter('Exposure', '-20'));
+        await sends('exposure', -5, async () => {
+            await typed(page, 'Exposure').fill('2');
+            await typed(page, 'Exposure').blur();
+        });
+        await enter('Gain', '')();
+        await expect(typed(page, 'Gain'), 'an empty box shows its value again').toHaveValue('255');
+        await noMoreRequests(page, count);
+
+        // a click outside closes the box: the typed value still goes
+        await typed(page, 'Gain').fill('40');
+        await page.mouse.click(1200, 850);
+        await expect(modal(page)).toHaveCount(0);
+        await expect.poll(async () => (await sent(page)).length).toBe(++count);
+        expect((await sent(page))[count - 1].camera_configs.cam0.gain).toBe(40);
+        await page.evaluate(i => window['camera-list'].releaseApply(i), count - 1);
         await idle(page);
-        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));  // the next live state
-        await minus.click();
-        await expect.poll(async () => (await sent(page)).length).toBe(2);
-        expect((await sent(page))[1].camera_configs.cam0.exposure).toBe(-7);
-        await expect(plus, 'locked while the request runs').toBeDisabled();
-        await plus.click({force: true});
-        await noMoreRequests(page, 2);
+        await live();
+
+        await openBox(page, 0);
+        await typed(page, 'Gain').fill('99');
+        await typed(page, 'Gain').press('Escape');
+        await noMoreRequests(page, count);
+        expect((await camera(page, 'cam0'))?.desired.gain, 'Escape drops the typed value').toBe(40);
     });
 });
 
-test('T-REQ-203 the close of the box drops a copy that Update Settings did not send', async () => {
+test('T-REQ-242 "Camera decides": the request holds CAMERA, the box shows the values with no slider and no search, "Manual" goes on from them; a camera with no auto mode does not offer it', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {
         await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: false}));
         await page.evaluate(() => window['camera-list'].holdApplies());
-        await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -7, resolution: {width: 640, height: 480}}));
-        await page.evaluate(() => window['camera-list'].desire('cam1', {exposure_mode: 'MANUAL', exposure: -7}));
-        const controls = {controls: {focus: {present: false}, gain: GAIN}};
-        await page.evaluate(s => window['camera-list'].group(['cam0', 'cam1'], {statuses: s}), {cam0: controls, cam1: controls});
+        const live = (autoSupported: boolean) => page.evaluate(s => window['camera-list'].group(['cam0', 'cam1'], {statuses: s}), {cam0: {controls: {
+            focus: {present: false}, gain: {...GAIN, value: 12}, exposure: {present: true, value: -6, min: -11, max: -2, step: 1, auto_supported: autoSupported}}}});
+        await live(true);
         await openBox(page, 0);
-        await modal(page).getByRole('button', {name: 'Copy to 1 other'}).click();
-        expect((await camera(page, 'cam1'))?.desired.resolution, 'the copy').toEqual({width: 640, height: 480});
-        await page.keyboard.press('Escape');
-        await expect(modal(page)).toHaveCount(0);
-        await noMoreRequests(page, 0);
-        expect((await camera(page, 'cam1'))?.desired.resolution, '(A) the copy is dropped').toEqual({width: 1280, height: 720});
-        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('skellycam-camera-settings') ?? '{}'));
-        expect(stored.cam1.desiredConfig.resolution, '(A) also stored').toEqual({width: 1280, height: 720});
+        const mode = modal(page).getByRole('button', {name: 'Exposure and gain', exact: true});
+        const pick = async (label: string) => {
+            await mode.click();
+            await page.getByRole('option', {name: label, exact: true}).click();
+        };
+        const search = modal(page).getByRole('button', {name: /^Search/});
+        await expect(mode.locator('p').first()).toHaveText('Auto');
+        await expect(search, 'Auto has its search').toHaveCount(1);
+        await mode.click();
+        await expect(page.getByRole('option')).toHaveText(['Auto', 'Manual', 'Camera decides']);
+        await mode.click();
 
-        await openBox(page, 1);
-        const gain = modal(page).getByRole('slider', {name: 'Gain'});
-        await gain.focus();
-        await gain.press('ArrowRight');
+        await pick('Camera decides');
         await expect.poll(async () => (await sent(page)).length).toBe(1);
-        const change = (await sent(page))[0];
-        expect(Object.keys(change.camera_configs), '(B) only camera 1').toEqual(['cam1']);
-        expect([change.camera_configs.cam1.resolution, change.camera_configs.cam1.gain], '(B) only the gain changes').toEqual([{width: 1280, height: 720}, 1]);
+        expect(Object.keys((await sent(page))[0].camera_configs)).toEqual(['cam0']);
+        expect((await sent(page))[0].camera_configs.cam0.exposure_mode).toBe('CAMERA');
         await page.evaluate(() => window['camera-list'].releaseApply(0));
         await idle(page);
-        await page.evaluate(s => window['camera-list'].group(['cam0', 'cam1'], {statuses: s}), {cam0: controls, cam1: controls});
-        await page.keyboard.press('Escape');
-        await expect(modal(page)).toHaveCount(0);
+        await live(true);
+        await expect(mode.locator('p').first()).toHaveText('Camera decides');
+        await expect(valueOf(page, 'Exposure')).toHaveText('-6');
+        await expect(valueOf(page, 'Gain')).toHaveText('12');
+        await expect(modal(page).getByRole('slider')).toHaveCount(0);
+        await expect(search).toHaveCount(0);
+        await expect(row(page, 0).locator('.camera-config-chip', {hasText: 'E: camera'})).toHaveCount(1);
 
-        await openBox(page, 0);
-        await modal(page).getByRole('button', {name: 'Copy to 1 other'}).click();
-        await updateSettings(page).click();
+        await pick('Manual');
         await expect.poll(async () => (await sent(page)).length).toBe(2);
-        const update = (await sent(page))[1];
-        expect(Object.keys(update.camera_configs), '(C) only camera 1').toEqual(['cam1']);
-        expect(update.camera_configs.cam1.resolution).toEqual({width: 640, height: 480});
+        const manual = (await sent(page))[1].camera_configs.cam0;
+        expect([manual.exposure_mode, manual.exposure, manual.gain], 'the values that the camera holds').toEqual(['MANUAL', -6, 12]);
         await page.evaluate(() => window['camera-list'].releaseApply(1));
         await idle(page);
-        await page.keyboard.press('Escape');
-        await expect(modal(page)).toHaveCount(0);
-        expect((await camera(page, 'cam1'))?.desired.resolution, '(C) a sent copy stays').toEqual({width: 640, height: 480});
-        await noMoreRequests(page, 2);
+        await live(false);
+        await expect(modal(page).getByRole('slider', {name: 'Exposure'})).toHaveValue('-6');
+        await mode.click();
+        await expect(page.getByRole('option'), 'no auto mode of the camera').toHaveText(['Auto', 'Manual']);
     });
 });

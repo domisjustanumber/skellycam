@@ -46,6 +46,7 @@ class ServerUrls {
             // Camera endpoints
             detectCameras: `${baseUrl}/skellycam/camera/detect`,
             camerasConnectOrUpdate: `${baseUrl}/skellycam/camera/group/apply`,
+            usbTree: `${baseUrl}/skellycam/camera/usb`,
             closeAll: `${baseUrl}/skellycam/camera/group/close/all`,
             exposureAuto: `${baseUrl}/skellycam/camera/group/exposure/auto`,  // camera-requests.md 1.5
             updateConfigs: `${baseUrl}/skellycam/camera/update`,

@@ -66,6 +66,8 @@ export interface TileOptions {
     showLabel: boolean;
     timeFormat: 'seconds' | 'timecode';
     texts: TileTexts;
+    /** The face of the texts: the data face of the host, as its texts over the tile. None: the UI face (8.4). */
+    mono?: boolean;
     draw?: TileDraw;
     /** Called after update() resolves 'drawn' for an update with `jpeg`, `mark` or `blank` (specs/shared-packages.md 5.2). */
     onDrawn?: (update: TileUpdate) => void;
@@ -91,7 +93,7 @@ const FONT_PX = 12;
 const PAD = 4;
 // --font-sans of skellycam-ui and freemocap-ui, at the weight of their UI text; the generic face when the host app
 // does not bundle it (specs/player.md 8.4)
-const font = (px: number) => `500 ${px}px "Inter Variable", sans-serif`;
+const font = (px: number, mono = false) => `500 ${px}px ${mono ? '"JetBrains Mono Variable", monospace' : '"Inter Variable", sans-serif'}`;
 // CSS px: the places of the buttons of a preview tile; no text goes nearer to an edge or behind a button (8.4).
 // The resize handle is not a button: the bottom right texts keep only the edge inset (the owner, 2026-12-08).
 const INSET = 4;     // the buttons are 4 px from the edges (p-1)
@@ -193,7 +195,7 @@ export class Tile {
         }
         this.#draw();
         // a canvas draws in the generic face until the face loads: draw again when it has loaded (8.4)
-        (globalThis as {document?: Document}).document?.fonts?.load(font(FONT_PX)).then(() => this.#draw(), () => {});
+        (globalThis as {document?: Document}).document?.fonts?.load(font(FONT_PX, this.#options.mono)).then(() => this.#draw(), () => {});
     }
 
     /** Newest wins: an update supersedes an update whose decode has not ended (8.3). */
@@ -357,7 +359,7 @@ export class Tile {
         const px = FONT_PX * dpr;
         const pad = PAD * dpr;
         const line = px + 2 * pad;
-        ctx.font = font(px);
+        ctx.font = font(px, this.#options.mono);
         ctx.textBaseline = 'middle';
         // the tokens of the host, read once for this draw (decision Q20)
         const style = computedStyle(this.#canvas);

@@ -64,10 +64,12 @@ test('T-PRV-43 three cameras at 30 fps: each tile shows its own camera', async (
 
     for (const c of cams) {
         const o = await win.page.evaluate(id => window.preview.overlay(id), c.id);
-        expect(o?.camera, `the camera list label of ${c.id}`).toBe(label(c));
-        expect(o?.state, `the state of ${c.id}: a ready camera shows no state label (G46F)`).toBe('');
-        const rate = /^(\d+(?:\.\d)?) fps$/.exec(o?.rate ?? '');
-        expect(rate, `a rate text of ${c.id}: ${o?.rate}`).not.toBeNull();
+        expect([o?.camera || null, o?.rate || null, o?.state || null], `no name, rate or state on the canvas of ${c.id}: the tile text has them`).toEqual([null, null, null]);
+        const tile = win.page.locator(`[data-tile="${c.id}"]`);
+        await expect(tile.locator('.camera-tile-text-name'), `the camera list label of ${c.id}`).toHaveText(label(c));
+        const shown = await tile.locator('.camera-tile-text-rate').innerText();
+        const rate = /^(\d+\.\d) fps$/.exec(shown.trim());
+        expect(rate, `a rate text of ${c.id}: ${shown}`).not.toBeNull();
         expect(Math.abs(Number(rate![1]) - 30), `the rate text of ${c.id}: 30.0 ± 0.5 fps`).toBeLessThanOrEqual(0.5);
     }
 });

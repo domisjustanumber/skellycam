@@ -16,6 +16,8 @@ interface HeldConfig {
 interface WarningItem {
     kind: string;
     text?: string;
+    asked?: number;  // `exposure_clamped`, `control_value_clamped`: the value of the request and the value set
+    value?: number;
     control?: string | null;
 }
 
@@ -36,7 +38,7 @@ interface GroupState {
 
 /**
  * The exposure texts of a camera row (camera-requests.md 1.8): the chip (`E:-8`, `E:-8 auto`) and the i18n keys of
- * the row texts. The row never shows the measured numbers (H5, kept by ADR-6QFG).
+ * the row texts.
  */
 export function exposureRowText(
     config: HeldConfig,
@@ -53,6 +55,8 @@ export function exposureRowText(
     const searchFailed = kinds.includes('exposure_search_failed') || search?.state === 'failed';
     if (kinds.includes('no_manual_exposure')) {
         candidates.push('noManualExposure');
+    } else if (config.exposure_mode === 'CAMERA') {
+        chip = 'E: camera';
     } else if (config.exposure_mode === 'AUTO' && config.exposure_found_at_fps == null) {
         // Q1056: the warning only after a search of the group started on the camera or failed; before, "E: auto"
         if (searchFailed || (search?.count ?? 0) >= 1) candidates.push('exposureAutoNoValue');
@@ -61,7 +65,7 @@ export function exposureRowText(
         chip = `E:${config.exposure}${config.exposure_mode === 'AUTO' ? ' auto' : ''}`;
     }
     const slow = state === 'too_slow';
-    const noWorking = searchFailed && (!slow || !(measuredFps != null && measuredFps > modeRate));
+    const noWorking = searchFailed && !slow;  // a slow camera has one text, also after a failed search
     const order = [
         candidates.includes('noManualExposure') && 'noManualExposure',
         noWorking && 'noWorkingExposure',

@@ -35,6 +35,8 @@ export interface FramerateUpdate {
     camera_group_id: string;
     cameras: Record<string, {
         delivered_framerate: {mean_frames_per_second: number} | null;
+        dropped_count: number;
+        rate_warning: boolean;
         not_shown_count: number;
         ring_skipped_count: number;
         oversize_count: number;
@@ -83,14 +85,4 @@ export function isFramerateUpdate(data: unknown): data is FramerateUpdate {
     const d = data as {message_type?: unknown; cameras?: unknown} | null;
     return !!d && typeof d === 'object' && d.message_type === 'framerate_update'
         && !!d.cameras && typeof d.cameras === 'object' && !Array.isArray(d.cameras);
-}
-
-/** The rate text of each camera: the Captured rate to 1 decimal and " fps"; null when it is null [A3]. */
-export function rateTexts(message: FramerateUpdate): Record<string, string | null> {
-    const out: Record<string, string | null> = {};
-    for (const [id, camera] of Object.entries(message.cameras)) {
-        const fps = camera?.delivered_framerate?.mean_frames_per_second;
-        out[id] = typeof fps === 'number' ? `${fps.toFixed(1)} fps` : null;
-    }
-    return out;
 }

@@ -80,8 +80,8 @@ test('T-PRV-40 one label form everywhere [Q13]', () => {
     assert.equal(labelText('camera c3 is failed', LIST), 'Camera 6 · c922 Pro Stream Webcam is failed', 'an error text keeps "Camera <n>" [U Q1368]');
 });
 
-test('T-PRV-40 the rate text from framerate_update [A3]', async () => {
-    const {rateTexts, isFramerateUpdate} = await serverMessages();
+test('T-PRV-40 the guard of framerate_update [A3]', async () => {
+    const {isFramerateUpdate} = await serverMessages();
     const update = {
         message_type: 'framerate_update', camera_group_id: 'g1',
         cameras: {
@@ -94,7 +94,6 @@ test('T-PRV-40 the rate text from framerate_update [A3]', async () => {
     const oldShape = {message_type: 'framerate_update', camera_group_id: 'g1', [['backend', 'framerate'].join('_')]: {}};
     assert.equal(isFramerateUpdate(oldShape), false, 'the old shape');
     assert.equal(isFramerateUpdate({message_type: 'app_state'}), false);
-    assert.deepEqual(rateTexts(update as never), {c1: null, c3: '30.0 fps'});
 });
 
 test('T-TIM-25 (Node part) the guard of the capture_timings message sets the switch of the tile timings', async () => {

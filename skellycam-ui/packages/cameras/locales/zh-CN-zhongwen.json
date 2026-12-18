@@ -8,6 +8,5 @@
   "closeSettings": "关闭设置",
   "gridSettings": "网格设置",
   "noCamerasDetected": "未检测到摄像头",
-  "clickRefreshToScan": "点击刷新以搜索可用摄像头",
-  "trackingLimitedByResolution": "在此分辨率下，手部和面部跟踪会受到限制。1280 × 720 或更高可获得最佳跟踪效果。"
+  "clickRefreshToScan": "点击刷新以搜索可用摄像头"
 }

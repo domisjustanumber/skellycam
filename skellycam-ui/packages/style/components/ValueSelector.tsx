@@ -30,7 +30,8 @@ interface InputWithUnitProps {
     empty?: boolean;
 }
 
-const InputWithUnit: React.FC<InputWithUnitProps> = ({
+/** The number field alone, with no minus and plus buttons. It reports a typed value at Enter or at the blur. */
+export const InputWithUnit: React.FC<InputWithUnitProps> = ({
     value,
     onChange,
     unit = "",

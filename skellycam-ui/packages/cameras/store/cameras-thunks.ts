@@ -107,6 +107,7 @@ export const detectCameras = createAsyncThunk<
                 deviceInfo: {
                     virtual: serverCamera.virtual,
                     usbLink: serverCamera.usb_link,
+                    usbController: serverCamera.usb_controller ?? undefined,
                     supportedModes: serverCamera.supported_modes,
                     vendorId: serverCamera.vendor_id,
                     productId: serverCamera.product_id,

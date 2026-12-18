@@ -1,4 +1,5 @@
-// src/services/server/server-helpers/framerate-store.ts
+// The frame rates of each camera in the browser. Type imports only: the node unit tests load this file.
+import type {TileRate} from '../host-types.ts';
 
 const MAX_DURATION_HISTORY = 1000;
 
@@ -156,6 +157,7 @@ export interface SeriesValues {
 export interface CameraFramerate {
     captured: SeriesValues;
     displayed: SeriesValues;
+    skipped: number;   // the camera frames that this window did not draw, in the window of the Displayed rate
     notShown: number;
     ringSkipped: number;
     oversize: number;
@@ -165,6 +167,8 @@ export interface CameraFramerate {
 export interface FramerateUpdateLike {
     cameras: Record<string, {
         delivered_framerate: DetailedFramerate | null;
+        dropped_count: number;
+        rate_warning: boolean;
         not_shown_count: number;
         ring_skipped_count: number;
         oversize_count: number;
@@ -176,14 +180,62 @@ export interface AppStateWithReplaced {
 }
 
 const DISPLAYED_GAP_MS = 1000;   // a longer time is a pause or a hidden page: not added (5.8)
-const DISPLAYED_WINDOW_MS = 1000;   // the Displayed rate is over the frames drawn in the last 1 s [Q826]
+const DISPLAY_WINDOW_MS = 3000;   // RATE_WINDOW_S of the server: the two rates of a camera are over the same time
+const NO_DRAW_MS = 1000;   // no draw for this time: the rate is 0 [Q864]
+
+/**
+ * How fast a window draws one camera, and how many camera frames it did not draw, over the last 3 s. It includes each
+ * delay before the draw, so in FreeMoCap also the real-time pipeline. It is a fact, not a warning. This is the one
+ * measurement of a display rate: a host gives it each draw with `record`.
+ */
+export class DisplayRate {
+    private draws: {atMs: number; frame: number | null}[] = [];
+    private drewBefore = false;
+
+    /** A draw at `atMs`. `frame`: the number of the camera frame, or null when the host does not know it. */
+    record(atMs: number, frame: number | null): void {
+        const last = this.draws[this.draws.length - 1];
+        if (last && frame !== null && last.frame !== null && frame <= last.frame) {
+            if (frame === last.frame) return;   // the same image again
+            this.draws = [];   // the camera opened again: its numbers start from 0
+        }
+        if (last && atMs - last.atMs > NO_DRAW_MS) this.draws = [];   // after a pause: its frames are not skipped frames
+        this.drewBefore = true;
+        this.draws.push({atMs, frame});
+        this.expire(atMs);   // keep the window short also when no viewer reads it
+    }
+
+    private expire(nowMs: number): void {
+        while (this.draws.length > 0 && this.draws[0].atMs < nowMs - DISPLAY_WINDOW_MS) this.draws.shift();
+    }
+
+    /** Null before the first draw. `durationsMs`: the times between the draws. */
+    read(nowMs: number): {fps: number; skipped: number; durationsMs: Float64Array} | null {
+        if (!this.drewBefore) return null;
+        this.expire(nowMs);
+        const n = this.draws.length;
+        if (n < 2 || nowMs - this.draws[n - 1].atMs > NO_DRAW_MS) return {fps: 0, skipped: 0, durationsMs: new Float64Array(0)};
+        const durationsMs = new Float64Array(n - 1);
+        let skipped = 0;
+        for (let i = 1; i < n; i++) {
+            const a = this.draws[i - 1];
+            const b = this.draws[i];
+            durationsMs[i - 1] = b.atMs - a.atMs;
+            if (a.frame !== null && b.frame !== null) skipped += b.frame - a.frame - 1;
+        }
+        const elapsed = this.draws[n - 1].atMs - this.draws[0].atMs;
+        return {fps: elapsed > 0 ? ((n - 1) * 1000) / elapsed : 0, skipped, durationsMs};
+    }
+}
 
 class CameraRecord {
     capturedCurrent: DetailedFramerate | null = null;
     readonly capturedDurations = new TimestampedRingBuffer(MAX_DURATION_HISTORY);
     readonly displayedDurations = new TimestampedRingBuffer(MAX_DURATION_HISTORY);
+    dropped = 0;
+    slow = false;
     lastDrawnMs: number | null = null;
-    recentDrawnMs: number[] = [];
+    readonly display = new DisplayRate();
     notShown = 0;
     ringSkipped = 0;
     oversize = 0;
@@ -220,6 +272,8 @@ export class FramerateStore {
             if (c.delivered_framerate && c.delivered_framerate.mean_frame_duration_ms > 0) {
                 r.capturedDurations.push(performance.now(), c.delivered_framerate.mean_frame_duration_ms);
             }
+            r.dropped = c.dropped_count;
+            r.slow = c.rate_warning;
             r.notShown = c.not_shown_count;
             r.ringSkipped = c.ring_skipped_count;
             r.oversize = c.oversize_count;
@@ -235,16 +289,14 @@ export class FramerateStore {
         }
     }
 
-    /** A frame of the camera drawn at `atMs` (`onDrawn` of PreviewTiles). */
-    recordDrawn(cameraId: string, atMs: number): void {
+    /** The camera frame `frame` drawn at `atMs` (`onDrawn` of PreviewTiles). */
+    recordDrawn(cameraId: string, atMs: number, frame: number | null = null): void {
         const r = this.record(cameraId);
         if (r.lastDrawnMs !== null && atMs - r.lastDrawnMs <= DISPLAYED_GAP_MS) {
             r.displayedDurations.push(atMs, atMs - r.lastDrawnMs);
         }
         r.lastDrawnMs = atMs;
-        r.recentDrawnMs.push(atMs);
-        // keep the window short also when no viewer reads the store
-        while (r.recentDrawnMs.length > 0 && r.recentDrawnMs[0] < atMs - DISPLAYED_WINDOW_MS) r.recentDrawnMs.shift();
+        r.display.record(atMs, frame);
     }
 
     cameraIds(): string[] {
@@ -254,21 +306,24 @@ export class FramerateStore {
     getCamera(cameraId: string): CameraFramerate | null {
         const r = this.cameras.get(cameraId);
         if (!r) return null;
-        const drawn = r.recentDrawnMs;
-        const from = this.now() - DISPLAYED_WINDOW_MS;
-        while (drawn.length > 0 && drawn[0] < from) drawn.shift();
-        const recent = new Float64Array(Math.max(0, drawn.length - 1));
-        for (let i = 1; i < drawn.length; i++) recent[i - 1] = drawn[i] - drawn[i - 1];
-        // a camera that drew before and drew less than two frames in the last 1 s shows 0 [Q864]
-        const displayed = statsOf(recent, 'Displayed') ?? (r.lastDrawnMs === null ? null : {...statsOf(Float64Array.of(0), 'Displayed')!, calculation_window_size: 0});
+        const shown = r.display.read(this.now());
+        // a camera that drew before and does not draw now shows 0 [Q864]
+        const displayed = shown && (statsOf(shown.durationsMs, 'Displayed') ?? {...statsOf(Float64Array.of(0), 'Displayed')!, calculation_window_size: 0});
         return {
             captured: {current: r.capturedCurrent, aggregate: statsOf(r.capturedDurations.valuesToFloat64Array(), 'Captured')},
             displayed: {current: displayed, aggregate: statsOf(r.displayedDurations.valuesToFloat64Array(), 'Displayed')},
+            skipped: shown?.skipped ?? 0,
             notShown: r.notShown,
             ringSkipped: r.ringSkipped,
             oversize: r.oversize,
             replaced: r.replaced,
         };
+    }
+
+    /** The rate of the camera and the frames that the app dropped, for the text on its tile. */
+    tileRate(cameraId: string): TileRate | null {
+        const r = this.cameras.get(cameraId);
+        return r ? {fps: r.capturedCurrent?.mean_frames_per_second ?? null, slow: r.slow, dropped: r.dropped} : null;
     }
 
     /** The timestamped durations of one series of a camera, oldest first (for the timeline and the histogram). */

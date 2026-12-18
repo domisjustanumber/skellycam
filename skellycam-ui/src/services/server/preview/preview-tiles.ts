@@ -7,9 +7,7 @@ import type {CameraMessage} from './camera-message.ts';
 type TileLike = Pick<Tile, 'update'>;
 
 export interface OverlayValues {
-    label: string | null;
     cameraState: CameraStateName | null;
-    rateText: string | null;
 }
 
 interface CameraEntry extends OverlayValues {
@@ -32,11 +30,11 @@ export class PreviewTiles {
     private paused = false;
     private first = 0;   // the camera that gets its update first turns at each refresh [Q893]
     private readonly sendReady: (cameraId: string) => void;
-    private readonly onDrawn: (cameraId: string, atMs: number) => void;
+    private readonly onDrawn: (cameraId: string, atMs: number, frame: number) => void;
     private readonly now: () => number;
 
     constructor(sendReady: (cameraId: string) => void,
-                onDrawn: (cameraId: string, atMs: number) => void = () => {},
+                onDrawn: (cameraId: string, atMs: number, frame: number) => void = () => {},
                 now: () => number = () => performance.now()) {
         this.sendReady = sendReady;
         this.onDrawn = onDrawn;
@@ -46,7 +44,7 @@ export class PreviewTiles {
     private entry(cameraId: string): CameraEntry {
         let e = this.cameras.get(cameraId);
         if (!e) {
-            e = {pending: null, receivedAtMs: 0, busy: false, overlayChanged: false, label: null, cameraState: null, rateText: null,
+            e = {pending: null, receivedAtMs: 0, busy: false, overlayChanged: false, cameraState: null,
                 lastFrame: null, lastMark: null, lastRotation: 0};
             this.cameras.set(cameraId, e);
         }
@@ -82,7 +80,7 @@ export class PreviewTiles {
 
     setOverlay(cameraId: string, values: Partial<OverlayValues>): void {
         const e = this.entry(cameraId);
-        for (const key of ['label', 'cameraState', 'rateText'] as const) {
+        for (const key of ['cameraState'] as const) {
             if (key in values && values[key] !== e[key]) {
                 (e as OverlayValues)[key] = values[key] as never;
                 e.overlayChanged = true;
@@ -120,8 +118,8 @@ export class PreviewTiles {
             const update: TileUpdate = {
                 jpeg: message ? message.jpeg : null,
                 rotationCwDeg: e.lastRotation,
-                label: {frame: e.lastFrame, frameDigits: 6, camera: e.label ?? '', timeNs: null, nominalFps: 0},
-                rateText: e.rateText,
+                label: {frame: e.lastFrame, frameDigits: 6, camera: '', timeNs: null, nominalFps: 0},
+                rateText: null,   // CameraTileText shows the name and the rate
                 cameraState: e.cameraState,
                 mark: e.lastMark,
             };
@@ -132,7 +130,7 @@ export class PreviewTiles {
                 if (!message) return;   // an overlay update: no ready message, no draw count (rule 5)
                 if (result === 'drawn' && message.jpeg !== null) {
                     this.drawnCount.set(cameraId, (this.drawnCount.get(cameraId) ?? 0) + 1);
-                    this.onDrawn(cameraId, this.now());
+                    this.onDrawn(cameraId, this.now(), Number(message.frameNumber));
                 }
                 this.sendReady(cameraId);
             }, error => {

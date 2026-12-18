@@ -5,7 +5,8 @@ import type { CameraFailure } from './camera-state.ts';
 
 // ==================== Constants ====================
 export const PIXEL_FORMATS = ['RGB', 'BGR', 'GRAY'] as const;
-export const EXPOSURE_MODES = ['MANUAL', 'AUTO'] as const;  // a stored RECOMMEND loads as AUTO (normalizeExposureMode)
+// AUTO: the exposure search of SkellyCam; CAMERA: the camera's own auto exposure and auto gain
+export const EXPOSURE_MODES = ['MANUAL', 'AUTO', 'CAMERA'] as const;  // a stored RECOMMEND loads as AUTO (normalizeExposureMode)
 export const CONNECTION_STATUS = ['disconnected', 'connecting', 'connected', 'error'] as const;
 
 
@@ -97,6 +98,7 @@ export interface Camera {
     deviceInfo: {
         virtual?: boolean;
         usbLink?: string;           // 'USB 1' | 'USB 2' | 'USB 3' | 'unknown' (detect_cameras_devices.py sends it)
+        usbController?: { number: number; name: string; port: number };
         supportedModes?: { width: number; height: number; framerates: number[] }[];  // the rate choice (rate-choice.ts)
         vendorId?: string;
         productId?: string;
@@ -157,6 +159,7 @@ export interface DetectCamerasResponse {
         product_id?: string;
         virtual?: boolean;
         usb_link?: string;          // the server sends it for each camera; optional only for an older server
+        usb_controller?: { number: number; name: string; port: number } | null;  // Windows only
         supported_modes?: { width: number; height: number; framerates: number[] }[];
         needs_detect?: boolean;     // windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
         hung?: boolean;             // windows-capture.md 7.6 item 16: its mode read hung in this server process
@@ -210,12 +213,12 @@ export function areConfigsEqual(
         config1.resolution.height === config2.resolution.height &&
         config1.framerate === config2.framerate &&
         config1.exposure_mode === config2.exposure_mode &&
-        config1.exposure === config2.exposure &&
-        // a desired (config2) focus or gain of null is each actual value; AUTO does not compare the gain (1.8); an
+        (config2.exposure_mode === 'CAMERA' || config1.exposure === config2.exposure) &&  // CAMERA: the camera moves it
+        // a desired (config2) focus or gain of null is each actual value; only MANUAL compares the gain (1.8); an
         // actual config with no such key (an older server) does not know the value
         // (ADR-GXE9) a desired focus 'auto' never equals an actual value
         (config2.focus == null || config2.focus !== 'auto' && (config1.focus === undefined || config1.focus === config2.focus)) &&
-        (config2.exposure_mode === 'AUTO' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
+        (config2.exposure_mode !== 'MANUAL' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
         config1.rotation === config2.rotation &&
         config1.pixel_format === config2.pixel_format &&
         config1.capture_fourcc === config2.capture_fourcc &&

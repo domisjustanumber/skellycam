@@ -1,6 +1,6 @@
 // src/components/framerate-viewer/FramerateStatisticsView.tsx
 import React, {useEffect, useRef} from "react";
-import {DetailedFramerate} from "@/services/server/server-helpers/framerate-store";
+import type {DetailedFramerate} from "@skellycam/cameras";
 import {SERIES, SERIES_KEY} from "./viewer-cameras";
 import type {Series, ViewerCamera} from "./viewer-cameras";
 import {useTranslation} from "react-i18next";
@@ -128,9 +128,9 @@ export default function FramerateStatisticsView({cameras}: FramerateStatisticsVi
         return (
             <tr key={key}>
                 <td className={`stats-td stats-source-cell stats-source-${series} camera-series-text`} style={{"--camera-colour": camera.colour} as React.CSSProperties}>
-                    {camera.label} {t(SERIES_KEY[series])}
+                    <div className="stats-source-name">{camera.label}</div>
                     <div className="stats-source-samples">
-                        <span ref={setSpanRef(`${key}-samples`)}>--</span>
+                        {t(SERIES_KEY[series])} · <span ref={setSpanRef(`${key}-samples`)}>--</span>
                     </div>
                     {renderTooltip(t(`${SERIES_KEY[series]}Tooltip`), "pos-bottom-left")}
                 </td>

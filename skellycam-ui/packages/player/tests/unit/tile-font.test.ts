@@ -38,3 +38,12 @@ test('T-PRV-63 the overlay text uses the UI face of the app with tabular digits;
         g.document = before;
     }
 });
+
+test('T-PRV-86 with the option `mono`, the overlay text uses the data face of the app', async () => {
+    const {Tile} = await product<typeof import('../../index.ts')>('index.ts');
+    const {canvas} = fakeCanvas();
+    const tile = new Tile(canvas, {mono: true});
+    await tile.update({jpeg: null, rotationCwDeg: 0, label: null, rateText: null, cameraState: 'ready', mark: null});
+    assert.equal(canvas.getContext('2d')!.font, '500 12px "JetBrains Mono Variable", monospace');
+    tile.close();
+});

@@ -2,6 +2,7 @@ import { type CameraConfig, extractConfigSettings } from './cameras-types.ts';
 import { dropOldControlFields } from './control-row.ts';
 import { normalizeExposureMode } from './exposure-row.ts';
 import { normalizeFramerate } from './rate-choice.ts';
+import { sizeAtFloor } from './resolution-floor.ts';
 
 // What we persist per camera: the user-tunable settings + selection state
 export interface PersistedCameraSettings {
@@ -60,6 +61,8 @@ export function saveFilterVirtual(key: string, on: boolean): void {
  * An entry with no `focusRule: 2` loads with `focus: null`, one time (camera-requests.md 1.8 [T34V 6]). */
 export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<CameraConfig>, focusRule?: number): CameraConfig {
     const config = { ...defaultConfig, ...normalizeFramerate(normalizeExposureMode(dropOldControlFields(saved))) };
+    // a size that an older build stored, below the floor: the server would refuse the whole request
+    if (!sizeAtFloor(config.resolution.width, config.resolution.height)) config.resolution = { ...defaultConfig.resolution };
     return focusRule === FOCUS_RULE ? config : { ...config, focus: null };
 }
 

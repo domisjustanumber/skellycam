@@ -10,7 +10,7 @@ export interface ControlStatus {
     step?: number | null;
     default?: number | null;
     settable?: boolean;  // false for a source that takes no focus or gain write (the OpenCV source, 11.5.1)
-    auto_supported?: boolean | null;  // focus: the camera has an auto focus mode (8.4, since 2026-12-09)
+    auto_supported?: boolean | null;  // the camera has an auto mode of its own for this control (8.4)
 }
 
 export type ControlName = 'focus' | 'gain';
@@ -18,8 +18,8 @@ export type ControlName = 'focus' | 'gain';
 export type ControlRowView =
     | { kind: 'hidden' }
     | { kind: 'text'; key: string; value?: number | null }
-    | { kind: 'slider'; min: number; max: number; step: number; value: number; disabledReason: string | null;
-        note?: 'focusAuto'; backToAuto?: true };  // focus only (camera-requests.md 1.8, ADR-GXE9)
+    | { kind: 'value'; value: number | null | undefined }  // the camera or the search sets it: no slider
+    | { kind: 'slider'; min: number; max: number; step: number; value: number; disabledReason: string | null };
 
 interface ControlConfig {
     exposure_mode?: string;
@@ -28,7 +28,7 @@ interface ControlConfig {
 }
 
 /** The nearest value of the grid of `control` inside its range; `value` when the range is not known. */
-function clampToRange(value: number, control: ControlStatus): number {
+export function clampToRange(value: number, control: ControlStatus): number {
     const { min, max } = control;
     if (min == null || max == null) return value;
     const step = control.step && control.step > 0 ? control.step : 1;
@@ -39,7 +39,7 @@ function clampToRange(value: number, control: ControlStatus): number {
 /**
  * The focus or gain row of the settings box (camera-requests.md 1.8): hidden, a text key (with the value of the status
  * for some), or a slider with its range, its value and its disabled reason. `status`: `controls.<name>` of the live
- * status, undefined when no live status gives it. Gain follows `exposure_mode` [AP5N 8]; focus has no mode.
+ * status, undefined when no live status gives it. Gain has a row only in `MANUAL`: it follows `exposure_mode` [AP5N 8].
  */
 export function controlRow(
     name: ControlName,
@@ -47,28 +47,51 @@ export function controlRow(
     desired: ControlConfig,
     streaming: boolean,
     recording: boolean,
-    applied: ControlConfig = {},  // the config of the live group: "Auto" needs its focus null too (1.8)
 ): ControlRowView {
+    if (name === 'gain' && desired.exposure_mode !== 'MANUAL') return { kind: 'hidden' };
     if (status?.present === false) return { kind: 'text', key: name === 'focus' ? 'noFocusControl' : 'noGainControl' };
     if (status?.settable === false) return { kind: 'text', key: 'controlNotSettable', value: status.value ?? null };
-    if (name === 'gain' && desired.exposure_mode === 'AUTO') {
-        return desired.gain == null ? { kind: 'text', key: 'gainAutoNoValue' } : { kind: 'text', key: 'gainAutoValue', value: desired.gain };
-    }
     if (!status) return { kind: 'hidden' };  // nothing is known of the control before the camera opens
     if (name === 'focus' && status.min != null && status.min === status.max) return { kind: 'text', key: 'fixedFocus' };
     if (status.min == null || status.max == null) return { kind: 'text', key: 'noControlRange', value: status.value ?? null };
     const asked = desired[name];
     const wanted = typeof asked === 'number' ? asked : status.value ?? status.min;
-    const row: ControlRowView = {
+    return {
         kind: 'slider', min: status.min, max: status.max, step: status.step && status.step > 0 ? status.step : 1,
         value: clampToRange(wanted, status),
         disabledReason: recording ? 'stopRecordingToChangeSettings' : !streaming ? 'controlNeedsOpenCamera' : null,
     };
-    if (name !== 'focus') return row;
-    // ADR-GXE9: "Auto" while the camera keeps its own auto focus (or a request asks for it); the button "Auto" while it
-    // reads auto off and has an auto mode
-    if (asked === 'auto' || (asked == null && applied.focus == null && status.auto === true)) return { ...row, note: 'focusAuto' };
-    return status.auto === false && status.auto_supported === true ? { ...row, backToAuto: true } : row;
+}
+
+/** The longest manual exposure that the server takes, and the range of a camera that gives none. */
+const EXPOSURE_MIN = -13;
+const EXPOSURE_MAX = -5;
+
+/** The exposure slider of `MANUAL`: the range of the camera up to the limit of the server. */
+export function exposureSlider(status: ControlStatus | undefined, exposure: number): ControlRowView & { kind: 'slider' } {
+    const max = Math.min(status?.max ?? EXPOSURE_MAX, EXPOSURE_MAX);
+    const min = Math.min(status?.min ?? EXPOSURE_MIN, max);
+    return { kind: 'slider', min, max, step: 1, value: Math.max(min, Math.min(max, exposure)), disabledReason: null };
+}
+
+/** Who sets the focus: the camera (its own auto focus runs, or a request asks for it), or the user. */
+export function focusMode(status: ControlStatus | undefined, desired: ControlConfig, applied: ControlConfig = {}): 'CAMERA' | 'MANUAL' {
+    if (desired.focus === 'auto') return 'CAMERA';
+    return desired.focus == null && applied.focus == null && status?.auto === true ? 'CAMERA' : 'MANUAL';
+}
+
+/** The change of "Manual": each value stays where the camera holds it now, and the sliders go on from there. */
+export function manualFocus(status: ControlStatus | undefined): { focus: number | null } {
+    return { focus: status?.value == null ? null : clampToRange(status.value, status) };
+}
+
+export function manualExposure(controls: Record<string, ControlStatus> | null | undefined, exposure: number): { exposure_mode: 'MANUAL'; exposure: number; gain: number | null } {
+    const gain = controls?.gain;
+    return {
+        exposure_mode: 'MANUAL',
+        exposure: exposureSlider(controls?.exposure, controls?.exposure?.value ?? exposure).value,
+        gain: !gain || gain.present === false || gain.settable === false || gain.value == null ? null : clampToRange(gain.value, gain),
+    };
 }
 
 /**
@@ -135,13 +158,15 @@ const CHIPS: Record<string, string> = {
     'control_change_failed:gain': 'gainNotSet',
     'control_value_clamped:focus': 'focusClamped',
     'control_value_clamped:gain': 'gainClamped',
-    gain_search_failed: 'gainSearchFailed',
+    gain_search_failed: 'gainNotSet',  // it fails only when the camera refuses, changes or delays the gain, not for light
 };
 
 /** The warning messages of the camera row for focus and gain (camera-requests.md 1.8), each with its text. */
-export function controlChips(warnings: { kind: string; control?: string | null; text?: string }[]): { key: string; text: string }[] {
-    return warnings.flatMap(item => {
-        const key = CHIPS[`${item.kind}:${item.control ?? ''}`] ?? CHIPS[item.kind];
-        return key ? [{ key, text: item.text ?? '' }] : [];
+export function controlChips(
+    warnings: { kind: string; control?: string | null; text?: string; asked?: number; value?: number }[],
+): { key: string; text: string; values: { asked?: number; value?: number } }[] {
+    return warnings.flatMap(({ kind, control, text, asked, value }) => {
+        const key = CHIPS[`${kind}:${control ?? ''}`] ?? CHIPS[kind];
+        return key ? [{ key, text: text ?? '', values: { asked, value } }] : [];
     });
 }

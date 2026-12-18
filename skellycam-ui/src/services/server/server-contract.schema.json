@@ -91,7 +91,7 @@
         },
         "exposure_mode": {
           "default": "AUTO",
-          "description": "MANUAL sets `exposure`. AUTO: skellycam finds a manual value with its exposure search at each open, at a rate change and on request, and holds it in `exposure` (specs/camera-requests.md 1.1). The camera's own auto exposure is never a mode. RECOMMEND is read as AUTO.",
+          "description": "MANUAL sets `exposure`. AUTO: skellycam finds a manual value with its exposure search at each open, at a rate change and on request, and holds it in `exposure` (specs/camera-requests.md 1.1). CAMERA: the camera's own auto exposure and auto gain run. RECOMMEND is read as AUTO.",
           "type": "string"
         },
         "exposure": {
@@ -294,6 +294,17 @@
           "default": "unknown",
           "type": "string"
         },
+        "usb_controller": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsbController"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "backend": {
           "anyOf": [
             {
@@ -355,6 +366,7 @@
         "needs_detect",
         "hung",
         "usb_link",
+        "usb_controller",
         "backend",
         "id_source",
         "has_serial",
@@ -367,7 +379,7 @@
     },
     "CameraFailure": {
       "additionalProperties": false,
-      "description": "The failure object of windows-capture.md 12; only `rate-low` has the two rates.",
+      "description": "The failure object of windows-capture.md 12; only `rate-low` and `rate-high` have the two rates.",
       "properties": {
         "camera_id": {
           "type": "string"
@@ -1126,6 +1138,12 @@
         "control": {
           "type": "string"
         },
+        "asked": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "integer"
+        },
         "text": {
           "type": "string"
         }
@@ -1481,6 +1499,131 @@
       "title": "TimingSummary",
       "type": "object"
     },
+    "UsbController": {
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "name",
+        "port"
+      ],
+      "title": "UsbController",
+      "type": "object"
+    },
+    "UsbNode": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "camera": {
+          "default": false,
+          "type": "boolean"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "problem": {
+          "default": false,
+          "type": "boolean"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "children": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/UsbNode"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "number",
+        "link",
+        "camera",
+        "camera_id",
+        "problem",
+        "count",
+        "children"
+      ],
+      "title": "UsbNode",
+      "type": "object"
+    },
+    "UsbTreeResponse": {
+      "properties": {
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/UsbNode"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "title": "UsbTreeResponse",
+      "type": "object"
+    },
     "WarningKind": {
       "enum": [
         "add_light",
@@ -1566,6 +1709,9 @@
     "detect_response": {
       "$ref": "#/$defs/DetectedCamerasResponse"
     },
+    "usb_response": {
+      "$ref": "#/$defs/UsbTreeResponse"
+    },
     "create_camera_group_response": {
       "$ref": "#/$defs/CreateCameraGroupResponse"
     },
@@ -1589,6 +1735,7 @@
     "group_state_response",
     "capture_timings_message",
     "detect_response",
+    "usb_response",
     "create_camera_group_response",
     "exposure_search_response",
     "capture_timings_switch",

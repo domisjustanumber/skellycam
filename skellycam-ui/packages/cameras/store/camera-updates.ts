@@ -233,9 +233,10 @@ export function selectionRowKey(
     camera: { selected: boolean; inGroup?: boolean; connectionStatus: string; state?: string },
     hasGroup: boolean,
     inTransit: boolean,
-): 'cameraOpening' | 'cameraClosing' | null {
+): 'cameraOpening' | 'cameraWaiting' | 'cameraClosing' | null {
     if (!hasGroup || camera.connectionStatus === 'error') return null;
-    if (camera.selected && (['starting', 'waiting'].includes(camera.state ?? '') || (!camera.inGroup && inTransit))) return 'cameraOpening';
+    if (camera.selected && camera.state === 'waiting') return 'cameraWaiting';
+    if (camera.selected && (camera.state === 'starting' || (!camera.inGroup && inTransit))) return 'cameraOpening';
     if (!camera.selected && camera.inGroup && inTransit) return 'cameraClosing';
     return null;
 }

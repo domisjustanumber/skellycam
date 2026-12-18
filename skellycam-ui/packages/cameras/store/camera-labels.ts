@@ -32,22 +32,55 @@ export function labelText(text: string, cameras: LabelledCamera[]): string {
     });
 }
 
+/** The text of a failure by its code (unix-capture.md 4.6.3). */
+const FAILURE_KEYS: Record<string, string> = {
+    'camera-in-use': 'cameraInUse',
+    stalled: 'cameraStalled',
+    'device-removed': 'cameraUnplugged',
+    'not-found': 'cameraNotFound',
+    'usb-bandwidth': 'usbBandwidth',
+    'no-mode': 'noSuchMode',
+    'not-ready': 'cameraNotReady',
+    'first-frame-timeout': 'cameraNoImage',
+    hung: 'cameraHung',
+    'process-ended': 'cameraEnded',
+    'previous-process-alive': 'cameraNotClosed',
+    'not-killed': 'cameraNotClosed',
+    'disk-stall': 'diskTooSlow',
+    'control-failed': 'controlRefused',
+};
+
 /**
- * The parts of the failure text of the row and of the tile (preview-4b.md 5.6). A `rate-low` failure with its two rates
- * gives them with 2 decimals, and the declared rate of its hint with no needless decimals (30, 29.97); each other
- * failure, and a `rate-low` failure of an older server with no rates, gives its reason with the camera labels and a
- * full stop.
+ * The one text of a failed camera, for its row and its tile, as an i18n key with its values, and the technical reason
+ * for the tooltip. No failure object: the server state.
  */
-export function failureParts(
-    failure: Omit<CameraFailure, 'camera_id'>,
+export function failureMessage(
+    failure: Omit<CameraFailure, 'camera_id'> | undefined,
+    state: string | undefined,
     cameras: LabelledCamera[],
-): { stage: string; reason?: string; rates?: { declared: string; measured: string; hintFps: string } } {
-    const { stage, code, declared_fps: declared, measured_fps: measured } = failure;
-    if (code === 'rate-low' && typeof declared === 'number' && typeof measured === 'number') {
-        return { stage, rates: { declared: declared.toFixed(2), measured: measured.toFixed(2), hintFps: String(Number(declared.toFixed(2))) } };
+): { key: string; values: Record<string, string>; technical?: { stage: string; reason: string } } {
+    if (!failure) return { key: state === 'dead' ? 'cameraEnded' : 'tileFailed', values: {} };
+    const { code, declared_fps: declared, measured_fps: measured } = failure;
+    const reason = labelText(failure.reason, cameras).replace(/([^.!?])$/, '$1.');
+    const technical = { stage: failure.stage, reason };
+    if ((code === 'rate-low' || code === 'rate-high') && declared != null && measured != null) {
+        return { key: code === 'rate-low' ? 'cameraIsSlow' : 'cameraDeliversMoreFrames', technical,
+                 values: { measured: measured.toFixed(1), fps: String(Number(declared.toFixed(2))) } };
     }
-    const reason = labelText(failure.reason, cameras);
-    return { stage, reason: /[.!?]$/.test(reason) ? reason : `${reason}.` };
+    // `below-floor` has two causes; only with a usable size does a lower resolution help
+    if (code === 'below-floor') return { key: failure.reason.includes('1280x720') ? 'noUsableMode' : 'noModeAtRate', values: {}, technical };
+    const key = FAILURE_KEYS[code ?? ''];
+    return key ? { key, values: {}, technical } : { key: 'cameraFailedReason', values: { reason }, technical };
+}
+
+/** The messages with more advice in the tooltip: the key with `Help` at its end. */
+export const HELP_KEYS = new Set(['cameraIsSlow', 'usbBandwidth', 'cameraHung']);
+
+/** The most characters of the message under a camera in the list; the tooltip holds the whole text. */
+export const ROW_MESSAGE_LIMIT = 90;
+
+export function rowMessage(text: string): string {
+    return text.length <= ROW_MESSAGE_LIMIT ? text : `${text.slice(0, ROW_MESSAGE_LIMIT - 1).trimEnd()}…`;
 }
 
 /** The USB link chip of a camera row as i18n keys (camera-requests.md 3.5); null for a detection with no usb_link. */

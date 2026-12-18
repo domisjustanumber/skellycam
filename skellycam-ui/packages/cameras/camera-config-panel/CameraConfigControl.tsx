@@ -1,69 +1,81 @@
 import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ControlRowView } from '../store/control-row.ts';
-import {Tooltip, ButtonSm} from '@skellycam/style';
+import { clampToRange, type ControlRowView } from '../store/control-row.ts';
+import {InputWithUnit, Tooltip} from '@skellycam/style';
 
 
 interface CameraConfigControlProps {
     label: string;          // the name of the control: the accessible name of the slider
     row: ControlRowView;    // controlRow() of control-row.ts
-    onCommit: (value: number) => void;  // the value at the release (pointer up, key up, blur); a move sends nothing (1.8a)
-    onBackToAuto?: () => void;  // focus: the button "Auto" puts `focus: 'auto'` into the desired config (ADR-GXE9)
-    showLabel?: boolean;    // the panel shows the name above; the settings box shows it in its row
+    onCommit?: (value: number) => void;  // the value at the release (pointer up, key up, blur); a move sends nothing (1.8a)
+    children?: React.ReactNode;  // in the place of the slider, for a value that the user does not set
 }
 
 /**
- * One focus or gain control (camera-requests.md 1.8): a range input with the min, the max and the step of the camera,
- * the ends and the value under it, or the text of a control that cannot be set.
+ * One exposure, gain or focus control (camera-requests.md 1.8): a range input with the min, the max and the step of the
+ * camera, its value at its left in a box to type in, and the ends of the scale under it; the value with no slider; or the text of a control
+ * that cannot be set.
  */
-export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onCommit, onBackToAuto, showLabel = false }) => {
+export const CameraConfigControl: React.FC<CameraConfigControlProps> = ({ label, row, onCommit, children }) => {
     const { t } = useTranslation('cameras');
     const reasonId = useId();
     const [draft, setDraft] = useState<number | null>(null);  // the value of a move that is not released yet
     if (row.kind === 'hidden') return null;
     const commit = () => {
-        if (draft !== null && row.kind === 'slider' && draft !== row.value) onCommit(draft);
+        if (draft !== null && row.kind === 'slider' && draft !== row.value) onCommit?.(draft);
         setDraft(null);
     };
 
+    // a typed value goes to the grid of the camera; the value that is set already sends nothing
+    const type = (typed: number) => {
+        if (row.kind !== 'slider') return;
+        const value = clampToRange(typed, row);
+        if (value !== row.value) onCommit?.(value);
+    };
+    if (row.kind === 'text') {
+        return (
+            <p className="text sm text-gray">
+                {t(row.key, { value: row.value })}{row.value != null ? `: ${row.value}` : ''}
+            </p>
+        );
+    }
     return (
-        <div className="flex flex-col gap-1">
-            {showLabel && <p className="text sm text-gray text-nowrap">{label}</p>}
-            {row.kind === 'text' ? (
-                <p className="text sm text-gray">
-                    {t(row.key, { value: row.value })}{row.value != null && row.key !== 'gainAutoValue' ? `: ${row.value}` : ''}
-                </p>
+        <div className="camera-control tooltip-wrapper pos-rel flex items-start gap-2">
+            <div className="camera-control-value camera-control-line text md text-gray flex items-center justify-center">
+                {row.kind === 'value' ? row.value ?? '–' : (
+                    <InputWithUnit ariaLabel={label} value={draft ?? row.value} min={row.min} max={row.max} step={row.step}
+                                   disabled={row.disabledReason !== null} onChange={type} />
+                )}
+            </div>
+            {row.kind === 'value' ? (
+                <div className="camera-control-width camera-control-line flex items-center">{children}</div>
             ) : (
-                <div className="camera-control tooltip-wrapper pos-rel flex flex-col gap-1">
-                    <input
-                        type="range"
-                        className="range-input"
-                        aria-label={label}
-                        aria-describedby={row.disabledReason ? reasonId : undefined}
-                        min={row.min}
-                        max={row.max}
-                        step={row.step}
-                        value={draft ?? row.value}
-                        disabled={row.disabledReason !== null}
-                        onChange={(e) => setDraft(Number(e.target.value))}
-                        onPointerUp={commit}
-                        onKeyUp={commit}
-                        onBlur={commit}
-                    />
-                    <div className="flex justify-content-space-between">
-                        <p className="text sm text-darkgray">{row.min}</p>
-                        <p className="text sm text-gray">{draft ?? row.value}</p>
-                        <p className="text sm text-darkgray">{row.max}</p>
+                <div className="camera-control-width">
+                    <div className="camera-control-line flex items-center">
+                        <input
+                            type="range"
+                            className="range-input"
+                            aria-label={label}
+                            aria-describedby={row.disabledReason ? reasonId : undefined}
+                            min={row.min}
+                            max={row.max}
+                            step={row.step}
+                            value={draft ?? row.value}
+                            disabled={row.disabledReason !== null}
+                            onChange={(e) => setDraft(Number(e.target.value))}
+                            onPointerUp={commit}
+                            onKeyUp={commit}
+                            onBlur={commit}
+                        />
                     </div>
-                    {row.note && <p className="camera-control-note text sm text-gray">{t(row.note)}</p>}
-                    {row.backToAuto && onBackToAuto && (
-                        <ButtonSm text={t('focusBackToAuto')} className="camera-control-auto" title={t('focusBackToAutoTooltip')}
-                                  disabled={row.disabledReason !== null} onClick={onBackToAuto} />
-                    )}
-                    {row.disabledReason && (
-                        <Tooltip id={reasonId} position="pos-top" text={t(row.disabledReason)} />
-                    )}
+                    <div className="flex justify-content-space-between">
+                        <p className="text md text-gray">{row.min}</p>
+                        <p className="text md text-gray">{row.max}</p>
+                    </div>
                 </div>
+            )}
+            {row.kind === 'slider' && row.disabledReason && (
+                <Tooltip id={reasonId} position="pos-top" text={t(row.disabledReason)} />
             )}
         </div>
     );

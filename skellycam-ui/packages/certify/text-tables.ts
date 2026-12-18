@@ -121,7 +121,7 @@ export const CAMERA_REASON_TEXT: Readonly<Record<string, string>> = {
     'not-found': 'was not found when it was opened',
     'usb-bandwidth': 'the USB port does not have enough bandwidth; try another USB port',
     'no-mode': 'does not have the video mode that was asked for',
-    'below-floor': 'has no mode of 30 fps or more at 640 × 360 or larger',
+    'below-floor': 'has no mode of 30 fps or more at 1280 × 720 or larger',
     'open-failed': 'could not be opened',
     'first-frame-timeout': 'sent no image within 5 seconds',
     'not-ready': 'was not ready within 15 seconds',

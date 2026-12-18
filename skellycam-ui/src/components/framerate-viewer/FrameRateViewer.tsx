@@ -55,9 +55,9 @@ const FramerateLegend = ({cameras}: {cameras: ViewerCamera[]}) => {
     const { t } = useTranslation()
     const line = (dashed: boolean) => <span aria-hidden="true" className={clsx("framerate-legend-line", dashed && "dashed")}/>
     return (
-        <div className="framerate-legend flex flex-row gap-2 text sm text-gray">
+        <div className="framerate-legend flex flex-row flex-wrap gap-2 text sm text-gray">
             {cameras.map(camera => (
-                <span key={camera.id} className="flex items-center gap-1" style={{"--camera-colour": camera.colour} as CSSProperties}>
+                <span key={camera.id} className="flex items-center gap-1 text-nowrap" style={{"--camera-colour": camera.colour} as CSSProperties}>
                     {line(false)}{camera.label}: {t("capturedFramerate")}
                     {line(true)}{t("displayedFramerate")}
                 </span>
@@ -108,6 +108,7 @@ export const FramerateViewerPanel = ({ isCollapsed = false }: { isCollapsed?: bo
                 </div>
             </div>
 
+            <div className="framerate-viewer-body">
             {/* Stats table */}
             {showStats && (
                 <div className="framerate-stats-wrapper br-1 border-1 border-black p-1">
@@ -130,6 +131,7 @@ export const FramerateViewerPanel = ({ isCollapsed = false }: { isCollapsed?: bo
                                                 title={`${t("framerateDistribution")}: ${t(SERIES_KEY[series])}`}/>
                     </div>
                 ))}
+            </div>
             </div>
         </div>
     )

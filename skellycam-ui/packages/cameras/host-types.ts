@@ -14,13 +14,15 @@ export interface CamerasResponse {
     json(): Promise<any>;  // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-/** The four camera routes of the server. */
+/** The camera routes of the server. */
 export interface CamerasServer {
     /** `query` is the query text of POST /camera/detect; `request` is the request that the query came from. */
     detect(query: string, request: DetectCamerasRequest): Promise<CamerasResponse>;
     apply(body: object, signal?: AbortSignal): Promise<CamerasResponse>;
     searchExposure(cameraIds?: string[]): Promise<CamerasResponse>;
     closeAll(): Promise<CamerasResponse>;
+    /** GET /camera/usb: the USB controllers of the PC with all that is connected to them. None: no USB pop-up. */
+    usbTree?(): Promise<CamerasResponse>;
 }
 
 /** A camera group of the server with only the fields that the module reads, so that a host passes its own group state
@@ -39,10 +41,22 @@ export interface CamerasLive {
     detectBlocked?: boolean;
 }
 
+/** The rate of a camera on its tile. `slow`: below 97 % of the rate that it must keep. */
+export interface TileRate {
+    fps: number | null;
+    slow: boolean;
+    dropped: number;
+    /** More lines of the host, above the others (FreeMoCap: its tracking and its ChArUco board). */
+    lines?: string[];
+}
+
 export interface CamerasPreview {
     /** The tile of a camera for the preview of the host, or null when it goes. */
     setTile(cameraId: string, tile: Tile | null, canvas: HTMLCanvasElement | null): void;
     tileTimings(): TileTimings;
+    /** The values of the text box of a tile; it reads them four times a second. None: no texts (a host that fills the
+     * slot `bottomLeft` itself). */
+    tileRate?(cameraId: string): TileRate | null;
     connectedCameraIds: string[];
     gridCameraIds: string[];
     isConnected: boolean;

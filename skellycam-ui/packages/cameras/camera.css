@@ -184,6 +184,20 @@
   border: 0;
 }
 
+.camera-settings-row .button.camera-controller-chip {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.camera-settings-row .button.camera-controller-chip:hover:enabled {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
 /* The message of a camera always takes one line; a longer message wraps and keeps its advice. */
 .camera-message {
   min-height: 1lh;
@@ -256,54 +270,40 @@
   pointer-events: none;
 }
 
-/* the UI face of freemocap-ui, which the tile canvas also names (player.md 8.4) */
-.camera-tile-search,
-.camera-tile-error {
+/* A message over the image of a tile: the panel of the settings box, so it reads as a part of the app */
+.camera-tile-message {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: calc(var(--z-float) + 1);  /* over the hover header of the tile */
   width: max-content;  /* left: 50% leaves half of the tile to a box that shrinks to fit */
-  max-width: min(90%, 100% - 8px);   /* at least the 4 px inset of the buttons from each side (player.md 8.4) */
-  text-align: center;
-  color: var(--color-video-text);
-  font-family: var(--font-sans);
+  max-width: min(90%, 100% - 8px);
+  max-height: calc(100% - 8px);   /* a short tile scrolls the box, so its buttons stay reachable */
+  overflow-y: auto;
+  border-radius: 6px;
+  background-color: var(--color-bg-secondary);  /* solid: text stays readable on each image */
+  box-shadow: 0 4px 16px var(--color-scrim);
 }
 
-/* a text box only, white on black 75 % as the overlay text of the tile: the image keeps its full brightness */
-.camera-tile-search {
-  padding: 4px 8px;
-  background-color: var(--color-video-text-box);  /* pure black (T-PRV-64 of preview-4b.md); --color-scrim-strong is rgba(6, 6, 6, 0.75) */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.camera-tile-busy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-secondary);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
   pointer-events: none;
 }
 
-/* #fff on --color-danger is 5.1:1 (--color-text-primary is 4.0:1); one blank line (18 px) above the buttons */
-.camera-tile-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 16px;
-  border-radius: 4px;
-  background-color: var(--color-danger);
-  line-height: 18px;
-  max-height: calc(100% - 8px);   /* a short tile scrolls the box, so Retry and Close stay reachable */
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
-.camera-tile-error-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.camera-tile-error-buttons > .button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+/* the buttons are under the text, in the middle */
+.camera-tile-message .callout {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  row-gap: 8px;
+  text-align: center;
 }
 
 /* The bottomLeft slot of the host (shared-packages.md 7): under the hover header, the search text and the error box */
@@ -312,6 +312,42 @@
   left: 0;
   bottom: 0;
   z-index: var(--z-float);
+}
+
+/* The texts of a live tile (CameraTileText.tsx): the camera at the left, its rate at the right */
+.camera-tile-text {
+  position: absolute;
+  inset: auto 8px 8px;
+  z-index: var(--z-float);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.camera-tile-text-box {
+  min-width: 0;
+  padding: 4px 8px;
+  background-color: var(--color-surface-overlay);
+  color: var(--color-text-primary);
+}
+
+.camera-tile-text-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camera-tile-text-rate {
+  flex: none;
+  text-align: right;
+}
+
+.camera-tile-text-warning {
+  color: var(--color-status-warning-text);
 }
 
 /* ============================================================
@@ -487,7 +523,149 @@
   white-space: nowrap;
 }
 
-/* a focus or gain slider of the camera settings box (CameraConfigControl.tsx) */
-.camera-control {
-  min-width: 160px;
+/* An exposure, gain or focus control of the camera settings box (CameraConfigControl.tsx). Its mode drop-down and its
+   slider have one width. The label, the value and the slider share the first line; the ends of the scale are under it. */
+.camera-control-width {
+  flex: none;
+  width: 128px;
+}
+
+.camera-control-width > .name-dropdown-selector {
+  width: 100%;
+}
+
+.camera-control-line {
+  min-height: 28px;
+}
+
+/* one width with and without the box, so the value does not move when the mode changes */
+.camera-control-value,
+.camera-control-value > .input-with-unit {
+  flex: none;
+  width: 48px;
+}
+
+.camera-control-value > .input-with-unit {
+  padding: 4px;
+}
+
+/* ============================================================
+   USB tree (UsbTreeModal.tsx): the controllers at the left, the devices to the right
+   ============================================================ */
+
+.usb-tree,
+.usb-tree-children {
+  --usb-gap: 24px;
+  --usb-line: 14px;  /* the middle of the first text line of a box */
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usb-tree {
+  gap: 20px;
+  padding-top: 12px;
+  overflow-x: auto;
+}
+
+.usb-tree-children {
+  margin-left: var(--usb-gap);
+}
+
+.usb-tree-branch {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+
+/* the line from the trunk to a box; the first box is in line with its parent, so its line reaches the parent */
+.usb-tree-children > .usb-tree-branch::before {
+  content: "";
+  position: absolute;
+  top: var(--usb-line);
+  left: calc(var(--usb-gap) / -2);
+  width: calc(var(--usb-gap) / 2);
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.usb-tree-children > .usb-tree-branch:first-child::before {
+  left: calc(-1 * var(--usb-gap));
+  width: var(--usb-gap);
+}
+
+/* the trunk, down to the next box */
+.usb-tree-children > .usb-tree-branch:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: var(--usb-line);
+  bottom: calc(-6px - var(--usb-line));
+  left: calc(var(--usb-gap) / -2);
+  border-left: 1px solid var(--color-border-primary);
+}
+
+.usb-tree-node {
+  flex: none;
+  max-width: 320px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 4px;
+  color: var(--color-text-muted);
+}
+
+.usb-tree-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usb-tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usb-tree-detail {
+  overflow-wrap: anywhere;
+}
+
+.usb-tree-controller {
+  width: 180px;
+  background-color: var(--color-bg-tertiary);
+}
+
+.usb-tree-controller .usb-tree-name {
+  color: var(--color-text-primary);
+}
+
+.usb-tree-device {
+  opacity: 0.6;
+}
+
+.usb-tree-free {
+  border-style: dashed;
+  border-color: var(--color-success-muted);
+  color: var(--color-success);
+}
+
+.usb-tree-free.usb-tree-no-room {
+  opacity: 0.6;
+  border-color: var(--color-border-secondary);
+  color: var(--color-text-muted);
+}
+
+.usb-tree-node.usb-tree-camera {
+  opacity: 1;
+  border-color: var(--color-status-info);
+  background-color: var(--color-info-surface);
+  color: var(--color-text-primary);
+}
+
+.usb-tree-node.usb-tree-failed {
+  opacity: 1;
+  border-color: var(--color-status-warning);
+  background-color: var(--color-warning-surface);
 }

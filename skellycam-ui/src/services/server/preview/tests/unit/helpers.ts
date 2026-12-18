@@ -21,12 +21,10 @@ export async function product<T>(rel: string): Promise<T> {
 export type CameraMessageModule = typeof import('../../camera-message.ts');
 export type PreviewTilesModule = typeof import('../../preview-tiles.ts');
 export type ServerMessagesModule = typeof import('../../server-messages.ts');
-export type FramerateStoreModule = typeof import('../../../server-helpers/framerate-store.ts');
 
 export const cameraMessage = () => product<CameraMessageModule>('preview/camera-message.ts');
 export const previewTiles = () => product<PreviewTilesModule>('preview/preview-tiles.ts');
 export const serverMessages = () => product<ServerMessagesModule>('preview/server-messages.ts');
-export const framerateStore = () => product<FramerateStoreModule>('server-helpers/framerate-store.ts');
 
 export interface FixtureCase {
     name: string;
@@ -114,12 +112,12 @@ export async function flush(): Promise<void> {
 /** A fake `sendReady`, a fake `onDrawn` and a fake `now`. */
 export function fakes() {
     const ready: string[] = [];
-    const drawn: [string, number][] = [];
+    const drawn: [string, number, number][] = [];
     const clock = {ms: 1000};
     return {
         ready, drawn, clock,
         sendReady: (cameraId: string) => void ready.push(cameraId),
-        onDrawn: (cameraId: string, atMs: number) => void drawn.push([cameraId, atMs]),
+        onDrawn: (cameraId: string, atMs: number, frame: number) => void drawn.push([cameraId, atMs, frame]),
         now: () => clock.ms,
     };
 }

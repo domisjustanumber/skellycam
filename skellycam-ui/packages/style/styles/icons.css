@@ -289,24 +289,24 @@ Study the codebase HTML structure carefully. You will notice that whenever icons
 .arrowdown-icon {
   -webkit-mask-image: var(--dropdown-icon);
   mask-image: var(--dropdown-icon);
-  background-color: var(--color-icon-dim);
+  background-color: var(--color-icon-idle);
 }
 .arrowup-icon {
   -webkit-mask-image: var(--dropdown-icon);
   mask-image: var(--dropdown-icon);
-  background-color: var(--color-icon-dim);
+  background-color: var(--color-icon-idle);
   transform: rotate(180deg);
 }
 .arrowright-icon {
   -webkit-mask-image: var(--dropdown-icon);
   mask-image: var(--dropdown-icon);
-  background-color: var(--color-icon-dim);
+  background-color: var(--color-icon-idle);
   transform: rotate(90deg);
 }
 .arrowleft-icon {
   -webkit-mask-image: var(--dropdown-icon);
   mask-image: var(--dropdown-icon);
-  background-color: var(--color-icon-dim);
+  background-color: var(--color-icon-idle);
   transform: rotate(-90deg);
 }
 

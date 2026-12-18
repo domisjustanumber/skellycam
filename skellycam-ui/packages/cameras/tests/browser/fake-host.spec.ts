@@ -1,4 +1,4 @@
-// T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-12 and the screen part of T-PKG-11 of specs/shared-packages.md 9 (and T-PRV-80, T-REQ-214, T-REQ-222): the screens of @skellycam/cameras in
+// T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-12 and the screen part of T-PKG-11 of specs/shared-packages.md 9 (and T-PRV-80, T-REQ-214, T-REQ-222, T-REQ-243 to T-REQ-245): the screens of @skellycam/cameras in
 // a host of the FreeMoCap form, the harness page `fake-host` (packages/cameras/tests/harness/fake-host/page.tsx).
 import {expect, test} from '@playwright/test';
 import type {ElectronApplication, Page} from '@playwright/test';
@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 import type {StartOptions} from '../harness/fake-host/page.tsx';
+import type {UsbNode} from '../../server-contract.ts';
 
 async function withPage(options: StartOptions, run: (page: Page) => Promise<void>, before?: (page: Page) => Promise<void>): Promise<void> {
     const root = mkdtempSync(path.join(os.tmpdir(), 'skellycam-fake-host-'));
@@ -178,12 +179,12 @@ test('T-PKG-12 zoom and pan of the image: the wheel zooms at the cursor, a drag 
     await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2, slot: true}, async page => {
         await page.evaluate(() => window['fake-host'].detect());
         await idle(page);
-        // cam0 searches and cam1 failed: the search box and the error text show; the pause icon shows on each tile
+        // cam0 searches and cam1 failed: the busy box and the error box show; the pause icon shows on each tile
         await page.evaluate(() => window['fake-host'].liveState(['cam0', 'cam1'], null, {cam0: 'adjusting', cam1: 'failed'}));
         await page.evaluate(() => window['fake-host'].pause());
         const controls = (id: string) => [`[data-tile="${id}"] .camera-tile-close`, `[data-tile="${id}"] .camera-settings-toggle`,
             `[data-tile="${id}"] [data-testid="camera-tile-paused"]`, `[data-testid="slot-${id}"]`,
-            id === 'cam0' ? '[data-tile="cam0"] .camera-tile-search' : '[data-tile="cam1"] .camera-tile-error'];
+            id === 'cam0' ? '[data-tile="cam0"] .camera-tile-busy' : '[data-tile="cam1"] .camera-tile-message'];
         const canvas = (id: string) => `canvas[data-camera-id="${id}"]`;
         for (const id of ['cam0', 'cam1']) for (const c of controls(id)) await expect(page.locator(c), c).toBeVisible();
         const tile0 = await box(page, '[data-tile="cam0"]');
@@ -309,25 +310,34 @@ test('the Detect button is disabled while the host blocks a detect, and its tool
     });
 });
 
-test('T-PRV-80 the start box: "Camera starting..." in the middle of the tile of a camera that starts, after Connect and in starting and waiting; it goes when the camera streams or fails', async () => {
+/** The colour that a token gives on the page. */
+const colourOf = (page: Page, token: string) => page.evaluate(name => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+}, token);
+
+test('T-PRV-80 the start box: "Opening…" in the middle of the tile of a camera that starts, after Connect and in starting, "Waiting…" in waiting; it goes when the camera streams or fails', async () => {
     await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2}, async page => {
         await page.evaluate(() => window['fake-host'].detect());
         await idle(page);
-        const box = (id: string) => page.locator(`[data-tile="${id}"]`).getByRole('status').filter({hasText: 'Camera starting...'});
+        const box = (id: string) => page.locator(`[data-tile="${id}"]`).getByRole('status');
         await expect(box('cam0'), 'before Connect: no camera starts').toHaveCount(0);
         await page.getByRole('button', {name: 'Connect Cameras'}).click();
         await idle(page);
-        for (const id of ['cam0', 'cam1']) await expect(box(id), `${id}: the apply answer, before the first live state`).toBeVisible();
+        for (const id of ['cam0', 'cam1']) await expect(box(id), `${id}: the apply answer, before the first live state`).toHaveText('Opening…');
 
         await page.evaluate(() => window['fake-host'].liveState(['cam0', 'cam1'], null, {cam0: 'starting', cam1: 'waiting'}));
-        for (const id of ['cam0', 'cam1']) await expect(box(id), `${id}: starting and waiting`).toBeVisible();
+        await expect(box('cam0')).toHaveText('Opening…');
+        await expect(box('cam1')).toHaveText('Waiting…');
         const b = (await box('cam0').boundingBox())!;
         const tile = (await page.locator('[data-tile="cam0"]').boundingBox())!;
         expect(Math.abs(b.x + b.width / 2 - (tile.x + tile.width / 2)), 'in the middle, across').toBeLessThan(2);
         expect(Math.abs(b.y + b.height / 2 - (tile.y + tile.height / 2)), 'in the middle, down').toBeLessThan(2);
-        expect(await box('cam0').evaluate(el => getComputedStyle(el).backgroundColor), 'the text box of the search box')
-            .toBe(await page.evaluate(() => { const probe = document.createElement('span'); probe.style.color = 'var(--color-video-text-box)';
-                document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; }));
+        expect(await box('cam0').evaluate(el => getComputedStyle(el).backgroundColor), 'the solid panel of the app').toBe(await colourOf(page, '--color-bg-secondary'));
 
         await page.evaluate(() => window['fake-host'].liveState(['cam0', 'cam1'], null, {cam0: 'ready', cam1: 'dead'}));
         for (const id of ['cam0', 'cam1']) await expect(box(id), `${id}: ready, dead`).toHaveCount(0);
@@ -354,7 +364,7 @@ test('T-REQ-222 an unplugged camera keeps its tile with the reason; when it come
         await expect.poll(async () => (await detects(page)).length).toBe(2);
         await idle(page);
         await page.waitForTimeout(500);
-        await expect(tile.getByRole('alert'), 'the tile stays with its error').toContainText('device removed');
+        await expect(tile.getByRole('alert'), 'the tile stays with its error').toContainText('Camera unplugged.');
         await expect(tile.getByRole('button', {name: /Retry/})).toBeVisible();
         expect((await cameras(page)).find(c => c.id === 'cam1')?.selected, 'its row stays ticked').toBe(true);
         expect((await applies()).length, 'no close').toBe(before);
@@ -367,10 +377,10 @@ test('T-REQ-222 an unplugged camera keeps its tile with the reason; when it come
         expect(reopen.retry_camera_ids, 'Update Cameras of camera 1').toEqual(['cam1']);
         expect(Object.entries(reopen.camera_configs).map(([id, c]) => [id, c.use_this_camera]), 'no close, no other open').toEqual([['cam1', true]]);
         await page.evaluate(i => window['fake-host'].liveState(i, {device_changes: 2, detected_changes: 2}, {cam1: 'starting'}), ids);
-        await expect(tile.getByRole('status').filter({hasText: 'Camera starting...'})).toBeVisible();
+        await expect(tile.getByRole('status')).toHaveText('Opening…');
         await page.evaluate(i => window['fake-host'].liveState(i, {device_changes: 2, detected_changes: 2}), ids);
         await expect(tile.getByRole('alert')).toHaveCount(0);
-        await expect(tile.getByRole('status').filter({hasText: 'Camera starting...'})).toHaveCount(0);
+        await expect(tile.getByRole('status')).toHaveCount(0);
         await page.waitForTimeout(1500);
         expect((await applies()).length, 'one change of the camera set: one request').toBe(before + 1);
     });
@@ -381,8 +391,8 @@ test('T-REQ-214 the USB link chip is next to the camera name, in the shared chip
         await page.evaluate(() => window['fake-host'].detect());
         await idle(page);
         const row = page.locator('.camera-item-row').first();
-        const chip = row.getByText('USB 3', {exact: true});
-        await expect(chip).toHaveAttribute('title', 'Connected at USB 3 speed (5 Gbit/s or more)');
+        const chip = row.getByText('USB 3.0', {exact: true});
+        await expect(chip).toHaveAttribute('title', 'Connected at USB 3.0 speed (5 Gbit/s or more)');
         await expect(chip).toHaveClass(/\binfo-chip\b/);
         const name = (await row.locator('.camera-row-name').boundingBox())!;
         const gear = (await row.locator('.camera-row-gear').boundingBox())!;
@@ -407,5 +417,125 @@ test('T-REQ-214 the USB link chip is next to the camera name, in the shared chip
         const hidden = await chip.evaluate(el => { const r = el.getBoundingClientRect();
             return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== el; });
         expect(hidden, 'the chip is on the hidden second line').toBe(true);
+    });
+});
+
+test('T-REQ-243 the row of a slow camera shows its rate in orange while it is slow; a camera with only dropped frames has no message', async () => {
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 3, rates: true}, async page => {
+        await page.evaluate(() => {
+            window['fake-host'].rate('cam0', {fps: 25.68, slow: true, dropped: 0});
+            window['fake-host'].rate('cam1', {fps: 30, slow: false, dropped: 12});
+        });   // cam2: no value yet
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+        await page.evaluate(() => window['fake-host'].liveState(['cam0', 'cam1', 'cam2']));
+        const message = (i: number) => page.locator('.camera-item-row').nth(i).locator('.camera-message');
+        await expect(message(0)).toHaveText('Only 25.7 of 30 fps. Try adding light.');
+        await expect(message(0)).toHaveAttribute('title', 'If more light does not help, this camera may not support 30 fps.');
+        await expect(message(0)).toHaveCSS('color', await colourOf(page, '--color-warning'));
+        for (const i of [1, 2]) await expect(message(i)).toHaveText('');
+        // the row reads the rate each 3 s
+        await page.evaluate(() => window['fake-host'].rate('cam0', {fps: 29.97, slow: false, dropped: 0}));
+        await expect(message(0), 'the camera is fast again').toHaveText('');
+    });
+});
+
+const INTEL = {number: 1, name: 'Intel xHCI'}, ASMEDIA = {number: 2, name: 'ASMedia xHCI'};
+const USB = {cam0: {...INTEL, port: 2}, cam1: {...INTEL, port: 2}, cam2: {...INTEL, port: 3}, cam3: {...ASMEDIA, port: 2}};
+
+test('T-REQ-244 the chip "Controller N": its tooltip names only the cameras on the same port of the same controller; it is disabled during a recording; a host with no USB route has no button', async () => {
+    const chips = (page: Page) => page.locator('.camera-item-row .camera-settings-line').getByText(/^Controller \d$/);
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 4, usb: USB, usbTree: true}, async page => {
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+        await expect(chips(page)).toHaveText(['Controller 1', 'Controller 1', 'Controller 1', 'Controller 2']);
+        const tooltips = (end: string) => [
+            `USB controller 1: Intel xHCI. Shares its PC port with Cam 1 · Camera 1. ${end}`,
+            `USB controller 1: Intel xHCI. Shares its PC port with Cam 0 · Camera 0. ${end}`,
+            `USB controller 1: Intel xHCI. No other camera shares its PC port. ${end}`,
+            `USB controller 2: ASMedia xHCI. No other camera shares its PC port. ${end}`];
+        for (const [i, title] of tooltips('Click to see all USB connections.').entries()) await expect(chips(page).nth(i)).toHaveAttribute('title', title);
+        await page.evaluate(() => window['fake-host'].record(true));
+        for (const [i, title] of tooltips('Stop the recording first').entries()) {
+            await expect(chips(page).nth(i)).toBeDisabled();
+            await expect(chips(page).nth(i)).toHaveAttribute('title', title);
+        }
+        await page.evaluate(() => window['fake-host'].record(false));
+        await chips(page).first().click();
+        await expect(page.getByRole('dialog', {name: 'USB connections'})).toBeVisible();
+        await expect(page.locator('.selected-camera-settings'), 'the click opens no settings').toHaveCount(0);
+    });
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 1, usb: USB}, async page => {
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+        await expect(chips(page)).toHaveCount(1);
+        await expect(page.getByRole('button', {name: 'Controller 1'})).toHaveCount(0);
+    });
+});
+
+const usbNode = (kind: string, fields: Partial<UsbNode> = {}): UsbNode =>
+    ({kind, name: null, number: null, link: null, camera: false, camera_id: null, problem: false, count: null, children: [], ...fields});
+const usbCamera = (id: string, link = 'USB 3') => usbNode('device', {name: `the device ${id}`, link, camera: true, camera_id: id});
+
+test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with a camera out of bandwidth is marked and its free ports are gray; it reads again at a plug; a failed request shows its text', async () => {
+    const tree = [
+        usbNode('controller', {name: 'Intel xHCI', number: 1, children: [
+            usbNode('hub', {name: 'Full hub', link: 'USB 3', children: [usbCamera('cam0'), usbCamera('cam1'), usbNode('free', {count: 2}),
+                usbNode('hub', {name: 'Inner hub', link: 'USB 2', children: [usbNode('free', {count: 1})]})]}),
+            usbNode('hub', {name: 'Other hub', link: 'USB 3', children: [usbNode('free', {count: 4})]}),
+            usbCamera('cam2', 'USB 2'), usbNode('free', {count: 3})]}),
+        usbNode('controller', {name: 'ASMedia xHCI', number: 2, children: [
+            usbNode('device', {name: 'Keyboard', link: 'USB 1'}), usbNode('device', {name: 'Unknown device', problem: true})]}),
+    ];
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 3, usb: USB, usbTree: true}, async page => {
+        const live = (changes: number, detected: number) => page.evaluate(([device_changes, detected_changes]) => window['fake-host'].liveState(['cam0', 'cam1', 'cam2'],
+            {device_changes, detected_changes}, {cam1: 'failed', cam2: 'failed'}, {
+                cam1: {stage: 'open', code: 'usb-bandwidth', reason: 'no bandwidth'}, cam2: {stage: 'open', code: 'camera-in-use', reason: 'in use'},
+            } as never), [changes, detected]);
+        await page.evaluate(nodes => window['fake-host'].usbNodes(nodes), tree);
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+        await live(0, 0);
+        await page.getByRole('button', {name: 'Controller 1'}).first().click();
+        const dialog = page.getByRole('dialog', {name: 'USB connections'});
+        const nodes = dialog.locator('.usb-tree-node');
+        // each box with its texts, in the order of the tree
+        await expect(nodes).toHaveText([
+            'Controller 1Intel xHCI',
+            'Full hubUSB 3.0Out of bandwidth', 'Cam 0 · Camera 0USB 3.0', 'Cam 1 · Camera 1USB 3.0USB port out of bandwidth. Try another PC port.', '2 free ports',
+            'Inner hubUSB 2.0', '1 free port',
+            'Other hubUSB 3.0', '4 free ports',
+            'Cam 2 · Camera 2USB 2.0In use by another program.', '3 free ports',
+            'Controller 2ASMedia xHCI', 'KeyboardUSB 1.0', 'Unknown deviceWindows cannot read this device. Plug it in again.',
+        ]);
+        const depth = (text: string) => nodes.filter({hasText: text}).evaluate(e => {
+            let n = 0;
+            for (let p = e.parentElement!.closest('.usb-tree-children'); p; p = p.parentElement!.closest('.usb-tree-children')) n++;
+            return n;
+        });
+        expect([await depth('Controller 1'), await depth('Full hub'), await depth('Inner hub'), await depth('1 free port')], 'the place in the tree').toEqual([0, 1, 2, 3]);
+        const marked = (name: string) => nodes.evaluateAll((all, c) => all.filter(e => e.classList.contains(c)).map(e => e.querySelector('.usb-tree-name')!.textContent), name);
+        expect(await marked('usb-tree-camera')).toEqual(['Cam 0 · Camera 0', 'Cam 1 · Camera 1', 'Cam 2 · Camera 2']);
+        expect(await marked('usb-tree-failed'), 'the inner hub is not on a PC port').toEqual(['Full hub', 'Cam 1 · Camera 1', 'Cam 2 · Camera 2', 'Unknown device']);
+        expect(await marked('usb-tree-no-room'), 'all that is in the full hub').toEqual(['Cam 0 · Camera 0', 'Cam 1 · Camera 1', '2 free ports', 'Inner hub', '1 free port']);
+        for (const text of ['2 free ports', '1 free port']) await expect(nodes.filter({hasText: text}), `${text}: gray`).toHaveCSS('color', await colourOf(page, '--color-text-muted'));
+        for (const text of ['4 free ports', '3 free ports']) await expect(nodes.filter({hasText: text}), `${text}: green`).toHaveCSS('color', await colourOf(page, '--color-success'));
+
+        // a plug: the tree is read again
+        await page.evaluate(all => window['fake-host'].usbNodes(all), [usbNode('controller', {name: 'Intel xHCI', number: 1, children: [usbNode('free', {count: 9})]})]);
+        await page.waitForTimeout(300);
+        await expect(nodes, 'no read with no change').toHaveCount(14);
+        await live(1, 0);
+        await expect(nodes).toHaveText(['Controller 1Intel xHCI', '9 free ports']);
+        await idle(page);
+
+        await page.evaluate(() => window['fake-host'].usbNodes(null));
+        await live(2, 1);
+        await expect(dialog.getByRole('alert')).toHaveText('Could not read the USB connections.');
+        await idle(page);
+        await page.evaluate(nodes => window['fake-host'].usbNodes(nodes), tree);
+        await live(3, 2);
+        await expect(nodes, 'the next read is good').toHaveCount(14);
+        await expect(dialog.getByRole('alert')).toHaveCount(0);
     });
 });

@@ -11,9 +11,3 @@ const locale = (file: string): Record<string, string> =>
 test('the English texts that the user ruled, to the character (ADR-F2KY, camera-requests.md 1.5a and 1.8)', () => {
     assert.equal(locale('en-english.json').audioNotAvailableYet, 'Audio recording is not available yet.');
 });
-
-test('T-CAP-165: the error line text in the three languages of the docs copies, with the numbers of English (22.2, Q900)', () => {
-    for (const file of ['es-espanol.json', 'zh-CN-zhongwen.json', 'ar-arabic.json']) {
-        assert.ok(locale(file).smallestSizeIs640x360?.includes('640 × 360'), `${file}: the error line`);
-    }
-});

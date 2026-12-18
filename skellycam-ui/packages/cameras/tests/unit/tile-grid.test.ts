@@ -38,7 +38,8 @@ test('T-PLAY-109 (D) a drop onto a tile swaps the two; a drop into free space mo
     assert.deepEqual(before, [tile('a', 0, 0), tile('b', 6, 0), tile('c', 0, 1)], 'the layout before the drag stays');
 });
 
-test('T-PLAY-109 (E) the row height fills the height, at least 30 pixels', () => {
+test('T-PLAY-109 (E) the row height fills the height in whole pixels, at least 30', () => {
     assert.equal(rowHeightFor(600, 2, [4, 4]), 298);
+    assert.equal(rowHeightFor(601, 2, [4, 4]), 298, 'not 298.5: a tile rounded up loses its bottom border');
     assert.equal(rowHeightFor(50, 3, [2, 2]), 30);
 });

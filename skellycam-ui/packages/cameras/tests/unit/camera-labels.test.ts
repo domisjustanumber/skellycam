@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { cameraLabel, failureParts, labelText, linkChip, shortCameraLabel } from '../../store/camera-labels.ts';
+import { HELP_KEYS, cameraLabel, failureMessage, labelText, linkChip, rowMessage, shortCameraLabel } from '../../store/camera-labels.ts';
 
 const en: Record<string, string> = JSON.parse(readFileSync(new URL('../../locales/en-english.json', import.meta.url), 'utf8'));
 
@@ -23,8 +23,8 @@ test('T-REQ-28 [U Q1368]: the tile label is "Cam <n> · <name>"; the label and t
     const text = labelText('camera a1b2 is failed', cameras);
     assert.equal(text, 'Camera 2 · Logitech C922 is failed');
     assert.ok(!/Cam \d/.test(text), 'an error text never shows "Cam <n>"');
-    const failure = failureParts({ stage: 'open', reason: 'camera a1b2 did not answer' }, cameras);
-    assert.ok(failure.reason!.startsWith('Camera 2 · '), 'the failure text keeps "Camera <n>"');
+    const failure = failureMessage({ stage: 'open', reason: 'camera a1b2 did not answer' }, 'failed', cameras);
+    assert.ok(failure.values.reason.startsWith('Camera 2 · '), 'the failure text keeps "Camera <n>"');
 });
 
 test('T-REQ-28: each known id becomes the label, and the word camera before it goes', () => {
@@ -79,9 +79,9 @@ test('T-REQ-59: linkChip gives the chip and the tooltip of 3.5', () => {
         const chip = linkChip(info);
         return chip && [en[chip.text], en[chip.tooltip]];
     };
-    assert.deepEqual(shown({ usbLink: 'USB 3' }), ['USB 3', 'Connected at USB 3 speed (5 Gbit/s or more)']);
-    assert.deepEqual(shown({ usbLink: 'USB 2' }), ['USB 2', 'Connected at USB 2 speed (480 Mbit/s)']);
-    assert.deepEqual(shown({ usbLink: 'USB 1' }), ['USB 1', 'Connected at USB 1 speed (12 Mbit/s or less)']);
+    assert.deepEqual(shown({ usbLink: 'USB 3' }), ['USB 3.0', 'Connected at USB 3.0 speed (5 Gbit/s or more)']);
+    assert.deepEqual(shown({ usbLink: 'USB 2' }), ['USB 2.0', 'Connected at USB 2.0 speed (480 Mbit/s)']);
+    assert.deepEqual(shown({ usbLink: 'USB 1' }), ['USB 1.0', 'Connected at USB 1.0 speed (12 Mbit/s or less)']);
     assert.deepEqual(shown({ usbLink: 'unknown' }), ['USB ?', 'SkellyCam could not read the USB link of this camera']);
     assert.deepEqual(shown({ usbLink: 'unknown', virtual: true }), ['virtual', 'A virtual camera: it has no USB link']);
     assert.deepEqual(shown({ virtual: true }), ['virtual', 'A virtual camera: it has no USB link']);
@@ -94,27 +94,71 @@ test('linkChip shows no chip for a detection with no usb_link (a server older th
 /** The English text of `key`, with its {{values}} (i18next with escapeValue false). */
 const say = (key: string, values: Record<string, string>) => en[key].replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k]);
 
-test('T-PRV-65: the parts of the failure text: a rate-low failure gives the two rates and the hint rate (G46F)', () => {
+/** The text of a failure on the screen, and the technical line of its tooltip. */
+const shownFailure = (failure: Parameters<typeof failureMessage>[0], state = 'failed') => {
+    const { key, values, technical } = failureMessage(failure, state, cameras);
+    return [say(key, values), technical && say('cameraFailedRow', technical)];
+};
+
+test('T-PRV-65: a rate-low failure tells the two rates; its help names the rate that the camera may not support', () => {
     const slow = { stage: 'rate check', code: 'rate-low', reason: 'camera c3c6 is slow', declared_fps: 30, measured_fps: 25.86 };
-    assert.deepEqual(failureParts(slow, cameras), { stage: 'rate check', rates: { declared: '30.00', measured: '25.86', hintFps: '30' } });
-    for (const [declared, hint] of [[30, '30'], [60, '60'], [29.97, '29.97'], [59.94, '59.94'], [29.970029, '29.97']] as const) {
-        assert.equal(failureParts({ ...slow, declared_fps: declared }, cameras).rates?.hintFps, hint, `the hint rate of ${declared}`);
+    assert.deepEqual(failureMessage(slow, 'failed', cameras), {
+        key: 'cameraIsSlow', values: { measured: '25.9', fps: '30' }, technical: { stage: 'rate check', reason: 'Camera 1 · USB Camera is slow.' },
+    });
+    for (const [declared, fps] of [[30, '30'], [60, '60'], [29.97, '29.97'], [59.94, '59.94'], [29.970029, '29.97']] as const) {
+        assert.equal(failureMessage({ ...slow, declared_fps: declared }, 'failed', cameras).values.fps, fps, `the rate text of ${declared}`);
     }
-    // the box of the owner of 2026-12-08: the title line, the two facts, one blank line, the hint
-    const r = failureParts(slow, cameras).rates!;
-    assert.deepEqual([say('cameraFailedTitle', { stage: 'rate check' }), say('declaredFps', { fps: r.declared }), say('measuredFps', { fps: r.measured }),
-        say('addLightOrRate', { fps: r.hintFps })], ['Failed rate check', 'Declared: 30.00 fps', 'Measured: 25.86 fps',
-        'Adding more light may help, else this camera may not support 30 fps.']);
-    // the row of the camera list: one line
-    assert.equal(`${say('cameraFailedRow', { stage: 'rate check', reason: say('rateFacts', r) })} ${say('addLightOrRate', { fps: r.hintFps })}`,
-        'Failed rate check: declared 30.00 fps, measured 25.86 fps. Adding more light may help, else this camera may not support 30 fps.');
+    assert.deepEqual(shownFailure(slow), ['Only 25.9 of 30 fps. Try adding light.', 'Failed rate check: Camera 1 · USB Camera is slow.']);
+    assert.ok(HELP_KEYS.has('cameraIsSlow'));
+    assert.equal(say('cameraIsSlowHelp', { fps: '30' }), 'If more light does not help, this camera may not support 30 fps.');
 });
 
-test('T-PRV-65: another failure, and a rate-low failure without the two rates, give the stage and the reason with a full stop', () => {
-    assert.deepEqual(failureParts({ stage: 'open', reason: 'camera 0a1b did not answer' }, cameras),
-        { stage: 'open', reason: 'Camera 5 · Kiyo Pro did not answer.' }, 'the camera label; a full stop');
-    assert.deepEqual(failureParts({ stage: 'rate check', code: 'rate-low', reason: 'too slow.' }, cameras),
-        { stage: 'rate check', reason: 'too slow.' }, 'no rates: the reason; no second full stop');
-    assert.deepEqual(failureParts({ stage: 'rate check', code: 'rate-high', reason: 'too fast', declared_fps: 30, measured_fps: 40 }, cameras),
-        { stage: 'rate check', reason: 'too fast.' }, 'only rate-low gives the rates');
+test('T-PRV-65: a failure with no text of its own, and a rate failure without the two rates, give the reason with a full stop', () => {
+    assert.deepEqual(shownFailure({ stage: 'open', reason: 'camera 0a1b did not answer' }),
+        ['Camera failed: Camera 5 · Kiyo Pro did not answer.', 'Failed open: Camera 5 · Kiyo Pro did not answer.'], 'the camera label; a full stop');
+    for (const code of ['rate-low', 'rate-high']) {
+        assert.deepEqual(shownFailure({ stage: 'rate check', code, reason: 'too slow.' }),
+            ['Camera failed: too slow.', 'Failed rate check: too slow.'], 'no rates: the reason; no second full stop');
+    }
+});
+
+test('T-REQ-236: failureMessage gives each failure code its one text, to the character, and its reason for the tooltip', () => {
+    const texts: Record<string, string> = {
+        'camera-in-use': 'In use by another program.',
+        stalled: 'Images stopped sending.',
+        'device-removed': 'Camera unplugged.',
+        'not-found': 'Camera not found.',
+        'usb-bandwidth': 'USB port out of bandwidth. Try another PC port.',
+        'no-mode': 'Not supported. Try another resolution.',
+        'not-ready': 'Camera took too long to start.',
+        'first-frame-timeout': 'Camera opened but sent no image.',
+        hung: 'Camera stopped responding.',
+        'process-ended': 'Camera stopped unexpectedly.',
+        'previous-process-alive': 'Did not close properly. Restart the app.',
+        'not-killed': 'Did not close properly. Restart the app.',
+        'disk-stall': 'Disk is too slow to record this camera.',
+        'control-failed': 'Camera refused its settings.',
+    };
+    for (const [code, text] of Object.entries(texts)) {
+        assert.deepEqual(shownFailure({ stage: 'streaming', code, reason: 'camera 0a1b: 0x80070005' }),
+            [text, 'Failed streaming: Camera 5 · Kiyo Pro: 0x80070005.'], code);
+    }
+    assert.deepEqual(shownFailure({ stage: 'rate check', code: 'rate-high', reason: 'too fast', declared_fps: 30, measured_fps: 40.04 }),
+        ['Camera is too fast: 40.0 fps instead of 30.', 'Failed rate check: too fast.']);
+    // below-floor has two causes: no usable size, or a usable size with no usable rate
+    assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode of 1280x720 or more' })[0], 'Resolution too low. Needs 720p and up.');
+    assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode at 30 fps' })[0], 'No 30 fps mode. Try a lower resolution.');
+    // no failure object: the server state, and no technical line
+    assert.deepEqual(shownFailure(undefined, 'dead'), ['Camera stopped unexpectedly.', undefined]);
+    assert.deepEqual(shownFailure(undefined, 'failed'), ['Failed', undefined]);
+    // the texts with more advice in the tooltip
+    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'usbBandwidth']);
+    assert.equal(en.usbBandwidthHelp, 'The cameras that share this port need more data than it can carry. A lower resolution may also help. If another port does not help, try one on another controller.');
+    assert.equal(en.cameraHungHelp, 'Unplug it and plug it in again, or restart the app.');
+});
+
+test('T-REQ-237: a message under a camera has 90 characters or less; a longer text ends with "…"', () => {
+    assert.equal(rowMessage('a'.repeat(90)), 'a'.repeat(90));
+    assert.equal(rowMessage('a'.repeat(91)), `${'a'.repeat(89)}…`);
+    assert.equal(rowMessage(`${'a'.repeat(88)} ${'b'.repeat(9)}`), `${'a'.repeat(88)}…`, 'no space before the "…"');
 });

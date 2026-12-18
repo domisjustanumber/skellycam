@@ -158,7 +158,7 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
         await page.setViewportSize({width: 1280, height: 800});
         await start(page, {cameras: 4, can60: false});
         await page.evaluate(() => window['camera-list'].addLight('cam1'));
-        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);   // plain text in the message slot (ADR-8Y9N)
+        await expect(page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'})).toHaveCount(1);   // plain text in the message slot (ADR-8Y9N)
         await page.mouse.move(1270, 790);   // no row is hovered
         const {rows, warning} = await rowStyles(page);
         expect(rows.length, 'four rows').toBe(4);
@@ -195,7 +195,7 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
         }
         expect(faults, 'the faults of the row styles').toEqual([]);
         // A problem message is plain text in the warning colour, not in a box (ADR-8Y9N, Dom 2026-12-17).
-        const message = await page.locator('.camera-message', {hasText: 'Add light'}).evaluate(e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderTopWidth}));
+        const message = await page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'}).evaluate(e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderTopWidth}));
         expect(message.color, 'a problem is orange').toBe(warning);
         expect(message.border, 'the message has no box').toBe('0px');
     });
@@ -215,11 +215,11 @@ test('T-REQ-234 (ADR-8Y9N): a message of a camera or of the list comes and goes 
         await page.evaluate(() => window['camera-list'].liveStatus({}));
         const before = await places();
         await page.evaluate(() => window['camera-list'].addLight('cam1'));
-        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);
+        await expect(page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'})).toHaveCount(1);
         expect(await places(), 'a message of a camera moves no row').toEqual(before);
         // a focus warning and a tick and untick share the one line (Dom, 2026-12-17: rows bounced at a tick)
         await page.evaluate(() => window['camera-list'].liveStatus({cam0: {warnings: [{kind: 'control_change_failed', control: 'focus', camera_ids: ['cam0'], text: 'x'}]}}));
-        await expect(rows.nth(0).locator('.camera-message', {hasText: 'Focus not set'})).toHaveCount(1);
+        await expect(rows.nth(0).locator('.camera-message', {hasText: 'Could not set the focus.'})).toHaveCount(1);
         expect(await places(), 'a focus warning moves no row').toEqual(before);
         await page.evaluate(() => window['camera-list'].liveStatus({}));
         await page.evaluate(() => window['camera-list'].holdApplies());   // the ticks wait, so "Opening…" and "Closing…" show

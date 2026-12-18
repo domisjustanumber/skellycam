@@ -1,17 +1,15 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
 import { cameraDesiredConfigUpdated, configCopiedToAll } from '../store/cameras-slice.ts';
-import { applyCameraSettings, desiredConfigsSet, resetCameraSettings, searchExposure } from '../store/cameras-thunks.ts';
-import { settingsLock, settingsRequest } from '../store/camera-updates.ts';
+import { applyCameraSettings, resetCameraSettings, searchExposure } from '../store/cameras-thunks.ts';
+import { settingsLock } from '../store/camera-updates.ts';
 import { searchBlocked, serverStatusOf } from '../store/exposure-row.ts';
 import { useTranslation } from 'react-i18next';
 import { selectCameras, selectIsLoading } from '../store/cameras-selectors.ts';
-import {ButtonSm, IconButton, NameDropdownSelector, SegmentedControl, ValueSelector, SubactionHeader} from '@skellycam/style';
-import { areConfigsEqual, type Camera, type CameraConfig, type ExposureMode, type RotationValue, ROTATION_OPTIONS, ROTATION_DEGREE_LABELS } from '../store/cameras-types.ts';
-import { TrackingNote } from '../camera-config-panel/TrackingNote.tsx';
-import { trackingLimited } from '../store/resolution-floor.ts';
+import {ButtonSm, IconButton, NameDropdownSelector, SegmentedControl} from '@skellycam/style';
+import { type Camera, type CameraConfig, type ExposureMode, type RotationValue, ROTATION_OPTIONS, ROTATION_DEGREE_LABELS } from '../store/cameras-types.ts';
 import { CameraConfigControl } from '../camera-config-panel/CameraConfigControl.tsx';
-import { controlRow, type ControlName } from '../store/control-row.ts';
+import { controlRow, exposureSlider, focusMode, manualExposure, manualFocus } from '../store/control-row.ts';
 
 interface CameraGridSettingsModalProps {
     camera: Camera;
@@ -20,13 +18,9 @@ interface CameraGridSettingsModalProps {
 }
 
 const PRESET_RESOLUTIONS = [
-    { width: 640, height: 480, label: '640 × 480' },
     { width: 1280, height: 720, label: '1280 × 720' },
     { width: 1920, height: 1080, label: '1920 × 1080' },
 ];
-
-const EXPOSURE_MIN = -13;
-const EXPOSURE_MAX = -5;
 
 const resolutionLabel = (config: CameraConfig): string => {
     const preset = PRESET_RESOLUTIONS.find(
@@ -41,11 +35,11 @@ const Row:React.FC<{ label: string; indent?: boolean; children: React.ReactNode 
     children,
 }) => (
     <div
-        className="text-input-container gap-1 p-1 br-1 flex justify-content-space-between items-center"
+        className={`text-input-container gap-1 p-1 br-1 flex justify-content-space-between ${indent ? 'items-start' : 'items-center'}`}
         // style={{ paddingLeft: indent ? '1.5rem' : undefined }}
     >
         <p
-            className="settings-row-label text md text-gray text-nowrap flex items-center gap-1"
+            className={`settings-row-label text md text-gray text-nowrap flex items-center gap-1 ${indent ? 'camera-control-line' : ''}`}
         >
             {indent && <span className="icon icon-size-20 subcat-icon"></span>}
             {label}
@@ -74,17 +68,10 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const isLoading = useAppSelector(selectIsLoading);
     const applyingIds = useAppSelector(state => state.cameras.applyingIds);
     const [askResetAll, setAskResetAll] = useState(false);
-    // 1.8a [U Q1457]: the other desired configs from before the first copy; the close puts them back if not sent
-    const beforeCopy = useRef<Record<string, CameraConfig> | null>(null);
     const otherCamerasCount = allCameras.length - 1;
     const [pos, setPos] = useState(initialPos);
     const dragRef = useRef<{ startX: number; startY: number; startTop: number; startLeft: number } | null>(null);
     const modalRef = useRef<HTMLDivElement>(null);
-    const trackingNoteId = useId();
-
-    useEffect(() => () => {
-        if (beforeCopy.current) dispatch(desiredConfigsSet(beforeCopy.current));  // no request at the close
-    }, [dispatch]);
 
     useEffect(() => {
         const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -94,7 +81,10 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
-            if (modalRef.current && !modalRef.current.contains(e.target as Node)) onClose();
+            if (!modalRef.current || modalRef.current.contains(e.target as Node)) return;
+            // a typed value goes at the blur, and a field that goes away with the box gives none
+            if (modalRef.current.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+            onClose();
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -133,19 +123,33 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const hasHeldValue = config.exposure_found_at_fps != null;
     const server = serverStatusOf(groups, camera.id);
     const noManualExposure = (server?.warnings ?? []).some(item => item.kind === 'no_manual_exposure');
-    // the focus and gain rows (camera-requests.md 1.8): the range of the live status; gain follows the exposure mode
+    // the sliders (camera-requests.md 1.8): the range of the live status; exposure and gain have one mode
+    const controls = server?.controls;
     const applied = groups.find(group => camera.id in group.configs)?.configs[camera.id];
-    const controlRowOf = (name: ControlName) => controlRow(name, server?.controls?.[name] ?? undefined, config,
-                                                           camera.connectionStatus === 'connected', isRecording, applied);
-    const controlRows = (['focus', 'gain'] as const).map(name => ({ name, row: controlRowOf(name) }));
+    const controlRowOf = (name: 'focus' | 'gain') => controlRow(name, controls?.[name] ?? undefined, config,
+                                                               camera.connectionStatus === 'connected', isRecording);
+    const gainRow = controlRowOf('gain');
+    const focusRow = controlRowOf('focus');
+    const focusBy = focusMode(controls?.focus, config, applied);
+    // a mode that the camera does not have is not offered; the mode that is set always shows
+    const cameraDecides = { value: 'CAMERA', label: t('cameraDecides') };
+    const exposureModes = [{ value: 'AUTO', label: t('auto') }, { value: 'MANUAL', label: t('manualMode') },
+                           ...(controls?.exposure?.auto_supported !== false || config.exposure_mode === 'CAMERA' ? [cameraDecides] : [])];
+    const focusModes = [{ value: 'MANUAL', label: t('manualMode') },
+                        ...(controls?.focus?.auto_supported || focusBy === 'CAMERA' ? [cameraDecides] : [])];
     // the link is off with no stream, in a take, and while a camera starts, waits or searches (1.5: else 409)
     const canSearch = connectedCameraIds.includes(camera.id) && !isRecording && !searchBlocked(groups);
-    // 1.8a, 1.8b: the lock of this camera; "Update Settings" and "Reset all" need no recording and no request in work
+    // 1.8a, 1.8b: the lock of this camera; "Reset all" needs no recording and no request in work
     const lock = settingsLock(camera, isRecording, isLoading, applyingIds);
     const groupLocked = isRecording || isLoading;
-    const appliedConfigs = Object.assign({}, ...groups.map(group => group.configs)) as Record<string, CameraConfig>;
-    const canUpdate = !groupLocked && settingsRequest(allCameras, appliedConfigs, undefined, (a, d) => !areConfigsEqual(a, d)) !== null;
-    const exposureShown = Math.max(EXPOSURE_MIN, Math.min(EXPOSURE_MAX, config.exposure ?? -7));
+    const handleExposureMode = (mode: string) => {
+        if (mode === config.exposure_mode) return;
+        // a change to Auto starts the exposure and gain search on the open camera (1.2 (c))
+        handleConfigChange(mode === 'MANUAL' ? manualExposure(controls, config.exposure) : { exposure_mode: mode as ExposureMode });
+    };
+    const handleFocusMode = (mode: string) => {
+        if (mode !== focusBy) handleConfigChange(mode === 'CAMERA' ? { focus: 'auto' } : manualFocus(controls?.focus));
+    };
 
     return (
    
@@ -177,8 +181,8 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               disabled={lock !== null}
               onClick={() => {
                 if (otherCamerasCount === 0) return;
-                beforeCopy.current ??= Object.fromEntries(allCameras.filter(c => c.id !== camera.id).map(c => [c.id, c.desiredConfig]));
                 dispatch(configCopiedToAll(camera.id));
+                void dispatch(applyCameraSettings(allCameras.filter(c => c.id !== camera.id).map(c => c.id)));
               }}
             />
        
@@ -205,13 +209,12 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
             />
           </Row>
 
-          {/* Resolution; the note below 1280x720 of windows-capture.md 22.2 (Q888) */}
+          {/* Resolution: only sizes at the floor of windows-capture.md 22.2 */}
           <Row label="Resolution">
             <NameDropdownSelector
               fitWidest
               options={PRESET_RESOLUTIONS.map((p) => p.label)}
               initialValue={resolutionLabel(config)}
-              describedBy={trackingLimited(config.resolution.width, config.resolution.height) ? trackingNoteId : undefined}
               onChange={(label) => {
                 const preset = PRESET_RESOLUTIONS.find(
                   (p) => p.label === label,
@@ -223,69 +226,71 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               }}
             />
           </Row>
-          <TrackingNote id={trackingNoteId} width={config.resolution.width} height={config.resolution.height} />
 
-          {/* Exposure mode; a camera with no manual exposure has no mode choice (1.9) */}
-          <Row label="Exposure">
+          {/* One mode for exposure and gain; a camera with no manual exposure has no mode choice (1.9) */}
+          <Row label={t('exposureAndGain')}>
             {noManualExposure ? (
               <p className="text sm text-gray">{t('noManualExposure')}</p>
             ) : (
-            <NameDropdownSelector
-              fitWidest
-              options={["Manual", "Auto"]}
-              initialValue={
-                config.exposure_mode === "MANUAL" ? "Manual" : "Auto"
-              }
-              onChange={(v) =>
-                handleConfigChange({
-                  exposure_mode: (v === "Manual"
-                    ? "MANUAL"
-                    : "AUTO") as ExposureMode,
-                })
-              }
-            />
+              <div className="camera-control-width">
+                <NameDropdownSelector fitWidest ariaLabel={t('exposureAndGain')} options={exposureModes}
+                                      initialValue={config.exposure_mode} onChange={handleExposureMode} />
+              </div>
             )}
           </Row>
           </Lockable>
 
-          {/* Auto: the held value and the search for this camera only (camera-requests.md 1.8) [Q2, B9] */}
+          {/* Auto and Camera decides: the same rows with no slider. Auto: a new search for this camera only (camera-requests.md 1.8) */}
           {!isManual && !noManualExposure && (
-            <Row label={hasHeldValue ? t('exposureAutoValue', { value: config.exposure }) : t('exposureAutoNoValue')} indent>
-              <ButtonSm
-                text={hasHeldValue ? t('searchExposureAgain') : t('searchExposure')}
-                buttonType={canSearch ? "" : "disabled"}
-                onClick={() => { if (canSearch) dispatch(searchExposure([camera.id])); }}
-              />
+            <Row label={t('exposureLabel')} indent>
+              <CameraConfigControl label={t('exposureLabel')} row={{ kind: 'value', value: controls?.exposure?.value ?? (hasHeldValue ? config.exposure : null) }}>
+                {config.exposure_mode === 'AUTO' && (
+                  <ButtonSm
+                    text={hasHeldValue ? t('searchExposureAgain') : t('searchExposure')}
+                    buttonType={canSearch ? "" : "disabled"}
+                    onClick={() => { if (canSearch) dispatch(searchExposure([camera.id])); }}
+                  />
+                )}
+              </CameraConfigControl>
+            </Row>
+          )}
+          {!isManual && controls?.gain?.value != null && (
+            <Row label={t('gain')} indent>
+              <CameraConfigControl label={t('gain')} row={{ kind: 'value', value: controls.gain.value }} />
             </Row>
           )}
 
           <Lockable locked={lock !== null}>
-          {/* Exposure value — only when manual; it sends at a click of minus or plus, Enter or blur (1.8a) */}
-          {isManual && (
-            
-            <Row label="Change exposure" indent>
-              <ValueSelector
-                value={exposureShown}
-                min={EXPOSURE_MIN}
-                max={EXPOSURE_MAX}
-                unit=""
-                // The field reports a typed value only at Enter or blur; 1.8a: a commit of the shown value sends nothing
-                onCommit={(v) => { if (v !== exposureShown) handleConfigChange({ exposure: v }); }}
-              />
+          {/* The sliders send at the release (1.8a) */}
+          {isManual && !noManualExposure && (
+            <Row label={t('exposureLabel')} indent>
+              <CameraConfigControl label={t('exposureLabel')} row={exposureSlider(controls?.exposure, config.exposure ?? -7)}
+                                   onCommit={(v) => handleConfigChange({ exposure: v })} />
             </Row>
           )}
-          
-          {/* Focus and gain, after the exposure rows; no auto focus of the app (camera-requests.md 1.8) */}
-          {controlRows.map(({ name, row }) => row.kind !== 'hidden' && (
-            <Row key={name} label={t(name)}>
-              <CameraConfigControl label={t(name)} row={row} onCommit={(v) => handleConfigChange({ [name]: v })}
-                                   onBackToAuto={() => handleConfigChange({ focus: 'auto' })} />
+          {gainRow.kind !== 'hidden' && (
+            <Row label={t('gain')} indent>
+              <CameraConfigControl label={t('gain')} row={gainRow} onCommit={(v) => handleConfigChange({ gain: v })} />
             </Row>
-          ))}
+          )}
+
+          {focusRow.kind !== 'hidden' && (
+            <Row label={t('focus')}>
+              {focusRow.kind === 'slider'
+                ? <div className="camera-control-width">
+                    <NameDropdownSelector fitWidest ariaLabel={t('focus')} options={focusModes} initialValue={focusBy} onChange={handleFocusMode} />
+                  </div>
+                : <CameraConfigControl label={t('focus')} row={focusRow} />}
+            </Row>
+          )}
+          {focusRow.kind === 'slider' && (
+            <Row label={t('focus')} indent>
+              <CameraConfigControl label={t('focus')} row={focusBy === 'MANUAL' ? focusRow : { kind: 'value', value: controls?.focus?.value }} onCommit={(v) => handleConfigChange({ focus: v })} />
+            </Row>
+          )}
           </Lockable>
 
-          {/* Footer: "Update Settings" sends the cameras that "Copy to N others" prepared; Reset of this camera and of
-              all cameras (camera-requests.md 1.8a) [U Q1433, Q1436] */}
+          {/* Footer: Reset of this camera and of all cameras (camera-requests.md 1.8a) [U Q1433, Q1436] */}
           <div className="camera-settings-footer flex flex-row gap-1 pt-1">
             <IconButton
               icon="clear-icon"
@@ -300,21 +305,13 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
               disabled={lock !== null}
               onClick={() => void dispatch(resetCameraSettings([camera.id]))}
             />
-            <ButtonSm
-              text="Update Settings"
-              buttonType="accent"
-              className="flex-1"
-              disabled={!canUpdate}
-              onClick={() => { beforeCopy.current = null; void dispatch(applyCameraSettings()); }}
-              title={t('updateSettingsTooltip')}
-            />
           </div>
           {askResetAll && (
             <div className="reset-all-question flex flex-row flex-wrap items-center gap-1 p-1">
               <p className="text sm text-gray flex-1 text-wrap">{t('resetAllQuestion')}</p>
               <ButtonSm text={t('cancel')} onClick={() => setAskResetAll(false)} />
               <ButtonSm text={t('resetCamera')} disabled={groupLocked} className="btn-danger"
-                        onClick={() => { setAskResetAll(false); beforeCopy.current = null; void dispatch(resetCameraSettings()); }} />
+                        onClick={() => { setAskResetAll(false); void dispatch(resetCameraSettings()); }} />
             </div>
           )}
           </div>
