@@ -1,6 +1,6 @@
 # Y1K9 — Decisions of the user on the live view
 
-**Status:** accepted, 2026-12-18 (user).
+**Status:** absorbed into [`specs/camera-requests.md#18c-the-live-view-of-2026-12-18`](../../specs/camera-requests.md#18c-the-live-view-of-2026-12-18), [`specs/camera-requests.md#35-what-the-label-shows`](../../specs/camera-requests.md#35-what-the-label-shows), [`specs/camera-requests.md#38-the-usb-controller-and-the-usb-connections`](../../specs/camera-requests.md#38-the-usb-controller-and-the-usb-connections), [`specs/preview.md#64-the-one-measurement-of-a-camera-rate-2026-12-18`](../../specs/preview.md#64-the-one-measurement-of-a-camera-rate-2026-12-18), [`specs/preview-4b.md#58-the-frame-rate-viewer-a7-p4-q3`](../../specs/preview-4b.md#58-the-frame-rate-viewer-a7-p4-q3), [`specs/preview-4b.md#511-the-live-tile-since-2026-12-18`](../../specs/preview-4b.md#511-the-live-tile-since-2026-12-18), [`specs/shared-packages.md#53-skellycamcameras-u-4-u-9-p-7`](../../specs/shared-packages.md#53-skellycamcameras-u-4-u-9-p-7), [`specs/windows-capture.md#222-rules-of-step-3b`](../../specs/windows-capture.md#222-rules-of-step-3b), 2026-12-18 (commit to dom/live-view-fixes; was accepted, 2026-12-18 (user)).
 
 ## Decision
 
