@@ -879,7 +879,7 @@ The user decided the split [Q9]:
   about each frame. 30 fps is the frame rate of the cameras of the user, and his floor: "we will
   not be doing anything lower than 30fps". T-PRV-51.
 - **60 fps: the inside counts only.** The ready messages that the server counts and the draw count
-  of the product. The UI offers 60 fps only when each ticked camera passed a real 60 fps check
+  of the product. The UI offers each rate of the connected cameras ([req 2.5])
   (`specs/camera-requests.md`). T-PRV-52.
 
 The capture times of the observer and the frame times of the cameras are not in step. Thus at

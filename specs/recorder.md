@@ -1961,7 +1961,9 @@ fix. The body marks each one [agent n]. Items of the first draft that are now de
     apply request, which is the camera number of the camera list of the UI
     ([`camera-requests.md`](camera-requests.md) 8.1; changed on 2026-11-20, H6 of
     [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md)).
-20. The nominal rate: `fps_num/fps_den` from Media Foundation; for OpenCV, a float rate within 0.01
+20. The nominal rate: `fps_num/fps_den` from Media Foundation. A camera can give its rate as 10^7 over its frame time
+    in 100 ns units, for example 10000000/83333. Then `num` is above 2^20, and the take gets the whole rate, or the
+    multiple of 1000/1001, with the same frame time in these units: 120/1 ([ADR-G4C0](../decisions/entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) item 10). For OpenCV, a float rate within 0.01
     of 30000/1001 or 60000/1001 gives that fraction, and each other rate gives its value in
     thousandths, reduced.
 21. The placeholder is built by hand: one DQT of 1s, a DC table of two codes, an AC table of one code

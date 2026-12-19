@@ -11,7 +11,7 @@ spec for each key, value, check name and code that certify reads. A later ruling
 accepts seven recommendations of draft 2, computes the V4L2 layout for 32-bit systems too, makes
 certify try each macOS approach for exposure and JPEG, and lets the apply request answer before the
 exposure search ends. A cross-spec review then made the camera requests spec the owner of the exposure
-search, the 60 fps fall back and the USB link lookup, and the certify spec the owner of the check names
+search, the frame rate rules and the USB link lookup, and the certify spec the owner of the check names
 and of the record of checked models; this spec now points to them and keeps only what is specific to
 V4L2 and AVFoundation. The macOS controls follow the widest working route (4.4.6) [U].
 
@@ -64,8 +64,7 @@ Marks:
 - **[req x.y]**: section x.y of [`camera-requests.md`](camera-requests.md) (the camera requests spec).
   It owns the exposure search (its
   algorithm, its states and their order, its field and endpoint names, its time limit), the slow-camera
-  texts, the 60 fps rule and the USB link lookup [U]. This spec points to it. Rule 10 of YR30 changes the 60 fps rule
-  of [req 2.4] in its own lane (4.9).
+  texts, the 60 fps rule and the USB link lookup [U]. This spec points to it. [req 2.4] builds rule 10 of YR30 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).
 - **[R file]**: a research file on branch `dom/research` (commit 56d2b907d). These files are not on
   this branch. "xplat" is `research/usb_cameras/docs/xplat_capture_plan.md`; "stack" is
   `research/usb_cameras/docs/capture_stack_options_plan.md`; "macctl" is
@@ -1186,9 +1185,7 @@ What is specific to V4L2 and AVFoundation:
    (`declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light`); the failure
    object may also carry `declared_fps` and `measured_fps` as numbers [A]. A `too_slow` camera has
    `failure: null` [W 8.4]; its row text is the sentence of [req 1.5a].
-6. The 60 fps rule is rule 10 of YR30 (4.9): a camera that cannot hold 60 fps fails, and the other cameras run at
-   60 fps. [req 2.4] keeps its fall back until the 60 fps lane changes it ([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7); this spec does not
-   depend on it.
+6. A camera that cannot hold its rate fails, and the other cameras run at the rate ([req 2.4], rule 10 of YR30) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).
 
 Changes for Media Foundation: the same rules [U], applied in
 [`windows-capture.md`](windows-capture.md); the note of 2026-11-20 at its top names the sections and
@@ -1582,12 +1579,11 @@ about Linux and macOS in this section is [NV] until a certify report gives it.
   | A failed focus or gain set [YR30 4] | the camera goes on; the warning `control_change_failed` | of today |
   | `rate-low` in `MANUAL`, `too_slow` in `AUTO` [YR30 7] | as on Windows | "Camera is slow. Try adding more light" |
   | `rate-high` [YR30 7] | as on Windows | its own text of [req 1.5a] |
-  | A 60 fps request that the camera cannot hold [YR30 10] | the camera fails; the other cameras run at 60 fps | "This camera cannot hold 60 fps. Pick 30 fps or add light." |
+  | A 60 fps request that the camera cannot hold [YR30 10] | the camera fails; the other cameras run at 60 fps | "Only 29.7 of 60 fps. Add light or pick a lower fps." |
   | `no-native-jpeg`, `no-manual-exposure` (4.5 item 3) | `failed` with its error; a new try at each open | the text of the table of app texts |
   | Each other failure, for example `usb-bandwidth`, `no-mode`, `open-failed`, `stream-error`, `format-changed`, `not-ready`, `camera-in-use` [YR30 4] | `failed` with the error of today; a new try at each open | of today |
 
-  Rule 10 of YR30 replaces the fall back to 30 fps of [req 2.4]. Until the 60 fps lane changes [req 2.4],
-  that section stays as it is; this spec does not depend on the fall back.
+  [req 2.4] builds rule 10 of YR30: no group goes to 30 fps by itself.
 
   On Linux and macOS the source reads the "before" values only after the first frame (4.3.2 step 9, 4.4.2). Thus a
   close after `first-frame-timeout` has no "before" value and writes no control.
@@ -1963,9 +1959,7 @@ Order of the lanes:
   not in the base.
 - L5 comes after L2 and L3.
 - L9 comes last, after each other lane.
-- The 60 fps lane of YR30 rule 10 is not a lane of this spec. It changes [req 2.4]. Rule 7 of [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) replaces
-  its place in YR30 rule 11: it no longer waits for the real-camera tests of the user. For now it only keeps 60 fps
-  off in the UI (ADR-JHK0 rule 8).
+- Rule 10 of YR30 is built ([req 2.4]) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). It is not a lane of this spec.
 
 The checks that `catalog.py` marks as not built at the base, and their lane. Each check that the turn-on of
 [cert 11.3] needs is in a lane before the first visit:

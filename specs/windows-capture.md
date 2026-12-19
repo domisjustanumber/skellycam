@@ -21,8 +21,8 @@ T-CAP-10, T-CAP-35 and T-CAP-85 are replaced by T-REC-41 to T-REC-44 of [`record
 Note of 2026-11-20 (exposure on each source, one frame rate, the USB link, [ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md),
 [ADR-JK79](../decisions/entries/JK79-exposure-search-at-each-open-and-camera-requests.md), [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md),
 [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md)): the user ruled that the camera's own auto exposure is never a mode, on Windows too.
-[`camera-requests.md`](camera-requests.md) owns the exposure search (its algorithm, its states, its names and its limits), the 60 fps
-fall back and the USB link lookup. [`unix-capture.md`](unix-capture.md) owns the failure codes, the diagnostics keys, the restore of
+[`camera-requests.md`](camera-requests.md) owns the exposure search (its algorithm, its states, its names and its limits), the frame
+rate rules and the USB link lookup. [`unix-capture.md`](unix-capture.md) owns the failure codes, the diagnostics keys, the restore of
 the controls at the close and the main-process stall watch. Their changes to this spec are applied in
 sections 1.3, 3, 4.3, 6.6, 6.7, 6.9, 7.1, 7.5, 8.1 to 8.4, 9.1, 9.3, 9.4, 9.5, 10.1, 10.4, 11.1 to
 11.3, 11.5, 12, 14.1, 16.2, 16.3, 16.5, 16.6 and 20. They replace D29, the text of 10.4 and the
@@ -760,11 +760,9 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
 - **Auto rate** [D16]: a requested rate of -1 or 0 means 30 fps if the camera has 30 in MJPG at the
   requested size, else the highest rate that it has there. No region rule. Only the modes at the
   floor or above count [U11]. Because 29.97 counts as 30, a camera with 29.97 and 60 but no 30 at
-  the size gets 29.97 [agent 57]. The UI does not send the auto rate. It writes one rate, 30 or 60, to
+  the size gets 29.97 [agent 57]. The UI does not send the auto rate. It writes one rate to
   each camera ([`camera-requests.md`](camera-requests.md) 2.2). The API keeps -1 and 0 for other consumers.
-- **Fall back to 30 fps**: a request whose group rate is 60 fps falls back to the configs from before
-  the request, one time, when a selected camera fails at `set mode` or `rate check`, or when a camera
-  in `AUTO` finds no exposure that keeps 60 fps or fails the check after its search
+- **No fall back** [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): a camera that cannot hold the rate fails, and the group never changes its rate by itself
   ([`camera-requests.md`](camera-requests.md) 2.4).
 - **Stored rate** [D17]: the config stores the mode rate, so -1 becomes the real rate.
 - **Tolerance** [D17]: frame rates compare with a relative tolerance of 0.0001
@@ -931,7 +929,7 @@ Rules of this spec:
     replug (`released_camera_ids`, item 18), and a camera that an apply opens now (`opening_camera_ids`, item 17).
     A held camera whose stored modes pass
     item 6 keeps them, because a copy activates nothing: a `failed` camera that stays plugged in keeps its
-    60 fps modes, so the rate choice of 2.5 of `camera-requests.md` does not drop the group to 30 fps. A held
+    60 fps modes, so it can still use the chosen rate (2.5 of `camera-requests.md`). A held
     camera with no such modes is listed with `modes_read` false and `needs_detect` true. Its modes are read only
     by a Detect or by "Update Cameras", and never while it is in `hung_camera_ids` (items 17, 19). The
     detection of an apply request uses the same hold (item 19) [U Q1158]. Thus a wedged Kiyo Pro that drops off
@@ -999,15 +997,7 @@ Rules of this spec:
     to 20 s, when that detection meets a hung camera; this is an estimate, not a measurement. Under the lock it puts its selected cameras in
     `opening_camera_ids` until it ends (an exit of each kind). Thus no camera opens while a detection runs, and each
     later detection holds the cameras that the apply opens. An apply that waited for the lock checks the stored
-    result under the lock, so it uses the result of the detection that it waited for. A fall back of 2.4
-    ([`camera-requests.md`](camera-requests.md) 2.4a) never starts a camera of `hung_camera_ids` again: each
-    group holds the set object of the manager, and the manager changes that set only in place (T-CAP-268). Inside an
-    apply it opens only cameras of that apply, which are in `opening_camera_ids`. The fall back of the watch (2.4a
-    item 5) takes no lock and adds nothing to `opening_camera_ids`, because it starts no camera process again
-    ([ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md), Q1168 of the user): it
-    only changes the settings of cameras whose process runs, and a camera that is not `failed` or `dead` is open,
-    so each detection holds it during that change. A camera that is `failed` or `dead` when the watch fires stays
-    as it is (T-CAP-267). A Detect with no `user_act` (the automatic Detect
+    result under the lock, so it uses the result of the detection that it waited for. A Detect with no `user_act` (the automatic Detect
     of a UI that finds an empty list: a reload, a second client) holds each camera of `held_camera_ids()` and
     passes the stored rows of those cameras as `known`: a held camera is not activated and keeps its stored modes,
     and each other camera is read as in 7.1. Thus a client that forgets the flag reads no held camera [U Q1161]
@@ -1051,8 +1041,7 @@ Rules of this spec:
       that selects only hung cameras selects no camera: HTTP 422 (8.3) [K9S3 5]. No detection reads an open camera
       (item 17) [U Q1165], so an open camera never becomes hung. One path puts a camera in `hung_camera_ids` and in
       the configs of a group: a `failed` camera of a group that hangs in a Detect of the user. The request removes
-      each hung camera before the group gets the request, so "Update Cameras" does not open it, and the fall back of
-      2.4 leaves out each camera of `hung_camera_ids` (item 17) [31CX 6]. Q1078 ("Update Cameras" opens a
+      each hung camera before the group gets the request, so "Update Cameras" does not open it. Q1078 ("Update Cameras" opens a
       `failed` or `dead` camera again, item 11) does not apply to a hung camera. A tick
       of a camera of `released_camera_ids` opens it, as an act of the user [U Q1161].
     - No mode is read during a take [U Q1162]. The order [K9S3 6]: for an existing group, the request runs the
@@ -1127,7 +1116,7 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `adjusting` | The exposure search runs on the open stream: at an open of a camera in `AUTO`, after a change of the rate, or on request ([`camera-requests.md`](camera-requests.md) 1.2, 1.4). | yes | yes |
 | `failed` | The start failed: cannot open, in use, no mode, not ready in 15 s, rate check failed [D23]; or the writer of the recorder stayed stuck past its limit (disk stall) [C6]. The camera is closed. | no | no |
 | `checking` | The rate check after a live control change runs [D32, D33]. | yes | yes |
-| `too_slow` | The rate check after a live change failed [D32]. Also after the search of an open at 60 fps, or when the camera is too fast ([`camera-requests.md`](camera-requests.md) 1.8c item 2). The camera stays open. | yes | yes |
+| `too_slow` | The rate check after a live change failed [D32]. The camera stays open. | yes | yes |
 | `ready` | Open, checked, no recording. | yes | yes |
 | `recording` | Recording runs. | yes | yes |
 | `dead` | Device removed, or 2 s without a frame [D38]. The camera is closed. | no | no |
@@ -1145,13 +1134,11 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `waiting` (a camera in `AUTO`) | no selected camera is in `starting` | `adjusting` ([`camera-requests.md`](camera-requests.md) 1.3b) |
 | `ready`, `too_slow`, `checking` | the button "Auto-set exposure", "Search again", or a change of the mode from `MANUAL` to `AUTO` | `adjusting` |
 | `adjusting` | the search ended (with its result, or with the old setting after a failure) | `checking` |
-| `failed` at 60 fps (stage `set mode` or `rate check`) | the fall back of [`camera-requests.md`](camera-requests.md) 2.4 | `starting` at 30 fps |
-| `adjusting`, `checking` or `too_slow` at 60 fps (a camera in `AUTO` whose search keeps no value, or whose check after its search fails) | the fall back of [`camera-requests.md`](camera-requests.md) 2.4 | `starting` at 30 fps |
 | `ready`, `too_slow`, `checking` | live change of exposure or gain [D31] | `checking` |
 | `ready`, `too_slow`, `checking` | live change of focus only (11.5.4, [AP5N 3]) | no change of state |
 | `checking` | rate check passed | `ready` |
 | `checking` (after a live change or a search on request) | rate check failed | `too_slow` [D32] |
-| `checking` (after the search of an open) | the camera is too slow, at a rate other than 60 fps | `failed`, stage `rate check`, code `rate-low`; then the close ([`camera-requests.md`](camera-requests.md) 1.8c item 2) |
+| `checking` (after the search of an open) | the camera is too slow or too fast | `failed`, stage `rate check`, code `rate-low` or `rate-high`; then the close ([`camera-requests.md`](camera-requests.md) 1.8c item 2) |
 | `ready`, `too_slow`, `checking` | change of resolution or rate [D31] | `starting` (only this camera) |
 | `ready`, `too_slow`, `checking` | a live control change fails without a hang | the same state: the camera keeps running with its earlier values; the response reports the failed change [U14] |
 | `failed`, `dead` | "apply again": the request names the camera in `retry_camera_ids`, with the same config or a changed config (8.3) | `starting` (only this camera) [D23] [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) |
@@ -1205,8 +1192,7 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   failure. Its stored config takes only the `framerate` of the request, so that the group keeps one
   rate. The answer names each such camera: its failure is in `camera_failures`, and one warning
   `camera_not_retried` (`camera_ids`, and the text `Camera <id> failed and did not open again: name it
-  in retry_camera_ids to open it again`) lists them. Such a camera does not start the fall back of
-  [req 2.4] and gets no `start_failure` text. The field `carry_failures` of a request that makes a group keeps
+  in retry_camera_ids to open it again`) lists them. Such a camera gets no `start_failure` text. The field `carry_failures` of a request that makes a group keeps
   the failed cameras of the last closed group failed (11.3). An ID in `retry_camera_ids` that is unknown, that is not
   `failed` or `dead`, or that is not in `camera_configs` is ignored, with no 422. A camera that is not in the group, and a camera that the request selects again after
   an unselect, need no retry list [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). One exception: a camera that was `failed` or `dead`
@@ -1285,7 +1271,7 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
 - `warnings` holds the items of 11.3 for the recording that runs [agent 33].
 - `exposure_search` is null or the result object of [`camera-requests.md`](camera-requests.md) 1.5. `warnings` also holds the items
   of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`) and the items of
-  the main process (`rate_fallback`, `start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
+  the main process (`start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
   these items are in [`camera-requests.md`](camera-requests.md) 1.5 [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The route `GET /camera/group/state` returns the same
   state as the `app_state` message of the websocket ([`camera-requests.md`](camera-requests.md) 1.5).
 - `diagnostics` holds only the counter subset of [`unix-capture.md`](unix-capture.md) 4.2 item 2. The full dict of 4.6.2 goes to the
@@ -1406,6 +1392,8 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 - After a live control change, skipped frame 1 is the first frame that the loop takes whose arrival time
   is later than the time that the control thread reads just before it calls the set of the change, also
   when the loop took that frame before it read the result of the change [ADR-53VB](../decisions/entries/53VB-decision-of-the-user-on-the-exact-skip-after-a-live-change.md).
+- After a live change in the opening check, skipped frame 1 is the first frame after the last answer of the changes of exposure and gain
+  ([`camera-requests.md`](camera-requests.md) 2.4 item 4) [ADR-G4C0](../decisions/entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md). A failure there closes the camera, so no frame of the old setting may count.
 - After an exposure search ([`camera-requests.md`](camera-requests.md) 1.3) whose last set answers,
   skipped frame 1 is the first frame that the loop takes whose arrival time is later than the time that the
   loop reads just before it sends that set to the control thread, also when the loop took that frame before
@@ -1618,7 +1606,7 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
 - Each warning item has the same form: `kind`, `camera_ids`, `text`, and `control` where a control
   applies [agent 33]. The kinds are `auto_control`, `mixed_rate` (7.5), `ring_not_closed` (an apply answer only,
   [`host-api.md`](host-api.md) 6, [ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md) item 13, Q1151), `control_change_failed`
-  (11.2), and `add_light`, `exposure_search_failed`, `no_manual_exposure` and `rate_fallback`
+  (11.2), and `add_light`, `exposure_search_failed` and `no_manual_exposure`
   ([`camera-requests.md`](camera-requests.md) 1.5, 2.4). On a native source, `auto_control` no longer comes for exposure.
   It does not come for the exposure and the gain of a camera in the mode `CAMERA` ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The clamp items also have
   `asked` and `value`.
@@ -1652,7 +1640,7 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   that did not fail stays a plain open. A request with no `carry_failures` (Connect after a close of all cameras
   by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The memory is
   cleared when the group is made, not before: a start that fails keeps it. A carried camera was never started, so it
-  takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
+  gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
   its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - The memory of failed cameras
@@ -1747,8 +1735,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
 1. Changed on 2026-12-09 ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
    rule 1): an open writes focus only when the config holds a focus value (a value that the user or a host set,
    11.5.4). With `focus: None` the open makes no focus call, and the camera stays as found: its auto flag and its
-   value do not change. Each open is each start-up of 9.1: a connect, a tick, "apply again", a reopen for a size or
-   rate change, and the fall back of [`camera-requests.md`](camera-requests.md) 2.4. One rule holds at each open,
+   value do not change. Each open is each start-up of 9.1: a connect, a tick, "apply again", and a reopen for a size or
+   rate change. One rule holds at each open,
    also at a reopen: with a focus value, the open writes focus only when its read differs from the wanted state,
    that is when it reads auto on, or when the read is more than one step from the value (item 4). Thus a reopen
    that kept its state makes no write [AP5N 14]; a camera with a focus value that reset its own state at the new
@@ -1881,10 +1869,9 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    guard the exposure restore today: T-UNX-27, T-UNX-78, T-UNX-91, T-UNX-92, T-UNX-94 to T-UNX-101 and T-REQ-15
    (`test_restore.py`, `test_restore_store.py`, `test_camera_shutdown.py`, `test_media_foundation_source.py`).
    They must pass with no change, except the forced changes of 16.8. T-CAP-294 tests the new record form.
-6. A reopen keeps focus and gain [AP5N 14]: a reopen for a size or rate change (`CameraLoop._reopen`), also the
-   fall back of 2.4 of a camera that still runs, does not restore them, and its open writes them only by the rule
-   of 11.5.2 item 1. A camera that failed at 60 fps gets a full close (with the restore of focus and gain) and a new
-   open in a new camera process (2.4); that open is a first open. The restore of focus and gain runs only at the
+6. A reopen keeps focus and gain [AP5N 14]: a reopen for a size or rate change (`CameraLoop._reopen`) does not restore them, and its open writes them only by the rule
+   of 11.5.2 item 1. A camera that failed gets a full close (with the restore of focus and gain). Its next
+   open is in a new camera process, and is a first open. The restore of focus and gain runs only at the
    last close. The exposure keeps its reopen of today (the close restores it, the new open sets it again). How:
    - [8KWZ 37] `_reopen` calls `self.source.close(keep=("focus", "gain"))`. `ControlRestore.restore(set_controls, keep)`
      restores each changed name that is not in `keep`. With no failure it saves the record with the kept names
@@ -2763,8 +2750,8 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-264 | 3a | fake | As T-CAP-263 with A open and M, P in the stored result. (a) A Detect waits in its detection; an apply selects A and M (no detection needed). (b) An apply that opens P waits in a stand-in open; a Detect runs. (c) A Detect waits in its detection; A closes; the Detect ends; a second Detect. Prevents: a camera that opens or closes while a detection reads it. | (a) No open while the Detect waits; the Detect holds only A (the state at the start of its pass); then the apply opens M with the lock free; `opening_camera_ids` is empty at the end. (b) The Detect holds P while the open runs; the set is empty after the apply. (c) The first Detect holds A; the second does not (7.6 items 12, 17) [U Q1166] [31CX 6]. |
 | T-CAP-265 | 3a | fake | The stand-in group of T-CAP-251 with A and F, F `failed`; a Detect of the user whose first pass hangs on F; then "Update Cameras" with A and F and `retry_camera_ids` F; the group records each apply. Prevents: a hung camera of a group that a retry opens. | F is `hung` and still in the configs of the group; the answer has a `camera_hung` item for F; the group gets no F (7.6 items 17, 19) [U Q1165] [31CX 6]. |
 | T-CAP-266 | 3a | fake | As T-CAP-264: an apply that opens P waits in a stand-in open; a rescan; an automatic Detect. Then P in `opening_camera_ids` (one group runs at a time, so the test puts it there) and an apply that needs a detection. Prevents: a camera that is being opened is read by a detection that is not the Detect of the user (review of the fix round, item 2). | The rescan, the automatic Detect and the detection of the apply each hold P (7.6 items 13, 17) [31CX 6]. |
-| T-CAP-267 | 3a | fake | A stand-in group with A `too_slow`, F `failed`, H `failed` and in `hung_camera_ids`; the real `fall_back` with A, F and H as `slow`, then the real start of the fall back of the watch; the apply records its retry list. Prevents: a fall back that starts a hung camera, or a camera that no detection holds (review of the fix round, item 3). | The fall back inside an apply retries A and F, not H; the fall back of the watch retries no camera (7.6 items 17, 19; `camera-requests.md` 2.4a items 3, 5) [31CX 6]. |
-| T-CAP-268 | 3a | fake | A real `CameraGroupManager`; its `_create_and_start` makes a real `CameraGroup` (no IPC, no camera process) with A and H `failed`; then a Detect of the user whose first pass hangs on H; a removal of H; a second hang of H; `fall_back` with A and H after each step. Prevents: a group that does not see a later hang, because the manager rebinds the set or the group has its own set (review of the fix round, item 1). | The retry list is A, then A and H after the release, then A after the second hang (7.6 items 16, 18, 19) [31CX 6]. |
+| T-CAP-267 | 3a | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-CAP-268 | 3a | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): the group holds no set of the hung cameras. | - |
 | T-CAP-302 | 3a | fake | One fake camera in a PROCESS worker with `hang_at="set_controls"`, `hang_s` 1.5 s and `hold_first_change`. The main-process stall watch is off. A live exposure change holds the next read of the loop thread for 60 s. Then the periodic control read hangs on the control thread (6.6, 11.4) [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) section 5, Q1288. | The control thread ends the process: the exit code is 1 within 15 s, and the loop thread makes no pass from the arm of the hang to the exit. The status has `hung` true and a failure with stage `streaming` and code `hung`. |
 | T-CAP-310 | 3a | fake | Two fakes are `ready`, with the full warm-up of 90 frames. A close takes 0.34 s and an open takes 0.35 s. The main-process stall watch runs on the virtual clock. A live exposure change of the first, then a change of its resolution 1.8 s after the set, while the window of the check is open (8.2, 10.2). | The states of the first are `starting`, then `waiting`, then `ready`, with no state between. `measured_fps` is empty, then the rate of the start-up check. The apply returns after `waiting`. The watch does not trip. The second camera keeps its frames during the reopen. |
 | T-CAP-311 | 3a | fake | One fake. A change of resolution comes (1) 0.2 s after the set of an exposure change, when the check has no window yet; (2) before the loop read the result of the exposure change; (3) as (1), and a result comes while the reopen stops the control thread (10.2). | As T-CAP-310 for the states and `measured_fps`, also in the 4 s after `ready`: no check of the old open decides. The config of the loop holds the new resolution. |
@@ -2959,10 +2946,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 199 (199 / 170 / 170) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 214 (214 / 171 / 171) |
+| 3a | 197 (197 / 168 / 168) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 212 (212 / 169 / 169) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 259 (258 / 229 / 229) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 294 (293 / 242 / 242) |
+| All | 257 (256 / 227 / 227) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 292 (291 / 240 / 240) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3250,8 +3237,8 @@ Reasons:
 | T-CAP-264 | runs | runs | runs |
 | T-CAP-265 | runs | runs | runs |
 | T-CAP-266 | runs | runs | runs |
-| T-CAP-267 | runs | runs | runs |
-| T-CAP-268 | runs | runs | runs |
+| T-CAP-267 | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) |
+| T-CAP-268 | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) |
 | T-CAP-269 | runs | runs | runs |
 | T-CAP-270 | runs | runs | runs |
 | T-CAP-271 | runs | runs | runs |
@@ -3326,7 +3313,7 @@ Reasons:
 | T-CAP-343 | runs | runs | runs |
 | T-CAP-344 | runs | not applicable (h) | not applicable (h) |
 
-Short form: Windows runs 293 tests, Linux 242 and macOS 242 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 291 tests, Linux 240 and macOS 240 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 

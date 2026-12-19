@@ -51,7 +51,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
-| [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [EK6H](entries/EK6H-choices-of-the-second-ui-clean-up-lane.md) | Second UI clean-up: ten unreached files and six i18n keys deleted; `ResizableCameraView`, icons, types and configs stay | `skellycam_ui` | proposed |
 | [FMD7](entries/FMD7-choices-of-the-kit-pull-to-29cd542.md) | Kit pull to 29cd542: block `tests` in `AGENTS.md`, the lists of the open-work move-out named, rule 6 of 16ZV in the skill, 16ZV and YJB5 absorbed | none | proposed |
@@ -78,7 +77,8 @@ These entries wait for a decision of the user. Section is the section or area of
 | [CCQ2](entries/CCQ2-the-ci-gates-list-the-good-results.md) | Q1659: `Tests gate` and `Player gate` read each leg from the API and list the good results; a leg that no runner took passed the old gate | `ci` | proposed |
 | [KK62](entries/KK62-choices-of-the-macos-fake-delivery-lane.md) | The real-clock fake reader delivers due frames (Q1657); one browser worker on macOS CI (Q1658); a timer step (Q1660); T-CERT-256 at 10 fps blocked | `ci` | proposed |
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
-| [793T](entries/793T-choices-of-the-live-view-work.md) | Choices of the live view work: the 60 fps exception, no `auto_control` for `CAMERA`, 1 s for the slow flag, no hub request in a detection, the copy at once | none | proposed |
+| [793T](entries/793T-choices-of-the-live-view-work.md) | Choices of the live view work: no `auto_control` for `CAMERA`, 1 s for the slow flag, no hub request in a detection, the copy at once, an upright camera | none | proposed |
+| [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

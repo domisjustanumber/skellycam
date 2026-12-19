@@ -58,7 +58,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - The recorder spec needs one sentence for a `camera_dead` detail that does not parse (item 4 of ADR-1ACK).
   - `player.md` lacks about 30 rules of ADR-4D94 (4MJ4 names, 1ACK 7, 9 to 18, 5FBS 12); then absorb it.
 - **Order of work** ([ADR-J83M](entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 1): step 3c items 1 and 2; the same frame at a pause; phase 7; phase 6 (the v1
-  reader; audio waits); step 5c; step 5d. The 60 fps lane (`camera-requests.md` 2.4) runs beside them (ADR-JHK0 rule 7).
+  reader; audio waits); step 5c; step 5d.
 - **Step 6c part 1 (v1 playback)** (`specs/player-legacy.md`;
   [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Open:
   skellycam moves its skellyspecs pin `fd41818e4` (2.1) to `2594a67b8` of the skellyspecs main, which holds the rules, and changes its citations by
@@ -111,8 +111,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 14): the "not to start" list of Q916 (also
   the tile resize of Q904) stays closed until the user has looked at Q942 to Q955 and tried the app by hand; he
   says which item opens first.
-- **Deferred by the user (2026-11-23).** At 60 fps the exposure search never tries a value longer than the frame
-  period. The product switches low light compensation off after each open.
 - **Fix lane 4 follow-ups** ([ADR-HQE5](entries/HQE5-choices-of-fix-lane-4.md)).
   - FreeMoCap reads `framerate_stats.median` of the old `*_stats.json`, not the stop response; a reader of new takes
     must use `mean_framerate` (Q609).

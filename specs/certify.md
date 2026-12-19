@@ -107,7 +107,7 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
 - **[ux x.y]** is section x.y of [`unix-capture.md`](unix-capture.md). It owns the diagnostics keys
   and the failure codes. Section 18 answers its section 4.6.4.
 - **[req x.y]** is section x.y of [`camera-requests.md`](camera-requests.md). It owns the exposure
-  search, its states, its names and its limits, the 60 fps fall back and the USB link lookup. This
+  search, its states, its names and its limits, the frame rate rules and the USB link lookup. This
   spec owns the check names and the local record `camera_checks.json`.
 - **[U]** marks a decision of the user
   ([ADR-GVC0](../decisions/entries/GVC0-certify-decisions-of-the-user.md),
@@ -3268,16 +3268,14 @@ The exposure rule of the product, which the certify checks must match [U]:
 
 The camera requests spec owns the search [req 1.3, 1.3a, 1.3b]: the names `exposure` and
 `exposure_found_at_fps` in the config, the status object `exposure_search` with `state`
-(`running`, `done`, `failed`), `chosen`, `add_light` and the integer `count`, the limit of 20 s, and
-the 60 fps fall back with the warning `rate_fallback` [req 2.4]. Certify starts a search through the
+(`running`, `done`, `failed`), `chosen`, `add_light` and the integer `count`, and the limit of 20 s. Certify starts a search through the
 product with no HTTP: an apply of `CameraGroupManager` that opens the camera in `AUTO`, or
 `await CameraGroupManager.search_exposure(camera_ids=[...])` for a camera that streams [req 1.5].
 
 Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md)
-replaces the fall back: a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. Its own lane
-([ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 7, which replaces the place of the lane in YR30 rule 11) changes [req 2.4], this section, the 60 fps checks and T-CERT-58
-together. No turn-on rule of 11.3
-depends on the fall back: the gate is at `<base>` only.
+is built since 2026-12-18 [req 2.4] [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): a camera that cannot hold 60 fps fails, and the other cameras run at 60 fps. The 60 fps
+checks of this spec are not built. Their rows still describe the fall back, so they must change before the build. No
+turn-on rule of 11.3 depends on them: the gate is at `<base>` only.
 
 `exposure_search.count` is the number of searches of the camera since the group started; the main
 process keeps it for each camera ID, also across a reopen for a size or rate change (inside the same
@@ -3285,9 +3283,8 @@ camera process) and across "apply again" (a new camera process) [req 1.5]. Certi
 route (it is removed [U]).
 
 Certify waits until the state of the camera is neither `adjusting` nor `checking`, at most 25 s from
-the apply response at 30 fps and at 60 fps, and 45 s more after a fall back starts (30 s and 50 s for a camera
-with a gain control, [req 1.3d], step 3c) (when the live
-state first holds the `rate_fallback` item) [req 1.3b, 2.4]. It reads `exposure` from the config and
+the apply response at 30 fps and at 60 fps, (30 s for a camera
+with a gain control, [req 1.3d], step 3c) [req 1.3b]. It reads `exposure` from the config and
 `exposure_search.state`, `chosen`, `add_light` and `count` from the status.
 
 | Check | Phase | Pass rule | Result |
@@ -6124,7 +6121,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-55 | 3 OS. Drop rules: no evidence row; a maintainer-accepted row with `b1-empty` `pass`, `a1-cmio-native:exposure` `pass` on two models and `a2-cmio-absolute:exposure` `pass` on one; a local `full` row with the same results; a row of another OS key. | Each probe runs; B2 except `b2-dmb1`, B4, B5, B6 do not run; for exposure both A1 and A2 stay (each works on a model), and A5 to A8 for exposure do not run for the models with a proven route; each probe runs with the local row; each probe runs with the other OS key. |
 | T-CERT-56 | 3 OS. Wedge and restore: the fake Kiyo Pro gives no frame for 2 s during A5; a fake C922 whose exposure is changed by A1 and by A6; the B5 movie file. | The Kiyo Pro is marked dead: no later probe, no later check (`prior-failure`), no open in phase G, cleanup `camera-wedged`; the C922 values go back through CoreMediaIO after A1 and through endpoint 0 after A6, and phase G reads the "before" values; the `.mov` is gone after B5 and no file name of it is in the report. |
 | T-CERT-57 | 3 OS. The plan and the estimate on a fake macOS with one, two and four models. | `seconds_estimate` follows 10.7 and 16 (about 10, 16 and 27 min); no probe row on Windows and Linux. |
-| T-CERT-58 | 3 OS. The 60 fps fall back [req 2.4] on a group of two fakes: one holds 60 at -7, one does not. | The product answers with configs at 30 and `rate_fallback`; the failing camera's `rate:<w>x<h>@60` `fail` `rate-low` with `fell_back` true; `group:take-60` checks `not-run` `prior-check-failed` or `one-camera`; no `camera_failures` entry. |
+| T-CERT-58 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
 | T-CERT-59 | 3 OS. Each time limit of 9.3 beyond quick with a planted sleep: a camera block, a group take, a self-check, `system:disk`, the benchmark, phase G, and each kind of probe child. | Each gives `fail` `timed-out` at its limit; no process is left; the next check starts. |
 | T-CERT-60 | Linux. A fake camera process that stays in an uninterruptible wait (a stand-in that ignores the kill). | `hung` with `numbers.unkillable` true; the camera state `replug`; the report returns within the limit. |
 | T-CERT-61 | Windows (fakes). `system:camera-apps` with a fake process list that holds two names of the allow-list and one other name. | Two booleans true, the others false; no process name outside the list is in the report. |
