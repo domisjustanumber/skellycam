@@ -79,7 +79,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
 | [793T](entries/793T-choices-of-the-live-view-work.md) | Choices of the live view work: no `auto_control` for `CAMERA`, 1 s for the slow flag, no hub request in a detection, the copy at once, an upright camera | none | proposed |
 | [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
-| [00WR](entries/00WR-more-than-one-waiting-frame-above-62-fps.md) | Two waiting frames for each camera at 120 fps, four at 200: the cause and the cure of the frames that a group loses | `skellycam.core.camera.capture` | proposed |
+| [00WR](entries/00WR-pair-the-waiting-frames-by-time.md) | Keep the waiting frames above 62 fps and pair them by time: the cause and the cure of the frames that a group loses | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
