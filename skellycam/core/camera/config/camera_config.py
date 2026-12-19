@@ -23,7 +23,6 @@ DEFAULT_CAMERA_NAME: CameraNameString = "Default Camera"
 DEFAULT_RESOLUTION: ImageResolution = ImageResolution(height=DEFAULT_IMAGE_HEIGHT, width=DEFAULT_IMAGE_WIDTH)
 DEFAULT_EXPOSURE_MODE: str = ExposureModes.AUTO.name  # camera-requests.md 1.5 [G1, H7]
 DEFAULT_EXPOSURE: int = -7
-MAX_MANUAL_EXPOSURE: int = -5  # a MANUAL request above it is clamped (sfn26 43e2b968a); -4 gives about 16 fps
 DEFAULT_FRAMERATE: float = -1.0  # Use camera default framerate
 DEFAULT_ROTATION: RotationTypes = RotationTypes.NO_ROTATION
 DEFAULT_CAPTURE_FOURCC: str = "MJPG"  # skellycam/system/diagnostics/run_cv2_video_capture_diagnostics.py

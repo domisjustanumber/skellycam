@@ -26,7 +26,6 @@ export type WarningKind =
   | "gain_search_failed"
   | "mixed_rate"
   | "no_manual_exposure"
-  | "rate_fallback"
   | "ring_not_closed"
   | "start_failure";
 /**

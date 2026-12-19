@@ -5,6 +5,8 @@ Each test runs THREAD workers with the virtual clock of `capture_session`, unles
 except the restore at the close.
 """
 
+import threading
+
 import cv2
 import pytest
 
@@ -269,8 +271,7 @@ def test_t_req_12_and_74_each_open_sets_the_held_value_then_searches(monkeypatch
 def test_t_req_19_the_server_reason_of_a_slow_camera_in_manual(monkeypatch):
     """T-REQ-19 (the `MANUAL` cameras), 1.5a [G3, H5, B8]: a camera in `MANUAL` that fails the start-up rate check
     at 60 fps gets the reason `declared 60.00 fps, measured ... fps. Camera is slow. Try adding more light`, to the
-    character, with no ` Or choose 30 fps.`. T-CAP-18 holds the case at 30 fps. The fall back of 2.4 follows, so the
-    test reads the reason at 60 fps in the log line of the failure (2.4a item 8)."""
+    character, with no ` Or choose 30 fps.`. T-CAP-18 holds the case at 30 fps."""
     import re
 
     from skellycam.tests.capture.capture_session import capture_logs
@@ -1414,6 +1415,8 @@ def bare_loop(config, state="ready"):
     loop.search = loop.search_before = loop.search_final = loop.check = loop.exposure_range = None
     loop.take = SimpleNamespace(writer=None)  # no take (recorder.md section 10)
     loop.no_exposure, loop.reference_rate, loop.opening_check, loop.failed = False, 30.0, False, False
+    loop._failure_lock = threading.Lock()
+    loop.changes_sent, loop.control = 0, SimpleNamespace(answered=0)  # 2.4 item 4: no live change waits for its answer
     loop.controls_state = None  # no read of the controls: no gain in the search (1.3d)
     loop.recent_frames = deque(maxlen=RECENT_FRAMES)  # the taken frames that a new check gets (ADR-0R76)
     loop.take_log, loop.rate_verdict = deque(maxlen=RECENT_FRAMES), True  # windows-capture.md 10.6, 10.7 (ADR-N5HR)
@@ -1936,15 +1939,12 @@ def test_t_req_168_manual_then_auto_then_manual_with_gain(monkeypatch):
         assert (config["exposure_mode"], config["exposure"], config["gain"]) == ("MANUAL", -6, 79)
 
 
-def test_t_req_169_the_gain_walk_at_60_fps_and_the_fall_back(monkeypatch):
+def test_t_req_169_the_gain_walk_at_60_fps(monkeypatch):
     """T-REQ-169, 1.3d item 11: (1) the C922 pattern of T-REQ-03 at 60 fps (60 at -7 only, 29.7 at each other value)
     with a gain range, in a darker scene: the result -7, then the gain walk at -7 (51 to 130), which chooses 95; the
     check of cap 10.2 starts after the last set of the walk, and the camera is `ready`. (2) A fake whose search keeps
-    no value at 60: the fall back of 2.4 as before (three opens, `ready` at 30, one `rate_fallback`); its text names
-    the measured rate only."""
-    import re
-
-    from skellycam.tests.capture.test_frame_rate import FALLBACK_TEXT, MODES, SLOW, fallback_items, rate
+    no value at 60: the camera is `failed`, `rate-low`, after its opening check (2.4)."""
+    from skellycam.tests.capture.test_frame_rate import MODES, SLOW, rate
 
     rates = tuple((value, 60.0 if value == -7 else 29.7) for value in range(-12, -4))
     script = gain_script(modes=((1280, 720, 60, 1, "MJPG"),), rate_by_exposure=rates)
@@ -1968,11 +1968,8 @@ def test_t_req_169_the_gain_walk_at_60_fps_and_the_fall_back(monkeypatch):
         assert app.apply([auto(app, camera_id, **HELD)]).status_code == 200
         app.wait(lambda: app.state(camera_id) == "ready" and rate(app, camera_id) == 30, "ready at 30")
         assert app.apply([auto(app, camera_id, framerate=60.0)]).status_code == 200
-        app.wait(lambda: fallback_items(app, camera_id), "the fall back writes rate_fallback")
-        app.wait(lambda: app.state(camera_id) == "ready" and rate(app, camera_id) == 30, "ready at 30 again")
-        items = fallback_items(app, camera_id)
-        assert len(items) == 1 and app.factory.logs[camera_id].opens.value == 3, items
-        assert re.fullmatch(FALLBACK_TEXT.format(camera_id, r"\d+\.\d"), items[0]["text"]), items
+        app.wait_state(camera_id, "failed")
+        assert app.status(camera_id)["failure"]["code"] == "rate-low" and app.factory.logs[camera_id].opens.value == 2
 
 
 @pytest.mark.parametrize("case", ["no-value-kept-rate", "timed-out"])
@@ -2201,23 +2198,23 @@ def test_no_search_set_after_the_stop_of_the_control_thread():
 
 def test_the_clamp_and_the_hung_filter_of_an_apply_request():
     """camera-requests.md 1.1, 1.5 [NYT6]; windows-capture.md 7.6 item 19 [U Q1160]: `_clamp` gives one
-    `exposure_clamped` item for each selected camera in MANUAL above `MAX_MANUAL_EXPOSURE` and clamps each such
+    `exposure_clamped` item for each selected camera in MANUAL above the longest exposure of its rate and clamps each such
     config; `_hung` gives one `camera_hung` item for each selected hung camera and drops only those configs."""
-    from skellycam.core.camera.config.camera_config import MAX_MANUAL_EXPOSURE, CameraConfig
+    from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.core.camera_group.camera_group_manager import _clamp, _hung
 
-    configs = {"a": CameraConfig(camera_id="a", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE + 2),
-               "b": CameraConfig(camera_id="b", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE),
-               "c": CameraConfig(camera_id="c", exposure_mode="AUTO", exposure=MAX_MANUAL_EXPOSURE + 2),
-               "d": CameraConfig(camera_id="d", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE + 2,
+    configs = {"a": CameraConfig(camera_id="a", exposure_mode="MANUAL", exposure=-3),
+               "b": CameraConfig(camera_id="b", exposure_mode="MANUAL", exposure=-5),
+               "c": CameraConfig(camera_id="c", exposure_mode="AUTO", exposure=-3),
+               "d": CameraConfig(camera_id="d", exposure_mode="MANUAL", exposure=-3,
                                  use_this_camera=False)}
-    clamped, out = _clamp(configs)
+    clamped, out = _clamp(configs, {})
     assert [item["camera_ids"] for item in clamped] == [["a"]]
-    assert clamped[0]["text"] == (f"Camera a: manual exposure {MAX_MANUAL_EXPOSURE + 2} is above the limit "
-                                  f"{MAX_MANUAL_EXPOSURE}. The exposure is {MAX_MANUAL_EXPOSURE}.")
+    assert clamped[0]["text"] == "Camera a: manual exposure -3 is above the limit -5. The exposure is -5."
     assert {cid: config.exposure for cid, config in out.items()} == {
-        "a": MAX_MANUAL_EXPOSURE, "b": MAX_MANUAL_EXPOSURE, "c": MAX_MANUAL_EXPOSURE + 2, "d": MAX_MANUAL_EXPOSURE}
+        "a": -5, "b": -5, "c": -3, "d": -5}
     assert out["b"] is configs["b"] and out["c"] is configs["c"]
+    assert _clamp({"b": configs["b"]}, {"b": 60.0})[1]["b"].exposure == -6, "auto: the rate of the camera in the group"
     hung, kept = _hung(out, {"a", "d"})
     assert [(item["kind"], item["camera_ids"]) for item in hung] == [("camera_hung", ["a"])]
     assert list(kept) == ["b", "c", "d"]  # an unselected hung camera stays in the request

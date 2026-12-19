@@ -256,6 +256,11 @@ def opencv_source(monkeypatch, clock, grab_ns=20 * MS, retrieve_ns=5 * MS):
     return source
 
 
+def idle_control():
+    """In place of the control thread: no live change waits for its answer, and a stop has nothing to wait for."""
+    return SimpleNamespace(answered=0, thread=threading.current_thread())
+
+
 def make_loop(monkeypatch, clock, source, *, bgr_ring=False, state="ready", ring_ns=0, config=None, on=False):
     """A real `CameraLoop` in the state `state`, with `source` as its open source, a fake JPEG ring and stub IPC.
     `on`: the switch is on when the loop starts. `loop.diagnostics` holds each `DiagnosticsMessage`. Nothing runs
@@ -279,6 +284,7 @@ def make_loop(monkeypatch, clock, source, *, bgr_ring=False, state="ready", ring
     loop.gate, loop.diagnostics = gate, topics[TopicTypes.DIAGNOSTICS].messages
     loop.finished = topics[TopicTypes.RECORDING_FINISHED].messages
     loop.source = loop._new_source(config)
+    loop.control = idle_control()
     loop.ring_writer = FakeRing(clock, ring_ns)
     loop.started, loop.stage = True, "streaming"
     loop.last_arrival = clock.now()

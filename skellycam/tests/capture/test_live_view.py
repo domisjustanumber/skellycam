@@ -19,36 +19,31 @@ def no_camera_auto_exposure():
     """It replaces the spy of conftest.py: the mode `CAMERA` sets the exposure with `auto=True`."""
 
 
-@pytest.mark.parametrize(("rate", "measured", "fails"), [
-    (30.0, 25.76, True), (50.0, 40.0, True), (30.0, 31.5, False), (60.0, 51.5, False)])
-def test_t_req_250_the_check_after_the_search_of_an_open(monkeypatch, rate, measured, fails):
-    """T-REQ-250, 1.3b: the check after the search of an open fails a slow camera at each rate but 60 fps, where the
-    fall back of 2.4a needs it open. A camera that is too fast stays `too_slow`, and so does each camera after a later
-    check."""
+@pytest.mark.parametrize(("rate", "measured", "code"), [
+    (30.0, 25.76, "rate-low"), (50.0, 40.0, "rate-low"), (60.0, 51.5, "rate-low"), (120.0, 59.8, "rate-low"),
+    (30.0, 31.5, "rate-high"), (60.0, 65.0, "rate-high")])
+def test_t_req_250_the_check_after_the_search_of_an_open(monkeypatch, rate, measured, code):
+    """T-REQ-250, 1.8c item 2 and 2.4 [ADR-2GYZ]: the opening check fails a camera that is too slow or too fast, at each
+    rate. The same result of a later check gives `too_slow`."""
     from skellycam.core.camera.capture.source import CaptureFailure
     from skellycam.core.camera.config.camera_config import CameraConfig
 
     loop = bare_loop(CameraConfig(camera_id="a1b2"), state="checking")
     loop.started, loop.reference_rate, loop.opening_check, reports = True, rate, True, []
     monkeypatch.setattr(loop, "_fail", lambda failure: reports.append((failure, loop.started)))
-    if fails:
-        with pytest.raises(CaptureFailure) as failure:
-            loop._end_check(measured, False)
-        assert (failure.value.stage, failure.value.code) == ("rate check", "rate-low")
-        assert reports == [(failure.value, False)], "the state `failed` comes before the close, with the stage of the open"
-        loop.status.set_state("checking")
-    else:
+    with pytest.raises(CaptureFailure) as failure:
         loop._end_check(measured, False)
-        assert loop.status.state == "too_slow" and not reports
+    assert (failure.value.stage, failure.value.code) == ("rate check", code)
+    assert reports == [(failure.value, False)], "the state `failed` comes before the close, with the stage of the open"
+    loop.status.set_state("checking")
     loop._end_check(measured, False)
-    assert loop.status.state == "too_slow", "only the first check after the search of the open can fail the camera"
+    assert loop.status.state == "too_slow", "only the opening check can fail the camera"
 
 
-def test_t_req_251_a_live_change_ends_the_check_of_the_open(monkeypatch):
-    """T-REQ-251, 1.3b: a live change goes out while the check of the open runs. The check can end before the answer of
-    the change, and it then must not fail the camera: the answer sets `checking`, and a camera that closes would stand in
-    the gate and stop each other camera. A camera that failed, or that the main process closes, never goes back to
-    `checking`."""
+def test_t_req_251_the_answer_of_a_live_change(monkeypatch):
+    """T-REQ-251, 1.8c item 2: a live change goes out while the opening check runs. That check stops: it must not fail the
+    camera for the old setting, because the answer sets `checking`, and a camera that closes would stand in the gate and
+    stop each other camera. A camera that failed, or that the main process closes, never goes back to `checking`."""
     from skellycam.core.camera.capture.camera_loop import _ControlThread
     from skellycam.core.camera.capture.source import ControlSetting
     from skellycam.core.camera.config.camera_config import CameraConfig
@@ -56,14 +51,14 @@ def test_t_req_251_a_live_change_ends_the_check_of_the_open(monkeypatch):
     config = CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7)
     loop = bare_loop(config, state="checking")
     loop.opening_check, loop.started = True, True
+    loop._start_check(0)
     loop.source = SimpleNamespace(takes_focus_gain=False, searches=True, control_ranges=dict, set_controls=lambda changes: {})
-    loop.control = SimpleNamespace(requests=queue.Queue())
+    loop.control = SimpleNamespace(requests=queue.Queue(), answered=0)
     loop.ipc = SimpleNamespace(pubsub=SimpleNamespace(topics=collections.defaultdict(
         lambda: SimpleNamespace(publish=lambda message: None))))
     monkeypatch.setattr(loop, "_publish_controls", lambda readback: None)
     loop._apply_change(config.model_copy(update=dict(exposure=-8)))
-    loop._end_check(25.76, False)
-    assert loop.status.state == "too_slow"
+    assert loop.check is None and loop.opening_check and loop.status.state == "checking"
     changes = loop.control.requests.get_nowait()[1]
     assert changes == {"exposure": ControlSetting(auto=False, value=-8)}
     thread = _ControlThread.__new__(_ControlThread)
@@ -82,7 +77,8 @@ EXPOSURE_AUTO = ("exposure", -13, 0, 1, -6, True)
 def test_t_req_252_the_camera_decides(monkeypatch, tmp_path):
     """T-REQ-252, 1.1 and 1.6: `CAMERA` at the open turns the auto exposure and the auto gain of the camera on, with no
     search; a record start then gives no `auto_control` warning. A change to `MANUAL` sets the exposure, then holds the
-    gain that the camera reads; a change back turns both on again. A camera with no auto exposure opens in `MANUAL`."""
+    gain that the camera reads; a change back turns both on again. A camera with no auto exposure goes to `AUTO` and
+    searches (T-REQ-262), at the open and at a live change."""
     script = FakeScript(controls=GAIN_20, control_ranges=(EXPOSURE_AUTO, GAIN_RANGE), brightness=DARK)
     with capture_app(monkeypatch, [script, FakeScript(controls=GAIN_20, brightness=DARK)]) as app:
         camera_id, plain = app.factory.camera_ids
@@ -90,7 +86,14 @@ def test_t_req_252_the_camera_decides(monkeypatch, tmp_path):
         assert [{name: auto for name, (auto, _) in sets.items()} for sets in control_sets(app, camera_id)] == [
             {"exposure": True}, {"gain": True}]
         assert app.status(camera_id)["exposure_search"] is None
-        assert (app.group.configs[camera_id].exposure_mode, app.group.configs[plain].exposure_mode) == ("CAMERA", "MANUAL")
+        assert (app.group.configs[camera_id].exposure_mode, app.group.configs[plain].exposure_mode) == ("CAMERA", "AUTO")
+        assert app.status(plain)["exposure_search"]["count"] == 1
+        assert app.apply([app.config(plain, exposure_mode="MANUAL", exposure=-7)]).status_code == 200
+        app.wait_state(plain, "ready")
+        assert app.apply([app.config(plain, exposure_mode="CAMERA")]).status_code == 200
+        app.wait_state(plain, "ready")
+        assert (app.status(plain)["exposure_search"]["count"], app.group.configs[plain].exposure_mode) == (2, "AUTO")
+        assert not any(auto for sets in control_sets(app, plain) for auto, _ in sets.values())
         started = app.record_start(tmp_path)
         assert started.status_code == 200, started.text
         assert "auto_control" not in [item["kind"] for item in started.json()["warnings"]]

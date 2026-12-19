@@ -272,6 +272,17 @@ def test_t_cap_28_stored_rate_and_tolerance(monkeypatch):
         assert stored == pytest.approx(10000000 / 333333, rel=1e-9, abs=0)
 
 
+@pytest.mark.parametrize("native, stored", [
+    ((10000000, 83333), (120, 1)), ((10000000, 50000), (200, 1)), ((10000000, 333333), (30, 1)),
+    ((10000000, 166833), (60000, 1001)), ((10000000, 333667), (30000, 1001)), ((10000000, 66667), (150, 1)),
+    ((10000000, 400000), (25, 1)), ((10000000, 266667), (75, 2)), ((60000, 1001), (60000, 1001)), ((30000, 1000), (30000, 1000))])
+def test_t_req_266_a_rate_in_100_ns_units_fits_the_recording_format(native, stored):
+    """T-REQ-266, recorder.md 16 item 20 [SFF-750]: a camera gives its rate as 10^7 over a frame time in 100 ns units.
+    `num` is then above the limit 2^20 of the format, and the record start refused the camera."""
+    modes = product(MODES_MODULE)
+    assert modes.take_fraction(*native) == stored
+
+
 @pytest.mark.parametrize("kind", ["CameraDeviceInfo", "MediaFoundationDeviceInfo"])
 def test_t_cap_106_one_camera_id_for_a_mixed_case_link(kind):
     """T-CAP-106, section 7.2 [D11, agent 13, ADR-PDD3 W6]: a Media Foundation link in mixed case, in both
@@ -322,3 +333,14 @@ def test_the_device_list_looks_up_no_usb_link(monkeypatch):
     assert detect_cameras_devices.detect_available_cameras(modes=False)[0].usb_link != "USB 2"
     assert looked_up == []
     assert detect_cameras_devices.detect_available_cameras()[0].usb_link == "USB 2"
+
+
+def test_t_req_261_the_rate_classes():
+    """T-REQ-261, 2.6 [ADR-2GYZ]: 29.97 and 30, 59.94 and 60, and 119.88 and 120 are one rate, also when rounded."""
+    from skellycam.core.camera.capture import modes
+
+    for low, high in ((30000 / 1001, 30.0), (60000 / 1001, 60.0), (120000 / 1001, 120.0), (29.97, 30.0), (59.94, 60.0),
+                      (119.88, 120.0)):
+        assert modes.same_rate_class(low, high) and modes.same_rate_class(high, low) and modes.same_rate_class(high, high)
+    for a, b in ((50.0, 59.94), (100.0, 119.88), (60.0, 30.0), (59.9, 60.0)):
+        assert not modes.same_rate_class(a, b)

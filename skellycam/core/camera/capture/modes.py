@@ -81,8 +81,9 @@ def size_at_floor(width: int, height: int) -> bool:
 
 
 def same_rate_class(a: float, b: float) -> bool:
-    """The one-rate rule (D18): equal rates, or 29.97 and 30, which are one rate class (U15)."""
-    return rates_equal(a, b) or all(rates_equal(r, 30.0) or rates_equal(r, FLOOR_FPS) for r in (a, b))
+    """The one-rate rule (D18): equal rates, or a rate and its 1000/1001 form (29.97 and 30, 59.94 and 60, 119.88 and
+    120), which are one rate class (camera-requests.md 2.6). The two differ by 0.10 %."""
+    return math.isclose(a, b, rel_tol=0.0011)
 
 
 def auto_rate(rates: list[float]) -> float | None:
@@ -180,6 +181,19 @@ def mode_fraction(rate: float) -> tuple[int, int]:
         return 30000, 1001
     fraction = Fraction(rate).limit_denominator(1001)
     return fraction.numerator, fraction.denominator
+
+
+def take_fraction(num: int, den: int) -> tuple[int, int]:
+    """`num`/`den` of a mode for the nominal rate of a take (recorder.md 16 item 20). A camera can give 120 fps as
+    10^7 over 83333, its frame time in 100 ns units. The recording format takes `num` and `den` to 2^20 [SFF-750]."""
+    if max(num, den) <= 2 ** 20:
+        return num, den
+    rate = Fraction(num, den)
+    for exact in (Fraction(round(rate)), Fraction(round(rate * 1001 / 1000) * 1000, 1001)):
+        if exact and abs(1 / exact - 1 / rate) * 10 ** 7 < 1:  # the same frame time in 100 ns units
+            return exact.numerator, exact.denominator
+    rate = rate.limit_denominator(1001)
+    return rate.numerator, rate.denominator
 
 
 def native_from_supported(supported: list[CaptureMode]) -> list[NativeMode]:

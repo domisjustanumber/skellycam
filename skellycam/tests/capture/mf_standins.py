@@ -231,6 +231,7 @@ def auto_open(mf, camera_id, calls, held):
     source = mf.MediaFoundationSource()
     source.open(CaptureRequest(camera_id=camera_id, width=1280, height=720, framerate=30.0))
     loop = CameraLoop.__new__(CameraLoop)
+    loop.reference_rate = 30.0
     loop.source, loop.status, loop.camera_id = source, CameraStatus(), camera_id
     loop.config = CameraConfig(camera_id=camera_id, exposure_mode="AUTO", exposure=held)
     error = None

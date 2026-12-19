@@ -17,7 +17,7 @@ import threading
 import time
 import types
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -960,7 +960,6 @@ class StandInGroup:
         self.id, self.manager, self.opened = "g", manager, opened
         self.configs, self.request_runs, self.take, self.take_busy = {}, False, None, False
         self._closing = False  # as `CameraGroup`: the busy check reads it (camera-requests.md 2.4a item 7)
-        self.fall_back_armed, self.request_count = None, 0
         self.cameras = types.SimpleNamespace(orchestrator=types.SimpleNamespace(camera_statuses={}),
                                              removed_statuses={}, removed_failed={}, restore_identities={},
                                              lost_workers=[], camera_workers={}, removed_workers={})
@@ -1897,94 +1896,3 @@ async def test_t_cap_266_each_detection_holds_a_camera_that_an_apply_opens(hung_
     ns.manager.detected_cameras.pop(n.camera_id, None)
     assert (await _apply(ns, a, n))[0] == 200
     assert p.camera_id in detection.passes()[-1]["hold"], "the detection of an apply"
-
-
-async def test_t_cap_267_a_fall_back_never_starts_a_hung_camera(hung_setup):
-    """T-CAP-267, 7.6 items 17 and 19 [31CX 6], camera-requests.md 2.4a items 3 and 5: a fall back inside an apply
-    leaves each camera of `hung_camera_ids` out of its retry list; the fall back of the watch starts no camera
-    process again, so each camera that it changes is open and held by each detection."""
-    from functools import partial
-
-    from skellycam.core.camera.config.camera_config import CameraConfig
-    from skellycam.core.camera_group.camera_group import CameraGroup
-
-    a, f, h = "a", "f", "h"  # A too slow; F failed; H failed and hung
-    statuses = {a: _status("too_slow"), f: _status("failed"), h: _status("failed")}
-    applied = []
-
-    async def apply(configs, retry):
-        applied.append(list(retry))
-        return {}, []
-
-    group = types.SimpleNamespace(_closing=False, take=None, take_busy=False, request_runs=False, request_count=1,
-                                  add_group_warning=lambda item: None, hung_camera_ids={h}, apply=apply,
-                                  cameras=types.SimpleNamespace(orchestrator=types.SimpleNamespace(
-                                      camera_statuses=statuses)))
-    group.fall_back = partial(CameraGroup.fall_back, group)
-    configs = {c: CameraConfig(camera_id=c, camera_index=i, use_this_camera=True, framerate=30.0)
-               for i, c in enumerate((a, f, h))}
-    slow = {c: (None, None, None) for c in (a, f, h)}
-    await group.fall_back(configs, slow)
-    assert applied[-1] == [a, f], "inside an apply: no hung camera"
-    await CameraGroup._fall_back_after_search(group, configs, slow, 1)
-    assert applied[-1] == [], "the watch starts no camera process again"
-
-
-async def test_t_cap_268_a_group_of_the_manager_sees_each_later_hang(monkeypatch):
-    """T-CAP-268, 7.6 items 16, 18 and 19 [31CX 6]: the group that `_create_and_start` makes holds the set
-    `hung_camera_ids` of the manager itself. A hang that comes after the group exists, a release and a second hang
-    each reach `fall_back` of that group. A rebind of the set by the manager, or a group with its own set, fails."""
-    from skellycam.core.camera.config.camera_config import CameraConfig
-    from skellycam.core.camera_group.camera_group import CameraGroup
-
-    manager = real_manager()
-    a, h = _camera("a"), _camera("h")
-    statuses = {c.camera_id: _status("failed") for c in (a, h)}
-    for status in statuses.values():
-        status.log_capture_times = types.SimpleNamespace(value=False)
-
-    def create(**kwargs):  # the real class with no IPC and no camera process
-        from skellycam.core.camera.camera_manager import CameraManager
-        from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
-
-        ipc, cameras = MagicMock(spec=CameraGroupIPC), MagicMock(spec=CameraManager)
-        ipc.group_id, ipc.pubsub = "g", MagicMock()
-        cameras.removed_statuses, cameras.orchestrator = {}, types.SimpleNamespace(camera_statuses=statuses)
-        cameras.lost_workers, cameras.camera_workers, cameras.removed_workers = [], {}, {}
-        return CameraGroup(ipc=ipc, configs=dict(kwargs["camera_configs"]), cameras=cameras)
-
-    monkeypatch.setattr(CameraGroup, "create", create)
-    monkeypatch.setattr(CameraGroup, "start", lambda self: asyncio.sleep(0, result={}))
-    configs = {c.camera_id: CameraConfig(camera_id=c.camera_id, camera_index=i, use_this_camera=True, framerate=30.0)
-               for i, c in enumerate((a, h))}
-    group, _ = await manager._create_and_start(configs)
-    retries = []
-
-    async def apply(configs, retry):
-        retries.append(sorted(retry))
-        return {}, []
-
-    group.apply, group.add_group_warning = apply, lambda item: None
-
-    async def hang_then_list():
-        calls = []
-
-        def detect(**kwargs):
-            calls.append(kwargs)
-            if len(calls) == 1:
-                raise _hang(h)
-            return _listed(kwargs, a, h)
-        async with manager.detect_lock:
-            await manager.detect_cameras(detect, hold_all=False)
-
-    slow = {c.camera_id: (None, None, None) for c in (a, h)}
-    await hang_then_list()
-    await group.fall_back(configs, slow)
-    assert retries[-1] == [a.camera_id], "a hang after the group exists"
-    manager.device_changed(removed=frozenset({h.path}))
-    assert h.camera_id in manager.released_camera_ids
-    await group.fall_back(configs, slow)
-    assert retries[-1] == sorted([a.camera_id, h.camera_id]), "a released camera is not hung"
-    await hang_then_list()
-    await group.fall_back(configs, slow)
-    assert retries[-1] == [a.camera_id], "a second hang"

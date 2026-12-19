@@ -1,7 +1,7 @@
 """The take of a camera group (specs/recorder.md 8 to 10): the start, the stop and the error end of a take, one at a
 time under `_end_lock`, and the state of the take. Its own module because the take has its own lock, state and spec;
-it drives the cameras of its group through `group` (`cameras`, `ipc`, `configs`, `_loop`) and reads the flags of the
-group (`request_runs`, `fall_back_armed`) at a record start."""
+it drives the cameras of its group through `group` (`cameras`, `ipc`, `configs`, `_loop`) and reads the flag of the
+group (`request_runs`) at a record start."""
 import asyncio
 import logging
 import queue
@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from skellycam import __version__
+from skellycam.core.camera.capture.modes import take_fraction
 from skellycam.core.camera_group.camera_orchestrator import FRAME_LOCK_WAIT_S
 from skellycam.core.camera_group.camera_status import FAILED_STATES
 from skellycam.core.camera_group.refusals import REQUEST_RUNS, RequestRefused
@@ -131,7 +132,6 @@ class GroupTake:
             raise RequestRefused(409, "A recording needs each selected camera ready: " + "; ".join(blocking or ["a recording runs"]))
         if self.group.request_runs:
             raise RequestRefused(409, REQUEST_RUNS)
-        self.group.fall_back_armed = None  # camera-requests.md 2.4a item 9: a rate change never disturbs a recording
         folder = Path(recording_info.recording_directory) / recording_info.recording_name
         if folder.is_dir() and any(folder.iterdir()):
             raise RequestRefused(409, f"The take folder holds files: {folder}")  # [agent 16]
@@ -232,7 +232,7 @@ class GroupTake:
         config, info = self.group.configs[camera_id], self.group.cameras.orchestrator.camera_statuses[camera_id].info_dict()
         mode, layout, controls = info.get("mode") or {}, info.get("layout"), info.get("controls") or {}
         if mode.get("fps_num"):
-            rate = (mode["fps_num"], mode["fps_den"])
+            rate = take_fraction(mode["fps_num"], mode["fps_den"])
         else:  # OpenCV reports no rate: the requested rate, or 30 for "auto" (ADR-PDD3 W2)
             fraction = Fraction(config.framerate if config.framerate > 0 else 30).limit_denominator(1001)
             rate = (fraction.numerator, fraction.denominator)

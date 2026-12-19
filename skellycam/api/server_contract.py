@@ -30,7 +30,7 @@ CLOSED = ConfigDict(extra="forbid")
 type WarningKind = Literal[
     "add_light", "auto_control", "camera_hung", "camera_not_retried", "cameras_left_out", "control_change_failed",
     "control_value_clamped", "exposure_clamped", "exposure_search_failed", "gain_search_failed", "mixed_rate",
-    "no_manual_exposure", "rate_fallback", "ring_not_closed", "start_failure"]
+    "no_manual_exposure", "ring_not_closed", "start_failure"]
 type TakeStateName = Literal["none", "recording", "ended_with_error"]
 
 

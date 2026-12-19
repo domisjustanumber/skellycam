@@ -100,6 +100,7 @@ def joining_loop(monkeypatch, clock, orchestrator, camera_id, ring=None, source=
     loop = module.CameraLoop(lambda _config: source, config, ipc, orchestrator, queue.Queue(), queue.Queue(),
                              queue.Queue())
     loop.source = loop._new_source(config)
+    loop.control = SimpleNamespace(answered=0)  # no control thread: no live change waits for its answer
     if ring is None:
         ring = RecordingRing(clock)
     if isinstance(ring, RecordingRing):

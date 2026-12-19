@@ -15,9 +15,10 @@ from pydantic import BaseModel, ConfigDict
 from skellycam.core import capture_timings
 from skellycam.core.camera.camera_manager import CameraManager, CamerasNotClosed, add_failure
 from skellycam.core.camera.camera_worker import CameraState
-from skellycam.core.camera.capture.failure_codes import WEDGE_CODES, blocks
+from skellycam.core.camera.capture.failure_codes import blocks
 from skellycam.core.camera.capture.source import COUNTER_KEYS
 from skellycam.core.camera.capture.camera_loop import SEARCH_WARNINGS, needs_reopen
+from skellycam.core.camera.capture.modes import same_rate_class
 from skellycam.core.camera.capture.exposure_search import GAIN_LIMIT_NS
 from skellycam.core.camera.config.camera_config import CameraConfigs, CameraConfig, validate_camera_configs
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
@@ -77,11 +78,12 @@ def no_auto_focus(config: CameraConfig) -> CameraConfig:
 
 
 def same_config(requested: CameraConfig, current: CameraConfig) -> bool:
-    """The same config in an apply request has no effect (8.3). "Auto" matches the mode rate (D17). The found rate,
+    """The same config in an apply request has no effect (8.3). "Auto" and each rate of its class match the
+    mode rate (D17, camera-requests.md 2.6). The found rate,
     the number and the name are not compared; in `AUTO` and `CAMERA` the server holds the value (camera-requests.md 1.5)."""
     update = dict(exposure_found_at_fps=current.exposure_found_at_fps, camera_index=current.camera_index,
                   camera_name=current.camera_name)
-    if requested.framerate in (-1, 0):
+    if requested.framerate in (-1, 0) or same_rate_class(requested.framerate, current.framerate):
         update["framerate"] = current.framerate
     if requested.exposure_mode != "MANUAL":
         update["exposure"] = current.exposure
@@ -134,12 +136,7 @@ class CameraGroup:
     camera_timings: dict = field(default_factory=dict)
     _passes: dict = field(default_factory=dict)  # camera_id: (alive_count, time.monotonic() of its last change)
     _adopted: dict = field(default_factory=dict)  # camera_id: the search count whose held value is in `configs`
-    # (configs at 30 fps, search counts before the request, request count) after an apply request at 60 fps
-    # (camera-requests.md 2.4a items 5 and 7)
-    fall_back_armed: tuple | None = None
-    hung_camera_ids: set = field(default_factory=set)  # windows-capture.md 7.6 item 19: the set of the manager itself
-    request_count: int = 0  # one more at each apply request of the user (2.4a item 7)
-    # A user apply with its start-up fall back, or a fall back, runs: an apply, a record start and a search get 409 (2.4a 7)
+    # An apply request runs: another apply, a record start and a search get 409 (camera-requests.md 2.4a item 7)
     request_runs: bool = False
     stall_watch: bool = True
     group_take: GroupTake = field(init=False, repr=False, compare=False)  # the take of the group (recorder.md 8 to 10)
@@ -448,7 +445,6 @@ class CameraGroup:
                     pass  # the status of each camera holds its failure
                 self.group_take.take_finished()
                 self._take_diagnostics()
-                self._watch_fall_back()
             except Exception as error:
                 logger.exception(f"Camera group {self.id}: the watch could not read the camera queues: {error}")
             for camera_id, worker in list(self.cameras.camera_workers.items()):
@@ -682,22 +678,17 @@ class CameraGroup:
         return {}
 
     def add_group_warning(self, item: dict) -> None:
-        """An item of the main process (`start_failure`; `rate_fallback` of step 4) in the status of each camera that
-        it names (camera-requests.md 1.5) [AC5B]."""
+        """An item of the main process (`start_failure`) in the status of each camera that it names
+        (camera-requests.md 1.5) [AC5B]."""
         statuses = self.cameras.orchestrator.camera_statuses
         for camera_id in item["camera_ids"]:
             if camera_id in statuses:
                 statuses[camera_id].replace_warning_items("group_warnings", (item["kind"],), [item])
 
     def clear_group_warnings(self) -> None:
-        """At each apply request of the user (camera-requests.md 1.5); the fall back of step 4 must not call it."""
+        """At each apply request of the user (camera-requests.md 1.5)."""
         for status in list(self.cameras.orchestrator.camera_statuses.values()):
             status.set_warning_items([], "group_warnings")
-
-    def mode_rate(self, camera_id: CameraIdString) -> float | None:
-        """The rate of the opened mode of a camera, or None before a mode is open."""
-        mode = self.cameras.orchestrator.camera_statuses[camera_id].info_dict().get("mode") or {}
-        return mode["fps_num"] / mode["fps_den"] if mode.get("fps_num") else None
 
     def capture_counts(self, camera_id: CameraIdString) -> tuple[int, int | None, float | None]:
         """For the rate text of a preview: the frames of the camera that the app dropped in all, those of the take that
@@ -717,79 +708,6 @@ class CameraGroup:
         """The first value of `capture_counts`, for each frame: it takes no lock of the status of the camera."""
         status = self.cameras.orchestrator.camera_statuses.get(camera_id)
         return status.replaced_count.value if status is not None else 0
-
-    async def fall_back(self, configs: CameraConfigs, slow: dict, restart: bool = True) -> tuple[dict, list]:
-        """The one fall back of the group to 30 fps (camera-requests.md 2.4, 2.4a) [ADR-1T0S]: one `rate_fallback` item
-        in the status of each camera of `slow`, then an apply of `configs`. `slow`: camera_id: (measured fps, exposure,
-        mode rate), read when the failure was seen; the mode rate is None for a `set mode` failure. Return the failures
-        and the warnings of that apply, after the items. Never during a take, a record start or a close (2.4a item 9).
-        No camera of `hung_camera_ids` starts again (windows-capture.md 7.6 item 19) [31CX 6]. `restart` False (the
-        watch, 2.4a item 5) [ADR-15CJ]: no camera process starts again, so each camera that changes is open (7.6 item 17)."""
-        if self._closing or self.take_busy:
-            logger.warning(f"The fall back of camera group {self.id} to 30 fps does not run during a take, a record start "
-                           f"or a close")
-            return {}, []
-        runs, self.request_runs = self.request_runs, True  # inside a user apply (the start-up path) it is set already
-        try:
-            items = []
-            for camera_id, (measured, exposure, fps) in slow.items():
-                text = f"The group runs at 30 fps. Camera {camera_id} " + (
-                    "could not set its 60 fps mode." if fps is None else f"found no exposure that keeps {fps:g} fps."
-                    if measured is None else f"measured {measured:.2f} fps in its {fps:g} fps mode"
-                    + ("." if exposure is None else f" at exposure {exposure:g}."))
-                items.append(dict(kind="rate_fallback", camera_ids=[camera_id], text=(
-                    f"All cameras run at 30 fps: camera {camera_id} " + ("could not run at 60 fps." if measured is None
-                                                                        else f"reached only {measured:.1f} fps."))))
-                logger.warning(text)
-                self.add_group_warning(items[-1])
-            statuses = self.cameras.orchestrator.camera_statuses  # [Z7F3]: never a camera with a wedge code now
-            retry = [camera_id for camera_id in slow if restart and camera_id in statuses
-                     and camera_id not in self.hung_camera_ids
-                     and (statuses[camera_id].info_dict().get("failure") or {}).get("code") not in WEDGE_CODES]
-            failures, warnings = await self.apply(configs, retry=retry)  # 2.4a item 3: only the cameras that failed
-            return failures, items + warnings
-        finally:
-            self.request_runs = runs
-
-    def _watch_fall_back(self) -> None:
-        """camera-requests.md 2.4a item 5 [ADR-1T0S]: after an apply request at 60 fps, a camera in `AUTO` whose search
-        of that request (`held.count`) found no value that keeps the rate, or whose check after it failed, starts the
-        fall back. The watch stops when no camera starts, waits, searches or checks."""
-        armed = self.fall_back_armed
-        if armed is None or self._closing:
-            return
-        configs, counts, request = armed
-        statuses = self.cameras.orchestrator.camera_statuses
-        slow = {}
-        for camera_id, status in list(statuses.items()):
-            info, config = status.info_dict(), self.configs.get(camera_id)
-            held = info.get("held") or {}
-            if config is None or config.exposure_mode != "AUTO" or held.get("count", 0) <= counts.get(camera_id, 0):
-                continue
-            search = info.get("exposure_search") or {}
-            if search.get("state") == "failed" and search.get("reason") == "no-value-kept-rate":
-                best = max(search.get("trials") or [{}], key=lambda trial: trial.get("measured_fps") or 0)
-                # [B7]: the trial with the highest rate
-                slow[camera_id] = (best.get("measured_fps"), best.get("value"), self.mode_rate(camera_id) or config.framerate)
-            elif status.state == "too_slow":
-                slow[camera_id] = (info.get("measured_fps"), held.get("exposure"), self.mode_rate(camera_id) or config.framerate)
-        busy = any(status.state in ("starting", "waiting", "adjusting", "checking") for status in list(statuses.values()))
-        if (slow or not busy) and self.fall_back_armed is armed:  # an apply request of the user can have replaced it
-            self.fall_back_armed = None
-            if slow:
-                asyncio.run_coroutine_threadsafe(self._fall_back_after_search(configs, slow, request), self._loop)
-
-    async def _fall_back_after_search(self, configs: CameraConfigs, slow: dict, request: int) -> None:
-        """On the event loop, as `_end_after_error`; no response carries the result, so the log gets a failure. The check
-        of the request count and the flag of `fall_back` come with no wait between them (2.4a item 7)."""
-        try:
-            if request != self.request_count or self.request_runs:
-                logger.warning(f"The fall back of camera group {self.id} to 30 fps does not run: a later request of the "
-                               f"user replaced the request at 60 fps, or runs now")
-            else:
-                await self.fall_back(configs, slow, restart=False)  # it holds no `detect_lock` (7.6 item 17)
-        except Exception as error:
-            logger.exception(f"The fall back of camera group {self.id} to 30 fps failed: {error!r}")
 
     async def search_exposure(self, camera_ids: list) -> dict:
         """camera-requests.md 1.5: each camera of `camera_ids` (checked by the manager) searches on its open stream;

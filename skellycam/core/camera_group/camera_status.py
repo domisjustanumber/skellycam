@@ -60,7 +60,7 @@ class CameraStatus:
     # JSON that only the main process writes: the warning items of the recording that runs (11.3).
     warnings: Any = field(default_factory=lambda: multiprocessing.Array("c", INFO_SIZE))
     # camera-requests.md 1.5 [AC5B]: the items of the camera process (`add_light`, `exposure_search_failed`,
-    # `no_manual_exposure`) and of the main process (`rate_fallback`, `start_failure`). Neither a record start, a
+    # `no_manual_exposure`) and of the main process (`start_failure`). Neither a record start, a
     # stop nor "apply again" clears them.
     camera_warnings: Any = field(default_factory=lambda: multiprocessing.Array("c", INFO_SIZE))
     group_warnings: Any = field(default_factory=lambda: multiprocessing.Array("c", INFO_SIZE))
