@@ -68,15 +68,16 @@ test('T-REQ-170: gain has a row only in MANUAL: hidden in AUTO and CAMERA, also 
 test('T-REQ-238: the exposure slider has the range of the camera up to -5; "Manual" goes on from the value that the camera holds', () => {
     const exposure = { present: true, auto: false, value: -8, min: -11, max: -2, step: 1, default: -6 };
     const slider = { kind: 'slider', min: -11, max: -5, step: 1, disabledReason: null };
-    assert.deepEqual(exposureSlider(exposure, -8), { ...slider, value: -8 });
-    assert.deepEqual(exposureSlider(exposure, -3), { ...slider, value: -5 }, 'over the limit of the server');
-    assert.deepEqual(exposureSlider(exposure, -13), { ...slider, value: -11 });
-    assert.deepEqual(exposureSlider(undefined, -7), { ...slider, min: -13, value: -7 }, 'a camera that gives no range');
-    assert.deepEqual(manualExposure({ exposure: { ...exposure, value: -9 }, gain: { ...range, value: 31 } }, -7),
+    assert.deepEqual(exposureSlider(exposure, -8, 30), { ...slider, value: -8 });
+    assert.deepEqual(exposureSlider(exposure, -3, 30), { ...slider, value: -5 }, 'over the longest exposure of the rate');
+    assert.deepEqual(exposureSlider(exposure, -5, 120), { ...slider, max: -7, value: -7 }, 'at 120 fps (camera-requests.md 2.4)');
+    assert.deepEqual(exposureSlider(exposure, -13, 30), { ...slider, value: -11 });
+    assert.deepEqual(exposureSlider(undefined, -7, 30), { ...slider, min: -13, value: -7 }, 'a camera that gives no range');
+    assert.deepEqual(manualExposure({ exposure: { ...exposure, value: -9 }, gain: { ...range, value: 31 } }, -7, 30),
         { exposure_mode: 'MANUAL', exposure: -9, gain: 30 }, 'the values of the status, on the grid');
-    assert.deepEqual(manualExposure(null, -7), { exposure_mode: 'MANUAL', exposure: -7, gain: null }, 'no live status');
+    assert.deepEqual(manualExposure(null, -7, 30), { exposure_mode: 'MANUAL', exposure: -7, gain: null }, 'no live status');
     for (const gain of [{ ...range, present: false }, { ...range, settable: false }, { ...range, value: null }]) {
-        assert.equal(manualExposure({ gain }, -7).gain, null);
+        assert.equal(manualExposure({ gain }, -7, 30).gain, null);
     }
     assert.deepEqual(manualFocus({ ...range, value: 62 }), { focus: 60 });
     assert.deepEqual(manualFocus(undefined), { focus: null });

@@ -110,6 +110,7 @@ test('T-PRV-65: a rate-low failure tells the two rates; its help names the rate 
     }
     assert.deepEqual(shownFailure(slow), ['Only 25.9 of 30 fps. Try adding light.', 'Failed rate check: Camera 1 · USB Camera is slow.']);
     assert.ok(HELP_KEYS.has('cameraIsSlow'));
+    assert.equal(say('cameraIsSlowHighRate', { measured: '29.7', fps: '60' }), 'Only 29.7 of 60 fps. Add light or pick a lower fps.');
     assert.equal(say('cameraIsSlowHelp', { fps: '30' }), 'If more light does not help, this camera may not support 30 fps.');
 });
 
@@ -152,7 +153,7 @@ test('T-REQ-236: failureMessage gives each failure code its one text, to the cha
     assert.deepEqual(shownFailure(undefined, 'dead'), ['Camera stopped unexpectedly.', undefined]);
     assert.deepEqual(shownFailure(undefined, 'failed'), ['Failed', undefined]);
     // the texts with more advice in the tooltip
-    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'usbBandwidth']);
+    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth']);
     assert.equal(en.usbBandwidthHelp, 'The cameras that share this port need more data than it can carry. A lower resolution may also help. If another port does not help, try one on another controller.');
     assert.equal(en.cameraHungHelp, 'Unplug it and plug it in again, or restart the app.');
 });

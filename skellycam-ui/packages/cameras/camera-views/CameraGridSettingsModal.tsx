@@ -9,6 +9,7 @@ import { selectCameras, selectIsLoading } from '../store/cameras-selectors.ts';
 import {ButtonSm, IconButton, NameDropdownSelector, SegmentedControl} from '@skellycam/style';
 import { type Camera, type CameraConfig, type ExposureMode, type RotationValue, ROTATION_OPTIONS, ROTATION_DEGREE_LABELS } from '../store/cameras-types.ts';
 import { CameraConfigControl } from '../camera-config-panel/CameraConfigControl.tsx';
+import { autoSize, fpsText, sameRate, sizeText } from '../store/frame-rates.ts';
 import { controlRow, exposureSlider, focusMode, manualExposure, manualFocus } from '../store/control-row.ts';
 
 interface CameraGridSettingsModalProps {
@@ -17,17 +18,7 @@ interface CameraGridSettingsModalProps {
     onClose: () => void;
 }
 
-const PRESET_RESOLUTIONS = [
-    { width: 1280, height: 720, label: '1280 × 720' },
-    { width: 1920, height: 1080, label: '1920 × 1080' },
-];
-
-const resolutionLabel = (config: CameraConfig): string => {
-    const preset = PRESET_RESOLUTIONS.find(
-        p => p.width === config.resolution.width && p.height === config.resolution.height
-    );
-    return preset?.label ?? `${config.resolution.width} × ${config.resolution.height}`;
-};
+const PRESET_SIZES = [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }];
 
 const Row:React.FC<{ label: string; indent?: boolean; children: React.ReactNode }> = ({
     label,
@@ -91,8 +82,8 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     }, [onClose]);
 
     // camera-requests.md 1.8a [U Q1433]: each change goes to this camera at once (or waits when it cannot go now)
-    const handleConfigChange = (patch: Partial<CameraConfig>) => {
-        dispatch(cameraDesiredConfigUpdated({ cameraId: camera.id, config: { ...camera.desiredConfig, ...patch } }));
+    const handleConfigChange = (patch: Partial<CameraConfig>, autoResolution?: boolean) => {
+        dispatch(cameraDesiredConfigUpdated({ cameraId: camera.id, config: { ...camera.desiredConfig, ...patch }, autoResolution }));
         void dispatch(applyCameraSettings([camera.id]));
     };
 
@@ -120,6 +111,13 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
 
     const config = camera.desiredConfig;
     const isManual = config.exposure_mode === 'MANUAL';
+    const modes = camera.deviceInfo.supportedModes ?? [];
+    const auto = autoSize(modes, config.framerate);
+    // a source that gives no mode list (OpenCV) takes one of these sizes; with no list there is no "Auto"
+    const sizeOptions = modes.length === 0 ? PRESET_SIZES.map(size => ({ value: sizeText(size), label: sizeText(size), disabled: false }))
+        : [{ value: 'auto', label: auto ? t('autoSize', { size: sizeText(auto) }) : t('auto'), disabled: !auto },
+        ...modes.map(mode => ({ value: sizeText(mode), label: sizeText(mode), detail: t('upToFps', { fps: fpsText(Math.max(...mode.framerates)) }),
+                                disabled: !mode.framerates.some(rate => sameRate(rate, config.framerate)) }))];
     const hasHeldValue = config.exposure_found_at_fps != null;
     const server = serverStatusOf(groups, camera.id);
     const noManualExposure = (server?.warnings ?? []).some(item => item.kind === 'no_manual_exposure');
@@ -133,8 +131,10 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const focusBy = focusMode(controls?.focus, config, applied);
     // a mode that the camera does not have is not offered; the mode that is set always shows
     const cameraDecides = { value: 'CAMERA', label: t('cameraDecides') };
+    // known only while the camera is open; a source that gives no control range (OpenCV) has no mode list either
+    const cameraCanDecide = controls?.exposure ? controls.exposure.auto_supported === true : modes.length > 0;
     const exposureModes = [{ value: 'AUTO', label: t('auto') }, { value: 'MANUAL', label: t('manualMode') },
-                           ...(controls?.exposure?.auto_supported !== false || config.exposure_mode === 'CAMERA' ? [cameraDecides] : [])];
+                           ...(cameraCanDecide || config.exposure_mode === 'CAMERA' ? [cameraDecides] : [])];
     const focusModes = [{ value: 'MANUAL', label: t('manualMode') },
                         ...(controls?.focus?.auto_supported || focusBy === 'CAMERA' ? [cameraDecides] : [])];
     // the link is off with no stream, in a take, and while a camera starts, waits or searches (1.5: else 409)
@@ -145,7 +145,7 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
     const handleExposureMode = (mode: string) => {
         if (mode === config.exposure_mode) return;
         // a change to Auto starts the exposure and gain search on the open camera (1.2 (c))
-        handleConfigChange(mode === 'MANUAL' ? manualExposure(controls, config.exposure) : { exposure_mode: mode as ExposureMode });
+        handleConfigChange(mode === 'MANUAL' ? manualExposure(controls, config.exposure, config.framerate) : { exposure_mode: mode as ExposureMode });
     };
     const handleFocusMode = (mode: string) => {
         if (mode !== focusBy) handleConfigChange(mode === 'CAMERA' ? { focus: 'auto' } : manualFocus(controls?.focus));
@@ -209,20 +209,17 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
             />
           </Row>
 
-          {/* Resolution: only sizes at the floor of windows-capture.md 22.2 */}
+          {/* Resolution: Auto, then each size of the camera with its top rate; a size without the rate of the group is greyed */}
           <Row label="Resolution">
             <NameDropdownSelector
               fitWidest
-              options={PRESET_RESOLUTIONS.map((p) => p.label)}
-              initialValue={resolutionLabel(config)}
-              onChange={(label) => {
-                const preset = PRESET_RESOLUTIONS.find(
-                  (p) => p.label === label,
-                );
-                if (preset)
-                  handleConfigChange({
-                    resolution: { width: preset.width, height: preset.height },
-                  });
+              ariaLabel="Resolution"
+              options={sizeOptions}
+              initialValue={camera.autoResolution === false || modes.length === 0 ? sizeText(config.resolution) : 'auto'}
+              note={sizeOptions.some((option) => option.disabled) ? t('sizesNeedLowerFps') : undefined}
+              onChange={(value) => {
+                const size = value === 'auto' ? auto : [...modes, ...PRESET_SIZES].find((m) => sizeText(m) === value);
+                if (size) handleConfigChange({ resolution: { width: size.width, height: size.height } }, value === 'auto');
               }}
             />
           </Row>
@@ -264,7 +261,7 @@ export const CameraGridSettingsModal: React.FC<CameraGridSettingsModalProps> = (
           {/* The sliders send at the release (1.8a) */}
           {isManual && !noManualExposure && (
             <Row label={t('exposureLabel')} indent>
-              <CameraConfigControl label={t('exposureLabel')} row={exposureSlider(controls?.exposure, config.exposure ?? -7)}
+              <CameraConfigControl label={t('exposureLabel')} row={exposureSlider(controls?.exposure, config.exposure ?? -7, config.framerate)}
                                    onCommit={(v) => handleConfigChange({ exposure: v })} />
             </Row>
           )}

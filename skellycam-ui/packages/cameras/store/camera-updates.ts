@@ -1,5 +1,5 @@
-// Type imports only: the node unit test loads this file directly.
 import type { CameraStateName } from '../server-contract.ts';
+import { sameRate } from './frame-rates.ts';
 
 interface CameraForUpdate {
     id: string;
@@ -34,7 +34,7 @@ export function pendingCameraChanges(cameras: CameraForUpdate[], groupIds: strin
         // A re-detection gave an open camera a new number or name: send it again, live with no reopen (camera-requests.md 8.1)
         renumber: cameras.filter(cam => cam.selected && cam.inGroup && cam.connectionStatus !== 'error' && (cam.actualConfig
             && (cam.actualConfig.camera_index !== cam.index || cam.actualConfig.camera_name !== cam.name)
-            || cam.desiredConfig && cam.id in groupConfigs && Math.abs(cam.desiredConfig.framerate - groupConfigs[cam.id].framerate) > 0.5))
+            || cam.desiredConfig && cam.id in groupConfigs && !sameRate(cam.desiredConfig.framerate, groupConfigs[cam.id].framerate)))
             .map(cam => cam.id),
     };
 }
@@ -70,7 +70,7 @@ export type ApplyKind = 'update-cameras' | 'connect' | 'settings' | 'rate' | 'se
 /** Whether the thunk closes all cameras and connects the selected ones: only for a call meant to add cameras, when the
  * server left one out (a group with no spare place, windows-capture.md 11.3, Q1055). */
 export function closeAllAndConnect(kind: ApplyKind, sent: Record<string, { use_this_camera: boolean }>, responseConfigs: Record<string, unknown>): boolean {
-    return (kind === 'update-cameras' || kind === 'connect' || kind === 'select') && missingFromGroup(sent, responseConfigs).length > 0;
+    return (kind === 'update-cameras' || kind === 'connect' || kind === 'select' || kind === 'rate') && missingFromGroup(sent, responseConfigs).length > 0;
 }
 
 // ---------- Selection while cameras are open (camera-requests.md 1.8; must 1, Q1052 to Q1055, Q1061 of ADR-H6MG) ----------
@@ -109,7 +109,7 @@ export function selectionRequest<C extends { use_this_camera: boolean; framerate
     if (blocked || pending.length === 0 || Object.keys(groupConfigs).length === 0) return null;
     const rows = new Map(cameras.map(cam => [cam.id, cam]));
     const out: Record<string, C> = {};
-    const differs = (a: number, b: number) => Math.abs(a - b) > 0.5;
+    const differs = (a: number, b: number) => !sameRate(a, b);
     const member = (id: string) => answered[id] ?? id in groupConfigs;
     for (const id of pending) {
         const cam = rows.get(id), group = groupConfigs[id];

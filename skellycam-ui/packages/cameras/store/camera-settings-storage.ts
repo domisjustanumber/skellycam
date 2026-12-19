@@ -8,6 +8,7 @@ import { sizeAtFloor } from './resolution-floor.ts';
 export interface PersistedCameraSettings {
     selected: boolean;
     desiredConfig: Partial<CameraConfig>;
+    autoResolution?: boolean;  // false: the user chose the size; a store of an older build does not have it
     focusRule?: number;  // 2: the focus is a value that the user set (ADR-GXE9); an older build stored the camera read
 }
 
@@ -66,13 +67,22 @@ export function storedDesiredConfig(defaultConfig: CameraConfig, saved: Partial<
     return focusRule === FOCUS_RULE ? config : { ...config, focus: null };
 }
 
-// Build a settings entry from a desired config + selection state
+/** Whether the size of a stored camera is "Auto": a store of an older build has no such field, and 1280x720 was its default. A
+ * size below the floor loads as "Auto" too (camera-requests.md 2.5). */
+export function storedAutoResolution(saved: PersistedCameraSettings): boolean {
+    const size = saved.desiredConfig.resolution;
+    return !size || !sizeAtFloor(size.width, size.height) || (saved.autoResolution ?? (size.width === 1280 && size.height === 720));
+}
+
+/** The settings entry of a camera. `selected`: also true for a tick that the rate took, so that it comes back after a restart. */
 export function buildPersistedEntry(
     desiredConfig: CameraConfig,
     selected: boolean,
+    autoResolution = true,
 ): PersistedCameraSettings {
     return {
         selected,
+        autoResolution,
         // the focus and the gain of each camera go to its next open (camera-requests.md 1.8) [AP5N 7]
         // a desired 'auto' is stored as null: the camera keeps its own auto focus (ADR-GXE9)
         desiredConfig: { ...extractConfigSettings(desiredConfig), focus: typeof desiredConfig.focus === 'number' ? desiredConfig.focus : null,

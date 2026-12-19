@@ -1,6 +1,7 @@
 // cameras-slice.ts
 import { createSlice, type ActionReducerMapBuilder, type PayloadAction } from '@reduxjs/toolkit';
 import {
+    type Camera,
     type CamerasState,
     type CameraConfig, extractConfigSettings,
 } from './cameras-types.ts';
@@ -10,28 +11,21 @@ import {
     closeCameras,
     searchExposure,
     desiredConfigsSet,
+    frameRateChosen,
 } from './cameras-thunks.ts';
 import { copyHeldValues, serverStatusOf } from './exposure-row.ts';
 import { clampControls, keepControls } from './control-row.ts';
 import type { CamerasHost, CamerasMatchers } from '../host-types.ts';
 import { loadFilterVirtual } from './camera-settings-storage.ts';
 import { cameraStatesFromAppState, NOT_IN_GROUP, statusesAfterApply } from './camera-state.ts';
-import {
-    BUSY_STATES, chosenRate, nextRateChecking, offeredRate, rateCheckingAtResponse, rateChoice, rateFallbackText, replacesDesired,
-    withChosenRate,
-} from './rate-choice.ts';
-import { labelText } from './camera-labels.ts';
+import { BUSY_STATES, chosenRate, nextRateChecking, rateCheckingAtResponse, replacesDesired } from './rate-choice.ts';
+import { autoSize, camerasAtRate, longestExposure, modeAtRate, sameRate, sameSize } from './frame-rates.ts';
 import { keptAfterDetect } from './camera-reopen.ts';
 import { keepTicks, loadingEnded, loadingStarted, pendingAfterDetect, pendingAfterReject, ringNotClosedIds } from './camera-updates.ts';
 
-/** One rate for each camera (camera-requests.md 2.2, 2.8): the desired config of each camera gets it. */
 const anyBusy = (state: CamerasState) => state.cameras.some(camera => BUSY_STATES.includes(camera.state ?? ''));
 
-function setRate(state: CamerasState, rate: number): void {
-    state.cameras.forEach(camera => {
-        camera.desiredConfig.framerate = offeredRate(rate);  // a stored or picked 60 ends at 30 while OFFER_60 is off
-    });
-}
+const autoSizeOf = (camera: Camera) => autoSize(camera.deviceInfo.supportedModes ?? [], camera.desiredConfig.framerate);
 
 /** Copy the held value of each camera whose search is done into its desired config (camera-requests.md 1.3a, 1.8). */
 function adoptHeldValues(state: CamerasState, groups: Parameters<typeof copyHeldValues>[1]): void {
@@ -54,8 +48,6 @@ const initialState: CamerasState = {
     cameras: [],
     isPaused: false,
     error: null,
-    rateNote: null,
-    rateFallbackSeen: null,
     rateChecking: false,
     selectionPending: [],
     selectionSending: [],
@@ -83,6 +75,17 @@ function setDesiredConfigs(state: CamerasState, configs: Record<string, CameraCo
         const config = configs[camera.id];
         if (!config) return;
         camera.desiredConfig = config;
+    });
+}
+
+/** The applied configs go back after a refused settings request. A size that goes back is "Auto" when it is the Auto size.
+ * shortcut: a picked size that equals the Auto size goes back as "Auto"; keep the choice in `applyRestore` if that matters. */
+function restoreConfigs(state: CamerasState, configs: Record<string, CameraConfig>): void {
+    const sizes = Object.fromEntries(state.cameras.map(camera => [camera.id, camera.desiredConfig.resolution]));
+    setDesiredConfigs(state, configs);
+    state.cameras.forEach(camera => {
+        const { resolution } = camera.desiredConfig, auto = autoSizeOf(camera);
+        if (auto && !sameSize(resolution, sizes[camera.id])) camera.autoResolution = sameSize(resolution, auto);
     });
 }
 
@@ -126,11 +129,7 @@ const reducers = {
             if (camera && !camera.deviceInfo.virtual) {  // virtual cameras are not supported yet
                 camera.selected = !camera.selected;
                 camera.desiredConfig.use_this_camera = camera.selected;
-                const choice = rateChoice(state.cameras);
-                if (camera.selected && chosenRate(state.cameras) === 60 && !choice.can60) {  // camera-requests.md 2.5
-                    setRate(state, 30);
-                    state.rateNote = choice.reasons.join(' ');
-                }
+                camera.rateTookTick = undefined;  // a tick of the user replaces it (camera-requests.md 2.5)
                 // 1.8: while cameras are open, the request listener sends the tick at once (selectionRequest) [ADR-6YX0]
                 if (state.cameras.some(cam => cam.inGroup) && !state.selectionPending.includes(camera.id)) {
                     state.selectionPending.push(camera.id);
@@ -143,21 +142,14 @@ const reducers = {
             state.selectionPending = [];
         },
 
-        // ========== Frame rate (camera-requests.md 2.8) ==========
-        // A pick of the one rate selector; the panel sends it at once while cameras stream (`check`: a sent pick of 60)
-        frameRateChosen: (state: CamerasState, action: PayloadAction<{ rate: number; check: boolean }>) => {
-            setRate(state, action.payload.rate);
-            state.rateNote = null;
-            state.rateChecking = action.payload.check;
-        },
-
         // ========== Configuration ==========
         // User updates desired config
         cameraDesiredConfigUpdated: (
             state: CamerasState,
             action: PayloadAction<{
                 cameraId: string;
-                config: Partial<CameraConfig>
+                config: Partial<CameraConfig>;
+                autoResolution?: boolean;  // a pick of the resolution: "Auto" or a size
             }>
         ) => {
             const camera = state.cameras.find(
@@ -165,6 +157,7 @@ const reducers = {
             );
             if (camera) {
                 camera.desiredConfig = { ...camera.desiredConfig, ...action.payload.config };
+                camera.autoResolution = action.payload.autoResolution ?? camera.autoResolution;
             }
         },
 
@@ -174,15 +167,17 @@ const reducers = {
             if (!sourceCamera) return;
 
             // Extract copyable settings (exclude identity fields)
-            const settings = extractConfigSettings(sourceCamera.desiredConfig);
+            const { resolution = sourceCamera.desiredConfig.resolution, ...settings } = extractConfigSettings(sourceCamera.desiredConfig);
 
             state.cameras.forEach(camera => {
-                if (camera.id !== action.payload) {
-                    camera.desiredConfig = {
-                        ...camera.desiredConfig,
-                        ...settings
-                    };
-                }
+                if (camera.id === action.payload) return;
+                camera.desiredConfig = { ...camera.desiredConfig, ...settings };
+                // "Auto" gives each camera its own size; a camera with no mode at the picked size keeps its size (2.5)
+                const copied = { ...camera, autoResolution: sourceCamera.autoResolution, desiredConfig: { ...camera.desiredConfig, resolution } };
+                const mode = modeAtRate(copied, copied.desiredConfig.framerate);
+                if (mode && 'block' in mode) return;
+                camera.autoResolution = copied.autoResolution;
+                camera.desiredConfig.resolution = mode?.size ?? resolution;
             });
         },
 
@@ -221,9 +216,8 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 state.selectionPending = [...new Set([...state.selectionPending, ...sendNow])];
                 state.noSpareNote = null;
                 // one rate also for a new camera (2.8); a tick made while the detection ran stays (1.8)
-                state.cameras = withChosenRate(state.cameras, [...keepTicks(detected, state.cameras), ...kept]);
-                setRate(state, chosenRate(state.cameras));  // a saved 60 loads as 30 while the UI offers no 60 fps (2.5)
-                state.rateNote = null;  // a detection clears the note under the rate selector (2.4)
+                const next = [...keepTicks(detected, state.cameras), ...kept];
+                state.cameras = camerasAtRate(next, chosenRate(state.cameras.length > 0 ? state.cameras : next), false);
             })
             .addCase(detectCameras.rejected, (state, action) => {
                 const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
@@ -241,10 +235,9 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 const restore = action.meta.arg?.restore;
                 state.applyRestore = restore ? { requestId: action.meta.requestId, configs: restore } : null;
                 state.error = null;
-                if (action.meta.arg?.kind === 'select') {  // the request holds each pending tick (selectionRequest)
-                    state.selectionSending = Object.keys(action.meta.arg.configs ?? {});
-                    state.selectionPending = [];
-                }
+                const kind = action.meta.arg?.kind;
+                if (kind === 'select' || kind === 'rate') state.selectionSending = Object.keys(action.meta.arg?.configs ?? {});
+                if (kind === 'select') state.selectionPending = [];  // the request holds each pending tick (selectionRequest)
             })
             .addCase(camerasConnectOrUpdate.fulfilled, (state, action) => {
                 const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
@@ -253,13 +246,14 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 if (state.applyRestore?.requestId === action.meta.requestId) state.applyRestore = null;
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
                 const kind = action.meta.arg?.kind ?? 'settings';
-                if (kind === 'select' && running) state.selectionSending = [];
+                const opens = kind === 'select' || kind === 'rate';  // a pick of a rate also opens and closes cameras
+                if (opens && running) state.selectionSending = [];
                 // An answer to a request that went before the last close of all cameras changes nothing (1.8)
                 if (state.closeCount !== action.payload.closesAtSend) return;
                 // The answer is newer than the live state: it decides the membership until a live state agrees (1.8)
                 sentIds.forEach(id => { state.selectionAnswered[id] = id in configs; });
                 // Q1055: no spare place, each camera reopened; the server keeps the failed ones failed (Q1078)
-                if (kind === 'select') state.noSpareNote = action.payload.reopenedAll ? action.payload.failedIds ?? [] : null;
+                if (opens) state.noSpareNote = action.payload.reopenedAll ? action.payload.failedIds ?? [] : null;
                 // 1.8: an answer adds its cameras; none clears them (only a lost server) [U Q1174] [ADR-W5TP]
                 const ring = ringNotClosedIds(action.payload.warnings);
                 if (ring) state.ringNote = [...new Set([...(state.ringNote ?? []), ...ring])];
@@ -273,7 +267,14 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                     if (!config) return;
                     camera.actualConfig = config;
                     // a camera not in the request, and each camera of a pick, keeps its unsaved edits (camera-requests.md 2.8)
-                    if (replacesDesired(kind, sent, Boolean(failures?.[camera.id]))) camera.desiredConfig = keepControls(config, camera.desiredConfig);
+                    if (replacesDesired(kind, sent, Boolean(failures?.[camera.id]))) {
+                        // the server gives the true rate of the camera, for example 59.94: the list keeps the one rate of the group
+                        const { framerate } = camera.desiredConfig;
+                        camera.desiredConfig = { ...keepControls(config, camera.desiredConfig), ...(sameRate(config.framerate, framerate) ? { framerate } : {}) };
+                    } else if (kind === 'rate' && sent && camera.desiredConfig.exposure_mode === 'MANUAL') {
+                        // the server moved a value that does not fit the rate (exposure_clamped), so the list moves too (2.4)
+                        camera.desiredConfig.exposure = Math.min(camera.desiredConfig.exposure, longestExposure(config.framerate));
+                    }
                 });
             })
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
@@ -282,11 +283,12 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 if (running) state.applyingIds = [];
                 // 1.8a: a refused settings request puts the applied configs back; not after a lost server did it
                 if (state.applyRestore?.requestId === action.meta.requestId) {
-                    setDesiredConfigs(state, state.applyRestore.configs);
+                    restoreConfigs(state, state.applyRestore.configs);
                     state.applyRestore = null;
                 }
                 if (running) state.error = action.error.message || 'Failed to connect to cameras';
                 state.rateChecking = false;
+                if (action.meta.arg?.kind === 'rate' && running) state.selectionSending = [];
                 if (action.meta.arg?.kind !== 'select') return;
                 if (state.closeCount === state.applyCloseCount) {  // a 409 goes again at the next live state; else not again
                     state.selectionPending = pendingAfterReject(state.selectionPending, state.selectionSending, action.error.code, action.error.models);
@@ -296,8 +298,20 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
             })
 
 
-            // A reset, or the applied configs after a refused settings apply (camera-requests.md 1.8a)
-            .addCase(desiredConfigsSet, (state, action) => setDesiredConfigs(state, action.payload))
+            // A pick of the one rate selector (camera-requests.md 2.8)
+            .addCase(frameRateChosen, (state, action) => {
+                state.cameras = camerasAtRate(state.cameras, action.payload.rate, true);
+                state.rateChecking = action.payload.check;
+            })
+
+            // A reset (camera-requests.md 1.8a): the default size is "Auto"
+            .addCase(desiredConfigsSet, (state, action) => {
+                setDesiredConfigs(state, action.payload);
+                state.cameras.filter(camera => camera.id in action.payload).forEach(camera => {
+                    camera.autoResolution = true;
+                    camera.desiredConfig.resolution = autoSizeOf(camera) ?? camera.desiredConfig.resolution;
+                });
+            })
 
             // ========== Close Cameras ==========
             .addCase(closeCameras.pending, (state) => {
@@ -347,21 +361,13 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 }
                 adoptHeldValues(state, action.payload.state);  // a search at an open: no response carries it [B14]
                 fitDesiredToRanges(state, Object.values(action.payload.state.camera_groups));
-                // 2.4: a new fall back to 30 fps. An item seen before (a state from before a pick or a detection) is old.
-                const fallback = rateFallbackText(Object.values(action.payload.state.camera_groups));
-                const newFallback = fallback !== null && fallback !== state.rateFallbackSeen;
-                state.rateChecking = nextRateChecking(state.rateChecking, anyBusy(state), state.loadingIds.length > 0, newFallback);
-                if (fallback && newFallback) {
-                    setRate(state, 30);
-                    state.rateNote = labelText(fallback, state.cameras);
-                }
-                state.rateFallbackSeen = fallback;
+                state.rateChecking = nextRateChecking(state.rateChecking, anyBusy(state), state.loadingIds.length > 0);
             })
 
             // On websocket disconnect, reset to "not connected" so nothing goes stale.
             .addMatcher(host.isServerGone, (state) => {
                 // 1.8a: the lock ends with the connection; the request that runs did not change what the UI knows
-                if (state.applyRestore) setDesiredConfigs(state, state.applyRestore.configs);
+                if (state.applyRestore) restoreConfigs(state, state.applyRestore.configs);
                 state.applyRestore = null;
                 state.applyingIds = [];
                 setLoading(state, []);
@@ -387,7 +393,6 @@ export const {
     filterVirtualCamerasToggled,
     cameraSelectionToggled,
     selectionSettled,
-    frameRateChosen,
     cameraDesiredConfigUpdated,
     configCopiedToAll,
     openCameraSettings,

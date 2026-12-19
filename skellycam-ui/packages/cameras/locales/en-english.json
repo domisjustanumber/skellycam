@@ -113,6 +113,17 @@
   "gainClamped": "Gain {{asked}} not supported. Gain set to {{value}}.",
   "gainNotSet": "Could not set the gain.",
   "autoSetExposureAll": "Auto-set exposure (all cameras)",
-  "checkingSixtyFps": "Checking 60 fps…",
+  "frameRate": "Frame rate",
+  "fpsOf": "{{fps}} fps",
+  "rateCameras": "{{count}} of {{total}} cameras",
+  "noRateMode": "No {{fps}} fps mode",
+  "noRateAtSize": "No {{fps}} fps at {{size}}",
+  "noCameraAtRate": "No connected camera has {{fps}} fps. Pick another rate.",
+  "autoSize": "Auto · {{size}}",
+  "upToFps": "up to {{fps}} fps",
+  "sizesNeedLowerFps": "Select a lower fps to enable the greyed resolutions.",
+  "cameraIsSlowHighRate": "Only {{measured}} of {{fps}} fps. Add light or pick a lower fps.",
+  "cameraIsSlowHighRateHelp": "If more light does not help, this camera may not support {{fps}} fps.",
+  "checkingRate": "Checking {{fps}} fps…",
   "connectCamerasFirst": "Connect the cameras first"
 }

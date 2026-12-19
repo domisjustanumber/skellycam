@@ -1,4 +1,4 @@
-// No imports: the node unit test loads this file directly.
+import { longestExposure } from './frame-rates.ts';
 
 /** One control of the live status (`controls.<name>`, windows-capture.md 8.4, 11.5.4). */
 export interface ControlStatus {
@@ -63,13 +63,12 @@ export function controlRow(
     };
 }
 
-/** The longest manual exposure that the server takes, and the range of a camera that gives none. */
+/** The shortest exposure of a camera that gives no range. */
 const EXPOSURE_MIN = -13;
-const EXPOSURE_MAX = -5;
 
-/** The exposure slider of `MANUAL`: the range of the camera up to the limit of the server. */
-export function exposureSlider(status: ControlStatus | undefined, exposure: number): ControlRowView & { kind: 'slider' } {
-    const max = Math.min(status?.max ?? EXPOSURE_MAX, EXPOSURE_MAX);
+/** The exposure slider of `MANUAL`: the range of the camera up to the longest exposure of the rate (camera-requests.md 2.4). */
+export function exposureSlider(status: ControlStatus | undefined, exposure: number, rate: number): ControlRowView & { kind: 'slider' } {
+    const max = Math.min(status?.max ?? 0, longestExposure(rate));
     const min = Math.min(status?.min ?? EXPOSURE_MIN, max);
     return { kind: 'slider', min, max, step: 1, value: Math.max(min, Math.min(max, exposure)), disabledReason: null };
 }
@@ -85,11 +84,11 @@ export function manualFocus(status: ControlStatus | undefined): { focus: number 
     return { focus: status?.value == null ? null : clampToRange(status.value, status) };
 }
 
-export function manualExposure(controls: Record<string, ControlStatus> | null | undefined, exposure: number): { exposure_mode: 'MANUAL'; exposure: number; gain: number | null } {
+export function manualExposure(controls: Record<string, ControlStatus> | null | undefined, exposure: number, rate: number): { exposure_mode: 'MANUAL'; exposure: number; gain: number | null } {
     const gain = controls?.gain;
     return {
         exposure_mode: 'MANUAL',
-        exposure: exposureSlider(controls?.exposure, controls?.exposure?.value ?? exposure).value,
+        exposure: exposureSlider(controls?.exposure, controls?.exposure?.value ?? exposure, rate).value,
         gain: !gain || gain.present === false || gain.settable === false || gain.value == null ? null : clampToRange(gain.value, gain),
     };
 }

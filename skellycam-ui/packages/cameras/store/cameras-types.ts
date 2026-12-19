@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { GroupWarning } from '../server-contract.ts';
 import type { CameraFailure } from './camera-state.ts';
+import { sameRate } from './frame-rates.ts';
 
 // ==================== Constants ====================
 export const PIXEL_FORMATS = ['RGB', 'BGR', 'GRAY'] as const;
@@ -90,6 +91,8 @@ export interface Camera {
     desiredConfig: CameraConfig;    // User's desired configuration
     connectionStatus: 'available' | 'connected' | 'error';  // Connection state
     selected: boolean;              // UI selection state
+    autoResolution?: boolean;       // false: the user chose the size; else the largest size at the rate (frame-rates.ts)
+    rateTookTick?: boolean;         // a pick of a rate that the camera cannot use took its tick: it comes back at a rate that it can use
     failure?: CameraFailure;        // The server failure object while connectionStatus is 'error' (camera-state.ts)
     inGroup?: boolean;              // The server's camera group has this camera (any state)
     state?: string;                 // The server state of the camera, e.g. 'too_slow' (camera-state.ts)
@@ -112,8 +115,6 @@ export interface CamerasState {
     cameras: Camera[];
     isPaused: boolean;
     error: string | null;
-    rateNote: string | null;        // the text under the rate selector: a fall back to 30 fps, or why 60 fps went (2.4, 2.5)
-    rateFallbackSeen: string | null;  // the rate_fallback text of the last live state: only a new one changes the rate
     rateChecking: boolean;          // "Checking 60 fps…" (rate-choice.ts nextRateChecking)
     // camera-requests.md 1.8 [ADR-6YX0]: the ticks while cameras are open that wait to be sent, the cameras of the
     // selection request that runs, a 409 that waits for the next live state, and the line of a group with no spare place
@@ -211,7 +212,7 @@ export function areConfigsEqual(
     return (
         config1.resolution.width === config2.resolution.width &&
         config1.resolution.height === config2.resolution.height &&
-        config1.framerate === config2.framerate &&
+        sameRate(config1.framerate, config2.framerate) &&  // the config of the server holds the true rate, for example 59.94
         config1.exposure_mode === config2.exposure_mode &&
         (config2.exposure_mode === 'CAMERA' || config1.exposure === config2.exposure) &&  // CAMERA: the camera moves it
         // a desired (config2) focus or gain of null is each actual value; only MANUAL compares the gain (1.8); an

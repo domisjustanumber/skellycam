@@ -1,5 +1,5 @@
-// Type imports only: the node unit test loads this file directly.
 import type { CameraFailure } from '../server-contract.ts';
+import { slowKey } from './frame-rates.ts';
 
 interface LabelledCamera { id: string; index: number; name: string }
 
@@ -64,7 +64,7 @@ export function failureMessage(
     const reason = labelText(failure.reason, cameras).replace(/([^.!?])$/, '$1.');
     const technical = { stage: failure.stage, reason };
     if ((code === 'rate-low' || code === 'rate-high') && declared != null && measured != null) {
-        return { key: code === 'rate-low' ? 'cameraIsSlow' : 'cameraDeliversMoreFrames', technical,
+        return { key: code === 'rate-low' ? slowKey(declared) : 'cameraDeliversMoreFrames', technical,
                  values: { measured: measured.toFixed(1), fps: String(Number(declared.toFixed(2))) } };
     }
     // `below-floor` has two causes; only with a usable size does a lower resolution help
@@ -74,7 +74,7 @@ export function failureMessage(
 }
 
 /** The messages with more advice in the tooltip: the key with `Help` at its end. */
-export const HELP_KEYS = new Set(['cameraIsSlow', 'usbBandwidth', 'cameraHung']);
+export const HELP_KEYS = new Set(['cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth', 'cameraHung']);
 
 /** The most characters of the message under a camera in the list; the tooltip holds the whole text. */
 export const ROW_MESSAGE_LIMIT = 90;

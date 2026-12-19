@@ -1,5 +1,5 @@
-// No imports but types: the node unit test loads this file directly.
 import type { ControlStatus } from './control-row.ts';
+import { slowKey } from './frame-rates.ts';
 
 /** A saved config with the old mode RECOMMEND loads as AUTO (camera-requests.md 1.8, G6 of ADR-JK79). */
 export function normalizeExposureMode<T extends { exposure_mode?: string }>(config: T): T {
@@ -37,7 +37,7 @@ interface GroupState {
 }
 
 /**
- * The exposure texts of a camera row (camera-requests.md 1.8): the chip (`E:-8`, `E:-8 auto`) and the i18n keys of
+ * The exposure texts of a camera row (camera-requests.md 1.8): the chip (`E:-8`, `AE:-8`) and the i18n keys of
  * the row texts.
  */
 export function exposureRowText(
@@ -58,18 +58,18 @@ export function exposureRowText(
     } else if (config.exposure_mode === 'CAMERA') {
         chip = 'E: camera';
     } else if (config.exposure_mode === 'AUTO' && config.exposure_found_at_fps == null) {
-        // Q1056: the warning only after a search of the group started on the camera or failed; before, "E: auto"
+        // Q1056: the warning only after a search of the group started on the camera or failed; before, "AE"
         if (searchFailed || (search?.count ?? 0) >= 1) candidates.push('exposureAutoNoValue');
-        else chip = 'E: auto';
+        else chip = 'AE';
     } else {
-        chip = `E:${config.exposure}${config.exposure_mode === 'AUTO' ? ' auto' : ''}`;
+        chip = `${config.exposure_mode === 'AUTO' ? 'AE' : 'E'}:${config.exposure}`;
     }
     const slow = state === 'too_slow';
     const noWorking = searchFailed && !slow;  // a slow camera has one text, also after a failed search
     const order = [
         candidates.includes('noManualExposure') && 'noManualExposure',
         noWorking && 'noWorkingExposure',
-        slow && (measuredFps != null && measuredFps > modeRate ? 'cameraDeliversMoreFrames' : 'cameraIsSlow'),
+        slow && (measuredFps != null && measuredFps > modeRate ? 'cameraDeliversMoreFrames' : slowKey(modeRate)),
         state === 'adjusting' && 'settingExposure',
         candidates.includes('exposureAutoNoValue') && 'exposureAutoNoValue',
         kinds.includes('add_light') && 'addLight',

@@ -12,11 +12,12 @@ import { HELP_KEYS, cameraLabel, failureMessage, labelText, linkChip, rowMessage
 import { exposureRowText, serverModeRate, serverStatusOf } from "../store/exposure-row.ts";
 import { deviceRowNote, selectionRowKey } from "../store/camera-updates.ts";
 import { controlChips } from "../store/control-row.ts";
+import { fpsText, modeAtRate, shortSizeText, slowKey } from "../store/frame-rates.ts";
 import { useSlowRate } from "../store/useSlowRate.tsx";
 import { UsbTreeModal } from "./UsbTreeModal.tsx";
 
 /** The exposure messages that tell of a problem, so they show in the warning colour; the others tell a state. */
-const PROBLEM_KEYS = new Set(['noWorkingExposure', 'cameraIsSlow', 'cameraDeliversMoreFrames', 'addLight']);
+const PROBLEM_KEYS = new Set(['noWorkingExposure', 'cameraIsSlow', 'cameraIsSlowHighRate', 'cameraDeliversMoreFrames', 'addLight']);
 
 interface CameraTreeItemProps {
     camera: Camera;
@@ -88,7 +89,15 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const exposureRow = exposureRowText(camera.desiredConfig, modeRate, camera.state, warnings,
                                         server?.measured_fps, server?.exposure_search);
     const selectionKey = selectionRowKey(camera, groups.some(group => Object.keys(group.configs).length > 0), inTransit);
-    const configSummary = [...getConfigSummary(camera.desiredConfig), ...(exposureRow.chip ? [exposureRow.chip] : [])];
+    // what the camera does at the rate of the group: its size, its true rate when that differs from the group's, or why it cannot be used
+    const mode = modeAtRate(camera, camera.desiredConfig.framerate);
+    const blocked = mode && 'block' in mode ? mode.block : null;
+    const size = mode && 'size' in mode ? mode.size : camera.desiredConfig.resolution;
+    const auto = camera.autoResolution !== false;
+    const maxFps = Math.max(...(camera.deviceInfo.supportedModes ?? []).filter(m => auto || m.width === size.width && m.height === size.height).flatMap(m => m.framerates));
+    const configSummary = blocked ? [...(auto ? [] : [shortSizeText(size)]), t('upToFps', { fps: fpsText(maxFps) })]
+        : [shortSizeText(size), ...(mode && 'fps' in mode && fpsText(mode.fps) !== fpsText(camera.desiredConfig.framerate) ? [t('fpsOf', { fps: fpsText(mode.fps) })] : []),
+           ...getConfigSummary(camera.desiredConfig).slice(1), ...(exposureRow.chip ? [exposureRow.chip] : [])];
     // The message "Add light" shows the text of its warning as the tooltip (1.8)
     const warningOf: Record<string, string> = { addLight: 'add_light' };
     const exposureKey: string | undefined = exposureRow.keys[0];
@@ -99,8 +108,9 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     // The one message of the row, by priority (ADR-8Y9N): a problem is orange, a state is gray. Each text shares this line,
     // so a tick, an open and a warning change no row height.
     const message: { text: string; problem: boolean; title?: string } | null =
-        exposureKey ? { text: t(exposureKey, { fps: +modeRate.toFixed(2), measured: server?.measured_fps?.toFixed(1) ?? '?', ...clampedExposure }), problem: PROBLEM_KEYS.has(exposureKey), title: tooltipOfKey(exposureKey) }
-        : slowRate ? { text: t('cameraIsSlow', { fps: +modeRate.toFixed(2), measured: slowRate }), problem: true, title: tooltipOfKey('cameraIsSlow') }
+        blocked ? { text: t(blocked === 'rate' ? 'noRateMode' : 'noRateAtSize', { fps: fpsText(camera.desiredConfig.framerate), size: shortSizeText(size) }), problem: false }
+        : exposureKey ? { text: t(exposureKey, { fps: +modeRate.toFixed(2), measured: server?.measured_fps?.toFixed(1) ?? '?', ...clampedExposure }), problem: PROBLEM_KEYS.has(exposureKey), title: tooltipOfKey(exposureKey) }
+        : slowRate ? { text: t(slowKey(modeRate), { fps: +modeRate.toFixed(2), measured: slowRate }), problem: true, title: tooltipOfKey(slowKey(modeRate)) }
         : control ? { text: t(control.key, control.values), problem: true, title: labelText(control.text, cameras) }
         : selectionKey ? { text: t(selectionKey), problem: false }
         : note ? { text: t(note), problem: false, title: hung ? t('cameraHungHelp') : undefined }
@@ -128,7 +138,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
                         label=""
                         checked={camera.selected}
                         onChange={handleToggleSelection}
-                        disabled={isVirtual || isRecording || hung}
+                        disabled={isVirtual || isRecording || hung || blocked !== null}
                         inputClassName={isStreaming ? "streaming" : ""}
                         inputProps={{
                             "aria-label": t('useThisCamera', { label: cameraLabel(camera) }),
@@ -143,7 +153,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
 
                 {/* Right group — camera info and settings; greyed for a virtual camera */}
                 <div
-                    className={clsx("camera-settings-button br-1 flex flex-col gap-1 flex-1 min-w-0 p-1", !isVirtual && "cursor-pointer", isVirtual && "camera-virtual", settingsOpen && "selected-camera-settings")}
+                    className={clsx("camera-settings-button br-1 flex flex-col gap-1 flex-1 min-w-0 p-1", !isVirtual && "cursor-pointer", isVirtual && "camera-virtual", blocked && "camera-blocked", settingsOpen && "selected-camera-settings")}
                     onClick={handleOpenSettings}
                     onMouseDown={e => e.stopPropagation()}
                     title={isVirtual ? undefined : t('cameraSettings')}

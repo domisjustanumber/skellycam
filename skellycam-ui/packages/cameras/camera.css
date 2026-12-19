@@ -454,6 +454,14 @@
   opacity: 0.5;
 }
 
+/* a camera that cannot do the rate of the group: its facts are greyed, its message and its settings button are not */
+.camera-blocked .camera-row-label p,
+.camera-blocked .camera-row-chip,
+.camera-blocked .camera-config-chip,
+.camera-blocked .button.camera-controller-chip {
+  color: var(--color-text-disabled);
+}
+
 /* One line: "Cam <n>" always shows (at least 40 px, so the names line up); the name takes the room left, with an
    ellipsis, and below 40 px it wraps to the hidden second line (1.8) [ADR-YK71, ADR-60YZ] */
 .camera-row-label {

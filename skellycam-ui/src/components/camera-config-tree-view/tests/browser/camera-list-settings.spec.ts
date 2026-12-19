@@ -128,11 +128,11 @@ test('T-REQ-194 (B) a resolution pick reopens one camera; no second pick until i
         await openBox(page, 0);
         await listButton(page, 'Resolution').click();
         // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
-        await page.getByRole('option', {name: '1920 × 1080', exact: true}).click();
+        await page.getByRole('option', {name: /^1280 × 720/}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         const body = (await sent(page))[0];
         expect(Object.keys(body.camera_configs)).toEqual(['cam0']);
-        expect(body.camera_configs.cam0.resolution).toEqual({width: 1920, height: 1080});
+        expect(body.camera_configs.cam0.resolution).toEqual({width: 1280, height: 720});
         await expect(listButton(page, 'Resolution')).toBeDisabled();
         await expect(lockLine(page)).toHaveText('Applying…');
         await page.evaluate(() => window['camera-list'].releaseApply(0));
@@ -142,7 +142,7 @@ test('T-REQ-194 (B) a resolution pick reopens one camera; no second pick until i
         await expect(lockLine(page)).toHaveText('Opening…');
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await expect(listButton(page, 'Resolution')).toBeEnabled();
-        await expect(listButton(page, 'Resolution').locator('p').first(), 'the shown item').toHaveText('1920 × 1080');
+        await expect(listButton(page, 'Resolution').locator('p').first(), 'the shown item').toHaveText('1280 × 720');
         await noMoreRequests(page, 1);
     });
 });
@@ -195,13 +195,13 @@ test('T-REQ-195 (B) a refused resolution pick shows the applied size again; no r
         const shown = listButton(page, 'Resolution').locator('p').first();
         const applied = (await camera(page, 'cam0'))!.desired.resolution as {width: number; height: number};
         const before = await shown.innerText();
-        expect(before, 'the pick is not the applied size').not.toBe('1920 × 1080');
+        expect(before, 'the pick is not the applied size').toBe('Auto · 1920 × 1080');
         await listButton(page, 'Resolution').click();
         // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
-        await page.getByRole('option', {name: '1920 × 1080', exact: true}).click();
+        await page.getByRole('option', {name: /^1280 × 720/}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
-        expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 1920, height: 1080});
-        await expect(shown, 'the pick shows while the request is held').toHaveText('1920 × 1080');
+        expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 1280, height: 720});
+        await expect(shown, 'the pick shows while the request is held').toHaveText('1280 × 720');
         await page.evaluate(() => window['camera-list'].releaseApply(0, 409));
         await idle(page);
         await expect(page.getByRole('alert')).toContainText('refused 409');
@@ -253,7 +253,7 @@ test('T-REQ-197 Reset of one camera asks nothing; Reset all asks one question an
         expect(Object.keys(one.camera_configs), '(A) only camera 0').toEqual(['cam0']);
         const reset = one.camera_configs.cam0;
         expect([reset.rotation, reset.resolution, reset.exposure_mode, reset.focus, reset.framerate])
-            .toEqual([-1, {width: 1280, height: 720}, 'AUTO', 'auto', 30]);
+            .toEqual([-1, {width: 1920, height: 1080}, 'AUTO', 'auto', 30]);  // the size of "Auto"
         expect(await others(), '(A) the desired configs of the other cameras do not change').toEqual(othersBefore);
         await page.evaluate(() => window['camera-list'].releaseApply(0));
         await idle(page);
