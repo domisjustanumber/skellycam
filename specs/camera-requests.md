@@ -2811,8 +2811,8 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   which is 75 ms at 200 fps. A camera whose set takes longer can give frames of an old exposure to the check.
 - Weak point: the waiting place of a camera holds one frame (4.3 of `windows-capture.md`). At 120 fps Windows can give the
   frames in groups of two. In some runs with two cameras, the gate then loses frames of both cameras, also in a take. Each
-  such row has the flag `gap`, and the UI shows the count of dropped frames. The cause is not proven. The user decides
-  about a longer waiting place.
+  such row has the flag `gap`, and the UI shows the count of dropped frames. The user decides about a longer waiting place
+  ([ADR-00WR](../decisions/entries/00WR-more-than-one-waiting-frame-above-62-fps.md)).
 - The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check stays
   open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
 
