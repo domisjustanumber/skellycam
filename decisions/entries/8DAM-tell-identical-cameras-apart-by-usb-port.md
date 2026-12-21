@@ -15,11 +15,12 @@
 
 ## Reason
 
-- The `camera_id` is a hash of the device path of Windows. For a camera with a serial number, the path holds that number.
+- The `camera_id` is a hash of the device path of Windows. The path does not hold the serial number. It holds a short value
+  that Windows makes for the parent USB device. The ID of that parent holds the serial number, or a port name.
 - The connected DECXIN pairs each have one number for both units: `01.00.00` (model 2CD1) and `01.00.000` (model 2D50). These
   look like firmware versions.
-- Windows gives the number to one unit and a port name to the other. Thus the two units can change IDs when the user plugs
-  them in again in another order. Then settings and calibration go to the wrong camera.
+- Windows gives the number to one unit of a pair and a port name to the other. The parent IDs of the two pairs show this. Thus
+  the two units can change IDs when the user plugs them in again in another order. Then settings and calibration go to the wrong camera.
 
 ## Consequences
 
