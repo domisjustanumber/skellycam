@@ -2039,7 +2039,8 @@ no fall back to 30 fps [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-use
      opening check.
    - A change of focus, rotation, name or number does not stop the check.
    - The opening check ends when it gives a result, or at a new open.
-5. **After the opening check**, a check of a live change gives `ready` or `too_slow`. The camera stays open.
+5. **After the opening check**, a check of a live change gives `ready` or `too_slow`. The camera stays open. During a
+   recording, a slow camera stops ([cap 10.3]) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md).
 
 ### The exposure limit
 
@@ -2813,8 +2814,8 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   frames in groups of two. In some runs with two cameras, the gate then loses frames of both cameras, also in a take. Each
   such row has the flag `gap`, and the UI shows the count of dropped frames. The user decides about the design that pairs by time
   ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
-- The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check stays
-  open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
+- The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
+  outside a recording stays open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
 
 **Rates above 30 fps in other repositories (2026-12-18).** The user enables the rates above 30 fps in SkellyCam first.
 Other repositories count some limits in frames, so these limits act faster at a higher rate. Nothing is changed in those

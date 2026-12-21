@@ -1119,7 +1119,7 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `too_slow` | The rate check after a live change failed [D32]. The camera stays open. | yes | yes |
 | `ready` | Open, checked, no recording. | yes | yes |
 | `recording` | Recording runs. | yes | yes |
-| `dead` | Device removed, or 2 s without a frame [D38]. The camera is closed. | no | no |
+| `dead` | Device removed, 2 s without a frame [D38], or too slow during a recording (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md). The camera is closed, during a recording after its end. | no | no |
 
 ### 8.2 Transitions
 
@@ -1144,7 +1144,8 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `failed`, `dead` | "apply again": the request names the camera in `retry_camera_ids`, with the same config or a changed config (8.3) | `starting` (only this camera) [D23] [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) |
 | `ready` | recording starts | `recording` |
 | `recording` | recording stops | `ready` |
-| `recording` | camera slows down | `recording`, with a warning [D39] |
+| `recording` | the camera is slow for two windows of 1 s, and another camera of the gate keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md) | `dead`, stage `streaming`, code `rate-low` |
+| `recording` | the camera is slow for two windows of 1 s, and no other camera keeps its rate (10.3) | `recording`, with a warning [D39] |
 | `recording` | the take ends because of a disk stall or a write error of any camera, and this camera's writer finished | `ready` [C5, C6] |
 | `recording` | this camera's writer is stuck past the limit of [`recorder.md`](recorder.md) 5.3 | `failed`, stage `recording`, reason "disk stall"; the main process ends the process [C6] |
 | `waiting`, `adjusting`, `checking`, `too_slow`, `ready`, `recording` | device removed; 2 s without a frame | `dead` [D38] |
@@ -1439,14 +1440,32 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 
 ### 10.3 During a recording [D39]
 
-- The loop measures the rate over each block of 60 delivered frames with the formula of 10.1
-  [agent 28].
-- A block more than 3 % below the mode rate starts a "slow" period and gives one warning with the
-  camera ID and the measured rate. The next block at a normal rate ends the period. Each new slow
-  period gives one more warning [agent 28].
-- On a source that does not count delivered frames (the OpenCV source), a block gives no "slow" warning.
-  A block outside the 3 % limit gives the line of 10.7 (10.6).
-- The recording continues [D39].
+Changed on 2026-12-21 [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md): a slow camera stops, so that it does not slow the group.
+
+- The loop measures the rate of the camera with the formula of 10.1, in windows that follow each other. A window ends at the
+  first frame that comes 1 s or more after the start of the window. The next window starts at that frame.
+- The rate counts each frame that the camera delivered. Thus the wait at the gate, a dropped frame and a full recorder queue
+  do not make a camera slow.
+- A camera is slow when two windows in a row are more than 3 % below the mode rate. One late or lost frame is in one window
+  only, so it stops no camera. At 30 fps, one frame is 3.3 % of a window: one lost frame in each of two windows in a row stops
+  the camera (23.3).
+- A slow camera stops when at least one other camera of the gate keeps its rate. A camera keeps its rate when its last window was
+  not more than 3 % below. The camera is then `dead` with the code `rate-low`, the stage `streaming`, the reason of 10.4 and the two rates
+  of section 12. It leaves the gate at once. Its files get placeholders to the end of the recording, the manifest has
+  `camera_dead`, and its close restores its controls, as for each other camera that is `dead` and not wedged.
+- The close comes after the end of the recording, as for each camera that fails in a recording (D38). Until then the camera
+  streams and uses its USB bandwidth.
+- No camera stops after the last frame of the recording is known.
+- A slow camera stays open when no other camera keeps its rate: it is the last camera, or all cameras are slow, for example
+  because the computer is too busy. The loop then gives one warning for the slow period, with the camera ID and the measured
+  rate. At the end of each later slow window, the loop looks at the other cameras again.
+- A recording allows no change of a setting and no exposure search (D36). But a camera
+  with the exposure mode `CAMERA` sets its own exposure, so less light can make it slow and stop it.
+- On a source that does not count delivered frames (the OpenCV source), a window gives no "slow" warning and stops no
+  camera (10.6).
+- A window outside the 3 % limit gives the line of 10.7.
+- Outside a recording, a slow camera stays open. Only a check after a live change shows it as `too_slow`
+  ([`camera-requests.md`](camera-requests.md) 2.4 item 5). A camera that went slow with no such check starts a recording and then stops.
 
 ### 10.4 Message of a slow camera [D25]
 
@@ -1495,7 +1514,7 @@ Q1044, Q1046).
   Under the gate (5.2), a camera that waits for a slower camera loses frames, and its rate is the rate of the
   group. A control call or a control read of another camera of the group stops the loop of that camera, and the
   wait reaches each camera through the gate.
-- Thus a rate that the 10.2 check, an exposure search or a block of 10.3 measures on the OpenCV source is not
+- Thus a rate that the 10.2 check, an exposure search or a window of 10.3 measures on the OpenCV source is not
   the rate of the camera. On 2026-12-01 the C922 got the slow text and the flag `add_light` on the OpenCV source
   of Windows, while it keeps 30 fps from -7 to -5 (10.5). With fake pull sources at 30.00 and 29.2 fps under the
   gate, the camera at 30.00 fps read 29.1 to 29.2 fps, and the camera at 29.2 fps read 28.6 fps; with a push
@@ -1510,7 +1529,7 @@ Q1044, Q1046).
     same line.
   - The exposure search drops no value for its rate, measures no value again and sets no `add_light`
     ([`camera-requests.md`](camera-requests.md) 1.3c).
-  - A block of 10.3 gives no "slow" warning.
+  - A window of 10.3 gives no "slow" warning and stops no camera.
 - The start-up check of 10.1 keeps its verdict on each source (10.1).
 - `arrival_ns` of the OpenCV source is `perf_counter_ns()` after `retrieve()` returns, not after `grab()`. On
   Windows DirectShow, `grab()` returns at once and `retrieve()` waits for the frame, so the stamp after `grab()`
@@ -1524,13 +1543,13 @@ Q1044, Q1046).
 
 Each window of a rate check after the start-up whose rate is more than 3 % below or above the mode rate gives
 one log line at level INFO: the window of the 10.2 check, the window that decides a value of the exposure search
-(the longer window when the value is measured again), and a block of 10.3. This holds on each source, also on a
+(the longer window when the value is measured again), and a window of 10.3. This holds on each source, also on a
 source that gives no verdict (10.6). The start-up check of 10.1 does not give it ([ADR-XJB0](../decisions/entries/XJB0-choices-of-the-slow-flag-lane.md))
 [ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md) (Q1045).
 
 `Camera <id>: <window> measures <rate> fps at <mode rate> fps: <n> frames taken in <d> s; <g> ms waited at the gate; <w> ms waited in the read; longest gap between takes <gap> ms`
 
-- `<window>` is `the rate check`, `the exposure search at <value>` or `the recording block`.
+- `<window>` is `the rate check`, `the exposure search at <value>` or `the recording window`.
 - `<rate>` and `<d>` have two decimals, `<mode rate>` has the form `%g`, and `<g>`, `<w>` and `<gap>` are whole
   milliseconds.
 - `<n>`: the frames that the loop took from frame a (the first frame of the window) to the last taken frame of
@@ -2610,7 +2629,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-34 | 3a | fake | Start a recording with the config in `MANUAL`; the fake reports its exposure in auto (a script value), because a config cannot ask for the auto exposure of the camera now. | The recording starts; the response `warnings` holds the camera, `exposure` and the text of 11.3; the status shows the same item; the log has the text; the capture info has `controls.exposure_us.auto` true (note of 2026-11-20). |
 | T-CAP-35 | 3a | fake | Three fakes record; one gives device removed at its next frame after 60 recorded frames [agent 68]. | That camera is `dead` at once; its files are finished; its timing file ends at its last frame; the multi-frame rows after it hold the two live cameras: the time of each such row is the mean of the times of the two live cameras [agent 68]; the two keep recording to the stop; `dead_cameras` holds its ID and `last_frame_number`. Replaced by T-REC-43 (note of 2026-11-20). |
 | T-CAP-36 | 3a | fake | One fake stops delivering after `ready`. | `dead` between 2.0 and 2.25 s after its last arrival, not before. |
-| T-CAP-37 | 3a | fake | During a recording, one fake goes to 27 fps for 5 s, then back to 30. | One warning with the camera and the rate, from 27 to under 29.1 fps (the first block below the limit can hold slow and normal frames) [agent 72]; the recording continues; a later slow period gives one more warning. |
+| T-CAP-37 | 3a | fake | During a recording, one fake goes to 27 fps for 5 s, then back to 30. | One warning with the camera and the rate, from 27 to under 29.1 fps [agent 72]; the recording continues, because no other camera keeps its rate (10.3); a later slow period gives one more warning. |
 | T-CAP-38 | 3a | fake | Two failures of one camera, then a group shutdown. | The object has `camera_id`, `stage`, `reason`; the text is `Camera {id} failed during {stage}: {reason}`; the first failure stays; it is in the queue before the flag changes. |
 | T-CAP-39 | 3a | fake | Record with the fake source and with the OpenCV fake; give the recorder a frame with a wrong camera ID. | The wrong camera ID is refused with an error (note of 2026-11-20: the CSV column part goes with the old CSV; the refusal is of a take spec whose `camera_id` is not the camera of the process). |
 | T-CAP-40 | 3a | fake | A fake source in a real camera process hangs in `open` past the limit, at the reopen after a resolution change, while a second camera streams in `ready` [agent 69]. The fake hangs for 1.5 s (`FakeScript.hang_s`), not for the 5 s of `BOUNDED_CALL_LIMIT_S`: "the limit" in the checks is that hang [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) [ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md). | The failure arrives with stage `open`; the process exits within the limit plus 2 s; the main process cleans up only that camera; the second camera has no gap above 100 ms. The blocking test: each check, with the exit within 10 times the limit and no gap above 1 s. The `pace` test `test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance`: the exit within the limit plus 2 s, and no gap above 100 ms (16.1) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md). |
@@ -2691,7 +2710,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-114 | 3a | fake | Two fakes are `ready`; then the close of all groups. | `CAMERA_GROUP_PUB_SUB_MANAGERS` has no entry for the group; each subscription queue of the group refuses a `put` (it is closed), and the read end of each subscription queue and of the queue of the setup failures is closed (5.9) [ADR-2SX2]. |
 | T-CAP-176 | 3a | fake | One push fake `ready` in `MANUAL -7`; a live exposure change after which it delivers 15 fps. | `too_slow`; one INFO line of 10.7 for `the rate check`, with 29 to 32 frames taken, 0 ms waited at the gate, at least 1500 ms waited in the read, and a longest gap of 66 to 68 ms ([ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md), Q1045). |
 | T-CAP-177 | 3a | fake | `OpenCVSource` with a stand-in capture: `grab()` returns at once, `retrieve()` waits 20 ms and records the time when it ends. Read 5 frames. | The `arrival_ns` of each frame is at or after the end of its `retrieve()` (10.6, Q1044). |
-| T-CAP-178 | 3a | fake | One fake pull source (`counts_delivered_frames` false) at 30 fps, `ready`; a recording; during it the fake delivers 20 fps for 5 s. | No "slow during the recording" warning; at least one INFO line of 10.7 for `the recording block` (10.3, 10.6, Q1043). |
+| T-CAP-178 | 3a | fake | One fake pull source (`counts_delivered_frames` false) at 30 fps, `ready`; a recording; during it the fake delivers 20 fps for 5 s. | No "slow during the recording" warning; at least one INFO line of 10.7 for `the recording window` (10.3, 10.6, Q1043). |
 | T-CAP-179 | 3a | fake | `select_capture_source()` with the platform `win32`: no setting, an empty value, `opencv`, `media_foundation`, a wrong value; with the platforms `linux` and `darwin`: no setting and `media_foundation`. Runs only before the last commit of phase 3. | `win32`: Media Foundation, Media Foundation, OpenCV, Media Foundation, an error that names the allowed values; `linux` and `darwin`: OpenCV in each case (14.2, Q1042). |
 | T-CAP-180 | 3a | fake | `CameraOrchestrator` with two statuses and 4 spare `CameraStatus()` in each combination of the states of 8.1 for the two; then one fake camera `ready` with THREAD workers, whose camera process holds 4 spare statuses that never change. | `should_grab_by_id` and `largest_gate_count` give the same values with and without the spares; the camera reaches `ready` and its gate count goes up by at least 30 in 1 s of the virtual clock (5.2). |
 | T-CAP-181 | 3a | fake | PROCESS workers; two fakes; a group of A `ready`; an apply that selects only B (never in the group); then a take of A and B, and its stop. | 200 with no `cameras_left_out`; the process, the JPEG ring name and the open count of A do not change, and A gets no set call (the set count of the fake, which the processes share); B goes `starting`, `waiting`, `ready`; in one snapshot (A read before and after B, unchanged) the gate counts of A and B differ by at most 1; the take starts and its stop response counts frames for A and B (5.2, 11.3). |
@@ -2802,6 +2821,10 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-343 | 3a | fake | A log capture. `_ControlThread` with a stand-in loop whose source reads through `bounded.call` at once, and a wait of 0.02 s; then, inside `quiet_below(100)`, a read of 120 ms; outside it, a quick control call and a quick `ActivateObject`; inside it, a control call that raises; then a quick control call. | No line for three or more reads of the thread; one DEBUG line with its time for the slow read; one line each for the quick control call (a start-up set or a live change) and the open; one WARNING line for the call that raises; one line for the last call (the block ended) (6.6) [U Q1707] [ADR-4XKF]. |
 | T-CAP-344 | 3a | fake | Added on 2026-12-16 (lane `camera-live-findings`), 7.6 item 13 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), through the router, the real detection and its child with a fake backend: a Detect reads four cameras; camera 0 is held as `dead`; a rescan with cameras 0 and 1 unplugged; then a rescan with both back on the same links. | The first rescan lists neither, and the manager keeps the row of camera 0 only (camera 1 is not held). The second reads only camera 1; camera 0 has its stored modes, `modes_read` true and no `needs_detect`; the kept row goes. |
 | T-CAP-345 | 3a | fake | Two fakes at 30 fps; one delivers 60 fps for 3 s before a recording and for 3 s in it. | The lines of 10.8 name only that camera; the sum of `<n>`, the last `<total>` and the gaps of `source_frame_number` in the sidecar are equal, and each `<total>` agrees with the rows up to `<k>`; 3 to 5 lines; no line before the recording. |
+| T-CAP-346 | 3a | fake | Three fakes at 30 fps record; one goes to 15 fps and stays there. Then "apply again" for it after the stop. | The slow camera is `dead`, stage `streaming`, code `rate-low`, with the two rates, 1 s to 2.6 s after its first slow frame; its close restores its controls; the two others record on with no gap above 100 ms after that; the files of the three cameras have equal rows; the manifest has `camera_dead` for the slow camera only; "apply again" opens it. |
+| T-CAP-347 | 3a | fake | Two fakes at 30 fps record; one delivers no frame for 0.9 s, two times with 3 s between them. | No camera is `dead`, and no "slow" warning. |
+| T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
+| T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30 and 120 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 2 only for the half rate, 1 s to 2.2 s after its start; a window at the rate sets it to 0. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -2818,6 +2841,7 @@ is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` an
 2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
 T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
+T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
 ([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)); its step is 3a.
@@ -2915,7 +2939,7 @@ its restore must pass (16.8, ADR-GXE9 rule 5). 11.5.7 gives the results of 2026-
 | D36 | T-CAP-33, T-CAP-279 |
 | D37 | T-CAP-34, T-CAP-274 |
 | D38 | T-CAP-35, T-CAP-36, T-CAP-58, T-CAP-81, T-CAP-82, T-CAP-108, T-CAP-109 |
-| D39 | T-CAP-37 |
+| D39 | T-CAP-37, T-CAP-346 to T-CAP-349 |
 | D40 | T-CAP-38 |
 | D41 | T-CAP-39 |
 | D42 | T-CAP-50 |
@@ -2964,10 +2988,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 198 (198 / 169 / 169) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 213 (213 / 170 / 170) |
+| 3a | 201 (201 / 172 / 172) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 217 (217 / 174 / 174) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 258 (257 / 228 / 228) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 293 (292 / 241 / 241) |
+| All | 261 (260 / 231 / 231) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 297 (296 / 245 / 245) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3331,8 +3355,12 @@ Reasons:
 | T-CAP-343 | runs | runs | runs |
 | T-CAP-344 | runs | not applicable (h) | not applicable (h) |
 | T-CAP-345 | runs | runs | runs |
+| T-CAP-346 | runs | runs | runs |
+| T-CAP-347 | runs | runs | runs |
+| T-CAP-348 | runs | runs | runs |
+| T-CAP-349 | runs | runs | runs |
 
-Short form: Windows runs 292 tests, Linux 241 and macOS 241 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 296 tests, Linux 245 and macOS 245 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -3632,8 +3660,8 @@ not fix. The body marks each one [agent n].
     that is not valid by its content, 409 for a valid request that the state does not allow.
 26. The rate formula through `source_frame_number` differences.
 27. No early decision at start-up; a new live change restarts the check.
-28. The rule of the slow warning during a recording (blocks of 60 frames, one warning per slow
-    period).
+28. The rule of the slow warning during a recording (one warning per slow period; since 2026-12-21, windows of 1 s and
+    the stop of 10.3).
 29. `RECOMMEND` runs in the shared loop with today's range and settle count, before the read-back;
     the stored config then holds `MANUAL` and the found value, as today.
 30. The config names `gain`, `gain_auto`, `focus`, `focus_auto`; `None` means "not set".
@@ -3892,7 +3920,7 @@ and D38 replace the two older plan statements of 1.4.
   this differs on purpose). The recording must state the dead camera and its last frame clearly,
   because frame counts are then unequal across cameras.
 - D39: A camera that slows down during a recording: a warning with the camera and the measured rate;
-  the recording continues.
+  the recording continues. Changed on 2026-12-21: the camera stops when another camera keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md).
 
 **Reporting, controls, smaller items**
 
@@ -4674,3 +4702,13 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 - The two-phase test steps of CI on the `macos-15` runners (`-n auto`, 3 workers) are not verified [NV] until a macOS
   run passes. A macOS run must still show the times and the failures of the macOS jobs with `-n auto`
   ([ADR-766Q](../decisions/entries/766Q-two-phase-test-steps-in-ci.md) item 4).
+- The stop of a slow camera (10.3) on a real camera that becomes slow during a recording [NV] [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md). The rule was measured on
+  recorded arrival times, and tested with fakes.
+
+### 23.3 Weak points
+
+- **A healthy camera at 30 fps can stop** (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md): one lost frame in each of two windows in a row is enough. The
+  estimate is one false stop in about 30 hours of one camera. `SLOW_WINDOWS = 3` in `rate_check.py` makes it one in some
+  thousands of hours, and each stop comes 1 s later. The user decides.
+- **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera
+  on the bus can become slow too.

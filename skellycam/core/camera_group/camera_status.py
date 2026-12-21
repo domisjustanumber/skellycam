@@ -42,6 +42,8 @@ class CameraStatus:
     is_paused: Any = field(default_factory=lambda: multiprocessing.Value("b", False, lock=False))
     updating: Any = field(default_factory=lambda: multiprocessing.Value("b", False, lock=False))
     error: Any = field(default_factory=lambda: multiprocessing.Value("b", False, lock=False))
+    # windows-capture.md 10.3: the last window of the recording was slow. The other cameras of the group read it.
+    rate_slow: Any = field(default_factory=lambda: multiprocessing.Value("b", False, lock=False))
 
     frame_count: Any = field(default_factory=lambda: multiprocessing.Value("q", -1, lock=False))
     # Frames replaced in the waiting place since the first frame in the gate, as the stop line (5.2, 8.4).
@@ -198,7 +200,7 @@ class CameraStatus:
         """A new camera process for "apply again" (8.3): the gate count stays (5.3), the rest starts again."""
         for flag in (self.connected, self.grabbing_frame, self.closing, self.closed, self.recording_in_progress,
                      self.is_recording_frame, self.should_pause, self.should_close, self.is_paused, self.updating,
-                     self.error, self.search_requested):
+                     self.error, self.search_requested, self.rate_slow):
             flag.value = False
         # Always new arrays (unix-capture.md 4.10): the old process is joined or killed by now, and it can have ended
         # while it held a lock. The new process gets them when it is spawned. The old arrays have no writer left, so

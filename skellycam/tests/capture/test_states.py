@@ -537,7 +537,7 @@ def test_t_cap_37_slow_camera_during_a_recording(monkeypatch, tmp_path):
     back to 30. One warning with the camera and the rate; the recording continues; a later slow period
     gives one more warning.
 
-    The warned rate is the rate of the first block below the limit: from 27 to 29.1 fps."""
+    The warned rate is that of the second slow window in a row: from 27 to 29.1 fps. The camera is alone, so it stays."""
     with capture_logs() as logs, capture_app(monkeypatch, [FakeScript()]) as app:
         spies = Spies(monkeypatch, app)
         ready_app_steps(app)

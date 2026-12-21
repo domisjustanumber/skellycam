@@ -158,7 +158,7 @@ def test_t_cap_177_the_opencv_stamp_comes_after_the_retrieve(monkeypatch):
 
 def test_t_cap_178_a_slow_block_of_a_pull_source_gives_no_slow_warning(monkeypatch, tmp_path):
     """T-CAP-178, 10.3, 10.6, 10.7 (Q1043) [ADR-N5HR]: a pull fake records; it delivers 20 fps for 5 s. No "slow during
-    the recording" warning; the line of 10.7 for the recording block."""
+    the recording" warning; the line of 10.7 for the recording window."""
     with capture_logs() as logs, capture_app(monkeypatch, [FakeScript()], source_class=PullFakeSource) as app:
         camera_id = app.factory.camera_ids[0]
         ready_app_steps(app)
@@ -169,7 +169,7 @@ def test_t_cap_178_a_slow_block_of_a_pull_source_gives_no_slow_warning(monkeypat
         assert app.record_stop().status_code == 200
         messages = logs.messages()
         assert not [m for m in messages if "slow during the recording" in m], messages
-        assert [m for m in messages if (line := WINDOW_LINE.fullmatch(m)) and line.group(2) == "the recording block"], \
+        assert [m for m in messages if (line := WINDOW_LINE.fullmatch(m)) and line.group(2) == "the recording window"], \
             messages
 
 

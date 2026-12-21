@@ -160,8 +160,8 @@ class CameraLoop:
         self.started = False
         self.last_good_payload: bytes | None = None  # its SOF gives the placeholder layout (recorder.md 6.4)
         self.check: dict | None = None  # the check after a live change (10.2)
-        self.block: tuple[int, int] | None = None  # the block of a recording (10.3)
-        self.slow = False
+        self.recording_rate: rate_check.RecordingRate | None = None  # during a recording (10.3)
+        self.slow_warned = False
         self.replaced_base: int | None = None
         self.replaced_total = 0
         self.take_base: int | None = None  # `replaced_count` at the first frame of the take that runs
@@ -921,7 +921,7 @@ class CameraLoop:
         if self.search is not None:
             self.search.frame(frame.source_frame_number, frame.arrival_ns,
                               lambda: self._measured_brightness(payload, image, flags))
-        self._feed_block(frame)
+        self._feed_recording_rate(frame)  # last: it can stop this camera, and the frame is stored by now
 
     def _feed_check(self, sfn: int, arrival_ns: int) -> None:
         """The check after a live change (10.2): skip 15 delivered frames, then measure over 60. Skipped frame 1
@@ -1008,24 +1008,36 @@ class CameraLoop:
                     f"{(self.read_total_ns + reading - taken[0][3]) / 1e6:.0f} ms waited in the read; "
                     f"longest gap between takes {gap / 1e6:.0f} ms")
 
-    def _feed_block(self, frame: CapturedFrame) -> None:
-        """10.3: one warning for each slow period of a recording; blocks of 60 delivered frames."""
+    def _feed_recording_rate(self, frame: CapturedFrame) -> None:
+        """10.3: a camera that goes slow during a recording stops, so that the gate does not slow the others to its rate."""
         if self.take.writer is None:
-            self.block, self.slow = None, False
+            self.recording_rate, self.slow_warned, self.status.rate_slow.value = None, False, False
             return
-        if self.block is None:
-            self.block = (frame.source_frame_number, frame.arrival_ns)
+        if self.recording_rate is None:
+            self.recording_rate = rate_check.RecordingRate(float(self.reference_rate))
+        watch = self.recording_rate
+        start = watch.start
+        measured = watch.feed(frame.source_frame_number, frame.arrival_ns)
+        if measured is None:
             return
-        if frame.source_frame_number < self.block[0] + rate_check.BLOCK_FRAMES:
-            return
-        measured = rate_check.measured_rate(*self.block, frame.source_frame_number, frame.arrival_ns)
         if not rate_check.within_limit(measured, self.reference_rate):
-            self._window_line("the recording block", self.block[0], measured)
-        slow = self.rate_verdict and rate_check.is_slow(measured, self.reference_rate)  # 10.6: no "slow"
-        if slow and not self.slow:
+            self._window_line("the recording window", start[0], measured)
+        if not self.rate_verdict:  # 10.6: no "slow"
+            return
+        # Before the look at the others: two cameras that go slow together then see each other and both stay.
+        self.status.rate_slow.value = watch.slow_windows > 0
+        if watch.slow_windows == 0:
+            self.slow_warned = False
+        if watch.slow_windows < rate_check.SLOW_WINDOWS:
+            return
+        other_keeps_rate = any(not status.rate_slow.value for status in self.orchestrator.gate_statuses.values()
+                               if status is not self.status)
+        ends = self.orchestrator.last_frame != -1  # each camera clears its flag at the end
+        if other_keeps_rate and not ends:
+            raise self._rate_failure(measured)
+        if not self.slow_warned:
             logger.warning(f"Camera {self.camera_id} is slow during the recording: {measured:.2f} fps")
-        self.slow = slow
-        self.block = (frame.source_frame_number, frame.arrival_ns)
+            self.slow_warned = True
 
     def _log_drops(self, frame: CapturedFrame, in_take: bool) -> None:
         """10.8: the lines of the frames that the recording does not have, at most one a second: a camera that waits for
