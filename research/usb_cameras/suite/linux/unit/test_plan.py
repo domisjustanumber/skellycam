@@ -105,3 +105,19 @@ def test_scrub_private(tmp_path):
     assert "[email removed]" in t and counts
     if len(host) >= 3 and host.lower() not in ("localhost", "ubuntu"):
         assert host not in t
+
+
+@pytest.mark.linux_only
+@pytest.mark.parametrize("power, skipped", [("active", True), ("suspended", False)])
+def test_gate_skips_a_streaming_camera_but_not_a_leftover_alt(fake_root_streaming, tmp_path, monkeypatch, power, skipped):
+    """After a joint recording the kernel can leave the alt above 0; only a camera that is awake can stream."""
+    import suitectx
+    import sysfs
+    from tutil import gate
+    monkeypatch.setattr(suitectx.time, "sleep", lambda s: None)
+    cam = next(c for c in sysfs.discover_cameras() if c["pid"] == "085c")
+    (sysfs.P(cam["sysfs_dir"]) / "power" / "runtime_status").write_text(power + "\n")
+    ctx = suitectx.LinuxCtx(out_dir=tmp_path / "o", raw_dir=tmp_path / "r", args=None, cameras=[cam],
+                            worker=["x"], helpers_dir=tmp_path)
+    assert bool(gate(ctx, cam, "L-RATE")) is skipped
+    assert ctx.busy(cam)["leftover_alt"] is not skipped

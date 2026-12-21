@@ -292,8 +292,20 @@ class LinuxCtx:
         vs = sysfs.vs_interfaces(sysfs.P(cam["sysfs_dir"])) if cam.get("sysfs_dir") else []
         streaming = any((v.get("alt") or 0) > 0 for v in vs)
         others = [x for lst in h.values() for x in lst]
+        # The kernel can refuse to put the alt back to 0 when several cameras stop together ("Not enough bandwidth for
+        # altsetting 0", 7.0). The alt then stays although nobody streams. A suspended camera is open in no process.
+        leftover = False
+        for _ in range(11):     # autosuspend comes 2 s after the last close
+            if not streaming or others or leftover:
+                break
+            leftover = sysfs.rd(sysfs.P(cam["sysfs_dir"]) / "power/runtime_status") == "suspended"
+            if not leftover:
+                time.sleep(0.5)
+        if leftover:
+            streaming = False
+            self.log(f"{cam['name']}: alt {[v.get('alt') for v in vs]} is left over from an earlier stream (the camera is suspended); proceeding")
         return {"holders": h, "other_holders": others, "streaming_alt": [v.get("alt") for v in vs],
-                "streamed_by_other": streaming, "in_use": streaming or bool(others)}
+                "leftover_alt": leftover, "streamed_by_other": streaming, "in_use": streaming or bool(others)}
 
     def learn_alt(self, cam: dict[str, Any], mode: dict[str, Any], alt: int | None, source: str) -> None:
         """Record the granted alt of a mode opened ALONE (bandwidth_domain_model.md 5: the only way to learn it)."""
