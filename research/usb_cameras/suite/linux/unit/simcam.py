@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import random
 import time
 from pathlib import Path
@@ -327,11 +328,12 @@ class SimCam:
         n, t0 = self.n, 0
         if "l_fmt_nograb" in str(od) and _arg(argv, "--seconds"):
             n, t0 = max(self.n, int(float(_arg(argv, "--seconds")) * 30)), time.monotonic_ns()
-        with (od / "frames.jsonl").open("w") as f, (rd / "frames.mjpeg").open("wb") as r:
+        save = _arg(argv, "--save", "none") != "none"      # like the helpers: no frame file without --save
+        with (od / "frames.jsonl").open("w") as f, (rd / "frames.mjpeg" if save else Path(os.devnull)).open("wb") as r:
             for i in range(n):
                 row = {"seq": i, "host_ns": t0 + i * 33_333_333, "bytes": len(data), "soi": True, "eoi": True,
                        "sof0_w": w, "sof0_h": h, "hdr_sha1": "a" * 40}
-                if i < self.n:   # long (L-FMT-NOGRAB) streams keep only the first frames' bytes
+                if save and i < self.n:   # long (L-FMT-NOGRAB) streams keep only the first frames' bytes
                     r.write(data)
                     row.update(raw_off=i * len(data), raw_len=len(data))
                 f.write(json.dumps(row) + "\n")

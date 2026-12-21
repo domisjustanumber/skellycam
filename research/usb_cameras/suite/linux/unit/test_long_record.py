@@ -141,7 +141,7 @@ def test_long_run_to_summary(fake_root, tmp_path, monkeypatch):
     monkeypatch.setattr(suitectx.LinuxCtx, "camcmd_parallel", lambda self, jobs: [sim(j["argv"], 0) for j in jobs])
     out, raw = tmp_path / "results" / "setup3_long_x", tmp_path / "raw"
     assert run_suite.main(["--only", "ID,RATE,SOAK", "--max-height", "0", "--out-dir", str(out), "--raw-dir", str(raw),
-                           "--no-camlock", "--soak-hours", "0.05"]) == 0
+                           "--no-camlock", "--soak-hours", "0.05", "--soak-reserve-gb", "0"]) == 0      # /tmp can be a small RAM disk
     rate = json.loads((out / "L-RATE.json").read_text())["measurements"]["cameras"]
     assert list(rate)[-1].startswith("1532:0e05")          # the Kiyo Pro is last
     assert (out / "l_rate").is_dir() and not list((out / "l_rate").rglob("frames.jsonl"))
