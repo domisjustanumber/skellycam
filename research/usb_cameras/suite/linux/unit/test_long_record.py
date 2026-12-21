@@ -7,6 +7,7 @@ import types
 
 import pytest
 
+import camclock
 import camworker
 import exposure
 import run_laptop
@@ -209,3 +210,56 @@ def test_firmware_version_is_no_serial(tmp_path):
     (tmp_path / "run.json").write_text(json.dumps({"cameras_found": [
         {"pid": "2cd1", "serial": "01.00.00"}, {"pid": "5234", "serial": "2605160001"}, {"pid": "0843", "serial": None}]}))
     assert run_laptop.serial_names(tmp_path) == {"2605160001": "SN-5234-1"}
+
+
+# ------------------------------------------------------------------------------------------- the time stamps
+def packets(pts, stc, ns):
+    usb = {"dev_sof": 7, "host_sof": 8}
+    return [{"pts": pts - 1, "stc": stc, "ns": ns, **usb}, {"pts": None, "stc": None, "ns": ns + 5, **usb},
+            {"pts": pts, "stc": stc + 9, "ns": ns + 9, **usb}]
+
+
+def test_frame_log_joins_the_two_nodes_by_the_frame_number(tmp_path):
+    log = camclock.FrameLog(tmp_path)
+    log.start()
+    log.camera(0, packets(10, 100, 1000))
+    log.frame(0, 1, 2, 50, False)
+    log.frame(1, 3, 4, 60, True)              # its camera part comes later
+    log.camera(1, packets(20, 200, 2000))
+    log.camera(2, packets(30, 300, 3000))     # frame 2 is lost
+    log.frame(3, 5, 6, 70, False)             # no camera part
+    out = log.finish()
+    rows = (tmp_path / "timestamps.csv").read_text().splitlines()
+    assert rows[0].split(",") == list(camclock.COLUMNS)
+    assert rows[1:] == ["0,10,9,100,1000,7,8,109,1009,7,8,1,2,50,0", "1,20,19,200,2000,7,8,209,2009,7,8,3,4,60,1",
+                        "3,,,,,,,,,,,5,6,70,0"]
+    assert out["rows"] == 3 and out["with_camera_stamp"] == 2 and out["error"] is None
+    about = json.loads((tmp_path / "timestamps.json").read_text())
+    assert about["end"]["monotonic_ns"] >= about["start"]["monotonic_ns"] and about["columns"]
+
+
+def test_clock_report_finds_the_speed_through_a_wrap_and_a_lost_frame(tmp_path):
+    lines = [",".join(camclock.COLUMNS)]
+    for i in range(3000):                     # 100 s at 30 fps, a 48 MHz clock that is 20 ppm fast; the counter wraps at 89 s
+        if i == 500:
+            continue
+        t = i / 30
+        pts = 0 if i == 0 else int(4_000_000_000 + t * 48_000_000 * 1.00002) % 2**32
+        lines.append(f"{i},{pts},,,,,,,,,,{int(t * 1e9) + (i % 2) * 1_000_000},0,1,0")
+    (tmp_path / "timestamps.csv").write_text("\n".join(lines))
+    r = camclock.report(tmp_path / "timestamps.csv", block_s=20)
+    assert r["frames"] == 2999 and r["without_stamp"] == 0 and r["stamp_not_rising"] == 0
+    assert abs(r["ticks_per_s"] / 48_000_960 - 1) < 2e-6 and abs(r["interval_ms"] - 33.3333) < 0.001
+    assert r["stamp_jitter_ms"] < 0.0001 and 0.9 < r["driver_jitter_ms"] < 1.1 and len(r["block_offset_ms"]) == 5
+    assert camclock.report(tmp_path / "none.csv") == {"frames": 0}
+
+
+def test_state_log_writes_only_changes(tmp_path, monkeypatch):
+    soak = run_suite.load_module("L-SOAK")
+    states = [{"dpms": "On", "locked": "no"}] * 2 + [{"dpms": "Off", "locked": "no"}]
+    log = soak.StateLog(tmp_path / "state.jsonl", every_s=0)
+    monkeypatch.setattr(log, "session", lambda: None)
+    monkeypatch.setattr(log, "state", lambda session, ask: states.pop(0) if len(states) > 1 else log.over.set() or states[0])
+    log.run()
+    rows = [json.loads(x) for x in (tmp_path / "state.jsonl").read_text().splitlines()]
+    assert [{k: v for k, v in r.items() if not k.endswith("_ns")} for r in rows] == [{"dpms": "On", "locked": "no"}, {"dpms": "Off"}]

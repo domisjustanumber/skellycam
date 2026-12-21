@@ -85,8 +85,13 @@ def new_folder(name: str) -> Path:
 
 
 def suite(name: str, args: list[str]) -> None:
-    """Run the suite; keep the laptop awake while it runs."""
+    """Run the suite; keep the laptop awake, and its screen on and unlocked, while it runs."""
     command = ["bash", str(HERE / "run_suite.sh"), *args, "--out-dir", str(new_folder(name))]
+    screen = ["gnome-session-inhibit", "--inhibit", "idle", "--reason", "camera test"]
+    if shutil.which(screen[0]) and subprocess.run([*screen, "true"], capture_output=True).returncode == 0:
+        command = screen + command
+    else:
+        print("The screen can go off or lock: switch both off in the power and privacy settings.")
     awake = ["systemd-inhibit", "--what=idle:sleep", "--why=camera test"]
     if shutil.which("systemd-inhibit") and subprocess.run([*awake, "true"], capture_output=True).returncode == 0:
         command = awake + command

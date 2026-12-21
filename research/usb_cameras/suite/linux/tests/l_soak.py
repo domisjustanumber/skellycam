@@ -7,19 +7,25 @@
    deletes its own oldest files, so that --soak-reserve-gb (20) stays free.
 
 Each camera gives one line for each minute (windows.jsonl), and the runner gives one line for each minute of the
-machine: CPU, temperature, memory, disk (system.jsonl). The last file of each camera and one JPEG for each minute stay
+machine: CPU, temperature, memory, disk (system.jsonl), and one for each change of the screen, the lock and the
+graphics (state.jsonl). timestamps.csv in the raw folder has the camera's and the laptop's times of each frame
+(linuxlib/camclock.py). The last file of each camera and one JPEG for each minute stay
 in the raw folder. --soak-exclude (default: the generic camera 4c4a:4a55, which reaches only 25 fps) leaves models out.
 """
 from __future__ import annotations
 
 import glob
+import json
+import os
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from common import jpegcheck, rating, results
+import camclock
 import exposure
 from suitectx import combine
 from tutil import gate, mode_args, mode_text, worker_error
@@ -53,7 +59,7 @@ def judge(r: dict[str, Any], fps: float, lost_ok: float) -> dict[str, Any]:
     return {"ok": camera_ok and not disk, "camera_ok": camera_ok, "disk_ok": not disk, "error": err, "fps": rate,
             "frames": frames, "lost": lost, "bad_markers": counts.get("bad_markers"), "late_gaps": counts.get("late_gaps"),
             "seconds": st.get("stream_seconds"), "bytes_s": st.get("bytes_per_s"), "stop_reason": st.get("stop_reason"),
-            "granted": st.get("granted"), "cpu_pct_one_core": st.get("cpu_pct_one_core"), "writer": wr}
+            "timestamps": j.get("timestamps"), "granted": st.get("granted"), "cpu_pct_one_core": st.get("cpu_pct_one_core"), "writer": wr}
 
 
 def record_all(ctx, picks: dict[str, dict], cams: dict[str, dict], controls: dict[str, dict], seconds: float,
@@ -68,6 +74,7 @@ def record_all(ctx, picks: dict[str, dict], cams: dict[str, dict], controls: dic
             "--first-frame-timeout-ms", 10000, "--reserve-gb", ctx.args.soak_reserve_gb,
             "--out-dir", ctx.test_dir(TEST, label, ctx.slug(key)),
             "--raw-dir", ctx.raw_test_dir(TEST, label, ctx.slug(key)),
+            *(["--meta-node", cam["meta_node"]] if cam.get("meta_node") else []),
             *(["--controls-before", sets] if sets else []))})
     return dict(zip(keys, ctx.camcmd_parallel(jobs)))
 
@@ -117,6 +124,51 @@ class SystemLog(threading.Thread):
                 "mem_available_mb": int(mem["MemAvailable"].split()[0]) // 1024,
                 "disk_free_gb": round(shutil.disk_usage(self.disk).free / 1e9, 1),
                 "on_mains": max(self.read("/sys/class/power_supply/A*/online"), default=None)})
+
+
+class StateLog(threading.Thread):
+    """One line for each change of the screen, the lock and the graphics: they can disturb a recording."""
+
+    def __init__(self, path: Path, every_s: float = 1.0):
+        super().__init__(daemon=True)
+        self.path, self.every_s, self.over, self.lock = path, every_s, threading.Event(), None
+
+    @staticmethod
+    def session() -> str | None:
+        try:
+            rows = json.loads(subprocess.run(["loginctl", "list-sessions", "--output=json"], capture_output=True,
+                                             text=True, timeout=5).stdout)
+            return next((r["session"] for r in rows if r.get("seat") and r.get("uid") == os.getuid()), None)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+
+    def state(self, session: str | None, ask: bool) -> dict[str, str]:
+        out = {}
+        for pattern in ("/sys/class/drm/card*-*/dpms", "/sys/class/drm/card[0-9]/device/power/runtime_status",
+                        "/sys/class/backlight/*/brightness"):
+            for name in glob.glob(pattern):
+                try:
+                    out[name.removeprefix("/sys/class/")] = Path(name).read_text().strip()
+                except OSError:
+                    continue
+        if ask and session:
+            try:
+                self.lock = subprocess.run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"],
+                                           capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                self.lock = None
+        out["locked"] = self.lock or "not known"
+        return out
+
+    def run(self) -> None:
+        session, before, n = self.session(), {}, 0
+        while True:
+            now = self.state(session, n % 5 == 0)
+            if now != before:
+                results.append_jsonl(self.path, {**camclock.clocks(), **{k: v for k, v in now.items() if before.get(k) != v}})
+            before, n = now, n + 1
+            if self.over.wait(self.every_s):
+                return
 
 
 def minutes(path: Path) -> dict[str, Any]:
@@ -197,8 +249,11 @@ def run(ctx) -> dict[str, Any]:
         ctx.log(f"recording {ctx.args.soak_hours:g} h: " + "; ".join(f"{cams[k]['name']} {r['text']}" for k, r in picks.items()))
         system = SystemLog(ctx.test_dir(TEST) / "system.jsonl", ctx.raw_dir)
         system.start()
+        state = StateLog(ctx.test_dir(TEST) / "state.jsonl")
+        state.start()
         got = record_all(ctx, picks, cams, controls, seconds, "long")
         system.over.set()
+        state.over.set()
     finally:
         meas["exposure_restore"] = {k: exposure.restore(ctx, c, controls[k]) for k, c in cams.items()}
     clear_segments(ctx, "long", keep=1)
@@ -207,6 +262,7 @@ def run(ctx) -> dict[str, Any]:
     for k, r in got.items():
         g = judge(r, picks[k]["mode"]["fps"], SOAK_LOST_OK)
         g.update(name=cams[k]["name"], mode=picks[k]["text"], minutes=minutes(ctx.test_dir(TEST, "long", ctx.slug(k)) / "windows.jsonl"),
+                 camera_clock=camclock.report(ctx.raw_test_dir(TEST, "long", ctx.slug(k)) / "timestamps.csv"),
                  samples=sample_check(ctx.raw_test_dir(TEST, "long", ctx.slug(k))))
         steady = (g["minutes"].get("fps_min") or 0) >= RATE_OK * picks[k]["mode"]["fps"]
         complete = (g["seconds"] or 0) >= 0.999 * seconds

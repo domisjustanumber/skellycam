@@ -57,6 +57,7 @@ for p in (str(SUITE_DIR), str(HERE)):
 
 import v4l2  # noqa: E402
 from v4l2 import V4L2Error, errno_name, mono_ns  # noqa: E402
+import camclock  # noqa: E402
 
 try:
     import resource  # POSIX only; the module still imports elsewhere for its unit tests
@@ -983,12 +984,16 @@ MAX_GAP_EVENTS = 500
 
 
 def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout_ms: float, writer: SegmentWriter,
-                  windows_fh, samples_dir: Path | None, window_s: float = 60.0) -> dict[str, Any]:
-    """Dequeue frames for ``seconds``; one JSON line per window (no line per frame: 2 h at 120 fps is 860,000)."""
+                  windows_fh, samples_dir: Path | None, window_s: float = 60.0,
+                  stamps: camclock.FrameLog | None = None) -> dict[str, Any]:
+    """Dequeue frames for ``seconds``; one JSON line per window. ``stamps`` keeps the times of each frame."""
     a = cap.a
     period_ms = 1000.0 / cap.mode[3]
     poller = select.poll()
     poller.register(cap.dev.fd, select.POLLIN | select.POLLPRI)
+    mq, meta_errors = getattr(cap, "mq", None) if stamps else None, 0
+    if mq is not None:
+        poller.register(cap.mdev.fd, select.POLLIN)
     total = {"frames": 0, "error_flag": 0, "bad_markers": 0, "zero_bytes": 0, "seq_missing": 0, "late_gaps": 0,
              "bytes_total": 0}
     gaps: list[dict[str, Any]] = []
@@ -1011,7 +1016,7 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
                "max_gap_ms": round(w["max_gap_ms"], 2), "max_lag_ms": round(w["max_lag_ms"], 2),
                "write_backlog_mb": round(writer.take_backlog_max() / 1e6, 2),
                "frames_not_written": writer.dropped - w["dropped_at_start"],
-               "segments_deleted": writer.deleted}
+               "segments_deleted": writer.deleted, "clocks": camclock.clocks()}
         windows_fh.write(json.dumps(row) + "\n")
         windows_fh.flush()
 
@@ -1028,8 +1033,21 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
             stop_reason = "first_frame_timeout" if t_first is None else "frame_timeout"
             break
         cap.wd.stage("dqbuf", max(limit / 1000 + 5, a.op_timeout_s))
-        if not poller.poll(100):
+        events = poller.poll(100)
+        if not events:
             continue
+        if mq is not None:
+            while (m := mq.dqbuf()) is not None:
+                packets = mq.maps[m.index][:m.bytesused] if m.bytesused else b""
+                mq.qbuf(m.index)
+                stamps.camera(m.sequence, v4l2.parse_uvc_meta(packets)[0])
+            if any(fd == cap.mdev.fd and ev & select.POLLERR and not ev & select.POLLIN for fd, ev in events):
+                meta_errors += 1
+                if meta_errors > 200:
+                    poller.unregister(cap.mdev.fd)
+                    mq = None
+            if all(fd != cap.dev.fd for fd, _ in events):
+                continue
         while True:
             try:
                 b = cap.vq.dqbuf()
@@ -1077,6 +1095,8 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
                 win["ts_last"] = ts_last = ts
                 win["ts_frames"] += 1
             last_seq, t_last = b.sequence, host
+            if stamps is not None:
+                stamps.frame(b.sequence, ts, host, used, error)
             if win["frames"] == 1 and samples_dir is not None:
                 (samples_dir / f"t{int((host - t_first) / 1e9):06d}.jpg").write_bytes(data)
             writer.put(data)
@@ -1106,18 +1126,21 @@ def cmd_record(a) -> int:
     wd = Watchdog(lambda stage: (summary.update(error={"stage": stage, "errno": None, "errno_name": "timeout",
                                                        "message": f"watchdog: stage {stage} overran"}),
                                  emit(summary, EXIT_TIMEOUT)))
-    cap = Capture(a, wd, _mode_from(a))
+    cap = Capture(a, wd, _mode_from(a), meta="auto")
     writer = SegmentWriter(raw_dir, a.segment_mb << 20, int(a.reserve_gb * 1e9))
     writer.start()
+    stamps = camclock.FrameLog(raw_dir)
+    stamps.start()
     rc = EXIT_OK
     with (out_dir / "windows.jsonl").open("w") as windows_fh:
         try:
             cap.open_and_configure()
             if a.controls_before:
                 summary["controls_before"] = cap.apply_sets(parse_sets(a.controls_before), "before")
+            cap.setup_meta()
             cap.start()
             res = record_stream(cap, a.seconds, a.timeout_ms, max(a.timeout_ms, a.first_frame_timeout_ms), writer,
-                                windows_fh, samples, a.window_s)
+                                windows_fh, samples, a.window_s, stamps)
             summary["stream"] = res
             if res["stop_reason"] != "seconds":
                 summary["error"] = {"stage": "stream", "errno": None, "errno_name": None,
@@ -1133,7 +1156,7 @@ def cmd_record(a) -> int:
         finally:
             summary["close_errors"] = cap.close()
             wd.stage(None)
-    summary["writer"] = writer.finish()
+    summary["writer"], summary["timestamps"] = writer.finish(), stamps.finish()
     summary["timings"], summary["info"] = cap.t, cap.info
     (out_dir / "summary.json").write_text(json.dumps(summary, default=str, indent=1))
     return emit(summary, rc)
