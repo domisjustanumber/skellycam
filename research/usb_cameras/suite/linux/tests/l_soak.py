@@ -68,7 +68,7 @@ def record_all(ctx, picks: dict[str, dict], cams: dict[str, dict], controls: dic
     jobs, keys = [], sorted(picks, key=lambda k: (picks[k].get("bandwidth") or {}).get("reserved_bytes_s") or 0)
     for i, key in enumerate(keys):
         cam, mode = cams[key], picks[key]["mode"]
-        sets = exposure.sets_for(controls[key], float(mode["fps"]))
+        sets = exposure.sets_for(cam, controls[key], float(mode["fps"]))
         jobs.append({"delay_s": 0.5 * i, "timeout_s": seconds + 180, "argv": ctx.worker_cmd(
             "record", "--device", cam["node"], *mode_args(mode), "--seconds", seconds, "--timeout-ms", 10000,
             "--first-frame-timeout-ms", 10000, "--reserve-gb", ctx.args.soak_reserve_gb,

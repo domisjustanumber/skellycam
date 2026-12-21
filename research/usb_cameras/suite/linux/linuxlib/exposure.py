@@ -8,7 +8,9 @@ from typing import Any
 from tutil import worker_error
 
 AUTO_EXPOSURE, EXPOSURE, DYNAMIC_RATE = 0x009A0901, 0x009A0902, 0x009A0903   # videodev2.h ids; exposure in 100 us
-MANUAL = 1
+MANUAL, AUTO = 1, 3
+# Keeps 200 fps in auto exposure (long_trial_3). Its manual image is almost black in room light: small JPEGs, a weak test.
+KEEPS_RATE_IN_AUTO = {"32e4:5234"}
 
 
 def read(ctx, cam: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -18,12 +20,15 @@ def read(ctx, cam: dict[str, Any]) -> dict[int, dict[str, Any]]:
     return {c["id"]: c for c in (r.get("json") or {}).get("controls") or [] if c.get("id")}
 
 
-def sets_for(controls: dict[int, dict[str, Any]], fps: float) -> str:
-    """'id=value,...' for a manual exposure of at most 80 % of the frame time (at most 7.8 ms, the -7 of SkellyCam)."""
+def sets_for(cam: dict[str, Any], controls: dict[int, dict[str, Any]], fps: float) -> str:
+    """'id=value,...' for a manual exposure of at most 80 % of the frame time (at most 7.8 ms, the -7 of SkellyCam).
+    Auto exposure for a camera that keeps its rate in it."""
     out = []
     if DYNAMIC_RATE in controls:
         out.append((DYNAMIC_RATE, 0))
-    if AUTO_EXPOSURE in controls and EXPOSURE in controls:
+    if f"{cam['vid']}:{cam['pid']}" in KEEPS_RATE_IN_AUTO and AUTO_EXPOSURE in controls:
+        out.append((AUTO_EXPOSURE, AUTO))
+    elif AUTO_EXPOSURE in controls and EXPOSURE in controls:
         c = controls[EXPOSURE]
         step, low = max(1, int(c.get("step") or 1)), int(c["min"])
         value = max(low, min(int(c["max"]), 78, int(8000 / fps)))

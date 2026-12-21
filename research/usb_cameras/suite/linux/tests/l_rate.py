@@ -62,7 +62,7 @@ def bandwidth(cam: dict[str, Any], alt: int | None, max_frame: int, fps: float) 
 def measure(ctx, cam: dict[str, Any], mode: dict[str, Any], controls: dict) -> dict[str, Any]:
     slug = mode_text(mode).replace(" ", "_").replace("@", "_")
     od, rd = ctx.test_dir(TEST, ctx.slug(cam), slug), ctx.raw_test_dir(TEST, ctx.slug(cam), slug)
-    sets = exposure.sets_for(controls, float(mode["fps"]))
+    sets = exposure.sets_for(cam, controls, float(mode["fps"]))
     r = apis.capture(ctx, "v4l2", cam, mode, ctx.args.rate_seconds, od, rd, save="first:30",
                      extra=["--controls-before", sets] if sets else None)
     rows = analysis.read_rows(od / "frames.jsonl")

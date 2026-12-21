@@ -131,17 +131,17 @@ def test_the_largest_reservation_starts_last(tmp_path):
         worker_cmd=lambda *a: list(a), camcmd_parallel=lambda jobs: seen.extend(j["argv"][2] for j in jobs) or [{}] * len(jobs))
     mode = {"w": 1280, "h": 720, "fps": 30.0, "fourcc": "MJPG"}
     picks = {k: {"mode": mode, "bandwidth": b} for k, b in (("G", {"reserved_bytes_s": 393}), ("W", {"reserved_bytes_s": 24}), ("N", None))}
-    got = soak.record_all(ctx, picks, {k: {"node": k} for k in picks}, {k: {} for k in picks}, 1, "x")
+    got = soak.record_all(ctx, picks, {k: {"vid": "046d", "pid": "085c", "node": k} for k in picks}, {k: {} for k in picks}, 1, "x")
     assert seen == ["N", "W", "G"] and set(got) == set(picks)
 
 
 # ------------------------------------------------------------------------------------------- small rules
 def test_exposure_fits_in_the_frame_time():
     c = {exposure.AUTO_EXPOSURE: {"min": 0, "max": 3}, exposure.EXPOSURE: {"min": 3, "max": 2047, "step": 1}}
-    assert exposure.sets_for(c, 30).endswith("=78") and exposure.sets_for(c, 120).endswith("=66")
+    assert exposure.sets_for({"vid": "046d", "pid": "085c"}, c, 30).endswith("=78") and exposure.sets_for({"vid": "046d", "pid": "085c"}, c, 120).endswith("=66")
     c[exposure.EXPOSURE]["step"] = 10
-    assert exposure.sets_for(c, 30).endswith("=73")       # min + n x step
-    assert exposure.sets_for({}, 30) == ""
+    assert exposure.sets_for({"vid": "046d", "pid": "085c"}, c, 30).endswith("=73")       # min + n x step
+    assert exposure.sets_for({"vid": "046d", "pid": "085c"}, {}, 30) == ""
 
 
 def test_next_mode_always_takes_load_off():
@@ -263,3 +263,9 @@ def test_state_log_writes_only_changes(tmp_path, monkeypatch):
     log.run()
     rows = [json.loads(x) for x in (tmp_path / "state.jsonl").read_text().splitlines()]
     assert [{k: v for k, v in r.items() if not k.endswith("_ns")} for r in rows] == [{"dpms": "On", "locked": "no"}, {"dpms": "Off"}]
+
+
+def test_global_shutter_records_in_auto_exposure():
+    c = {exposure.AUTO_EXPOSURE: {"value": 1}, exposure.EXPOSURE: {"min": 1, "max": 10000, "step": 1}, exposure.DYNAMIC_RATE: {}}
+    assert exposure.sets_for({"vid": "32e4", "pid": "5234"}, c, 200.0) == "0x009a0903=0,0x009a0901=3"
+    assert exposure.sets_for({"vid": "1bcf", "pid": "2cd1"}, c, 200.0) == "0x009a0903=0,0x009a0901=1,0x009a0902=40"
