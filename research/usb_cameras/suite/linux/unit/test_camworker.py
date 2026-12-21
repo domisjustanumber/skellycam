@@ -90,3 +90,27 @@ def test_watchdog_exits_5():
     p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
     assert p.returncode == 5 and json.loads(p.stdout.strip())["stage"] == "stuck"
     assert time.monotonic() - t0 < 5
+
+
+@pytest.mark.parametrize("flag, sent", [([], 3), (["--stop-on-stall"], 1)])
+def test_no_request_follows_a_stall(monkeypatch, flag, sent):
+    calls, said = [], []
+
+    class Dev:
+        def set_ctrl(self, cid, val):
+            calls.append(cid)
+            raise camworker.V4L2Error("s_ctrl", 32)
+
+        def get_ctrl(self, cid):
+            raise camworker.V4L2Error("g_ctrl", 32)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(camworker, "_open", lambda path: Dev())
+    monkeypatch.setattr(camworker, "Watchdog", lambda on_timeout: type("Off", (), {"stage": lambda *a: None})())   # its thread never ends
+    monkeypatch.setattr(camworker, "emit", lambda obj, rc: said.append(obj) or rc)      # the real one writes once per process
+    a = camworker.build_parser().parse_args(["controls", "--device", "/dev/null", "--no-walk", "--set", "1=1,2=2,3=3", *flag])
+    rc = camworker.cmd_controls(a)
+    out = said[0]
+    assert len(calls) == len(out["sets"]) == sent and (rc != 0) == bool(flag) == ("error" in out)

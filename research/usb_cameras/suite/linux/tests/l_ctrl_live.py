@@ -53,6 +53,28 @@ FOCUS_SPREAD = 1.25         # sharpest / softest over the focus range of a lens 
 FOCUS_LUMA = (40, 235)      # a darker or brighter image does not show the focus
 
 
+def guarded(cam, argv: list) -> list:
+    return [*argv, "--stop-on-stall"] if cam["is_kiyo"] else argv
+
+
+def leave_alone(ctx, cam, r: dict[str, Any]) -> None:
+    """If the Kiyo Pro stops, nothing opens, probes or resets it (the user): here the first failure is enough."""
+    j = r.get("json") if isinstance(r.get("json"), dict) else None
+    err = (j or {}).get("error")
+    if not cam["is_kiyo"] or cam["key"] in ctx.dead or (err or {}).get("errno_name") == "ENOSPC":
+        return
+    if r.get("timed_out") or err or (j is None and not r.get("spawn_error")):
+        ctx.dead[cam["key"]] = {"key": cam["key"], "since_test": TEST, "utc": results.utc_now_iso(),
+                                "failures": [{"error": err, "timed_out": r.get("timed_out")}]}
+        ctx.log(f"{cam['name']}: a command failed ({(err or {}).get('message')}); no later command reaches it")
+
+
+def ask(ctx, cam, argv: list, timeout_s: float) -> dict[str, Any]:
+    r = ctx.camcmd(guarded(cam, argv), timeout_s=timeout_s)
+    leave_alone(ctx, cam, r)
+    return r
+
+
 def native(v: int, c: dict[str, Any]) -> int:
     """unix-capture.md A-18: 100 us units, in the range and on the step grid."""
     step = max(1, int(c.get("step") or 1))
@@ -117,7 +139,7 @@ def start_check(ctx, cam, mode, walk) -> tuple[dict[str, Any], dict[str, Any]]:
     value = native(-9, walk[EXP])
     steps = [{"at_ms": 1500, "part": "again", "value": value, "sets": [(EXP, value)]}]
     cmd = capture_cmd(ctx, cam, mode, steps, "start", 3.0) + ["--controls-before", f"{AE:#010x}={MANUAL},{EXP:#010x}={value}"]
-    got = read_capture(ctx, cam, mode, steps, ctx.camcmd(cmd, timeout_s=40), "start")
+    got = read_capture(ctx, cam, mode, steps, ask(ctx, cam, cmd, timeout_s=40), "start")
     y = [got["luma_found"], got["steps"][0]["luma"]]
     return {"exposure": value, "luma_before_the_stream": y[0], "luma_set_again": y[1], "error": got["error"]}, {
         "criterion": "an exposure set before the stream is in the image (10 %)",
@@ -133,7 +155,7 @@ def focus_again(ctx, cam, mode, walk, run: dict[str, Any]) -> None:
     first = [(AE, MANUAL)] + ([(GAIN, walk[GAIN]["default"])] if GAIN in walk else []) + [(EXP, light)] + ([(AF, 0)] if AF in walk else [])
     steps = [{"at_ms": 1000 + 2000 * i, "part": "focus", "value": x, "sets": (first if i == 0 else []) + [(FOCUS, x)]}
              for i, x in enumerate(spread(walk[FOCUS], 3))]
-    got = read_capture(ctx, cam, mode, steps, ctx.camcmd(capture_cmd(ctx, cam, mode, steps, "focus"), timeout_s=50), "focus")
+    got = read_capture(ctx, cam, mode, steps, ask(ctx, cam, capture_cmd(ctx, cam, mode, steps, "focus"), timeout_s=50), "focus")
     if got["error"] is None:
         run["steps"] = [s for s in run["steps"] if s["part"] != "focus" and s["part"] != "restore"] + got["steps"] + run["steps"][-1:]
 
@@ -256,12 +278,12 @@ def judge(run: dict[str, Any], fps: float, model: str = "") -> list[dict[str, An
 
 
 def read_values(ctx, cam) -> dict[int, dict[str, Any]]:
-    r = ctx.camcmd(ctx.worker_cmd("controls", "--device", cam["node"], "--no-menus", "--total-timeout-s", 50), timeout_s=60)
+    r = ask(ctx, cam, ctx.worker_cmd("controls", "--device", cam["node"], "--no-menus", "--total-timeout-s", 50), timeout_s=60)
     return {c["id"]: c for c in (r.get("json") or {}).get("controls") or [] if c.get("id")}
 
 
 def put(ctx, cam, pairs: list[tuple[int, int]], together: bool = False) -> list[dict[str, Any]]:
-    r = ctx.camcmd(ctx.worker_cmd("controls", "--device", cam["node"], "--no-walk", "--total-timeout-s", 30, "--set",
+    r = ask(ctx, cam, ctx.worker_cmd("controls", "--device", cam["node"], "--no-walk", "--total-timeout-s", 30, "--set",
                                   ",".join(f"{i:#010x}={v}" for i, v in pairs), *(["--together"] if together else [])), timeout_s=40)
     return (r.get("json") or {}).get("sets") or []
 
@@ -316,8 +338,12 @@ def run(ctx) -> dict[str, Any]:
         steps = script(walk, float(mode["fps"]))
         ctx.log(f"{cam['name']} {mode_text(mode)}: {len(steps)} steps, {steps[-1]['at_ms'] / 1000 + 3:.0f} s")
         try:
-            r = ctx.camcmd(capture_cmd(ctx, cam, mode, steps, "alone"), timeout_s=steps[-1]["at_ms"] / 1000 + 45)
+            r = ask(ctx, cam, capture_cmd(ctx, cam, mode, steps, "alone"), timeout_s=steps[-1]["at_ms"] / 1000 + 45)
             alone = read_capture(ctx, cam, mode, steps, r, "alone")
+            if key in ctx.dead:
+                per_cam[key] = {"name": cam["name"], "mode": mode_text(mode), "alone": alone, "left_alone": ctx.dead[key]}
+                crits[key] = judge(alone, float(mode["fps"]), f"{cam['vid']}:{cam['pid']}")
+                continue
             left = read_values(ctx, cam)
             focus_again(ctx, cam, mode, walk, alone)
             ids = [i for i, _ in steps[-1]["sets"] if not (i in (EXP, FOCUS) and walk.get(AE if i == EXP else AF, {}).get("value") not in (0, MANUAL))]
@@ -332,7 +358,8 @@ def run(ctx) -> dict[str, Any]:
             crits[key] += [*more, first]
             per_cam[key] = {"name": cam["name"], "mode": mode_text(mode), "found": {f"{i:#010x}": walk[i]["value"] for i in (AE, EXP, GAIN, AF, FOCUS, DYN) if i in walk},
                             "focus_works": focus_works(alone), "alone": alone, "without_stream": still}
-            ready.append((cam, mode, steps))
+            if key not in ctx.dead:
+                ready.append((cam, mode, steps))
         finally:
             back = put(ctx, cam, steps[-1]["sets"])
             for s in back:
@@ -344,9 +371,10 @@ def run(ctx) -> dict[str, Any]:
         # refuse to give back the bandwidth of the others (L-SOAK).
         ready.sort(key=lambda x: (str(x[0]["speed"]).startswith("SS"), float(x[1]["fps"])))
         end = max(s[-1]["at_ms"] for _, _, s in ready) / 1000 + 3 + 0.5 * len(ready)
-        jobs = [{"argv": capture_cmd(ctx, c, m, s, "together", end + 0.5 * (len(ready) - 2 * i)), "timeout_s": end + 90,
+        jobs = [{"argv": guarded(c, capture_cmd(ctx, c, m, s, "together", end + 0.5 * (len(ready) - 2 * i))), "timeout_s": end + 90,
                  "delay_s": 0.5 * i} for i, (c, m, s) in enumerate(ready)]
         for (cam, mode, steps), r in zip(ready, ctx.camcmd_parallel(jobs)):
+            leave_alone(ctx, cam, r)
             got = read_capture(ctx, cam, mode, steps, r, "together")
             per_cam[cam["key"]]["together"] = got
             crits[cam["key"]] += [{**c, "criterion": f"all at once: {c['criterion']}"} 

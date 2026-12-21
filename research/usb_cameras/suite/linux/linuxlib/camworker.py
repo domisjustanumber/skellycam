@@ -329,6 +329,18 @@ def cmd_formats(a) -> int:
     return emit(res, EXIT_OK)
 
 
+STALLS = {"EPIPE", "ETIMEDOUT", "EIO", "EPROTO", "ENODEV", "ESHUTDOWN"}
+
+
+class Stall(Exception):
+    """--stop-on-stall: a control request failed as it does when a Kiyo Pro stops. No other request follows."""
+
+
+def stop_on_stall(a, what: str, *errnos: str | None) -> None:
+    if getattr(a, "stop_on_stall", False) and (bad := STALLS & set(errnos)):
+        raise Stall(f"{what}: {', '.join(sorted(bad))}")
+
+
 def _ctrl_readable(c: dict[str, Any]) -> bool:
     return c.get("id") is not None and c["type"] not in ("ctrl_class", "button", "string") \
         and "write_only" not in c["flags"] and "disabled" not in c["flags"]
@@ -368,9 +380,12 @@ def cmd_controls(a) -> int:
 
             def progress(n: int) -> None:
                 # per-query limit (a Kiyo in its bad state takes ~5 s per GET request), never past the walk limit
+                if walk:
+                    stop_on_stall(a, "query of a control", walk[-1].get("query_errno"))
                 wd.stage(f"query_ext_ctrl #{n}", lim(max(1.0, min(a.op_timeout_s, walk_dl - time.monotonic()))))
 
             d.query_ext_ctrls(menus=not a.no_menus, out=walk, progress=progress)
+            progress(len(walk))
             res["walk_partial"] = False
             res["walk_ms"] = ms_since(t1)
             if want is not None:
@@ -387,6 +402,7 @@ def cmd_controls(a) -> int:
                 except V4L2Error as e:
                     c["value"], c["get_errno"] = None, e.errno_name
                 c["get_ms"] = ms_since(t2)
+                stop_on_stall(a, f"get {c['id_hex']}", c["get_errno"])
         pairs, once = parse_sets(a.set), None
         if a.together and pairs:
             wd.stage("set together", lim(a.op_timeout_s))
@@ -416,15 +432,18 @@ def cmd_controls(a) -> int:
             except V4L2Error as e:
                 ent["readback"], ent["readback_errno"] = None, e.errno_name
             ent["matches"] = ent.get("readback") == val if ent["errno"] is None else None
+            stop_on_stall(a, f"set 0x{cid:08x}", ent["errno"], ent["readback_errno"])
             if a.settle_ms:
                 time.sleep(a.settle_ms / 1000)
+    except Stall as e:
+        res["error"] = {"stage": "stall", "errno": None, "errno_name": "stall", "message": str(e)}
     finally:
         wd.stage(None)
         d.close()
         res["elapsed_ms"] = ms_since(t0)
     errs = [s for s in res["sets"] if s.get("errno")]
     res["n_set_errors"] = len(errs)
-    return emit(res, EXIT_OK)
+    return emit(res, EXIT_CAMERA if res.get("error") else EXIT_OK)
 
 
 def cmd_desk_probe(a) -> int:
@@ -525,6 +544,7 @@ class Capture:
             except V4L2Error as e:
                 ent["readback"], ent["readback_errno"] = None, e.errno_name
             out.append(ent)
+            stop_on_stall(self.a, f"{label} set 0x{cid:08x}={val}", ent["errno"], ent["readback_errno"])
         return out
 
     def setup_meta(self) -> None:
@@ -869,6 +889,9 @@ def cmd_capture(a) -> int:
         if e.stage == "streamon":
             summary["granted_after_failure"] = granted_alts(ud)
         rc = _err_rc(e)
+    except Stall as e:
+        summary["error"] = {"stage": "stall", "errno": None, "errno_name": "stall", "message": str(e)}
+        rc = EXIT_CAMERA
     except Exception as e:  # never crash without a JSON
         summary["error"] = {"stage": "internal", "errno": None, "errno_name": None,
                             "message": f"{type(e).__name__}: {e}"}
@@ -1217,6 +1240,7 @@ def build_parser() -> argparse.ArgumentParser:
     dev(p)
     p.add_argument("--set", default=None)
     p.add_argument("--together", action="store_true", help="send all of --set in one VIDIOC_S_EXT_CTRLS call")
+    p.add_argument("--stop-on-stall", action="store_true", help="send nothing more after a request that fails as in a stopped Kiyo Pro")
     p.add_argument("--ids", default=None)
     p.add_argument("--no-menus", action="store_true")
     p.add_argument("--no-values", action="store_true")
@@ -1250,6 +1274,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--meta-buffersize", type=int, default=None)
             p.add_argument("--controls-before", default=None)
             p.add_argument("--schedule", default=None)
+            p.add_argument("--stop-on-stall", action="store_true", help="end the stream after a control request that fails as in a stopped Kiyo Pro")
         elif name == "record":
             p.add_argument("--seconds", type=float, required=True)
             p.add_argument("--raw-dir", required=True)

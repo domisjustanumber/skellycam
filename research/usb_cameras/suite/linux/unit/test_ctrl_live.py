@@ -53,7 +53,7 @@ def test_the_focus_is_judged_again_in_better_light(live, monkeypatch):
     monkeypatch.setattr(live, "capture_cmd", lambda ctx, cam, mode, steps, label: sent.extend(steps))
     monkeypatch.setattr(live, "read_capture", lambda *a: {"error": None, "steps": [
         {"part": "focus", "luma": 142, "sharpness": 0.0134} for _ in range(3)]})
-    live.focus_again(type("Ctx", (), {"camcmd": lambda self, cmd, timeout_s: {}})(), {}, {}, walk, run)
+    live.focus_again(type("Ctx", (), {"camcmd": lambda self, cmd, timeout_s: {}})(), {"is_kiyo": False}, {}, walk, run)
     assert (live.EXP, 39) in sent[0]["sets"] and live.focus_works(run) is False and run["steps"][-1]["part"] == "restore"
 
 
@@ -117,3 +117,34 @@ def test_a_simulated_camera(live, fake_root, tmp_path, monkeypatch):
     assert met["a value alone in auto is refused, not ignored"] is True and met["restore: a new process reads the values as found"] is True
     assert met["an exposure set before the stream is in the image (10 %)"] is True
     assert cam["alone"]["steps"][-1]["part"] == "restore" and not res["errors"]
+
+
+@pytest.mark.parametrize("answer", [
+    {"json": {"error": {"stage": "stall", "errno_name": "stall", "message": "set 0x009a0902=39: EPIPE"}}},
+    {"json": None, "timed_out": True},
+])
+def test_the_first_failure_leaves_a_kiyo_pro_alone(live, answer):
+    class Ctx:
+        def __init__(self):
+            self.dead, self.sent = {}, []
+
+        def camcmd(self, argv, timeout_s):
+            self.sent.append(argv)
+            return answer
+
+        def log(self, text):
+            pass
+
+    kiyo, other = {"is_kiyo": True, "key": "k", "name": "Kiyo"}, {"is_kiyo": False, "key": "o", "name": "Other"}
+    ctx = Ctx()
+    live.ask(ctx, other, ["controls"], 1)
+    assert not ctx.dead and ctx.sent[-1] == ["controls"]
+    live.ask(ctx, kiyo, ["controls"], 1)
+    assert "k" in ctx.dead and ctx.sent[-1] == ["controls", "--stop-on-stall"]
+
+
+def test_a_refused_bandwidth_is_not_a_stopped_kiyo_pro(live):
+    ctx = type("Ctx", (), {"dead": {}, "log": lambda self, text: None})()
+    live.leave_alone(ctx, {"is_kiyo": True, "key": "k", "name": "Kiyo"}, {"json": {"error": {"errno_name": "ENOSPC"}}})
+    live.leave_alone(ctx, {"is_kiyo": True, "key": "k", "name": "Kiyo"}, {"json": {"sets": []}})
+    assert not ctx.dead
