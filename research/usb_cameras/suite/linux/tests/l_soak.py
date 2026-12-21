@@ -136,7 +136,7 @@ class StateLog(threading.Thread):
     @staticmethod
     def session() -> str | None:
         try:
-            rows = json.loads(subprocess.run(["loginctl", "list-sessions", "--output=json"], capture_output=True,
+            rows = json.loads(subprocess.run(["loginctl", "list-sessions", "--json=short"], capture_output=True,
                                              text=True, timeout=5).stdout)
             return next((r["session"] for r in rows if r.get("seat") and r.get("uid") == os.getuid()), None)
         except (OSError, ValueError, subprocess.TimeoutExpired):
