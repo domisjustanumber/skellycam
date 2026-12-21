@@ -446,6 +446,9 @@ def cmd_desk_probe(a) -> int:
 
 
 # ----------------------------------------------------------------------------------------- capture
+RELEASE_S = 8.0     # the cameras of a joint recording stop within about 2 s of each other
+
+
 class Capture:
     """One capture session: open -> S_FMT -> S_PARM -> controls -> (meta) -> REQBUFS -> STREAMON -> frames -> close.
     Used by both ``capture`` and ``cycle``. Errors raise V4L2Error with the stage."""
@@ -534,7 +537,37 @@ class Capture:
             if self.meta_mode == "on":
                 raise
 
+    def release_alt(self, limit_s: float) -> dict[str, Any] | None:
+        """Free the USB bandwidth that the camera still holds although it does not stream. While another camera holds a
+        very large reservation, the USB controller can refuse the change to alt 0 ("Not enough bandwidth for altsetting
+        0"). STREAMOFF does not report this. A start and a stop make the driver try again. None = nothing was left."""
+        ud = usb_dir_for_node(self.a.device)
+
+        def left() -> list[int]:
+            return [x["alt"] for x in granted_alts(ud) if x["alt"]]
+
+        t, out = mono_ns(), {"alt": left(), "tries": 0}
+        if not out["alt"]:
+            return None
+        while True:
+            self._stage("release_alt")
+            out["tries"] += 1
+            try:
+                q = v4l2.MmapQueue(self.dev.fd, v4l2.BUF_TYPE_VIDEO_CAPTURE, self.a.buffers)
+                try:
+                    q.streamon()
+                finally:
+                    q.close(streamoff=True)
+            except V4L2Error as e:        # still refused, or the camera is gone
+                out["last_error"] = e.as_dict()
+            out["released"], out["ms"] = not left(), ms_since(t)
+            if out["released"] or out["ms"] > limit_s * 1000:
+                return out
+            time.sleep(0.25)
+
     def start(self) -> None:
+        if left := self.release_alt(1.0):         # from an earlier program: its first frames would be damaged
+            self.info["released_before_start"] = left
         t = self._stage("reqbufs")
         self.vq = v4l2.MmapQueue(self.dev.fd, v4l2.BUF_TYPE_VIDEO_CAPTURE, self.a.buffers)
         self.t["reqbufs_ms"] = ms_since(t)
@@ -557,6 +590,10 @@ class Capture:
         errs: dict[str, Any] = {}
         if self.vq is not None:
             errs.update({f"video_{k}": v for k, v in self.vq.close(streamoff=self.streaming).items()})
+            if self.streaming and self.dev is not None and (left := self.release_alt(RELEASE_S)):
+                self.info["released_after_stop"] = left
+                if not left["released"]:
+                    errs["alt_not_released"] = left["alt"]
         if self.mq is not None:
             errs.update({f"meta_{k}": v for k, v in self.mq.close().items()})
         for d in (self.dev, self.mdev):

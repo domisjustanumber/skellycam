@@ -99,6 +99,41 @@ def test_record_stream_keeps_the_totals_when_the_camera_leaves(fake_root, tmp_pa
     assert sum(x["frames"] for x in rows) == 20 and (tmp_path / "t000000.jpg").read_bytes() == JPEG
 
 
+@pytest.mark.parametrize("works_at, released", [(3, True), (None, False)])
+def test_a_stuck_alt_is_released_by_a_start_and_stop(monkeypatch, works_at, released):
+    """The controller refuses alt 0 until the camera with the large reservation stops (here: at the third try)."""
+    state = {"alt": 11, "tries": 0}
+
+    class Stub:
+        def __init__(self, *a): pass
+        def streamon(self): state["tries"] += 1
+        def close(self, streamoff): state["alt"] = 0 if state["tries"] == works_at else 11
+
+    monkeypatch.setattr(camworker.v4l2, "MmapQueue", Stub)
+    monkeypatch.setattr(camworker, "usb_dir_for_node", lambda node: None)
+    monkeypatch.setattr(camworker, "granted_alts", lambda ud: [{"interface": "x", "alt": state["alt"]}])
+    monkeypatch.setattr(camworker.time, "sleep", lambda s: None)
+    cap = camworker.Capture(types.SimpleNamespace(device="/dev/video0", op_timeout_s=15, buffers=4),
+                            types.SimpleNamespace(stage=lambda *a: None), ("MJPG", 1, 1, 30.0))
+    cap.dev = types.SimpleNamespace(fd=0)
+    out = cap.release_alt(0.05)
+    assert out["alt"] == [11] and out["released"] is released and (out["tries"] == 3 if released else out["tries"] > 1)
+    state["alt"] = 0
+    assert cap.release_alt(1) is None
+
+
+def test_the_largest_reservation_starts_last(tmp_path):
+    soak = run_suite.load_module("L-SOAK")
+    seen = []
+    ctx = types.SimpleNamespace(
+        args=types.SimpleNamespace(soak_reserve_gb=1), slug=str, test_dir=lambda *a: tmp_path, raw_test_dir=lambda *a: tmp_path,
+        worker_cmd=lambda *a: list(a), camcmd_parallel=lambda jobs: seen.extend(j["argv"][2] for j in jobs) or [{}] * len(jobs))
+    mode = {"w": 1280, "h": 720, "fps": 30.0, "fourcc": "MJPG"}
+    picks = {k: {"mode": mode, "bandwidth": b} for k, b in (("G", {"reserved_bytes_s": 393}), ("W", {"reserved_bytes_s": 24}), ("N", None))}
+    got = soak.record_all(ctx, picks, {k: {"node": k} for k in picks}, {k: {} for k in picks}, 1, "x")
+    assert seen == ["N", "W", "G"] and set(got) == set(picks)
+
+
 # ------------------------------------------------------------------------------------------- small rules
 def test_exposure_fits_in_the_frame_time():
     c = {exposure.AUTO_EXPOSURE: {"min": 0, "max": 3}, exposure.EXPOSURE: {"min": 3, "max": 2047, "step": 1}}

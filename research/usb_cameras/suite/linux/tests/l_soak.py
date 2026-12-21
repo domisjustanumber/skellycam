@@ -58,7 +58,8 @@ def judge(r: dict[str, Any], fps: float, lost_ok: float) -> dict[str, Any]:
 
 def record_all(ctx, picks: dict[str, dict], cams: dict[str, dict], controls: dict[str, dict], seconds: float,
                label: str) -> dict[str, dict]:
-    jobs, keys = [], list(picks)
+    # The camera with the largest USB reservation starts last: while it streams, the controller can refuse all others.
+    jobs, keys = [], sorted(picks, key=lambda k: (picks[k].get("bandwidth") or {}).get("reserved_bytes_s") or 0)
     for i, key in enumerate(keys):
         cam, mode = cams[key], picks[key]["mode"]
         sets = exposure.sets_for(controls[key], float(mode["fps"]))
