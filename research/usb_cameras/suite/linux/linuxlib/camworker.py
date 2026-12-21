@@ -387,14 +387,24 @@ def cmd_controls(a) -> int:
                 except V4L2Error as e:
                     c["value"], c["get_errno"] = None, e.errno_name
                 c["get_ms"] = ms_since(t2)
-        for cid, val in parse_sets(a.set):
+        pairs, once = parse_sets(a.set), None
+        if a.together and pairs:
+            wd.stage("set together", lim(a.op_timeout_s))
+            try:
+                d.set_ctrls(pairs)
+            except V4L2Error as e:
+                once = e
+        for cid, val in pairs:
             ent: dict[str, Any] = {"id": cid, "id_hex": f"0x{cid:08x}", "short": v4l2.CID_NAME.get(cid),
                                    "value": val}
             res["sets"].append(ent)         # recorded before the call: a hung set still shows up
             wd.stage(f"set 0x{cid:08x}", lim(a.op_timeout_s))
             t3 = mono_ns()
             try:
-                d.set_ctrl(cid, val)
+                if once is not None:
+                    raise once
+                if not a.together:
+                    d.set_ctrl(cid, val)
                 ent["errno"] = None
             except V4L2Error as e:
                 ent["errno"] = e.errno_name
@@ -1203,6 +1213,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("controls")
     dev(p)
     p.add_argument("--set", default=None)
+    p.add_argument("--together", action="store_true", help="send all of --set in one VIDIOC_S_EXT_CTRLS call")
     p.add_argument("--ids", default=None)
     p.add_argument("--no-menus", action="store_true")
     p.add_argument("--no-values", action="store_true")

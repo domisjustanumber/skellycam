@@ -693,6 +693,14 @@ class Device:
         xioctl(self.fd, VIDIOC_G_EXT_CTRLS, cs, "g_ext_ctrls")
         return int(c.u.value64) if int64 else int(c.u.value)
 
+    def set_ctrls(self, pairs: list[tuple[int, int]]) -> None:
+        """Several 32-bit controls in one VIDIOC_S_EXT_CTRLS call."""
+        c = (v4l2_ext_control * len(pairs))()
+        for slot, (cid, value) in zip(c, pairs):
+            slot.id, slot.u.value = cid, int(value)
+        cs = v4l2_ext_controls(which=CTRL_WHICH_CUR_VAL, count=len(pairs), controls=ctypes.addressof(c))
+        xioctl(self.fd, VIDIOC_S_EXT_CTRLS, cs, "s_ext_ctrls")
+
     def set_ctrl(self, cid: int, value: int, int64: bool = False) -> None:
         c = v4l2_ext_control(id=cid)
         if int64:

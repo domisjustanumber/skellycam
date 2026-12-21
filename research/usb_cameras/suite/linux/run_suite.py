@@ -58,7 +58,7 @@ from suitectx import CamLock, LinuxCtx  # noqa: E402
 TESTS = ["L-ENV", "L-TOPO", "L-ID", "L-DESK", "L-FMT", "L-FMT-NOGRAB", "L-CTRL-LIST", "L-MJPEG", "L-CYC",
          "L-CTRL-EFFECT", "L-TS", "L-MULTI", "L-KIYO"]
 #: only with --only: they need all modes (--max-height 0), and L-SOAK runs for hours (RUNBOOK_LAPTOP.md)
-EXTRA_TESTS = ["L-RATE", "L-SOAK"]
+EXTRA_TESTS = ["L-CTRL-LIVE", "L-RATE", "L-SOAK"]
 DEFAULTS = {  # full, quick
     "cycles": (30, 5), "proc_cycles": (10, 3), "frames": (30, 10), "mjpeg_seconds": (3.0, 1.5),
     "mjpeg_modes": ("all", "sizes"), "ts_seconds": (10.0, 4.0), "multi_reps": (3, 1), "kiyo_minutes": (5.0, 1.0),
@@ -123,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="raw V4L2 reference: every (size, rate) / every size at its top rate / default+small only")
     ap.add_argument("--wrappers", default=None, help="wrapper APIs to compare in L-MJPEG/L-CYC (pyav,opencv,gst; "
                                                      "--plan: none)")
+    ap.add_argument("--live-fast", action="store_true", help="L-CTRL-LIVE: the fastest mode of each camera, not 720p30")
     ap.add_argument("--ts-seconds", type=float, default=None, help="L-TS capture length per run (10)")
     ap.add_argument("--multi-reps", type=int, default=None, help="L-MULTI repetitions (3)")
     ap.add_argument("--kiyo-minutes", type=float, default=None, help="L-KIYO polling duration (5)")
