@@ -165,6 +165,7 @@ class CameraLoop:
         self.replaced_base: int | None = None
         self.replaced_total = 0
         self.take_base: int | None = None  # `replaced_count` at the first frame of the take that runs
+        self.drops: dict | None = None  # the dropped frames of the take that runs (10.8)
         self.control: _ControlThread | None = None
         # The exposure search (camera-requests.md 1.3): the search, the config fields before it, the value of its
         # last set (None while it tries the values) and the results of its sets from the control thread.
@@ -913,6 +914,7 @@ class CameraLoop:
             self.status.take_replaced_count.value = replaced - self.take_base
         else:
             self.take_base = None
+        self._log_drops(frame, should_record)
         self.recent_frames.append((frame.source_frame_number, frame.arrival_ns))
         self.take_log.append((frame.source_frame_number, frame.arrival_ns, self.gate_total_ns, self.read_total_ns))
         self._feed_check(frame.source_frame_number, frame.arrival_ns)
@@ -1024,6 +1026,28 @@ class CameraLoop:
             logger.warning(f"Camera {self.camera_id} is slow during the recording: {measured:.2f} fps")
         self.slow = slow
         self.block = (frame.source_frame_number, frame.arrival_ns)
+
+    def _log_drops(self, frame: CapturedFrame, in_take: bool) -> None:
+        """10.8: the lines of the frames that the recording does not have, at most one a second: a camera that waits for
+        a slower one drops frames all the time. The count is that of the `gap` rows, from the source frame numbers."""
+        drops = self.drops
+        if drops is None:
+            if in_take:
+                self.drops = {"sfn": frame.source_frame_number, "row": 0, "new": 0, "total": 0, "logged_ns": None}
+            return
+        if in_take:
+            lost = max(frame.source_frame_number - drops["sfn"] - 1, 0)
+            drops["sfn"] = frame.source_frame_number
+            drops["row"] += 1
+            drops["new"] += lost
+            drops["total"] += lost
+        else:
+            self.drops = None  # the first frame after the take: the rest goes out now
+        due = not in_take or drops["logged_ns"] is None or frame.arrival_ns - drops["logged_ns"] >= 10**9
+        if drops["new"] and due:
+            logger.warning(f"Camera {self.camera_id}: {drops['new']} frames dropped up to row {drops['row']} of the "
+                           f"recording; {drops['total']} in this recording")
+            drops["new"], drops["logged_ns"] = 0, frame.arrival_ns
 
     # ----- changes (8.3, 11.2) and recordings -----
 

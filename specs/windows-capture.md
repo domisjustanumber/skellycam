@@ -1546,6 +1546,22 @@ source that gives no verdict (10.6). The start-up check of 10.1 does not give it
 - A large `<g>` tells that the camera waited for the group. A large `<w>` with a large `<gap>` tells that the
   camera itself was slow.
 
+### 10.8 The line of the dropped frames of a recording
+
+The recording stays after the gate [ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md). A frame that a newer frame replaced at the gate
+(5.2) is not in the recording. While a camera records, the loop logs these frames at level WARNING:
+
+`Camera <id>: <n> frames dropped up to row <k> of the recording; <total> in this recording`
+
+- `<n>`: the frames dropped since the line before. `<total>`: the frames dropped since the first frame of the recording.
+  `<k>`: the row of the timing sidecar of the last frame, from 0.
+- The numbers come from the gaps of `source_frame_number` between recorded frames. Thus `<total>` agrees with the rows of the
+  sidecar that have `gap` (`recorder.md` 7.1).
+- The first dropped frame gives a line at once. The next line comes 1 s of arrival time later or more, because a camera
+  that waits for a slower one drops frames all the time. The first frame after the recording gives the line of the rest.
+- A frame dropped before the first frame of the recording gives no line.
+- When a camera fails in the recording, the drops of its last second can have no line. The sidecar has them.
+
 ## 11. Controls
 
 ### 11.1 Exposure [D29, D35]
@@ -2785,6 +2801,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-342 | 3a | fake | `_create_and_start` with a stand-in group whose `start` waits on an event, on one event loop. (a) The task is cancelled; the close raises `CamerasNotClosed`. (b) The task is cancelled, and cancelled again while the close waits on an event; then the close ends. (c) As (b), and the close raises. (d) One cancel; the close waits on an event. (e) As (b), and the teardown task is cancelled. (f) `start` raises `RuntimeError`; the close raises. | (a) The caller gets `CancelledError`; the group stays listed with `request_runs`, and `held_camera_ids()` holds its camera. (b) The caller gets `CancelledError` while the group is still listed; after the close the group and its subscription are gone. (c) The group stays listed; one close error is logged. (d) The caller is not done until the close ends. (e) The group stays listed; one close error is logged, and no other error. (f) The caller gets the `RuntimeError`, not the close error. The manager holds each teardown task until it ends (2.4a item 7) [ADR-5XBK]. |
 | T-CAP-343 | 3a | fake | A log capture. `_ControlThread` with a stand-in loop whose source reads through `bounded.call` at once, and a wait of 0.02 s; then, inside `quiet_below(100)`, a read of 120 ms; outside it, a quick control call and a quick `ActivateObject`; inside it, a control call that raises; then a quick control call. | No line for three or more reads of the thread; one DEBUG line with its time for the slow read; one line each for the quick control call (a start-up set or a live change) and the open; one WARNING line for the call that raises; one line for the last call (the block ended) (6.6) [U Q1707] [ADR-4XKF]. |
 | T-CAP-344 | 3a | fake | Added on 2026-12-16 (lane `camera-live-findings`), 7.6 item 13 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), through the router, the real detection and its child with a fake backend: a Detect reads four cameras; camera 0 is held as `dead`; a rescan with cameras 0 and 1 unplugged; then a rescan with both back on the same links. | The first rescan lists neither, and the manager keeps the row of camera 0 only (camera 1 is not held). The second reads only camera 1; camera 0 has its stored modes, `modes_read` true and no `needs_detect`; the kept row goes. |
+| T-CAP-345 | 3a | fake | Two fakes at 30 fps; one delivers 60 fps for 3 s before a recording and for 3 s in it. | The lines of 10.8 name only that camera; the sum of `<n>`, the last `<total>` and the gaps of `source_frame_number` in the sidecar are equal, and each `<total>` agrees with the rows up to `<k>`; 3 to 5 lines; no line before the recording. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -2801,6 +2818,7 @@ is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` an
 2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
 T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
+T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
 ([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)); its step is 3a.
 T-CAP-310 to T-CAP-312 come with the rule of 10.2 that a reopen ends the check, on 2026-12-14
@@ -2946,10 +2964,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 197 (197 / 168 / 168) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 212 (212 / 169 / 169) |
+| 3a | 198 (198 / 169 / 169) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 213 (213 / 170 / 170) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 257 (256 / 227 / 227) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 292 (291 / 240 / 240) |
+| All | 258 (257 / 228 / 228) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 293 (292 / 241 / 241) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3312,8 +3330,9 @@ Reasons:
 | T-CAP-342 | runs | runs | runs |
 | T-CAP-343 | runs | runs | runs |
 | T-CAP-344 | runs | not applicable (h) | not applicable (h) |
+| T-CAP-345 | runs | runs | runs |
 
-Short form: Windows runs 291 tests, Linux 240 and macOS 240 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 292 tests, Linux 241 and macOS 241 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -4640,6 +4659,9 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 
 ### 23.1 Not built
 
+- **Record each frame before the gate** [ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md): a later step, in one review with the removal of the lockstep
+  gate (phase 8). Each camera then has its own number of frames, because no two camera clocks are equal. These need equal
+  counts today: `recorder.md` 7.6, the player, and the processing of a take in FreeMoCap. The review decides on them first.
 - Q1401 ([ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) item 1): the check of
   `ready` and the check of more than 30 passes of the blocking `[thread]` case of
   `test_the_watch_ends_no_healthy_camera_under_load` move into the `pace` test

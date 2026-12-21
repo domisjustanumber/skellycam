@@ -1,17 +1,19 @@
 """The rate verdict by kind of source, the line of a slow window and the OpenCV stamp (specs/windows-capture.md
-10.6 and 10.7, specs/camera-requests.md 1.3c): T-REQ-103, T-REQ-104, T-CAP-176 to T-CAP-178 (ADR-N5HR).
+10.6 and 10.7, specs/camera-requests.md 1.3c): T-REQ-103, T-REQ-104, T-CAP-176 to T-CAP-178 (ADR-N5HR). The line of
+the dropped frames of a recording (10.8): T-CAP-345 (ADR-6TF1).
 
 Each test runs THREAD workers with the virtual clock of `capture_session`, except T-CAP-177, which calls the product
 `OpenCVSource` with a stand-in capture. `PullFakeSource` (fake_source.py) is the schedule of the push fake behind a
 pull read, as the OpenCV source.
 """
 
+import logging
 import re
 import time
 
 import pytest
 
-from skellycam.tests.capture.capture_session import capture_app, capture_logs, ready_app_steps
+from skellycam.tests.capture.capture_session import capture_app, capture_logs, ready_app_steps, take_rows
 from skellycam.tests.capture.fake_source import FakeScript, PullFakeSource
 
 pytestmark = pytest.mark.usefixtures("no_camera_auto_exposure")
@@ -169,3 +171,31 @@ def test_t_cap_178_a_slow_block_of_a_pull_source_gives_no_slow_warning(monkeypat
         assert not [m for m in messages if "slow during the recording" in m], messages
         assert [m for m in messages if (line := WINDOW_LINE.fullmatch(m)) and line.group(2) == "the recording block"], \
             messages
+
+
+def test_t_cap_345_the_line_of_the_dropped_frames_of_a_recording(monkeypatch, tmp_path):
+    """T-CAP-345, 10.8 [ADR-6TF1]: two fakes at 30 fps; one delivers 60 fps for 3 s before the recording and for 3 s in
+    it. The lines of that camera give each frame that the file does not have, at most one line a second, and no frame
+    from before the recording. The other camera has no line."""
+    line = re.compile(r"Camera (\w+): (\d+) frames dropped up to row (\d+) of the recording; (\d+) in this recording")
+    with capture_logs() as logs, capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        fast = app.factory.camera_ids[1]
+        ready_app_steps(app)
+        app.factory.sources[fast].slow_period(rate=60.0, seconds=3.0)
+        app.wait_clock(5.0)
+        assert app.status(fast)["replaced_count"] > 0
+        assert not [m for m in logs.messages() if line.fullmatch(m)], "a line outside a recording"
+        assert app.record_start(tmp_path).status_code == 200
+        app.wait_clock(1.0)
+        app.factory.sources[fast].slow_period(rate=60.0, seconds=3.0)
+        app.wait_clock(5.0)
+        assert app.record_stop().status_code == 200
+        found = [m.groups() for m in map(line.fullmatch, logs.messages(logging.WARNING)) if m]
+    rows = take_rows(tmp_path, fast)
+    missing = sum(b.source_frame_number - a.source_frame_number - 1 for a, b in zip(rows, rows[1:]))
+    assert missing >= 60, missing
+    assert {camera_id for camera_id, *_ in found} == {fast}, found
+    assert sum(int(new) for _, new, _, _ in found) == int(found[-1][3]) == missing, found
+    assert 3 <= len(found) <= 5, found
+    for _, _, row, total in found:  # each line agrees with the rows of the file up to its row
+        assert int(total) == rows[int(row)].source_frame_number - rows[0].source_frame_number - int(row), found
