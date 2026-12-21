@@ -5,13 +5,14 @@
 One capture for each camera alone, then the same capture on all cameras at once. The camera starts as it is found, and
 each set comes while it streams, as in the product:
 
-1. exposure: manual, each step 2^v s for v = -12 .. -5 that the camera has;
+0. the setting that lets the camera lower its rate in dim light: off, still in auto exposure;
+1. exposure: manual, gain at its default, each step 2^v s for v = -12 .. -5 that the camera has;
 2. gain: five values over the range, at 2^-7 s;
 3. focus: three values with auto focus off, where the camera lists focus. A camera can list a focus that it does not
    have, take each value and read it back. Only the image tells: no change over the whole range = a focus that does
    nothing, which SkellyCam must not offer. The cameras of NO_FOCUS are known to have none, so they test this check;
 4. burst: 20 quick exposure changes, 200 ms apart;
-5. restore: focus, gain, exposure value, and the auto exposure flag last. A new process then reads the values.
+5. restore: focus, gain, exposure value, the auto exposure flag, and the setting of 0 last. A new process then reads the values.
 
 After that, without a stream: the auto flag and the exposure in one call, in both orders; an exposure alone in auto; and
 what the camera keeps after a close (at once, and after it slept). Last, a short stream: an exposure set before the stream
@@ -47,6 +48,7 @@ SETTLE_FRAMES = 10          # camera-requests.md 1.3: the search measures the 10
 BURST = 20
 BUFFERS = 16                # the worker reads no frame during a set: 4 sets take 44 ms, 4 buffers hold 33 ms at 120 fps
 NO_FOCUS = {"32e4:5234"}    # Global Shutter Camera: lists focus and auto focus, has a manual lens (its owner, 2026-12-21)
+SELF_GAIN = {"046d:0843"}   # C930e: in auto exposure its gain reads the camera's own value (255), and manual starts at 0
 FOCUS_SPREAD = 1.25         # sharpest / softest over the focus range of a lens that moves
 FOCUS_LUMA = (40, 235)      # a darker or brighter image does not show the focus
 
@@ -82,16 +84,18 @@ def script(walk: dict[int, dict], fps: float = 30.0) -> list[dict[str, Any]]:
         t += hold_ms
 
     ex, gain, focus = walk.get(EXP), walk.get(GAIN), walk.get(FOCUS)
+    if DYN in walk:         # SkellyCam never lets a camera lower its rate in dim light (the user, 2026-12-21)
+        add("constant_rate", 0, [(DYN, 0)], 1500)
     if ex and AE in walk:
         values = sorted({native(v, ex) for v in STEPS})
         for i, x in enumerate(values):
-            add("exposure", x, ([(AE, MANUAL)] if i == 0 else []) + [(EXP, x)], 1500)
+            add("exposure", x, ([(AE, MANUAL)] + ([(GAIN, gain["default"])] if gain else []) if i == 0 else []) + [(EXP, x)], 1500)
         mid = native(min(-7, fits), ex)
         add("mid", mid, [(EXP, mid)], 1000)
     if gain and gain["max"] > gain["min"]:
         for x in spread(gain, 5):
             add("gain", x, [(GAIN, x)], 1200)
-        add("mid", gain["value"], [(GAIN, gain["value"])], 1000)
+        add("mid", gain["default"], [(GAIN, gain["default"])], 1000)
     if focus and focus["max"] > focus["min"]:
         if ex and AE in walk:
             add("light", None, [(EXP, native(-5, ex))], 1000)
@@ -102,7 +106,7 @@ def script(walk: dict[int, dict], fps: float = 30.0) -> list[dict[str, Any]]:
         for i in range(BURST):
             add("burst", (low, high)[i % 2], [(EXP, (low, high)[i % 2])], 200)
         t += 800
-    back = [(i, walk[i]["value"]) for i in (FOCUS, AF, GAIN, EXP, AE) if i in walk and walk[i].get("value") is not None]
+    back = [(i, walk[i]["value"]) for i in (FOCUS, AF, GAIN, EXP, AE, DYN) if i in walk and walk[i].get("value") is not None]
     add("restore", None, back, 3000)
     return out
 
@@ -140,6 +144,12 @@ def settle_frames(before: float, luma: list[float]) -> int | None:
     return next(i for i, x in enumerate(luma) if low - near <= x <= high + near)
 
 
+def rate(t: list[int]) -> float | None:
+    """Rate after the frames in which the change settles, as SkellyCam measures it (camera-requests.md 1.3)."""
+    t = t[SETTLE_FRAMES:]
+    return round((len(t) - 1) / ((t[-1] - t[0]) / 1e9), 2) if len(t) > 10 else None
+
+
 def read_capture(ctx, cam, mode, steps, r, label) -> dict[str, Any]:
     od, rd = ctx.test_dir(TEST, label, ctx.slug(cam)), ctx.raw_test_dir(TEST, label, ctx.slug(cam))
     rows = analysis.read_rows(od / "frames.jsonl")
@@ -166,7 +176,7 @@ def read_capture(ctx, cam, mode, steps, r, label) -> dict[str, Any]:
         row = {"part": s["part"], "value": s["value"], "set_ms": round(sum(x.get("set_ms") or 0 for x in sets), 1) if sets else None,
                "ok": len(sets) == len(s["sets"]) and all(x["errno"] is None and x["readback"] == x["value"] for x in sets),
                "failed": [x for x in sets if x["errno"] or x["readback"] != x["value"]],
-               "fps": round((len(t) - 1) / ((t[-1] - t[0]) / 1e9), 2) if len(t) > 20 else None,
+               "fps": rate(t), "fps_with_change": round((len(t) - 1) / ((t[-1] - t[0]) / 1e9), 2) if len(t) > 20 else None,
                "luma": round(statistics.median(y[-8:]), 1) if y else None}
         if s["part"] in ("exposure", "gain") and y and before is not None:
             row["settle_frames"] = settle_frames(before, y)
@@ -201,6 +211,9 @@ def judge(run: dict[str, Any], fps: float, model: str = "") -> list[dict[str, An
              "detail": [s for s in run["steps"] if not s["ok"]][:4]},
             {"criterion": "no frame lost or damaged", "met": run["missing"] == 0 and run["damaged"] == 0,
              "detail": f"{run['missing']} missing, {run['damaged']} damaged of {run['frames']}"}]
+    if rows := part("constant_rate"):
+        crit.append({"criterion": "auto exposure with the slow-down in dim light off: the camera keeps its rate",
+                     "met": None if rows[0]["fps"] is None else rows[0]["fps"] >= RATE_OK * fps, "detail": rows[0]["fps"]})
     for name in ("exposure", "gain"):
         if rows := part(name):
             late = [r["settle_frames"] for r in rows if r.get("settle_frames") is not None]
@@ -249,17 +262,18 @@ def without_stream(ctx, cam, walk) -> tuple[dict[str, Any], list[dict[str, Any]]
     out: dict[str, Any] = {}
     put(ctx, cam, [(AE, auto)])
     out["flag_then_value_in_one_call"] = put(ctx, cam, [(AE, MANUAL), (EXP, a)], together=True)
-    put(ctx, cam, [(AE, auto)])
+    put(ctx, cam, [(AE, auto)] + ([(DYN, 0)] if DYN in walk else []))
     out["value_then_flag_in_one_call"] = put(ctx, cam, [(EXP, b), (AE, MANUAL)], together=True)
     kept_at_once = read_values(ctx, cam)
     time.sleep(4)               # longer than the autosuspend delay of 2 s
     kept_after_sleep = read_values(ctx, cam)
-    out["kept"] = {name: {"auto_exposure": w.get(AE, {}).get("value"), "exposure": w.get(EXP, {}).get("value")}
+    out["kept"] = {name: {"auto_exposure": w.get(AE, {}).get("value"), "exposure": w.get(EXP, {}).get("value"),
+                          **({"dynamic_framerate": w.get(DYN, {}).get("value")} if DYN in walk else {})}
                    for name, w in (("at_once", kept_at_once), ("after_sleep", kept_after_sleep))}
     put(ctx, cam, [(AE, auto)])
     alone = put(ctx, cam, [(EXP, a)])
     out["value_alone_in_auto"] = alone
-    want = {"auto_exposure": MANUAL, "exposure": b}
+    want = {"auto_exposure": MANUAL, "exposure": b, **({"dynamic_framerate": 0} if DYN in walk else {})}
     return out, [
         {"criterion": "flag and value in one call, both orders", "met": good(out["flag_then_value_in_one_call"])
             and good(out["value_then_flag_in_one_call"]), "detail": None},
@@ -292,6 +306,8 @@ def run(ctx) -> dict[str, Any]:
             alone = read_capture(ctx, cam, mode, steps, r, "alone")
             left = read_values(ctx, cam)
             ids = [i for i, _ in steps[-1]["sets"] if not (i in (EXP, FOCUS) and walk.get(AE if i == EXP else AF, {}).get("value") not in (0, MANUAL))]
+            if walk.get(AE, {}).get("value") != MANUAL and f"{cam['vid']}:{cam['pid']}" in SELF_GAIN:
+                ids = [i for i in ids if i != GAIN]
             differ = {f"{i:#010x}": [walk[i]["value"], left.get(i, {}).get("value")] for i in ids if left.get(i, {}).get("value") != walk[i]["value"]}
             model = f"{cam['vid']}:{cam['pid']}"
             crits[key] = judge(alone, float(mode["fps"]), model) + [

@@ -51,6 +51,21 @@ def test_the_steps_fit_the_frame_rate(live):
     assert used(30.0) == {78, 20, 156} and used(120.0) == {78, 10} and used(200.0) == {39, 5}
 
 
+def test_the_slow_down_goes_off_first_and_comes_back_last(live):
+    walk = {live.AE: {"min": 0, "max": 3, "value": 3}, live.EXP: {"min": 3, "max": 2047, "step": 1, "value": 250},
+            live.GAIN: {"min": 0, "max": 255, "step": 1, "value": 255, "default": 0}, live.DYN: {"min": 0, "max": 1, "value": 1}}
+    steps = live.script(walk, 30.0)
+    assert steps[0]["sets"] == [(live.DYN, 0)] and steps[-1]["sets"][-1] == (live.DYN, 1)
+    assert steps[1]["sets"][:2] == [(live.AE, 1), (live.GAIN, 0)]       # not 255, the camera's own value in auto (C930e)
+    assert {s["value"] for s in steps if s["part"] == "mid"} == {78, 0}
+
+
+def test_the_rate_starts_after_the_change(live):
+    slow, ms = [i * 33 for i in range(6)], 1_000_000
+    t = [x * ms for x in slow + [165 + 16 * i for i in range(1, 60)]]
+    assert live.rate(t) == 62.5 and live.rate(t[:15]) is None
+
+
 def test_one_value_with_two_brightnesses_is_seen(live):
     step = {"ok": True, "fps": 30.0}
     run = {"error": None, "frames": 9, "missing": 0, "damaged": 0, "luma_found": 90, "steps": [

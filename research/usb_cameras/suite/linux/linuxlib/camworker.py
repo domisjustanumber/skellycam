@@ -519,6 +519,9 @@ class Capture:
             try:
                 ent["readback"] = self.dev.get_ctrl(cid)
                 ent["readback_errno"] = None
+                if ent["errno"] is None and ent["readback"] != val:     # a C930e can give the old value for a moment
+                    time.sleep(0.05)
+                    ent["readback_50ms"] = self.dev.get_ctrl(cid)
             except V4L2Error as e:
                 ent["readback"], ent["readback_errno"] = None, e.errno_name
             out.append(ent)
