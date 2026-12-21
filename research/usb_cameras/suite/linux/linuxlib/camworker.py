@@ -592,7 +592,7 @@ def stream_frames(cap: Capture, n_frames: int | None, seconds: float | None, tim
     t_last = None
     last_seq = None
     last_meta_seq = None
-    ts_first_last = [None, None]
+    ts_zero, ts_first_last = None, [None, None]    # the first buffer can carry a timestamp up to 1.6 s too early: the rate starts at the second
     sched = list(schedule or [])
     events: list[dict[str, Any]] = []
     step = 0
@@ -696,7 +696,9 @@ def stream_frames(cap: Capture, n_frames: int | None, seconds: float | None, tim
                     c["seq_missing"] += b.sequence - last_seq - 1
                 last_seq = b.sequence
                 ts_ns = b.timestamp.tv_sec * 10**9 + b.timestamp.tv_usec * 1000
-                if ts_first_last[0] is None:
+                if ts_zero is None:
+                    ts_zero = ts_ns
+                elif ts_first_last[0] is None:
                     ts_first_last[0] = ts_ns
                 ts_first_last[1] = ts_ns
                 c["bytes_total"] += used
@@ -732,8 +734,9 @@ def stream_frames(cap: Capture, n_frames: int | None, seconds: float | None, tim
     if t_first is not None and t_last is not None and c["frames"] > 1 and t_last > t_first:
         out["fps_host"] = round((c["frames"] - 1) / ((t_last - t_first) / 1e9), 3)
         out["stream_seconds"] = round((t_last - t_first) / 1e9, 3)
-    if ts_first_last[0] is not None and ts_first_last[1] != ts_first_last[0] and c["frames"] > 1:
-        out["fps_buffer_ts"] = round((c["frames"] - 1) / ((ts_first_last[1] - ts_first_last[0]) / 1e9), 3)
+    if ts_first_last[0] is not None and ts_first_last[1] != ts_first_last[0]:
+        out["fps_buffer_ts"] = round((c["frames"] - 2) / ((ts_first_last[1] - ts_first_last[0]) / 1e9), 3)
+        out["first_ts_gap_ms"] = round((ts_first_last[0] - ts_zero) / 1e6, 2)
     out["cpu_s"] = round((cpu1.ru_utime - cpu0.ru_utime) + (cpu1.ru_stime - cpu0.ru_stime), 4) if cpu0 else None
     if out.get("stream_seconds") and out["cpu_s"] is not None:
         out["cpu_pct_one_core"] = round(100 * out["cpu_s"] / out["stream_seconds"], 2)
@@ -918,18 +921,18 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
     gaps: list[dict[str, Any]] = []
     parent = os.getppid()
     cpu0 = resource.getrusage(resource.RUSAGE_SELF) if resource else None
-    t_first = t_last = ts_first = ts_last = last_seq = granted = None
+    t_first = t_last = ts_zero = ts_first = ts_last = last_seq = granted = None    # ts_first: the second frame, see stream_frames()
     stop_reason, wait_since, win = None, mono_ns(), None
 
     def new_window(start_ns: int) -> dict[str, Any]:
         return {"start": start_ns, "frames": 0, "bytes": 0, "min_bytes": None, "max_bytes": 0, "seq_missing": 0,
                 "error_flag": 0, "bad_markers": 0, "late_gaps": 0, "max_gap_ms": 0.0, "max_lag_ms": 0.0,
-                "ts_first": None, "ts_last": None, "dropped_at_start": writer.dropped}
+                "ts_first": None, "ts_last": None, "ts_frames": 0, "dropped_at_start": writer.dropped}
 
     def write_window(w: dict[str, Any], end_ns: int) -> None:
-        span = (w["ts_last"] - w["ts_first"]) / 1e9 if w["frames"] > 1 else 0
+        span = (w["ts_last"] - w["ts_first"]) / 1e9 if w["ts_frames"] > 1 else 0
         row = {"t_s": round((w["start"] - t_first) / 1e9, 1), "span_s": round((end_ns - w["start"]) / 1e9, 2),
-               "fps": round((w["frames"] - 1) / span, 3) if span > 0 else None,
+               "fps": round((w["ts_frames"] - 1) / span, 3) if span > 0 else None,
                **{k: w[k] for k in ("frames", "bytes", "min_bytes", "max_bytes", "seq_missing", "error_flag",
                                     "bad_markers", "late_gaps")},
                "max_gap_ms": round(w["max_gap_ms"], 2), "max_lag_ms": round(w["max_lag_ms"], 2),
@@ -968,7 +971,7 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
             cap.vq.qbuf(b.index)
             ts = b.timestamp.tv_sec * 10**9 + b.timestamp.tv_usec * 1000
             if t_first is None:
-                t_first, ts_first = host, ts
+                t_first, ts_zero = host, ts
                 cap.t["first_frame_ms"] = round((host - cap.t_streamon) / 1e6, 3)
                 granted = {"alts": granted_alts(usb_dir_for_node(a.device))}
                 win = new_window(host)
@@ -994,9 +997,12 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
             win["min_bytes"] = used if win["min_bytes"] is None else min(win["min_bytes"], used)
             win["max_bytes"] = max(win["max_bytes"], used)
             win["max_gap_ms"] = max(win["max_gap_ms"], gap_ms)
-            win["max_lag_ms"] = max(win["max_lag_ms"], (host - ts) / 1e6)
-            win["ts_first"] = ts if win["ts_first"] is None else win["ts_first"]
-            win["ts_last"] = ts_last = ts
+            if total["frames"] > 1:
+                ts_first = ts if ts_first is None else ts_first
+                win["max_lag_ms"] = max(win["max_lag_ms"], (host - ts) / 1e6)
+                win["ts_first"] = ts if win["ts_first"] is None else win["ts_first"]
+                win["ts_last"] = ts_last = ts
+                win["ts_frames"] += 1
             last_seq, t_last = b.sequence, host
             if win["frames"] == 1 and samples_dir is not None:
                 (samples_dir / f"t{int((host - t_first) / 1e9):06d}.jpg").write_bytes(data)
@@ -1007,9 +1013,10 @@ def record_stream(cap: Capture, seconds: float, timeout_ms: float, first_timeout
         write_window(win, t_last)
     out: dict[str, Any] = {"stop_reason": stop_reason, "granted": granted, "gap_events": gaps, "counts": total,
                            "stream_seconds": round((t_last - t_first) / 1e9, 3) if t_first else 0}
-    if t_first and ts_last > ts_first:
-        out["fps_buffer_ts"] = round((total["frames"] - 1) / ((ts_last - ts_first) / 1e9), 5)
-        out["bytes_per_s"] = round(total["bytes_total"] / ((ts_last - ts_first) / 1e9))
+    if ts_first is not None and ts_last > ts_first:
+        out["fps_buffer_ts"] = round((total["frames"] - 2) / ((ts_last - ts_first) / 1e9), 5)
+        out["first_ts_gap_ms"] = round((ts_first - ts_zero) / 1e6, 2)
+        out["bytes_per_s"] = round(total["bytes_total"] / total["frames"] * out["fps_buffer_ts"])
     if cpu0 and out["stream_seconds"]:
         cpu1 = resource.getrusage(resource.RUSAGE_SELF)
         cpu = (cpu1.ru_utime - cpu0.ru_utime) + (cpu1.ru_stime - cpu0.ru_stime)

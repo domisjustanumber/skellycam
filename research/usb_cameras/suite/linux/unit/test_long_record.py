@@ -54,7 +54,8 @@ def test_writer_backlog_limit_counts_frames(tmp_path):
 
 # ------------------------------------------------------------------------------------------- the frame loop
 class Queue:
-    """30 fps on the buffer clock; frame 5 is missing; the camera leaves the bus after ``last`` frames."""
+    """30 fps on the buffer clock; the first timestamp is 1.6 s too early (as on the Global Shutter camera); frame 5
+    is missing; the camera leaves the bus after ``last`` frames."""
 
     def __init__(self, last):
         self.last, self.n, self.maps, self.given = last, 0, [JPEG], False
@@ -67,7 +68,7 @@ class Queue:
             raise camworker.V4L2Error("dqbuf", 19, "sim")
         self.n, self.given = self.n + 1, True
         seq = self.n if self.n >= 5 else self.n - 1
-        us = seq * 33_333
+        us = 2_000_000 + seq * 33_333 - (1_600_000 if self.n == 1 else 0)
         return types.SimpleNamespace(index=0, bytesused=len(JPEG), sequence=seq, flags=0, timestamp=types.SimpleNamespace(
             tv_sec=us // 10**6, tv_usec=us % 10**6))
 
@@ -91,8 +92,10 @@ def test_record_stream_keeps_the_totals_when_the_camera_leaves(fake_root, tmp_pa
     assert writer.finish()["bytes_written"] == 20 * len(JPEG)
     assert out["stop_reason"].startswith("dqbuf") and out["counts"]["frames"] == 20
     assert out["counts"]["seq_missing"] == 1 and out["counts"]["bad_markers"] == 0
-    assert out["gap_events"][0]["missing"] == 1
+    assert out["gap_events"][0]["missing"] == 1 and len(out["gap_events"]) == 1
+    assert out["first_ts_gap_ms"] == 1633.33 and 28 < out["fps_buffer_ts"] < 30      # 18 frame times, 1 frame missing
     rows = [json.loads(x) for x in windows.getvalue().splitlines()]
+    assert rows[0]["max_gap_ms"] < 67 and rows[0]["fps"] > 28
     assert sum(x["frames"] for x in rows) == 20 and (tmp_path / "t000000.jpg").read_bytes() == JPEG
 
 
