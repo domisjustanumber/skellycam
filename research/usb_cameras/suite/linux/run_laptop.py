@@ -59,6 +59,8 @@ def extra(want: list[str], cams: list[dict[str, Any]]) -> list[str]:
 def show(cams: list[dict[str, Any]]) -> None:
     for c in cams:
         print(f"  {NAMES.get(c['vid'] + ':' + c['pid'], c['name'] + ' (built-in?)'):28} {c['node']:12} USB port {c['usb_name']:10} {c['speed']}")
+        if c.get("speed_downgraded"):
+            print("    This USB 3 camera runs at USB 2 speed: try another cable or port (a USB-C cable can be USB 2 only).")
 
 
 def confirm(text: str) -> bool:

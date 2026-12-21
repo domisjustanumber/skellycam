@@ -269,3 +269,11 @@ def test_global_shutter_records_in_auto_exposure():
     c = {exposure.AUTO_EXPOSURE: {"value": 1}, exposure.EXPOSURE: {"min": 1, "max": 10000, "step": 1}, exposure.DYNAMIC_RATE: {}}
     assert exposure.sets_for({"vid": "32e4", "pid": "5234"}, c, 200.0) == "0x009a0903=0,0x009a0901=3"
     assert exposure.sets_for({"vid": "1bcf", "pid": "2cd1"}, c, 200.0) == "0x009a0903=0,0x009a0901=1,0x009a0902=40"
+
+
+def test_the_camera_list_warns_about_a_usb2_cable(capsys):
+    cam = {"vid": "32e4", "pid": "5234", "name": "x", "node": "/dev/video0", "usb_name": "3-1", "speed": "HS"}
+    run_laptop.show([cam])
+    assert "USB 2 speed" not in capsys.readouterr().out
+    run_laptop.show([dict(cam, speed_downgraded=True)])
+    assert "USB 2 speed" in capsys.readouterr().out
