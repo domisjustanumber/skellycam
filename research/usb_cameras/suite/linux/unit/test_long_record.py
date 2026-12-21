@@ -1,0 +1,173 @@
+# script-purpose: local-study (USB camera tests; the results are facts about one machine)
+"""The recorder, L-RATE, L-SOAK and run_laptop.py (no camera)."""
+import io
+import json
+import os
+import types
+
+import pytest
+
+import camworker
+import exposure
+import run_laptop
+import run_suite
+
+JPEG = b"\xff\xd8" + bytes(96) + b"\xff\xd9"
+
+
+# ------------------------------------------------------------------------------------------- the writer
+def test_writer_deletes_only_its_own_oldest_segments(tmp_path):
+    other = tmp_path / "seg_000999.mjpeg"       # not written by this writer
+    other.write_bytes(b"keep")
+    size = 1000
+
+    def free(folder):    # a disk of 5 segments above the reserve
+        return 10_000 + 5 * size - sum(p.stat().st_size for p in folder.glob("seg_*") if p != other)
+
+    w = camworker.SegmentWriter(tmp_path, size, 10_000, disk_free=free)
+    w.start()
+    for _ in range(100):
+        assert w.put(JPEG)
+    out = w.finish()
+    assert out["error"] is None and out["frames_not_written"] == 0 and out["finished"]
+    assert out["bytes_written"] == 100 * len(JPEG) and out["segments_deleted"] == 5
+    assert free(tmp_path) >= 10_000 - len(JPEG)
+    assert other.read_bytes() == b"keep"
+    kept = sorted(p.name for p in tmp_path.glob("seg_0000*.mjpeg") if p != other)
+    assert kept == [f"seg_{i:06d}.mjpeg" for i in range(5, 10)]
+
+
+def test_writer_stops_when_something_else_fills_the_disk(tmp_path):
+    w = camworker.SegmentWriter(tmp_path, 1000, 10_000, disk_free=lambda folder: 100)
+    w.start()
+    w.put(JPEG)
+    out = w.finish()
+    assert "OSError" in out["error"] and not list(tmp_path.glob("seg_*"))
+    assert w.put(JPEG) is False and w.dropped == 1
+
+
+def test_writer_backlog_limit_counts_frames(tmp_path):
+    w = camworker.SegmentWriter(tmp_path, 1000, 0, max_backlog=250)    # not started: the disk takes nothing
+    assert [w.put(JPEG) for _ in range(4)] == [True, True, False, False]
+    assert w.dropped == 2 and w.take_backlog_max() == 200
+
+
+# ------------------------------------------------------------------------------------------- the frame loop
+class Queue:
+    """30 fps on the buffer clock; frame 5 is missing; the camera leaves the bus after ``last`` frames."""
+
+    def __init__(self, last):
+        self.last, self.n, self.maps, self.given = last, 0, [JPEG], False
+
+    def dqbuf(self):
+        if self.given:           # one frame for each poll, like a camera
+            self.given = False
+            return None
+        if self.n == self.last:
+            raise camworker.V4L2Error("dqbuf", 19, "sim")
+        self.n, self.given = self.n + 1, True
+        seq = self.n if self.n >= 5 else self.n - 1
+        us = seq * 33_333
+        return types.SimpleNamespace(index=0, bytesused=len(JPEG), sequence=seq, flags=0, timestamp=types.SimpleNamespace(
+            tv_sec=us // 10**6, tv_usec=us % 10**6))
+
+    def qbuf(self, index):
+        pass
+
+
+@pytest.mark.linux_only
+def test_record_stream_keeps_the_totals_when_the_camera_leaves(fake_root, tmp_path):
+    r, w = os.pipe()
+    os.write(w, b"x")      # always ready
+    import sysfs
+    node = sysfs.discover_cameras()[0]["node"]
+    cap = types.SimpleNamespace(
+        a=types.SimpleNamespace(op_timeout_s=15, device=node), mode=(None, 0, 0, 30.0), t={}, t_streamon=0,
+        dev=types.SimpleNamespace(fd=r), vq=Queue(20), wd=types.SimpleNamespace(stage=lambda *a: None))
+    windows = io.StringIO()
+    writer = camworker.SegmentWriter(tmp_path, 10**6, 0)
+    writer.start()
+    out = camworker.record_stream(cap, 60, 1000, 1000, writer, windows, tmp_path)
+    assert writer.finish()["bytes_written"] == 20 * len(JPEG)
+    assert out["stop_reason"].startswith("dqbuf") and out["counts"]["frames"] == 20
+    assert out["counts"]["seq_missing"] == 1 and out["counts"]["bad_markers"] == 0
+    assert out["gap_events"][0]["missing"] == 1
+    rows = [json.loads(x) for x in windows.getvalue().splitlines()]
+    assert sum(x["frames"] for x in rows) == 20 and (tmp_path / "t000000.jpg").read_bytes() == JPEG
+
+
+# ------------------------------------------------------------------------------------------- small rules
+def test_exposure_fits_in_the_frame_time():
+    c = {exposure.AUTO_EXPOSURE: {"min": 0, "max": 3}, exposure.EXPOSURE: {"min": 3, "max": 2047, "step": 1}}
+    assert exposure.sets_for(c, 30).endswith("=78") and exposure.sets_for(c, 120).endswith("=66")
+    c[exposure.EXPOSURE]["step"] = 10
+    assert exposure.sets_for(c, 30).endswith("=73")       # min + n x step
+    assert exposure.sets_for({}, 30) == ""
+
+
+def test_next_mode_always_takes_load_off():
+    soak = run_suite.load_module("L-SOAK")
+    rows = [{"mode": {"fps": f, "w": w, "h": 1}, "bytes_s": b} for f, w, b in ((120, 10, 50), (60, 20, 90), (30, 20, 40))]
+    first = soak.fastest_first(rows)[0]
+    assert first["mode"]["fps"] == 120
+    assert soak.next_mode(rows, first)["mode"]["fps"] == 30 and soak.next_mode(rows, rows[2]) is None
+
+
+def test_bandwidth_finds_the_smallest_setting_that_fits():
+    rate = run_suite.load_module("L-RATE")
+    cam = {"speed": "HS", "descriptors": {"streams": [{"alt_table": [
+        {"alt": 1, "bytes_per_interval": 1000, "bInterval": 1}, {"alt": 2, "bytes_per_interval": 3072, "bInterval": 1}]}]}}
+    b = rate.bandwidth(cam, 2, 200_000, 30.0)
+    assert b["reserved_bytes_s"] == 24_576_000 and b["needed_bytes_s"] == 6_300_000 and b["smallest_alt_that_fits"] == 1
+    assert b["reserved_over_needed"] == 3.9
+
+
+def test_setup_check_counts_two_cameras_of_one_model():
+    cams = [{"vid": "1bcf", "pid": "2cd1"}, {"vid": "046d", "pid": "085c"}, {"vid": "0bda", "pid": "0001"}]
+    assert run_laptop.missing(run_laptop.SETUPS["1"], cams) == ["DECXIN 2cd1", "Global Shutter"]
+    assert run_laptop.extra(run_laptop.SETUPS["1"], cams) == ["C922"]        # the built-in camera is no extra
+
+
+# ------------------------------------------------------------------------------------------- end to end
+@pytest.mark.linux_only
+def test_long_run_to_summary(fake_root, tmp_path, monkeypatch):
+    pytest.importorskip("PIL")
+    pytest.importorskip("numpy")
+    import simcam
+    import suitectx
+    sim = simcam.SimCam()
+    for name in ("run_child", "camcmd"):
+        monkeypatch.setattr(suitectx.LinuxCtx, name, lambda self, argv, timeout_s, env=None: sim(argv, timeout_s))
+    monkeypatch.setattr(suitectx.LinuxCtx, "camcmd_parallel", lambda self, jobs: [sim(j["argv"], 0) for j in jobs])
+    out, raw = tmp_path / "results" / "setup3_long_x", tmp_path / "raw"
+    assert run_suite.main(["--only", "ID,RATE,SOAK", "--max-height", "0", "--out-dir", str(out), "--raw-dir", str(raw),
+                           "--no-camlock", "--soak-hours", "0.05"]) == 0
+    rate = json.loads((out / "L-RATE.json").read_text())["measurements"]["cameras"]
+    assert list(rate)[-1].startswith("1532:0e05")          # the Kiyo Pro is last
+    assert (out / "l_rate").is_dir() and not list((out / "l_rate").rglob("frames.jsonl"))
+    soak = json.loads((out / "L-SOAK.json").read_text())
+    m = soak["measurements"]
+    assert any(k.startswith("4c4a:4a55") for k in m["left_out"])
+    assert len(m["trials"]) >= 2                          # the C922 was refused, then took a slower mode
+    c922 = next(v for k, v in m["cameras"].items() if k.startswith("046d:085c"))
+    assert "@30" in c922["mode"] and c922["ok"] and c922["minutes"]["n"] == 2
+    assert soak["verdicts"]["SOAK"]["rating"] == "yes"
+    assert {len(list(d.glob("seg_*"))) for d in (raw / "l_soak" / "long").iterdir()} == {1}
+    assert list((raw / "l_soak").glob("trial_*/*")) and not list((raw / "l_soak").glob("trial_*/*/seg_*"))
+
+    # finish: serials out of the texts and the folder names, the summary readable
+    monkeypatch.setenv("SKELLYCAM_RAW_ROOT", str(raw))
+    serials = [c["serial"] for c in json.loads((out / "run.json").read_text())["cameras_found"] if c["serial"]]
+    assert serials
+    (out / "kernel.txt").write_text("usb 1-2: SerialNumber: AB12CD34\nusb 1-3: SerialNumber: 01.00.00\n")
+    run_laptop.remove_private(out.parent)
+    everything = "".join(p.read_text() for p in out.rglob("*") if p.is_file()) + "".join(str(p) for p in out.rglob("*"))
+    assert not [s for s in serials if s in everything] and "AB12CD34" not in everything
+    text = run_laptop.summary(out.parent)
+    assert "## setup3_long_x" in text and "| C922" in text and "L-SOAK" in text
+
+
+def test_firmware_version_is_no_serial(tmp_path):
+    (tmp_path / "run.json").write_text(json.dumps({"cameras_found": [
+        {"pid": "2cd1", "serial": "01.00.00"}, {"pid": "5234", "serial": "2605160001"}, {"pid": "0843", "serial": None}]}))
+    assert run_laptop.serial_names(tmp_path) == {"2605160001": "SN-5234-1"}
