@@ -45,6 +45,18 @@ def test_a_dark_image_does_not_judge_the_focus(live):
     assert live.focus_works({"steps": steps}) is None
 
 
+def test_the_focus_is_judged_again_in_better_light(live, monkeypatch):
+    walk = {live.EXP: {}, live.FOCUS: {"min": 0, "max": 1023, "step": 1}}
+    run = {"steps": [{"part": "exposure", "value": 39, "luma": 142}, {"part": "exposure", "value": 313, "luma": 244},
+                     *({"part": "focus", "luma": 244, "sharpness": 0.0018} for _ in range(3)), {"part": "restore", "luma": 144}]}
+    sent = []
+    monkeypatch.setattr(live, "capture_cmd", lambda ctx, cam, mode, steps, label: sent.extend(steps))
+    monkeypatch.setattr(live, "read_capture", lambda *a: {"error": None, "steps": [
+        {"part": "focus", "luma": 142, "sharpness": 0.0134} for _ in range(3)]})
+    live.focus_again(type("Ctx", (), {"camcmd": lambda self, cmd, timeout_s: {}})(), {}, {}, walk, run)
+    assert (live.EXP, 39) in sent[0]["sets"] and live.focus_works(run) is False and run["steps"][-1]["part"] == "restore"
+
+
 def test_the_steps_fit_the_frame_rate(live):
     walk = {live.AE: {"min": 0, "max": 3, "value": 3}, live.EXP: {"min": 1, "max": 10000, "step": 1, "value": 78}}
     used = lambda fps: {s["value"] for s in live.script(walk, fps) if s["part"] in ("mid", "burst")}  # noqa: E731

@@ -47,7 +47,7 @@ RATE_OK = 0.97              # camera-requests.md 1.3: not more than 3 % below th
 SETTLE_FRAMES = 10          # camera-requests.md 1.3: the search measures the 10th frame after a set
 BURST = 20
 BUFFERS = 16                # the worker reads no frame during a set: 4 sets take 44 ms, 4 buffers hold 33 ms at 120 fps
-NO_FOCUS = {"32e4:5234"}    # Global Shutter Camera: lists focus and auto focus, has a manual lens (its owner, 2026-12-21)
+NO_FOCUS = {"32e4:5234", "1bcf:2d50"}   # Global Shutter and DECXIN AR0234: list focus, have a manual lens (their owner, 2026-12-21)
 SELF_GAIN = {"046d:0843"}   # C930e: in auto exposure its gain reads the camera's own value (255), and manual starts at 0
 FOCUS_SPREAD = 1.25         # sharpest / softest over the focus range of a lens that moves
 FOCUS_LUMA = (40, 235)      # a darker or brighter image does not show the focus
@@ -121,7 +121,21 @@ def start_check(ctx, cam, mode, walk) -> tuple[dict[str, Any], dict[str, Any]]:
     y = [got["luma_found"], got["steps"][0]["luma"]]
     return {"exposure": value, "luma_before_the_stream": y[0], "luma_set_again": y[1], "error": got["error"]}, {
         "criterion": "an exposure set before the stream is in the image (10 %)",
-        "met": None if None in y else abs(y[0] - y[1]) <= max(3, 0.1 * max(y)), "detail": y}
+        "met": None if None in y or max(y) < 5 else abs(y[0] - y[1]) <= max(3, 0.1 * max(y)), "detail": y}
+
+
+def focus_again(ctx, cam, mode, walk, run: dict[str, Any]) -> None:
+    """The image of the focus steps was too dark or too bright: repeat them at the exposure of the ladder nearest to 127.5."""
+    ladder = [s for s in run["steps"] if s["part"] == "exposure" and s["luma"] is not None]
+    if focus_works(run) is not None or not ladder or not any(s["part"] == "focus" for s in run["steps"]):
+        return
+    light = min(ladder, key=lambda s: abs(s["luma"] - 127.5))["value"]
+    first = [(AE, MANUAL)] + ([(GAIN, walk[GAIN]["default"])] if GAIN in walk else []) + [(EXP, light)] + ([(AF, 0)] if AF in walk else [])
+    steps = [{"at_ms": 1000 + 2000 * i, "part": "focus", "value": x, "sets": (first if i == 0 else []) + [(FOCUS, x)]}
+             for i, x in enumerate(spread(walk[FOCUS], 3))]
+    got = read_capture(ctx, cam, mode, steps, ctx.camcmd(capture_cmd(ctx, cam, mode, steps, "focus"), timeout_s=50), "focus")
+    if got["error"] is None:
+        run["steps"] = [s for s in run["steps"] if s["part"] != "focus" and s["part"] != "restore"] + got["steps"] + run["steps"][-1:]
 
 
 def capture_cmd(ctx, cam, mode, steps, label, seconds: float | None = None) -> list[str]:
@@ -305,6 +319,7 @@ def run(ctx) -> dict[str, Any]:
             r = ctx.camcmd(capture_cmd(ctx, cam, mode, steps, "alone"), timeout_s=steps[-1]["at_ms"] / 1000 + 45)
             alone = read_capture(ctx, cam, mode, steps, r, "alone")
             left = read_values(ctx, cam)
+            focus_again(ctx, cam, mode, walk, alone)
             ids = [i for i, _ in steps[-1]["sets"] if not (i in (EXP, FOCUS) and walk.get(AE if i == EXP else AF, {}).get("value") not in (0, MANUAL))]
             if walk.get(AE, {}).get("value") != MANUAL and f"{cam['vid']}:{cam['pid']}" in SELF_GAIN:
                 ids = [i for i in ids if i != GAIN]
