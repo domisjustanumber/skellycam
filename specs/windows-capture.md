@@ -1144,8 +1144,8 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `failed`, `dead` | "apply again": the request names the camera in `retry_camera_ids`, with the same config or a changed config (8.3) | `starting` (only this camera) [D23] [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) |
 | `ready` | recording starts | `recording` |
 | `recording` | recording stops | `ready` |
-| `recording` | the camera is slow for two windows of 1 s, and another camera of the gate keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md) | `dead`, stage `streaming`, code `rate-low` |
-| `recording` | the camera is slow for two windows of 1 s, and no other camera keeps its rate (10.3) | `recording`, with a warning [D39] |
+| `recording` | the camera is slow for three windows of 1 s, and another camera of the gate keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md) | `dead`, stage `streaming`, code `rate-low` |
+| `recording` | the camera is slow for three windows of 1 s, and no other camera keeps its rate (10.3) | `recording`, with a warning [D39] |
 | `recording` | the take ends because of a disk stall or a write error of any camera, and this camera's writer finished | `ready` [C5, C6] |
 | `recording` | this camera's writer is stuck past the limit of [`recorder.md`](recorder.md) 5.3 | `failed`, stage `recording`, reason "disk stall"; the main process ends the process [C6] |
 | `waiting`, `adjusting`, `checking`, `too_slow`, `ready`, `recording` | device removed; 2 s without a frame | `dead` [D38] |
@@ -1446,9 +1446,9 @@ Changed on 2026-12-21 [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-sl
   first frame that comes 1 s or more after the start of the window. The next window starts at that frame.
 - The rate counts each frame that the camera delivered. Thus the wait at the gate, a dropped frame and a full recorder queue
   do not make a camera slow.
-- A camera is slow when two windows in a row are more than 3 % below the mode rate. One late or lost frame is in one window
-  only, so it stops no camera. At 30 fps, one frame is 3.3 % of a window: one lost frame in each of two windows in a row stops
-  the camera (23.3).
+- A camera is slow when three windows in a row are more than 3 % below the mode rate [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md). One late or lost
+  frame is in one window only, so it stops no camera. At 30 fps, one frame is 3.3 % of a window: one lost frame in each of
+  three windows in a row stops the camera (23.3).
 - A slow camera stops when at least one other camera of the gate keeps its rate. A camera keeps its rate when its last window was
   not more than 3 % below. The camera is then `dead` with the code `rate-low`, the stage `streaming`, the reason of 10.4 and the two rates
   of section 12. It leaves the gate at once. Its files get placeholders to the end of the recording, the manifest has
@@ -2821,10 +2821,10 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-343 | 3a | fake | A log capture. `_ControlThread` with a stand-in loop whose source reads through `bounded.call` at once, and a wait of 0.02 s; then, inside `quiet_below(100)`, a read of 120 ms; outside it, a quick control call and a quick `ActivateObject`; inside it, a control call that raises; then a quick control call. | No line for three or more reads of the thread; one DEBUG line with its time for the slow read; one line each for the quick control call (a start-up set or a live change) and the open; one WARNING line for the call that raises; one line for the last call (the block ended) (6.6) [U Q1707] [ADR-4XKF]. |
 | T-CAP-344 | 3a | fake | Added on 2026-12-16 (lane `camera-live-findings`), 7.6 item 13 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), through the router, the real detection and its child with a fake backend: a Detect reads four cameras; camera 0 is held as `dead`; a rescan with cameras 0 and 1 unplugged; then a rescan with both back on the same links. | The first rescan lists neither, and the manager keeps the row of camera 0 only (camera 1 is not held). The second reads only camera 1; camera 0 has its stored modes, `modes_read` true and no `needs_detect`; the kept row goes. |
 | T-CAP-345 | 3a | fake | Two fakes at 30 fps; one delivers 60 fps for 3 s before a recording and for 3 s in it. | The lines of 10.8 name only that camera; the sum of `<n>`, the last `<total>` and the gaps of `source_frame_number` in the sidecar are equal, and each `<total>` agrees with the rows up to `<k>`; 3 to 5 lines; no line before the recording. |
-| T-CAP-346 | 3a | fake | Three fakes at 30 fps record; one goes to 15 fps and stays there. Then "apply again" for it after the stop. | The slow camera is `dead`, stage `streaming`, code `rate-low`, with the two rates, 1 s to 2.6 s after its first slow frame; its close restores its controls; the two others record on with no gap above 100 ms after that; the files of the three cameras have equal rows; the manifest has `camera_dead` for the slow camera only; "apply again" opens it. |
+| T-CAP-346 | 3a | fake | Three fakes at 30 fps record; one goes to 15 fps and stays there. Then "apply again" for it after the stop. | The slow camera is `dead`, stage `streaming`, code `rate-low`, with the two rates, 2 s to 3.6 s after its first slow frame; its close restores its controls; the two others record on with no gap above 100 ms after that; the files of the three cameras have equal rows; the manifest has `camera_dead` for the slow camera only; "apply again" opens it. |
 | T-CAP-347 | 3a | fake | Two fakes at 30 fps record; one delivers no frame for 0.9 s, two times with 3 s between them. | No camera is `dead`, and no "slow" warning. |
 | T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
-| T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30 and 120 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 2 only for the half rate, 1 s to 2.2 s after its start; a window at the rate sets it to 0. |
+| T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30, 60, 120 and 200 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 3 only for the half rate, 2 s to 3.2 s after its start; a window at the rate sets it to 0. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -4707,8 +4707,7 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 
 ### 23.3 Weak points
 
-- **A healthy camera at 30 fps can stop** (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md): one lost frame in each of two windows in a row is enough. The
-  estimate is one false stop in about 30 hours of one camera. `SLOW_WINDOWS = 3` in `rate_check.py` makes it one in some
-  thousands of hours, and each stop comes 1 s later. The user decides.
+- **A healthy camera at 30 fps can stop** (10.3) [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md): one lost frame in each of three windows in a row is enough.
+  The estimate is one false stop in some thousands of hours of one camera.
 - **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera
   on the bus can become slow too.

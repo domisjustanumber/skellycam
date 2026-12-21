@@ -18,7 +18,7 @@ def slow_warnings(logs, camera_id):
 
 
 def test_t_cap_346_a_slow_camera_stops_and_the_others_record_on(monkeypatch, tmp_path):
-    """T-CAP-346, 10.3: three fakes record; one goes to 15 fps. It is `dead` with `rate-low` 1 s to 2.6 s later, and
+    """T-CAP-346, 10.3: three fakes record; one goes to 15 fps. It is `dead` with `rate-low` 2 s to 3.6 s later, and
     its close restores its controls. The others record on with no gap; the files have equal rows; a retry opens it."""
     with capture_app(monkeypatch, [FakeScript(), FakeScript(), FakeScript()], track=True) as app:
         spies = Spies(monkeypatch, app)
@@ -31,7 +31,7 @@ def test_t_cap_346_a_slow_camera_stops_and_the_others_record_on(monkeypatch, tmp
         t_slow = app.clock.now_ns()
         app.wait(lambda: app.tracker.first(slow, "dead") is not None, "the slow camera is dead")
         t_dead = app.tracker.first(slow, "dead")
-        assert 1.0 <= (t_dead - t_slow) / 1e9 <= 2.6
+        assert 2.0 <= (t_dead - t_slow) / 1e9 <= 3.6
         failure = app.status(slow)["failure"]
         assert (failure["code"], failure["stage"], failure["declared_fps"]) == ("rate-low", "streaming", 30.0), failure
         assert abs(failure["measured_fps"] - 15.0) < 0.5, failure
@@ -76,9 +76,9 @@ def test_t_cap_348_all_slow_cameras_stay_until_one_keeps_its_rate(monkeypatch, t
         back, slow = app.factory.camera_ids
         assert app.record_start(tmp_path).status_code == 200
         app.wait_clock(1.0)
-        app.factory.sources[back].slow_period(rate=20.0, seconds=6.0)
+        app.factory.sources[back].slow_period(rate=20.0, seconds=8.0)
         app.factory.sources[slow].slow_period(rate=20.0, seconds=60.0)
-        app.wait_clock(4.5)
+        app.wait_clock(5.0)
         assert [app.state(cid) for cid in (back, slow)] == ["recording", "recording"]
         assert [len(slow_warnings(logs, cid)) for cid in (back, slow)] == [1, 1], logs.messages(logging.WARNING)
         app.wait_state(slow, "dead")
@@ -114,7 +114,7 @@ def stopped_at(mode_rate, frames):
 
 @pytest.mark.parametrize("fps", [30, 60, 120, 200])
 def test_t_cap_349_the_windows_of_a_recording(fps):
-    """T-CAP-349, 10.3: the half rate from each place of a window stops after 1 s to 2.2 s; one pause of 0.9 s at each
+    """T-CAP-349, 10.3: the half rate from each place of a window stops after 2 s to 3.2 s; one pause of 0.9 s at each
     place, or a rate of 29.97 in a mode of 30, never does; a window at the rate sets the count to 0."""
     for place in range(0, fps, max(fps // 30, 1)):
         offset = place * 7919 % GRID
@@ -123,8 +123,8 @@ def test_t_cap_349_the_windows_of_a_recording(fps):
         pause = (first, first + round(0.9 * fps), 10**9)
         assert stopped_at(fps, arrivals(fps, 6, pause, offset)) is None, place
         end = stopped_at(fps, arrivals(fps, 8, (first, 8 * fps, 2), offset))
-        assert end is not None and 1.0 <= (end - offset) / 1e9 - first / fps <= 2.2, (place, end)
+        assert end is not None and 2.0 <= (end - offset) / 1e9 - first / fps <= 3.2, (place, end)
     rate = RecordingRate(float(fps))
-    for sfn, arrival in arrivals(fps, 6, (fps, round(2.5 * fps), 2)):
+    for sfn, arrival in arrivals(fps, 6, (fps, round(3.5 * fps), 2)):
         rate.feed(sfn, arrival)
     assert rate.slow_windows == 0

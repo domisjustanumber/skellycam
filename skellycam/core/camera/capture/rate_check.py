@@ -6,7 +6,7 @@ WINDOW_FIRST = 6  # D22: warm-up frames 6 to 90
 CHECK_SKIP = 15  # D32: after a live change, skip 15 frames
 CHECK_FRAMES = 60  # D32: then measure over 60 frames
 RECORDING_WINDOW_NS = 10**9  # 10.3: one window during a recording
-SLOW_WINDOWS = 2  # 10.3: a slow camera; one late frame is in one window only
+SLOW_WINDOWS = 3  # 10.3 [ADR-8Z30]: a slow camera; one late or lost frame is in one window only
 AUTO_REFERENCE_FPS = 30.0  # ADR-PDD3 W2: "auto" with no reported rate is checked against 30
 
 

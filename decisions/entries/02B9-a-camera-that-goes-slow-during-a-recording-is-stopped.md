@@ -1,6 +1,6 @@
 # 02B9 — A camera that goes slow during a recording is stopped
 
-**Status:** absorbed into [`specs/windows-capture.md#103-during-a-recording-d39`](../../specs/windows-capture.md#103-during-a-recording-d39), [`specs/windows-capture.md#233-weak-points`](../../specs/windows-capture.md#233-weak-points), 2026-12-21; was accepted, 2026-12-21 (user, items 1 and 2; the other items are choices of an agent).
+**Status:** superseded by [8Z30](8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md), 2026-12-21; was absorbed into [`specs/windows-capture.md#103-during-a-recording-d39`](../../specs/windows-capture.md#103-during-a-recording-d39), [`specs/windows-capture.md#233-weak-points`](../../specs/windows-capture.md#233-weak-points), 2026-12-21; was accepted, 2026-12-21 (user, items 1 and 2; the other items are choices of an agent).
 
 ## Decision
 
