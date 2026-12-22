@@ -1,14 +1,17 @@
-"""T-CERT-551 to T-CERT-553: the bounded children of the H.264 codec checks (specs/certify.md 3.6.2, ADR-G01A). The
+"""T-CERT-551 to T-CERT-553 and T-CERT-556: the bounded children of the H.264 codec checks (specs/certify.md 3.6.2, ADR-G01A). The
 children are real `spawn` children of `bounded.in_child`, so these tests are `capture_timing`. The encoders are the
 fakes of `h264_child_fakes.py` and the software encoder `libx264`; no test opens an encoder of a GPU. The tests keep
 the real product calls from the import of this file, so that a fake of a certify fixture does not replace them.
 """
 
+import threading
+import time
+
 import pytest
 
 from skellycam.tests.capture.test_quick_sync_child import assert_no_new_child, descendants
 from skellycam.tests.certify import h264_child_fakes
-from skellycam.tests.certify.test_certify import product
+from skellycam.tests.certify.test_certify import RUN, paths, product
 
 CODEC = product("skellycam.core.camera.capture.codec_check")
 REAL_ENCODERS, REAL_STREAMS, REAL_DECODE = CODEC.check_h264_encoders, CODEC.check_h264_streams, CODEC.check_h264_decode
@@ -62,4 +65,31 @@ def test_t_cert_553_the_software_decode_route():
     assert decode["works"] and decode["frames"] == 60 and decode["frames_differ"] == 0, decode
     assert decode["hardware"] is False and decode["failure"] is None, decode
     assert step["failure"] is None and step["streams_tested"] >= 1, step
+    assert_no_new_child(before)
+
+
+@pytest.mark.capture_timing  # spawned children: slow under load
+def test_t_cert_556_a_cancel_kills_the_h264_children(monkeypatch, tmp_path):
+    """T-CERT-556: a cancel while the encode child hangs ends the run, and no H.264 child is left after it."""
+    monkeypatch.setattr(CODEC, "h264_encoders", lambda: ["fake_hangs"])
+    monkeypatch.setattr(CODEC, "h264_decode_routes", lambda: [])
+    started, cancel, before = threading.Event(), threading.Event(), descendants()
+
+    def encoders(names, **kwargs):
+        started.set()
+        return REAL_ENCODERS(names, opener=h264_child_fakes.opener, **kwargs)
+    monkeypatch.setattr(CODEC, "check_h264_encoders", encoders)
+
+    def cancel_in_the_child():
+        started.wait(30)
+        deadline, others = time.monotonic() + 30, descendants()
+        while not descendants() - others and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(1.0)
+        cancel.set()
+    threading.Thread(target=cancel_in_the_child, daemon=True).start()
+    (tmp_path / "recordings").mkdir()
+    report = product(RUN).run("full", devices=[], cancel=cancel, **paths(tmp_path))
+    rows = {check["name"]: check for check in report["checks"]}
+    assert rows["system:h264-encode:fake_hangs"]["reason"] == "cancelled", rows["system:h264-encode:fake_hangs"]
     assert_no_new_child(before)

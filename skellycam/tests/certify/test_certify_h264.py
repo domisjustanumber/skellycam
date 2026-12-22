@@ -5,14 +5,16 @@ with fakes of the three product calls. No test opens an encoder of a GPU, a came
 
 import threading
 import time
+from types import SimpleNamespace
 
 import av
 import av.codec.hwaccel
 import numpy as np
 import pytest
 
+from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.certify.report_rules import assert_valid
-from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, paths, product
+from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, labels, paths, product, run_with
 
 CODEC = "skellycam.core.camera.capture.codec_check"
 ENCODERS, ROUTES = ["h264_good", "h264_bad"], ["software", "route_bad"]
@@ -45,6 +47,28 @@ def test_t_cert_543_the_candidates_come_from_the_wheel():
         else:
             found = av.Codec(route, "r")
             assert found.id == h264 and found.name == route and route != "h264", route
+
+
+def fake_codec(name, formats=("nv12",), kinds=()):
+    configs = [SimpleNamespace(device_type=SimpleNamespace(name=kind)) for kind in kinds]
+    return SimpleNamespace(name=name, video_formats=[SimpleNamespace(name=f) for f in formats],
+                           hardware_configs=configs)
+
+
+def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
+    """T-CERT-554: a wheel that lists `h264_v4l2m2m` and other names outside the table of 3.6.2 gives none of them.
+    `ff_v4l2_m2m_codec_init` opens each `/dev/video*` node, cameras too; the `drm` and `v4l2request` device types are
+    not on the list either."""
+    codec = product(CODEC)
+    wheel = {"w": [fake_codec("h264_nvenc"), fake_codec("h264_rkmpp"), fake_codec("h264_v4l2m2m"),
+                   fake_codec("h264_vulkan", formats=(), kinds=("vulkan",)), fake_codec("libx264")],
+             "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_mediacodec"),
+                   fake_codec("h264_rkmpp"), fake_codec("h264_v4l2m2m")]}
+    monkeypatch.setattr(codec, "_h264_codecs", lambda mode: wheel[mode])
+    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "v4l2request", "vaapi"})
+    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
+    assert codec.h264_encoders() == ["h264_nvenc", "libx264"]
+    assert codec.h264_decode_routes() == ["software", "cuda", "h264_cuvid"]
 
 
 def test_t_cert_544_the_settings_and_the_frame_pool():
@@ -316,6 +340,42 @@ def test_t_cert_549_the_rows_of_a_full_run(tmp_path, fakes):
     for name in names_of([], ROUTES):
         assert (rows[name]["result"], rows[name]["reason"]) == ("not-run", "codec-not-working"), rows[name]
         assert rows[name]["facts"] == {"error": "RuntimeError"}, rows[name]
+
+
+@pytest.mark.alone  # Q1584: a bound of 1.5 s of real time
+def test_t_cert_555_the_rows_come_after_the_camera_session(monkeypatch, tmp_path, fakes):
+    """T-CERT-555: the H.264 rows run after the camera session has ended, so a slow H.264 part takes no time from
+    the session limit (report-format.md 5.6 rule 5), and they come after the camera rows in the report."""
+    calls, _ = fakes
+    codec, session_host, events = product(CODEC), product("skellycam.core.certify.session_host"), []
+    slow_encoders = codec.check_h264_encoders
+
+    def encoders(names, **kwargs):
+        events.append("h264")
+        time.sleep(3.0)
+        return slow_encoders(names, **kwargs)
+    real_drive = session_host._drive
+
+    def drive(session, rows, reporter, stops, deadline, *args, **kwargs):
+        events.append(("session", deadline - time.monotonic()))
+        try:
+            return real_drive(session, rows, reporter, stops, deadline, *args, **kwargs)
+        finally:
+            events.append("session-end")
+    monkeypatch.setattr(codec, "check_h264_encoders", encoders)
+    monkeypatch.setattr(session_host, "_drive", drive)
+    limit = 60.0
+    with capture_app(monkeypatch, [good()]) as app:
+        report = run_with(app, tmp_path, level="full", budget_s=limit)
+    assert_valid(report)
+    assert [e if isinstance(e, str) else e[0] for e in events] == ["session", "session-end", "h264"], events
+    assert events[0][1] > limit - 1.5, f"the session got {events[0][1]:.1f} s of {limit:.0f} s"
+    names = [check["name"] for check in report["checks"]]
+    label = labels(app.factory.device_infos())[0]
+    camera = [i for i, name in enumerate(names) if name.startswith(label + ":")]
+    h264 = [i for i, name in enumerate(names) if ":h264-" in name]
+    assert camera and h264 and min(h264) > max(camera), names
+    assert by_name(report)["system:h264-encode:h264_good"]["result"] == "record-only"
 
 
 @pytest.mark.alone  # Q1584: a bound of 2 s of real time
