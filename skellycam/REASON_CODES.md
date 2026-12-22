@@ -104,6 +104,11 @@ item 15 of the FreeMoCap plan of commit `e18cc832` (freemocap ADR-3BJ7). The rul
 | `format-changed` | The format changed during the stream. | the video format changed during the check |
 | `no-jpeg` | The Quick Sync check gave no JPEG (`numbers.failure` of `system:quick-sync`). | Intel Quick Sync gave no JPEG |
 | `no-quick-sync` | The Quick Sync JPEG encoder does not open on this system, so its rate rows cannot run (`system:quick-sync-rate:...`). | A note for the team: no row. |
+| `codec-not-working` | The H.264 encoder or decode route of the row did not work in its first row of the run, so this row did not run (`system:h264-...`, specs/certify.md 3.6.2). | A note for the team: no row. |
+| `codec-time-up` | The H.264 rows used all of their time limit before this row began (`system:h264-...`, specs/certify.md 3.6.2). | A note for the team: no row. |
+| `wrong-output` | The H.264 encoder or decode route gave frames or packets that are not correct: too few, not all key frames, or frames that differ from the software decode (`system:h264-encode:...`, `system:h264-decode:...`). | A note for the team: no row. |
+| `software-fallback` | FFmpeg decoded on the CPU and not on the device of the decode route (`system:h264-decode:...`). | A note for the team: no row. |
+| `va-driver-not-known` | The run did not open this H.264 encoder or decode route, because it goes through libva and the VA driver rule does not show a known GPU driver (`system:h264-...`, specs/certify.md 3.6.2). | A note for the team: no row. |
 | `frames-late` | Too many frames came out of the JPEG encoder (Quick Sync or the CPU) later than two frame periods after they were due, or never (`system:quick-sync-rate:...`, `system:jpeg-encode-rate:...`). | JPEG encoding was too slow |
 | `auto-not-off` | The camera still reads auto focus on after SkellyCam turned it off. | auto focus did not turn off |
 | `control-absent` | The camera has no such control. | does not have this control |

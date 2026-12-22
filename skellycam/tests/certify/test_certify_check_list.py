@@ -71,7 +71,8 @@ def matching(name, built):
 
 def code_names():
     """{level: (names that the code writes as rows, names of `not_built`)} over the three backends, with a camera
-    with a mode of `<base>`, a camera with no `<base>`, and a rate camera and a phone of the OpenCV block (10.8)."""
+    with a mode of `<base>`, a camera with no `<base>`, a rate camera and a phone of the OpenCV block (10.8), and the
+    H.264 encoder `libx264` and the decode route `software`."""
     catalog, identity = product(CATALOG), product(IDENTITY)
     out = {level: (set(), set()) for level in LEVELS}
     for backend in BACKENDS:
@@ -79,7 +80,9 @@ def code_names():
         units = [(first, (1280, 720, 30.0), "Logitech C922"), (second, None, "Camera (no USB id)")]
         for level in LEVELS:
             rows, not_built = out[level]
-            rows.update(name for name, _ in catalog.planned_checks(level, units, backend))
+            # 3.6.2 [ADR-G01A]: the H.264 rows of one encoder and one route of the wheel
+            rows.update(name for name, _ in catalog.planned_checks(level, units, backend,
+                                                                     codecs=(("libx264",), ("software",))))
             rows.update({"session:exit", "delete-work-folder", "write-record", f"release:{first}",
                          f"{first}:not-reached"})
             if level == "full":  # the block of 10.8 runs only in full (2.4)
