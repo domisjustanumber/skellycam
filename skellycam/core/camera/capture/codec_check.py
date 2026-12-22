@@ -256,7 +256,7 @@ def _each_in_child(stage, target, items, args, lost, *, limit_s, ignore_ctrl_c, 
     item of that time, and a new child goes on with the next item. Returns (results, the class name of an error of
     the child, or None)."""
     results, todo = children.done(stage), list(items)
-    while todo and not (stop and stop()):
+    while todo and not (stop and stop()) and not children.killed:
         times = children.new(stage)
         try:
             kind, value = capture_bounded.in_child(stage, f"the {stage} process", target, (tuple(todo), *args),
@@ -454,7 +454,7 @@ def check_h264_streams(name: str, *, count: int = STREAM_CAP, limit_s: float = H
 
     try:
         row30, kept30 = search_streams(opened, 30, run_round, stop)
-        row60, kept60 = search_streams(opened[:kept30], 60, run_round, stop)
+        row60, kept60 = search_streams([i for i in opened if live(i)][:kept30], 60, run_round, stop)
     finally:
         plan[0] = -1
         for thread in threads:

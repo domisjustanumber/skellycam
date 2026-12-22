@@ -1,6 +1,7 @@
-"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555 and T-CERT-557 to T-CERT-560: the H.264 codec checks of full
-(specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts of `codec_check` with fakes and a virtual clock, and the rows of a full run
-with fakes of the three product calls. No test opens an encoder of a GPU, a camera or a file.
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-560: the H.264
+codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts
+of `codec_check` with fakes and a virtual clock, and the rows of a full run with fakes of the three product calls.
+No test opens an encoder of a GPU, a camera or a file.
 """
 
 import threading
@@ -20,6 +21,7 @@ CODEC = "skellycam.core.camera.capture.codec_check"
 ENCODERS, ROUTES = ["h264_good", "h264_bad"], ["software", "route_bad"]
 # before each fixture: the certify fixture replaces the two candidate lists with empty lists
 REAL_LISTS = (product(CODEC).h264_encoders, product(CODEC).h264_decode_routes)
+REAL_CALLS = (product(CODEC).check_h264_encoders, product(CODEC).check_h264_decode)
 
 
 def names_of(encoders, routes):
@@ -517,3 +519,13 @@ def test_t_cert_560_a_cancel_in_the_encode_part_keeps_the_encoders_that_ended(mo
     good, bad = catalog.h264_encoder_names("h264_good"), catalog.h264_encoder_names("h264_bad")
     assert rows[good[0]]["numbers"] == without_works(ENCODE_OK) and rows[good[1]]["reason"] is None, rows[good[0]]
     assert all(rows[n]["reason"] == "cancelled" for n in good[3:] + bad + names_of([], ROUTES))
+
+
+def test_t_cert_556_no_child_starts_after_the_kill():
+    """T-CERT-556 (the second part): after `Children.kill()` a product call starts no child and gives no answer."""
+    codec = product(CODEC)
+    children = codec.Children()
+    children.kill()
+    assert REAL_CALLS[0](["libx264"], children=children) == {}
+    assert REAL_CALLS[1](["software"], children=children) == dict(clip_failure=None, routes={})
+    assert children.new("h264 stream")["kill"] is True
