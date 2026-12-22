@@ -1946,9 +1946,11 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   hold for it, each of the twelve rows is `not-run` `va-driver-not-known`, with no number and no fact: the run starts
   no rate child and opens no `mjpeg_qsv`. On Windows the rule does not apply, as for `h264_qsv`. A wheel that does not
   list `mjpeg_qsv` does not ask the rule: the open raises, and the rows are `not-run` `no-quick-sync` as above (the
-  macOS wheels of PyAV 19.0.2 have no QSV name [NV]). The rows take their own answer of the rule, not the answer of
-  the H.264 rows: their names do not depend on it, so the plan and `total` do not change. The plan keeps its 25 s.
-  `system:quick-sync` does not use the rule: it is a row of Windows only.
+  macOS wheels of PyAV 19.0.2 have no QSV name [NV]). The rows take their answer of the rule at this step. It is not
+  the answer of the plan and not the answer of the H.264 rows: the names of the rate rows do not depend on it, so the
+  plan and `total` do not change. The plan keeps its 25 s. An `Exception` of the call gives each of the twelve rows
+  `not-run` `raised` with the class name, as the H.264 rows do, and no rate child; the run logs it and goes on to the
+  cameras. `system:quick-sync` does not use the rule: it is a row of Windows only.
 - **The bounded child.** Each case runs in its own rate child through the bounded call of the product
   (windows-capture.md 22.7 items 1 and 10), with a hard limit of 15 s (`RATE_LIMIT_S`) for the whole child,
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
@@ -6941,6 +6943,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-574 | 3 OS, fakes [2.5 [U Q1670, Q1675]; 3.6.2; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the H.264 rows set the cancel and then raise `RuntimeError`. | Each H.264 row is `not-run` `raised`; `evidence.reasons` has `cancelled`; the record has the row of the model with the item `pass`. |
 | T-CERT-575 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; U Q1674; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with no camera, a fake rate call that records its calls and a fake `open_quick_sync_encoder` that records its opens; `quick_sync_va_skipped()` gives true, then false. | True: each of the twelve rate rows is `not-run` `va-driver-not-known` with no `numbers`, no `facts` and no `module`, the report is valid, the rate call has no call and no encoder opens. False: one rate call for each case, and the rows of the on-time answer of T-CERT-176. |
 | T-CERT-576 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput", "The VA driver rule"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). The real `quick_sync_va_skipped()` with a fake system name, a fake `av.codecs_available` and a fake `va_rule()` that records its calls. | Windows with `mjpeg_qsv` and a rule that does not hold: false, no call of the rule. Linux with `mjpeg_qsv`: true for (false, false) and (false, true), false for (true, false). Linux and macOS with no `mjpeg_qsv`: false, no call of the rule. macOS with `mjpeg_qsv` and (false, false): true, as `h264_qsv`. |
+| T-CERT-577 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with one fake camera that passes each check, a fake rate call that records its calls, and a `quick_sync_va_skipped()` that raises `RuntimeError`. | The run gives its report; each of the twelve rate rows is `not-run` `raised` with the fact `error` `RuntimeError`; the rate call has no call; the item of the camera is `pass`. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:

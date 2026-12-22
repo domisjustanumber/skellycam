@@ -347,3 +347,27 @@ def test_t_cert_576_the_va_rule_of_mjpeg_qsv(monkeypatch, quick_sync_va_rule_hol
     monkeypatch.setattr(codec, "va_rule", lambda: seen.append(1) or rule)
     assert quick_sync_va_rule_holds() is expected
     assert bool(seen) is asked, seen
+
+
+def test_t_cert_577_a_raise_of_the_rule_call_gives_raised_rows(monkeypatch, tmp_path, backend):
+    """T-CERT-577: when `quick_sync_va_skipped()` raises, the run still gives its report: each rate row is `not-run`
+    `raised` with the class name as the fact `error`, the run makes no rate call, and the camera rows ran."""
+    calls = []
+    rate_fake(monkeypatch, RATE_ANSWERS["on-time"], calls)
+
+    def broken():
+        raise RuntimeError("no rule")
+    monkeypatch.setattr(product(CODEC), "quick_sync_va_skipped", broken, raising=False)
+    with capture_app(monkeypatch, [good()]) as app:
+        try:
+            report = run_with(app, tmp_path, level="full")
+        except RuntimeError as error:
+            report = error
+    assert isinstance(report, dict), f"the run raised {report!r}"
+    assert_valid(report)
+    rows = by_name(report)
+    got = [rows[name] for name in rate_names()]
+    assert all((row["result"], row["reason"], row.get("facts")) == ("not-run", "raised", {"error": "RuntimeError"})
+               for row in got), got
+    assert not calls, calls
+    assert [item["result"] for item in camera_items(report)] == ["pass"], camera_items(report)

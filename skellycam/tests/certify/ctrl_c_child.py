@@ -164,6 +164,10 @@ def main():
     device_notifications.interface_links = lambda: []
     encoder.check_quick_sync_rate = lambda *args, **kwargs: rate_answer()
     codec_check.quick_sync_va_skipped = lambda: False
+    codec_check.h264_encoders = lambda rule=None: []  # no real H.264 session in a `full` run of this child
+    codec_check.h264_decode_routes = lambda rule=None: []
+    codec_check.h264_va_skipped = lambda rule=None: ((), ())
+    codec_check.va_rule = lambda: (False, False)
     encoder.check_quick_sync = lambda **kwargs: SimpleNamespace(**WORKS)
 
     controls = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30))

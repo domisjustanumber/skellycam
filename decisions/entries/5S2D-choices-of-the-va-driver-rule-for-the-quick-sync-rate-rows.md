@@ -31,12 +31,17 @@ the choices of the agent:
    is read nearer to the open of `mjpeg_qsv`.
 5. **No child.** When the rule drops `mjpeg_qsv`, each of the twelve rows is `not-run` `va-driver-not-known` with no
    number and no fact, and the run calls no `check_quick_sync_rate`. The plan keeps its 25 s
-   (`QUICK_SYNC_RATE_SECONDS`): an estimate that is too long by 25 s on such a system is safe.
+   (`QUICK_SYNC_RATE_SECONDS`): an estimate that is too long by 25 s on such a system is safe. An `Exception` of
+   `quick_sync_va_skipped()` gives each of the twelve rows `not-run` `raised` with the class name, as the H.264 rows
+   do, and starts no child. The run then goes on to the cameras: a raise there must not end the run before the
+   cameras, with no report and each selected camera marked as never to open again.
 6. **The texts of `va-driver-not-known`.** `skellycam/REASON_CODES.md`, `certify-templates.toml` and the reason table
    of `specs/certify.md` 15 name the Quick Sync JPEG encoder and the rate rows too. The text for the person stays the
    mark: a note for the team, no row.
-7. **Tests.** T-CERT-575 (the run) and T-CERT-576 (the call `quick_sync_va_skipped()`). The certify `conftest.py` and
-   `ctrl_c_child.py` fake the call to false, so that each other test runs the rate rows on each system, as before.
+7. **Tests.** T-CERT-575 (the run), T-CERT-576 (the call `quick_sync_va_skipped()`) and T-CERT-577 (a raise of the
+   call). The certify `conftest.py` and `ctrl_c_child.py` fake the call to false, so that each other test runs the
+   rate rows on each system, as before. `ctrl_c_child.py` also fakes the H.264 lists, as `conftest.py` does, so that
+   its `full` run starts no real encoder session.
 
 ## Reason
 
@@ -50,9 +55,8 @@ the choices of the agent:
   `ff_qsv_set_display_handle` of `libavcodec/qsv.c`, which makes a VAAPI device with `vendor_id` `0x8086` and
   `driver` `iHD`. This is the path of `h264_qsv` (`specs/certify.md` 3.6.2 "The VA driver rule" item 6). That the
   FFmpeg of the Linux wheel has `CONFIG_VAAPI` is [NV]; without it the VPL runtime makes its own VA display [NV].
-- The Linux x86_64 wheel of PyAV 19.0.2 holds the name `mjpeg_qsv`, and the macOS wheels hold no QSV name (a static
-  string search of the bundled `libavcodec`, not a run:
-  `research/skellycam_recording/recording_upgrade/results/gpu_encode/wheel_hw_codecs.md`, commit e2b4d569a) [NV].
+- The Linux x86_64 wheel of PyAV 19.0.2 holds the name `mjpeg_qsv`, and the macOS wheels hold no QSV name. This
+  comes from a static text search of the wheel files on the development machine, not from a run [NV].
 
 ## Alternatives rejected
 
