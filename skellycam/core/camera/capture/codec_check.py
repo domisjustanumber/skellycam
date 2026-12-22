@@ -9,6 +9,7 @@ functions) and `bounded`, so that each of the stream children starts fast.
 import contextlib
 import hashlib
 import multiprocessing
+import platform
 import threading
 import time
 from fractions import Fraction
@@ -30,7 +31,7 @@ SEARCH_ROUNDS = 4  # the most windows at each rate in the search for the streams
 LATE_MAX = 1  # `h264_late_max`, as `quick_sync_late_max`: not calibrated
 H264_LIMIT_S = 20.0  # the limit of each message of a child
 START_WAIT_S = 15.0  # the most time that the streams get to open, or to be ready for a window
-POLL_S = 0.002  # a stream child looks at the shared plan this often
+POLL_S, IDLE_POLL_S = 0.002, 0.02  # a stream child looks for the start of its window, and for a new round
 LADDER, STEP_TICKS, STEP_STOP_S = (1, 2, 4, 8, 16), 20, 2.0
 HARDWARE_CAPS = (1 << 18) | (1 << 19)  # AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID
 
@@ -46,12 +47,12 @@ SETTINGS = {
     "h264_mf": (1, {"hw_encoding": "1", "rate_control": "quality", "quality": "70"}),
     "h264_d3d12va": (1, {"rc_mode": "CQP", "qp": "23"}),
     "h264_videotoolbox": (1, {"flags": "+qscale", "global_quality": "8850"}),
-    "h264_vaapi": (1, {"rc_mode": "CQP", "qp": "23"}),
 }
-# The device types of the decoder `h264` that open only a GPU node, a GPU library or a display (FFmpeg source,
-# `h264dec.c` and the `hwcontext_*.c` files); not `drm` or `v4l2request`, which can find a video node
-DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vaapi", "vdpau", "videotoolbox", "vulkan")
+# The device types of the decoder `h264` that can be routes. Not `drm` or `v4l2request`, which can find a video node,
+# and not `vaapi`: libva loads a VA driver that can open a video node (`libva-v4l2-request`)
+DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vdpau", "videotoolbox", "vulkan")
 OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h264_rkmpp`, `h264_mediacodec`
+VA_ON_LINUX = ("h264_qsv",)  # on Linux Quick Sync goes through libva too, so it is no candidate there
 
 
 def settings(name: str) -> tuple[int, dict]:
@@ -83,7 +84,7 @@ def _h264_codecs(mode: str) -> list:
 
 def h264_encoders() -> list:
     """The encoders of the wheel that are in the table of 3.6.2: no device call."""
-    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS]
+    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS and not _va_on_linux(c.name)]
 
 
 def _device_types() -> set:
@@ -102,7 +103,11 @@ def h264_decode_routes() -> list:
         kind = config.device_type.name
         if kind in DECODE_DEVICES and kind in devices and kind not in routes:
             routes.append(kind)
-    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS]
+    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS and not _va_on_linux(c.name)]
+
+
+def _va_on_linux(name: str) -> bool:
+    return name in VA_ON_LINUX and platform.system() == "Linux"
 
 
 class H264Encoder:
@@ -322,11 +327,11 @@ def paced_window(encoder, frames, rate, held, count, *, pending=0, clock=time.pe
                 latencies_ms=[round((out_at[k] - t0 - k * period) * 1e3, 2) for k in range(min(count, len(out_at)))])
 
 
-def _poll(condition, sender, state) -> None:
+def _poll(condition, sender, state, every=POLL_S) -> None:
     """Wait for `condition()`; a message `alive` each second keeps the child inside its limit."""
     beat = time.monotonic()
     while not condition():
-        time.sleep(POLL_S)
+        time.sleep(every)
         if time.monotonic() - beat >= 1.0:
             sender.send(("alive", state))
             beat = time.monotonic()
@@ -358,7 +363,7 @@ def _stream_in_child(index, name, opener, plan, members, go, sender) -> None:
     state, seen = ("opened",), 0
     sender.send(("alive", state))
     while True:
-        _poll(lambda: plan[0] != seen, sender, state)
+        _poll(lambda: plan[0] != seen, sender, state, IDLE_POLL_S)
         seen, rate = plan[0], plan[1]
         if seen < 0:
             break

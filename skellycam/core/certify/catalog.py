@@ -255,13 +255,13 @@ def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), (
     out += [(name, module) for _, module, names in by_unit for name in names["close"]]
     if level == "full" and units:  # 6.2 [U Q612, Q2 of the new checks]: after the cameras, from their JPEG sizes
         out += [(DISK, None)]
-    if level == "full":  # 3.6.2 [ADR-G01A]: each system, also with no camera; after the cameras and the disk
-        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
-        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
     out += [(f"{model}:units", module) for model, module in models.items()]
     if level == "full":
         out += [(f"{model}:gate{step}", module) for model, module in models.items()
                 for step in [f":{s}" for s in GATE_STEPS] + [""]]
+        # 3.6.2 [ADR-G01A]: each system, also with no camera; the last rows (the run puts the OpenCV rows before them)
+        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
+        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
     return out
 
 

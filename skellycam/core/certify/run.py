@@ -43,6 +43,7 @@ LEVELS = ("quick", "full")
 QUICK_BUDGET_S = float(catalog.QUICK_BUDGET_SECONDS)  # 4.1 [new checks Q6]: 30 s and the encode rate rows
 FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the session of this step
 DETECT_LIMIT_S = 20.0  # 9.3
+H264_FAILURE_CODES = ("timed-out", "crashed", "wrong-output", "software-fallback")  # 3.6.2; each other is a class
 H264_TOTAL_S = float(catalog.H264_TOTAL_SECONDS)  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
 DRAIN_S = 1.0  # 2.4 [U Q1621]: after the kill of the detection, its pipe gives the last `alive` link (a few ms)
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
@@ -198,6 +199,7 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
         opencv_units = catalog.opencv_units(found, _private_terms() if private_terms is None else private_terms,
                                             _opencv_keep(cameras, context))
         checks += _opencv_planned(opencv_units)
+    checks.sort(key=lambda name: name.startswith("system:h264-"))  # 3.6.2: the H.264 rows are the last rows
     unchecked = [dict(label=m["units"][0]["label"], name=m["module"], device=m["device"], product=m["product"])
                  for model, m in context.models.items()
                  if not m["units"][0]["checked"] and m["units"][0]["evidence"] != "verified"]
@@ -600,16 +602,19 @@ def _h264(rows, stops, reporter, codecs):
     thread = threading.Thread(target=work, name="certify h264", daemon=True)
     thread.start()
     named = 0
-    while stops.cause() is None and time.monotonic() < deadline:
-        alive = thread.is_alive()  # before the names: a part that starts after this is named in the next pass
-        for _, _, names in begun[named:]:
-            named += 1
-            for name in names:
-                reporter.send("running", rows, step=name)
-        if not alive:
-            break
-        thread.join(0.05)
-    halt.set()
+    try:  # also at a raise of the progress callable: the work thread starts no part, and no child lives on
+        while stops.cause() is None and time.monotonic() < deadline:
+            alive = thread.is_alive()  # before the names: a part that starts after this is named in the next pass
+            for _, _, names in begun[named:]:
+                named += 1
+                for name in names:
+                    reporter.send("running", rows, step=name)
+            if not alive:
+                break
+            thread.join(0.05)
+    finally:
+        halt.set()
+        children.kill()
     finished, running = dict(ended), [(i, p) for i, p in enumerate(list(begun)) if i not in ended]
     for _, (stage, items, _) in running[:1]:  # the part of the stop: the items that it ended keep their results
         partial = children.partial(stage)
@@ -617,7 +622,6 @@ def _h264(rows, stops, reporter, codecs):
             finished[-1] = _h264_encoder_rows(partial, items)
         elif stage == "h264 decode":
             finished[-1] = _h264_route_rows(dict(clip_failure=None, routes=partial), items)
-    children.kill()
     for part_rows in finished.values():
         rows.update(part_rows)
     if stops.cause() is None and thread.is_alive():  # the end of `H264_TOTAL_S`
@@ -647,7 +651,8 @@ def _record(name, numbers):
     kept = {k: v for k, v in numbers.items() if k not in ("works", "failure", "exit_code")}
     if failure is None:
         return check_rows._row(name, "record-only", None, **kept)
-    facts = dict(failure=failure) if REASON_FORM.fullmatch(failure) is None else {}
+    facts = {} if failure in H264_FAILURE_CODES else dict(failure=failure)  # a class name, also in lower case
+    failure = failure if failure in H264_FAILURE_CODES else RAISED
     if numbers.get("exit_code") is not None:
         facts["exit_code"] = numbers["exit_code"]
     return check_rows._row(name, "record-only", failure, **kept, **facts)
@@ -887,6 +892,7 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
                             exposure_unit=opencv_rate.UNITS.get(backend), limits=dict(opencv_rate.LIMITS))
     if block:
         planned += [(name, None) for name in _opencv_planned(opencv_units)]
+    planned.sort(key=lambda pair: pair[0].startswith("system:h264-"))  # 3.6.2: the H.264 rows are the last rows
     modules = dict(planned)
     rows = state.rows = {name: None for name, _ in planned}
     reporter.total = len(rows)  # 3.6.1: also after a failed detection, `done` ends at `total`
@@ -963,8 +969,6 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
             logger.exception("certify: the disk check raised")
             rows[catalog.DISK] = disk._row("not-run", "raised", facts=disk._error_facts(error, "prepare"))
         stop = stops.cause()
-    if any(name.startswith("system:h264-") for name in rows) and stop is None and stops.cause() is None:
-        stop = _h264(rows, stops, reporter, codecs)  # 3.6.2 [ADR-G01A]: after the cameras, outside their time limit
     # N4: before `_blame`, so that a camera in the middle of its open does not count as judged
     judged = {unit.label for unit in units if rows.get(f"{unit.label}:opens") is not None}
     if driven is not None and stop in ("crashed", "timed-out", "bad-output"):
@@ -972,11 +976,12 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     # N2: a camera with a step running at the stop can be in a hang that the product has not yet declared
     running = check_rows._running(driven, units, facts["touched"])
     computed = {name for name in rows if name.endswith(":units") or ":gate" in name}
-    filled = check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=computed)
+    h264 = {name for name in rows if name.startswith("system:h264-")}  # 3.6.2: they run last, below
+    filled = check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=computed | h264)
     check_rows._not_reached(rows, context, reporter.named, filled)
     if stop not in check_rows.STOPS:
         check_rows._computed_rows(rows, context, level, reporter)
-    check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=set())
+    check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=h264)
     state.summary = check_rows._summary(rows, context, level, unix)
     clean = driven is not None and driven.clean
     state.never |= phase_g._phase_g(context, units, facts, stop, judged - running, clean, source_factory, manager,
@@ -992,6 +997,14 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
             state.notices.append({"code": "camera-focus-off", "values": {"camera": names[unit.label]}})
     state.cleanup += block_cleanup
     state.notices += block_notices
+    if h264 and stop is None and stops.cause() is None:
+        try:  # 3.6.2 [ADR-G01A]: the last rows, so that a raise, a hang or a stop in them changes no camera row
+            stop = _h264(rows, stops, reporter, codecs)
+        except Exception as error:  # the codecs were not tested, so not `fail`; 5.3: `raised` with the class name
+            logger.exception("certify: the H.264 rows raised")
+            rows.update({n: check_rows._row(n, "not-run", "raised", failure=type(error).__name__)
+                         for n in h264 if rows[n] is None})
+    check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=set())
     if stops.cause() == "abandoned":  # N5: an abandon that came late still stops each store of a result
         stop = "abandoned"
     state.stop = stop

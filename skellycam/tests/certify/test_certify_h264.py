@@ -95,7 +95,7 @@ def test_t_cert_544_the_settings_and_the_frame_pool():
     assert codec.settings("h264_mf") == (1, {"hw_encoding": "1", "rate_control": "quality", "quality": "70"})
     assert codec.settings("h264_d3d12va") == (1, {"rc_mode": "CQP", "qp": "23"})
     assert codec.settings("h264_videotoolbox") == (1, {"flags": "+qscale", "global_quality": "8850"})
-    assert codec.settings("h264_vaapi") == (1, {"rc_mode": "CQP", "qp": "23"})
+    assert codec.settings("h264_vaapi") == (1, {})  # not in the table: libva (3.6.2)
     assert codec.settings("h264_v4l2m2m") == (1, {})
     assert codec.settings("h264_other") == (1, {})
     pool = codec.frame_pool(3)
@@ -276,7 +276,7 @@ def test_t_cert_559_the_search_for_the_streams_that_keep_up():
 
 @pytest.mark.parametrize("name", ["media-foundation", "v4l2", "avfoundation"])
 def test_t_cert_548_the_plan(monkeypatch, tmp_path, name):
-    """T-CERT-548: full lists the rows after the cameras and the disk; quick lists none; the seconds."""
+    """T-CERT-548: full lists the rows as the last rows; quick lists none; the seconds."""
     catalog, run, codec = product(CATALOG), product(RUN), product(CODEC)
     monkeypatch.setattr(product("skellycam.core.camera.identity"), "system_backend", lambda: name)
     monkeypatch.setattr(codec, "h264_encoders", lambda: list(ENCODERS))
