@@ -1,4 +1,4 @@
-"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-560: the H.264
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-564: the H.264
 codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts
 of `codec_check` with fakes and a virtual clock, and the rows of a full run with fakes of the three product calls.
 No test opens an encoder of a GPU, a camera or a file.
@@ -72,17 +72,37 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
     assert REAL_LISTS[0]() == ["h264_nvenc", "libx264"]
     assert REAL_LISTS[1]() == ["software", "cuda", "h264_cuvid"]
-    # N3: `vaapi`, `vdpau` (`libvdpau-va-gl`) and `h264_qsv` off Windows load a VA driver, which can open a video node
+    # the VA driver rule: off Windows `vaapi`, `vdpau`, `h264_vaapi` and `h264_qsv` reach libva, whose driver can open a
+    # video node; they are candidates only with a listed `LIBVA_DRIVER_NAME` (no test reads the real environment)
     linux = {"w": [fake_codec("h264_qsv"), fake_codec("h264_vaapi", formats=(), kinds=("vaapi",)), fake_codec("libx264")],
              "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
     monkeypatch.setattr(codec, "_h264_codecs", lambda mode: linux[mode])
-    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "qsv", "vaapi", "vdpau"})
-    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("vaapi", "vdpau", "cuda")))
-    for system in ("Linux", "FreeBSD"):  # Quick Sync goes through libva on each system but Windows
+    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "qsv", "vaapi", "vdpau"})
+    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("cuda", "vaapi", "vdpau", "drm")))
+    monkeypatch.setattr(codec.os, "geteuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(codec.os, "getuid", lambda: 1000, raising=False)
+    every = (["h264_qsv", "h264_vaapi", "libx264"], ["software", "cuda", "vaapi", "vdpau", "h264_cuvid", "h264_qsv"])
+    safe = (["libx264"], ["software", "cuda", "h264_cuvid"])
+    skipped = (["h264_qsv", "h264_vaapi"], ["vaapi", "vdpau", "h264_qsv"])
+
+    def lists(system, name):
         monkeypatch.setattr(platform, "system", lambda: system)
-        assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["libx264"], ["software", "cuda", "h264_cuvid"]), system
-    monkeypatch.setattr(platform, "system", lambda: "Windows")
-    assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"])
+        if name is None:
+            monkeypatch.delenv("LIBVA_DRIVER_NAME", raising=False)
+        else:
+            monkeypatch.setenv("LIBVA_DRIVER_NAME", name)
+        return (REAL_LISTS[0](), REAL_LISTS[1]()), tuple(codec.h264_va_skipped())
+    for system in ("Linux", "FreeBSD"):
+        for name in ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12"):
+            assert lists(system, name) == (every, ([], [])), (system, name)
+        for name in (None, "v4l2_request", "pvr", "IHD", ""):
+            assert lists(system, name) == (safe, skipped), (system, name)
+    monkeypatch.setattr(codec.os, "geteuid", lambda: 0, raising=False)  # libva ignores the name for a setuid program
+    assert lists("Linux", "iHD") == (safe, skipped)
+    monkeypatch.setattr(codec.os, "geteuid", lambda: 1000, raising=False)
+    for name in (None, "iHD", "v4l2_request"):
+        assert lists("Windows", name) == ((["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"]),
+                                          ([], [])), name
 
 
 def test_t_cert_544_the_settings_and_the_frame_pool():
@@ -96,7 +116,7 @@ def test_t_cert_544_the_settings_and_the_frame_pool():
     assert codec.settings("h264_mf") == (1, {"hw_encoding": "1", "rate_control": "quality", "quality": "70"})
     assert codec.settings("h264_d3d12va") == (1, {"rc_mode": "CQP", "qp": "23"})
     assert codec.settings("h264_videotoolbox") == (1, {"flags": "+qscale", "global_quality": "8850"})
-    assert codec.settings("h264_vaapi") == (1, {})  # not in the table: libva (3.6.2)
+    assert codec.settings("h264_vaapi") == (1, {"rc_mode": "CQP", "qp": "23"})
     assert codec.settings("h264_v4l2m2m") == (1, {})
     assert codec.settings("h264_other") == (1, {})
     pool = codec.frame_pool(3)
@@ -651,3 +671,26 @@ def test_t_cert_563_a_cancel_in_the_h264_rows_keeps_the_camera_rows(monkeypatch,
     rest = good_rows[3:] + names_of([], ROUTES)
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in rest), [rows[n] for n in rest]
     assert "cancelled" in report["evidence"]["reasons"] and not record
+
+
+def test_t_cert_564_a_name_that_the_va_rule_drops_gets_not_run_rows(monkeypatch, tmp_path, fakes):
+    """T-CERT-564: the rows of a name that the VA driver rule drops are planned, `not-run` `va-driver-not-known` with
+    no fact, cost no second of the estimate, and start no child."""
+    calls, _ = fakes
+    codec, catalog, run = product(CODEC), product(CATALOG), product(RUN)
+    monkeypatch.setattr(codec, "h264_encoders", lambda: ["h264_good"])
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda: ["software"])
+    monkeypatch.setattr(codec, "h264_va_skipped", lambda: (["h264_vaapi"], ["vaapi"]))
+    names = names_of(["h264_good", "h264_vaapi"], ["software", "vaapi"])
+    plan = run.plan("full", devices=[], checks_path=tmp_path / "c.json")
+    assert [n for n in plan["details"]["checks"] if ":h264-" in n] == names
+    assert plan["seconds_estimate"] == catalog.seconds_estimate("full", 0, 0) + catalog.H264_START_SECONDS \
+        + catalog.H264_ENCODER_SECONDS + catalog.H264_ROUTE_SECONDS
+    report = full_no_camera(tmp_path)
+    assert_valid(report)
+    rows = by_name(report)
+    assert [n for n in rows if ":h264-" in n] == names
+    dropped = names_of(["h264_vaapi"], ["vaapi"])
+    assert all((rows[n]["result"], rows[n]["reason"], rows[n].get("facts")) == ("not-run", "va-driver-not-known", None)
+               for n in dropped), [rows[n] for n in dropped]
+    assert (calls["encoders"], calls["decode"]) == ([["h264_good"]], [["software"]]), calls

@@ -175,3 +175,4 @@ def no_h264_candidates(monkeypatch):
     codec = importlib.import_module("skellycam.core.camera.capture.codec_check")
     monkeypatch.setattr(codec, "h264_encoders", lambda: [])  # a renamed or removed product call fails each test
     monkeypatch.setattr(codec, "h264_decode_routes", lambda: [])
+    monkeypatch.setattr(codec, "h264_va_skipped", lambda: ((), ()))
