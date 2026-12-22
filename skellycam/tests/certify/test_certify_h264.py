@@ -218,17 +218,18 @@ def test_t_cert_547_the_window_row():
     assert (empty["streams"], empty["streams_kept"], empty["fps_out"], empty["failure"]) == (0, 0, None, None), empty
 
 
-def capacity_rounds(fps_limit, lost=()):
+def capacity_rounds(fps_limit, lost=(), late_above=None):
     """A fake `run_round`: the encoder gives at most `fps_limit` frames a second over all streams; a stream of `lost`
-    is lost in the first window."""
+    is lost in the first window; with more than `late_above` streams each stream is late with each frame on time."""
     groups = []
 
     def run_round(group, rate):
         groups.append(list(group))
         dead = set(lost) if len(groups) == 1 else set()
         each = min(rate, fps_limit / (len(group) - len(dead & set(group))))
+        on_time = each >= rate and (late_above is None or len(group) <= late_above)
         streams = [dict(window=None, failure="crashed") if i in dead else
-                   dict(window=kept(late=0 if each >= rate else 60, packets=60, elapsed_s=60 / each), failure=None)
+                   dict(window=kept(late=0 if on_time else 60, packets=60, elapsed_s=60 / each), failure=None)
                    for i in group]
         return product(CODEC).window_row(streams, rate), [i for i in group if i not in dead]
     return run_round, groups
@@ -250,8 +251,12 @@ def test_t_cert_559_the_search_for_the_streams_that_keep_up():
     row, sustained = codec.search_streams(list(range(12)), 60, run_round)
     assert sustained == 8 and 0 not in groups[1] and 1 not in groups[1] and row["failure"] == "crashed", groups
     assert codec.search_streams([], 60, run_round)[1] == 0
-    run_round, groups = capacity_rounds(65)  # 3 streams at 30: 65 // 30 = 2 then ... at most SEARCH_ROUNDS windows
+    run_round, groups = capacity_rounds(65)  # 3 streams at 30: 65 // 30 = 2
     assert codec.search_streams(list(range(3)), 30, run_round)[1] == 2 and len(groups) == 2
+    run_round, groups = capacity_rounds(10_000, late_above=9)  # as `h264_mf` at 1080p60: 12, then 3/4 of 12
+    assert codec.search_streams(list(range(12)), 60, run_round)[1] == 9 and [len(g) for g in groups] == [12, 9]
+    run_round, groups = capacity_rounds(10_000, late_above=1)
+    assert codec.search_streams(list(range(12)), 60, run_round)[1] == 0 and len(groups) == codec.SEARCH_ROUNDS
     clock = Clock()
     assert codec._warm_up(FakeEncoder(clock, held=2), [np.zeros(1)]) == (2, 2)
     assert codec._warm_up(FakeEncoder(clock, held=16), [np.zeros(1)]) == (16, 16)

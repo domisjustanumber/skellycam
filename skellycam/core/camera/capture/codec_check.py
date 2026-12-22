@@ -390,7 +390,7 @@ def _until(condition, seconds, stop=None) -> None:
 
 def search_streams(group, rate, run_round, stop=None) -> tuple[dict, int]:
     """The search of 3.6.2: a window of all `group`; while a stream is late, a window of fewer streams: at most the
-    packets of the window before divided by the rate, and fewer than before. Returns (the row of the first window, the
+    packets of the window before in one second divided by the rate, and at most 3/4 of the streams before. Returns (the row of the first window, the
     largest count of streams that all kept up, or 0)."""
     first, group = None, list(group)
     for _ in range(SEARCH_ROUNDS):
@@ -400,8 +400,9 @@ def search_streams(group, rate, run_round, stop=None) -> tuple[dict, int]:
         first = first or row
         if row["streams_kept"] == len(group):
             return first, len(group)
-        fewer = int(row["fps_out"] // rate) if row["fps_out"] else len(group) // 2
-        group = [i for i in group if i in live][:min(len(group) - 1, fewer)]
+        # 3/4: a stream can be late with enough frames a second in all (a latency of about one period)
+        fewer = min(int((row["fps_out"] or 0) // rate), len(group) * 3 // 4)
+        group = [i for i in group if i in live][:fewer]
     return first or window_row([], rate), 0
 
 
