@@ -142,3 +142,15 @@ Each route that works gives 60 frames, each equal to the software decode.
 - The search of `h264_mf` at 1080p60: 12 streams give 716 frames/s but up to 2 streams keep up; the latency p95 is
   21 to 23 ms, more than one period of 16.7 ms. Thus `fps_out / rate` alone does not find its count, and the search
   also takes at most 3/4 of the streams before.
+
+### 3.2 The run after the second review
+
+- **Run.** 1 run (run 6) at commit 6fed03b02, with the same command and lock: the H.264 rows run last, and an idle
+  stream child polls each 20 ms, not 2 ms. The candidates are the same as in runs 4 and 5.
+- **Time.** 109.2 s, in the range of runs 4 and 5 (103.4 and 109.6 s).
+- **Same as runs 4 and 5.** Sessions 12, 12, 12, 16 and 16 for `h264_d3d12va`, `h264_mf`, `h264_nvenc`, `h264_qsv`
+  and `libx264`. Sustained at 1080p30: 12, 12, 12, 16 and 9. Sustained at 1080p60: 7, 6, 7, 12 and 5 (runs 4 and 5:
+  7/8, 9/6, 7/6, 12 and 4/3). The decode step of `software`, `d3d11va`, `d3d12va` and `h264_cuvid` is the same.
+- **Different.** The decode step of `h264_qsv` gave 8 streams at 30 and at 60 fps (runs 4 and 5: 4, and 2/1). It
+  stopped at 8 because the step took more than 2 s, so 16 was not tried. Its decode row gave 41.6 frames/s (runs 4 and
+  5: 58). `dxva2` gave 2 streams at 60 fps (runs 4 and 5: 4). The cause is not known; the run count is 1.
