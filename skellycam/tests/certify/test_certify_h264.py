@@ -1,4 +1,4 @@
-"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-564: the H.264
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-565: the H.264
 codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts
 of `codec_check` with fakes and a virtual clock, and the rows of a full run with fakes of the three product calls.
 No test opens an encoder of a GPU, a camera or a file.
@@ -58,6 +58,43 @@ def fake_codec(name, formats=("nv12",), kinds=()):
                            hardware_configs=configs)
 
 
+EVERY = (["h264_qsv", "h264_vaapi", "libx264"], ["software", "cuda", "vaapi", "vdpau", "h264_cuvid", "h264_qsv"])
+SAFE = (["libx264"], ["software", "cuda", "h264_cuvid"])
+SKIPPED = (["h264_qsv", "h264_vaapi"], ["vaapi", "vdpau", "h264_qsv"])
+
+
+def va_wheel(monkeypatch):
+    """A wheel with each VA name, and `lists(system, name, ...)`: (the candidates, the skipped names) with the system,
+    `LIBVA_DRIVER_NAME`, the ids (euid, uid, egid, gid), `AT_SECURE` and the render nodes {number: kernel driver or
+    OSError} faked. No test reads the real environment, `/dev` or `/sys`."""
+    codec = product(CODEC)
+    wheel = {"w": [fake_codec("h264_qsv"), fake_codec("h264_vaapi", formats=(), kinds=("vaapi",)), fake_codec("libx264")],
+             "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
+    monkeypatch.setattr(codec, "_h264_codecs", lambda mode: wheel[mode])
+    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "qsv", "vaapi", "vdpau"})
+    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("cuda", "vaapi", "vdpau", "drm")))
+
+    def lists(system, name, ids=(1000, 1000, 1000, 1000), secure=False, nodes=None):
+        monkeypatch.setattr(platform, "system", lambda: system)
+        for call, value in zip(("geteuid", "getuid", "getegid", "getgid"), ids):
+            monkeypatch.setattr(codec.os, call, lambda value=value: value, raising=False)
+        monkeypatch.setattr(codec, "_at_secure", lambda: secure)
+        nodes = nodes or {}
+        monkeypatch.setattr(codec, "_render_nodes", lambda: sorted(nodes))
+
+        def driver(node):
+            if isinstance(nodes[node], Exception):
+                raise nodes[node]
+            return nodes[node]
+        monkeypatch.setattr(codec, "_kernel_driver", driver)
+        if name is None:
+            monkeypatch.delenv("LIBVA_DRIVER_NAME", raising=False)
+        else:
+            monkeypatch.setenv("LIBVA_DRIVER_NAME", name)
+        return (REAL_LISTS[0](), REAL_LISTS[1]()), REAL_LISTS[2]()
+    return lists
+
+
 def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     """T-CERT-554: a wheel that lists `h264_v4l2m2m` and other names outside the table of 3.6.2 gives none of them.
     `ff_v4l2_m2m_codec_init` opens each `/dev/video*` node, cameras too; the `drm` and `v4l2request` device types are
@@ -72,37 +109,21 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
     assert REAL_LISTS[0]() == ["h264_nvenc", "libx264"]
     assert REAL_LISTS[1]() == ["software", "cuda", "h264_cuvid"]
-    # the VA driver rule: off Windows `vaapi`, `vdpau`, `h264_vaapi` and `h264_qsv` reach libva, whose driver can open a
-    # video node; they are candidates only with a listed `LIBVA_DRIVER_NAME` (no test reads the real environment)
-    linux = {"w": [fake_codec("h264_qsv"), fake_codec("h264_vaapi", formats=(), kinds=("vaapi",)), fake_codec("libx264")],
-             "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
-    monkeypatch.setattr(codec, "_h264_codecs", lambda mode: linux[mode])
-    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "qsv", "vaapi", "vdpau"})
-    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("cuda", "vaapi", "vdpau", "drm")))
-    monkeypatch.setattr(codec.os, "geteuid", lambda: 1000, raising=False)
-    monkeypatch.setattr(codec.os, "getuid", lambda: 1000, raising=False)
-    every = (["h264_qsv", "h264_vaapi", "libx264"], ["software", "cuda", "vaapi", "vdpau", "h264_cuvid", "h264_qsv"])
-    safe = (["libx264"], ["software", "cuda", "h264_cuvid"])
-    skipped = (["h264_qsv", "h264_vaapi"], ["vaapi", "vdpau", "h264_qsv"])
-
-    def lists(system, name):
-        monkeypatch.setattr(platform, "system", lambda: system)
-        if name is None:
-            monkeypatch.delenv("LIBVA_DRIVER_NAME", raising=False)
-        else:
-            monkeypatch.setenv("LIBVA_DRIVER_NAME", name)
-        return (REAL_LISTS[0](), REAL_LISTS[1]()), REAL_LISTS[2]()
+    lists = va_wheel(monkeypatch)
     for system in ("Linux", "FreeBSD"):
         for name in ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12"):
-            assert lists(system, name) == (every, ([], [])), (system, name)
+            assert lists(system, name) == (EVERY, ([], [])), (system, name)
         for name in (None, "v4l2_request", "pvr", "IHD", ""):
-            assert lists(system, name) == (safe, skipped), (system, name)
-    monkeypatch.setattr(codec.os, "geteuid", lambda: 0, raising=False)  # libva ignores the name for a setuid program
-    assert lists("Linux", "iHD") == (safe, skipped)
-    monkeypatch.setattr(codec.os, "geteuid", lambda: 1000, raising=False)
+            assert lists(system, name) == (SAFE, SKIPPED), (system, name)
+    for ids in ((0, 1000, 1000, 1000), (1000, 1000, 0, 1000)):  # libva hides the name from a setuid or setgid program
+        assert lists("Linux", "iHD", ids=ids) == (SAFE, SKIPPED), ids
+    assert lists("Linux", "iHD", secure=True) == (SAFE, SKIPPED)  # glibc `secure_getenv`: for example file capabilities
+    assert lists("Linux", "iHD", secure=None) == (SAFE, SKIPPED)  # the flag cannot be read
+    assert lists("Darwin", "iHD", secure=None) == (EVERY, ([], []))  # no glibc: libva looks only at the ids
+    assert lists("Darwin", "iHD", secure=None, ids=(1000, 1000, 0, 1000)) == (SAFE, SKIPPED)
     for name in (None, "iHD", "v4l2_request"):
-        assert lists("Windows", name) == ((["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"]),
-                                          ([], [])), name
+        assert lists("Windows", name, secure=True) == (
+            (["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"]), ([], [])), name
 
 
 def test_t_cert_544_the_settings_and_the_frame_pool():
@@ -694,3 +715,27 @@ def test_t_cert_564_a_name_that_the_va_rule_drops_gets_not_run_rows(monkeypatch,
     assert all((rows[n]["result"], rows[n]["reason"], rows[n].get("facts")) == ("not-run", "va-driver-not-known", None)
                for n in dropped), [rows[n] for n in dropped]
     assert (calls["encoders"], calls["decode"]) == ([["h264_good"]], [["software"]]), calls
+
+
+def test_t_cert_565_the_render_nodes_decide_when_no_name_is_set(monkeypatch, tmp_path):
+    """T-CERT-565: with no `LIBVA_DRIVER_NAME`, the VA names are candidates only when each render node that exists has a
+    listed kernel driver; `vdpau` never by the nodes; a set name wins over the nodes, as in libva."""
+    codec, lists = product(CODEC), va_wheel(monkeypatch)
+    by_nodes = (EVERY[0], ["software", "cuda", "vaapi", "h264_cuvid", "h264_qsv"])
+    for nodes in ({128: "i915"}, {128: "xe", 129: "amdgpu"}, {130: "radeon"}):
+        assert lists("Linux", None, nodes=nodes) == (by_nodes, ([], ["vdpau"])), nodes
+    for nodes in ({128: "i915", 129: "nouveau"}, {128: "i915", 129: "nvidia"}, {128: "i915", 129: OSError("link")},
+                  {128: "nvidia-drm"}, {}):
+        assert lists("Linux", None, nodes=nodes) == (SAFE, SKIPPED), nodes
+    assert lists("Linux", None, nodes={128: "i915"}, secure=True) == (SAFE, SKIPPED)
+    assert lists("Linux", "iHD", nodes={128: "nouveau"}) == (EVERY, ([], []))
+    assert lists("Linux", "v4l2_request", nodes={128: "i915"}) == (SAFE, SKIPPED)
+    monkeypatch.undo()
+    for name in ("renderD129", "renderD128", "renderD136", "card0", "renderD12"):
+        (tmp_path / name).write_bytes(b"")
+    monkeypatch.setattr(codec, "DEV_DRI", str(tmp_path))
+    assert codec._render_nodes() == [128, 129]
+    links = {str(tmp_path / "sys" / "renderD128" / "device" / "driver"): "../../../../bus/pci/drivers/i915"}
+    monkeypatch.setattr(codec, "SYS_DRM", str(tmp_path / "sys"))
+    monkeypatch.setattr(codec.os, "readlink", lambda path: links[str(path)])
+    assert codec._kernel_driver(128) == "i915"

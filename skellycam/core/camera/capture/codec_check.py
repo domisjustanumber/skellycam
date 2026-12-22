@@ -60,6 +60,21 @@ NOT_ON_WINDOWS = ("h264_vaapi", "vaapi", "vdpau")
 KNOWN_VA_DRIVERS = ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12")  # the GPU names of the DRM map of libva
 
 
+DEV_DRI, SYS_DRM = "/dev/dri", "/sys/class/drm"
+
+
+def _at_secure():  # stub of round 5: the test comes first
+    return False
+
+
+def _render_nodes() -> list:  # stub of round 5
+    return []
+
+
+def _kernel_driver(node: int) -> str:  # stub of round 5
+    raise OSError(node)
+
+
 def va_driver_known() -> bool:
     """3.6.2 the VA driver rule, decided before each libva call: the driver init is the step that can open a video node.
     libva uses `LIBVA_DRIVER_NAME` only when the effective user is the real user; with no name it can take the name of
