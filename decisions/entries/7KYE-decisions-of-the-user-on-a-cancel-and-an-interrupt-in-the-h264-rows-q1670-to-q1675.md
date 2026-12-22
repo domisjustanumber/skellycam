@@ -6,8 +6,7 @@ answered "yes to all" to rounds 1 and 2 and "yes to all, go ahead" to round 3; e
 
 ## Decision
 
-The questions and the recommended answers, word for word. "[...]" marks text that the brief of this lane did not
-copy.
+The questions and the recommended answers, word for word.
 
 1. **Q1670, a cancel during the H.264 rows.** "Cancel during the H.264 rows: the H.264 rows are the last rows of a
    full run and can take up to 180 s. By then every camera check has ended, the cameras are restored, and the gate
@@ -30,10 +29,15 @@ copy.
    small change with one test, and it is camera-safety code, so it gets a design review before the build."
 4. **Q1673, the red `T-PRV-74` test.** "The red `T-PRV-74` test: its fix is already on `dom/live-view-fixes`. Should
    it stay there and reach `dom/native-jpeg` with that branch, with no lane of its own?" Answer: "Yes, if
-   `dom/live-view-fixes` merges soon. [...]"
-5. **Q1674, the Quick Sync JPEG rows on Linux.** "The Quick Sync JPEG rows on Linux: [...] Should a small lane make
-   these rows use the same VA driver rule, with `not-run` `va-driver-not-known` when it does not hold?" Answer: "Yes,
-   as its own lane on top of `dom/native-jpeg-next`. [...]" This is not built yet: another lane builds it.
+   `dom/live-view-fixes` merges soon. If that branch is days away, a small lane that only regenerates the fixture on
+   `dom/native-jpeg` is better, because a red "Tests" workflow stops each later push. I do not know how close that
+   branch is to its merge; you do."
+5. **Q1674, the Quick Sync JPEG rows on Linux.** "The Quick Sync JPEG rows on Linux: the existing rows
+   `system:quick-sync` and `system:quick-sync-rate:...` open `mjpeg_qsv` on every system, before the cameras. On Linux
+   that goes through libva with no check of the VA driver, the same path the codec lane now guards. Should a small
+   lane make these rows use the same VA driver rule, with `not-run` `va-driver-not-known` when it does not hold?"
+   Answer: "Yes, as its own lane on top of `dom/native-jpeg-next`. The risk is the same and these rows run before the
+   cameras, which is the worse place." This is not built yet: another lane builds it.
 6. **Q1675, the report after a cancel in the H.264 rows.** "What the report says after a cancel in the H.264 rows:
    with Q1670, the record is written. Should the report still say the truth about the cancel: the unfinished H.264
    rows are `not-run` `cancelled`, and `cancelled` stays in the reasons of the report, so the screen can show that
@@ -54,7 +58,7 @@ The reasons of the user are the answers above.
 
 ## Consequences
 
-- `specs/certify.md` 2.4, 2.5, 3.6.2, 9.3.1 and the tests T-CERT-563 and T-CERT-566 to T-CERT-571 change.
+- `specs/certify.md` 2.4, 2.5, 3.6.2, 9.3.1 and the tests T-CERT-563 and T-CERT-566 to T-CERT-574 change.
 
 ## Open work
 

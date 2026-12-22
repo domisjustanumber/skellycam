@@ -1,4 +1,4 @@
-"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-571: the H.264
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-574: the H.264
 codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts
 of `codec_check` with fakes and a virtual clock, and the rows of a full run with fakes of the three product calls.
 No test opens an encoder of a GPU, a camera or a file.
@@ -594,10 +594,11 @@ def test_t_cert_556_no_child_starts_after_the_kill():
 
 
 def full_with_a_camera(monkeypatch, tmp_path, **options):
-    """A full run with one fake camera whose gate checks pass (as T-CERT-47), and the record of checked models."""
+    """A full run (or a run of the level in `options`) with one fake camera whose gate checks pass (as T-CERT-47), and
+    the record of checked models."""
     with capture_app(monkeypatch, [good()]) as app:
         label = labels(app.factory.device_infos())[0]
-        report = run_with(app, tmp_path, level="full", **options)
+        report = run_with(app, tmp_path, **{"level": "full", **options})
     record = product("skellycam.core.camera.capture.camera_checks").read_rows(tmp_path / "camera_checks.json")
     return report, by_name(report), label, label.rsplit(".", 1)[0], record
 
@@ -756,6 +757,16 @@ def test_t_cert_567_a_cancel_in_the_disk_check_or_phase_g_writes_no_record(monke
     assert_camera_part_cancelled(report, record, calls)
 
 
+def test_t_cert_567_a_cancel_in_phase_g_of_quick_writes_no_record(monkeypatch, tmp_path):
+    """T-CERT-567 (quick): the end of the camera part is also in quick, which has no H.264 row (3.6.2)."""
+    cancel, events = threading.Event(), []
+    monkeypatch.setattr(*cancel_at(cancel, events, "skellycam.core.certify.phase_g._phase_g"))
+    report, rows, label, _, record = full_with_a_camera(monkeypatch, tmp_path, level="quick", cancel=cancel)
+    assert events == ["_phase_g"] and rows[f"{label}:opens"]["result"] == "pass", events
+    assert "cancelled" in report["evidence"]["reasons"], report["evidence"]
+    assert record == [], record
+
+
 @pytest.mark.alone  # Q1584: a cancel in a wait of real time
 @pytest.mark.parametrize("both", [False, True])
 def test_t_cert_568_an_abandon_in_the_h264_rows_writes_no_record(monkeypatch, tmp_path, fakes, both):
@@ -820,12 +831,19 @@ def test_t_cert_569_an_interrupt_after_the_restore_marks_no_camera(monkeypatch, 
     assert held == set(), f"{len(held & cameras)} restored camera(s) marked never to open again"
 
 
-@pytest.mark.parametrize("where", ["disk", "phase-g"])
+@pytest.mark.parametrize("where", ["disk", "phase-g", "_usb_controller_items", "_codec_items"])
 def test_t_cert_570_an_interrupt_before_the_end_of_phase_g_marks_the_cameras(monkeypatch, tmp_path, fakes, where):
-    """T-CERT-570: 2.4 [U Q1604]: an interrupt before phase G (at the step `system:disk`) or inside it (after its work,
-    before it returns) still marks each camera of the run."""
-    catalog, phase_g = product(CATALOG), product("skellycam.core.certify.phase_g")
+    """T-CERT-570: 2.4 [U Q1604]: an interrupt before phase G (at the step `system:disk`), inside it (after its work,
+    before it returns), or after it and before the end of the camera part (in the summary items) still marks each
+    camera of the run."""
+    catalog, phase_g, check_rows = (product(CATALOG), product("skellycam.core.certify.phase_g"),
+                                    product("skellycam.core.certify.check_rows"))
     seen = []
+    if where.startswith("_"):
+        def items(*args, **kwargs):
+            seen.append(where)
+            raise KeyboardInterrupt
+        monkeypatch.setattr(check_rows, where, items)
 
     def progress(message):
         if where == "disk" and (message["step"] or {}).get("name") == catalog.DISK:
@@ -880,6 +898,79 @@ def test_t_cert_571_a_camera_that_the_run_found_wedged_stays_marked(monkeypatch,
     role_of = {device.camera_id: role for device, role in zip(devices, roles)}
     expected = set(roles) if abandoned else {"wedged", "stalled", "unclosed"}
     assert {role_of[camera_id] for camera_id in held} == expected
+
+
+def test_t_cert_571_an_opencv_camera_that_the_block_found_wedged_stays_marked(monkeypatch, tmp_path, fakes):
+    """T-CERT-571 (the OpenCV block): its cleanup row `camera-wedged` joins the state before the end of the camera part,
+    so an interrupt in the H.264 rows still marks that camera, and not the healthy one (2.4, 10.8)."""
+    opencv_block = product("skellycam.core.certify.opencv_block")
+    gate_tests = product("skellycam.tests.certify.test_certify_gate")
+    wedged, healthy = (gate_tests._camera(f"o{n}", vendor_id=0xFEED, product_id=n + 1) for n in range(2))
+    monkeypatch.setattr(opencv_block, "_opencv_camera", lambda unit, *args: (
+        "ended", None, ["camera-wedged"] if unit["device"].camera_id == wedged.camera_id else []))
+    held, seen = set(), []
+
+    def progress(message):
+        if (message["step"] or {}).get("name", "").startswith("system:h264-"):
+            seen.append(True)
+            raise KeyboardInterrupt
+    (tmp_path / "recordings").mkdir()
+    with pytest.raises(KeyboardInterrupt):
+        product(RUN).run("full", progress=progress, devices=[], opencv=dict(devices=[wedged, healthy]),
+                         opencv_checks=True, wedged_out=held, **paths(tmp_path))
+    assert seen
+    assert held == {wedged.camera_id}, (held, wedged.camera_id, healthy.camera_id)
+
+
+def test_t_cert_572_a_cancelled_check_row_stops_the_record(monkeypatch, tmp_path, fakes):
+    """T-CERT-572: the guard of 2.5 [P ADR-HP1T]: the caller sets the cancel during `system:disk` and clears it again, so
+    the stop reads none, but the disk row is `cancelled`: no record."""
+    cancel = threading.Event()
+    disk = product("skellycam.core.certify.disk")
+
+    def set_and_clear(folder, loads, stop=None, **kwargs):
+        cancel.set()  # the certify fixture fakes `disk_row`: this one stops as the real one does (`disk.py`)
+        try:
+            return disk._row("not-run", "cancelled") if stop() else None, None
+        finally:
+            cancel.clear()
+    monkeypatch.setattr(disk, "disk_row", set_and_clear)
+    report, rows, _, _, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
+    assert rows[product(CATALOG).DISK]["reason"] == "cancelled", rows[product(CATALOG).DISK]
+    assert record == [], record
+
+
+def test_t_cert_573_a_cancel_just_before_the_h264_rows_still_writes_the_record(monkeypatch, tmp_path, fakes):
+    """T-CERT-573: a cancel set after the end of the camera part and before the H.264 rows read it is a cancel of the
+    H.264 rows (2.5 [U Q1670]): the record is written, and the report has `cancelled` [U Q1675]."""
+    cancel, run_module = threading.Event(), product(RUN)
+    real = run_module._h264
+
+    def cancel_first(*args, **kwargs):
+        cancel.set()
+        return real(*args, **kwargs)
+    monkeypatch.setattr(run_module, "_h264", cancel_first)
+    report, rows, _, _, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
+    assert all(rows[n]["reason"] == "cancelled" for n in names_of(ENCODERS, ROUTES)), [rows[n] for n in names_of(
+        ENCODERS, ROUTES)]
+    assert "cancelled" in report["evidence"]["reasons"]
+    assert [r["item"] for r in record if r["device"] != "pipeline"] == ["pass"], record
+
+
+def test_t_cert_574_a_cancel_and_an_error_in_the_h264_rows_write_the_record(monkeypatch, tmp_path, fakes):
+    """T-CERT-574: a cancel in the H.264 rows and then an `Exception` of the rows: the run reads the stop after the
+    raise, so the report has `cancelled` and the record is written (2.5 [U Q1670, Q1675])."""
+    cancel, codec = threading.Event(), product(CODEC)
+
+    class Raises:
+        def __init__(self):
+            cancel.set()
+            raise RuntimeError("a fake fault of the H.264 rows")
+    monkeypatch.setattr(codec, "Children", Raises)
+    report, rows, _, _, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
+    assert all(rows[n]["reason"] == "raised" for n in names_of(ENCODERS, ROUTES))
+    assert "cancelled" in report["evidence"]["reasons"], report["evidence"]
+    assert [r["item"] for r in record if r["device"] != "pipeline"] == ["pass"], record
 
 
 def test_t_cert_564_a_name_that_the_va_rule_drops_gets_not_run_rows(monkeypatch, tmp_path, fakes):

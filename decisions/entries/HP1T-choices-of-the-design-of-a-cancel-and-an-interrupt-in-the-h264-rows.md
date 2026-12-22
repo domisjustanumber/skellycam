@@ -17,16 +17,22 @@ end of the camera part") and 9.3.1 rule 9. These are the choices of the agent:
 3. **A cancel of the camera part.** A cancel that the run sees at or before that point keeps Q1702: no record, no
    H.264 row runs, and each H.264 row is `not-run` `cancelled`. This includes a cancel during phase G, which does
    not read the cancel, and a cancel after the last read of the session. It also applies to quick and to a full run
-   with no H.264 row.
+   with no H.264 row. This is no new choice on visible behaviour: it brings the code into line with item 1 of
+   [ADR-F915](F915-decisions-of-the-user-on-a-cancelled-check-the-skellyspecs-pin-and-t-cert-86.md) (Q1702). Before, the run did not keep such a cancel as its stop.
 4. **A cancel of the H.264 rows.** The run sees it first in the H.264 rows: `_h264` returns `cancelled`, or the run
    reads `cancelled` after a caught raise of the rows. Then the record is written as for a run with no cancel.
 5. **An abandon** at any time writes no record. With a cancel and an abandon, the abandon wins (C 2.4).
 6. **After a raise**, `wedged_out` gets only the cameras of a run with no raise when the run is `restored`, the
    stop stored there is none, `cancelled` or `over-budget`, and no abandon is set at the time of the add. Else it
-   gets each camera of the run, as before.
+   gets each camera of the run, as before. One function gives the set: `run()` calls
+   `_held_ids(state, raised and not exempt)` (`exempt`: `restored` and no abandon), and `_held_ids` reads the stored
+   stop in `state.stop`, so the stop part is its own rule and has no second copy.
 7. **No contract request.** Report-format 2.4 forbids a store only after an abandon; 2.5 allows the own store; the
    report keeps `not-run` `cancelled` and the reason `cancelled`.
-8. **The tests.** T-CERT-563 changes in place: the record is now written. T-CERT-566 to T-CERT-571 are new.
+8. **The tests.** T-CERT-563 changes in place: the record is now written. T-CERT-566 to T-CERT-574 are new.
+9. **A guard (choice of the supervisor).** The run writes no record when a check row that is not an H.264 row, or a
+   cleanup row, has the reason `cancelled`. `_Stops` reads the flag of the caller each time; a flag that was set and
+   then cleared can give no stop although a check ended `cancelled`.
 
 ## Reason
 
