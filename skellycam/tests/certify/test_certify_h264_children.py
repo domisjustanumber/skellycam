@@ -39,11 +39,11 @@ def test_t_cert_552_the_stream_children():
     """T-CERT-552: 3 children that keep up, 3 whose open raises, 3 that hang in the window `@30`."""
     before = descendants()
     up = REAL_STREAMS("fake_keeps_up", 0, count=3, opener=h264_child_fakes.opener)
-    assert up["sessions"] == dict(asked=3, opened=3, failure=None), up
+    assert up["sessions"] == dict(opened=3, failure=None), up
     assert (up["30"]["streams"], up["30"]["streams_kept"], up["30"]["failure"]) == (3, 3, None), up
     assert (up["60"]["streams"], up["60"]["streams_kept"], up["60"]["failure"]) == (3, 3, None), up
     raised = REAL_STREAMS("fake_raises", 0, count=3, opener=h264_child_fakes.opener)
-    assert raised["sessions"] == dict(asked=3, opened=0, failure="RuntimeError"), raised
+    assert raised["sessions"] == dict(opened=0, failure="RuntimeError"), raised
     assert raised["30"]["streams"] == 0 and raised["60"]["streams"] == 0, raised
     hung = REAL_STREAMS("fake_hangs_in_window", 0, count=3, limit_s=2.0, opener=h264_child_fakes.opener)
     assert hung["sessions"]["opened"] == 3, hung

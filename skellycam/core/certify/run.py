@@ -579,8 +579,8 @@ def _h264(rows, stops, reporter, codecs):
                 names = catalog.h264_encoder_names(encoder)[3:]
                 begun.append(names)
                 streams = codec_check.check_h264_streams(encoder, encode["held"], ignore_ctrl_c=True)
-                parts.append((dict(zip(names, (check_rows._row(n, "record-only", None, **streams[key])
-                                               for n, key in zip(names, ("sessions", "30", "60"))))), stops.cause()))
+                parts.append(({n: _record(n, streams[key]) for n, key in zip(names, ("sessions", "30", "60"))},
+                              stops.cause()))
         if routes and not stopped():
             begun.append([n for r in routes for n in catalog.h264_route_names(r)])
             decode = codec_check.check_h264_decode(list(routes), ignore_ctrl_c=True, stop=stopped)
@@ -603,6 +603,12 @@ def _h264(rows, stops, reporter, codecs):
     return stops.cause()
 
 
+def _record(name, numbers):
+    """A `record-only` row. `works` is not in the numbers: `failure` null says it (report-format.md 5.8 item 6: a
+    derived value is not beside its inputs)."""
+    return check_rows._row(name, "record-only", None, **{k: v for k, v in numbers.items() if k != "works"})
+
+
 def _not_working(name, **facts):
     return check_rows._row(name, "not-run", "codec-not-working", **facts)
 
@@ -615,10 +621,10 @@ def _h264_encoder_rows(answers, encoders) -> dict:
         answer, names = answers.get(encoder), catalog.h264_encoder_names(encoder)
         if answer is None:
             continue
-        out[names[0]] = check_rows._row(names[0], "record-only", None, **answer["encode"])
+        out[names[0]] = _record(names[0], answer["encode"])
         posthoc = answer["posthoc"] if answer["encode"]["works"] else None
         for name, mode in zip(names[1:3], ("intra", "long-gop")):
-            out[name] = check_rows._row(name, "record-only", None, **posthoc[mode]) if posthoc else _not_working(name)
+            out[name] = _record(name, posthoc[mode]) if posthoc else _not_working(name)
         if not answer["encode"]["works"]:
             out.update({name: _not_working(name) for name in names[3:]})
     return out
@@ -634,9 +640,9 @@ def _h264_route_rows(decode, routes) -> dict:
         if decode["clip_failure"]:
             out.update({name: _not_working(name, failure=decode["clip_failure"]) for name in names})
         elif answer is not None:
-            out[names[0]] = check_rows._row(names[0], "record-only", None, **answer["decode"])
+            out[names[0]] = _record(names[0], answer["decode"])
             step = answer["step"] if answer["decode"]["works"] else None
-            out[names[1]] = check_rows._row(names[1], "record-only", None, **step) if step else _not_working(names[1])
+            out[names[1]] = _record(names[1], step) if step else _not_working(names[1])
     return out
 
 

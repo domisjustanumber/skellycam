@@ -188,7 +188,7 @@ def test_t_cert_547_the_stream_rows():
                 child(opened=False, failure="RuntimeError"), child(opened=False, failure="timed-out"),
                 child(failure="timed-out"), child(w30=kept(elapsed_s=1.5), failure="crashed")]
     rows = product(CODEC).stream_rows(children)
-    assert rows["sessions"] == dict(asked=6, opened=4, failure="RuntimeError"), rows
+    assert rows["sessions"] == dict(opened=4, failure="RuntimeError"), rows
     assert rows["30"]["streams"] == 4 and rows["30"]["streams_kept"] == 2, rows
     assert rows["30"]["late_frames"] == 4 + 60 and rows["30"]["failure"] == "timed-out", rows
     assert rows["60"]["streams"] == 3 and rows["60"]["streams_kept"] == 1, rows
@@ -230,10 +230,10 @@ ENCODE_OK = dict(works=True, hardware=True, upload=False, open_ms=150.0, held=2,
                  decoded=30, failure=None, exit_code=None)
 ENCODE_BAD = dict(ENCODE_OK, works=False, open_ms=None, held=None, packets=0, key_frames=0, decoded=0,
                   failure="UnknownError")
-POSTHOC = dict(frames=60, seconds_per_minute=4.2, kb_per_frame=180.5, key_frames=60, failure=None)
+POSTHOC = dict(seconds_per_minute=4.2, kb_per_frame=180.5, key_frames=60, failure=None)
 WINDOW = dict(streams=16, streams_kept=12, late_frames=300, fps_out=400.0, latency_ms_p50=8.0, latency_ms_p95=40.0,
               held_max=2, cpu_cores=0.4, failure=None)
-STREAMS = {"sessions": dict(asked=16, opened=12, failure="UnknownError"), "30": WINDOW, "60": dict(WINDOW, streams_kept=7)}
+STREAMS = {"sessions": dict(opened=12, failure="UnknownError"), "30": WINDOW, "60": dict(WINDOW, streams_kept=7)}
 DECODE_OK = dict(works=True, hardware=False, open_ms=5.0, frames=60, frames_differ=0, fps=800.0, failure=None,
                  exit_code=None)
 DECODE_BAD = dict(DECODE_OK, works=False, frames=0, fps=None, failure="software-fallback")
@@ -271,6 +271,10 @@ def fakes(monkeypatch):
     return calls, state
 
 
+def without_works(numbers):
+    return {k: v for k, v in numbers.items() if k != "works"}
+
+
 def full_no_camera(tmp_path, **options):
     (tmp_path / "recordings").mkdir(parents=True, exist_ok=True)
     return product(RUN).run("full", devices=[], **paths(tmp_path), **options)
@@ -288,19 +292,20 @@ def test_t_cert_549_the_rows_of_a_full_run(tmp_path, fakes):
     assert not [rows[n] for n in h264 if "module" in rows[n]]
     good = {n: rows[n] for n in product(CATALOG).h264_encoder_names("h264_good")}
     assert all(r["result"] == "record-only" and r["reason"] is None for r in good.values()), good
-    assert good["system:h264-encode:h264_good"]["numbers"] == ENCODE_OK
+    assert "works" not in good["system:h264-encode:h264_good"]["numbers"]
+    assert good["system:h264-encode:h264_good"]["numbers"] == without_works(ENCODE_OK)
     assert good["system:h264-posthoc:h264_good:intra"]["numbers"] == POSTHOC
     assert good["system:h264-posthoc:h264_good:long-gop"]["numbers"] == dict(POSTHOC, key_frames=2)
     assert good["system:h264-sessions:h264_good"]["numbers"] == STREAMS["sessions"]
     assert good["system:h264-realtime:h264_good@30"]["numbers"] == WINDOW
     assert good["system:h264-realtime:h264_good@60"]["numbers"] == dict(WINDOW, streams_kept=7)
     bad = product(CATALOG).h264_encoder_names("h264_bad")
-    assert (rows[bad[0]]["result"], rows[bad[0]]["numbers"]) == ("record-only", ENCODE_BAD)
+    assert (rows[bad[0]]["result"], rows[bad[0]]["numbers"]) == ("record-only", without_works(ENCODE_BAD))
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "codec-not-working") for n in bad[1:])
     assert calls["streams"] == [("h264_good", 2)], calls
-    assert rows["system:h264-decode:software"]["numbers"] == DECODE_OK
+    assert rows["system:h264-decode:software"]["numbers"] == without_works(DECODE_OK)
     assert rows["system:h264-decode-step:software"]["numbers"] == STEP
-    assert rows["system:h264-decode:route_bad"]["numbers"] == DECODE_BAD
+    assert rows["system:h264-decode:route_bad"]["numbers"] == without_works(DECODE_BAD)
     assert (rows["system:h264-decode-step:route_bad"]["result"],
             rows["system:h264-decode-step:route_bad"]["reason"]) == ("not-run", "codec-not-working")
     assert not [item for item in report.get("summary", []) if "h264" in str(item)]

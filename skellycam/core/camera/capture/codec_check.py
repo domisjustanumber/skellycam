@@ -179,7 +179,7 @@ def encode_check(name: str, pool, opener=None) -> dict:
 
 def posthoc_encode(name: str, mode: str, pool, opener=None) -> dict:
     """The numbers of `system:h264-posthoc:<encoder>:<mode>`: the encode only, not the open."""
-    out = dict(frames=POSTHOC_FRAMES, seconds_per_minute=None, kb_per_frame=None, key_frames=None, failure=None)
+    out = dict(seconds_per_minute=None, kb_per_frame=None, key_frames=None, failure=None)
     try:
         encoder = (opener or open_h264_encoder)(name, None if mode == "intra" else LONG_GOP)
         t0 = time.perf_counter()
@@ -386,7 +386,7 @@ def stream_rows(children) -> dict:
     """The numbers of `sessions`, `@30` and `@60` from the answers of the stream children. A child that opened ran
     the window `@30` or was lost in it; a child with an answer of `@30` ran `@60` or was lost in it."""
     opened = [c for c in children if c["opened"]]
-    return {"sessions": dict(asked=len(children), opened=len(opened),
+    return {"sessions": dict(opened=len(opened),
                              failure=next((c["failure"] for c in children if not c["opened"]), None)),
             "30": _window_row(opened, "w30", 30),
             "60": _window_row([c for c in opened if c["w30"] is not None], "w60", 60)}

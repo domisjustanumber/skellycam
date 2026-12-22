@@ -1999,21 +1999,23 @@ The rows open no camera, read no file and write no file. Each child makes its fr
 
 - **`system:h264-encode:<encoder>`.** The question: does this encoder open on this system, and does it give an
   all-intra stream that the software decoder reads? The encode child opens the encoder, encodes 30 frames with no
-  pause, flushes, and decodes the packets with the software decoder. Numbers: `works` (the open and the encode raised
-  nothing, and `packets`, `key_frames` and `decoded` are each 30), `hardware` (the codec has the capability
-  `AV_CODEC_CAP_HARDWARE` or `AV_CODEC_CAP_HYBRID`), `upload`, `open_ms`, `held` (the frames in the encoder before
-  its first packet), `packets`, `key_frames`, `decoded`, `failure` (null when `works`; else the class name of the
-  error, `wrong-output`, `timed-out` or `crashed`) and `exit_code` (of a child that crashed, else null).
+  pause, flushes, and decodes the packets with the software decoder. The encoder works when the open and the encode
+  raised nothing, and `packets`, `key_frames` and `decoded` are each 30. Numbers: `hardware` (the codec has the
+  capability `AV_CODEC_CAP_HARDWARE` or `AV_CODEC_CAP_HYBRID`), `upload`, `open_ms`, `held` (the frames in the
+  encoder before its first packet), `packets`, `key_frames`, `decoded`, `failure` (null when the encoder works;
+  else the class name of the error, `wrong-output`, `timed-out` or `crashed`) and `exit_code` (of a child that
+  crashed, else null). No number `works`: a derived value is not beside its inputs [C 5.8 item 6].
 - **`system:h264-posthoc:<encoder>:intra` and `system:h264-posthoc:<encoder>:long-gop`.** The question: how long
   does this encoder need to compress one minute of 1080p30 video after a take? In the encode child, right after the
   encode row of the encoder. Each mode opens a new encoder and encodes 60 frames (2 s of video) with no pause, then
-  flushes. Numbers: `frames` (the frames given), `seconds_per_minute` (the time from the first frame to the end of
-  the flush, times 60, divided by `frames` / 30), `kb_per_frame` (the mean packet size in KiB), `key_frames` and
+  flushes. Numbers: `seconds_per_minute` (the time from the first frame to the end of the flush, times 60, divided
+  by 60 / 30), `kb_per_frame` (the mean packet size in KiB), `key_frames` and
   `failure`. The time is the encode only. A compress step of a take also decodes the JPEG frames of the camera
   (not in these rows).
 - **`system:h264-sessions:<encoder>`.** The question: how many encoders of this kind can be open at one time? The
-  stream test (below) asks 16 stream children (`STREAM_CAP`) to open the encoder. Numbers: `asked`, `opened` and
-  `failure` (the first failure of an open, or null). 16 is a cap: the NVENC limit of a GeForce card is 12
+  stream test (below) asks 16 stream children (`STREAM_CAP`) to open the encoder. Numbers: `opened` and `failure`
+  (the first failure of an open, or null). The 16 is a constant, so no row gives it [C 5.8 item 6]. 16 is a cap:
+  the NVENC limit of a GeForce card is 12
   [M `research/h264_study/part_bc/README.md` "Stream limits"]; Quick Sync opened 64.
 - **`system:h264-realtime:<encoder>@30` and `system:h264-realtime:<encoder>@60`.** The question: can this encoder
   take the streams of N cameras live at 1080p30 and at 1080p60?
@@ -2038,10 +2040,11 @@ The rows open no camera, read no file and write no file. Each child makes its fr
   software decoder? The decode child encodes a clip of 60 frames with `libx264` in the long-GOP mode, decodes it
   with `software` (the reference: a hash of each frame as `yuv420p`), then decodes it with each route. A hwaccel route
   has no software fallback, and its codec context must give `is_hwaccel`; PyAV copies each frame to the memory of the
-  process. Numbers: `works` (60 frames, each equal to the reference; a hwaccel route also with `is_hwaccel`),
-  `hardware` (a hwaccel route, or a decoder with the capability of the encode row), `open_ms`, `frames`,
-  `frames_differ`, `fps` (the decode of the 60 frames with no pause, with the copy), `failure` (null when `works`;
-  else the class name, `software-fallback`, `wrong-output`, `timed-out` or `crashed`) and `exit_code`.
+  process. The route works when it gives 60 frames, each equal to the reference, and a hwaccel route also gives
+  `is_hwaccel`. Numbers: `hardware` (a hwaccel route, or a decoder with the capability of the encode row), `open_ms`,
+  `frames`, `frames_differ`, `fps` (the decode of the 60 frames with no pause, with the copy), `failure` (null when
+  the route works; else the class name, `software-fallback`, `wrong-output`, `timed-out` or `crashed`) and
+  `exit_code`.
 - **`system:h264-decode-step:<route>`.** The question: how many 1080p streams can a player decode in step with this
   route at 30 fps and at 60 fps? In the decode child, right after the decode row of the route. N decoders of the
   route in one thread, each with the clip. A tick asks each decoder in turn for its next frame. N is 1, 2, 4, 8 and
