@@ -75,7 +75,7 @@ def test_t_cert_556_a_cancel_kills_the_h264_children(monkeypatch, tmp_path):
     """T-CERT-556: a cancel while the encode child hangs ends the run, and no H.264 child is left after it."""
     monkeypatch.setattr(CODEC, "h264_encoders", lambda rule=None: ["fake_hangs"])
     monkeypatch.setattr(CODEC, "h264_decode_routes", lambda rule=None: [])
-    started, cancel, before = threading.Event(), threading.Event(), descendants()
+    started, cancel, before, appeared = threading.Event(), threading.Event(), descendants(), []
 
     def encoders(names, **kwargs):
         started.set()
@@ -84,14 +84,17 @@ def test_t_cert_556_a_cancel_kills_the_h264_children(monkeypatch, tmp_path):
 
     def cancel_in_the_child():
         started.wait(30)
-        deadline, others = time.monotonic() + 30, descendants()
-        while not descendants() - others and time.monotonic() < deadline:
+        # the snapshot of before the run: on Linux the child can exist already when `started` is read (CI 2026-12-22)
+        deadline = time.monotonic() + 30
+        while not descendants() - before and time.monotonic() < deadline:
             time.sleep(0.05)
+        appeared.append(bool(descendants() - before))
         time.sleep(1.0)
         cancel.set()
     threading.Thread(target=cancel_in_the_child, daemon=True).start()
     (tmp_path / "recordings").mkdir()
     report = product(RUN).run("full", devices=[], cancel=cancel, **paths(tmp_path))
     rows = {check["name"]: check for check in report["checks"]}
+    assert appeared == [True], "no H.264 child appeared within 30 s of the encode call, so the cancel came late"
     assert rows["system:h264-encode:fake_hangs"]["reason"] == "cancelled", rows["system:h264-encode:fake_hangs"]
     assert_no_new_child(before)
