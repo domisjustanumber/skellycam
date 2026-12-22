@@ -59,7 +59,7 @@ def run(ctx) -> dict[str, Any]:
     meas["fuser"] = {"available": fu["available"], "rc": fu.get("rc"), "stdout": fu.get("out"), "stderr": fu.get("err")}
     meas["holders_proc_scan"] = sysfs.holders(nodes, exclude_pids=sysfs.ancestors_and_self())
     if have("pw-dump"):
-        r = sh(ctx, ["pw-dump", "-N"], 15)
+        r = sh(ctx, ["pw-dump", "-N"], 15, keep=10_000_000)      # the whole list: cut JSON cannot be read
         nodes_pw = []
         try:
             import json

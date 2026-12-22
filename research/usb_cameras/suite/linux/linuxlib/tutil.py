@@ -13,12 +13,12 @@ def have(cmd: str) -> bool:
     return shutil.which(cmd) is not None
 
 
-def sh(ctx, argv: list[str], timeout_s: float = 15.0) -> dict[str, Any]:
-    """Run a non-camera command (no lock). {available, rc, out, err}."""
+def sh(ctx, argv: list[str], timeout_s: float = 15.0, keep: int = 20000) -> dict[str, Any]:
+    """Run a non-camera command (no lock). {available, rc, out, err}; out is cut after keep characters."""
     if not have(argv[0]):
         return {"available": False, "rc": None, "out": None, "err": f"{argv[0]} not installed"}
     r = ctx.run_child(argv, timeout_s)
-    return {"available": True, "rc": r.get("rc"), "out": (r.get("stdout") or "").strip()[:20000],
+    return {"available": True, "rc": r.get("rc"), "out": (r.get("stdout") or "").strip()[:keep],
             "err": (r.get("stderr") or "").strip()[-2000:], "timed_out": r.get("timed_out")}
 
 
