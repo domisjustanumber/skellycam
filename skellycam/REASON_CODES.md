@@ -108,6 +108,7 @@ item 15 of the FreeMoCap plan of commit `e18cc832` (freemocap ADR-3BJ7). The rul
 | `codec-time-up` | The H.264 rows used all of their time limit before this row began (`system:h264-...`, specs/certify.md 3.6.2). | A note for the team: no row. |
 | `wrong-output` | The H.264 encoder or decode route gave frames or packets that are not correct: too few, not all key frames, or frames that differ from the software decode (`system:h264-encode:...`, `system:h264-decode:...`). | A note for the team: no row. |
 | `software-fallback` | FFmpeg decoded on the CPU and not on the device of the decode route (`system:h264-decode:...`). | A note for the team: no row. |
+| `va-driver-not-known` | The run did not open this H.264 encoder or decode route, because it goes through libva and `LIBVA_DRIVER_NAME` does not name a known GPU driver (`system:h264-...`, specs/certify.md 3.6.2). | A note for the team: no row. |
 | `frames-late` | Too many frames came out of the JPEG encoder (Quick Sync or the CPU) later than two frame periods after they were due, or never (`system:quick-sync-rate:...`, `system:jpeg-encode-rate:...`). | JPEG encoding was too slow |
 | `auto-not-off` | The camera still reads auto focus on after SkellyCam turned it off. | auto focus did not turn off |
 | `control-absent` | The camera has no such control. | does not have this control |

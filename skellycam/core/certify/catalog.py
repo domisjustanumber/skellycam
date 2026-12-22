@@ -86,7 +86,7 @@ def h264_route_names(route: str) -> list:
 
 
 def h264_seconds(codecs) -> int:
-    encoders, routes = codecs
+    encoders, routes = codecs[:2]  # the names that the VA driver rule drops start no child: no second
     if not encoders and not routes:
         return 0
     return min(H264_TOTAL_SECONDS,
@@ -146,6 +146,7 @@ REASON_CODES = (
     "camera-wedged", "camera-not-restored", "not-deleted", "no-frame", "no-quick-sync", "frames-late",
     "disk-slow", "disk-full", "usb-controller-limit",  # `system:disk` and the `usb-controller` item (3.6.2)
     "codec-not-working", "codec-time-up", "wrong-output", "software-fallback",  # the H.264 rows (3.6.2)
+    "va-driver-not-known",
     # the product failure codes of unix-capture.md 4.6.3 that a failed open gives as its reason
     "not-found", "no-access", "no-permission", "usb-bandwidth", "no-mode", "below-floor", "open-failed",
     "first-frame-timeout", "not-ready", "control-failed", "device-removed", "stalled",
@@ -230,7 +231,8 @@ def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), (
     module) of each camera to check, in the detection order. A check with no code is not planned and gives no row: it
     is in `not_built` (3.6.1). A check of the camera block of `full` for a second unit of a model gives no row
     either (no `same-model`). `last`: the labels of the Kiyo Pros, whose focus rows come last (5.4.1). `codecs`:
-    (H.264 encoders, decode routes) of the wheel; full only (3.6.2)."""
+    (H.264 encoders, decode routes) of the wheel, and optionally (encoders, routes) that the VA driver rule drops; full
+    only (3.6.2)."""
     unix = backend != "media-foundation"
     stepped = focus_order([lab for lab, _, _ in units], last)
     by_unit = [(lab, module, camera_names(lab, base, level, unix, lab in stepped)) for lab, base, module in units]
@@ -260,8 +262,9 @@ def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), (
         out += [(f"{model}:gate{step}", module) for model, module in models.items()
                 for step in [f":{s}" for s in GATE_STEPS] + [""]]
         # 3.6.2 [ADR-G01A]: each system, also with no camera; the last rows (the run puts the OpenCV rows before them)
-        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
-        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
+        dropped = codecs[2] if len(codecs) > 2 else ((), ())
+        out += [(name, None) for encoder in [*codecs[0], *dropped[0]] for name in h264_encoder_names(encoder)]
+        out += [(name, None) for route in [*codecs[1], *dropped[1]] for name in h264_route_names(route)]
     return out
 
 

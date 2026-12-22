@@ -9,6 +9,7 @@ functions) and `bounded`, so that each of the stream children starts fast.
 import contextlib
 import hashlib
 import multiprocessing
+import os
 import platform
 import threading
 import time
@@ -47,12 +48,34 @@ SETTINGS = {
     "h264_mf": (1, {"hw_encoding": "1", "rate_control": "quality", "quality": "70"}),
     "h264_d3d12va": (1, {"rc_mode": "CQP", "qp": "23"}),
     "h264_videotoolbox": (1, {"flags": "+qscale", "global_quality": "8850"}),
+    "h264_vaapi": (1, {"rc_mode": "CQP", "qp": "23"}),
 }
-# The device types of the decoder `h264` that can be routes. Not `drm` or `v4l2request`, which can find a video node,
-# and not `vaapi` or `vdpau` (`libvdpau-va-gl`): libva loads a VA driver that can open a video node (`libva-v4l2-request`)
-DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "videotoolbox", "vulkan")
+# The device types of the decoder `h264` that can be routes. Not `drm` or `v4l2request`, which can find a video node
+DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vaapi", "vdpau", "videotoolbox", "vulkan")
 OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h264_rkmpp`, `h264_mediacodec`
-VA_OFF_WINDOWS = ("h264_qsv",)  # off Windows Quick Sync goes through libva too, so it is no candidate there
+# Off Windows these reach libva, whose driver can open a video node (`libva-v4l2-request`); `vdpau` through
+# `libvdpau-va-gl`. On Windows only `h264_qsv` of them is a candidate.
+VA_NAMES = ("h264_qsv", "h264_vaapi", "vaapi", "vdpau")
+NOT_ON_WINDOWS = ("h264_vaapi", "vaapi", "vdpau")
+KNOWN_VA_DRIVERS = ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12")  # the GPU names of the DRM map of libva
+
+
+def va_driver_known() -> bool:
+    """3.6.2 the VA driver rule, decided before each libva call: the driver init is the step that can open a video node.
+    libva uses `LIBVA_DRIVER_NAME` only when the effective user is the real user; with no name it can take the name of
+    the kernel driver of the render node, which no source shows to be a GPU driver."""
+    if hasattr(os, "geteuid") and os.geteuid() != os.getuid():
+        return False
+    return os.environ.get("LIBVA_DRIVER_NAME") in KNOWN_VA_DRIVERS
+
+
+def _va_split(names: list) -> tuple[list, list]:
+    """(the candidates, the VA names of the wheel that the VA driver rule drops)."""
+    if platform.system() == "Windows":
+        return [n for n in names if n not in NOT_ON_WINDOWS], []
+    if not any(n in VA_NAMES for n in names) or va_driver_known():
+        return list(names), []
+    return [n for n in names if n not in VA_NAMES], [n for n in names if n in VA_NAMES]
 
 
 def settings(name: str) -> tuple[int, dict]:
@@ -82,9 +105,13 @@ def _h264_codecs(mode: str) -> list:
     return out
 
 
+def _wheel_encoders() -> list:
+    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS]
+
+
 def h264_encoders() -> list:
-    """The encoders of the wheel that are in the table of 3.6.2: no device call."""
-    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS and not _va_off_windows(c.name)]
+    """The encoders of the wheel that are in the table of 3.6.2 and pass the VA driver rule: no device call."""
+    return _va_split(_wheel_encoders())[0]
 
 
 def _device_types() -> set:
@@ -93,9 +120,7 @@ def _device_types() -> set:
     return set(hwdevices_available())
 
 
-def h264_decode_routes() -> list:
-    """`software`, the device types of `DECODE_DEVICES` that the decoder `h264` has and this FFmpeg can make, and the
-    other H.264 decoders of `OTHER_DECODERS` that the wheel has."""
+def _wheel_routes() -> list:
     import av
 
     devices, routes = _device_types(), ["software"]
@@ -103,11 +128,18 @@ def h264_decode_routes() -> list:
         kind = config.device_type.name
         if kind in DECODE_DEVICES and kind in devices and kind not in routes:
             routes.append(kind)
-    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS and not _va_off_windows(c.name)]
+    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS]
 
 
-def _va_off_windows(name: str) -> bool:
-    return name in VA_OFF_WINDOWS and platform.system() != "Windows"
+def h264_decode_routes() -> list:
+    """`software`, the device types of `DECODE_DEVICES` that the decoder `h264` has and this FFmpeg can make, and the
+    other H.264 decoders of `OTHER_DECODERS` that the wheel has; each passes the VA driver rule."""
+    return _va_split(_wheel_routes())[0]
+
+
+def h264_va_skipped() -> tuple:
+    """(the encoders, the routes) of the wheel that the VA driver rule drops: they get `not-run` rows (3.6.2)."""
+    return _va_split(_wheel_encoders())[1], _va_split(_wheel_routes())[1]
 
 
 class H264Encoder:

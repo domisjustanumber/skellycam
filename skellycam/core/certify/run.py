@@ -545,17 +545,19 @@ def _jpeg_encode_rate(rows, stops, reporter):
 
 
 def _h264_candidates(level) -> tuple:
-    """3.6.2 [ADR-G01A]: (the H.264 encoders, the decode routes) of the PyAV wheel, for full only. The plan and the run
-    ask the same way, so `total` stays exact."""
+    """3.6.2 [ADR-G01A]: (the H.264 encoders, the decode routes, (encoders, routes) that the VA driver rule drops) of
+    the PyAV wheel, for full only. The plan and the run ask the same way, so `total` stays exact."""
     if level != "full":
-        return (), ()
+        return (), (), ((), ())
     from skellycam.core.camera.capture import codec_check
 
     try:
-        return tuple(codec_check.h264_encoders()), tuple(codec_check.h264_decode_routes())
+        dropped = codec_check.h264_va_skipped()
+        return (tuple(codec_check.h264_encoders()), tuple(codec_check.h264_decode_routes()),
+                (tuple(dropped[0]), tuple(dropped[1])))
     except Exception as error:  # a wheel that cannot list its codecs gives no H.264 row, not a failed plan
         logger.warning(f"certify: the H.264 codecs could not be listed ({type(error).__name__})")
-        return (), ()
+        return (), (), ((), ())
 
 
 def _h264(rows, stops, reporter, codecs):
@@ -565,7 +567,11 @@ def _h264(rows, stops, reporter, codecs):
     killed (9.3.1). Returns the stop."""
     from skellycam.core.camera.capture import codec_check
 
-    encoders, routes = codecs
+    encoders, routes = codecs[:2]
+    dropped = codecs[2] if len(codecs) > 2 else ((), ())  # 3.6.2: the VA driver rule; no child for them
+    rows.update({n: check_rows._row(n, "not-run", "va-driver-not-known") for n in
+                 [n for e in dropped[0] for n in catalog.h264_encoder_names(e)]
+                 + [n for r in dropped[1] for n in catalog.h264_route_names(r)]})
     children, halt, deadline = codec_check.Children(), threading.Event(), time.monotonic() + H264_TOTAL_S
     halted = lambda: halt.is_set() or stops.cause() is not None  # noqa: E731
     begun, ended = [], {}  # begun: (stage, items, names) of each part in its order; ended: index -> rows
