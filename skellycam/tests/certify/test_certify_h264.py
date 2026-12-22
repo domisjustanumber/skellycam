@@ -862,11 +862,11 @@ def test_t_cert_570_an_interrupt_before_the_end_of_phase_g_marks_the_cameras(mon
     assert cameras and held == cameras, (len(held), len(cameras))
 
 
-@pytest.mark.parametrize("abandoned", [False, True])
+@pytest.mark.parametrize("abandoned", [None, "interrupt", "kill"])
 def test_t_cert_571_a_camera_that_the_run_found_wedged_stays_marked(monkeypatch, tmp_path, fakes, abandoned):
     """T-CERT-571: 2.4 [U Q1616, Q1672]: after a clean session with a `camera-wedged`, a `stalled` and an unclosed
     camera (the stand-ins of T-CERT-368), an interrupt in the H.264 rows marks exactly these three; with `abandon` set
-    before the interrupt, each camera."""
+    before the interrupt, or between the two adds of the IDs (at the kill step), each camera."""
     gate_tests = product("skellycam.tests.certify.test_certify_gate")
     identity, session_host = product("skellycam.core.camera.identity"), product("skellycam.core.certify.session_host")
     roles = gate_tests.ROLES
@@ -882,12 +882,19 @@ def test_t_cert_571_a_camera_that_the_run_found_wedged_stays_marked(monkeypatch,
                      names["unclosed"]: "camera-not-restored"}))
     monkeypatch.setattr(session_host, "_ThreadSession", gate_tests.StandInSession)
     monkeypatch.setattr(session_host, "_drive", drive)
-    abandon, held, seen = threading.Event(), set(), []
+    abandon, held, seen, run_module = threading.Event(), set(), [], product(RUN)
+    real_kill = run_module._kill_detection
+
+    def kill_with_an_abandon(state):
+        if abandoned == "kill":
+            abandon.set()
+        real_kill(state)
+    monkeypatch.setattr(run_module, "_kill_detection", kill_with_an_abandon)
 
     def progress(message):
         if (message["step"] or {}).get("name", "").startswith("system:h264-"):
             seen.append(True)
-            if abandoned:
+            if abandoned == "interrupt":
                 abandon.set()
             raise KeyboardInterrupt
     (tmp_path / "recordings").mkdir()
@@ -938,6 +945,20 @@ def test_t_cert_572_a_cancelled_check_row_stops_the_record(monkeypatch, tmp_path
     report, rows, _, _, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
     assert rows[product(CATALOG).DISK]["reason"] == "cancelled", rows[product(CATALOG).DISK]
     assert record == [], record
+
+
+def test_t_cert_572_a_row_with_no_reason_still_gives_the_report(monkeypatch, tmp_path):
+    """T-CERT-572: the guard reads a row that has no `reason` key (a `done` row of the session that
+    `session_host._well_formed` accepts) as not cancelled: the run returns its report and writes the record."""
+    gate_tests = product("skellycam.tests.certify.test_certify_gate")
+
+    def drive(rows, names):
+        for label in names.values():
+            rows[f"{label}:opens"] = {"name": f"{label}:opens", "result": "pass"}
+        return gate_tests.driven(None, True, dict(touched=list(names.values())))
+    result, _, _, _ = gate_tests.held_run(monkeypatch, tmp_path, drive)
+    assert isinstance(result, dict), repr(result)
+    assert gate_tests.record_rows(tmp_path), "no record was written"
 
 
 def test_t_cert_573_a_cancel_just_before_the_h264_rows_still_writes_the_record(monkeypatch, tmp_path, fakes):
