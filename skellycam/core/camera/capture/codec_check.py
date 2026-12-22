@@ -117,9 +117,9 @@ def _nodes_known() -> bool:
 
 
 def va_rule() -> tuple[bool, bool]:
-    """3.6.2 the VA driver rule, one answer for one plan: (for `vaapi`, `h264_vaapi`, `h264_qsv` and `mjpeg_qsv`, for
-    `vdpau`). A set `LIBVA_DRIVER_NAME` wins, as in libva; with no name libva takes the name of the kernel driver of
-    the node, and `vdpau` needs a listed name. Not used on Windows."""
+    """3.6.2 the VA driver rule, one answer for one plan, and one more for the Quick Sync rate rows: (for `vaapi`,
+    `h264_vaapi`, `h264_qsv` and `mjpeg_qsv`, for `vdpau`). A set `LIBVA_DRIVER_NAME` wins, as in libva; with no name
+    libva takes the name of the kernel driver of the node, and `vdpau` needs a listed name. Not used on Windows."""
     if platform.system() == "Windows" or _secure_mode():
         return False, False
     name = os.environ.get("LIBVA_DRIVER_NAME")
