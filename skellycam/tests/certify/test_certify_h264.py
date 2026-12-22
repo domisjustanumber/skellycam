@@ -4,6 +4,7 @@ of `codec_check` with fakes and a virtual clock, and the rows of a full run with
 No test opens an encoder of a GPU, a camera or a file.
 """
 
+import platform
 import threading
 import time
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ import numpy as np
 import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
-from skellycam.tests.certify.report_rules import assert_valid
+from skellycam.tests.certify.report_rules import assert_valid, camera_items
 from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, labels, paths, product, run_with
 
 CODEC = "skellycam.core.camera.capture.codec_check"
@@ -71,6 +72,16 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
     assert REAL_LISTS[0]() == ["h264_nvenc", "libx264"]
     assert REAL_LISTS[1]() == ["software", "cuda", "h264_cuvid"]
+    # N3: on Linux `vaapi` and `h264_qsv` load the VA driver that libva picks, and a VA driver can open a video node
+    linux = {"w": [fake_codec("h264_qsv"), fake_codec("h264_vaapi", formats=(), kinds=("vaapi",)), fake_codec("libx264")],
+             "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
+    monkeypatch.setattr(codec, "_h264_codecs", lambda mode: linux[mode])
+    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "qsv", "vaapi"})
+    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("vaapi", "cuda")))
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["libx264"], ["software", "cuda", "h264_cuvid"])
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"])
 
 
 def test_t_cert_544_the_settings_and_the_frame_pool():
@@ -535,3 +546,107 @@ def test_t_cert_556_no_child_starts_after_the_kill():
     assert REAL_CALLS[0](["libx264"], children=children) == {}
     assert REAL_CALLS[1](["software"], children=children) == dict(clip_failure=None, routes={})
     assert children.new("h264 stream")["kill"] is True
+
+
+def full_with_a_camera(monkeypatch, tmp_path, **options):
+    """A full run with one fake camera whose gate checks pass (as T-CERT-47), and the record of checked models."""
+    with capture_app(monkeypatch, [good()]) as app:
+        label = labels(app.factory.device_infos())[0]
+        report = run_with(app, tmp_path, level="full", **options)
+    record = product("skellycam.core.camera.capture.camera_checks").read_rows(tmp_path / "camera_checks.json")
+    return report, by_name(report), label, label.rsplit(".", 1)[0], record
+
+
+def phase_g_calls(monkeypatch, events):
+    phase_g = product("skellycam.core.certify.phase_g")
+    real = phase_g._phase_g
+
+    def recorded(*args, **kwargs):
+        events.append("phase-g")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(phase_g, "_phase_g", recorded)
+
+
+def test_t_cert_561_a_raise_in_the_h264_rows_changes_no_camera_row(monkeypatch, tmp_path, fakes):
+    """T-CERT-561: the H.264 rows run after phase G and the gate rows; a raise in them gives each H.264 row
+    `not-run` `raised`, and each camera row, `:units` row and gate row, the restore of the cameras and the record
+    stay."""
+    codec, events = product(CODEC), []
+    phase_g_calls(monkeypatch, events)
+
+    class Raises:
+        def __init__(self):
+            events.append("h264")
+            raise RuntimeError("a fake fault of the H.264 rows")
+    monkeypatch.setattr(codec, "Children", Raises)
+    report, rows, label, model, record = full_with_a_camera(monkeypatch, tmp_path)
+    assert_valid(report)
+    assert events == ["phase-g", "h264"], events
+    assert (rows[f"{label}:opens"]["result"], rows[f"{model}:gate"]["result"]) == ("pass", "pass")
+    assert rows[f"{model}:units"]["result"] == "record-only"
+    h264 = names_of(ENCODERS, ROUTES)
+    assert all((rows[n]["result"], rows[n]["reason"], rows[n].get("facts")) == ("not-run", "raised",
+                                                                              {"error": "RuntimeError"})
+               for n in h264), [rows[n] for n in h264]
+    names = [check["name"] for check in report["checks"]]
+    assert min(names.index(n) for n in h264) > names.index(f"{model}:gate"), names
+    assert record, "the record of checked models was not written"
+
+
+@pytest.mark.alone  # Q1584: a wait of real time for the work thread
+def test_t_cert_562_an_interrupt_in_the_h264_rows_kills_their_children(monkeypatch, tmp_path, fakes,
+                                                                     no_progress_gap):
+    """T-CERT-562: a `KeyboardInterrupt` of the progress callable at a stream row goes to the caller after phase G;
+    `_h264` kills its children, and its work thread starts no other part."""
+    calls, state = fakes
+    state["gate"], state["started"] = threading.Event(), threading.Event()
+    codec, events, kills = product(CODEC), [], []
+    phase_g_calls(monkeypatch, events)
+
+    class Recorded(codec.Children):
+        def kill(self):
+            kills.append(True)
+            super().kill()
+    monkeypatch.setattr(codec, "Children", Recorded)
+
+    def progress(message):
+        if (message["step"] or {}).get("name", "").startswith("system:h264-realtime"):
+            raise KeyboardInterrupt
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            full_with_a_camera(monkeypatch, tmp_path, progress=progress)
+    finally:
+        state["gate"].set()
+    assert events == ["phase-g"] and kills, (events, kills)
+    for thread in [t for t in threading.enumerate() if t.name == "certify h264"]:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert calls["decode"] == [], calls
+
+
+@pytest.mark.alone  # Q1584: a cancel in a wait of real time
+def test_t_cert_563_a_cancel_in_the_h264_rows_keeps_the_camera_rows(monkeypatch, tmp_path, fakes):
+    """T-CERT-563 (N1): a cancel while the fake stream test runs. The camera rows, the `:units` row, the gate rows and
+    the summary item keep their results; the H.264 rows that did not end are `not-run` `cancelled`; the run is
+    cancelled, so it writes no record (2.5 [U Q1702])."""
+    _, state = fakes
+    state["gate"], state["started"] = threading.Event(), threading.Event()
+    cancel = threading.Event()
+
+    def cancel_in_the_streams():
+        state["started"].wait(60)
+        cancel.set()
+    threading.Thread(target=cancel_in_the_streams, daemon=True).start()
+    try:
+        report, rows, label, model, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
+    finally:
+        state["gate"].set()
+    assert_valid(report)
+    assert (rows[f"{label}:opens"]["result"], rows[f"{model}:gate"]["result"]) == ("pass", "pass")
+    assert rows[f"{model}:units"]["result"] == "record-only"
+    assert [item["result"] for item in camera_items(report)] == ["pass"]
+    good_rows = product(CATALOG).h264_encoder_names("h264_good")
+    assert all(rows[n]["reason"] is None for n in good_rows[:3])
+    rest = good_rows[3:] + names_of([], ROUTES)
+    assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in rest), [rows[n] for n in rest]
+    assert "cancelled" in report["evidence"]["reasons"] and not record
