@@ -26,6 +26,14 @@ names = ["USB controller", "CPU JPEG encode", "Quick Sync JPEG encode"]
 "system:jpeg-encode-rate:<format>:<w>x<h>@30" = "CPU JPEG encode rate at 30 fps"
 "system:jpeg-encode-rate:<format>:<w>x<h>@60" = "CPU JPEG encode rate at 60 fps"
 "system:jpeg-encode-rate:<format>:<w>x<h>:max" = "CPU JPEG encode maximum rate"
+"system:h264-encode:<encoder>" = "H.264 encoder"
+"system:h264-posthoc:<encoder>:intra" = "H.264 encode after a take, all key frames"
+"system:h264-posthoc:<encoder>:long-gop" = "H.264 encode after a take, long groups of pictures"
+"system:h264-sessions:<encoder>" = "H.264 encoder sessions"
+"system:h264-realtime:<encoder>@30" = "H.264 live encode at 30 fps"
+"system:h264-realtime:<encoder>@60" = "H.264 live encode at 60 fps"
+"system:h264-decode:<route>" = "H.264 decoder"
+"system:h264-decode-step:<route>" = "H.264 decode of streams in step"
 # Each camera (3.4, 3.6.2)
 "<label>:detect" = "camera modes"
 "<label>:detect:mjpg-mode" = "MJPG mode"
@@ -635,6 +643,11 @@ fix.none = "No workaround is known. {package} uses the CPU JPEG encoder."
 
 [codes.no-quick-sync]
 meaning = "The Quick Sync JPEG encoder does not open on this system, so its rate rows cannot run."
+results = ["not-run"]
+team_note = true
+
+[codes.codec-not-working]
+meaning = "The H.264 encoder or decode route of the row did not work in its first row of the run, so this row did not run."
 results = ["not-run"]
 team_note = true
 

@@ -78,6 +78,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [CCQ2](entries/CCQ2-the-ci-gates-list-the-good-results.md) | Q1659: `Tests gate` and `Player gate` read each leg from the API and list the good results; a leg that no runner took passed the old gate | `ci` | proposed |
 | [KK62](entries/KK62-choices-of-the-macos-fake-delivery-lane.md) | The real-clock fake reader delivers due frames (Q1657); one browser worker on macOS CI (Q1658); a timer step (Q1660); T-CERT-256 at 10 fps blocked | `ci` | proposed |
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
+| [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from the PyAV wheel, a settings table, 16 stream processes, bounded children, `codec-not-working` | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
