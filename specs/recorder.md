@@ -90,7 +90,9 @@ survive a hard stop of a camera process. Thus the three interim rules U4, U5 and
 - The reader of the new format and the "upgrade recording" converter (phase 6) [P §8].
 - A change of the shared loop before step 3a is joined [R10].
 - The removal of the lockstep gate (phase 8) [P §8].
-- H.264 capture [SFF-734].
+- H.264 capture [SFF-734]. [`h264-camera-files.md`](h264-camera-files.md) section 7 gives the constraints on
+  a later live H.264 writer
+  ([ADR-9DM8](../decisions/entries/9DM8-decisions-of-the-user-on-h264-camera-files.md)).
 
 ### 1.4 Decided elsewhere
 

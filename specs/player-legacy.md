@@ -1980,4 +1980,7 @@ These decisions bind later phases. This spec does not design them.
   decode always applies". That wording was the coordinator's. 8-bit 4:2:0 makes GPU decode possible;
   it does not guarantee it. A machine with no GPU decoder, or with hardware decode turned off (often the
   case for Chromium on Linux [NV]), still decodes in software inside WebCodecs (3.4, 3.6).
-- The other settings of that stage (GOP length, B-frames, the encoder) are not decided here.
+- The other settings of that stage are in [`h264-camera-files.md`](h264-camera-files.md): no B-frame and a
+  key frame at least every 15 frames
+  ([ADR-9DM8](../decisions/entries/9DM8-decisions-of-the-user-on-h264-camera-files.md)). The encoder is a
+  proposed choice of that spec.

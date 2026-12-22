@@ -86,6 +86,7 @@ recorder step 5a opens, so the two can land together [Y1].
 | recorder 5c | The repair step. It can also fill the file of a killed camera process later [M5]. | 6a opens an unfinished take read only and offers no repair [Y5]. |
 | phase 4 | The live preview. | Section 8 gives the tile interface that the preview uses [L6]. |
 | step 4b | The measurement of the tile with 8 cameras at 60 fps. A worker only if it misses its target [L6]. | Section 8.1. |
+| H2 | The route for an H.264 camera file ([ADR-9DM8](../decisions/entries/9DM8-decisions-of-the-user-on-h264-camera-files.md)). | 6a reads only a `V_MJPEG` track. [`h264-camera-files.md`](h264-camera-files.md) section 6 gives the route. |
 | open work | Option B: the Python server serves the take files [Y2]. | Section 5.9 states the place in the module. Section 14.4 gives the item. |
 
 ### 1.4 Non-goals
