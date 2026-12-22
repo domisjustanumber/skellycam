@@ -81,6 +81,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
+| [5S2D](entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md) | Q1674: the VA driver rule for the 12 rows `system:quick-sync-rate:...` (not `system:quick-sync`, Windows only), where the wheel has `mjpeg_qsv` | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

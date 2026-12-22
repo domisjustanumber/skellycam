@@ -55,8 +55,8 @@ SETTINGS = {
 DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vaapi", "vdpau", "videotoolbox", "vulkan")
 OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h264_rkmpp`, `h264_mediacodec`
 # Off Windows these reach libva, whose driver can open a video node (`libva-v4l2-request`); `vdpau` through
-# `libvdpau-va-gl`. On Windows only `h264_qsv` of them is a candidate.
-VA_NAMES = ("h264_qsv", "h264_vaapi", "vaapi", "vdpau")
+# `libvdpau-va-gl`. On Windows only the QSV names of them are candidates.
+VA_NAMES = ("h264_qsv", "h264_vaapi", "mjpeg_qsv", "vaapi", "vdpau")
 NOT_ON_WINDOWS = ("h264_vaapi", "vaapi", "vdpau")
 KNOWN_VA_DRIVERS = ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12")  # the GPU names of the DRM map of libva
 # Kernel drivers whose libva map names are all in KNOWN_VA_DRIVERS and whose DRM name equals their sysfs bus name
@@ -117,9 +117,9 @@ def _nodes_known() -> bool:
 
 
 def va_rule() -> tuple[bool, bool]:
-    """3.6.2 the VA driver rule, one answer for one plan: (for `vaapi`, `h264_vaapi` and `h264_qsv`, for `vdpau`). A set
-    `LIBVA_DRIVER_NAME` wins, as in libva; with no name libva takes the name of the kernel driver of the node, and
-    `vdpau` needs a listed name. Not used on Windows."""
+    """3.6.2 the VA driver rule, one answer for one plan, and one more for the Quick Sync rate rows: (for `vaapi`,
+    `h264_vaapi`, `h264_qsv` and `mjpeg_qsv`, for `vdpau`). A set `LIBVA_DRIVER_NAME` wins, as in libva; with no name
+    libva takes the name of the kernel driver of the node, and `vdpau` needs a listed name. Not used on Windows."""
     if platform.system() == "Windows" or _secure_mode():
         return False, False
     name = os.environ.get("LIBVA_DRIVER_NAME")
@@ -136,6 +136,14 @@ def _va_split(names: list, rule=None) -> tuple[list, list]:
         rule = va_rule()
     dropped = [n for n in names if n in VA_NAMES and not rule[n == "vdpau"]]
     return [n for n in names if n not in dropped], dropped
+
+
+def quick_sync_va_skipped() -> bool:
+    """3.6.2: the wheel has `mjpeg_qsv` and the VA driver rule drops it, so the Quick Sync rate rows start no child.
+    A wheel with no `mjpeg_qsv` (macOS) does not ask the rule: its open raises, as before."""
+    import av
+
+    return bool(_va_split([n for n in ("mjpeg_qsv",) if n in av.codecs_available])[1])
 
 
 def settings(name: str) -> tuple[int, dict]:

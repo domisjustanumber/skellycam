@@ -667,7 +667,7 @@ results = ["record-only"]
 team_note = true
 
 [codes.va-driver-not-known]
-meaning = "The H.264 encoder or decode route goes through libva, and the VA driver rule does not show a known GPU driver, so the run did not open it."
+meaning = "The H.264 encoder or decode route, or the Quick Sync JPEG encoder, goes through libva, and the VA driver rule does not show a known GPU driver, so the run did not open it."
 results = ["not-run"]
 team_note = true
 

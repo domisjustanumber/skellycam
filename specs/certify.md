@@ -1937,6 +1937,20 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   that raises (no Intel GPU, no driver, an FFmpeg with no QSV, macOS) gives `not-run` `no-quick-sync` on the
   three rows of the case, with `failure`. These rows are "no verdict" checks (3.6.10) with no `module`, also when
   they are `fail`: the product does not use Quick Sync now [U Q1140].
+- **The VA driver rule** [U Q1674, item 5 of
+  [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md);
+  P [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)]. Off
+  Windows `mjpeg_qsv` reaches libva as `h264_qsv` does (item 6 of "The VA driver rule" below), and these rows run
+  before the cameras. Thus the run asks the rule once, before the first rate child (`quick_sync_va_skipped()` of
+  `codec_check.py`, called in `_quick_sync_rate` of `run.py`). When the wheel lists `mjpeg_qsv` and the rule does not
+  hold for it, each of the twelve rows is `not-run` `va-driver-not-known`, with no number and no fact: the run starts
+  no rate child and opens no `mjpeg_qsv`. On Windows the rule does not apply, as for `h264_qsv`. A wheel that does not
+  list `mjpeg_qsv` does not ask the rule: the open raises, and the rows are `not-run` `no-quick-sync` as above (the
+  macOS wheels of PyAV 19.0.2 have no QSV name [NV]). The rows take their answer of the rule at this step. It is not
+  the answer of the plan and not the answer of the H.264 rows: the names of the rate rows do not depend on it, so the
+  plan and `total` do not change. The plan keeps its 25 s. An `Exception` of the call gives each of the twelve rows
+  `not-run` `raised` with the class name, as the H.264 rows do, and no rate child; the run logs it and goes on to the
+  cameras. `system:quick-sync` does not use the rule: it is a row of Windows only.
 - **The bounded child.** Each case runs in its own rate child through the bounded call of the product
   (windows-capture.md 22.7 items 1 and 10), with a hard limit of 15 s (`RATE_LIMIT_S`) for the whole child,
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
@@ -1978,7 +1992,7 @@ no row, because no one has shown that its open is safe for a camera.
 **The VA driver rule (`va_rule()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The run decides
 it once for the plan and once for the run (`_h264_candidates` of `run.py`), before the camera phases and before each
 libva call, because the init of the driver is the step that can open a video node. The candidate lists and the
-skipped names of one call come from one answer. The rule holds in one of two cases, and in no other:
+skipped names of one call come from one answer. The Quick Sync rate rows ask it once more, for `mjpeg_qsv` (above). The rule holds in one of two cases, and in no other:
 
 - **A listed name.** `LIBVA_DRIVER_NAME` is set, and it is one of `iHD`, `i965`, `r600`, `radeonsi`, `nvidia` and
   `d3d12`. A set name that is not on the list: the rule does not hold, also when the render nodes pass.
@@ -2034,7 +2048,10 @@ does not decide its VDPAU back end. What libva and the kernel do, from their sou
    (`AVCODEC_QSV_LINUX_SESSION_HANDLE`), FFmpeg gives the session a VAAPI display with the options `vendor_id`
    `0x8086` and `driver` `iHD` (`ff_qsv_set_display_handle`) [@ffmpegQsv], and libva gets `vaSetDriverName("iHD")`,
    which wins over the variable. For a wheel without VAAPI the VPL runtime makes its own VA display [NV]. The rule
-   still applies to `h264_qsv`.
+   still applies to `h264_qsv`. The JPEG encoder `mjpeg_qsv` takes the same path: `qsv_enc_init` of
+   `libavcodec/qsvenc_jpeg.c` calls `ff_qsv_enc_init`, and with no device of the caller `qsvenc_init_session` of
+   `libavcodec/qsvenc.c` calls `ff_qsv_init_internal_session` [@ffmpegQsv]. The rule applies to it with the first
+   element of its answer, as to `h264_qsv`.
 7. Known limits. A machine with render nodes of two drivers, for example one `i915` node and one `nvidia` node, fails
    the rule with no name set. A node that comes between the rule and the open of FFmpeg is not seen. The rule does
    not test the permissions of a node: a node that does not open (for the user, an ACL or a security module) makes
@@ -2042,7 +2059,7 @@ does not decide its VDPAU back end. What libva and the kernel do, from their sou
 
 When the rule does not hold, each name that the wheel lists and the rule drops gets its rows with `not-run`
 `va-driver-not-known` and no child (`h264_va_skipped()` of `codec_check.py`). The rows add no second to the estimate.
-The Quick Sync JPEG rows (`mjpeg_qsv`) do not use the rule (23.1).
+The Quick Sync rate rows (`mjpeg_qsv`) use the rule too ("Full, each system: the Quick Sync throughput" above).
 
 - **The candidates.** The run asks the PyAV wheel of the system before the run, with no device call
   (`h264_encoders()` and `h264_decode_routes()` of `skellycam/core/camera/capture/codec_check.py`). A name is a fact
@@ -6191,6 +6208,7 @@ of a product failure gives the product code as its reason, with one exception: t
 | `one-camera` | group checks | The check needs two cameras. |
 | `no-jpeg` | `numbers.failure` of `system:quick-sync` | The Quick Sync check gave no JPEG (3.6.2, cap 22.7). The other values of `failure` are `timed-out`, `crashed` and an `<ExceptionClass>`. |
 | `no-quick-sync` | `system:quick-sync-rate:...` | The Quick Sync encoder does not open on this system (3.6.2): no Intel GPU, no driver, or an FFmpeg with no QSV. `numbers.failure` holds the class name. |
+| `va-driver-not-known` | `system:quick-sync-rate:...`, `system:h264-...` | The encoder or decode route goes through libva off Windows, and the VA driver rule does not show a known GPU driver, so the run did not open it (3.6.2 "The VA driver rule"). |
 | `frames-late` | `system:quick-sync-rate:...@30`, `@60` | More frames than `quick_sync_late_max` came out of Quick Sync later than two frame periods after they were due, or never (3.6.2). |
 | `no-ui` | `player-legacy-decode` | The run has no page of the app, so the decode check of the v1 player cannot run (3.6.2) [U Q847]. |
 | `no-mode` | mode checks | The camera does not declare this mode. |
@@ -6923,6 +6941,9 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-572 | 3 OS, fakes [2.5, the guard; P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the caller sets the cancel during `system:disk` and clears it again before the step ends. Also a quick run of the stand-ins of T-CERT-368 whose rows `opens` have no `reason` key (a `done` row that `session_host._well_formed` accepts). | The disk row is `not-run` `cancelled`; no record is written. The run with no `reason` returns its report and writes the record. |
 | T-CERT-573 | 3 OS, fakes [2.5 [U Q1670, Q1675]; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the cancel is set after the end of the camera part, as the H.264 rows start. | Each H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; the record has the row of the model with the item `pass`. |
 | T-CERT-574 | 3 OS, fakes [2.5 [U Q1670, Q1675]; 3.6.2; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the H.264 rows set the cancel and then raise `RuntimeError`. | Each H.264 row is `not-run` `raised`; `evidence.reasons` has `cancelled`; the record has the row of the model with the item `pass`. |
+| T-CERT-575 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; U Q1674; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with no camera, a fake rate call that records its calls and a fake `open_quick_sync_encoder` that records its opens; `quick_sync_va_skipped()` gives true, then false. | True: each of the twelve rate rows is `not-run` `va-driver-not-known` with no `numbers`, no `facts` and no `module`, the report is valid, the rate call has no call and no encoder opens. False: one rate call for each case, and the rows of the on-time answer of T-CERT-176. |
+| T-CERT-576 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput", "The VA driver rule"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). The real `quick_sync_va_skipped()` with a fake system name, a fake `av.codecs_available` and a fake `va_rule()` that records its calls. | Windows with `mjpeg_qsv` and a rule that does not hold: false, no call of the rule. Linux with `mjpeg_qsv`: true for (false, false) and (false, true), false for (true, false). Linux and macOS with no `mjpeg_qsv`: false, no call of the rule. macOS with `mjpeg_qsv` and (false, false): true, as `h264_qsv`. |
+| T-CERT-577 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with one fake camera that passes each check, a fake rate call that records its calls, and a `quick_sync_va_skipped()` that raises `RuntimeError`. | The run gives its report; each of the twelve rate rows is `not-run` `raised` with the fact `error` `RuntimeError`; the rate call has no call; the item of the camera is `pass`. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7797,8 +7818,8 @@ Each item is word for word. An item that names another source came from that sou
   run checks is not a camera. Also, off Windows, the VA names in the cases where the VA driver rule of 3.6.2 does
   not hold: a machine with render nodes of two drivers (for example `i915` and `nvidia`) and no
   `LIBVA_DRIVER_NAME`; a render node of a kernel driver that is not on the list (for example `nouveau`, `nvidia` or
-  a driver of an ARM board); `vdpau` with no listed name; a process in secure mode. Also the VA driver rule for the
-  Quick Sync JPEG rows (`mjpeg_qsv`), which open libva off Windows with no rule.
+  a driver of an ARM board); `vdpau` with no listed name; a process in secure mode. In the same cases the Quick
+  Sync rate rows (`mjpeg_qsv`) are `not-run` `va-driver-not-known`.
 
 ### 23.2 Not verified
 
@@ -7808,6 +7829,10 @@ Each item is word for word. An item that names another source came from that sou
   30 fps (U11). It waits for an answer of the user and a macOS CI run
   ([ADR-KK62](../decisions/entries/KK62-choices-of-the-macos-fake-delivery-lane.md)).
 - T-CERT-218 on macOS is not verified (the macOS jobs run only on a PR (`test.yml`) or by hand).
+- The VA driver rule of the Quick Sync rate rows (3.6.2) off Windows. That the Linux x86_64 wheel of PyAV 19.0.2 lists
+  `mjpeg_qsv` and that the macOS wheels list no QSV name come from a string search of the wheels, not from a run
+  [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md). Whether the
+  FFmpeg of the Linux wheel has `CONFIG_VAAPI` is not known. A `full` report of Linux and of macOS gives the rows.
 - The collect of an ended child (2.1.1) on Linux and macOS, until a CI run of T-CERT-305 to T-CERT-310. The place of
   the lookup there rests on the [NV] sentence of 9.3 about the new parent of an orphan.
 - **Linux CI** ([ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)). Not

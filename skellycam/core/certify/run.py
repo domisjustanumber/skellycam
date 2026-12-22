@@ -483,8 +483,18 @@ def _quick_sync_rate(rows, stops):
     """3.6.2 [U Q1146]: the rate rows of full, one bounded product call for each case (cap 22.7 item 10), on a thread,
     so that a cancel stops the wait at once (9.3); a rate child then ends at its own limit. The rows of a case that
     did not end stay None: `_fill` gives them the stop. Returns the stop."""
-    from skellycam.core.camera.capture import encoder
+    from skellycam.core.camera.capture import codec_check, encoder
 
+    try:
+        skipped = codec_check.quick_sync_va_skipped()  # 3.6.2 [U Q1674]: libva can load a driver that opens a camera
+    except Exception as error:  # a raise here must not end the run before the cameras (2.4)
+        logger.exception("certify: the VA driver rule of the Quick Sync rate rows raised")
+        rows.update({n: check_rows._row(n, "not-run", "raised", failure=type(error).__name__)
+                     for n in catalog.QUICK_SYNC_RATE})
+        return stops.cause()
+    if skipped:
+        rows.update({n: check_rows._row(n, "not-run", "va-driver-not-known") for n in catalog.QUICK_SYNC_RATE})
+        return stops.cause()
     done = []
 
     def work():

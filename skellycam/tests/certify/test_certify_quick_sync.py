@@ -291,3 +291,83 @@ def test_t_cert_178_a_cancel_during_the_rate_rows_and_a_refused_run(monkeypatch,
 def run_full_refused(tmp_path):
     (tmp_path / "refused").mkdir(exist_ok=True)
     return product(RUN).run("full", devices=[], **paths(tmp_path / "refused"))
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-575, T-CERT-576: the VA driver rule of the rate rows (3.6.2, Q1674, ADR-5S2D)
+# ---------------------------------------------------------------------------
+
+CODEC = "skellycam.core.camera.capture.codec_check"
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_t_cert_575_a_dropped_mjpeg_qsv_starts_no_rate_child(monkeypatch, tmp_path, backend, skipped):
+    """T-CERT-575: when `quick_sync_va_skipped()` is true, each rate row is `not-run` `va-driver-not-known` with no
+    numbers, no facts and no module, and the run makes no rate call and opens no Quick Sync encoder. When it is false,
+    the rows run as before."""
+    calls, opened = [], []
+    rate_fake(monkeypatch, RATE_ANSWERS["on-time"], calls)
+    encoder = product(ENCODER)
+    monkeypatch.setattr(encoder, "open_quick_sync_encoder", lambda *args, **kwargs: opened.append(args))
+    monkeypatch.setattr(product(CODEC), "quick_sync_va_skipped", lambda: skipped, raising=False)
+    report = quick_no_camera(tmp_path, "full")
+    assert_valid(report)
+    rows = by_name(report)
+    got = [rows[name] for name in rate_names()]
+    assert not opened, opened
+    if skipped:
+        assert not calls, calls
+        assert all((row["result"], row["reason"]) == ("not-run", "va-driver-not-known") for row in got), got
+        assert not [row for row in got if {"numbers", "facts", "module"} & set(row)], got
+        return
+    assert calls == list(RATE_CASES)
+    for case in RATE_CASES:
+        assert [(rows[n]["result"], rows[n]["reason"]) for n in rate_names(case)] == EXPECTED["on-time"]
+
+
+@pytest.mark.parametrize("system, wheel, rule, expected, asked", [
+    ("Windows", {"mjpeg_qsv"}, (False, False), False, False),
+    ("Linux", {"mjpeg_qsv"}, (False, False), True, True),
+    ("Linux", {"mjpeg_qsv"}, (False, True), True, True),  # the first element: the second is for `vdpau`
+    ("Linux", {"mjpeg_qsv"}, (True, False), False, True),
+    ("Linux", {"mjpeg"}, (False, False), False, False),
+    ("Darwin", {"mjpeg"}, (False, False), False, False),  # macOS keeps `no-quick-sync`
+    ("Darwin", {"mjpeg_qsv"}, (False, False), True, True),  # as `h264_qsv` there
+])
+def test_t_cert_576_the_va_rule_of_mjpeg_qsv(monkeypatch, quick_sync_va_rule_holds, system, wheel, rule, expected,
+                                             asked):
+    """T-CERT-576: the real `quick_sync_va_skipped()` asks the VA driver rule only off Windows and only when the wheel
+    lists `mjpeg_qsv`, and the first element of the answer decides."""
+    import av
+
+    assert quick_sync_va_rule_holds is not None, "codec_check has no call quick_sync_va_skipped"
+    codec, seen = product(CODEC), []
+    monkeypatch.setattr(codec.platform, "system", lambda: system)
+    monkeypatch.setattr(av, "codecs_available", wheel)
+    monkeypatch.setattr(codec, "va_rule", lambda: seen.append(1) or rule)
+    assert quick_sync_va_rule_holds() is expected
+    assert bool(seen) is asked, seen
+
+
+def test_t_cert_577_a_raise_of_the_rule_call_gives_raised_rows(monkeypatch, tmp_path, backend):
+    """T-CERT-577: when `quick_sync_va_skipped()` raises, the run still gives its report: each rate row is `not-run`
+    `raised` with the class name as the fact `error`, the run makes no rate call, and the camera rows ran."""
+    calls = []
+    rate_fake(monkeypatch, RATE_ANSWERS["on-time"], calls)
+
+    def broken():
+        raise RuntimeError("no rule")
+    monkeypatch.setattr(product(CODEC), "quick_sync_va_skipped", broken, raising=False)
+    with capture_app(monkeypatch, [good()]) as app:
+        try:
+            report = run_with(app, tmp_path, level="full")
+        except RuntimeError as error:
+            report = error
+    assert isinstance(report, dict), f"the run raised {report!r}"
+    assert_valid(report)
+    rows = by_name(report)
+    got = [rows[name] for name in rate_names()]
+    assert all((row["result"], row["reason"], row.get("facts")) == ("not-run", "raised", {"error": "RuntimeError"})
+               for row in got), got
+    assert not calls, calls
+    assert [item["result"] for item in camera_items(report)] == ["pass"], camera_items(report)
