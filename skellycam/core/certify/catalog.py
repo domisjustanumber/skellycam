@@ -69,6 +69,25 @@ JPEG_ENCODE_RATE_QUICK_SECONDS = 4  # [new checks Q6]: the two 1080p rows of qui
 JPEG_ENCODE_RATE_SECONDS = 16  # full: the three rows of the four cases
 QUICK_BUDGET_SECONDS = 30 + JPEG_ENCODE_RATE_QUICK_SECONDS  # 4.1: the budget of quick grows by the encode rate rows
 DISK_SECONDS = 35  # full: `system:disk`, 20 s and 10 s of writes and the set-up
+# 3.6.2 [ADR-G01A]: the H.264 codec checks of full, each system, for each encoder and each decode route of the wheel
+H264_START_SECONDS, H264_ENCODER_SECONDS, H264_ROUTE_SECONDS = 5, 12, 3
+
+
+def h264_encoder_names(encoder: str) -> list:
+    return [f"system:h264-encode:{encoder}", f"system:h264-posthoc:{encoder}:intra",
+            f"system:h264-posthoc:{encoder}:long-gop", f"system:h264-sessions:{encoder}",
+            f"system:h264-realtime:{encoder}@30", f"system:h264-realtime:{encoder}@60"]
+
+
+def h264_route_names(route: str) -> list:
+    return [f"system:h264-decode:{route}", f"system:h264-decode-step:{route}"]
+
+
+def h264_seconds(codecs) -> int:
+    encoders, routes = codecs
+    if not encoders and not routes:
+        return 0
+    return H264_START_SECONDS + H264_ENCODER_SECONDS * len(encoders) + H264_ROUTE_SECONDS * len(routes)
 RECORDING_SPACE = "system:recording-space"
 DISK = "system:disk"
 USB_CONTROLLER_NAME = "USB controller"  # report-format.md 3.7: the `name` of a `usb-controller` item
@@ -123,6 +142,7 @@ REASON_CODES = (
     "gate-check-failed", "gate-check-not-run", "no-manual-exposure", "prior-failure", "prior-check-failed",
     "camera-wedged", "camera-not-restored", "not-deleted", "no-frame", "no-quick-sync", "frames-late",
     "disk-slow", "disk-full", "usb-controller-limit",  # `system:disk` and the `usb-controller` item (3.6.2)
+    "codec-not-working",  # the H.264 rows (3.6.2)
     # the product failure codes of unix-capture.md 4.6.3 that a failed open gives as its reason
     "not-found", "no-access", "no-permission", "usb-bandwidth", "no-mode", "below-floor", "open-failed",
     "first-frame-timeout", "not-ready", "control-failed", "device-removed", "stalled",
@@ -202,11 +222,12 @@ def focus_order(units: list, last=()) -> list:
     return sorted(out, key=lambda lab: lab in last)
 
 
-def planned_checks(level: str, units: list, backend: str, last=()) -> list:
+def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), ())) -> list:
     """(name, module) of each check of the run that has code, in the order of the report. `units`: (label, base,
     module) of each camera to check, in the detection order. A check with no code is not planned and gives no row: it
     is in `not_built` (3.6.1). A check of the camera block of `full` for a second unit of a model gives no row
-    either (no `same-model`). `last`: the labels of the Kiyo Pros, whose focus rows come last (5.4.1)."""
+    either (no `same-model`). `last`: the labels of the Kiyo Pros, whose focus rows come last (5.4.1). `codecs`:
+    (H.264 encoders, decode routes) of the wheel; full only (3.6.2)."""
     unix = backend != "media-foundation"
     stepped = focus_order([lab for lab, _, _ in units], last)
     by_unit = [(lab, module, camera_names(lab, base, level, unix, lab in stepped)) for lab, base, module in units]
@@ -219,6 +240,9 @@ def planned_checks(level: str, units: list, backend: str, last=()) -> list:
     if level == "full":  # 3.6.2 [U Q1146]: each system
         out += [(name, None) for name in QUICK_SYNC_RATE]
     out += [(name, None) for name in (JPEG_ENCODE_RATE if level == "full" else JPEG_ENCODE_RATE_QUICK)]
+    if level == "full":  # 3.6.2 [ADR-G01A]: each system, also with no camera
+        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
+        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
     out += [(RECORDING_SPACE, None)]
     for step in ("detect", "open", "ready", "settings"):
         out += [(name, module) for _, module, names in by_unit for name in names[step]]
@@ -273,12 +297,12 @@ def image_effect(luma_m7, luma_m8, exposure_unit) -> tuple:
     return in_the_dark(("fail", "no-image-effect"), luma_m7)
 
 
-def seconds_estimate(level: str, cameras: int, models: int, focus_models: int = 0) -> int:
+def seconds_estimate(level: str, cameras: int, models: int, focus_models: int = 0, codecs=((), ())) -> int:
     """4.7 for quick (0 with no camera to check); 16 for full, with `focus_models` the models with the focus step."""
     if level == "quick":
         return min(QUICK_BUDGET_SECONDS, -(-(80 + cameras) // 4) + 10 + JPEG_ENCODE_RATE_QUICK_SECONDS) if cameras else 0
     return (265 + QUICK_SYNC_RATE_SECONDS + JPEG_ENCODE_RATE_SECONDS + DISK_SECONDS + 100 * models
-            + FOCUS_SECONDS * focus_models)
+            + FOCUS_SECONDS * focus_models + h264_seconds(codecs))
 
 
 # ----- the block of the OpenCV source (10.8) -----

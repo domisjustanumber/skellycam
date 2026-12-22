@@ -187,8 +187,9 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
         devices = _enumerate(backend)
     context = _Context(level, devices, cameras, backend, checks_path, evidence_path, os_key, abi, private_terms)
     # 9.1 [U Q1458]: a quick run with no camera to check checks nothing (C 2.7)
+    codecs = _h264_candidates(level)
     checks = [] if _nothing_to_check(level, context) else [
-        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels())]
+        name for name, _ in catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels(), codecs)]
     focus = _focus_rows(checks)
     opencv_units = []
     if block:
@@ -207,7 +208,8 @@ def plan(level, *, cameras=None, devices=None, checks_path=None, evidence_path=c
     return {
         "package": "skellycam",
         "kind": level,
-        "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models), focus)
+        "seconds_estimate": catalog.seconds_estimate(level, len(context.units), len(context.checked_models), focus,
+                                                     codecs)
         + catalog.OPENCV_SECONDS * len(opencv_units),
         "total": len(checks),  # 3.6.1 [U Q1429, C 2.6]: exact; no row that only an event writes (`session:exit`)
         "risks": risks,
@@ -539,6 +541,105 @@ def _jpeg_encode_rate(rows, stops, reporter):
     return stops.cause()
 
 
+def _h264_candidates(level) -> tuple:
+    """3.6.2 [ADR-G01A]: (the H.264 encoders, the decode routes) of the PyAV wheel, for full only. The plan and the run
+    ask the same way, so `total` stays exact."""
+    if level != "full":
+        return (), ()
+    from skellycam.core.camera.capture import codec_check
+
+    try:
+        return tuple(codec_check.h264_encoders()), tuple(codec_check.h264_decode_routes())
+    except Exception as error:  # a wheel that cannot list its codecs gives no H.264 row, not a failed plan
+        logger.warning(f"certify: the H.264 codecs could not be listed ({type(error).__name__})")
+        return (), ()
+
+
+def _h264(rows, stops, reporter, codecs):
+    """3.6.2 [ADR-G01A]: the H.264 rows of full: the encoders in one bounded product call, the stream test of each
+    encoder that works, then the decode routes. On a thread, as `_jpeg_encode_rate`: a cancel stops the wait at once,
+    and the rows of each part that ended before it keep their results. Returns the stop."""
+    from skellycam.core.camera.capture import codec_check
+
+    encoders, routes = codecs
+    stopped = lambda: stops.cause() is not None  # noqa: E731
+    parts, begun = [], []
+
+    def work():
+        answers = {}
+        if encoders:
+            begun.append([n for e in encoders for n in catalog.h264_encoder_names(e)[:3]])
+            answers = codec_check.check_h264_encoders(list(encoders), ignore_ctrl_c=True, stop=stopped)
+            parts.append((_h264_encoder_rows(answers, encoders), stops.cause()))
+        for encoder in encoders:
+            encode = (answers.get(encoder) or {}).get("encode") or {}
+            if stopped():
+                return
+            if encode.get("works"):
+                names = catalog.h264_encoder_names(encoder)[3:]
+                begun.append(names)
+                streams = codec_check.check_h264_streams(encoder, encode["held"], ignore_ctrl_c=True)
+                parts.append((dict(zip(names, (check_rows._row(n, "record-only", None, **streams[key])
+                                               for n, key in zip(names, ("sessions", "30", "60"))))), stops.cause()))
+        if routes and not stopped():
+            begun.append([n for r in routes for n in catalog.h264_route_names(r)])
+            decode = codec_check.check_h264_decode(list(routes), ignore_ctrl_c=True, stop=stopped)
+            parts.append((_h264_route_rows(decode, routes), stops.cause()))
+    thread = threading.Thread(target=work, name="certify h264", daemon=True)
+    thread.start()
+    named = 0
+    while stops.cause() is None:
+        alive = thread.is_alive()  # before the names: a part that starts after this is named in the next pass
+        for names in begun[named:]:
+            named += 1
+            for name in names:
+                reporter.send("running", rows, step=name)
+        if not alive:
+            break
+        thread.join(0.05)
+    for part, cause in list(parts):
+        if cause is None:  # 9.3.1 rule 5: a part that ended after a stop is not a result
+            rows.update(part)
+    return stops.cause()
+
+
+def _not_working(name, **facts):
+    return check_rows._row(name, "not-run", "codec-not-working", **facts)
+
+
+def _h264_encoder_rows(answers, encoders) -> dict:
+    """The encode row and the post-hoc rows of each encoder; the five other rows of an encoder that does not work are
+    `codec-not-working`. An encoder with no answer (a stop) keeps no row: `_fill` gives it the stop."""
+    out = {}
+    for encoder in encoders:
+        answer, names = answers.get(encoder), catalog.h264_encoder_names(encoder)
+        if answer is None:
+            continue
+        out[names[0]] = check_rows._row(names[0], "record-only", None, **answer["encode"])
+        posthoc = answer["posthoc"] if answer["encode"]["works"] else None
+        for name, mode in zip(names[1:3], ("intra", "long-gop")):
+            out[name] = check_rows._row(name, "record-only", None, **posthoc[mode]) if posthoc else _not_working(name)
+        if not answer["encode"]["works"]:
+            out.update({name: _not_working(name) for name in names[3:]})
+    return out
+
+
+def _h264_route_rows(decode, routes) -> dict:
+    """The decode row and the step row of each route. With no clip each row is `codec-not-working` with the class
+    name as the fact `error`."""
+    out = {}
+    for route in routes:
+        names = catalog.h264_route_names(route)
+        answer = decode["routes"].get(route)
+        if decode["clip_failure"]:
+            out.update({name: _not_working(name, failure=decode["clip_failure"]) for name in names})
+        elif answer is not None:
+            out[names[0]] = check_rows._row(names[0], "record-only", None, **answer["decode"])
+            step = answer["step"] if answer["decode"]["works"] else None
+            out[names[1]] = check_rows._row(names[1], "record-only", None, **step) if step else _not_working(names[1])
+    return out
+
+
 def _rate_rows(result, names) -> dict:
     """3.6.2: the three rows of one case (`names`, in the order of `QUICK_SYNC_RATE_SUFFIXES`) from the answer of
     `check_quick_sync_rate` or `check_jpeg_encode_rate`. A row that the answer does not have and no failure: the
@@ -721,7 +822,9 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     # 9.1 [U Q1458]: with no camera to check, quick writes no row; a failed or stopped detection is an event and keeps
     # its rows, so the report tells why no camera was found (3.6.1)
     nothing = _nothing_to_check(level, context) and (detect_row is None or detect_row["reason"] == "not-built")
-    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels())
+    codecs = _h264_candidates(level)
+    planned = [] if nothing else catalog.planned_checks(level, context.unit_specs(), backend, context.kiyo_labels(),
+                                                        codecs)
     state.focus = _focus_rows(name for name, _ in planned)
     opencv_row, opencv_units = None, []
     if block and not busy:
@@ -763,6 +866,8 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     jpeg_names = [name for name in rows if name.startswith(catalog.JPEG_ENCODE_RATE[0].rsplit(":", 2)[0] + ":")]
     if jpeg_names and stop is None:  # 3.6.2 [new checks Q6]: each level, each system, also with no camera
         stop = _jpeg_encode_rate(rows, stops, reporter)
+    if any(name.startswith("system:h264-") for name in rows) and stop is None:  # 3.6.2 [ADR-G01A]: before the cameras
+        stop = _h264(rows, stops, reporter, codecs)
     if catalog.RECORDING_SPACE in rows and stop is None:  # 3.6.11 [new checks Q2]: the kind of the disk only
         reporter.send("running", rows, step=catalog.RECORDING_SPACE)
         rows[catalog.RECORDING_SPACE] = disk.recording_space_row(work)

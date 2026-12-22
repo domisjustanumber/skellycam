@@ -3,7 +3,8 @@
 Status: draft 3 for the user, 2026-11-20; the first code step on 2026-11-21. The code is in
 `skellycam/core/certify/`, the tests are in `skellycam/tests/certify/`, and section 19 states the choices of the code
 ([ADR-VG5F](../decisions/entries/VG5F-choices-of-the-first-certify-code.md) and [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md)). The code builds these checks: `detect`; on Windows `system:quick-sync` (3.6.2, Q879) and `system:camera-links` (3.6.2); in `full` the rows
-`system:quick-sync-rate:...` (3.6.2, Q1146); for each camera `<label>:detect`,
+`system:quick-sync-rate:...` (3.6.2, Q1146) and the H.264 rows `system:h264-...` (3.6.2,
+[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)); for each camera `<label>:detect`,
 `:detect:mjpg-mode`, `:opens`, `:rate`, `:modes:granted:<base>`, `:native-jpeg:format`, `:native-jpeg:not-reencoded`,
 `:native-jpeg:valid`, `:native-jpeg:size`, `:native-jpeg:ring-equals-mkv`, `:native-jpeg:source-equals-ring`,
 `:settings-stick:readback`, `:settings-stick:holds`, `:settings-stick:image-effect`, `:records:rows-complete`,

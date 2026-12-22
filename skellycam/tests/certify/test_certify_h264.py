@@ -265,7 +265,7 @@ def fakes(monkeypatch):
 
 
 def full_no_camera(tmp_path, **options):
-    (tmp_path / "recordings").mkdir(exist_ok=True)
+    (tmp_path / "recordings").mkdir(parents=True, exist_ok=True)
     return product(RUN).run("full", devices=[], **paths(tmp_path), **options)
 
 
@@ -332,7 +332,6 @@ def test_t_cert_550_a_cancel_and_a_refused_run(monkeypatch, tmp_path, fakes):
     assert seconds < 2.0, f"the run returned {seconds:.2f} s after the cancel"
     calls["encoders"].clear()
     monkeypatch.setattr(product(RUN), "_group_open", lambda: True)
-    (tmp_path / "refused").mkdir()
     report = full_no_camera(tmp_path / "refused")
     rows = by_name(report)
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cameras-busy")
