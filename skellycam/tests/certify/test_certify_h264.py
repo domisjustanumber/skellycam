@@ -72,14 +72,15 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
     assert REAL_LISTS[0]() == ["h264_nvenc", "libx264"]
     assert REAL_LISTS[1]() == ["software", "cuda", "h264_cuvid"]
-    # N3: on Linux `vaapi` and `h264_qsv` load the VA driver that libva picks, and a VA driver can open a video node
+    # N3: `vaapi`, `vdpau` (`libvdpau-va-gl`) and `h264_qsv` off Windows load a VA driver, which can open a video node
     linux = {"w": [fake_codec("h264_qsv"), fake_codec("h264_vaapi", formats=(), kinds=("vaapi",)), fake_codec("libx264")],
              "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
     monkeypatch.setattr(codec, "_h264_codecs", lambda mode: linux[mode])
-    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "qsv", "vaapi"})
-    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("vaapi", "cuda")))
-    monkeypatch.setattr(platform, "system", lambda: "Linux")
-    assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["libx264"], ["software", "cuda", "h264_cuvid"])
+    monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "qsv", "vaapi", "vdpau"})
+    monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("vaapi", "vdpau", "cuda")))
+    for system in ("Linux", "FreeBSD"):  # Quick Sync goes through libva on each system but Windows
+        monkeypatch.setattr(platform, "system", lambda: system)
+        assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["libx264"], ["software", "cuda", "h264_cuvid"]), system
     monkeypatch.setattr(platform, "system", lambda: "Windows")
     assert (REAL_LISTS[0](), REAL_LISTS[1]()) == (["h264_qsv", "libx264"], ["software", "cuda", "h264_cuvid", "h264_qsv"])
 
