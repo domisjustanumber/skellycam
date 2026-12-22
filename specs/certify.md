@@ -1945,13 +1945,15 @@ gets a pass rule in a new entry when the product uses its route. The rows go whe
 The rows open no camera, read no file and write no file. Each child makes its frames in its memory. No candidate
 opens a video node: the run never opens `h264_v4l2m2m` (encoder or decoder), whose open (`ff_v4l2_m2m_codec_init`)
 opens each `/dev/video*` node with `O_RDWR | O_NONBLOCK` and asks `VIDIOC_QUERYCAP`, cameras too, also a camera that
-the run marked wedged [@ffmpegV4l2M2m]. The run also never opens `vaapi`, `h264_vaapi`, or `h264_qsv` on Linux
-(encoder or decoder): FFmpeg opens only `/dev/dri/renderD128` to `renderD135` for them [@ffmpegHwcontextVaapi], but
-libva then loads the VA driver that it picks, outside FFmpeg, and the driver `libva-v4l2-request` opens
-`/dev/video0` and `/dev/media0` at its init [@libvaV4l2Request]. The decoder `h264` has no `drm` or `v4l2request`
+the run marked wedged [@ffmpegV4l2M2m]. The run also never opens `vaapi`, `h264_vaapi`, or `h264_qsv` on a system
+that is not Windows (encoder or decoder): FFmpeg opens only `/dev/dri/renderD128` to `renderD135` for them
+[@ffmpegHwcontextVaapi], but libva then loads the VA driver that it picks, outside FFmpeg, and the driver
+`libva-v4l2-request` opens `/dev/video0` and `/dev/media0` at its init [@libvaV4l2Request]. The run also never
+opens `vdpau`: the VDPAU driver `libvdpau-va-gl` uses VA-API, so it can reach the same VA driver [NV].
+The decoder `h264` has no `drm` or `v4l2request`
 configuration [@ffmpegH264dec]. That each other route opens no video node comes from its API, not from a read of its
 source [NV]: `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va`, `dxva2`, `videotoolbox`, `h264_videotoolbox`, `cuda`,
-`vdpau`, `vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
+`vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
 no row, because no one has shown that its open is safe for a camera.
 
 - **The candidates.** The run asks the PyAV wheel of the system before the run, with no device call
@@ -1959,16 +1961,16 @@ no row, because no one has shown that its open is safe for a camera.
   of the wheel, not of the hardware. A system with no GPU of that vendor gives a row that does not work: that is an
   answer, not a fault.
   - The encoders: each name of `av.codecs_available` that PyAV opens as an encoder of the H.264 codec with the same
-    name and that is in the settings table below (`SETTINGS`), sorted, with no `h264_qsv` on Linux. The name `h264`
+    name and that is in the settings table below (`SETTINGS`), sorted, with no `h264_qsv` on a system that is not Windows. The name `h264`
     is the decoder; its encoder is
     `libx264`. The PyAV 19.0.2 wheel gives `h264_amf`, `h264_d3d12va`, `h264_mf`, `h264_nvenc`, `h264_qsv` and
     `libx264` on Windows x86_64 [M ADR-G01A]. The study gives `h264_nvenc`, `h264_qsv`, `h264_amf` and `libx264` on
     Linux x86_64 (no `h264_vaapi`), `libx264` on Linux aarch64, and `h264_videotoolbox` and `libx264` on macOS, each
     without `h264_v4l2m2m` [M `research/h264_study/part_bc/README.md` "Cross-platform note", commit af142c161] [NV].
   - The decode routes: `software` (the decoder `h264` with no device); each device type of the hardware
-    configurations of the decoder `h264` that is in `DECODE_DEVICES` (`cuda`, `d3d11va`, `d3d12va`, `dxva2`, `vdpau`,
+    configurations of the decoder `h264` that is in `DECODE_DEVICES` (`cuda`, `d3d11va`, `d3d12va`, `dxva2`,
     `videotoolbox`, `vulkan`) and that `av.codec.hwaccel.hwdevices_available()` also gives (a hwaccel route); and each
-    decoder of `OTHER_DECODERS` (`h264_amf`, `h264_cuvid`, `h264_qsv`; not `h264_qsv` on Linux) in the wheel (a
+    decoder of `OTHER_DECODERS` (`h264_amf`, `h264_cuvid`, `h264_qsv`; not `h264_qsv` on a system that is not Windows) in the wheel (a
     decoder route). The
     development machine gives `software`, `cuda`, `d3d11va`, `d3d12va`, `dxva2`, `h264_amf`, `h264_cuvid` and
     `h264_qsv` [M ADR-G01A].
@@ -2121,8 +2123,8 @@ no row, because no one has shown that its open is safe for a camera.
   The run then goes on; the limit does not stop the run. Thus the rows take at most 180 s; the kill does not wait.
 - **The device.** A row names the encoder or the route, never the GPU, because skellycam writes no `host.gpus`
   (3.10 item 5). The name gives the API of a vendor: NVENC and CUDA (NVIDIA), QSV (Intel), AMF (AMD) and
-  VideoToolbox (Apple). `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va` and `dxva2` (Windows), and `vdpau` and
-  `vulkan` (Linux; `vulkan` also on Windows) are APIs of the OS or of a group of vendors: the
+  VideoToolbox (Apple). `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va` and `dxva2` (Windows), and
+  `vulkan` (Linux and Windows) are APIs of the OS or of a group of vendors: the
   OS or the driver picks the GPU. On the
   development machine D3D12 and Media Foundation picked the RTX 3070, not the Intel GPU
   [M `research/skellycam_recording/recording_upgrade/results/gpu_encode/FINDINGS.md` 2.2, commit e2b4d569a]; on each
@@ -6792,7 +6794,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-551 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_encoders()` with the fake openers of `h264_child_fakes.py`: an encoder that hangs (a limit of 10 s), one that ends its process with code 3, one that raises; then the real `libx264`. | The hang gives `failure` `timed-out`, the end `crashed` with `exit_code` 3, the raise the class name; a new child goes on with the next encoder; `libx264` works with 30 key frames, and its two post-hoc answers have no failure. No child is left. |
 | T-CERT-552 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_streams()` with fake openers and 3 children: an encoder that keeps up; an open that raises; an encoder that hangs in the window, with a limit of 2 s. | `opened` 3, and `streams_kept` and `streams_sustained` 3 with `held` 0 at `@30` and `@60`; `opened` 0 with the class name; the hang: `streams_kept` and `streams_sustained` 0, `failure` `timed-out`, and no window `@60`. No child is left. |
 | T-CERT-553 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). The real `check_h264_decode(["software"])`. | The route works: 60 frames, `frames_differ` 0; the step answer has no failure and `streams_tested` of at least 1. No child is left. |
-| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `qsv` and `vaapi`, with `platform.system()` faked to `Linux` and to `Windows`. | The encoders are `h264_nvenc` and `libx264`; the routes are `software`, `cuda` and `h264_cuvid`. No `h264_v4l2m2m`, `drm`, `v4l2request` or `vaapi`. On Linux the second wheel gives `libx264` and `software`, `cuda`, `h264_cuvid`; on Windows it gives `h264_qsv`, `libx264` and `software`, `cuda`, `h264_cuvid`, `h264_qsv`. |
+| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `qsv`, `vaapi` and `vdpau`, with `platform.system()` faked to `Linux`, `FreeBSD` and `Windows`. | The encoders are `h264_nvenc` and `libx264`; the routes are `software`, `cuda` and `h264_cuvid`. No `h264_v4l2m2m`, `drm`, `v4l2request`, `vaapi` or `vdpau`. On Linux and on FreeBSD the second wheel gives `libx264` and `software`, `cuda`, `h264_cuvid`; on Windows it gives `h264_qsv`, `libx264` and `software`, `cuda`, `h264_cuvid`, `h264_qsv`. |
 | T-CERT-555 | 3 OS, a full run with one fake camera and fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The fake encode call takes 3 s; the camera session has a limit of 60 s. | The session starts with more than 58.5 s of its limit; the H.264 call comes after the end of the session; each H.264 row comes after each row of the camera in `checks`. |
 | T-CERT-556 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). A full run with no camera whose only encoder is the fake that hangs; a cancel 1 s after its child started. Also (`test_certify_h264.py`) the encode and the decode call after `Children.kill()`. | The encode row is `not-run` `cancelled`, and no child is left 2 s after the run returned. The calls after the kill start no child and give no answer, and a new child entry has `kill` set. |
 | T-CERT-557 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A limit of 1 s for the H.264 rows, and a fake stream test that waits. | The encode rows of the encoder keep their results; its three stream rows are `record-only` `timed-out`; the decode rows are `not-run` `codec-time-up`; the run returns within 4 s. |
@@ -7670,8 +7672,9 @@ Each item is word for word. An item that names another source came from that sou
   example on a Raspberry Pi), and each encoder or decoder of the wheel that is not on the lists of 3.6.2
   (`h264_vulkan`, `h264_rkmpp`, `h264_mediacodec`): the open of V4L2 M2M opens each `/dev/video*` node, cameras too
   [@ffmpegV4l2M2m], and no one has shown the others safe. A V4L2 M2M row needs a device path of a codec node that the
-  run checks is not a camera. Also `vaapi`, `h264_vaapi`, and `h264_qsv` on Linux (encoder and decoder): libva loads
-  a VA driver, and a VA driver can open a video node [@libvaV4l2Request]. They wait until a way to show that the VA
+  run checks is not a camera. Also `vaapi`, `h264_vaapi`, and `h264_qsv` on each system that is not Windows (encoder and
+  decoder), and `vdpau`: libva loads a VA driver, and a VA driver can open a video node [@libvaV4l2Request];
+  `libvdpau-va-gl` uses VA-API [NV]. They wait until a way to show that the VA
   driver is a GPU driver is specified.
 
 ### 23.2 Not verified
@@ -7703,7 +7706,7 @@ Each item is word for word. An item that names another source came from that sou
 - **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): Windows Server
   `os.label` `Windows 2025Server 24H2` [NV].
 - The H.264 codec checks of 3.6.2 on each system other than the development machine, until a full report of
-  that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, VDPAU, Vulkan, NVENC on
+  that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, Vulkan, NVENC on
   Linux, the option names of each row of the table that has [NV], and the GPU that a route of the
   OS picks. Also: that the routes of 3.6.2 whose safety comes from their API open no video node; the `held` of a
   stream child against the `held` of a live take; the decode and long-GOP numbers with camera footage; and whether

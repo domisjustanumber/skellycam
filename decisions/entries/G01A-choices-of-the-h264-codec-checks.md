@@ -15,8 +15,8 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 2. **The level.** `full` only.
 3. **The results.** `record-only`, or `not-run` with a reason; no pass rule, gate, summary item or `module`.
 4. **The candidates.** From the PyAV wheel at run time, and only names on the lists of 3.6.2 (`SETTINGS`,
-   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm`, `v4l2request`, `vaapi` or `h264_vaapi`, and
-   no `h264_qsv` on Linux (a choice of the supervisor).
+   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm`, `v4l2request`, `vaapi`, `h264_vaapi` or
+   `vdpau`, and no `h264_qsv` on a system that is not Windows (choices of the supervisor).
 5. **The settings.** The table of 3.6.2; `max_b_frames` 0; long-GOP `gop_size` 30; `libx264` with `sc_threshold` 0.
 6. **The frames and the caps.** 1080p only. A new noise of 3 in each frame. 30 frames for the encode row, 60 for each
    post-hoc mode, window and clip; 16 stream children; at most 1 late frame; the decode ladder 1 to 16.
@@ -38,8 +38,8 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 - Item 2: quick has 30 s for the cameras (4.1), and the product uses no H.264 code.
 - Item 3: a `fail` of a route that the product does not use would block nothing and would mislead.
 - Item 4: a fixed list for each OS goes out of date with each wheel. The open of V4L2 M2M opens each
-  `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened. On Linux libva loads a
-  VA driver that can open a video node (3.6.2); Quick Sync there goes through libva.
+  `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened. Off Windows libva loads a
+  VA driver that can open a video node (3.6.2); Quick Sync and `libvdpau-va-gl` there go through libva.
 - Item 6: with one noise in all frames each P-frame was a copy, and the decode and long-GOP numbers were too good.
   With a noise of 8, NVENC was limited by the bit rate (Evidence 2).
 - Item 7: NVENC gained nothing from more threads of one process (Evidence 1.4). `h264_mf` held 0 frames in one run
