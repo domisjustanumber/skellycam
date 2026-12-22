@@ -552,8 +552,9 @@ def _h264_candidates(level) -> tuple:
     from skellycam.core.camera.capture import codec_check
 
     try:
-        dropped = codec_check.h264_va_skipped()
-        return (tuple(codec_check.h264_encoders()), tuple(codec_check.h264_decode_routes()),
+        rule = codec_check.va_rule()  # one answer for the three lists: a node that comes later cannot split them
+        dropped = codec_check.h264_va_skipped(rule)
+        return (tuple(codec_check.h264_encoders(rule)), tuple(codec_check.h264_decode_routes(rule)),
                 (tuple(dropped[0]), tuple(dropped[1])))
     except Exception as error:  # a wheel that cannot list its codecs gives no H.264 row, not a failed plan
         logger.warning(f"certify: the H.264 codecs could not be listed ({type(error).__name__})")

@@ -11,6 +11,7 @@ import hashlib
 import multiprocessing
 import os
 import platform
+import stat
 import threading
 import time
 from fractions import Fraction
@@ -81,17 +82,17 @@ def _at_secure():
 def _secure_mode() -> bool:
     if os.geteuid() != os.getuid() or os.getegid() != os.getgid():  # the fallback of libva without glibc
         return True
-    if platform.system() == "Darwin":  # no `secure_getenv` in its C library: libva looks only at the ids
+    if platform.system() == "Darwin":  # [NV] libva uses its own fallback there (3.6.2)
         return False
     return _at_secure() is not False
 
 
-def _char_device(path: str) -> tuple:  # stub of round 6: the test comes first
-    raise OSError(path)
-
-
-def va_rule() -> tuple:  # stub of round 6
-    return va_driver_known(), va_driver_known(by_nodes=False)
+def _char_device(path: str) -> tuple:
+    """(major, minor) of a character device, from `stat`: no open."""
+    info = os.stat(path)
+    if not stat.S_ISCHR(info.st_mode):
+        raise OSError(f"{path} is not a character device")
+    return os.major(info.st_rdev), os.minor(info.st_rdev)
 
 
 def _render_nodes() -> list:
@@ -100,11 +101,14 @@ def _render_nodes() -> list:
 
 
 def _kernel_driver(node: int) -> str:
-    return os.path.basename(os.readlink(os.path.join(SYS_DRM, f"renderD{node}", "device", "driver")))
+    """By the device number, not by the name: in a container `/sys/class/drm/renderD<n>` can be another device."""
+    major, minor = _char_device(os.path.join(DEV_DRI, f"renderD{node}"))
+    return os.path.basename(os.readlink(os.path.join(SYS_DEV_CHAR, f"{major}:{minor}", "device", "driver")))
 
 
 def _nodes_known() -> bool:
-    """FFmpeg takes the first node that it can open, so each node that exists must have a listed driver."""
+    """FFmpeg skips a missing node, a `vgem` node and a node whose `drmGetVersion` fails, and uses the next one, so
+    each node that exists must have a listed driver. A node that does not open stops FFmpeg with no driver (3.6.2)."""
     try:
         nodes = _render_nodes()
         return bool(nodes) and all(_kernel_driver(n) in KNOWN_KERNEL_DRIVERS for n in nodes)
@@ -112,23 +116,25 @@ def _nodes_known() -> bool:
         return False
 
 
-def va_driver_known(by_nodes: bool = True) -> bool:
-    """3.6.2 the VA driver rule, decided before each libva call: the driver init is the step that can open a video node.
-    A set `LIBVA_DRIVER_NAME` wins, as in libva; with no name libva takes the name of the kernel driver of the node."""
-    if _secure_mode():
-        return False
+def va_rule() -> tuple[bool, bool]:
+    """3.6.2 the VA driver rule, one answer for one plan: (for `vaapi`, `h264_vaapi` and `h264_qsv`, for `vdpau`). A set
+    `LIBVA_DRIVER_NAME` wins, as in libva; with no name libva takes the name of the kernel driver of the node, and
+    `vdpau` needs a listed name. Not used on Windows."""
+    if platform.system() == "Windows" or _secure_mode():
+        return False, False
     name = os.environ.get("LIBVA_DRIVER_NAME")
     if name is not None:
-        return name in KNOWN_VA_DRIVERS
-    return by_nodes and _nodes_known()
+        return name in KNOWN_VA_DRIVERS, name in KNOWN_VA_DRIVERS
+    return _nodes_known(), False
 
 
-def _va_split(names: list) -> tuple[list, list]:
-    """(the candidates, the VA names of the wheel that the VA driver rule drops). `vdpau` only by a listed name: the
-    rule does not decide its VDPAU back end."""
+def _va_split(names: list, rule=None) -> tuple[list, list]:
+    """(the candidates, the VA names of the wheel that the VA driver rule drops). `rule`: an answer of `va_rule()`."""
     if platform.system() == "Windows":
         return [n for n in names if n not in NOT_ON_WINDOWS], []
-    dropped = [n for n in names if n in VA_NAMES and not va_driver_known(by_nodes=n != "vdpau")]
+    if rule is None and any(n in VA_NAMES for n in names):
+        rule = va_rule()
+    dropped = [n for n in names if n in VA_NAMES and not rule[n == "vdpau"]]
     return [n for n in names if n not in dropped], dropped
 
 
@@ -163,9 +169,9 @@ def _wheel_encoders() -> list:
     return [c.name for c in _h264_codecs("w") if c.name in SETTINGS]
 
 
-def h264_encoders() -> list:
+def h264_encoders(rule=None) -> list:
     """The encoders of the wheel that are in the table of 3.6.2 and pass the VA driver rule: no device call."""
-    return _va_split(_wheel_encoders())[0]
+    return _va_split(_wheel_encoders(), rule)[0]
 
 
 def _device_types() -> set:
@@ -185,15 +191,18 @@ def _wheel_routes() -> list:
     return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS]
 
 
-def h264_decode_routes() -> list:
+def h264_decode_routes(rule=None) -> list:
     """`software`, the device types of `DECODE_DEVICES` that the decoder `h264` has and this FFmpeg can make, and the
     other H.264 decoders of `OTHER_DECODERS` that the wheel has; each passes the VA driver rule."""
-    return _va_split(_wheel_routes())[0]
+    return _va_split(_wheel_routes(), rule)[0]
 
 
-def h264_va_skipped() -> tuple:
+def h264_va_skipped(rule=None) -> tuple:
     """(the encoders, the routes) of the wheel that the VA driver rule drops: they get `not-run` rows (3.6.2)."""
-    return _va_split(_wheel_encoders())[1], _va_split(_wheel_routes())[1]
+    encoders, routes = _wheel_encoders(), _wheel_routes()
+    if rule is None and any(n in VA_NAMES for n in encoders + routes):
+        rule = va_rule()
+    return _va_split(encoders, rule)[1], _va_split(routes, rule)[1]
 
 
 class H264Encoder:

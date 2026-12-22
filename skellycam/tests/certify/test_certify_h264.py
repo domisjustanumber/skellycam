@@ -74,6 +74,7 @@ def va_wheel(monkeypatch):
              "r": [fake_codec("h264"), fake_codec("h264_cuvid"), fake_codec("h264_qsv")]}
     monkeypatch.setattr(codec, "_h264_codecs", lambda mode: wheel[mode])
     monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "qsv", "vaapi", "vdpau"})
+    monkeypatch.setattr(codec, "va_rule", REAL_RULE)  # the certify fixture fakes it
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("cuda", "vaapi", "vdpau", "drm")))
 
     def lists(system, name, ids=(1000, 1000, 1000, 1000), secure=False, nodes=None):
