@@ -6,6 +6,7 @@ The product uses no H.264 code today, so certify only records these answers. Eac
 functions) and `bounded`, so that each of the stream children starts fast.
 """
 
+import contextlib
 import hashlib
 import multiprocessing
 import threading
@@ -22,18 +23,23 @@ ENCODE_FRAMES, POSTHOC_FRAMES, WINDOW_FRAMES, CLIP_FRAMES = 30, 60, 60, 60
 LONG_GOP = 30
 POOL, STREAM_POOL = 8, 2
 WARM_UP_FRAMES = 5  # before each window: the first frames of a new encoder are slow
+WARM_UP_MAX = 32  # the warm-up goes on until the first packet, to measure `held` in the stream child
 NOISE_SD = 3  # not 8 as the JPEG rate rows: NVENC slows with the bit rate (3.6.2), 8 gives about 670 KiB a frame
-STREAM_CAP = 16  # a cap, not a search: the NVENC limit of a GeForce card is 12
+STREAM_CAP = 16  # the most sessions: the NVENC limit of a GeForce card is 12
+SEARCH_ROUNDS = 4  # the most windows at each rate in the search for the streams that keep up
 LATE_MAX = 1  # `h264_late_max`, as `quick_sync_late_max`: not calibrated
 H264_LIMIT_S = 20.0  # the limit of each message of a child
-START_WAIT_S = 15.0  # the most time that a stream child waits for the common start
+START_WAIT_S = 15.0  # the most time that the streams get to open, or to be ready for a window
+POLL_S = 0.002  # a stream child looks at the shared plan this often
 LADDER, STEP_TICKS, STEP_STOP_S = (1, 2, 4, 8, 16), 20, 2.0
 HARDWARE_CAPS = (1 << 18) | (1 << 19)  # AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID
 
-# The table of 3.6.2: (all-intra `gop_size`, constant-quality options). NVENC refuses `gop_size` 1 at the open (K4);
+# The table of 3.6.2 is also the list of the encoders that can be candidates: a name that is not in it is never opened.
+# `h264_v4l2m2m` must never be in it: its open (`ff_v4l2_m2m_codec_init`) opens each `/dev/video*` node, cameras too.
+# (all-intra `gop_size`, constant-quality options). NVENC refuses `gop_size` 1 at the open (K4);
 # AMF turns the IDR off with 0 (A8); VideoToolbox ignores 0 (P5).
 SETTINGS = {
-    "libx264": (1, {"crf": "23", "preset": "veryfast"}),
+    "libx264": (1, {"crf": "23", "preset": "veryfast", "sc_threshold": "0"}),  # no scene cut: a new noise each frame
     "h264_nvenc": (0, {"rc": "constqp", "qp": "23", "i_qfactor": "1", "i_qoffset": "0"}),
     "h264_qsv": (1, {"flags": "+qscale", "global_quality": "2714", "i_qfactor": "1", "i_qoffset": "0"}),
     "h264_amf": (1, {"rc": "cqp", "qp_i": "23", "qp_p": "23"}),
@@ -42,6 +48,10 @@ SETTINGS = {
     "h264_videotoolbox": (1, {"flags": "+qscale", "global_quality": "8850"}),
     "h264_vaapi": (1, {"rc_mode": "CQP", "qp": "23"}),
 }
+# The device types of the decoder `h264` that open only a GPU node, a GPU library or a display (FFmpeg source,
+# `h264dec.c` and the `hwcontext_*.c` files); not `drm` or `v4l2request`, which can find a video node
+DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vaapi", "vdpau", "videotoolbox", "vulkan")
+OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h264_rkmpp`, `h264_mediacodec`
 
 
 def settings(name: str) -> tuple[int, dict]:
@@ -50,11 +60,11 @@ def settings(name: str) -> tuple[int, dict]:
 
 
 def frame_pool(count: int, width: int = WIDTH, height: int = HEIGHT) -> list:
-    """NV12 frames: a horizontal ramp of 16 to 235 with a fixed noise; frame k is frame 0 moved right by 8 k pixels."""
-    rng = np.random.default_rng(0)
-    base = np.clip(np.linspace(16, 235, width)[None, :] + rng.normal(0, NOISE_SD, (height * 3 // 2, width)), 16, 235)
-    base = base.astype(np.uint8)
-    return [np.roll(base, 8 * k, axis=1) for k in range(count)]
+    """NV12 frames: a horizontal ramp of 16 to 235 that moves right by 8 pixels a frame, and a new noise in each frame,
+    as the sensor noise of a camera: a P-frame cannot copy the frame before it."""
+    rng, ramp = np.random.default_rng(0), np.linspace(16, 235, width)
+    return [np.clip(np.roll(ramp, 8 * k)[None, :] + rng.normal(0, NOISE_SD, (height * 3 // 2, width)), 16, 235)
+            .astype(np.uint8) for k in range(count)]
 
 
 def _h264_codecs(mode: str) -> list:
@@ -72,9 +82,8 @@ def _h264_codecs(mode: str) -> list:
 
 
 def h264_encoders() -> list:
-    """The candidate encoders of the wheel: no device call."""
-    return [c.name for c in _h264_codecs("w")
-            if "nv12" in [f.name for f in c.video_formats or ()] or c.hardware_configs]
+    """The encoders of the wheel that are in the table of 3.6.2: no device call."""
+    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS]
 
 
 def _device_types() -> set:
@@ -84,15 +93,16 @@ def _device_types() -> set:
 
 
 def h264_decode_routes() -> list:
-    """`software`, the device types of the decoder `h264` that this FFmpeg can make, and the other H.264 decoders."""
+    """`software`, the device types of `DECODE_DEVICES` that the decoder `h264` has and this FFmpeg can make, and the
+    other H.264 decoders of `OTHER_DECODERS` that the wheel has."""
     import av
 
     devices, routes = _device_types(), ["software"]
     for config in av.Codec("h264", "r").hardware_configs:
         kind = config.device_type.name
-        if kind in devices and kind not in routes:
+        if kind in DECODE_DEVICES and kind in devices and kind not in routes:
             routes.append(kind)
-    return routes + [c.name for c in _h264_codecs("r") if c.name != "h264"]
+    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS]
 
 
 class H264Encoder:
@@ -205,13 +215,49 @@ def _encoders_in_child(names, posthoc, opener, sender) -> None:
     sender.send(("ok", results))
 
 
-def _each_in_child(stage, target, items, args, lost, *, limit_s, ignore_ctrl_c, stop) -> tuple[dict, str | None]:
+class Children:
+    """The `times` of each bounded child of the H.264 rows, so that certify can kill each one at a stop and at the end
+    of the rows (certify.md 9.3.1), and read the results that the children sent before a stop."""
+
+    def __init__(self):
+        self._lock, self._all, self._done, self.killed = threading.Lock(), [], {}, False
+
+    def new(self, stage: str) -> dict:
+        with self._lock:  # a child that starts after `kill` is killed at its start (`times["kill"]`)
+            times = {"stage": stage, "kill": self.killed}
+            self._all.append(times)
+        return times
+
+    def done(self, stage: str) -> dict:
+        return self._done.setdefault(stage, {})
+
+    def partial(self, stage: str) -> dict:
+        """The results of a stage so far: the last message `alive` of each child, and the items that a child lost."""
+        out = {}
+        for times in [t for t in list(self._all) if t["stage"] == stage]:
+            if isinstance(times.get("alive"), dict):
+                out.update(times["alive"])
+        return out | self.done(stage)
+
+    def kill(self) -> None:
+        with self._lock:
+            self.killed = True
+            every = list(self._all)
+        for times in every:
+            times["kill"] = True
+            child = times.get("child")
+            if child is not None:
+                with contextlib.suppress(Exception):  # a child that ended or did not start
+                    child.kill()
+
+
+def _each_in_child(stage, target, items, args, lost, *, limit_s, ignore_ctrl_c, stop, children) -> tuple[dict, str | None]:
     """`target(items, *args, sender)` in bounded children. A hang or a crash gives `lost(failure, exit_code)` to the
     item of that time, and a new child goes on with the next item. Returns (results, the class name of an error of
     the child, or None)."""
-    results, todo = {}, list(items)
+    results, todo = children.done(stage), list(items)
     while todo and not (stop and stop()):
-        times = {}
+        times = children.new(stage)
         try:
             kind, value = capture_bounded.in_child(stage, f"the {stage} process", target, (tuple(todo), *args),
                                                    limit_s=limit_s, name=f"skellycam {stage}", times=times,
@@ -219,27 +265,29 @@ def _each_in_child(stage, target, items, args, lost, *, limit_s, ignore_ctrl_c, 
         except CaptureFailure as error:
             results.update(times.get("alive") or {})
             todo = [item for item in todo if item not in results]
-            if todo:
+            if todo and not times["kill"]:
                 failure = "timed-out" if error.code == "hung" else "crashed"
                 results[todo.pop(0)] = lost(failure, getattr(error, "exit_code", None))
             continue
         except Exception as error:  # the child did not start, or its answer is not a result
-            return results, type(error).__name__
+            return dict(results), type(error).__name__
         if kind != "ok":
-            return results, value
+            results.update(times.get("alive") or {})
+            return dict(results), value
         results.update(value)
         break
-    return results, None
+    return dict(results), None
 
 
 def check_h264_encoders(names, *, posthoc: bool = True, limit_s: float = H264_LIMIT_S, opener=None,
-                        ignore_ctrl_c: bool = False, stop=None) -> dict:
+                        ignore_ctrl_c: bool = False, stop=None, children=None) -> dict:
     """{name: {"encode": numbers, "posthoc": {"intra": numbers, "long-gop": numbers} or None}}, in the order of
     `names`. Never raises an `Exception`; opens no camera and writes no file."""
     def lost(failure, exit_code):
         return dict(encode=dict(ENCODE_EMPTY, failure=failure, exit_code=exit_code), posthoc=None)
     results, error = _each_in_child("h264 encode", _encoders_in_child, names, (posthoc, opener), lost,
-                                    limit_s=limit_s, ignore_ctrl_c=ignore_ctrl_c, stop=stop)
+                                    limit_s=limit_s, ignore_ctrl_c=ignore_ctrl_c, stop=stop,
+                                    children=children or Children())
     if error:
         results.update({name: lost(error, None) for name in names if name not in results})
     return {name: results[name] for name in names if name in results}
@@ -274,122 +322,166 @@ def paced_window(encoder, frames, rate, held, count, *, pending=0, clock=time.pe
                 latencies_ms=[round((out_at[k] - t0 - k * period) * 1e3, 2) for k in range(min(count, len(out_at)))])
 
 
-def _wait_start(event, state, sender) -> bool:
-    """Wait for the common start; a message `alive` each second keeps the child inside its limit."""
-    deadline = time.monotonic() + START_WAIT_S
-    sender.send(("alive", state))
-    while not event.wait(1.0):
-        if time.monotonic() > deadline:
-            return False
-        sender.send(("alive", state))
-    return True
+def _poll(condition, sender, state) -> None:
+    """Wait for `condition()`; a message `alive` each second keeps the child inside its limit."""
+    beat = time.monotonic()
+    while not condition():
+        time.sleep(POLL_S)
+        if time.monotonic() - beat >= 1.0:
+            sender.send(("alive", state))
+            beat = time.monotonic()
 
 
-def _warm_up(encoder, pool) -> int:
-    """Encode the warm-up frames; returns the count of them that are still in the encoder."""
-    out = sum(len(encoder.encode(pool[k % len(pool)])) for k in range(WARM_UP_FRAMES))
-    return WARM_UP_FRAMES - out
+def _warm_up(encoder, pool) -> tuple[int, int]:
+    """Encode the warm-up frames, and more until the first packet (at most `WARM_UP_MAX`). Returns (`held`: the frames
+    given before the first packet, the frames still in the encoder)."""
+    given, out, held = 0, 0, None
+    while given < WARM_UP_FRAMES or (held is None and given < WARM_UP_MAX):
+        got = len(encoder.encode(pool[given % len(pool)]))
+        if got and held is None:
+            held = given
+        given, out = given + 1, out + got
+    return (given if held is None else held), given - out
 
 
-def _stream_in_child(name, held, opener, go30, go60, sender) -> None:
-    """One stream child: open, the window `@30`, a new encoder, the window `@60`. Messages `alive` "opened", then
-    ("ready", the answer of `@30`); then ("ok", answer)."""
+def _stream_in_child(index, name, opener, plan, members, go, sender) -> None:
+    """One stream child: open (the session test), then one window for each round of `plan` (round, rate) in which
+    `members[index]` is set. A stream that is not a member holds no encoder. Messages `alive` ("opened",), then
+    ("ready", round) and ("done", round, numbers) in each round; at the round -1 ("ok", None). ("ok", class name)
+    when an open or a warm-up raises."""
     opener, pool = opener or open_h264_encoder, frame_pool(STREAM_POOL)
-    answer = dict(opened=False, failure=None, w30=None, w60=None)
     try:
         encoder = opener(name)
     except Exception as error:
-        sender.send(("ok", dict(answer, failure=type(error).__name__)))
+        sender.send(("ok", type(error).__name__))
         return
-    answer["opened"] = True
-    try:
-        pending = _warm_up(encoder, pool)
-    except Exception as error:  # counts as a stream lost in the window `@30`
-        sender.send(("ok", dict(answer, failure=type(error).__name__)))
-        return
-    if not _wait_start(go30, "opened", sender):
-        sender.send(("ok", dict(answer, failure="no-start")))
-        return
-    answer["w30"] = paced_window(encoder, pool, 30, held, WINDOW_FRAMES, pending=pending)
-    encoder = None  # one session for each stream: release it before the next open
-    try:
-        encoder = opener(name)
-        pending = _warm_up(encoder, pool)
-    except Exception as error:
-        sender.send(("ok", dict(answer, failure=type(error).__name__)))
-        return
-    if not _wait_start(go60, ("ready", answer["w30"]), sender):
-        sender.send(("ok", dict(answer, failure="no-start")))
-        return
-    answer["w60"] = paced_window(encoder, pool, 60, held, WINDOW_FRAMES, pending=pending)
-    sender.send(("ok", answer))
+    state, seen = ("opened",), 0
+    sender.send(("alive", state))
+    while True:
+        _poll(lambda: plan[0] != seen, sender, state)
+        seen, rate = plan[0], plan[1]
+        if seen < 0:
+            break
+        if not members[index]:
+            encoder = None
+            continue
+        try:
+            encoder = encoder or opener(name)  # a window flushes its encoder, so each window opens a new one
+            held, pending = _warm_up(encoder, pool)
+        except Exception as error:
+            sender.send(("ok", type(error).__name__))
+            return
+        state = ("ready", seen)
+        sender.send(("alive", state))
+        _poll(lambda: go.value == seen or plan[0] != seen, sender, state)
+        if go.value == seen:
+            state = ("done", seen, dict(paced_window(encoder, pool, rate, held, WINDOW_FRAMES, pending=pending),
+                                        held=held))
+            sender.send(("alive", state))
+        encoder = None
+    sender.send(("ok", None))
 
 
-def _release(event, slots, threads, ready) -> None:
-    deadline = time.monotonic() + START_WAIT_S
-    while time.monotonic() < deadline and not all(ready(s) or not t.is_alive() for s, t in zip(slots, threads)):
+def _until(condition, seconds, stop=None) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline and not (stop and stop()):
         time.sleep(0.01)
-    event.set()
 
 
-def check_h264_streams(name: str, held: int, *, count: int = STREAM_CAP, limit_s: float = H264_LIMIT_S, opener=None,
-                       ignore_ctrl_c: bool = False) -> dict:
+def search_streams(group, rate, run_round, stop=None) -> tuple[dict, int]:
+    """The search of 3.6.2: a window of all `group`; while a stream is late, a window of fewer streams: at most the
+    packets of the window before divided by the rate, and fewer than before. Returns (the row of the first window, the
+    largest count of streams that all kept up, or 0)."""
+    first, group = None, list(group)
+    for _ in range(SEARCH_ROUNDS):
+        if not group or (stop and stop()):
+            break
+        row, live = run_round(group, rate)
+        first = first or row
+        if row["streams_kept"] == len(group):
+            return first, len(group)
+        fewer = int(row["fps_out"] // rate) if row["fps_out"] else len(group) // 2
+        group = [i for i in group if i in live][:min(len(group) - 1, fewer)]
+    return first or window_row([], rate), 0
+
+
+def check_h264_streams(name: str, *, count: int = STREAM_CAP, limit_s: float = H264_LIMIT_S, opener=None,
+                       ignore_ctrl_c: bool = False, stop=None, children=None) -> dict:
     """The stream test of 3.6.2: `count` stream children, each its own process, as skellycam runs one process for
-    each camera. Returns `stream_rows`. Never raises an `Exception`."""
-    context = multiprocessing.get_context("spawn")  # an event of the context of the children
-    go30, go60 = context.Event(), context.Event()
-    slots = [{"times": {}} for _ in range(count)]
+    each camera. Returns {"sessions", "30", "60"}. Never raises an `Exception`."""
+    children = children or Children()
+    context = multiprocessing.get_context("spawn")  # the shared plan of the children
+    plan, members, go = context.Array("i", 2), context.Array("b", count), context.Value("i", 0)
+    slots = [dict(times=children.new("h264 stream"), end=None) for _ in range(count)]
 
-    def one(slot):
+    def one(slot, index):
         try:
             kind, value = capture_bounded.in_child("h264 stream", "an H.264 stream process", _stream_in_child,
-                                                   (name, held, opener, go30, go60), limit_s=limit_s,
+                                                   (index, name, opener, plan, members, go), limit_s=limit_s,
                                                    name="skellycam h264 stream", times=slot["times"],
                                                    ignore_ctrl_c=ignore_ctrl_c)  # certify.md 9.3.1 rule 2
-            slot["answer"] = value if kind == "ok" else dict(opened=False, failure=value, w30=None, w60=None)
+            slot["end"] = value if kind == "ok" else "crashed"
         except CaptureFailure as error:
-            state = slot["times"].get("alive")
-            slot["answer"] = dict(opened=state is not None, failure="timed-out" if error.code == "hung" else "crashed",
-                                  w30=state[1] if isinstance(state, tuple) else None, w60=None)
+            slot["end"] = "timed-out" if error.code == "hung" else "crashed"
         except Exception as error:
-            slot["answer"] = dict(opened=False, failure=type(error).__name__, w30=None, w60=None)
+            slot["end"] = type(error).__name__
 
-    threads = [threading.Thread(target=one, args=(slot,), name="certify h264 stream", daemon=True) for slot in slots]
+    threads = [threading.Thread(target=one, args=(slot, i), name="certify h264 stream", daemon=True)
+               for i, slot in enumerate(slots)]
     for thread in threads:
         thread.start()
-    _release(go30, slots, threads, lambda slot: slot["times"].get("alive") is not None)
-    _release(go60, slots, threads, lambda slot: isinstance(slot["times"].get("alive"), tuple))
-    for thread in threads:
-        thread.join()
-    return stream_rows([slot["answer"] for slot in slots])
+    state = lambda i: slots[i]["times"].get("alive")  # noqa: E731
+    live = lambda i: threads[i].is_alive()  # noqa: E731
+    _until(lambda: all(state(i) is not None or not live(i) for i in range(count)), START_WAIT_S, stop)
+    opened = [i for i in range(count) if state(i) is not None]
+    closed = [slots[i]["end"] or "timed-out" for i in range(count) if state(i) is None]
+    rounds = [0]
+
+    def run_round(group, rate):
+        rounds[0] += 1
+        r = rounds[0]
+        for i in range(count):
+            members[i] = i in group
+        plan[1], plan[0] = rate, r
+        ready = lambda i: (state(i) or ("",))[0] in ("ready", "done") and state(i)[1] == r  # noqa: E731
+        done = lambda i: (state(i) or ("",))[0] == "done" and state(i)[1] == r  # noqa: E731
+        _until(lambda: all(ready(i) or not live(i) for i in group), START_WAIT_S, stop)
+        go.value = r
+        _until(lambda: all(done(i) or not live(i) for i in group), limit_s + 2 * WINDOW_FRAMES / rate + 2, stop)
+        streams = [dict(window=state(i)[2] if done(i) else None,
+                        failure=None if done(i) else slots[i]["end"] or "timed-out") for i in group]
+        return window_row(streams, rate), [i for i in group if live(i)]
+
+    try:
+        row30, kept30 = search_streams(opened, 30, run_round, stop)
+        row60, kept60 = search_streams(opened[:kept30], 60, run_round, stop)
+    finally:
+        plan[0] = -1
+        for thread in threads:
+            thread.join(limit_s)
+    return {"sessions": dict(opened=len(opened), failure=next((f for f in closed if f), None)),
+            "30": dict(row30, streams_sustained=kept30), "60": dict(row60, streams_sustained=kept60)}
 
 
 def _percentile(values, q):
     return round(float(np.percentile(values, q)), 1) if values else None
 
 
-def _window_row(streams, key, rate) -> dict:
-    seconds, windows = WINDOW_FRAMES / rate, [c[key] for c in streams if c[key] is not None]
+def window_row(streams, rate) -> dict:
+    """The numbers of one window from its streams, each {"window": the numbers of `paced_window` or None (lost),
+    "failure"}."""
+    seconds, windows = WINDOW_FRAMES / rate, [s["window"] for s in streams if s["window"] is not None]
     latencies = [x for w in windows for x in w["latencies_ms"]]
-    failures = [c["failure"] if c[key] is None else c[key]["failure"] for c in streams]
+    failures = [s["failure"] if s["window"] is None else s["window"]["failure"] for s in streams]
     return dict(streams=len(streams), streams_kept=sum(w["late_frames"] <= LATE_MAX for w in windows),
                 late_frames=sum(w["late_frames"] for w in windows) + WINDOW_FRAMES * (len(streams) - len(windows)),
                 fps_out=round(sum(w["packets"] for w in windows) / max(w["elapsed_s"] for w in windows), 1)
                 if windows else None,
                 latency_ms_p50=_percentile(latencies, 50), latency_ms_p95=_percentile(latencies, 95),
+                held=max((w["held"] for w in windows), default=None),
                 held_max=max((w["held_max"] for w in windows), default=None),
                 cpu_cores=round(sum(w["cpu_s"] for w in windows) / seconds, 2) if windows else None,
                 failure=next((f for f in failures if f), None))
-
-
-def stream_rows(children) -> dict:
-    """The numbers of `sessions`, `@30` and `@60` from the answers of the stream children. A child that opened ran
-    the window `@30` or was lost in it; a child with an answer of `@30` ran `@60` or was lost in it."""
-    opened = [c for c in children if c["opened"]]
-    return {"sessions": dict(opened=len(opened),
-                             failure=next((c["failure"] for c in children if not c["opened"]), None)),
-            "30": _window_row(opened, "w30", 30),
-            "60": _window_row([c for c in opened if c["w30"] is not None], "w60", 60)}
 
 
 def open_decoder(route: str):
@@ -514,11 +606,11 @@ def _decode_in_child(routes, step, sender) -> None:
 
 
 def check_h264_decode(routes, *, step: bool = True, limit_s: float = H264_LIMIT_S, ignore_ctrl_c: bool = False,
-                      stop=None) -> dict:
+                      stop=None, children=None) -> dict:
     """{"clip_failure": None or a class name, "routes": {route: {"decode": numbers, "step": numbers or None}}}.
     Never raises an `Exception`; opens no camera and writes no file."""
     def lost(failure, exit_code):
         return dict(decode=dict(DECODE_EMPTY, failure=failure, exit_code=exit_code), step=None)
     results, error = _each_in_child("h264 decode", _decode_in_child, routes, (step,), lost, limit_s=limit_s,
-                                    ignore_ctrl_c=ignore_ctrl_c, stop=stop)
+                                    ignore_ctrl_c=ignore_ctrl_c, stop=stop, children=children or Children())
     return dict(clip_failure=error, routes={route: results[route] for route in routes if route in results})

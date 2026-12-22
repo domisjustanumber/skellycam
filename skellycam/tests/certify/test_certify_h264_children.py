@@ -41,17 +41,19 @@ def test_t_cert_551_the_encode_child_goes_on_after_a_hang_a_crash_and_a_raise():
 def test_t_cert_552_the_stream_children():
     """T-CERT-552: 3 children that keep up, 3 whose open raises, 3 that hang in the window `@30`."""
     before = descendants()
-    up = REAL_STREAMS("fake_keeps_up", 0, count=3, opener=h264_child_fakes.opener)
+    up = REAL_STREAMS("fake_keeps_up", count=3, opener=h264_child_fakes.opener)
     assert up["sessions"] == dict(opened=3, failure=None), up
-    assert (up["30"]["streams"], up["30"]["streams_kept"], up["30"]["failure"]) == (3, 3, None), up
-    assert (up["60"]["streams"], up["60"]["streams_kept"], up["60"]["failure"]) == (3, 3, None), up
-    raised = REAL_STREAMS("fake_raises", 0, count=3, opener=h264_child_fakes.opener)
+    for rate in ("30", "60"):
+        row = up[rate]
+        assert (row["streams"], row["streams_kept"], row["streams_sustained"], row["failure"]) == (3, 3, 3, None), up
+        assert row["held"] == 0, up
+    raised = REAL_STREAMS("fake_raises", count=3, opener=h264_child_fakes.opener)
     assert raised["sessions"] == dict(opened=0, failure="RuntimeError"), raised
     assert raised["30"]["streams"] == 0 and raised["60"]["streams"] == 0, raised
-    hung = REAL_STREAMS("fake_hangs_in_window", 0, count=3, limit_s=2.0, opener=h264_child_fakes.opener)
+    hung = REAL_STREAMS("fake_hangs_in_window", count=3, limit_s=2.0, opener=h264_child_fakes.opener)
     assert hung["sessions"]["opened"] == 3, hung
     assert (hung["30"]["streams"], hung["30"]["streams_kept"], hung["30"]["failure"]) == (3, 0, "timed-out"), hung
-    assert hung["60"]["streams"] == 0, hung
+    assert hung["30"]["streams_sustained"] == 0 and hung["60"]["streams"] == 0, hung
     assert_no_new_child(before)
 
 

@@ -74,7 +74,7 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
 def test_t_cert_544_the_settings_and_the_frame_pool():
     """T-CERT-544: the table of 3.6.2, and the frames of the pool."""
     codec = product(CODEC)
-    assert codec.settings("libx264") == (1, {"crf": "23", "preset": "veryfast"})
+    assert codec.settings("libx264") == (1, {"crf": "23", "preset": "veryfast", "sc_threshold": "0"})
     assert codec.settings("h264_nvenc") == (0, {"rc": "constqp", "qp": "23", "i_qfactor": "1", "i_qoffset": "0"})
     assert codec.settings("h264_qsv") == (1, {"flags": "+qscale", "global_quality": "2714", "i_qfactor": "1",
                                               "i_qoffset": "0"})
@@ -88,8 +88,10 @@ def test_t_cert_544_the_settings_and_the_frame_pool():
     pool = codec.frame_pool(3)
     assert len(pool) == 3 and all(f.shape == (1620, 1920) and f.dtype == np.uint8 for f in pool)
     assert all(f.min() >= 16 and f.max() <= 235 for f in pool)
-    for k, frame in enumerate(pool):
-        assert np.array_equal(frame, np.roll(pool[0], 8 * k, axis=1)), k
+    for k, frame in enumerate(pool[1:], 1):  # each frame its own noise: no frame is the one before it moved
+        moved = np.roll(pool[k - 1], 8, axis=1).astype(int)
+        assert np.abs(frame.astype(int) - moved).mean() > codec.NOISE_SD, k
+        assert abs(float(frame.mean(axis=0)[8 * k + 200]) - float(pool[0].mean(axis=0)[200])) < 1.5, k
 
 
 class Clock:
@@ -197,42 +199,74 @@ def test_t_cert_546_the_decode_ladder():
     assert raised["failure"] == "ValueError" and raised["streams_tested"] is None, raised
 
 
-def child(opened=True, failure=None, w30=None, w60=None):
-    return dict(opened=opened, failure=failure, w30=w30, w60=w60)
+def kept(late=0, packets=60, elapsed_s=2.0, held=1):
+    return dict(late_frames=late, packets=packets, held_max=1, held=held, latencies_ms=[5.0] * packets, cpu_s=0.5,
+                failure=None, elapsed_s=elapsed_s)
 
 
-def kept(late=0, packets=60, elapsed_s=2.0):
-    return dict(late_frames=late, packets=packets, held_max=1, latencies_ms=[5.0] * packets, cpu_s=0.5, failure=None,
-                elapsed_s=elapsed_s)
+def test_t_cert_547_the_window_row():
+    """T-CERT-547: four streams of one window: kept up, late, lost with a hang, kept up with a held frame more."""
+    streams = [dict(window=kept(), failure=None), dict(window=kept(late=4, elapsed_s=1.5), failure=None),
+               dict(window=None, failure="timed-out"), dict(window=kept(held=3), failure=None)]
+    row = product(CODEC).window_row(streams, 30)
+    assert (row["streams"], row["streams_kept"], row["late_frames"], row["failure"]) == (4, 2, 4 + 60, "timed-out"), row
+    assert row["fps_out"] == pytest.approx(180 / 2.0) and row["latency_ms_p50"] == 5.0, row
+    assert (row["held"], row["held_max"]) == (3, 1) and row["cpu_cores"] == pytest.approx(1.5 / 2.0), row
+    empty = product(CODEC).window_row([], 60)
+    assert (empty["streams"], empty["streams_kept"], empty["fps_out"], empty["failure"]) == (0, 0, None, None), empty
 
 
-def test_t_cert_547_the_stream_rows():
-    """T-CERT-547: six children: kept up, late, open raised, lost before the open, lost at @30, lost at @60."""
-    children = [child(w30=kept(), w60=kept(elapsed_s=0.9)), child(w30=kept(late=4), w60=kept(late=9, elapsed_s=1.0)),
-                child(opened=False, failure="RuntimeError"), child(opened=False, failure="timed-out"),
-                child(failure="timed-out"), child(w30=kept(elapsed_s=1.5), failure="crashed")]
-    rows = product(CODEC).stream_rows(children)
-    assert rows["sessions"] == dict(opened=4, failure="RuntimeError"), rows
-    assert rows["30"]["streams"] == 4 and rows["30"]["streams_kept"] == 2, rows
-    assert rows["30"]["late_frames"] == 4 + 60 and rows["30"]["failure"] == "timed-out", rows
-    assert rows["60"]["streams"] == 3 and rows["60"]["streams_kept"] == 1, rows
-    assert rows["60"]["late_frames"] == 9 + 60 and rows["60"]["failure"] == "crashed", rows
-    assert rows["30"]["fps_out"] == pytest.approx(180 / 2.0) and rows["60"]["fps_out"] == pytest.approx(120 / 1.0)
-    assert rows["30"]["latency_ms_p50"] == 5.0 and rows["30"]["held_max"] == 1, rows
-    assert rows["30"]["cpu_cores"] == pytest.approx(1.5 / 2.0), rows
+def capacity_rounds(fps_limit, lost=()):
+    """A fake `run_round`: the encoder gives at most `fps_limit` frames a second over all streams; a stream of `lost`
+    is lost in the first window."""
+    groups = []
+
+    def run_round(group, rate):
+        groups.append(list(group))
+        dead = set(lost) if len(groups) == 1 else set()
+        each = min(rate, fps_limit / (len(group) - len(dead & set(group))))
+        streams = [dict(window=None, failure="crashed") if i in dead else
+                   dict(window=kept(late=0 if each >= rate else 60, packets=60, elapsed_s=60 / each), failure=None)
+                   for i in group]
+        return product(CODEC).window_row(streams, rate), [i for i in group if i not in dead]
+    return run_round, groups
+
+
+def test_t_cert_559_the_search_for_the_streams_that_keep_up():
+    """T-CERT-559: the search of 3.6.2 (S4a): all streams, then at most the frames a second over the rate; and the
+    `held` that a stream measures itself in its warm-up (S4d)."""
+    codec = product(CODEC)
+    run_round, groups = capacity_rounds(482)  # NVENC at 1080p60 [ADR-G01A]
+    row, sustained = codec.search_streams(list(range(12)), 60, run_round)
+    assert (sustained, [len(g) for g in groups]) == (8, [12, 8]), groups
+    assert (row["streams"], row["streams_kept"]) == (12, 0), row
+    run_round, groups = capacity_rounds(10_000)
+    assert codec.search_streams(list(range(16)), 30, run_round)[1] == 16 and len(groups) == 1
+    run_round, groups = capacity_rounds(1)
+    assert codec.search_streams(list(range(16)), 30, run_round)[1] == 0 and len(groups) == 1  # 1 fps: no round of 0
+    run_round, groups = capacity_rounds(482, lost=(0, 1))
+    row, sustained = codec.search_streams(list(range(12)), 60, run_round)
+    assert sustained == 8 and 0 not in groups[1] and 1 not in groups[1] and row["failure"] == "crashed", groups
+    assert codec.search_streams([], 60, run_round)[1] == 0
+    run_round, groups = capacity_rounds(65)  # 3 streams at 30: 65 // 30 = 2 then ... at most SEARCH_ROUNDS windows
+    assert codec.search_streams(list(range(3)), 30, run_round)[1] == 2 and len(groups) == 2
+    clock = Clock()
+    assert codec._warm_up(FakeEncoder(clock, held=2), [np.zeros(1)]) == (2, 2)
+    assert codec._warm_up(FakeEncoder(clock, held=16), [np.zeros(1)]) == (16, 16)
+    assert codec._warm_up(FakeEncoder(clock, held=40), [np.zeros(1)]) == (codec.WARM_UP_MAX, codec.WARM_UP_MAX)
 
 
 @pytest.mark.parametrize("name", ["media-foundation", "v4l2", "avfoundation"])
 def test_t_cert_548_the_plan(monkeypatch, tmp_path, name):
-    """T-CERT-548: full lists the rows after the JPEG rate rows; quick lists none; the seconds."""
+    """T-CERT-548: full lists the rows after the cameras and the disk; quick lists none; the seconds."""
     catalog, run, codec = product(CATALOG), product(RUN), product(CODEC)
     monkeypatch.setattr(product("skellycam.core.camera.identity"), "system_backend", lambda: name)
     monkeypatch.setattr(codec, "h264_encoders", lambda: list(ENCODERS))
     monkeypatch.setattr(codec, "h264_decode_routes", lambda: list(ROUTES))
     full = run.plan("full", devices=[], checks_path=tmp_path / "c.json")
     checks = full["details"]["checks"]
-    last_jpeg = checks.index(catalog.JPEG_ENCODE_RATE[-1])
-    assert checks[last_jpeg + 1:last_jpeg + 1 + 16] == names_of(ENCODERS, ROUTES), checks
+    space = checks.index(catalog.RECORDING_SPACE)  # with no camera: no camera row and no disk row
+    assert checks[space + 1:space + 1 + 16] == names_of(ENCODERS, ROUTES), checks
     assert catalog.h264_encoder_names("x") == [
         "system:h264-encode:x", "system:h264-posthoc:x:intra", "system:h264-posthoc:x:long-gop",
         "system:h264-sessions:x", "system:h264-realtime:x@30", "system:h264-realtime:x@60"]
@@ -255,9 +289,10 @@ ENCODE_OK = dict(works=True, hardware=True, upload=False, open_ms=150.0, held=2,
 ENCODE_BAD = dict(ENCODE_OK, works=False, open_ms=None, held=None, packets=0, key_frames=0, decoded=0,
                   failure="UnknownError")
 POSTHOC = dict(seconds_per_minute=4.2, kb_per_frame=180.5, key_frames=60, failure=None)
-WINDOW = dict(streams=16, streams_kept=12, late_frames=300, fps_out=400.0, latency_ms_p50=8.0, latency_ms_p95=40.0,
-              held_max=2, cpu_cores=0.4, failure=None)
-STREAMS = {"sessions": dict(opened=12, failure="UnknownError"), "30": WINDOW, "60": dict(WINDOW, streams_kept=7)}
+WINDOW = dict(streams=12, streams_kept=12, streams_sustained=12, late_frames=0, fps_out=360.0, latency_ms_p50=8.0,
+              latency_ms_p95=40.0, held=2, held_max=2, cpu_cores=0.4, failure=None)
+STREAMS = {"sessions": dict(opened=12, failure="UnknownError"), "30": WINDOW,
+           "60": dict(WINDOW, streams_kept=0, streams_sustained=8, late_frames=300, failure="timed-out")}
 DECODE_OK = dict(works=True, hardware=False, open_ms=5.0, frames=60, frames_differ=0, fps=800.0, failure=None,
                  exit_code=None)
 DECODE_BAD = dict(DECODE_OK, works=False, frames=0, fps=None, failure="software-fallback")
@@ -276,8 +311,8 @@ def fakes(monkeypatch):
         return {name: dict(encode=ENCODE_OK, posthoc={"intra": POSTHOC, "long-gop": dict(POSTHOC, key_frames=2)})
                 if name == "h264_good" else dict(encode=ENCODE_BAD, posthoc=None) for name in names}
 
-    def streams(name, held, **kwargs):
-        calls["streams"].append((name, held))
+    def streams(name, **kwargs):
+        calls["streams"].append(name)
         if state["started"] is not None:
             state["started"].set()
             state["gate"].wait(30)
@@ -285,8 +320,8 @@ def fakes(monkeypatch):
 
     def decode(routes, **kwargs):
         calls["decode"].append(list(routes))
-        if state["clip"]:
-            return dict(clip_failure=state["clip"], routes={})
+        if state["clip"]:  # the clip of a second child failed: the routes before it keep their answers
+            return dict(clip_failure=state["clip"], routes={"software": dict(decode=DECODE_OK, step=STEP)})
         return dict(clip_failure=None, routes={r: dict(decode=DECODE_OK, step=STEP) if r == "software"
                                                else dict(decode=DECODE_BAD, step=None) for r in routes})
     monkeypatch.setattr(codec, "check_h264_encoders", encoders)
@@ -296,7 +331,7 @@ def fakes(monkeypatch):
 
 
 def without_works(numbers):
-    return {k: v for k, v in numbers.items() if k != "works"}
+    return {k: v for k, v in numbers.items() if k not in ("works", "failure", "exit_code")}
 
 
 def full_no_camera(tmp_path, **options):
@@ -305,8 +340,9 @@ def full_no_camera(tmp_path, **options):
 
 
 def test_t_cert_549_the_rows_of_a_full_run(tmp_path, fakes):
-    """T-CERT-549: `record-only` rows with the numbers of the fakes, `codec-not-working` for the rows of an encoder or
-    route that does not work, the `held` of the encode row, no summary item; then a run in which the clip raised."""
+    """T-CERT-549: `record-only` rows with the numbers of the fakes, a failure as the reason and its facts
+    (report-format.md 5.8 rules 3 and 9), `codec-not-working` for the rows of an encoder or route that does not work,
+    no summary item; then a run in which the clip of a second decode child raised."""
     calls, state = fakes
     report = full_no_camera(tmp_path)
     assert_valid(report)
@@ -315,21 +351,26 @@ def test_t_cert_549_the_rows_of_a_full_run(tmp_path, fakes):
     assert h264 == names_of(ENCODERS, ROUTES), h264
     assert not [rows[n] for n in h264 if "module" in rows[n]]
     good = {n: rows[n] for n in product(CATALOG).h264_encoder_names("h264_good")}
-    assert all(r["result"] == "record-only" and r["reason"] is None for r in good.values()), good
-    assert "works" not in good["system:h264-encode:h264_good"]["numbers"]
+    sessions, at_60 = good["system:h264-sessions:h264_good"], good["system:h264-realtime:h264_good@60"]
+    assert all(r["result"] == "record-only" for r in good.values()), good
+    assert [n for n, r in good.items() if r["reason"] is not None] == [sessions["name"], at_60["name"]], good
     assert good["system:h264-encode:h264_good"]["numbers"] == without_works(ENCODE_OK)
-    assert good["system:h264-posthoc:h264_good:intra"]["numbers"] == POSTHOC
-    assert good["system:h264-posthoc:h264_good:long-gop"]["numbers"] == dict(POSTHOC, key_frames=2)
-    assert good["system:h264-sessions:h264_good"]["numbers"] == STREAMS["sessions"]
-    assert good["system:h264-realtime:h264_good@30"]["numbers"] == WINDOW
-    assert good["system:h264-realtime:h264_good@60"]["numbers"] == dict(WINDOW, streams_kept=7)
+    assert good["system:h264-posthoc:h264_good:intra"]["numbers"] == without_works(POSTHOC)
+    assert good["system:h264-posthoc:h264_good:long-gop"]["numbers"] == without_works(dict(POSTHOC, key_frames=2))
+    assert (sessions["reason"], sessions["numbers"], sessions["facts"]) == ("raised", dict(opened=12),
+                                                                          {"error": "UnknownError"}), sessions
+    assert good["system:h264-realtime:h264_good@30"]["numbers"] == without_works(WINDOW)
+    assert (at_60["reason"], at_60["numbers"]) == ("timed-out", without_works(STREAMS["60"])), at_60
     bad = product(CATALOG).h264_encoder_names("h264_bad")
-    assert (rows[bad[0]]["result"], rows[bad[0]]["numbers"]) == ("record-only", without_works(ENCODE_BAD))
+    assert (rows[bad[0]]["result"], rows[bad[0]]["reason"], rows[bad[0]]["numbers"], rows[bad[0]]["facts"]) == (
+        "record-only", "raised", without_works(ENCODE_BAD), {"error": "UnknownError"}), rows[bad[0]]
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "codec-not-working") for n in bad[1:])
-    assert calls["streams"] == [("h264_good", 2)], calls
+    assert calls["streams"] == ["h264_good"], calls
     assert rows["system:h264-decode:software"]["numbers"] == without_works(DECODE_OK)
-    assert rows["system:h264-decode-step:software"]["numbers"] == STEP
-    assert rows["system:h264-decode:route_bad"]["numbers"] == without_works(DECODE_BAD)
+    assert rows["system:h264-decode-step:software"]["numbers"] == without_works(STEP)
+    fallback = rows["system:h264-decode:route_bad"]
+    assert (fallback["reason"], fallback["numbers"]) == ("software-fallback", without_works(DECODE_BAD)), fallback
+    assert "facts" not in fallback, fallback
     assert (rows["system:h264-decode-step:route_bad"]["result"],
             rows["system:h264-decode-step:route_bad"]["reason"]) == ("not-run", "codec-not-working")
     assert not [item for item in report.get("summary", []) if "h264" in str(item)]
@@ -337,7 +378,8 @@ def test_t_cert_549_the_rows_of_a_full_run(tmp_path, fakes):
     report = full_no_camera(tmp_path / "second")
     assert_valid(report)
     rows = by_name(report)
-    for name in names_of([], ROUTES):
+    assert rows["system:h264-decode:software"]["numbers"] == without_works(DECODE_OK)  # L1: the answer stays
+    for name in names_of([], ["route_bad"]):
         assert (rows[name]["result"], rows[name]["reason"]) == ("not-run", "codec-not-working"), rows[name]
         assert rows[name]["facts"] == {"error": "RuntimeError"}, rows[name]
 
@@ -398,7 +440,7 @@ def test_t_cert_550_a_cancel_and_a_refused_run(monkeypatch, tmp_path, fakes):
     rows = by_name(report)
     catalog = product(CATALOG)
     done = catalog.h264_encoder_names("h264_good")[:3] + catalog.h264_encoder_names("h264_bad")
-    assert all(rows[n]["reason"] in (None, "codec-not-working") for n in done), [rows[n] for n in done]
+    assert all(rows[n]["reason"] in (None, "raised", "codec-not-working") for n in done), [rows[n] for n in done]
     rest = [n for n in names_of(ENCODERS, ROUTES) if n not in done]
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in rest), [rows[n] for n in rest]
     assert seconds < 2.0, f"the run returned {seconds:.2f} s after the cancel"
@@ -409,3 +451,69 @@ def test_t_cert_550_a_cancel_and_a_refused_run(monkeypatch, tmp_path, fakes):
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cameras-busy")
                for n in names_of(ENCODERS, ROUTES))
     assert not calls["encoders"]
+
+
+@pytest.mark.alone  # Q1584: a bound of 3 s of real time
+def test_t_cert_557_the_time_limit_of_the_h264_rows(monkeypatch, tmp_path, fakes):
+    """T-CERT-557: at the end of the time of the H.264 rows the rows that ended keep their results, the rows of the
+    stream test that runs are `record-only` `timed-out`, and the rows that did not begin are `not-run`
+    `codec-time-up`. The run goes on."""
+    _, state = fakes
+    state["gate"], state["started"] = threading.Event(), threading.Event()
+    monkeypatch.setattr(product(RUN), "H264_TOTAL_S", 1.0)
+    t0 = time.monotonic()
+    try:
+        report = full_no_camera(tmp_path)
+    finally:
+        state["gate"].set()
+    assert time.monotonic() - t0 < 1.0 + 3.0
+    assert_valid(report)
+    rows, catalog = by_name(report), product(CATALOG)
+    good = catalog.h264_encoder_names("h264_good")
+    assert all(rows[n]["reason"] is None for n in good[:3]), [rows[n] for n in good[:3]]
+    assert all((rows[n]["result"], rows[n]["reason"]) == ("record-only", "timed-out") for n in good[3:])
+    assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "codec-time-up") for n in names_of([], ROUTES))
+
+
+def test_t_cert_558_a_crash_and_a_class_name_give_a_reason_and_facts():
+    """T-CERT-558: report-format.md 5.8 rules 3 and 9 for the H.264 rows: no class name in the numbers."""
+    run, facts = product(RUN), product("skellycam.core.certify.facts")
+    crashed = facts.with_facts(run._record("x", dict(ENCODE_EMPTY_OF(), failure="crashed", exit_code=3)))
+    assert (crashed["reason"], crashed["facts"]) == ("crashed", {"exit_code": 3}), crashed
+    assert "failure" not in crashed["numbers"] and "exit_code" not in crashed["numbers"], crashed
+    raised = facts.with_facts(run._record("x", dict(POSTHOC, failure="OSError")))
+    assert (raised["reason"], raised["facts"]) == ("raised", {"error": "OSError"}), raised
+    assert "failure" not in raised["numbers"], raised
+    wrong = facts.with_facts(run._record("x", dict(ENCODE_EMPTY_OF(), failure="wrong-output")))
+    assert (wrong["reason"], "facts" in wrong) == ("wrong-output", False), wrong
+
+
+def ENCODE_EMPTY_OF():  # noqa: N802
+    return dict(product(CODEC).ENCODE_EMPTY)
+
+
+@pytest.mark.alone  # Q1584: a bound of 2 s of real time
+def test_t_cert_560_a_cancel_in_the_encode_part_keeps_the_encoders_that_ended(monkeypatch, tmp_path, fakes):
+    """T-CERT-560: the encoders that the encode child ended before a cancel keep their rows (L2)."""
+    gate, started, cancel = threading.Event(), threading.Event(), threading.Event()
+
+    def encoders(names, children=None, **kwargs):
+        children.done("h264 encode")["h264_good"] = dict(encode=ENCODE_OK, posthoc={"intra": POSTHOC,
+                                                                                    "long-gop": POSTHOC})
+        started.set()
+        gate.wait(30)
+        return {}
+    monkeypatch.setattr(product(CODEC), "check_h264_encoders", encoders)
+
+    def cancel_in_the_encoders():
+        started.wait(30)
+        cancel.set()
+    threading.Thread(target=cancel_in_the_encoders, daemon=True).start()
+    try:
+        report = full_no_camera(tmp_path, cancel=cancel)
+    finally:
+        gate.set()
+    rows, catalog = by_name(report), product(CATALOG)
+    good, bad = catalog.h264_encoder_names("h264_good"), catalog.h264_encoder_names("h264_bad")
+    assert rows[good[0]]["numbers"] == without_works(ENCODE_OK) and rows[good[1]]["reason"] is None, rows[good[0]]
+    assert all(rows[n]["reason"] == "cancelled" for n in good[3:] + bad + names_of([], ROUTES))

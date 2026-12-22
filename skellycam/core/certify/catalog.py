@@ -143,7 +143,7 @@ REASON_CODES = (
     "gate-check-failed", "gate-check-not-run", "no-manual-exposure", "prior-failure", "prior-check-failed",
     "camera-wedged", "camera-not-restored", "not-deleted", "no-frame", "no-quick-sync", "frames-late",
     "disk-slow", "disk-full", "usb-controller-limit",  # `system:disk` and the `usb-controller` item (3.6.2)
-    "codec-not-working",  # the H.264 rows (3.6.2)
+    "codec-not-working", "codec-time-up", "wrong-output", "software-fallback",  # the H.264 rows (3.6.2)
     # the product failure codes of unix-capture.md 4.6.3 that a failed open gives as its reason
     "not-found", "no-access", "no-permission", "usb-bandwidth", "no-mode", "below-floor", "open-failed",
     "first-frame-timeout", "not-ready", "control-failed", "device-removed", "stalled",
@@ -241,9 +241,6 @@ def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), (
     if level == "full":  # 3.6.2 [U Q1146]: each system
         out += [(name, None) for name in QUICK_SYNC_RATE]
     out += [(name, None) for name in (JPEG_ENCODE_RATE if level == "full" else JPEG_ENCODE_RATE_QUICK)]
-    if level == "full":  # 3.6.2 [ADR-G01A]: each system, also with no camera
-        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
-        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
     out += [(RECORDING_SPACE, None)]
     for step in ("detect", "open", "ready", "settings"):
         out += [(name, module) for _, module, names in by_unit for name in names[step]]
@@ -256,6 +253,9 @@ def planned_checks(level: str, units: list, backend: str, last=(), codecs=((), (
     out += [(name, module) for _, module, names in by_unit for name in names["close"]]
     if level == "full" and units:  # 6.2 [U Q612, Q2 of the new checks]: after the cameras, from their JPEG sizes
         out += [(DISK, None)]
+    if level == "full":  # 3.6.2 [ADR-G01A]: each system, also with no camera; after the cameras and the disk
+        out += [(name, None) for encoder in codecs[0] for name in h264_encoder_names(encoder)]
+        out += [(name, None) for route in codecs[1] for name in h264_route_names(route)]
     out += [(f"{model}:units", module) for model, module in models.items()]
     if level == "full":
         out += [(f"{model}:gate{step}", module) for model, module in models.items()

@@ -43,6 +43,7 @@ LEVELS = ("quick", "full")
 QUICK_BUDGET_S = float(catalog.QUICK_BUDGET_SECONDS)  # 4.1 [new checks Q6]: 30 s and the encode rate rows
 FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the session of this step
 DETECT_LIMIT_S = 20.0  # 9.3
+H264_TOTAL_S = 180.0  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
 DRAIN_S = 1.0  # 2.4 [U Q1621]: after the kill of the detection, its pipe gives the last `alive` link (a few ms)
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
 PROGRESS_GAP_S = 0.1  # 9.6: at most 10 messages each second
@@ -555,58 +556,101 @@ def _h264_candidates(level) -> tuple:
         return (), ()
 
 
-def _h264(rows, stops, reporter, codecs):
-    """3.6.2 [ADR-G01A]: the H.264 rows of full: the encoders in one bounded product call, the stream test of each
-    encoder that works, then the decode routes. On a thread, as `_jpeg_encode_rate`: a cancel stops the wait at once,
-    and the rows of each part that ended before it keep their results. Returns the stop."""
+def _h264(rows, stops, reporter, codecs, total_s=None):
+    """3.6.2 [ADR-G01A]: the H.264 rows of full, after the cameras: the encoders in one bounded product call, the
+    stream test of each encoder that works, then the decode routes. On a thread, as `_jpeg_encode_rate`: a cancel stops
+    the wait at once. The results that ended before a stop or the end of `total_s` stay; at the end each child is
+    killed (9.3.1). Returns the stop."""
     from skellycam.core.camera.capture import codec_check
 
     encoders, routes = codecs
-    stopped = lambda: stops.cause() is not None  # noqa: E731
-    parts, begun = [], []
+    children, halt, deadline = codec_check.Children(), threading.Event(), time.monotonic() + (total_s or H264_TOTAL_S)
+    halted = lambda: halt.is_set() or stops.cause() is not None  # noqa: E731
+    begun, ended = [], {}  # begun: (stage, items, names) of each part in its order; ended: index -> rows
+
+    def part(stage, items, names, call, to_rows):
+        begun.append((stage, items, names))
+        index = len(begun) - 1
+        answer = call()
+        if not halted():  # 9.3.1 rule 5: a part that ended after a stop is not a result
+            ended[index] = to_rows(answer)
+        return answer
 
     def work():
         answers = {}
         if encoders:
-            begun.append([n for e in encoders for n in catalog.h264_encoder_names(e)[:3]])
-            answers = codec_check.check_h264_encoders(list(encoders), ignore_ctrl_c=True, stop=stopped)
-            parts.append((_h264_encoder_rows(answers, encoders), stops.cause()))
+            answers = part("h264 encode", encoders, [n for e in encoders for n in catalog.h264_encoder_names(e)[:3]],
+                           lambda: codec_check.check_h264_encoders(list(encoders), ignore_ctrl_c=True, stop=halted,
+                                                                   children=children),
+                           lambda a: _h264_encoder_rows(a, encoders))
         for encoder in encoders:
-            encode = (answers.get(encoder) or {}).get("encode") or {}
-            if stopped():
+            if halted():
                 return
-            if encode.get("works"):
+            if ((answers.get(encoder) or {}).get("encode") or {}).get("works"):
                 names = catalog.h264_encoder_names(encoder)[3:]
-                begun.append(names)
-                streams = codec_check.check_h264_streams(encoder, encode["held"], ignore_ctrl_c=True)
-                parts.append(({n: _record(n, streams[key]) for n, key in zip(names, ("sessions", "30", "60"))},
-                              stops.cause()))
-        if routes and not stopped():
-            begun.append([n for r in routes for n in catalog.h264_route_names(r)])
-            decode = codec_check.check_h264_decode(list(routes), ignore_ctrl_c=True, stop=stopped)
-            parts.append((_h264_route_rows(decode, routes), stops.cause()))
+                part("h264 stream", [encoder], names,
+                     lambda: codec_check.check_h264_streams(encoder, ignore_ctrl_c=True, stop=halted,
+                                                            children=children),
+                     lambda a: {n: _record(n, a[key]) for n, key in zip(names, ("sessions", "30", "60"))})
+        if routes and not halted():
+            part("h264 decode", routes, [n for r in routes for n in catalog.h264_route_names(r)],
+                 lambda: codec_check.check_h264_decode(list(routes), ignore_ctrl_c=True, stop=halted,
+                                                       children=children),
+                 lambda a: _h264_route_rows(a, routes))
     thread = threading.Thread(target=work, name="certify h264", daemon=True)
     thread.start()
     named = 0
-    while stops.cause() is None:
+    while stops.cause() is None and time.monotonic() < deadline:
         alive = thread.is_alive()  # before the names: a part that starts after this is named in the next pass
-        for names in begun[named:]:
+        for _, _, names in begun[named:]:
             named += 1
             for name in names:
                 reporter.send("running", rows, step=name)
         if not alive:
             break
         thread.join(0.05)
-    for part, cause in list(parts):
-        if cause is None:  # 9.3.1 rule 5: a part that ended after a stop is not a result
-            rows.update(part)
+    halt.set()
+    finished, running = dict(ended), [(i, p) for i, p in enumerate(list(begun)) if i not in ended]
+    for _, (stage, items, _) in running[:1]:  # the part of the stop: the items that it ended keep their results
+        partial = children.partial(stage)
+        if stage == "h264 encode":
+            finished[-1] = _h264_encoder_rows(partial, items)
+        elif stage == "h264 decode":
+            finished[-1] = _h264_route_rows(dict(clip_failure=None, routes=partial), items)
+    children.kill()
+    for part_rows in finished.values():
+        rows.update(part_rows)
+    if stops.cause() is None and thread.is_alive():  # S2: the end of `total_s`
+        _h264_time_up(rows, running[:1], children)
     return stops.cause()
 
 
+def _h264_time_up(rows, running, children):
+    """At the end of the time of the H.264 part: the rows of the item that ran are `record-only` `timed-out`, each
+    other H.264 row with no result is `not-run` `codec-time-up`."""
+    for _, (stage, items, names) in running:
+        item = next((i for i in items if i not in children.partial(stage)), None)
+        if stage == "h264 encode":
+            names = catalog.h264_encoder_names(item)[:3] if item else []
+        elif stage == "h264 decode":
+            names = catalog.h264_route_names(item) if item else []
+        rows.update({n: check_rows._row(n, "record-only", "timed-out") for n in names if rows.get(n) is None})
+    rows.update({n: check_rows._row(n, "not-run", "codec-time-up") for n, row in rows.items()
+                 if row is None and n.startswith("system:h264-")})
+
+
 def _record(name, numbers):
-    """A `record-only` row. `works` is not in the numbers: `failure` null says it (report-format.md 5.8 item 6: a
-    derived value is not beside its inputs)."""
-    return check_rows._row(name, "record-only", None, **{k: v for k, v in numbers.items() if k != "works"})
+    """A `record-only` row. A failure is its reason (report-format.md 5.8 rules 3 and 9): `with_facts` writes a class
+    name as `raised` with the fact `error`, and `exit_code` as a fact. `works` is not in the numbers: no reason says it
+    (5.8 rule 6: a derived value is not beside its inputs)."""
+    failure = numbers.get("failure")
+    kept = {k: v for k, v in numbers.items() if k not in ("works", "failure", "exit_code")}
+    if failure is None:
+        return check_rows._row(name, "record-only", None, **kept)
+    facts = dict(failure=failure) if REASON_FORM.fullmatch(failure) is None else {}
+    if numbers.get("exit_code") is not None:
+        facts["exit_code"] = numbers["exit_code"]
+    return check_rows._row(name, "record-only", failure, **kept, **facts)
 
 
 def _not_working(name, **facts):
@@ -621,28 +665,28 @@ def _h264_encoder_rows(answers, encoders) -> dict:
         answer, names = answers.get(encoder), catalog.h264_encoder_names(encoder)
         if answer is None:
             continue
+        works = bool(answer["encode"].get("works"))
         out[names[0]] = _record(names[0], answer["encode"])
-        posthoc = answer["posthoc"] if answer["encode"]["works"] else None
         for name, mode in zip(names[1:3], ("intra", "long-gop")):
-            out[name] = _record(name, posthoc[mode]) if posthoc else _not_working(name)
-        if not answer["encode"]["works"]:
+            out[name] = _record(name, answer["posthoc"][mode]) if works and answer["posthoc"] else _not_working(name)
+        if not works:
             out.update({name: _not_working(name) for name in names[3:]})
     return out
 
 
 def _h264_route_rows(decode, routes) -> dict:
-    """The decode row and the step row of each route. With no clip each row is `codec-not-working` with the class
-    name as the fact `error`."""
+    """The decode row and the step row of each route. A route with no answer after a failed clip is
+    `codec-not-working` with the class name as the fact `error`; a route that has an answer keeps it."""
     out = {}
     for route in routes:
         names = catalog.h264_route_names(route)
         answer = decode["routes"].get(route)
-        if decode["clip_failure"]:
-            out.update({name: _not_working(name, failure=decode["clip_failure"]) for name in names})
-        elif answer is not None:
+        if answer is not None:
             out[names[0]] = _record(names[0], answer["decode"])
             step = answer["step"] if answer["decode"]["works"] else None
             out[names[1]] = _record(names[1], step) if step else _not_working(names[1])
+        elif decode["clip_failure"]:
+            out.update({name: _not_working(name, failure=decode["clip_failure"]) for name in names})
     return out
 
 
@@ -872,8 +916,6 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     jpeg_names = [name for name in rows if name.startswith(catalog.JPEG_ENCODE_RATE[0].rsplit(":", 2)[0] + ":")]
     if jpeg_names and stop is None:  # 3.6.2 [new checks Q6]: each level, each system, also with no camera
         stop = _jpeg_encode_rate(rows, stops, reporter)
-    if any(name.startswith("system:h264-") for name in rows) and stop is None:  # 3.6.2 [ADR-G01A]: before the cameras
-        stop = _h264(rows, stops, reporter, codecs)
     if catalog.RECORDING_SPACE in rows and stop is None:  # 3.6.11 [new checks Q2]: the kind of the disk only
         reporter.send("running", rows, step=catalog.RECORDING_SPACE)
         rows[catalog.RECORDING_SPACE] = disk.recording_space_row(work)
@@ -921,6 +963,8 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
             logger.exception("certify: the disk check raised")
             rows[catalog.DISK] = disk._row("not-run", "raised", facts=disk._error_facts(error, "prepare"))
         stop = stops.cause()
+    if any(name.startswith("system:h264-") for name in rows) and stop is None and stops.cause() is None:
+        stop = _h264(rows, stops, reporter, codecs)  # 3.6.2 [ADR-G01A]: after the cameras, outside their time limit
     # N4: before `_blame`, so that a camera in the middle of its open does not count as judged
     judged = {unit.label for unit in units if rows.get(f"{unit.label}:opens") is not None}
     if driven is not None and stop in ("crashed", "timed-out", "bad-output"):
