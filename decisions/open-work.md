@@ -180,3 +180,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
   while the Kiyo Pro held 6, until a rescan moved it back; (2) the replug mark was not set or was lost. Probable cause
   of (2), not verified: each open attempt ends the marks, also a tick that keeps the camera failed, and two ticks came
   before the Detect that listed the camera again. Workaround: Detect, then Update Cameras.
+- **The H.264 codec checks** ([ADR-G01A](entries/G01A-choices-of-the-h264-codec-checks.md)): the user reviews the
+  choices and the 103 to 110 s that they add to full (at most 180 s). `specs/certify.md` 23.1 and 23.2 state the
+  work and the facts that wait for reports.

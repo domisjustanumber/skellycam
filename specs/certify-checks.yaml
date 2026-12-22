@@ -42,6 +42,39 @@ checks:
     level: [full]
     built: true
     failure_facts: [exit_code, error, stage, call]
+  # The H.264 codec checks (3.6.2, ADR-G01A)
+  - name: "system:h264-encode:<encoder>"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-posthoc:<encoder>:intra"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-posthoc:<encoder>:long-gop"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-sessions:<encoder>"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-realtime:<encoder>@30"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-realtime:<encoder>@60"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-decode:<route>"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
+  - name: "system:h264-decode-step:<route>"
+    level: [full]
+    built: true
+    failure_facts: [exit_code, error, stage, call]
   - name: "system:recording-space"
     level: [quick, full]
     built: true
