@@ -21,7 +21,7 @@ from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, la
 CODEC = "skellycam.core.camera.capture.codec_check"
 ENCODERS, ROUTES = ["h264_good", "h264_bad"], ["software", "route_bad"]
 # before each fixture: the certify fixture replaces the two candidate lists with empty lists
-REAL_LISTS = (product(CODEC).h264_encoders, product(CODEC).h264_decode_routes)
+REAL_LISTS = (product(CODEC).h264_encoders, product(CODEC).h264_decode_routes, product(CODEC).h264_va_skipped)
 REAL_CALLS = (product(CODEC).check_h264_encoders, product(CODEC).check_h264_decode)
 
 
@@ -91,7 +91,7 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
             monkeypatch.delenv("LIBVA_DRIVER_NAME", raising=False)
         else:
             monkeypatch.setenv("LIBVA_DRIVER_NAME", name)
-        return (REAL_LISTS[0](), REAL_LISTS[1]()), tuple(codec.h264_va_skipped())
+        return (REAL_LISTS[0](), REAL_LISTS[1]()), REAL_LISTS[2]()
     for system in ("Linux", "FreeBSD"):
         for name in ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12"):
             assert lists(system, name) == (every, ([], [])), (system, name)
