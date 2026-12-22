@@ -810,17 +810,17 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
                  over="over-budget" if level == "quick" else "timed-out", opencv=opencv, opencv_checks=opencv_checks)
             raised = False
         finally:
-            # 2.4 [U Q1672, ADR-HP1T]: a raise after the end of the camera part, with no abandon, marks only what a
-            # run with no raise marks; `_held_ids` still marks each camera for the stop stored there
-            raised = raised and not (state.restored and stops.cause() != "abandoned")
+            # 2.4 [U Q1672, ADR-HP1T]: a raise after the end of the camera part, with no abandon at the add, marks only
+            # what a run with no raise marks; `_held_ids` still marks each camera for the stop stored there
+            marks_all = lambda: raised and not (state.restored and stops.cause() != "abandoned")  # noqa: E731
             try:
                 if wedged_out is not None:  # 2.4: also before the steps that can block, for an interrupt in them
-                    wedged_out.update(_held_ids(state, raised))
+                    wedged_out.update(_held_ids(state, marks_all()))
                 reporter.send("cleaning-up", state.rows)  # before the kill step
             finally:
                 if wedged_out is not None:  # 2.4 [U Q1604]: also after a raise, which loses the facts of the session
                     _kill_detection(state)
-                    wedged_out.update(_held_ids(state, raised))
+                    wedged_out.update(_held_ids(state, marks_all()))
             if work is not None:
                 shutil.rmtree(work, ignore_errors=True)
                 if work.exists():
@@ -1031,8 +1031,9 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
         return
     if camera_stop == "cancelled":  # 2.5 [U Q1702]: a cancelled check leaves each model unchecked; a cancel that
         return  # the run sees first in the H.264 rows cut no camera check short, so it writes the record [U Q1670]
-    if any(row is not None and row["reason"] == "cancelled" and name not in h264 for name, row in rows.items()) or any(
-            row["reason"] == "cancelled" for row in state.cleanup):  # 2.5 [ADR-HP1T]: a cancel that was cleared again
+    # 2.5 [ADR-HP1T]: a cancel that was cleared again; `.get`: a `done` row of the session can have no reason
+    if any(row is not None and row.get("reason") == "cancelled" and name not in h264 for name, row in rows.items()) \
+            or any(row.get("reason") == "cancelled" for row in state.cleanup):
         return
     try:
         _write_record(rows, context, level, state.summary, checks_path)

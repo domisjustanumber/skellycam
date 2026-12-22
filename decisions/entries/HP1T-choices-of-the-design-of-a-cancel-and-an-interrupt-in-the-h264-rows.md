@@ -25,7 +25,8 @@ end of the camera part") and 9.3.1 rule 9. These are the choices of the agent:
 6. **After a raise**, `wedged_out` gets only the cameras of a run with no raise when the run is `restored`, the
    stop stored there is none, `cancelled` or `over-budget`, and no abandon is set at the time of the add. Else it
    gets each camera of the run, as before. One function gives the set: `run()` calls
-   `_held_ids(state, raised and not exempt)` (`exempt`: `restored` and no abandon), and `_held_ids` reads the stored
+   `_held_ids(state, raised and not exempt)` at each of its two adds (`exempt`: `restored` and no abandon, read at
+   each add), and `_held_ids` reads the stored
    stop in `state.stop`, so the stop part is its own rule and has no second copy.
 7. **No contract request.** Report-format 2.4 forbids a store only after an abandon; 2.5 allows the own store; the
    report keeps `not-run` `cancelled` and the reason `cancelled`.
