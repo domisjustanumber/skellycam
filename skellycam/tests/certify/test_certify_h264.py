@@ -1,5 +1,5 @@
-"""T-CERT-543 to T-CERT-550: the H.264 codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264
-codec checks", ADR-G01A). The pure parts of `codec_check` with fakes and a virtual clock, and the rows of a full run
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555 and T-CERT-557 to T-CERT-560: the H.264 codec checks of full
+(specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts of `codec_check` with fakes and a virtual clock, and the rows of a full run
 with fakes of the three product calls. No test opens an encoder of a GPU, a camera or a file.
 """
 

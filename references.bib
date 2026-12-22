@@ -111,3 +111,33 @@
   note = {Read the title, the authors, the date and section 2 on the name ".invalid".},
   claim = {The top level DNS name ".invalid" is reserved for domain names that are sure to be invalid, so such a name never resolves.}
 }
+
+@misc{ffmpegV4l2M2m,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/v4l2_m2m.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/v4l2_m2m.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read ff_v4l2_m2m_codec_init, v4l2_probe_driver and v4l2_prepare_contexts.},
+  claim = {The open of a v4l2m2m codec reads /dev, opens each video* node with O_RDWR and O_NONBLOCK and calls VIDIOC_QUERYCAP on it until a node passes the probe.}
+}
+
+@misc{ffmpegHwcontextVaapi,
+  author = {{FFmpeg developers}},
+  title = {libavutil/hwcontext_vaapi.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavutil/hwcontext_vaapi.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read vaapi_device_create.},
+  claim = {With no device string, the VAAPI device create opens the DRM render nodes /dev/dri/renderD128 to renderD135, or an X11 display, and never a /dev/video node.}
+}
+
+@misc{ffmpegH264dec,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/h264dec.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/h264dec.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read the hw_configs list of ff_h264_decoder.},
+  claim = {The hardware configurations of the H.264 decoder are DXVA2, D3D11VA, D3D12VA, NVDEC, VAAPI, VDPAU, VideoToolbox and Vulkan; none is DRM or V4L2 request.}
+}
