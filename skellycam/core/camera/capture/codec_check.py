@@ -58,39 +58,70 @@ OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h
 VA_NAMES = ("h264_qsv", "h264_vaapi", "vaapi", "vdpau")
 NOT_ON_WINDOWS = ("h264_vaapi", "vaapi", "vdpau")
 KNOWN_VA_DRIVERS = ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12")  # the GPU names of the DRM map of libva
-
-
+# Kernel drivers whose libva map names are all in KNOWN_VA_DRIVERS and whose DRM name equals their sysfs bus name
+# (3.6.2); not `nvidia`, whose DRM name is `nvidia-drm`
+KNOWN_KERNEL_DRIVERS = ("amdgpu", "i915", "radeon", "xe")
 DEV_DRI, SYS_DRM = "/dev/dri", "/sys/class/drm"
+AT_SECURE = 23
 
 
-def _at_secure():  # stub of round 5: the test comes first
-    return False
+def _at_secure():
+    """The flag `AT_SECURE` of the auxiliary vector, or None when it cannot be read: glibc `secure_getenv` then hides
+    each variable from libva."""
+    try:
+        import ctypes
+
+        getauxval = ctypes.CDLL(None).getauxval
+        getauxval.restype, getauxval.argtypes = ctypes.c_ulong, [ctypes.c_ulong]
+        return bool(getauxval(AT_SECURE))
+    except Exception:
+        return None
 
 
-def _render_nodes() -> list:  # stub of round 5
-    return []
-
-
-def _kernel_driver(node: int) -> str:  # stub of round 5
-    raise OSError(node)
-
-
-def va_driver_known() -> bool:
-    """3.6.2 the VA driver rule, decided before each libva call: the driver init is the step that can open a video node.
-    libva uses `LIBVA_DRIVER_NAME` only when the effective user is the real user; with no name it can take the name of
-    the kernel driver of the render node, which no source shows to be a GPU driver."""
-    if hasattr(os, "geteuid") and os.geteuid() != os.getuid():
+def _secure_mode() -> bool:
+    if os.geteuid() != os.getuid() or os.getegid() != os.getgid():  # the fallback of libva without glibc
+        return True
+    if platform.system() == "Darwin":  # no `secure_getenv` in its C library: libva looks only at the ids
         return False
-    return os.environ.get("LIBVA_DRIVER_NAME") in KNOWN_VA_DRIVERS
+    return _at_secure() is not False
+
+
+def _render_nodes() -> list:
+    """The numbers of `/dev/dri/renderD128` to `renderD135` that exist: a stat, no open."""
+    return [n for n in range(128, 136) if os.path.exists(os.path.join(DEV_DRI, f"renderD{n}"))]
+
+
+def _kernel_driver(node: int) -> str:
+    return os.path.basename(os.readlink(os.path.join(SYS_DRM, f"renderD{node}", "device", "driver")))
+
+
+def _nodes_known() -> bool:
+    """FFmpeg takes the first node that it can open, so each node that exists must have a listed driver."""
+    try:
+        nodes = _render_nodes()
+        return bool(nodes) and all(_kernel_driver(n) in KNOWN_KERNEL_DRIVERS for n in nodes)
+    except Exception:
+        return False
+
+
+def va_driver_known(by_nodes: bool = True) -> bool:
+    """3.6.2 the VA driver rule, decided before each libva call: the driver init is the step that can open a video node.
+    A set `LIBVA_DRIVER_NAME` wins, as in libva; with no name libva takes the name of the kernel driver of the node."""
+    if _secure_mode():
+        return False
+    name = os.environ.get("LIBVA_DRIVER_NAME")
+    if name is not None:
+        return name in KNOWN_VA_DRIVERS
+    return by_nodes and _nodes_known()
 
 
 def _va_split(names: list) -> tuple[list, list]:
-    """(the candidates, the VA names of the wheel that the VA driver rule drops)."""
+    """(the candidates, the VA names of the wheel that the VA driver rule drops). `vdpau` only by a listed name: the
+    rule does not decide its VDPAU back end."""
     if platform.system() == "Windows":
         return [n for n in names if n not in NOT_ON_WINDOWS], []
-    if not any(n in VA_NAMES for n in names) or va_driver_known():
-        return list(names), []
-    return [n for n in names if n not in VA_NAMES], [n for n in names if n in VA_NAMES]
+    dropped = [n for n in names if n in VA_NAMES and not va_driver_known(by_nodes=n != "vdpau")]
+    return [n for n in names if n not in dropped], dropped
 
 
 def settings(name: str) -> tuple[int, dict]:
