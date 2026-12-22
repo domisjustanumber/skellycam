@@ -166,6 +166,7 @@ class _RunState:
     never: set = dataclasses.field(default_factory=set)
     held: set = dataclasses.field(default_factory=set)
     detection: tuple | None = None
+    restored: bool = False  # 2.4, 3.6.2: the run reached the end of the camera part; phase G has run
     focus: int = 0  # the planned focus rows (5.4.1); `_limits(0)` gives no limits, as the missing key did
     opencv: dict | None = None  # 10.8: only with the block
     items: list = dataclasses.field(default_factory=list)  # 3.7: the `usb-controller` and `codec` summary items
@@ -809,6 +810,9 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
                  over="over-budget" if level == "quick" else "timed-out", opencv=opencv, opencv_checks=opencv_checks)
             raised = False
         finally:
+            # 2.4 [U Q1672, ADR-HP1T]: a raise after the end of the camera part, with no abandon, marks only what a
+            # run with no raise marks; `_held_ids` still marks each camera for the stop stored there
+            raised = raised and not (state.restored and stops.cause() != "abandoned")
             try:
                 if wedged_out is not None:  # 2.4: also before the steps that can block, for an interrupt in them
                     wedged_out.update(_held_ids(state, raised))
@@ -852,7 +856,8 @@ def _kill_detection(state) -> None:
 def _held_ids(state, raised) -> set:
     """2.4 `wedged_out` [U Q1604, Q1616]: the cameras that certify never opens again. After a raise or a stop that
     stores no result, each camera of each selected model of the run's own detection and each camera of the OpenCV
-    block. `held` (a hung detection, a cancelled OpenCV probe) counts in each case."""
+    block. `held` (a hung detection, a cancelled OpenCV probe) counts in each case. `run()` passes no raise for a
+    raise after the end of the camera part (`state.restored`, U Q1672); `state.stop` is then the stop stored there."""
     ids, context = state.ids, state.context
     if raised or state.stop in ("crashed", "timed-out", "bad-output", "abandoned"):
         selected = context.checked_models if context is not None else ()
@@ -1004,13 +1009,18 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
             state.notices.append({"code": "camera-focus-off", "values": {"camera": names[unit.label]}})
     state.cleanup += block_cleanup
     state.notices += block_notices
-    if h264 and stop is None and stops.cause() is None:
+    # 3.6.2 "The end of the camera part" [ADR-HP1T]: each fact of 2.4 is in `state` now. Phase G and the computed
+    # rows do not read the stop, so a cancel during them is read here: it is a cancel of the camera part (2.5, Q1702).
+    camera_stop = stop = stop or stops.cause()
+    state.stop, state.restored = stop, True  # 2.4: `_held_ids` reads this stop after a later raise
+    if h264 and stop is None:
         try:  # 3.6.2 [ADR-G01A]: the last rows, so that a raise, a hang or a stop in them changes no camera row
             stop = _h264(rows, stops, reporter, codecs)
         except Exception as error:  # the codecs were not tested, so not `fail`; 5.3: `raised` with the class name
             logger.exception("certify: the H.264 rows raised")
             rows.update({n: check_rows._row(n, "not-run", "raised", failure=type(error).__name__)
                          for n in h264 if rows[n] is None})
+            stop = stops.cause()  # 2.5 [U Q1675]: a cancel in the rows stays in the report
     check_rows._fill(rows, modules, context, level, stop, facts["prior"], skip=set())
     if stops.cause() == "abandoned":  # N5: an abandon that came late still stops each store of a result
         stop = "abandoned"
@@ -1019,7 +1029,10 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
         state.reasons.append("cancelled")
     if stop in ("crashed", "timed-out", "bad-output", "abandoned"):  # C 1.6.0 2.4; a fault of the run blames no model
         return
-    if stop == "cancelled":  # 2.5 [U Q1702]: a cancelled check leaves each model unchecked, so the pop-up comes again
+    if camera_stop == "cancelled":  # 2.5 [U Q1702]: a cancelled check leaves each model unchecked; a cancel that
+        return  # the run sees first in the H.264 rows cut no camera check short, so it writes the record [U Q1670]
+    if any(row is not None and row["reason"] == "cancelled" and name not in h264 for name, row in rows.items()) or any(
+            row["reason"] == "cancelled" for row in state.cleanup):  # 2.5 [ADR-HP1T]: a cancel that was cleared again
         return
     try:
         _write_record(rows, context, level, state.summary, checks_path)
