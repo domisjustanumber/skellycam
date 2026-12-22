@@ -49,10 +49,10 @@ SETTINGS = {
     "h264_videotoolbox": (1, {"flags": "+qscale", "global_quality": "8850"}),
 }
 # The device types of the decoder `h264` that can be routes. Not `drm` or `v4l2request`, which can find a video node,
-# and not `vaapi`: libva loads a VA driver that can open a video node (`libva-v4l2-request`)
-DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "vdpau", "videotoolbox", "vulkan")
+# and not `vaapi` or `vdpau` (`libvdpau-va-gl`): libva loads a VA driver that can open a video node (`libva-v4l2-request`)
+DECODE_DEVICES = ("cuda", "d3d11va", "d3d12va", "dxva2", "videotoolbox", "vulkan")
 OTHER_DECODERS = ("h264_amf", "h264_cuvid", "h264_qsv")  # no `h264_v4l2m2m`, `h264_rkmpp`, `h264_mediacodec`
-VA_ON_LINUX = ("h264_qsv",)  # on Linux Quick Sync goes through libva too, so it is no candidate there
+VA_OFF_WINDOWS = ("h264_qsv",)  # off Windows Quick Sync goes through libva too, so it is no candidate there
 
 
 def settings(name: str) -> tuple[int, dict]:
@@ -84,7 +84,7 @@ def _h264_codecs(mode: str) -> list:
 
 def h264_encoders() -> list:
     """The encoders of the wheel that are in the table of 3.6.2: no device call."""
-    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS and not _va_on_linux(c.name)]
+    return [c.name for c in _h264_codecs("w") if c.name in SETTINGS and not _va_off_windows(c.name)]
 
 
 def _device_types() -> set:
@@ -103,11 +103,11 @@ def h264_decode_routes() -> list:
         kind = config.device_type.name
         if kind in DECODE_DEVICES and kind in devices and kind not in routes:
             routes.append(kind)
-    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS and not _va_on_linux(c.name)]
+    return routes + [c.name for c in _h264_codecs("r") if c.name in OTHER_DECODERS and not _va_off_windows(c.name)]
 
 
-def _va_on_linux(name: str) -> bool:
-    return name in VA_ON_LINUX and platform.system() == "Linux"
+def _va_off_windows(name: str) -> bool:
+    return name in VA_OFF_WINDOWS and platform.system() != "Windows"
 
 
 class H264Encoder:
