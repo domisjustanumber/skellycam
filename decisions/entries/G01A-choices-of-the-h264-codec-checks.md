@@ -33,8 +33,8 @@ accepted the time (item 12, Q1671), [ADR-7KYE](7KYE-decisions-of-the-user-on-a-c
 8. **The children.** `bounded.in_child` of the product, 20 s for each message. The run kills each child at a stop,
    at a raise and at the end of the rows, and does not wait for it; the items that a child ended keep their rows.
 9. **The place in the run.** The last rows: after phase G and the gate rows, before the record. A raise in them
-   gives `not-run` `raised`; a cancel keeps the camera and gate rows. A cancel that the run sees first in the
-   rows writes the record; an abandon writes none ([ADR-7KYE](7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) item 1).
+   gives `not-run` `raised`; a cancel keeps the camera and gate rows, and a cancel that the run sees first in the
+   rows writes the record (Q1670).
 10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_SECONDS`); after it, `timed-out` and `codec-time-up`.
 11. **The reasons.** A failure is the reason of its row, with `error` or `exit_code` as a fact; the new codes of the
     package are `codec-not-working`, `codec-time-up`, `wrong-output`, `software-fallback` and
