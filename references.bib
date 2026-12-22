@@ -151,3 +151,33 @@
   note = {Read VA_DRIVER_INIT_FUNC.},
   claim = {The init of this VA driver opens LIBVA_V4L2_REQUEST_VIDEO_PATH, else /dev/video0, and LIBVA_V4L2_REQUEST_MEDIA_PATH, else /dev/media0, with O_RDWR and O_NONBLOCK.}
 }
+
+@misc{libvaVaC,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/va.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/va.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read va_parseConfig, va_openDriver and va_new_opendriver; also va.c of the tags 2.0.0, 2.10.0 and 2.17.0.},
+  claim = {The driver name comes from vaSetDriverName, else from LIBVA_DRIVER_NAME when the effective user is the real user, else from the display back end. libva.conf is read only for LIBVA_MESSAGING_LEVEL. LIBVA_DRIVERS_PATH gives only the folder of the driver file.}
+}
+
+@misc{libvaDrmUtils,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/drm/va_drm_utils.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/drm/va_drm_utils.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read VA_DRM_GetDriverNames.},
+  claim = {The DRM back end maps the kernel drivers xe, i915, pvrsrvkm, radeon, amdgpu, WSL and nvidia-drm to iHD, i965, pvr, r600, radeonsi, d3d12 and nvidia, and uses the kernel driver name itself for a kernel driver that is not in the map.}
+}
+
+@misc{ffmpegHwcontextQsv,
+  author = {{FFmpeg developers}},
+  title = {libavutil/hwcontext_qsv.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavutil/hwcontext_qsv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read qsv_device_create.},
+  claim = {A QSV device with a VAAPI child device sets the child options vendor_id 0x8086 and driver iHD.}
+}

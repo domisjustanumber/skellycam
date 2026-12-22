@@ -7,7 +7,11 @@ H.264 encode and decode of each system).
 
 The rules are in [`specs/certify.md` 3.6.2](../../specs/certify.md#362-the-check-catalogue-for-each-level), the
 paragraph "Full, each system: the H.264 codec checks". The user asked for codec checks in certify (3.6.12) and on
-2026-12-21 asked for this lane. Each other rule of that paragraph is a choice of the agent:
+2026-12-21 asked for this lane. On 2026-12-22 the supervisor asked: "Should I have the lane narrow the exclusion
+that way before the merge, or merge with the full exclusion and do it after?", where "that way" was: "allow the VA
+routes when the VA driver is a known GPU driver (`LIBVA_DRIVER_NAME` unset, or one of `iHD`, `i965`, `radeonsi`,
+`nvidia`), and skip them otherwise." The user answered: "narrow the exclusion". That is a decision of the user on
+that one point. Each other rule of that paragraph is a choice of the agent:
 
 1. **The names.** Eight row kinds in the colon style of `specs/certify-checks.yaml`: `system:h264-encode:<encoder>`,
    `system:h264-posthoc:<encoder>:intra`, `...:long-gop`, `system:h264-sessions:<encoder>`,
@@ -15,8 +19,10 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 2. **The level.** `full` only.
 3. **The results.** `record-only`, or `not-run` with a reason; no pass rule, gate, summary item or `module`.
 4. **The candidates.** From the PyAV wheel at run time, and only names on the lists of 3.6.2 (`SETTINGS`,
-   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm`, `v4l2request`, `vaapi`, `h264_vaapi` or
-   `vdpau`, and no `h264_qsv` on a system that is not Windows (choices of the supervisor).
+   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm` or `v4l2request`. Off Windows `vaapi`,
+   `h264_vaapi`, `h264_qsv` and `vdpau` only when the VA driver rule of 3.6.2 holds (a listed `LIBVA_DRIVER_NAME`);
+   else their rows are `not-run` `va-driver-not-known`. With no name set the rule does not hold, not as the
+   supervisor proposed, because libva can then take a name that is not a GPU driver.
 5. **The settings.** The table of 3.6.2; `max_b_frames` 0; long-GOP `gop_size` 30; `libx264` with `sc_threshold` 0.
 6. **The frames and the caps.** 1080p only. A new noise of 3 in each frame. 30 frames for the encode row, 60 for each
    post-hoc mode, window and clip; 16 stream children; at most 1 late frame; the decode ladder 1 to 16.
@@ -28,7 +34,8 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
    gives `not-run` `raised`; a cancel keeps the camera and gate rows and writes no record (2.5 not changed).
 10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_SECONDS`); after it, `timed-out` and `codec-time-up`.
 11. **The reasons.** A failure is the reason of its row, with `error` or `exit_code` as a fact; the new codes of the
-    package are `codec-not-working`, `codec-time-up`, `wrong-output` and `software-fallback`.
+    package are `codec-not-working`, `codec-time-up`, `wrong-output`, `software-fallback` and
+    `va-driver-not-known`.
 12. **The device and the time.** A row names the encoder or the route, not the GPU. The plan adds
     `H264_START_SECONDS` once, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route.
 13. **The code place.** `skellycam/core/camera/capture/codec_check.py`, beside `encoder.py`.
@@ -39,7 +46,9 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 - Item 3: a `fail` of a route that the product does not use would block nothing and would mislead.
 - Item 4: a fixed list for each OS goes out of date with each wheel. The open of V4L2 M2M opens each
   `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened. Off Windows libva loads a
-  VA driver that can open a video node (3.6.2); Quick Sync and `libvdpau-va-gl` there go through libva.
+  VA driver that can open a video node (3.6.2); Quick Sync and `libvdpau-va-gl` there go through libva. The list
+  holds the names of the DRM map of libva whose comment names a GPU driver (3.6.2). A not-run row tells a report
+  why a route is missing.
 - Item 6: with one noise in all frames each P-frame was a copy, and the decode and long-GOP numbers were too good.
   With a noise of 8, NVENC was limited by the bit rate (Evidence 2).
 - Item 7: NVENC gained nothing from more threads of one process (Evidence 1.4). `h264_mf` held 0 frames in one run
