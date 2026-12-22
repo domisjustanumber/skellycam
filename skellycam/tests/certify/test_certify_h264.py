@@ -1,4 +1,4 @@
-"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-565: the H.264
+"""T-CERT-543 to T-CERT-550, T-CERT-554, T-CERT-555, a part of T-CERT-556, and T-CERT-557 to T-CERT-571: the H.264
 codec checks of full (specs/certify.md 3.6.2, "Full, each system: the H.264 codec checks", ADR-G01A). The pure parts
 of `codec_check` with fakes and a virtual clock, and the rows of a full run with fakes of the three product calls.
 No test opens an encoder of a GPU, a camera or a file.
@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
-from skellycam.tests.certify.report_rules import assert_valid, camera_items
+from skellycam.tests.certify.report_rules import assert_valid, assert_valid_report, camera_items
 from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, labels, paths, product, run_with
 
 CODEC = "skellycam.core.camera.capture.codec_check"
@@ -672,8 +672,9 @@ def test_t_cert_562_an_interrupt_in_the_h264_rows_kills_their_children(monkeypat
 @pytest.mark.alone  # Q1584: a cancel in a wait of real time
 def test_t_cert_563_a_cancel_in_the_h264_rows_keeps_the_camera_rows(monkeypatch, tmp_path, fakes):
     """T-CERT-563 (N1): a cancel while the fake stream test runs. The camera rows, the `:units` row, the gate rows and
-    the summary item keep their results; the H.264 rows that did not end are `not-run` `cancelled`; the run is
-    cancelled, so it writes no record (2.5 [U Q1702])."""
+    the summary item keep their results; the H.264 rows that did not end are `not-run` `cancelled` and the reasons
+    have `cancelled` [U Q1675]; the cancel came only in the H.264 rows, so the record is written as for a run with no
+    cancel: one row of the model with its summary item and its gate rows (2.5 [U Q1670], ADR-7KYE)."""
     _, state = fakes
     state["gate"], state["started"] = threading.Event(), threading.Event()
     cancel = threading.Event()
@@ -694,7 +695,191 @@ def test_t_cert_563_a_cancel_in_the_h264_rows_keeps_the_camera_rows(monkeypatch,
     assert all(rows[n]["reason"] is None for n in good_rows[:3])
     rest = good_rows[3:] + names_of([], ROUTES)
     assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in rest), [rows[n] for n in rest]
-    assert "cancelled" in report["evidence"]["reasons"] and not record
+    assert "cancelled" in report["evidence"]["reasons"]
+    models = [r for r in record if r["device"] != "pipeline"]
+    assert len(models) == 1, record
+    gate = {step: rows[f"{model}:gate:{step}"]["result"] for step in product(CATALOG).GATE_STEPS}
+    assert (models[0]["level"], models[0]["item"], {k: models[0]["gate"][k] for k in gate}) == ("full", "pass", gate)
+
+
+def cancel_at(cancel, events, name):
+    """A stand-in for the product function `name` that sets the cancel first: phase G and `system:disk` do not read
+    the cancel, so the run sees it first at the end of the camera part (3.6.2)."""
+    module_name, function = name.rsplit(".", 1)
+    module = product(module_name)
+    real = getattr(module, function)
+
+    def wrapped(*args, **kwargs):
+        events.append(function)
+        cancel.set()
+        return real(*args, **kwargs)
+    return module, function, wrapped
+
+
+def assert_camera_part_cancelled(report, record, calls):
+    """2.5 [U Q1702]: a cancel of the camera part: no H.264 call, each H.264 row `not-run` `cancelled`, no record."""
+    rows = by_name(report)
+    h264 = names_of(ENCODERS, ROUTES)
+    assert calls["encoders"] == [] and calls["decode"] == [], calls
+    assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in h264), [rows[n] for n in h264]
+    assert "cancelled" in report["evidence"]["reasons"], report["evidence"]
+    assert record == [], record
+
+
+def test_t_cert_566_a_cancel_in_a_camera_check_writes_no_record(monkeypatch, tmp_path, fakes):
+    """T-CERT-566: 2.5 [U Q1702] holds for a cancel during a camera check, also with the H.264 rows planned."""
+    calls, _ = fakes
+    cancel, seen = threading.Event(), []
+
+    def progress(message):
+        name = (message["step"] or {}).get("name") or ""
+        if name.endswith(":opens") and not cancel.is_set():
+            seen.append(name)
+            cancel.set()
+    report, _, _, _, record = full_with_a_camera(monkeypatch, tmp_path, progress=progress, cancel=cancel)
+    assert seen, "the progress named no open step"
+    assert_valid_report(report)  # a cancelled full run: the known exception of open-work.md
+    assert_camera_part_cancelled(report, record, calls)
+
+
+@pytest.mark.parametrize("step", ["skellycam.core.certify.disk.disk_row", "skellycam.core.certify.phase_g._phase_g"])
+def test_t_cert_567_a_cancel_in_the_disk_check_or_phase_g_writes_no_record(monkeypatch, tmp_path, fakes, step):
+    """T-CERT-567: the run reads the stop once more at the end of the camera part (3.6.2), so a cancel in
+    `system:disk` or in phase G is a cancel of the camera part: Q1702 holds (2.5, ADR-7KYE, ADR-HP1T)."""
+    calls, _ = fakes
+    cancel, events = threading.Event(), []
+    monkeypatch.setattr(*cancel_at(cancel, events, step))
+    report, rows, label, model, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel)
+    assert events == [step.rsplit(".", 1)[1]], events
+    assert_valid_report(report)  # a cancel in `system:disk` stops before the computed rows
+    assert rows[f"{label}:opens"]["result"] == "pass"
+    assert_camera_part_cancelled(report, record, calls)
+
+
+@pytest.mark.alone  # Q1584: a cancel in a wait of real time
+@pytest.mark.parametrize("both", [False, True])
+def test_t_cert_568_an_abandon_in_the_h264_rows_writes_no_record(monkeypatch, tmp_path, fakes, both):
+    """T-CERT-568: an abandon in the H.264 rows keeps Q1702 (2.5); with a cancel and an abandon the abandon wins
+    (C 2.4)."""
+    _, state = fakes
+    state["gate"], state["started"] = threading.Event(), threading.Event()
+    cancel, abandon = threading.Event(), threading.Event()
+
+    def stop_in_the_streams():
+        state["started"].wait(60)
+        if both:
+            cancel.set()
+        abandon.set()
+    threading.Thread(target=stop_in_the_streams, daemon=True).start()
+    try:
+        report, rows, _, _, record = full_with_a_camera(monkeypatch, tmp_path, cancel=cancel, abandon=abandon)
+    finally:
+        state["gate"].set()
+    rest = product(CATALOG).h264_encoder_names("h264_good")[3:] + names_of([], ROUTES)
+    assert all((rows[n]["result"], rows[n]["reason"]) == ("not-run", "cancelled") for n in rest), [rows[n] for n in rest]
+    assert "cancelled" in report["evidence"]["reasons"]
+    assert record == [], record
+
+
+def interrupted_with_a_camera(monkeypatch, tmp_path, progress):
+    """The run of `full_with_a_camera` with a `wedged_out` set, which a `KeyboardInterrupt` ends. Returns (the set,
+    the IDs of the real cameras, the record)."""
+    held = set()
+    with capture_app(monkeypatch, [good()]) as app:
+        cameras = {device.camera_id for device in app.factory.device_infos() if not device.virtual}
+        with pytest.raises(KeyboardInterrupt):
+            run_with(app, tmp_path, level="full", progress=progress, wedged_out=held)
+    record = product("skellycam.core.camera.capture.camera_checks").read_rows(tmp_path / "camera_checks.json")
+    return held, cameras, record
+
+
+def test_t_cert_569_an_interrupt_after_the_restore_marks_no_camera(monkeypatch, tmp_path, fakes):
+    """T-CERT-569: 2.4 [U Q1672]: a `KeyboardInterrupt` of the progress callable in the H.264 rows comes after phase G
+    restored the camera, so `wedged_out` gets no camera; the children are killed; no record (ADR-7KYE item 7)."""
+    calls, state = fakes
+    state["gate"], state["started"] = threading.Event(), threading.Event()
+    codec, events, kills = product(CODEC), [], []
+    phase_g_calls(monkeypatch, events)
+
+    class Recorded(codec.Children):
+        def kill(self):
+            kills.append(True)
+            super().kill()
+    monkeypatch.setattr(codec, "Children", Recorded)
+
+    def progress(message):
+        if (message["step"] or {}).get("name", "").startswith("system:h264-realtime"):
+            raise KeyboardInterrupt
+    try:
+        held, cameras, record = interrupted_with_a_camera(monkeypatch, tmp_path, progress)
+    finally:
+        state["gate"].set()
+    assert events == ["phase-g"] and kills and cameras, (events, kills, cameras)
+    assert calls["decode"] == [], calls
+    assert record == [], record
+    assert held == set(), f"{len(held & cameras)} restored camera(s) marked never to open again"
+
+
+@pytest.mark.parametrize("where", ["disk", "phase-g"])
+def test_t_cert_570_an_interrupt_before_the_end_of_phase_g_marks_the_cameras(monkeypatch, tmp_path, fakes, where):
+    """T-CERT-570: 2.4 [U Q1604]: an interrupt before phase G (at the step `system:disk`) or inside it (after its work,
+    before it returns) still marks each camera of the run."""
+    catalog, phase_g = product(CATALOG), product("skellycam.core.certify.phase_g")
+    seen = []
+
+    def progress(message):
+        if where == "disk" and (message["step"] or {}).get("name") == catalog.DISK:
+            seen.append(where)
+            raise KeyboardInterrupt
+    if where == "phase-g":
+        real = phase_g._phase_g
+
+        def interrupted(*args, **kwargs):
+            real(*args, **kwargs)
+            seen.append(where)
+            raise KeyboardInterrupt
+        monkeypatch.setattr(phase_g, "_phase_g", interrupted)
+    held, cameras, _ = interrupted_with_a_camera(monkeypatch, tmp_path, progress)
+    assert seen == [where], seen
+    assert cameras and held == cameras, (len(held), len(cameras))
+
+
+@pytest.mark.parametrize("abandoned", [False, True])
+def test_t_cert_571_a_camera_that_the_run_found_wedged_stays_marked(monkeypatch, tmp_path, fakes, abandoned):
+    """T-CERT-571: 2.4 [U Q1616, Q1672]: after a clean session with a `camera-wedged`, a `stalled` and an unclosed
+    camera (the stand-ins of T-CERT-368), an interrupt in the H.264 rows marks exactly these three; with `abandon` set
+    before the interrupt, each camera."""
+    gate_tests = product("skellycam.tests.certify.test_certify_gate")
+    identity, session_host = product("skellycam.core.camera.identity"), product("skellycam.core.certify.session_host")
+    roles = gate_tests.ROLES
+    devices = [gate_tests._camera(role, vendor_id=0xFEED, product_id=n + 1) for n, role in enumerate(roles)]
+    names = dict(zip(roles, (label for label, _, _ in identity.camera_units(devices, gate_tests.BACKEND, ()))))
+
+    def drive(session, rows, *args, **kwargs):
+        gate_tests.opens(rows, names, [r for r in roles if r != "stalled"])
+        gate_tests.opens(rows, names, ["stalled"], "fail", "stalled")
+        return gate_tests.driven(None, True, dict(
+            touched=list(names.values()), unclosed=[names["unclosed"]],
+            release={names["wedged"]: "camera-wedged", names["not_restored"]: "camera-not-restored",
+                     names["unclosed"]: "camera-not-restored"}))
+    monkeypatch.setattr(session_host, "_ThreadSession", gate_tests.StandInSession)
+    monkeypatch.setattr(session_host, "_drive", drive)
+    abandon, held, seen = threading.Event(), set(), []
+
+    def progress(message):
+        if (message["step"] or {}).get("name", "").startswith("system:h264-"):
+            seen.append(True)
+            if abandoned:
+                abandon.set()
+            raise KeyboardInterrupt
+    (tmp_path / "recordings").mkdir()
+    with pytest.raises(KeyboardInterrupt):
+        product(RUN).run("full", progress=progress, devices=devices, manager=object(), abandon=abandon,
+                         wedged_out=held, **paths(tmp_path))
+    assert seen
+    role_of = {device.camera_id: role for device, role in zip(devices, roles)}
+    expected = set(roles) if abandoned else {"wedged", "stalled", "unclosed"}
+    assert {role_of[camera_id] for camera_id in held} == expected
 
 
 def test_t_cert_564_a_name_that_the_va_rule_drops_gets_not_run_rows(monkeypatch, tmp_path, fakes):
