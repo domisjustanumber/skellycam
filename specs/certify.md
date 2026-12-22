@@ -1945,38 +1945,50 @@ gets a pass rule in a new entry when the product uses its route. The rows go whe
 The rows open no camera, read no file and write no file. Each child makes its frames in its memory. No candidate
 opens a video node: the run never opens `h264_v4l2m2m` (encoder or decoder), whose open (`ff_v4l2_m2m_codec_init`)
 opens each `/dev/video*` node with `O_RDWR | O_NONBLOCK` and asks `VIDIOC_QUERYCAP`, cameras too, also a camera that
-the run marked wedged [@ffmpegV4l2M2m]. Each other route opens a GPU node, a GPU library or a display
-only: `vaapi` (and `h264_qsv` on Linux, through `vaapi`) opens `/dev/dri/renderD128` to `renderD135`
-[@ffmpegHwcontextVaapi], and the decoder `h264` has no `drm` or `v4l2request` configuration
-[@ffmpegH264dec]. That `cuda`, `vdpau`, `vulkan`, `h264_cuvid`, `h264_amf` and the encoders of NVIDIA, AMD and Intel
-open no video node comes from their APIs, not from a read of the FFmpeg source [NV]. A name that is not on the
-lists below gives no row, because no one has shown that its open is safe for a camera.
+the run marked wedged [@ffmpegV4l2M2m]. The run also never opens `vaapi`, `h264_vaapi`, or `h264_qsv` on Linux
+(encoder or decoder): FFmpeg opens only `/dev/dri/renderD128` to `renderD135` for them [@ffmpegHwcontextVaapi], but
+libva then loads the VA driver that it picks, outside FFmpeg, and the driver `libva-v4l2-request` opens
+`/dev/video0` and `/dev/media0` at its init [@libvaV4l2Request]. The decoder `h264` has no `drm` or `v4l2request`
+configuration [@ffmpegH264dec]. That each other route opens no video node comes from its API, not from a read of its
+source [NV]: `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va`, `dxva2`, `videotoolbox`, `h264_videotoolbox`, `cuda`,
+`vdpau`, `vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
+no row, because no one has shown that its open is safe for a camera.
 
 - **The candidates.** The run asks the PyAV wheel of the system before the run, with no device call
   (`h264_encoders()` and `h264_decode_routes()` of `skellycam/core/camera/capture/codec_check.py`). A name is a fact
   of the wheel, not of the hardware. A system with no GPU of that vendor gives a row that does not work: that is an
   answer, not a fault.
   - The encoders: each name of `av.codecs_available` that PyAV opens as an encoder of the H.264 codec with the same
-    name and that is in the settings table below (`SETTINGS`), sorted. The name `h264` is the decoder; its encoder is
+    name and that is in the settings table below (`SETTINGS`), sorted, with no `h264_qsv` on Linux. The name `h264`
+    is the decoder; its encoder is
     `libx264`. The PyAV 19.0.2 wheel gives `h264_amf`, `h264_d3d12va`, `h264_mf`, `h264_nvenc`, `h264_qsv` and
     `libx264` on Windows x86_64 [M ADR-G01A]. The study gives `h264_nvenc`, `h264_qsv`, `h264_amf` and `libx264` on
     Linux x86_64 (no `h264_vaapi`), `libx264` on Linux aarch64, and `h264_videotoolbox` and `libx264` on macOS, each
     without `h264_v4l2m2m` [M `research/h264_study/part_bc/README.md` "Cross-platform note", commit af142c161] [NV].
   - The decode routes: `software` (the decoder `h264` with no device); each device type of the hardware
-    configurations of the decoder `h264` that is in `DECODE_DEVICES` (`cuda`, `d3d11va`, `d3d12va`, `dxva2`, `vaapi`,
-    `vdpau`, `videotoolbox`, `vulkan`) and that `av.codec.hwaccel.hwdevices_available()` also gives (a hwaccel route);
-    and each decoder of `OTHER_DECODERS` (`h264_amf`, `h264_cuvid`, `h264_qsv`) in the wheel (a decoder route). The
+    configurations of the decoder `h264` that is in `DECODE_DEVICES` (`cuda`, `d3d11va`, `d3d12va`, `dxva2`, `vdpau`,
+    `videotoolbox`, `vulkan`) and that `av.codec.hwaccel.hwdevices_available()` also gives (a hwaccel route); and each
+    decoder of `OTHER_DECODERS` (`h264_amf`, `h264_cuvid`, `h264_qsv`; not `h264_qsv` on Linux) in the wheel (a
+    decoder route). The
     development machine gives `software`, `cuda`, `d3d11va`, `d3d12va`, `dxva2`, `h264_amf`, `h264_cuvid` and
     `h264_qsv` [M ADR-G01A].
-- **The rows and their order.** Level `full` only, after the camera session, the OpenCV block and `system:disk`, when
-  each camera is closed, and before the rows `<model>:units` and `<model>:gate...`. Thus the rows take no time from
-  the time limit of the camera session (9.3), and no child of the rows loads the machine during a camera check
-  [C 5.6 rule 5]. For each encoder `system:h264-encode:<encoder>`, `system:h264-posthoc:<encoder>:intra`,
+- **The rows and their order.** Level `full` only. They are the last rows of the run and of the report: after the
+  camera session, the OpenCV block, `system:disk`, the rows `<model>:units` and `<model>:gate...`, phase G (the
+  re-check and the restore of the cameras, 2.4) and the summary, and before the record (2.5). Thus the rows take no
+  time from the time limit of the camera session (9.3), no child of the rows loads the machine during a camera check
+  [C 5.6 rule 5], and a raise, a hang, the time limit or a stop in the rows cannot delay or skip the restore of a
+  camera or change a camera row, a `:units` row, a gate row or the summary. The run calls them as it calls
+  `system:disk`: a raise of an `Exception` gives each H.264 row with no result `not-run` `raised` with the fact
+  `error`, and the run goes on. A `BaseException` (for example a `KeyboardInterrupt` of the progress callable) goes
+  to the caller after the kill of the children; phase G has run. For each encoder `system:h264-encode:<encoder>`, `system:h264-posthoc:<encoder>:intra`,
   `system:h264-posthoc:<encoder>:long-gop`, `system:h264-sessions:<encoder>`, `system:h264-realtime:<encoder>@30`
   and `system:h264-realtime:<encoder>@60`; then for each route `system:h264-decode:<route>` and
   `system:h264-decode-step:<route>`. Quick has no H.264 row: the product does not use H.264, and the 30 s of quick
   are for the cameras (4.1). They need no camera, so they also run with no camera and after a `detect` that failed.
-  They do not run after a stop of the run.
+  They do not run after a stop of the run. A cancel or an abandon during the rows: the camera rows, the `:units`
+  rows, the gate rows and the summary keep their results; the H.264 rows that ended keep theirs; each other H.264 row
+  is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; and the run writes no record of checked models, as
+  each cancelled run (2.5 [U Q1702]).
 - **The frames.** NV12 at 1920x1080. The Y and the UV bytes are a horizontal ramp of 16 to 235, moved right by 8 k
   pixels in frame k, with a new noise in each frame (standard deviation 3), as the sensor noise of a camera: a P-frame
   cannot copy the frame before it. The pool has 8 frames (a stream child: 2), used in turn. The noise is not the noise of the Quick Sync rate rows (8): the speed of NVENC
@@ -2004,7 +2016,6 @@ lists below gives no row, because no one has shown that its open is safe for a c
   | `h264_mf` | `gop_size` 1 | `hw_encoding` 1, `rate_control` `quality`, `quality` 70: no QP scale is known | [NV] the quality |
   | `h264_d3d12va` | `gop_size` 1, frames through `d3d12va` | `rc_mode` `CQP`, `qp` 23 | |
   | `h264_videotoolbox` | `gop_size` 1 (0 is ignored, P5) | `flags` `+qscale`, `global_quality` 8850 (a quality of 0.75; no constant QP, K7) | [NV] |
-  | `h264_vaapi` | `gop_size` 1, frames through `vaapi` | `rc_mode` `CQP`, `qp` 23 | [NV] |
 
 - **`system:h264-encode:<encoder>`.** The question: does this encoder open on this system, and does it give an
   all-intra stream that the software decoder reads? The encode child opens the encoder, encodes 30 frames with no
@@ -2033,7 +2044,8 @@ lists below gives no row, because no one has shown that its open is safe for a c
     and more until its first packet, at most 32 (the warm-up: the first frames of a new encoder are slow, and a live
     take runs for minutes); their packets do not count. When each child is ready, the caller starts the window in
     each child at the same time. A window gives 60 frames, frame k due at `t0 + k / rate`, then flushes. A child that
-    does not take part holds no encoder.
+    does not take part holds no encoder. A child looks for a new round each 20 ms and for the start of its window
+    each 2 ms.
   - Frame k is late when its packet comes out after `t0 + (k + held + 1) / rate`, or never. `held` is the frames
     that the child gave in its warm-up before the first packet: each child measures it before each window, so a
     `held` of another encoder cannot make each frame late. Frames given with no pause can show a larger `held` than
@@ -2049,8 +2061,10 @@ lists below gives no row, because no one has shown that its open is safe for a c
     packet), `latency_ms_p50` and `latency_ms_p95` (from the due time to the packet, each frame of each stream that
     came out), `held` (the largest `held` of a stream), `held_max` (the most frames in one encoder after a call) and
     `cpu_cores` (the CPU time of all stream children in the window, divided by the window time). Of the search:
-    `streams_sustained` (the count of streams of the last window in which each stream kept up; 0 when none did). The
-    first failure of a stream is the reason of the row.
+    `streams_sustained` (the count of streams of the last window in which each stream kept up; 0 when none did in 4
+    windows, also when fewer streams can keep up). When the first window keeps each stream, `streams_sustained`
+    equals `streams`; it stays, because in each other case it comes from other windows [C 5.8 item 6]. The first
+    failure of a stream is the reason of the row.
   - How to read it: `streams_sustained` is the answer for live cameras. It is a lower bound: the search does not try
     a count between it and the count that failed. A system with 16 sustained streams can keep more.
 - **`system:h264-decode:<route>`.** The question: does this decode route open, and does it give the frames of the
@@ -2077,7 +2091,8 @@ lists below gives no row, because no one has shown that its open is safe for a c
   [`player-legacy.md`](player-legacy.md)). `player-legacy-decode` answers the decode in the page of the app
   (WebCodecs and `<video>` of Electron). These rows cannot see the decoders of the page.
 - **The reasons and the facts** [C 5.8 rules 3 and 9]. A failure of a row is its reason, never a number: a caught
-  error gives `raised` with its class name in the fact `error`; a child with no message in time gives `timed-out`; a
+  error gives `raised` with its class name in the fact `error` (each failure that is not one of the four codes below
+  is a class name, also a name in lower case); a child with no message in time gives `timed-out`; a
   child that ended with no answer gives `crashed` with the fact `exit_code`; the codes of the package
   `wrong-output` (too few frames or packets, not all key frames, or frames that differ from the reference) and
   `software-fallback` (a hwaccel route whose context gives no `is_hwaccel`). The row stays `record-only`.
@@ -2097,17 +2112,17 @@ lists below gives no row, because no one has shown that its open is safe for a c
   and counts as a stream that did not keep up. The wait watches the cancel and the abandon, as `system:quick-sync`
   does. At a stop, the encoders and the routes that a child ended before it keep their rows, and each other row
   with no result gets the reason of the stop at once. At a stop and at the end of the rows, the run kills each child
-  of the rows that is still alive, also a child that starts after the kill. No child is left after the rows.
+  of the rows that is still alive, also a child that starts after the kill. The kill does not wait: a child that a
+  driver call blocks can live on after it [NV].
 - **The time limit.** The H.264 rows have one limit of 180 s (`H264_TOTAL_SECONDS` of `catalog.py`) from their
   start. The estimate of the plan for the rows is at most 180 s. At its
   end the run kills each child: the rows that ended keep their results, the rows of the encoder, the route or the
   stream test that ran are `record-only` `timed-out`, and each row that did not begin is `not-run` `codec-time-up`.
-  The run then goes on; the limit does not stop the run. Thus the rows take at most 180 s and the time of the kill
-  (at most 5 s).
+  The run then goes on; the limit does not stop the run. Thus the rows take at most 180 s; the kill does not wait.
 - **The device.** A row names the encoder or the route, never the GPU, because skellycam writes no `host.gpus`
   (3.10 item 5). The name gives the API of a vendor: NVENC and CUDA (NVIDIA), QSV (Intel), AMF (AMD) and
-  VideoToolbox (Apple). `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va` and `dxva2` (Windows), and `h264_vaapi`,
-  `vaapi`, `vdpau` and `vulkan` (Linux; `vulkan` also on Windows) are APIs of the OS or of a group of vendors: the
+  VideoToolbox (Apple). `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va` and `dxva2` (Windows), and `vdpau` and
+  `vulkan` (Linux; `vulkan` also on Windows) are APIs of the OS or of a group of vendors: the
   OS or the driver picks the GPU. On the
   development machine D3D12 and Media Foundation picked the RTX 3070, not the Intel GPU
   [M `research/skellycam_recording/recording_upgrade/results/gpu_encode/FINDINGS.md` 2.2, commit e2b4d569a]; on each
@@ -2117,7 +2132,7 @@ lists below gives no row, because no one has shown that its open is safe for a c
   the encode child 15 s, the stream test 10 to 14 s for each of the five encoders that work, and the decode child 32
   to 34 s for eight routes; the plan adds 112 s there
   ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)). This is more than the 30 to 60 s that
-  the lane had as a target. The time limit holds each system to at most 185 s.
+  the lane had as a target. The time limit holds each system to at most 180 s.
 - On each system the rows are [NV] until a report gives them. On the development machine the runs agree with the
   study on the NVENC sessions (12) and on 12 NVENC streams at 1080p30 in one of two runs (9 sustained in the other).
   At 1080p60, 7 and 6 NVENC streams and 12 Quick Sync streams kept up, where the study found 7 and 11: the frames
@@ -4424,7 +4439,7 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
 | Detection child | `bounded.in_child` (`skellycam/core/camera/capture/bounded.py`), target `_detect_in_child` (`media_foundation/detect.py`); daemon | activates each camera to read its mode list (`modes=True` in a run) | It ends in the middle of a mode read. The caller gets `process-ended`, and `_detect` gives `detect` `fail` `crashed` when the error comes before it reads the cancel. |
 | Quick Sync check child | `bounded.in_child`, target `_check_in_child` (`encoder.py`); daemon | none | It ends; `check_quick_sync` gives `failure` `crashed`; the row `system:quick-sync` can show `crashed` in a cancelled run. |
 | Quick Sync rate children | `bounded.in_child`, target `_rate_in_child` (`encoder.py`); daemon | none | The same: `failure` `crashed` on the rate rows (3.6.2). |
-| H.264 children | `bounded.in_child`, targets `_encoders_in_child`, `_stream_in_child` and `_decode_in_child` (`codec_check.py`); daemon; after the cameras (3.6.2) | none; no video node | The same: `crashed` on the H.264 rows. The run kills each of them at a stop and at the end of the rows (3.6.2). |
+| H.264 children | `bounded.in_child`, targets `_encoders_in_child`, `_stream_in_child` and `_decode_in_child` (`codec_check.py`); daemon; the last rows, after phase G (3.6.2) | none; no video node | The same: `crashed` on the H.264 rows. The run kills each of them at a stop, at a raise and at the end of the rows, and does not wait for them (3.6.2). |
 | Session child | `_ChildSession` (`session_host.py`), target `_session_child` | holds the camera group | It catches the `KeyboardInterrupt` as a fault, calls `registry.shutdown_all()`, and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end` before the cancel, the stop is `crashed`: `_blame` gives the running check `not-run` `crashed`, and phase G uses 20 s. |
 | Camera processes | `ManagedProcess` in the session child | each opens one camera | ignored (no change) |
 | Phase G child | `_recheck` (`phase_g.py`), target `_recheck_child`; also the re-check of the OpenCV block (`opencv_block.py`) | opens one camera and sets its controls | It ends in its open or its set of the controls; `except BaseException` sends `replug`. The camera gets a false `camera-wedged`, and its controls can stay changed. |
@@ -6156,7 +6171,7 @@ for the first unit of each model [U Q844]. The run times below leave it out too.
 The rest of `full`: quick 31 s, the Quick Sync rate rows 25 s (3.6.2) [U Q1146], `group:take-30` 45 s,
 `group:take-60` 25 s, `system:disk` 35 s, the benchmark 5 to 35 s, self-checks 110 s. About 290 s. The H.264 rows of
 3.6.2 add 103 s and 110 s on the development machine (six encoders and eight decode routes, two runs,
-[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)), and at most 185 s on each system (3.6.2,
+[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)), and at most 180 s on each system (3.6.2,
 "The time limit"); the plan adds 112 s there. The table below leaves them out. Quick has no H.264 row.
 
 | Cameras (models) | Quick | Full |
@@ -6767,23 +6782,26 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-541 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The value `unchecked_cameras` of CamApp is `unchecked_models` of a real `CameraGroupManager` with one stand-in camera, an empty record and no device list. Then the test adds the row of the model and calls `refresh_checked`. | `quick_check.unchecked_cameras()` gives the model with its device, product, camera id, a `cam.` label, a name and `not_now` false. After the row is added, the list is empty. |
 | T-CERT-542 | 3 OS, no camera [22.5 item 2, 22.7 item 9; [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md)] (`skellycam/tests/certify/test_certify_app_screens.py`). The values of the app with no relay address. | `start_check_needed()` is `False`. |
 | T-CERT-543 | 3 OS, no device [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `h264_encoders()` and `h264_decode_routes()` with the PyAV wheel of the test system. | Each encoder is a name of `av.codecs_available` that PyAV opens as an encoder of the H.264 codec with that name; the list is sorted; `libx264` is in it and `h264` is not. The first route is `software`. Each other route is a device type of the hardware configurations of the decoder `h264` that `hwdevices_available()` gives, or another H.264 decoder of the wheel. No name is in a list two times. |
-| T-CERT-544 | 3 OS, no device [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `settings()` and `frame_pool()`. | `settings()` gives the table of 3.6.2 for each encoder of the table, and `gop_size` 1 with no option for another name. The pool: frames of the NV12 shape (1620, 1920), each byte 16 to 235; each frame differs from the frame before it moved right by 8 pixels by more than the noise, and the ramp of frame k is the ramp of frame 0 moved right by 8 k pixels. |
+| T-CERT-544 | 3 OS, no device [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `settings()` and `frame_pool()`. | `settings()` gives the table of 3.6.2 for each encoder of the table, and `gop_size` 1 with no option for another name, also for `h264_vaapi` (not on the table, 23.1). The pool: frames of the NV12 shape (1620, 1920), each byte 16 to 235; each frame differs from the frame before it moved right by 8 pixels by more than the noise, and the ramp of frame k is the ramp of frame 0 moved right by 8 k pixels. |
 | T-CERT-545 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `paced_window()` with a fake encoder that holds h frames and ends each call in a given time: on time with h 0 and with h 2; slow calls; a call that raises; calls so slow that the stop time passes; 2 warm-up frames still in the encoder. | Frame k is late after `t0 + (k + held + 1) / rate`, or never; the latencies are from the due time; `held_max` is the most frames in the encoder after a call; a raise gives `failure` with the class name; each frame not given is late; the packets of the warm-up frames do not count. |
 | T-CERT-546 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `decode_step()` with a fake decoder whose frame takes a fixed time, and with a fake decoder that raises. | `streams_30`, `streams_60`, `streams_tested` and `tick_ms_p95` follow the ladder rule of 3.6.2, and the ladder stops after the first N that does not hold at 30 fps; the raise gives `failure` with the class name. |
 | T-CERT-547 | 3 OS [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `window_row()` with four streams: kept up, late, lost with a hang, kept up with a larger `held`; and with no stream. | The numbers of 3.6.2: `streams` 4, `streams_kept` 2, the 60 frames of the lost stream are late, the first failure, `fps_out`, `held` 3 and `held_max` 1. |
-| T-CERT-548 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The plans of quick and full with fake candidate lists (two encoders, two routes), and with empty lists. | Full lists the rows of 3.6.2 in their order, right after `system:recording-space` (no camera, so no camera row and no `system:disk`); quick lists none; `total` counts them; `seconds_estimate` of full adds `H264_START_SECONDS`, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route, at most `H264_TOTAL_SECONDS` (180); empty lists add no row and no second. |
+| T-CERT-548 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The plans of quick and full with fake candidate lists (two encoders, two routes), and with empty lists. | Full lists the rows of 3.6.2 in their order as the last rows; with no camera they come right after `system:recording-space` (no camera row and no `system:disk`); quick lists none; `total` counts them; `seconds_estimate` of full adds `H264_START_SECONDS`, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route, at most `H264_TOTAL_SECONDS` (180); empty lists add no row and no second. |
 | T-CERT-549 | 3 OS, a full run with no camera and fakes of `check_h264_encoders`, `check_h264_streams` and `check_h264_decode` [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`): one encoder that works and one that does not, one route that works and one that does not; then a run in which the clip of a second decode child raised. | The rows are `record-only` with the numbers of the fakes and no `module`, and no number `works`, `failure` or `exit_code`; a class name gives `raised` with the fact `error`, `timed-out` and `software-fallback` are the reason with no fact; the five other rows of the encoder that does not work and the step row of the route that does not work are `not-run` `codec-not-working`; after the failed clip the route with an answer keeps its rows, and the other route gets `not-run` `codec-not-working` with the fact `error`; the stream call gets only the name of the encoder; the summary has no H.264 item. |
 | T-CERT-550 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A cancel while the fake stream test runs; a refused run. | The rows of the parts that ended before the cancel keep their results; each other H.264 row is `not-run` `cancelled`; the run returns within 2 s of the cancel. A refused run gives `not-run` `cameras-busy` on each H.264 row and calls no check. |
 | T-CERT-551 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_encoders()` with the fake openers of `h264_child_fakes.py`: an encoder that hangs (a limit of 10 s), one that ends its process with code 3, one that raises; then the real `libx264`. | The hang gives `failure` `timed-out`, the end `crashed` with `exit_code` 3, the raise the class name; a new child goes on with the next encoder; `libx264` works with 30 key frames, and its two post-hoc answers have no failure. No child is left. |
 | T-CERT-552 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_streams()` with fake openers and 3 children: an encoder that keeps up; an open that raises; an encoder that hangs in the window, with a limit of 2 s. | `opened` 3, and `streams_kept` and `streams_sustained` 3 with `held` 0 at `@30` and `@60`; `opened` 0 with the class name; the hang: `streams_kept` and `streams_sustained` 0, `failure` `timed-out`, and no window `@60`. No child is left. |
 | T-CERT-553 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). The real `check_h264_decode(["software"])`. | The route works: 60 frames, `frames_differ` 0; the step answer has no failure and `streams_tested` of at least 1. No child is left. |
-| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. | The encoders are `h264_nvenc` and `libx264`; the routes are `software`, `cuda` and `h264_cuvid`. No `h264_v4l2m2m`, `drm` or `v4l2request`. |
+| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `qsv` and `vaapi`, with `platform.system()` faked to `Linux` and to `Windows`. | The encoders are `h264_nvenc` and `libx264`; the routes are `software`, `cuda` and `h264_cuvid`. No `h264_v4l2m2m`, `drm`, `v4l2request` or `vaapi`. On Linux the second wheel gives `libx264` and `software`, `cuda`, `h264_cuvid`; on Windows it gives `h264_qsv`, `libx264` and `software`, `cuda`, `h264_cuvid`, `h264_qsv`. |
 | T-CERT-555 | 3 OS, a full run with one fake camera and fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The fake encode call takes 3 s; the camera session has a limit of 60 s. | The session starts with more than 58.5 s of its limit; the H.264 call comes after the end of the session; each H.264 row comes after each row of the camera in `checks`. |
 | T-CERT-556 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). A full run with no camera whose only encoder is the fake that hangs; a cancel 1 s after its child started. Also (`test_certify_h264.py`) the encode and the decode call after `Children.kill()`. | The encode row is `not-run` `cancelled`, and no child is left 2 s after the run returned. The calls after the kill start no child and give no answer, and a new child entry has `kill` set. |
 | T-CERT-557 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A limit of 1 s for the H.264 rows, and a fake stream test that waits. | The encode rows of the encoder keep their results; its three stream rows are `record-only` `timed-out`; the decode rows are `not-run` `codec-time-up`; the run returns within 4 s. |
 | T-CERT-558 | 3 OS [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `_record()` and `with_facts()` with the failures `crashed` (exit code 3), `OSError` and `wrong-output`. | `crashed` with the fact `exit_code` 3; `raised` with the fact `error` `OSError`; `wrong-output` with no fact; no `failure` or `exit_code` in the numbers. |
 | T-CERT-559 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `search_streams()` with a fake window whose encoder gives at most a fixed count of frames a second (482 with 12 streams at 60 fps; a large count; 1; 482 with two streams lost; no stream; 65 with 3 streams at 30 fps; a large count with each stream late above 9 streams, and above 1 stream); `_warm_up()` with a fake encoder that holds 2, 16 and 40 frames. | 12 then 8 streams, 8 sustained; 16 at once; 0 after one window; the lost streams take no part again; 0 with no stream; 2 sustained after 2 windows; 12 then 9 streams, 9 sustained; 0 after `SEARCH_ROUNDS` windows. The warm-up gives `held` 2, 16 and 32 (`WARM_UP_MAX`). |
 | T-CERT-560 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A cancel while the fake encode call waits, after it gave the answer of one encoder. | That encoder keeps its encode and post-hoc rows; each other H.264 row is `not-run` `cancelled`. |
+| T-CERT-561 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A full run with one fake camera whose gate checks pass, and a fake `Children` that raises `RuntimeError`. | Phase G runs before the H.264 rows. The camera row, the gate row and the `:units` row keep their results; each H.264 row is `not-run` `raised` with the fact `error` `RuntimeError`, and comes after the gate row; the record of checked models is written. |
+| T-CERT-562 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; the progress callable raises `KeyboardInterrupt` at a `system:h264-realtime` step. | The `KeyboardInterrupt` goes to the caller after phase G; `Children.kill()` was called; the work thread of the rows ends in 5 s; no decode call starts. |
+| T-CERT-563 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; a cancel while the fake stream test runs. | The camera row, the gate row, the `:units` row and the summary item keep their results; the encode and post-hoc rows of the encoder that ended keep their results; each other H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written (2.5 [U Q1702]). |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7652,7 +7670,9 @@ Each item is word for word. An item that names another source came from that sou
   example on a Raspberry Pi), and each encoder or decoder of the wheel that is not on the lists of 3.6.2
   (`h264_vulkan`, `h264_rkmpp`, `h264_mediacodec`): the open of V4L2 M2M opens each `/dev/video*` node, cameras too
   [@ffmpegV4l2M2m], and no one has shown the others safe. A V4L2 M2M row needs a device path of a codec node that the
-  run checks is not a camera.
+  run checks is not a camera. Also `vaapi`, `h264_vaapi`, and `h264_qsv` on Linux (encoder and decoder): libva loads
+  a VA driver, and a VA driver can open a video node [@libvaV4l2Request]. They wait until a way to show that the VA
+  driver is a GPU driver is specified.
 
 ### 23.2 Not verified
 
@@ -7683,8 +7703,8 @@ Each item is word for word. An item that names another source came from that sou
 - **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): Windows Server
   `os.label` `Windows 2025Server 24H2` [NV].
 - The H.264 codec checks of 3.6.2 on each system other than the development machine, until a full report of
-  that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, VA-API, VDPAU, Vulkan, NVENC
-  and Quick Sync on Linux, the option names of each row of the table that has [NV], and the GPU that a route of the
+  that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, VDPAU, Vulkan, NVENC on
+  Linux, the option names of each row of the table that has [NV], and the GPU that a route of the
   OS picks. Also: that the routes of 3.6.2 whose safety comes from their API open no video node; the `held` of a
   stream child against the `held` of a live take; the decode and long-GOP numbers with camera footage; and whether
   the server of the player decodes its streams in one thread

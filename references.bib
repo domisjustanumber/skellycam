@@ -141,3 +141,13 @@
   note = {Read the hw_configs list of ff_h264_decoder.},
   claim = {The hardware configurations of the H.264 decoder are DXVA2, D3D11VA, D3D12VA, NVDEC, VAAPI, VDPAU, VideoToolbox and Vulkan; none is DRM or V4L2 request.}
 }
+
+@misc{libvaV4l2Request,
+  author = {{Bootlin}},
+  title = {libva-v4l2-request: src/request.c},
+  url = {https://github.com/bootlin/libva-v4l2-request/blob/a3c2476de19e6635458273ceeaeceff124fabd63/src/request.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read VA_DRIVER_INIT_FUNC.},
+  claim = {The init of this VA driver opens LIBVA_V4L2_REQUEST_VIDEO_PATH, else /dev/video0, and LIBVA_V4L2_REQUEST_MEDIA_PATH, else /dev/media0, with O_RDWR and O_NONBLOCK.}
+}

@@ -15,15 +15,17 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 2. **The level.** `full` only.
 3. **The results.** `record-only`, or `not-run` with a reason; no pass rule, gate, summary item or `module`.
 4. **The candidates.** From the PyAV wheel at run time, and only names on the lists of 3.6.2 (`SETTINGS`,
-   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm` or `v4l2request`.
+   `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm`, `v4l2request`, `vaapi` or `h264_vaapi`, and
+   no `h264_qsv` on Linux (a choice of the supervisor).
 5. **The settings.** The table of 3.6.2; `max_b_frames` 0; long-GOP `gop_size` 30; `libx264` with `sc_threshold` 0.
 6. **The frames and the caps.** 1080p only. A new noise of 3 in each frame. 30 frames for the encode row, 60 for each
    post-hoc mode, window and clip; 16 stream children; at most 1 late frame; the decode ladder 1 to 16.
 7. **The stream test.** One process for each stream. Each child measures its own `held` in a warm-up of 5 to 32
    frames. A search of at most 4 windows for each rate gives `streams_sustained`.
-8. **The children.** `bounded.in_child` of the product, 20 s for each message. The run kills each child at a stop
-   and at the end of the rows; the items that a child ended before a stop keep their rows.
-9. **The place in the run.** After the cameras and `system:disk`, outside the time limit of the camera session.
+8. **The children.** `bounded.in_child` of the product, 20 s for each message. The run kills each child at a stop,
+   at a raise and at the end of the rows, and does not wait for it; the items that a child ended keep their rows.
+9. **The place in the run.** The last rows: after phase G and the gate rows, before the record. A raise in them
+   gives `not-run` `raised`; a cancel keeps the camera and gate rows and writes no record (2.5 not changed).
 10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_SECONDS`); after it, `timed-out` and `codec-time-up`.
 11. **The reasons.** A failure is the reason of its row, with `error` or `exit_code` as a fact; the new codes of the
     package are `codec-not-working`, `codec-time-up`, `wrong-output` and `software-fallback`.
@@ -36,13 +38,15 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 - Item 2: quick has 30 s for the cameras (4.1), and the product uses no H.264 code.
 - Item 3: a `fail` of a route that the product does not use would block nothing and would mislead.
 - Item 4: a fixed list for each OS goes out of date with each wheel. The open of V4L2 M2M opens each
-  `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened.
+  `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened. On Linux libva loads a
+  VA driver that can open a video node (3.6.2); Quick Sync there goes through libva.
 - Item 6: with one noise in all frames each P-frame was a copy, and the decode and long-GOP numbers were too good.
   With a noise of 8, NVENC was limited by the bit rate (Evidence 2).
 - Item 7: NVENC gained nothing from more threads of one process (Evidence 1.4). `h264_mf` held 0 frames in one run
   and 16 in another, so the `held` of the encode row could make each frame of a stream late. Without a search, the
   rows at 60 fps gave 0 streams where about 8 NVENC streams keep up.
-- Items 8 to 10: a review of the lane found that the rows used up the time of the camera session (report-format 5.6
+- Items 8 to 10: a review found that a raise or a stop in the rows could delay the restore of the cameras. A
+  review of the lane found that the rows used up the time of the camera session (report-format 5.6
   rule 5), and that the children lived on after a cancel.
 - Item 11: report-format 5.8 rules 3 and 9 of 1.13.0-alpha.3.
 
