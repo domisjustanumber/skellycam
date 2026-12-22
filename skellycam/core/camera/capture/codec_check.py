@@ -21,6 +21,8 @@ WIDTH, HEIGHT, RATE = 1920, 1080, 30
 ENCODE_FRAMES, POSTHOC_FRAMES, WINDOW_FRAMES, CLIP_FRAMES = 30, 60, 60, 60
 LONG_GOP = 30
 POOL, STREAM_POOL = 8, 2
+WARM_UP_FRAMES = 5  # before each window: the first frames of a new encoder are slow
+NOISE_SD = 3  # not 8 as the JPEG rate rows: NVENC slows with the bit rate (3.6.2), 8 gives about 670 KiB a frame
 STREAM_CAP = 16  # a cap, not a search: the NVENC limit of a GeForce card is 12
 LATE_MAX = 1  # `h264_late_max`, as `quick_sync_late_max`: not calibrated
 H264_LIMIT_S = 20.0  # the limit of each message of a child
@@ -50,7 +52,7 @@ def settings(name: str) -> tuple[int, dict]:
 def frame_pool(count: int, width: int = WIDTH, height: int = HEIGHT) -> list:
     """NV12 frames: a horizontal ramp of 16 to 235 with a fixed noise; frame k is frame 0 moved right by 8 k pixels."""
     rng = np.random.default_rng(0)
-    base = np.clip(np.linspace(16, 235, width)[None, :] + rng.normal(0, 8, (height * 3 // 2, width)), 16, 235)
+    base = np.clip(np.linspace(16, 235, width)[None, :] + rng.normal(0, NOISE_SD, (height * 3 // 2, width)), 16, 235)
     base = base.astype(np.uint8)
     return [np.roll(base, 8 * k, axis=1) for k in range(count)]
 
@@ -243,10 +245,11 @@ def check_h264_encoders(names, *, posthoc: bool = True, limit_s: float = H264_LI
     return {name: results[name] for name in names if name in results}
 
 
-def paced_window(encoder, frames, rate, held, count, *, clock=time.perf_counter, sleep=time.sleep,
+def paced_window(encoder, frames, rate, held, count, *, pending=0, clock=time.perf_counter, sleep=time.sleep,
                  cpu=time.process_time) -> dict:
     """Give `count` frames, frame k at `t0 + k / rate`, then flush. Frame k is late when its packet comes after
-    `t0 + (k + held + 1) / rate`, or never. No frame is given 1 s after two times the window time."""
+    `t0 + (k + held + 1) / rate`, or never. No frame is given 1 s after two times the window time. `pending`: the
+    warm-up frames still in the encoder; their packets come first and do not count."""
     period, out_at, given, held_max, failure = 1.0 / rate, [], 0, 0, None
     c0, t0 = cpu(), clock()
     try:
@@ -255,16 +258,19 @@ def paced_window(encoder, frames, rate, held, count, *, clock=time.perf_counter,
                 break
             if (wait := t0 + k * period - clock()) > 0:
                 sleep(wait)
-            got = encoder.encode(frames[k % len(frames)])
+            got = len(encoder.encode(frames[k % len(frames)]))
+            skip, pending = min(pending, got), pending - min(pending, got)
             given += 1
-            out_at += [clock()] * len(got)
+            out_at += [clock()] * (got - skip)
             held_max = max(held_max, given - len(out_at))
         else:
-            out_at += [clock()] * len(encoder.flush())
+            got = len(encoder.flush())
+            out_at += [clock()] * (got - min(pending, got))
     except Exception as error:
         failure = type(error).__name__
     late = sum(1 for k in range(count) if k >= len(out_at) or out_at[k] > t0 + (k + held + 1) * period)
     return dict(late_frames=late, packets=len(out_at), held_max=held_max, failure=failure, cpu_s=cpu() - c0,
+                elapsed_s=(out_at[-1] if out_at else clock()) - t0,
                 latencies_ms=[round((out_at[k] - t0 - k * period) * 1e3, 2) for k in range(min(count, len(out_at)))])
 
 
@@ -279,6 +285,12 @@ def _wait_start(event, state, sender) -> bool:
     return True
 
 
+def _warm_up(encoder, pool) -> int:
+    """Encode the warm-up frames; returns the count of them that are still in the encoder."""
+    out = sum(len(encoder.encode(pool[k % len(pool)])) for k in range(WARM_UP_FRAMES))
+    return WARM_UP_FRAMES - out
+
+
 def _stream_in_child(name, held, opener, go30, go60, sender) -> None:
     """One stream child: open, the window `@30`, a new encoder, the window `@60`. Messages `alive` "opened", then
     ("ready", the answer of `@30`); then ("ok", answer)."""
@@ -290,20 +302,26 @@ def _stream_in_child(name, held, opener, go30, go60, sender) -> None:
         sender.send(("ok", dict(answer, failure=type(error).__name__)))
         return
     answer["opened"] = True
+    try:
+        pending = _warm_up(encoder, pool)
+    except Exception as error:  # counts as a stream lost in the window `@30`
+        sender.send(("ok", dict(answer, failure=type(error).__name__)))
+        return
     if not _wait_start(go30, "opened", sender):
         sender.send(("ok", dict(answer, failure="no-start")))
         return
-    answer["w30"] = paced_window(encoder, pool, 30, held, WINDOW_FRAMES)
+    answer["w30"] = paced_window(encoder, pool, 30, held, WINDOW_FRAMES, pending=pending)
     encoder = None  # one session for each stream: release it before the next open
     try:
         encoder = opener(name)
+        pending = _warm_up(encoder, pool)
     except Exception as error:
         sender.send(("ok", dict(answer, failure=type(error).__name__)))
         return
     if not _wait_start(go60, ("ready", answer["w30"]), sender):
         sender.send(("ok", dict(answer, failure="no-start")))
         return
-    answer["w60"] = paced_window(encoder, pool, 60, held, WINDOW_FRAMES)
+    answer["w60"] = paced_window(encoder, pool, 60, held, WINDOW_FRAMES, pending=pending)
     sender.send(("ok", answer))
 
 
@@ -356,7 +374,8 @@ def _window_row(streams, key, rate) -> dict:
     failures = [c["failure"] if c[key] is None else c[key]["failure"] for c in streams]
     return dict(streams=len(streams), streams_kept=sum(w["late_frames"] <= LATE_MAX for w in windows),
                 late_frames=sum(w["late_frames"] for w in windows) + WINDOW_FRAMES * (len(streams) - len(windows)),
-                fps_out=round(sum(w["packets"] for w in windows) / seconds, 1),
+                fps_out=round(sum(w["packets"] for w in windows) / max(w["elapsed_s"] for w in windows), 1)
+                if windows else None,
                 latency_ms_p50=_percentile(latencies, 50), latency_ms_p95=_percentile(latencies, 95),
                 held_max=max((w["held_max"] for w in windows), default=None),
                 cpu_cores=round(sum(w["cpu_s"] for w in windows) / seconds, 2) if windows else None,
@@ -414,10 +433,11 @@ def decode_step(open_one, *, ladder=LADDER, ticks: int = STEP_TICKS, stop_s: flo
                 clock=time.perf_counter) -> dict:
     """The ladder of 3.6.2: N decoders in one thread; a tick asks each for its next frame."""
     out = dict(streams_30=0, streams_60=0, streams_tested=None, tick_ms_p95=None, failure=None)
+    decoders = []  # the decoders of the N before stay open: an open of a hardware decoder takes about 0.1 s
     for n in ladder:
         t0 = clock()
         try:
-            decoders = [open_one() for _ in range(n)]
+            decoders += [open_one() for _ in range(n - len(decoders))]
             for decoder in decoders:
                 decoder.next()
             times = []
@@ -429,8 +449,6 @@ def decode_step(open_one, *, ladder=LADDER, ticks: int = STEP_TICKS, stop_s: flo
         except Exception as error:
             out["failure"] = type(error).__name__
             break
-        finally:
-            decoders = None
         p95 = float(np.percentile(times, 95)) * 1e3
         out.update(streams_tested=n, tick_ms_p95=round(p95, 2))
         if p95 <= 1e3 / 60:

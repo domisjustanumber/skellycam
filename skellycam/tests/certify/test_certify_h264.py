@@ -103,9 +103,9 @@ class FakeEncoder:
         return ["p"] * rest
 
 
-def window(encoder, clock, held, count=60, rate=30):
-    return product(CODEC).paced_window(encoder, [np.zeros(1)], rate, held, count, clock=clock, sleep=clock.sleep,
-                                       cpu=lambda: 0.0)
+def window(encoder, clock, held, count=60, rate=30, pending=0):
+    return product(CODEC).paced_window(encoder, [np.zeros(1)], rate, held, count, pending=pending, clock=clock,
+                                       sleep=clock.sleep, cpu=lambda: 0.0)
 
 
 def test_t_cert_545_the_paced_window():
@@ -131,6 +131,12 @@ def test_t_cert_545_the_paced_window():
     stopped = window(FakeEncoder(clock, call_s=0.1), clock, 0)  # 60 calls of 0.1 s: the stop at 2 * 2 s + 1 s
     assert stopped["packets"] < 60 and stopped["late_frames"] >= 60 - stopped["packets"], stopped
     assert clock.now - 100.0 < 5.0 + 0.2, clock.now
+    clock = Clock()
+    encoder = FakeEncoder(clock, held=2)
+    encoder.given = 2  # 2 warm-up frames still in the encoder: the first 2 packets are theirs
+    warm = window(encoder, clock, 2, pending=2)
+    assert (warm["late_frames"], warm["packets"]) == (0, 60), warm
+    assert warm["elapsed_s"] == pytest.approx(59 / 30 + 0.001), warm
 
 
 class FakeDecoder:
@@ -161,7 +167,7 @@ def test_t_cert_546_the_decode_ladder():
     assert (slow["streams_30"], slow["streams_60"], slow["streams_tested"]) == (0, 0, 1), slow
     late = step(0.0101)  # 2: 20 ms a tick, 4: 40 ms: the ladder stops after 4
     assert (late["streams_30"], late["streams_60"], late["streams_tested"]) == (2, 1, 4), late
-    long = step(0.001, open_s=0.3)  # 8: 2.4 s of opens, more than 2 s: the ladder stops after that step
+    long = step(0.001, open_s=0.6)  # 8: 4 new opens, 2.4 s, more than 2 s: the ladder stops after that step
     assert (long["streams_30"], long["streams_tested"]) == (8, 8), long
     raised = step(0.001, raise_at=5)
     assert raised["failure"] == "ValueError" and raised["streams_tested"] is None, raised
@@ -171,15 +177,16 @@ def child(opened=True, failure=None, w30=None, w60=None):
     return dict(opened=opened, failure=failure, w30=w30, w60=w60)
 
 
-def kept(late=0, packets=60):
-    return dict(late_frames=late, packets=packets, held_max=1, latencies_ms=[5.0] * packets, cpu_s=0.5, failure=None)
+def kept(late=0, packets=60, elapsed_s=2.0):
+    return dict(late_frames=late, packets=packets, held_max=1, latencies_ms=[5.0] * packets, cpu_s=0.5, failure=None,
+                elapsed_s=elapsed_s)
 
 
 def test_t_cert_547_the_stream_rows():
     """T-CERT-547: six children: kept up, late, open raised, lost before the open, lost at @30, lost at @60."""
-    children = [child(w30=kept(), w60=kept()), child(w30=kept(late=4), w60=kept(late=9)),
+    children = [child(w30=kept(), w60=kept(elapsed_s=0.9)), child(w30=kept(late=4), w60=kept(late=9, elapsed_s=1.0)),
                 child(opened=False, failure="RuntimeError"), child(opened=False, failure="timed-out"),
-                child(failure="timed-out"), child(w30=kept(), failure="crashed")]
+                child(failure="timed-out"), child(w30=kept(elapsed_s=1.5), failure="crashed")]
     rows = product(CODEC).stream_rows(children)
     assert rows["sessions"] == dict(asked=6, opened=4, failure="RuntimeError"), rows
     assert rows["30"]["streams"] == 4 and rows["30"]["streams_kept"] == 2, rows

@@ -24,7 +24,8 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 5. **The settings.** The table of 3.6.2: all-intra and constant-quality options for each encoder, `max_b_frames` 0,
    the long-GOP mode with `gop_size` 30, `libx264` at `preset` `veryfast` and `crf` 23, frames through a device only
    for an encoder with no `nv12` input.
-6. **The sizes and the caps.** 1080p only. 30 frames for the encode row, 60 for each post-hoc mode and each window,
+6. **The sizes and the caps.** 1080p only. The noise of the frames is 3, not 8: NVENC slows with the bit rate.
+   5 warm-up frames before each window. 30 frames for the encode row, 60 for each post-hoc mode and each window,
    16 stream children (`STREAM_CAP`), at most 1 late frame for a stream that keeps up (`h264_late_max`), the decode
    ladder 1, 2, 4, 8, 16 with 20 timed ticks and a stop after 2 s.
 7. **The stream test.** One process for each stream, the windows `@30` and `@60` from the same children (a new
@@ -48,7 +49,9 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
   `prior-check-failed` names a camera in its text for the person, so it does not fit.
 - Item 4: the user asked for the capabilities of each platform and GPU. A fixed list for each OS goes out of date
   with each wheel.
-- Item 6: the brief asked for 30 to 60 s added to full. A search for the largest N as in the study takes minutes.
+- Item 6: the brief asked for 30 to 60 s added to full; the rows took 65 s (Evidence). A search for the largest N as
+  in the study takes minutes. With the noise 8, NVENC gave 184 frames/s and kept only about 6 streams at 1080p30.
+  Without the warm-up, each stream started with a backlog.
 - Item 7: NVENC gave no more frames with more threads of one process (Evidence). skellycam runs one process for
   each camera.
 - Item 8: one hang must not lose the answers of the other encoders (Q938).

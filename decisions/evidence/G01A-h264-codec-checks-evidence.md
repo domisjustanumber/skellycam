@@ -66,6 +66,61 @@ Thus a hwaccel route must give `is_hwaccel` (3.6.2), and the routes are only the
   change between runs, but NVENC does not gain from more threads in either run. Thus the stream test uses one
   process for each stream.
 
-## 2. The run of the rows through the product
+## 2. The noise of the frames
 
-This section follows when the code of the lane is built.
+- **Command.** `uv run python decisions/scripts/measure_h264_noise.py`, under the exclusive test lock, 2026-12-21.
+  The [script](../scripts/measure_h264_noise.py) uses the product encoder `codec_check.open_h264_encoder`: 120
+  all-intra 1080p frames, one encoder at a time, one process.
+- **Runs.** 1 run of the script. An earlier run of the same code for 8, 4, 2, 1 and then 3 and 2.5 (not
+  tracked) gave values within 2 % for NVENC and Quick Sync (for example NVENC at 8: 181.2 and 184.4 frames/s; at
+  3: 431.7 and 428.8).
+
+| Noise (standard deviation) | `h264_nvenc` | `h264_qsv` | `h264_mf` | `libx264` |
+|---|---|---|---|---|
+| 8 | 184 frames/s, 669 KiB | 297, 692 KiB | 256, 654 KiB | 230, 266 KiB |
+| 4 | 282, 286 KiB | 544, 324 KiB | 296, 208 KiB | 248, 167 KiB |
+| 3 | 429, 135 KiB | 601, 171 KiB | 305, 87 KiB | 277, 85 KiB |
+| 2.5 | 543, 68 KiB | 603, 93 KiB | 291, 44 KiB | 287, 70 KiB |
+| 2 | 624, 23 KiB | 619, 36 KiB | 309, 17 KiB | 297, 49 KiB |
+| 1 | 624, 6 KiB | 622, 9 KiB | 295, 11 KiB | 334, 16 KiB |
+
+The speed of NVENC and Quick Sync falls when the frames are large: the encoders are limited by the bit rate. At 3,
+NVENC gives about 430 frames/s. The study found about 420 frames/s for NVENC at 1080p60 with frames of a camera.
+Thus the checks use 3.
+
+## 3. The run of the rows through the product
+
+- **Command.** `uv run python decisions/scripts/run_h264_rows.py`, under the exclusive test lock, 2026-12-21, at the
+  code of the lane with the warm-up, the noise 3 and the open decoders of the ladder. The
+  [script](../scripts/run_h264_rows.py) calls the product function `run._h264` with the candidates of the wheel.
+- **Runs.** 1 run. No spread is known. Two earlier runs, before the warm-up and with the noise 8, are not used.
+- **Time.** 65.3 s in all: the encode child 7.6 s; the stream tests of `h264_d3d12va`, `h264_mf`, `h264_nvenc`,
+  `h264_qsv` and `libx264` 6.9, 6.5, 6.4, 7.4 and 5.0 s; the decode child 25.5 s.
+
+| Encoder | Encode | Post-hoc s/min intra, long-GOP | Sessions | `@30` kept, `fps_out`, latency p95 | `@60` kept, `fps_out` |
+|---|---|---|---|---|---|
+| `h264_amf` | `UnknownError` | not run | not run | not run | not run |
+| `h264_d3d12va` | works, held 1, upload | 4.6, 4.1 | 12 of 16 (`ArgumentError`) | 12 of 12, 360, 47 ms | 0 of 12, 483 |
+| `h264_mf` | works, held 0 | 6.0, 6.8 | 12 of 16 (`ExternalError`) | 12 of 12, 361, 24 ms | 0 of 12, 718 |
+| `h264_nvenc` | works, held 2 | 4.2, 4.1 | 12 of 16 (`ExternalError`) | 12 of 12, 361, 76 ms | 0 of 12, 482 |
+| `h264_qsv` | works, held 4 | 3.0, 7.7 | 16 of 16 | 16 of 16, 480, 144 ms | 0 of 16, 789 |
+| `libx264` | works, held 1 | 6.4, 6.3 | 16 of 16 | 16 of 16, 476, 58 ms, 16.9 cores | 0 of 16, 838 |
+
+| Route | Decode | fps | Step: streams at 30, at 60 (of 16) |
+|---|---|---|---|
+| `software` | works, 0 differ | 944 | 16, 16 |
+| `dxva2`, `d3d11va`, `d3d12va`, `cuda` | works, 0 differ | 350 to 400 | 8, 4 |
+| `h264_cuvid` | works, 0 differ | 374 | 8, 4 |
+| `h264_qsv` | works, 0 differ | 114 | 16, 8 |
+| `h264_amf` | `UnknownError` | | not run |
+
+### 3.1 The comparison with the study
+
+- NVENC: 12 sessions, as the study (the 13th fails with `ExternalError`). 12 streams keep up at 1080p30, as the
+  study. At 1080p60 no stream keeps up with 12 streams; `fps_out` 482 gives about 8 streams. The study found 7 (420
+  frames/s). The frames differ (a ramp with noise, not a camera), and the window is 2 s, not 10 s and 20 s.
+- Quick Sync: 16 streams keep up at 1080p30 (the cap; the study found 21). At 1080p60 `fps_out` 789 gives about 13
+  streams; the study found 11 (630 to 660 frames/s). The cause is not known. A short window can hide a backlog
+  that grows slowly [NV].
+- `h264_mf` and `h264_d3d12va` also stop at 12 sessions. This agrees with the finding that they use the RTX 3070 on
+  this machine; the rows do not prove it.

@@ -69,8 +69,9 @@ JPEG_ENCODE_RATE_QUICK_SECONDS = 4  # [new checks Q6]: the two 1080p rows of qui
 JPEG_ENCODE_RATE_SECONDS = 16  # full: the three rows of the four cases
 QUICK_BUDGET_SECONDS = 30 + JPEG_ENCODE_RATE_QUICK_SECONDS  # 4.1: the budget of quick grows by the encode rate rows
 DISK_SECONDS = 35  # full: `system:disk`, 20 s and 10 s of writes and the set-up
-# 3.6.2 [ADR-G01A]: the H.264 codec checks of full, each system, for each encoder and each decode route of the wheel
-H264_START_SECONDS, H264_ENCODER_SECONDS, H264_ROUTE_SECONDS = 5, 12, 3
+# 3.6.2 [ADR-G01A]: the H.264 codec checks of full, each system, for each encoder and each decode route of the wheel;
+# measured 65 s for six encoders and eight routes, so the estimate of that machine is 82 s
+H264_START_SECONDS, H264_ENCODER_SECONDS, H264_ROUTE_SECONDS = 2, 8, 4
 
 
 def h264_encoder_names(encoder: str) -> list:
