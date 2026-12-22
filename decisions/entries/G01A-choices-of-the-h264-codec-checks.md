@@ -24,7 +24,7 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 8. **The children.** `bounded.in_child` of the product, 20 s for each message. The run kills each child at a stop
    and at the end of the rows; the items that a child ended before a stop keep their rows.
 9. **The place in the run.** After the cameras and `system:disk`, outside the time limit of the camera session.
-10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_S`); after it, `timed-out` and `codec-time-up`.
+10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_SECONDS`); after it, `timed-out` and `codec-time-up`.
 11. **The reasons.** A failure is the reason of its row, with `error` or `exit_code` as a fact; the new codes of the
     package are `codec-not-working`, `codec-time-up`, `wrong-output` and `software-fallback`.
 12. **The device and the time.** A row names the encoder or the route, not the GPU. The plan adds

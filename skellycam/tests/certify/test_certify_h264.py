@@ -285,6 +285,7 @@ def test_t_cert_548_the_plan(monkeypatch, tmp_path, name):
     assert full["seconds_estimate"] == base + catalog.H264_START_SECONDS + 2 * catalog.H264_ENCODER_SECONDS \
         + 2 * catalog.H264_ROUTE_SECONDS
     assert catalog.seconds_estimate("full", 0, 0, codecs=((), ())) == base
+    assert catalog.h264_seconds((["e"] * 20, ["r"] * 20)) == catalog.H264_TOTAL_SECONDS == 180
     monkeypatch.setattr(codec, "h264_encoders", lambda: [])
     monkeypatch.setattr(codec, "h264_decode_routes", lambda: [])
     empty = run.plan("full", devices=[], checks_path=tmp_path / "c.json")

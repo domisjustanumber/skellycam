@@ -43,7 +43,7 @@ LEVELS = ("quick", "full")
 QUICK_BUDGET_S = float(catalog.QUICK_BUDGET_SECONDS)  # 4.1 [new checks Q6]: 30 s and the encode rate rows
 FULL_SESSION_LIMIT_S = 240.0  # 9.3: the limit of a camera block, for the session of this step
 DETECT_LIMIT_S = 20.0  # 9.3
-H264_TOTAL_S = 180.0  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
+H264_TOTAL_S = float(catalog.H264_TOTAL_SECONDS)  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
 DRAIN_S = 1.0  # 2.4 [U Q1621]: after the kill of the detection, its pipe gives the last `alive` link (a few ms)
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
 PROGRESS_GAP_S = 0.1  # 9.6: at most 10 messages each second
@@ -556,15 +556,15 @@ def _h264_candidates(level) -> tuple:
         return (), ()
 
 
-def _h264(rows, stops, reporter, codecs, total_s=None):
+def _h264(rows, stops, reporter, codecs):
     """3.6.2 [ADR-G01A]: the H.264 rows of full, after the cameras: the encoders in one bounded product call, the
     stream test of each encoder that works, then the decode routes. On a thread, as `_jpeg_encode_rate`: a cancel stops
-    the wait at once. The results that ended before a stop or the end of `total_s` stay; at the end each child is
+    the wait at once. The results that ended before a stop or the end of `H264_TOTAL_S` stay; at the end each child is
     killed (9.3.1). Returns the stop."""
     from skellycam.core.camera.capture import codec_check
 
     encoders, routes = codecs
-    children, halt, deadline = codec_check.Children(), threading.Event(), time.monotonic() + (total_s or H264_TOTAL_S)
+    children, halt, deadline = codec_check.Children(), threading.Event(), time.monotonic() + H264_TOTAL_S
     halted = lambda: halt.is_set() or stops.cause() is not None  # noqa: E731
     begun, ended = [], {}  # begun: (stage, items, names) of each part in its order; ended: index -> rows
 
@@ -620,7 +620,7 @@ def _h264(rows, stops, reporter, codecs, total_s=None):
     children.kill()
     for part_rows in finished.values():
         rows.update(part_rows)
-    if stops.cause() is None and thread.is_alive():  # S2: the end of `total_s`
+    if stops.cause() is None and thread.is_alive():  # the end of `H264_TOTAL_S`
         _h264_time_up(rows, running[:1], children)
     return stops.cause()
 

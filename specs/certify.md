@@ -2098,7 +2098,8 @@ lists below gives no row, because no one has shown that its open is safe for a c
   does. At a stop, the encoders and the routes that a child ended before it keep their rows, and each other row
   with no result gets the reason of the stop at once. At a stop and at the end of the rows, the run kills each child
   of the rows that is still alive, also a child that starts after the kill. No child is left after the rows.
-- **The time limit.** The H.264 rows have one limit of 180 s (`H264_TOTAL_S` of `run.py`) from their start. At its
+- **The time limit.** The H.264 rows have one limit of 180 s (`H264_TOTAL_SECONDS` of `catalog.py`) from their
+  start. The estimate of the plan for the rows is at most 180 s. At its
   end the run kills each child: the rows that ended keep their results, the rows of the encoder, the route or the
   stream test that ran are `record-only` `timed-out`, and each row that did not begin is `not-run` `codec-time-up`.
   The run then goes on; the limit does not stop the run. Thus the rows take at most 180 s and the time of the kill
@@ -2111,15 +2112,17 @@ lists below gives no row, because no one has shown that its open is safe for a c
   development machine D3D12 and Media Foundation picked the RTX 3070, not the Intel GPU
   [M `research/skellycam_recording/recording_upgrade/results/gpu_encode/FINDINGS.md` 2.2, commit e2b4d569a]; on each
   other system the GPU of such a route is [NV].
-- **The time.** The plan adds `H264_START_SECONDS` (2 s), `H264_ENCODER_SECONDS` (8 s) for each encoder and
-  `H264_ROUTE_SECONDS` (4 s) for each route. On the development machine the rows took 65 s in one run: the encode
-  child 8 s, the stream test about 6.5 s for each of the five encoders that work, and the decode child 26 s for
-  eight routes ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)). This is more than the
-  30 to 60 s that the lane had as a target.
-- On each system the rows are [NV] until a report gives them. The first run on the development machine agrees with
-  the study on the NVENC sessions (12) and on 12 NVENC streams at 1080p30. At 1080p60 its `fps_out` gives about 8
-  NVENC streams and 13 Quick Sync streams, where the study found 7 and 11: the frames and the window are not those
-  of the study ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)).
+- **The time.** The plan adds `H264_START_SECONDS` (2 s), `H264_ENCODER_SECONDS` (13 s) for each encoder and
+  `H264_ROUTE_SECONDS` (4 s) for each route. On the development machine the rows took 103 s and 110 s in two runs:
+  the encode child 15 s, the stream test 10 to 14 s for each of the five encoders that work, and the decode child 32
+  to 34 s for eight routes; the plan adds 112 s there
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)). This is more than the 30 to 60 s that
+  the lane had as a target. The time limit holds each system to at most 185 s.
+- On each system the rows are [NV] until a report gives them. On the development machine the runs agree with the
+  study on the NVENC sessions (12) and on 12 NVENC streams at 1080p30 in one of two runs (9 sustained in the other).
+  At 1080p60, 7 and 6 NVENC streams and 12 Quick Sync streams kept up, where the study found 7 and 11: the frames
+  and the windows are not those of the study
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)).
 
 **The take: five rows become two [U Q598].** The contract keeps one check for each test that can fail [C 3.4].
 Each test of the five old rows keeps a check that carries its failure:
@@ -6152,9 +6155,9 @@ for the first unit of each model [U Q844]. The run times below leave it out too.
 
 The rest of `full`: quick 31 s, the Quick Sync rate rows 25 s (3.6.2) [U Q1146], `group:take-30` 45 s,
 `group:take-60` 25 s, `system:disk` 35 s, the benchmark 5 to 35 s, self-checks 110 s. About 290 s. The H.264 rows of
-3.6.2 add 65 s on the development machine (six encoders and eight decode routes, one run,
-[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)); the plan adds 82 s there. The table
-below leaves them out. Quick has no H.264 row.
+3.6.2 add 103 s and 110 s on the development machine (six encoders and eight decode routes, two runs,
+[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)), and at most 185 s on each system (3.6.2,
+"The time limit"); the plan adds 112 s there. The table below leaves them out. Quick has no H.264 row.
 
 | Cameras (models) | Quick | Full |
 |---|---|---|
@@ -6768,7 +6771,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-545 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `paced_window()` with a fake encoder that holds h frames and ends each call in a given time: on time with h 0 and with h 2; slow calls; a call that raises; calls so slow that the stop time passes; 2 warm-up frames still in the encoder. | Frame k is late after `t0 + (k + held + 1) / rate`, or never; the latencies are from the due time; `held_max` is the most frames in the encoder after a call; a raise gives `failure` with the class name; each frame not given is late; the packets of the warm-up frames do not count. |
 | T-CERT-546 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `decode_step()` with a fake decoder whose frame takes a fixed time, and with a fake decoder that raises. | `streams_30`, `streams_60`, `streams_tested` and `tick_ms_p95` follow the ladder rule of 3.6.2, and the ladder stops after the first N that does not hold at 30 fps; the raise gives `failure` with the class name. |
 | T-CERT-547 | 3 OS [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `window_row()` with four streams: kept up, late, lost with a hang, kept up with a larger `held`; and with no stream. | The numbers of 3.6.2: `streams` 4, `streams_kept` 2, the 60 frames of the lost stream are late, the first failure, `fps_out`, `held` 3 and `held_max` 1. |
-| T-CERT-548 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The plans of quick and full with fake candidate lists (two encoders, two routes), and with empty lists. | Full lists the rows of 3.6.2 in their order, right after `system:recording-space` (no camera, so no camera row and no `system:disk`); quick lists none; `total` counts them; `seconds_estimate` of full adds `H264_START_SECONDS`, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route; empty lists add no row and no second. |
+| T-CERT-548 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The plans of quick and full with fake candidate lists (two encoders, two routes), and with empty lists. | Full lists the rows of 3.6.2 in their order, right after `system:recording-space` (no camera, so no camera row and no `system:disk`); quick lists none; `total` counts them; `seconds_estimate` of full adds `H264_START_SECONDS`, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route, at most `H264_TOTAL_SECONDS` (180); empty lists add no row and no second. |
 | T-CERT-549 | 3 OS, a full run with no camera and fakes of `check_h264_encoders`, `check_h264_streams` and `check_h264_decode` [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`): one encoder that works and one that does not, one route that works and one that does not; then a run in which the clip of a second decode child raised. | The rows are `record-only` with the numbers of the fakes and no `module`, and no number `works`, `failure` or `exit_code`; a class name gives `raised` with the fact `error`, `timed-out` and `software-fallback` are the reason with no fact; the five other rows of the encoder that does not work and the step row of the route that does not work are `not-run` `codec-not-working`; after the failed clip the route with an answer keeps its rows, and the other route gets `not-run` `codec-not-working` with the fact `error`; the stream call gets only the name of the encoder; the summary has no H.264 item. |
 | T-CERT-550 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A cancel while the fake stream test runs; a refused run. | The rows of the parts that ended before the cancel keep their results; each other H.264 row is `not-run` `cancelled`; the run returns within 2 s of the cancel. A refused run gives `not-run` `cameras-busy` on each H.264 row and calls no check. |
 | T-CERT-551 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_encoders()` with the fake openers of `h264_child_fakes.py`: an encoder that hangs (a limit of 10 s), one that ends its process with code 3, one that raises; then the real `libx264`. | The hang gives `failure` `timed-out`, the end `crashed` with `exit_code` 3, the raise the class name; a new child goes on with the next encoder; `libx264` works with 30 key frames, and its two post-hoc answers have no failure. No child is left. |

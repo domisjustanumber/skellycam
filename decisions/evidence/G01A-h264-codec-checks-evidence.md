@@ -24,6 +24,8 @@ Back to [ADR-G01A](../entries/G01A-choices-of-the-h264-codec-checks.md).
 
 ### 1.2 The all-intra encode of 30 frames at 1080p
 
+The frames of the probe are one ramp with one noise of 8 in all frames, not the frames of the product (3.6.2).
+
 The settings of the table of 3.6.2. The time holds the open, the encode and the flush.
 
 | Encoder | Device | Time | Packets | Key frames | Held | Decoded |
@@ -40,6 +42,8 @@ The settings of the table of 3.6.2. The time holds the open, the encode and the 
 stable between runs.
 
 ### 1.3 The decode of a clip of 60 frames (`libx264`, `gop_size` 30)
+
+The clip of the probe is made of the frames of 1.2.
 
 | Route | `is_hwaccel` | Frames | Frames that differ from `software` |
 |---|---|---|---|
@@ -88,39 +92,53 @@ The speed of NVENC and Quick Sync falls when the frames are large: the encoders 
 NVENC gives about 430 frames/s. The study found about 420 frames/s for NVENC at 1080p60 with frames of a camera.
 Thus the checks use 3.
 
-## 3. The run of the rows through the product
+## 3. The runs of the rows through the product
 
-- **Command.** `uv run python decisions/scripts/run_h264_rows.py`, under the exclusive test lock, 2026-12-21, at the
-  code of the lane with the warm-up, the noise 3 and the open decoders of the ladder. The
-  [script](../scripts/run_h264_rows.py) calls the product function `run._h264` with the candidates of the wheel.
-- **Runs.** 1 run. No spread is known. Two earlier runs, before the warm-up and with the noise 8, are not used.
-- **Time.** 65.3 s in all: the encode child 7.6 s; the stream tests of `h264_d3d12va`, `h264_mf`, `h264_nvenc`,
-  `h264_qsv` and `libx264` 6.9, 6.5, 6.4, 7.4 and 5.0 s; the decode child 25.5 s.
+- **Command.** `uv run python decisions/scripts/run_h264_rows.py`, under the exclusive test lock, 2026-12-21. The
+  [script](../scripts/run_h264_rows.py) calls the product function `run._h264` with the candidates of the wheel. The
+  numbers below are the rows before the report writes a failure as a reason (3.6.2).
+- **Runs.** 2 runs at commit 7a8b73b86 (the code of the review fixes: a new noise in each frame, the `held` of each
+  stream child, the search of the streams). The table gives run 4, then run 5 after a slash where they differ. 3
+  earlier runs of this round, on the code before the last two changes of the search, took 80.9, 107.9 and 112.5 s.
+  The CPU rows of run 1 were about two times faster than in runs 2 to 5 (for example the post-hoc `libx264` intra
+  6.4 s/min against 11.7 to 12.4); the cause is not known. The run of the first round (65.3 s, one noise in all
+  frames, no search) is not used.
+- **Time.** 103.4 s and 109.6 s: the encode child 14.5 s; the stream tests of `h264_d3d12va`, `h264_mf`,
+  `h264_nvenc`, `h264_qsv` and `libx264` about 11, 11 to 13, 10 to 12, 12 and 14 s; the decode child 32 to 34 s.
 
-| Encoder | Encode | Post-hoc s/min intra, long-GOP | Sessions | `@30` kept, `fps_out`, latency p95 | `@60` kept, `fps_out` |
+| Encoder | Held | Post-hoc s/min intra, long-GOP (KiB a frame) | Sessions | `@30` kept, sustained | `@60` kept, sustained, `fps_out` |
 |---|---|---|---|---|---|
-| `h264_amf` | `UnknownError` | not run | not run | not run | not run |
-| `h264_d3d12va` | works, held 1, upload | 4.6, 4.1 | 12 of 16 (`ArgumentError`) | 12 of 12, 360, 47 ms | 0 of 12, 483 |
-| `h264_mf` | works, held 0 | 6.0, 6.8 | 12 of 16 (`ExternalError`) | 12 of 12, 361, 24 ms | 0 of 12, 718 |
-| `h264_nvenc` | works, held 2 | 4.2, 4.1 | 12 of 16 (`ExternalError`) | 12 of 12, 361, 76 ms | 0 of 12, 482 |
-| `h264_qsv` | works, held 4 | 3.0, 7.7 | 16 of 16 | 16 of 16, 480, 144 ms | 0 of 16, 789 |
-| `libx264` | works, held 1 | 6.4, 6.3 | 16 of 16 | 16 of 16, 476, 58 ms, 16.9 cores | 0 of 16, 838 |
+| `h264_amf` | `UnknownError` at the open | not run | not run | not run | not run |
+| `h264_d3d12va` | 1 | 7.2/6.2 (137), 7.7/6.9 (27) | 12 of 16 (`ArgumentError`) | 12 of 12, 12 | 0 of 12, 7/8, 477/480 |
+| `h264_mf` | 0 | 8.5 (87), 8.6 (9) | 12 of 16 (`ExternalError`) | 12 of 12, 12 | 0 of 12, 9/6, 717/716 |
+| `h264_nvenc` | 2 | 6.4/5.6 (135), 6.2/5.1 (32) | 12 of 16 (`ExternalError`) | 12/11 of 12, 12/9 | 0 of 12/1 of 9, 7/6, 477/466 |
+| `h264_qsv` | 4 | 4.5/5.1 (171), 10.6/10.2 (170) | 16 of 16 | 16 of 16, 16 | 0 of 16, 12, 776/758 |
+| `libx264` | 1 | 11.7/12.1 (88), 14.8/14.2 (24) | 16 of 16 | 0 of 16, 9, 14.4 cores | 0 of 9, 4/3 |
 
-| Route | Decode | fps | Step: streams at 30, at 60 (of 16) |
-|---|---|---|---|
-| `software` | works, 0 differ | 944 | 16, 16 |
-| `dxva2`, `d3d11va`, `d3d12va`, `cuda` | works, 0 differ | 350 to 400 | 8, 4 |
-| `h264_cuvid` | works, 0 differ | 374 | 8, 4 |
-| `h264_qsv` | works, 0 differ | 114 | 16, 8 |
-| `h264_amf` | `UnknownError` | | not run |
+| Route | Decode fps | Step: streams at 30, at 60 (of 16) |
+|---|---|---|
+| `software` | 584/548 | 16, 8 |
+| `dxva2`, `d3d11va`, `d3d12va` | 260 to 300 | 8, 4 |
+| `cuda` | 270 | 4/8, 4 |
+| `h264_cuvid` | 300/324 | 8, 4 |
+| `h264_qsv` | 58 | 4, 2/1 |
+| `h264_amf` | `UnknownError` at the open | not run |
+
+Each route that works gives 60 frames, each equal to the software decode.
 
 ### 3.1 The comparison with the study
 
-- NVENC: 12 sessions, as the study (the 13th fails with `ExternalError`). 12 streams keep up at 1080p30, as the
-  study. At 1080p60 no stream keeps up with 12 streams; `fps_out` 482 gives about 8 streams. The study found 7 (420
-  frames/s). The frames differ (a ramp with noise, not a camera), and the window is 2 s, not 10 s and 20 s.
-- Quick Sync: 16 streams keep up at 1080p30 (the cap; the study found 21). At 1080p60 `fps_out` 789 gives about 13
-  streams; the study found 11 (630 to 660 frames/s). The cause is not known. A short window can hide a backlog
-  that grows slowly [NV].
+- NVENC: 12 sessions, as the study (the 13th fails with `ExternalError`). At 1080p30, 12 streams keep up in one run
+  and 9 in the other (one stream had late frames in the window of 12). At 1080p60, 7 and 6 sustained streams; the
+  study found 7 (420 frames/s). `fps_out` with 12 streams at 60 fps is 466 to 477.
+- Quick Sync: 16 streams keep up at 1080p30 (the cap; the study found 21). At 1080p60, 12 sustained streams in both
+  runs; the study found 11 (630 to 660 frames/s). The windows are 1 s and 2 s, not 10 s and 20 s: a backlog that
+  grows slowly can stay hidden [NV].
 - `h264_mf` and `h264_d3d12va` also stop at 12 sessions. This agrees with the finding that they use the RTX 3070 on
   this machine; the rows do not prove it.
+- With a new noise in each frame, the software decode gives 548 to 584 frames/s, not 944, and the long-GOP stream of
+  `h264_qsv` is as large as its all-intra stream (170 KiB a frame) and slower. The `held` that each stream child
+  measured agrees with the encode row in each run.
+- The search of `h264_mf` at 1080p60: 12 streams give 716 frames/s but up to 2 streams keep up; the latency p95 is
+  21 to 23 ms, more than one period of 16.7 ms. Thus `fps_out / rate` alone does not find its count, and the search
+  also takes at most 3/4 of the streams before.
