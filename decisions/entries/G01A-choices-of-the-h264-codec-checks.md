@@ -11,7 +11,8 @@ paragraph "Full, each system: the H.264 codec checks". The user asked for codec 
 that way before the merge, or merge with the full exclusion and do it after?", where "that way" was: "allow the VA
 routes when the VA driver is a known GPU driver (`LIBVA_DRIVER_NAME` unset, or one of `iHD`, `i965`, `radeonsi`,
 `nvidia`), and skip them otherwise." The user answered: "narrow the exclusion". That is a decision of the user on
-that one point. Each other rule of that paragraph is a choice of the agent:
+that one point. On 2026-12-22 the user also decided the record after a cancel in the rows (item 9, Q1670) and
+accepted the time (item 12, Q1671), [ADR-7KYE](7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md). Each other rule of that paragraph is a choice of the agent:
 
 1. **The names.** Eight row kinds in the colon style of `specs/certify-checks.yaml`: `system:h264-encode:<encoder>`,
    `system:h264-posthoc:<encoder>:intra`, `...:long-gop`, `system:h264-sessions:<encoder>`,
@@ -32,7 +33,8 @@ that one point. Each other rule of that paragraph is a choice of the agent:
 8. **The children.** `bounded.in_child` of the product, 20 s for each message. The run kills each child at a stop,
    at a raise and at the end of the rows, and does not wait for it; the items that a child ended keep their rows.
 9. **The place in the run.** The last rows: after phase G and the gate rows, before the record. A raise in them
-   gives `not-run` `raised`; a cancel keeps the camera and gate rows and writes no record (2.5 not changed).
+   gives `not-run` `raised`; a cancel keeps the camera and gate rows. A cancel that the run sees first in the
+   rows writes the record; an abandon writes none ([ADR-7KYE](7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) item 1).
 10. **The time limit.** 180 s for all H.264 rows (`H264_TOTAL_SECONDS`); after it, `timed-out` and `codec-time-up`.
 11. **The reasons.** A failure is the reason of its row, with `error` or `exit_code` as a fact; the new codes of the
     package are `codec-not-working`, `codec-time-up`, `wrong-output`, `software-fallback` and
