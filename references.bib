@@ -192,6 +192,26 @@
   claim = {After the MFX session, the internal session of a QSV codec on Linux makes a VAAPI device with the options vendor_id 0x8086 and driver iHD.}
 }
 
+@misc{linuxSysfsDev,
+  author = {{The Linux kernel developers}},
+  title = {Documentation/ABI/testing/sysfs-dev},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/Documentation/ABI/testing/sysfs-dev},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read the whole entry.},
+  claim = {/sys/dev/char holds links named major:minor that point to the sysfs path of the device that stat gives.}
+}
+
+@misc{libvaDrm,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/drm/va_drm.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/drm/va_drm.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read vaGetDisplayDRM.},
+  claim = {vaGetDisplayDRM gives NULL for a negative file descriptor, before any driver is loaded.}
+}
+
 @misc{linuxDrmIoctl,
   author = {{The Linux kernel developers}},
   title = {drivers/gpu/drm/drm_ioctl.c},

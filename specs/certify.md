@@ -1958,24 +1958,33 @@ source [NV]: `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va`, `dxva2`, `videotoo
 `vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
 no row, because no one has shown that its open is safe for a camera.
 
-**The VA driver rule (`va_driver_known()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The run
-decides it before each libva call, because the init of the driver is the step that can open a video node. The rule
-holds in one of two cases, and in no other:
+**The VA driver rule (`va_rule()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The run decides
+it once for the plan and once for the run (`_h264_candidates` of `run.py`), before the camera phases and before each
+libva call, because the init of the driver is the step that can open a video node. The candidate lists and the
+skipped names of one call come from one answer. The rule holds in one of two cases, and in no other:
 
 - **A listed name.** `LIBVA_DRIVER_NAME` is set, and it is one of `iHD`, `i965`, `r600`, `radeonsi`, `nvidia` and
   `d3d12`. A set name that is not on the list: the rule does not hold, also when the render nodes pass.
 - **The render nodes (sysfs).** `LIBVA_DRIVER_NAME` is not set, at least one of `/dev/dri/renderD128` to
   `renderD135` exists, and the kernel driver of each node that exists is one of `i915`, `xe`, `amdgpu` and `radeon`.
-  The kernel driver is the base name of the link `/sys/class/drm/renderD<n>/device/driver`. The run reads it with no
-  open of a device node, whatever the permissions of the node. FFmpeg takes the first node that it can open, not
-  the first that exists, so each node that exists must pass. No node, a node with another driver, a link that
-  cannot be read, or any error: the rule does not hold. The rule does not look at the X11 path: FFmpeg goes there
-  only when no render node opens.
+  The run finds the kernel driver from the device number of the node, with no open: `os.stat` of the node (which
+  must be a character device) gives the major and minor numbers, and the driver is the base name of the link
+  `/sys/dev/char/<major>:<minor>/device/driver` [@linuxSysfsDev]. Thus a node that is a link to another device, or
+  a node of a container whose number differs from the entry of the same name in `/sys/class/drm`, gives the driver
+  of its real device. No node, a node with another driver, a node that is not a character device, a link that
+  cannot be read, or any error: the rule does not hold. What FFmpeg does with no device string
+  (`vaapi_device_create`) [@ffmpegHwcontextVaapi]: it skips a node number that does not exist (`ENOENT`); it stops
+  at the first node that exists and opens, and uses it; a node that exists and does not open (for example
+  `EACCES`) ends the loop, and then `vaGetDisplayDRM(-1)` gives no display [@libvaDrm] and the device create fails
+  before libva loads a driver. FFmpeg also skips a `vgem` node and a node whose `drmGetVersion` fails, and goes on to
+  the next node. Thus each node that exists must pass, not only the first. FFmpeg takes the X11 path only when it
+  skips each of the 8 numbers; with at least one listed node that opens, it does not [NV for a listed node whose
+  `drmGetVersion` fails].
 
 Before both cases: when the process runs in secure mode the rule does not hold. Secure mode is an effective user
 or group that is not the real one, or the flag `AT_SECURE` of the auxiliary vector (type 23, read with `getauxval`).
 When the flag cannot be read on a system that is not macOS, the rule does not hold. On macOS the run looks only at
-the user and the group. `vdpau` is a candidate only by a listed name, never by the render nodes, because the rule
+the user and the group, because its C library has no `secure_getenv` and libva then uses its own fallback [NV]. `vdpau` is a candidate only by a listed name, never by the render nodes, because the rule
 does not decide its VDPAU back end. What libva and the kernel do, from their source:
 
 1. libva takes a driver name from `vaSetDriverName` of the caller, else from `LIBVA_DRIVER_NAME`, else from the
@@ -2002,12 +2011,17 @@ does not decide its VDPAU back end. What libva and the kernel do, from their sou
    comment does not show a GPU driver. Each other name is not known.
 5. `LIBVA_DRIVERS_PATH` changes only the folder of the file `<name>_drv_video.so` (`va_openDriver`) [@libvaVaC]. The
    rule does not read it. That the file of a listed name in that folder is the GPU driver is [NV].
-6. `h264_qsv` (encoder and decoder) opens its own MFX session. On Linux FFmpeg then makes a VAAPI device for it with
-   the options `vendor_id` `0x8086` and `driver` `iHD` (`ff_qsv_set_display_handle` of `libavcodec/qsv.c`)
-   [@ffmpegQsv]. Thus libva gets `vaSetDriverName("iHD")`, which wins over the variable. That the VPL runtime opens
-   no other VA driver is [NV]. The rule still applies to `h264_qsv`.
+6. `h264_qsv` (encoder and decoder) first makes its MFX session (`qsv_create_mfx_session`: `MFXLoad`,
+   `MFXEnumImplementations`, `MFXCreateSession`), and so enters the VPL runtime [@ffmpegQsv]. What the runtime opens
+   there is [NV]. Then, when the FFmpeg of the wheel has VAAPI and is not a Windows build
+   (`AVCODEC_QSV_LINUX_SESSION_HANDLE`), FFmpeg gives the session a VAAPI display with the options `vendor_id`
+   `0x8086` and `driver` `iHD` (`ff_qsv_set_display_handle`) [@ffmpegQsv], and libva gets `vaSetDriverName("iHD")`,
+   which wins over the variable. For a wheel without VAAPI the VPL runtime makes its own VA display [NV]. The rule
+   still applies to `h264_qsv`.
 7. Known limits. A machine with render nodes of two drivers, for example one `i915` node and one `nvidia` node, fails
-   the rule with no name set. A node that comes between the rule and the open of FFmpeg is not seen.
+   the rule with no name set. A node that comes between the rule and the open of FFmpeg is not seen. The rule does
+   not test the permissions of a node: a node that does not open (for the user, an ACL or a security module) makes
+   FFmpeg fail at that node, with no libva driver (above).
 
 When the rule does not hold, each name that the wheel lists and the rule drops gets its rows with `not-run`
 `va-driver-not-known` and no child (`h264_va_skipped()` of `codec_check.py`). The rows add no second to the estimate.
@@ -6864,7 +6878,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-562 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; the progress callable raises `KeyboardInterrupt` at a `system:h264-realtime` step. | The `KeyboardInterrupt` goes to the caller after phase G; `Children.kill()` was called; the work thread of the rows ends in 5 s; no decode call starts. |
 | T-CERT-563 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; a cancel while the fake stream test runs. | The camera row, the gate row, the `:units` row and the summary item keep their results; the encode and post-hoc rows of the encoder that ended keep their results; each other H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written (2.5 [U Q1702]). |
 | T-CERT-564 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A full run with no camera, fake lists with one encoder and one route that run, and `h264_va_skipped()` faked to give `h264_vaapi` and `vaapi`. | The plan lists the six rows of `h264_vaapi` and the two rows of `vaapi`, and its estimate has no second for them. Each of these rows is `not-run` `va-driver-not-known` with no fact; the fake product calls get only the encoder and the route that run. |
-| T-CERT-565 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The second wheel of T-CERT-554 on `Linux` with no `LIBVA_DRIVER_NAME` and a fake device folder and sysfs: the nodes `i915`; `xe` and `amdgpu`; `radeon`; `i915` and `nouveau`; `i915` and `nvidia`; `i915` with a link that cannot be read; no node. Then `LIBVA_DRIVER_NAME` `iHD` with a `nouveau` node, and `v4l2_request` with an `i915` node. Then `_render_nodes()` and `_kernel_driver()` on a fake folder and a fake `readlink`. | Each node listed: the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the routes `software`, `cuda`, `vaapi`, `h264_cuvid` and `h264_qsv`, and `vdpau` skipped. Each other case with no name: `vaapi`, `h264_vaapi` and `h264_qsv` skipped too. `iHD` with `nouveau`: as each node listed, with `vdpau` a route. `v4l2_request` with `i915`: all four skipped. `_render_nodes()` gives the numbers of the files `renderD128` to `renderD135` in order; `_kernel_driver()` gives the base name of the link. `drm` is never a route. |
+| T-CERT-565 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The second wheel of T-CERT-554 on `Linux` with no `LIBVA_DRIVER_NAME` and a fake device folder and sysfs: the nodes `i915`; `xe` and `amdgpu`; `radeon`; `i915` and `nouveau`; `i915` and `nvidia`; `i915` with a link that cannot be read; no node. Then `LIBVA_DRIVER_NAME` `iHD` with a `nouveau` node, and `v4l2_request` with an `i915` node. Then `_render_nodes()` on a fake folder, and `_kernel_driver()` with a fake device number and a fake `readlink` whose `/sys/class/drm` entry names another driver. Then `_h264_candidates("full")` with the real candidate calls and render nodes that change at each read. | Each node listed: the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the routes `software`, `cuda`, `vaapi`, `h264_cuvid` and `h264_qsv`, and `vdpau` skipped. Each other case with no name: `vaapi`, `h264_vaapi` and `h264_qsv` skipped too. `iHD` with `nouveau`: as each node listed, with `vdpau` a route. `v4l2_request` with `i915`: all four skipped. `_render_nodes()` gives the numbers of the files `renderD128` to `renderD135` in order; `_kernel_driver()` gives the base name of the link `/sys/dev/char/<major>:<minor>/device/driver`, and a node that is not a character device raises `OSError`. `_h264_candidates` reads the nodes once, and each VA name is in one list only. `drm` is never a route. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
