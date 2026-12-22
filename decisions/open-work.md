@@ -25,6 +25,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
 - **Q848** ([ADR-88HQ](entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) item 7): `recording-files/conformance.md` of skellyspecs names a converter of
   skellycam in stage 1a. The skellyspecs session makes it name only skellysync. It has the exact change of the sentence
   (Q1511). This item is open until the change lands.
+- **H.264 camera files** ([ADR-9DM8](entries/9DM8-decisions-of-the-user-on-h264-camera-files.md)):
+  `specs/h264-camera-files.md` 12.1 states the open work.
 - **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md)): `specs/frame-ring.md`
   13.1 states the open work.
 - **Phase 3 (Windows native capture)** ([ADR-2GS1](entries/2GS1-step-3a-choices-of-the-capture-code-and-its-fixes.md),
