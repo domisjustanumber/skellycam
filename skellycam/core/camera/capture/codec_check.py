@@ -61,7 +61,7 @@ KNOWN_VA_DRIVERS = ("iHD", "i965", "r600", "radeonsi", "nvidia", "d3d12")  # the
 # Kernel drivers whose libva map names are all in KNOWN_VA_DRIVERS and whose DRM name equals their sysfs bus name
 # (3.6.2); not `nvidia`, whose DRM name is `nvidia-drm`
 KNOWN_KERNEL_DRIVERS = ("amdgpu", "i915", "radeon", "xe")
-DEV_DRI, SYS_DRM = "/dev/dri", "/sys/class/drm"
+DEV_DRI, SYS_DRM, SYS_DEV_CHAR = "/dev/dri", "/sys/class/drm", "/sys/dev/char"
 AT_SECURE = 23
 
 
@@ -84,6 +84,14 @@ def _secure_mode() -> bool:
     if platform.system() == "Darwin":  # no `secure_getenv` in its C library: libva looks only at the ids
         return False
     return _at_secure() is not False
+
+
+def _char_device(path: str) -> tuple:  # stub of round 6: the test comes first
+    raise OSError(path)
+
+
+def va_rule() -> tuple:  # stub of round 6
+    return va_driver_known(), va_driver_known(by_nodes=False)
 
 
 def _render_nodes() -> list:

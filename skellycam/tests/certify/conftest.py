@@ -173,6 +173,7 @@ def no_h264_candidates(monkeypatch):
     """The H.264 rows of full (3.6.2, ADR-G01A): no certify test asks the PyAV wheel of the machine for its encoders
     and decode routes, so a run plans no H.264 row. `test_certify_h264.py` gives fake lists and fake product calls."""
     codec = importlib.import_module("skellycam.core.camera.capture.codec_check")
-    monkeypatch.setattr(codec, "h264_encoders", lambda: [])  # a renamed or removed product call fails each test
-    monkeypatch.setattr(codec, "h264_decode_routes", lambda: [])
-    monkeypatch.setattr(codec, "h264_va_skipped", lambda: ((), ()))
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: [])  # a renamed or removed product call fails each test
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: [])
+    monkeypatch.setattr(codec, "h264_va_skipped", lambda rule=None: ((), ()))
+    monkeypatch.setattr(codec, "va_rule", lambda: (False, False))

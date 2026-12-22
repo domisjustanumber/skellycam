@@ -73,8 +73,8 @@ def test_t_cert_553_the_software_decode_route():
 @pytest.mark.capture_timing  # spawned children: slow under load
 def test_t_cert_556_a_cancel_kills_the_h264_children(monkeypatch, tmp_path):
     """T-CERT-556: a cancel while the encode child hangs ends the run, and no H.264 child is left after it."""
-    monkeypatch.setattr(CODEC, "h264_encoders", lambda: ["fake_hangs"])
-    monkeypatch.setattr(CODEC, "h264_decode_routes", lambda: [])
+    monkeypatch.setattr(CODEC, "h264_encoders", lambda rule=None: ["fake_hangs"])
+    monkeypatch.setattr(CODEC, "h264_decode_routes", lambda rule=None: [])
     started, cancel, before = threading.Event(), threading.Event(), descendants()
 
     def encoders(names, **kwargs):

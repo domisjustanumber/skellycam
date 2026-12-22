@@ -4,6 +4,7 @@ of `codec_check` with fakes and a virtual clock, and the rows of a full run with
 No test opens an encoder of a GPU, a camera or a file.
 """
 
+import os
 import platform
 import threading
 import time
@@ -22,6 +23,7 @@ CODEC = "skellycam.core.camera.capture.codec_check"
 ENCODERS, ROUTES = ["h264_good", "h264_bad"], ["software", "route_bad"]
 # before each fixture: the certify fixture replaces the two candidate lists with empty lists
 REAL_LISTS = (product(CODEC).h264_encoders, product(CODEC).h264_decode_routes, product(CODEC).h264_va_skipped)
+REAL_RULE = product(CODEC).va_rule
 REAL_CALLS = (product(CODEC).check_h264_encoders, product(CODEC).check_h264_decode)
 
 
@@ -321,8 +323,8 @@ def test_t_cert_548_the_plan(monkeypatch, tmp_path, name):
     """T-CERT-548: full lists the rows as the last rows; quick lists none; the seconds."""
     catalog, run, codec = product(CATALOG), product(RUN), product(CODEC)
     monkeypatch.setattr(product("skellycam.core.camera.identity"), "system_backend", lambda: name)
-    monkeypatch.setattr(codec, "h264_encoders", lambda: list(ENCODERS))
-    monkeypatch.setattr(codec, "h264_decode_routes", lambda: list(ROUTES))
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: list(ENCODERS))
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: list(ROUTES))
     full = run.plan("full", devices=[], checks_path=tmp_path / "c.json")
     checks = full["details"]["checks"]
     space = checks.index(catalog.RECORDING_SPACE)  # with no camera: no camera row and no disk row
@@ -339,8 +341,8 @@ def test_t_cert_548_the_plan(monkeypatch, tmp_path, name):
         + 2 * catalog.H264_ROUTE_SECONDS
     assert catalog.seconds_estimate("full", 0, 0, codecs=((), ())) == base
     assert catalog.h264_seconds((["e"] * 20, ["r"] * 20)) == catalog.H264_TOTAL_SECONDS == 180
-    monkeypatch.setattr(codec, "h264_encoders", lambda: [])
-    monkeypatch.setattr(codec, "h264_decode_routes", lambda: [])
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: [])
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: [])
     empty = run.plan("full", devices=[], checks_path=tmp_path / "c.json")
     assert not [n for n in empty["details"]["checks"] if "h264" in n] and empty["seconds_estimate"] == base
 
@@ -363,8 +365,8 @@ STEP = dict(streams_30=16, streams_60=8, streams_tested=16, tick_ms_p95=20.0, fa
 @pytest.fixture
 def fakes(monkeypatch):
     codec, calls = product(CODEC), {"encoders": [], "streams": [], "decode": []}
-    monkeypatch.setattr(codec, "h264_encoders", lambda: list(ENCODERS))
-    monkeypatch.setattr(codec, "h264_decode_routes", lambda: list(ROUTES))
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: list(ENCODERS))
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: list(ROUTES))
     state = {"clip": None, "gate": None, "started": None}
 
     def encoders(names, **kwargs):
@@ -699,9 +701,9 @@ def test_t_cert_564_a_name_that_the_va_rule_drops_gets_not_run_rows(monkeypatch,
     no fact, cost no second of the estimate, and start no child."""
     calls, _ = fakes
     codec, catalog, run = product(CODEC), product(CATALOG), product(RUN)
-    monkeypatch.setattr(codec, "h264_encoders", lambda: ["h264_good"])
-    monkeypatch.setattr(codec, "h264_decode_routes", lambda: ["software"])
-    monkeypatch.setattr(codec, "h264_va_skipped", lambda: (["h264_vaapi"], ["vaapi"]))
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: ["h264_good"])
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: ["software"])
+    monkeypatch.setattr(codec, "h264_va_skipped", lambda rule=None: (["h264_vaapi"], ["vaapi"]))
     names = names_of(["h264_good", "h264_vaapi"], ["software", "vaapi"])
     plan = run.plan("full", devices=[], checks_path=tmp_path / "c.json")
     assert [n for n in plan["details"]["checks"] if ":h264-" in n] == names
@@ -735,7 +737,31 @@ def test_t_cert_565_the_render_nodes_decide_when_no_name_is_set(monkeypatch, tmp
         (tmp_path / name).write_bytes(b"")
     monkeypatch.setattr(codec, "DEV_DRI", str(tmp_path))
     assert codec._render_nodes() == [128, 129]
-    links = {str(tmp_path / "sys" / "renderD128" / "device" / "driver"): "../../../../bus/pci/drivers/i915"}
-    monkeypatch.setattr(codec, "SYS_DRM", str(tmp_path / "sys"))
+    with pytest.raises(OSError):  # a node that is not a character device
+        codec._char_device(str(tmp_path / "renderD128"))
+    # a container: the entry of the same name in /sys/class/drm is another device than the node
+    links = {os.path.join(codec.SYS_DRM, "renderD128", "device", "driver"): "../../../../bus/pci/drivers/nouveau",
+             os.path.join(codec.SYS_DEV_CHAR, "226:129", "device", "driver"): "../../../../bus/pci/drivers/i915"}
+    monkeypatch.setattr(codec, "_char_device", lambda path: (226, 129))
     monkeypatch.setattr(codec.os, "readlink", lambda path: links[str(path)])
     assert codec._kernel_driver(128) == "i915"
+    monkeypatch.undo()
+
+
+def test_t_cert_565_the_rule_is_read_once_for_the_candidates(monkeypatch):
+    """T-CERT-565 (the last part): `_h264_candidates` reads the render nodes once, so a node that comes or goes between
+    two reads cannot put a VA name in two lists or in none."""
+    codec, lists, reads = product(CODEC), va_wheel(monkeypatch), []
+    lists("Linux", None, nodes={128: "i915"})
+
+    def changing():
+        reads.append(1)
+        return len(reads) % 2 == 1
+    monkeypatch.setattr(codec, "_nodes_known", changing)
+    for real, name in zip(REAL_LISTS, ("h264_encoders", "h264_decode_routes", "h264_va_skipped")):
+        monkeypatch.setattr(codec, name, real)
+    monkeypatch.setattr(codec, "va_rule", REAL_RULE)
+    encoders, routes, skipped = product(RUN)._h264_candidates("full")
+    assert len(reads) == 1, reads
+    assert (encoders, routes, skipped) == (tuple(EVERY[0]), ("software", "cuda", "vaapi", "h264_cuvid", "h264_qsv"),
+                                           ((), ("vdpau",)))
