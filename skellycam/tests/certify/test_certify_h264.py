@@ -67,8 +67,8 @@ def test_t_cert_554_no_candidate_scans_the_video_nodes(monkeypatch):
     monkeypatch.setattr(codec, "_h264_codecs", lambda mode: wheel[mode])
     monkeypatch.setattr(codec, "_device_types", lambda: {"cuda", "drm", "v4l2request", "vaapi"})
     monkeypatch.setattr(av, "Codec", lambda name, mode: fake_codec(name, kinds=("drm", "v4l2request", "cuda")))
-    assert codec.h264_encoders() == ["h264_nvenc", "libx264"]
-    assert codec.h264_decode_routes() == ["software", "cuda", "h264_cuvid"]
+    assert REAL_LISTS[0]() == ["h264_nvenc", "libx264"]
+    assert REAL_LISTS[1]() == ["software", "cuda", "h264_cuvid"]
 
 
 def test_t_cert_544_the_settings_and_the_frame_pool():
