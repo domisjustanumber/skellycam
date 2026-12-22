@@ -666,6 +666,11 @@ meaning = "FFmpeg decoded on the CPU and not on the device of the decode route."
 results = ["record-only"]
 team_note = true
 
+[codes.va-driver-not-known]
+meaning = "The H.264 encoder or decode route goes through libva, and LIBVA_DRIVER_NAME does not name a known GPU driver, so the run did not open it."
+results = ["not-run"]
+team_note = true
+
 [codes.frames-late]
 meaning = "Too many frames came out of the JPEG encoder (Quick Sync or the CPU) later than two frame periods after they were due, or never."
 results = ["fail"]
