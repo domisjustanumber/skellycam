@@ -20,9 +20,10 @@ that one point. Each other rule of that paragraph is a choice of the agent:
 3. **The results.** `record-only`, or `not-run` with a reason; no pass rule, gate, summary item or `module`.
 4. **The candidates.** From the PyAV wheel at run time, and only names on the lists of 3.6.2 (`SETTINGS`,
    `DECODE_DEVICES`, `OTHER_DECODERS`): never `h264_v4l2m2m`, `drm` or `v4l2request`. Off Windows `vaapi`,
-   `h264_vaapi`, `h264_qsv` and `vdpau` only when the VA driver rule of 3.6.2 holds (a listed `LIBVA_DRIVER_NAME`);
-   else their rows are `not-run` `va-driver-not-known`. With no name set the rule does not hold, not as the
-   supervisor proposed, because libva can then take a name that is not a GPU driver.
+   `h264_vaapi` and `h264_qsv` only when the VA driver rule of 3.6.2 holds: not in secure mode, and a listed
+   `LIBVA_DRIVER_NAME`, or no name and each render node of `i915`, `xe`, `amdgpu` or `radeon` by sysfs; `vdpau`
+   only by a listed name. Else their rows are `not-run` `va-driver-not-known`. The sysfs part and the secure
+   mode are choices of the supervisor.
 5. **The settings.** The table of 3.6.2; `max_b_frames` 0; long-GOP `gop_size` 30; `libx264` with `sc_threshold` 0.
 6. **The frames and the caps.** 1080p only. A new noise of 3 in each frame. 30 frames for the encode row, 60 for each
    post-hoc mode, window and clip; 16 stream children; at most 1 late frame; the decode ladder 1 to 16.
@@ -47,7 +48,9 @@ that one point. Each other rule of that paragraph is a choice of the agent:
 - Item 4: a fixed list for each OS goes out of date with each wheel. The open of V4L2 M2M opens each
   `/dev/video*` node, cameras too (3.6.2); a name that no one showed safe is not opened. Off Windows libva loads a
   VA driver that can open a video node (3.6.2); Quick Sync and `libvdpau-va-gl` there go through libva. The list
-  holds the names of the DRM map of libva whose comment names a GPU driver (3.6.2). A not-run row tells a report
+  holds the names of the DRM map of libva whose comment names a GPU driver (3.6.2). With no name, libva takes the
+  name of the kernel driver, so the sysfs part allows only kernel drivers whose DRM name and bus name the kernel
+  source shows equal, and whose map names are on the list. A not-run row tells a report
   why a route is missing.
 - Item 6: with one noise in all frames each P-frame was a copy, and the decode and long-GOP numbers were too good.
   With a noise of 8, NVENC was limited by the bit rate (Evidence 2).

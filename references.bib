@@ -172,12 +172,122 @@
   claim = {The DRM back end maps the kernel drivers xe, i915, pvrsrvkm, radeon, amdgpu, WSL and nvidia-drm to iHD, i965, pvr, r600, radeonsi, d3d12 and nvidia, and uses the kernel driver name itself for a kernel driver that is not in the map.}
 }
 
-@misc{ffmpegHwcontextQsv,
-  author = {{FFmpeg developers}},
-  title = {libavutil/hwcontext_qsv.c},
-  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavutil/hwcontext_qsv.c},
+@misc{libvaInternal,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/va_internal.h},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/va_internal.h},
   urldate = {2026-12-22},
   review = {excerpt},
-  note = {Read qsv_device_create.},
-  claim = {A QSV device with a VAAPI child device sets the child options vendor_id 0x8086 and driver iHD.}
+  note = {Read the secure_getenv fallback.},
+  claim = {Where the build has no secure_getenv, libva gives an environment value only when getuid equals geteuid and getgid equals getegid; on Windows it uses getenv.}
+}
+
+@misc{ffmpegQsv,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/qsv.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/qsv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read ff_qsv_set_display_handle and ff_qsv_init_internal_session; qsv_internal.h turns the handle on for a VAAPI build that is not Windows.},
+  claim = {After the MFX session, the internal session of a QSV codec on Linux makes a VAAPI device with the options vendor_id 0x8086 and driver iHD.}
+}
+
+@misc{linuxDrmIoctl,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/drm_ioctl.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/drm_ioctl.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read drm_version.},
+  claim = {The version ioctl, which drmGetVersion calls, gives the name of the struct drm_driver of the device.}
+}
+
+@misc{linuxPciDriver,
+  author = {{The Linux kernel developers}},
+  title = {drivers/pci/pci-driver.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/pci/pci-driver.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read __pci_register_driver.},
+  claim = {The name of the driver core driver is the name of the struct pci_driver.}
+}
+
+@misc{linuxBus,
+  author = {{The Linux kernel developers}},
+  title = {drivers/base/bus.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/base/bus.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read bus_add_driver.},
+  claim = {The sysfs object of a driver has the name of the driver.}
+}
+
+@misc{linuxDd,
+  author = {{The Linux kernel developers}},
+  title = {drivers/base/dd.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/base/dd.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read driver_sysfs_add.},
+  claim = {The link driver of a bound device points to the sysfs object of its driver.}
+}
+
+@misc{linuxI915Driver,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/i915/i915_driver.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/i915/i915_driver.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read i915_drm_driver; DRIVER_NAME is in i915_driver.h.},
+  claim = {The struct drm_driver of i915 has the name DRIVER_NAME, which is i915.}
+}
+
+@misc{linuxI915Pci,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/i915/i915_pci.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/i915/i915_pci.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read i915_pci_driver.},
+  claim = {The struct pci_driver of i915 has the name DRIVER_NAME of i915_driver.h, which is i915.}
+}
+
+@misc{linuxXeDevice,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/xe/xe_device.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/xe/xe_device.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read regular_driver and admin_only_driver; DRIVER_NAME is in xe_drv.h.},
+  claim = {Both struct drm_driver of xe have the name DRIVER_NAME, which is xe.}
+}
+
+@misc{linuxXePci,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/xe/xe_pci.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/xe/xe_pci.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read xe_pci_driver.},
+  claim = {The struct pci_driver of xe has the name DRIVER_NAME of xe_drv.h, which is xe.}
+}
+
+@misc{linuxAmdgpuDrv,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read amdgpu_kms_driver, amdgpu_partition_driver and amdgpu_kms_pci_driver; DRIVER_NAME is in amdgpu_drv.h.},
+  claim = {The struct drm_driver and the struct pci_driver of amdgpu have the name DRIVER_NAME, which is amdgpu.}
+}
+
+@misc{linuxRadeonDrv,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/radeon/radeon_drv.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/radeon/radeon_drv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read kms_driver and radeon_kms_pci_driver; DRIVER_NAME is in radeon_drv.h.},
+  claim = {The struct drm_driver and the struct pci_driver of radeon have the name DRIVER_NAME, which is radeon.}
 }

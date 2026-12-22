@@ -1949,7 +1949,8 @@ the run marked wedged [@ffmpegV4l2M2m]. On a system that is not Windows, `vaapi`
 (encoder and decoder) reach libva: FFmpeg opens only `/dev/dri/renderD128` to `renderD135` for them
 [@ffmpegHwcontextVaapi], but libva then loads a VA driver, outside FFmpeg, and the driver `libva-v4l2-request` opens
 `/dev/video0` and `/dev/media0` at its init [@libvaV4l2Request]. `vdpau` can reach libva too: the VDPAU driver
-`libvdpau-va-gl` uses VA-API, and no other path of `vdpau` to a video node is known [NV]. Thus these four names are
+`libvdpau-va-gl` uses VA-API, and no other path of `vdpau` to a video node is known [NV]. The rule does not decide
+which VDPAU back end libvdpau loads (`VDPAU_DRIVER`, or the DRI2 name of the X server) [NV]. Thus these four names are
 candidates there only when the VA driver rule below holds. On Windows `vaapi`, `h264_vaapi` and `vdpau` are never
 candidates, and `h264_qsv` is. The decoder `h264` has no `drm` or `v4l2request`
 configuration [@ffmpegH264dec]. That each other route opens no video node comes from its API, not from a read of its
@@ -1957,28 +1958,56 @@ source [NV]: `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va`, `dxva2`, `videotoo
 `vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
 no row, because no one has shown that its open is safe for a camera.
 
-**The VA driver rule (`va_driver_known()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The rule
-holds when the environment variable `LIBVA_DRIVER_NAME` is one of `iHD`, `i965`, `r600`, `radeonsi`, `nvidia` and
-`d3d12`, and the effective user is the real user. The run decides it before each libva call, because the init of
-the driver is the step that can open a video node. What libva does, from its source:
+**The VA driver rule (`va_driver_known()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The run
+decides it before each libva call, because the init of the driver is the step that can open a video node. The rule
+holds in one of two cases, and in no other:
 
-1. libva takes a driver name from `vaSetDriverName` of the caller, else from `LIBVA_DRIVER_NAME` when the effective
-   user is the real user, else from the display back end (`va_new_opendriver` of `va/va.c`) [@libvaVaC]. The run
-   passes no `driver` option to FFmpeg, so FFmpeg does not call `vaSetDriverName` for `vaapi` [@ffmpegHwcontextVaapi].
+- **A listed name.** `LIBVA_DRIVER_NAME` is set, and it is one of `iHD`, `i965`, `r600`, `radeonsi`, `nvidia` and
+  `d3d12`. A set name that is not on the list: the rule does not hold, also when the render nodes pass.
+- **The render nodes (sysfs).** `LIBVA_DRIVER_NAME` is not set, at least one of `/dev/dri/renderD128` to
+  `renderD135` exists, and the kernel driver of each node that exists is one of `i915`, `xe`, `amdgpu` and `radeon`.
+  The kernel driver is the base name of the link `/sys/class/drm/renderD<n>/device/driver`. The run reads it with no
+  open of a device node, whatever the permissions of the node. FFmpeg takes the first node that it can open, not
+  the first that exists, so each node that exists must pass. No node, a node with another driver, a link that
+  cannot be read, or any error: the rule does not hold. The rule does not look at the X11 path: FFmpeg goes there
+  only when no render node opens.
+
+Before both cases: when the process runs in secure mode the rule does not hold. Secure mode is an effective user
+or group that is not the real one, or the flag `AT_SECURE` of the auxiliary vector (type 23, read with `getauxval`).
+When the flag cannot be read on a system that is not macOS, the rule does not hold. On macOS the run looks only at
+the user and the group. `vdpau` is a candidate only by a listed name, never by the render nodes, because the rule
+does not decide its VDPAU back end. What libva and the kernel do, from their source:
+
+1. libva takes a driver name from `vaSetDriverName` of the caller, else from `LIBVA_DRIVER_NAME`, else from the
+   display back end (`va_new_opendriver` of `va/va.c`) [@libvaVaC]. It reads the variable with `secure_getenv`.
+   glibc gives no value when `AT_SECURE` is set, for example for a setuid or setgid program or a program with file
+   capabilities [NV]. Where the C library has no `secure_getenv`, libva gives the value only when the user and the
+   group are the real ones (`va/va_internal.h`) [@libvaInternal]. The run passes no `driver` option to FFmpeg, so
+   FFmpeg does not call `vaSetDriverName` for `vaapi` [@ffmpegHwcontextVaapi].
 2. The file `libva.conf` gives no driver name: `va_parseConfig` reads it only for `LIBVA_MESSAGING_LEVEL`
    [@libvaVaC]. Thus the rule does not read it.
-3. With no name set, the DRM back end maps the kernel driver of the render node to a VA name, and for a kernel
-   driver that is not in its map it uses the kernel driver name itself (`VA_DRM_GetDriverNames` of
-   `va/drm/va_drm_utils.c`) [@libvaDrmUtils]. The X11 back end asks the X server (DRI3, DRI2, NV-CONTROL). No source
-   shows that such a name is a GPU driver. Thus with no name set the rule does not hold.
+3. With no name set, the DRM back end maps the name of the kernel driver that `drmGetVersion` gives for the render
+   node to VA names. For a kernel driver that is not in its map it uses the kernel driver name itself
+   (`VA_DRM_GetDriverNames` of `va/drm/va_drm_utils.c`) [@libvaDrmUtils]. The map gives `i915` the names `iHD` and
+   `i965`, `xe` the name `iHD`, `amdgpu` the name `radeonsi`, and `radeon` the names `r600` and `radeonsi`: each is on
+   the list of names. `drmGetVersion` gives the `name` of the `struct drm_driver` (`drm_version` of
+   `drm_ioctl.c`) [@linuxDrmIoctl]. The sysfs link `driver` has the name of the bus driver, which is the `name` of
+   the `struct pci_driver` [@linuxPciDriver; @linuxBus; @linuxDd]. For `i915`, `xe`, `amdgpu` and `radeon` both
+   names are the same `DRIVER_NAME` [@linuxI915Driver; @linuxI915Pci; @linuxXeDevice; @linuxXePci]
+   [@linuxAmdgpuDrv; @linuxRadeonDrv]. `nvidia` is not on the list of kernel drivers: its DRM name `nvidia-drm` is not
+   the name of its bus driver [NV]. `vgem` is not on it: FFmpeg skips it, and on WSL libva maps it to `d3d12`.
 4. The names of the list are the VA names of the DRM map whose comment names a GPU driver: `iHD` and `i965` (Intel
    Media and OTC GenX, for `i915` and `xe`), `r600` and `radeonsi` (Mesa Gallium, for `radeon` and `amdgpu`),
    `nvidia` (for `nvidia-drm`) and `d3d12` (Mesa Gallium, for WSL) [@libvaDrmUtils]. `pvr` is not on the list: its
    comment does not show a GPU driver. Each other name is not known.
 5. `LIBVA_DRIVERS_PATH` changes only the folder of the file `<name>_drv_video.so` (`va_openDriver`) [@libvaVaC]. The
    rule does not read it. That the file of a listed name in that folder is the GPU driver is [NV].
-6. `h264_qsv` opens its own session: that it uses the same driver name is [NV]. FFmpeg gives its own VAAPI child
-   device the name `iHD` [@ffmpegHwcontextQsv], and the run does not use that device.
+6. `h264_qsv` (encoder and decoder) opens its own MFX session. On Linux FFmpeg then makes a VAAPI device for it with
+   the options `vendor_id` `0x8086` and `driver` `iHD` (`ff_qsv_set_display_handle` of `libavcodec/qsv.c`)
+   [@ffmpegQsv]. Thus libva gets `vaSetDriverName("iHD")`, which wins over the variable. That the VPL runtime opens
+   no other VA driver is [NV]. The rule still applies to `h264_qsv`.
+7. Known limits. A machine with render nodes of two drivers, for example one `i915` node and one `nvidia` node, fails
+   the rule with no name set. A node that comes between the rule and the open of FFmpeg is not seen.
 
 When the rule does not hold, each name that the wheel lists and the rule drops gets its rows with `not-run`
 `va-driver-not-known` and no child (`h264_va_skipped()` of `codec_check.py`). The rows add no second to the estimate.
@@ -6824,7 +6853,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-551 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_encoders()` with the fake openers of `h264_child_fakes.py`: an encoder that hangs (a limit of 10 s), one that ends its process with code 3, one that raises; then the real `libx264`. | The hang gives `failure` `timed-out`, the end `crashed` with `exit_code` 3, the raise the class name; a new child goes on with the next encoder; `libx264` works with 30 key frames, and its two post-hoc answers have no failure. No child is left. |
 | T-CERT-552 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_streams()` with fake openers and 3 children: an encoder that keeps up; an open that raises; an encoder that hangs in the window, with a limit of 2 s. | `opened` 3, and `streams_kept` and `streams_sustained` 3 with `held` 0 at `@30` and `@60`; `opened` 0 with the class name; the hang: `streams_kept` and `streams_sustained` 0, `failure` `timed-out`, and no window `@60`. No child is left. |
 | T-CERT-553 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). The real `check_h264_decode(["software"])`. | The route works: 60 frames, `frames_differ` 0; the step answer has no failure and `streams_tested` of at least 1. No child is left. |
-| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `drm`, `qsv`, `vaapi` and `vdpau`, with `platform.system()` and `LIBVA_DRIVER_NAME` faked. | The first wheel: the encoders `h264_nvenc` and `libx264`; the routes `software`, `cuda` and `h264_cuvid`; no `h264_v4l2m2m`, `drm` or `v4l2request`. The second wheel on `Linux` and `FreeBSD` with each listed name: the encoders `h264_qsv`, `h264_vaapi` and `libx264`; the routes `software`, `cuda`, `vaapi`, `vdpau`, `h264_cuvid` and `h264_qsv`; `h264_va_skipped()` is empty. With no name, `v4l2_request`, `pvr`, `IHD`, or a listed name when the effective user is not the real user: the encoder `libx264` and the routes `software`, `cuda` and `h264_cuvid`; `h264_va_skipped()` gives `h264_qsv` and `h264_vaapi`, and `vaapi`, `vdpau` and `h264_qsv`. On `Windows` with no name: the encoders `h264_qsv` and `libx264`, the routes `software`, `cuda`, `h264_cuvid` and `h264_qsv`, nothing skipped. `drm` is never a route. |
+| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `drm`, `qsv`, `vaapi` and `vdpau`, with `platform.system()`, `LIBVA_DRIVER_NAME`, the user and group ids, the `AT_SECURE` flag and the render nodes faked (no node, unless stated). | The first wheel: the encoders `h264_nvenc` and `libx264`; the routes `software`, `cuda` and `h264_cuvid`; no `h264_v4l2m2m`, `drm` or `v4l2request`. The second wheel on `Linux` and `FreeBSD` with each listed name: the encoders `h264_qsv`, `h264_vaapi` and `libx264`; the routes `software`, `cuda`, `vaapi`, `vdpau`, `h264_cuvid` and `h264_qsv`; `h264_va_skipped()` is empty. With no name and no node, `v4l2_request`, `pvr`, `IHD`, or a listed name when the effective user or group is not the real one, when `AT_SECURE` is set, or when `AT_SECURE` cannot be read: the encoder `libx264` and the routes `software`, `cuda` and `h264_cuvid`; `h264_va_skipped()` gives `h264_qsv` and `h264_vaapi`, and `vaapi`, `vdpau` and `h264_qsv`. On `Windows` with no name: the encoders `h264_qsv` and `libx264`, the routes `software`, `cuda`, `h264_cuvid` and `h264_qsv`, nothing skipped. `drm` is never a route. |
 | T-CERT-555 | 3 OS, a full run with one fake camera and fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The fake encode call takes 3 s; the camera session has a limit of 60 s. | The session starts with more than 58.5 s of its limit; the H.264 call comes after the end of the session; each H.264 row comes after each row of the camera in `checks`. |
 | T-CERT-556 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). A full run with no camera whose only encoder is the fake that hangs; a cancel 1 s after its child started. Also (`test_certify_h264.py`) the encode and the decode call after `Children.kill()`. | The encode row is `not-run` `cancelled`, and no child is left 2 s after the run returned. The calls after the kill start no child and give no answer, and a new child entry has `kill` set. |
 | T-CERT-557 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A limit of 1 s for the H.264 rows, and a fake stream test that waits. | The encode rows of the encoder keep their results; its three stream rows are `record-only` `timed-out`; the decode rows are `not-run` `codec-time-up`; the run returns within 4 s. |
@@ -6835,6 +6864,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-562 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; the progress callable raises `KeyboardInterrupt` at a `system:h264-realtime` step. | The `KeyboardInterrupt` goes to the caller after phase G; `Children.kill()` was called; the work thread of the rows ends in 5 s; no decode call starts. |
 | T-CERT-563 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; a cancel while the fake stream test runs. | The camera row, the gate row, the `:units` row and the summary item keep their results; the encode and post-hoc rows of the encoder that ended keep their results; each other H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written (2.5 [U Q1702]). |
 | T-CERT-564 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A full run with no camera, fake lists with one encoder and one route that run, and `h264_va_skipped()` faked to give `h264_vaapi` and `vaapi`. | The plan lists the six rows of `h264_vaapi` and the two rows of `vaapi`, and its estimate has no second for them. Each of these rows is `not-run` `va-driver-not-known` with no fact; the fake product calls get only the encoder and the route that run. |
+| T-CERT-565 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The second wheel of T-CERT-554 on `Linux` with no `LIBVA_DRIVER_NAME` and a fake device folder and sysfs: the nodes `i915`; `xe` and `amdgpu`; `radeon`; `i915` and `nouveau`; `i915` and `nvidia`; `i915` with a link that cannot be read; no node. Then `LIBVA_DRIVER_NAME` `iHD` with a `nouveau` node, and `v4l2_request` with an `i915` node. Then `_render_nodes()` and `_kernel_driver()` on a fake folder and a fake `readlink`. | Each node listed: the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the routes `software`, `cuda`, `vaapi`, `h264_cuvid` and `h264_qsv`, and `vdpau` skipped. Each other case with no name: `vaapi`, `h264_vaapi` and `h264_qsv` skipped too. `iHD` with `nouveau`: as each node listed, with `vdpau` a route. `v4l2_request` with `i915`: all four skipped. `_render_nodes()` gives the numbers of the files `renderD128` to `renderD135` in order; `_kernel_driver()` gives the base name of the link. `drm` is never a route. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7703,11 +7733,11 @@ Each item is word for word. An item that names another source came from that sou
   example on a Raspberry Pi), and each encoder or decoder of the wheel that is not on the lists of 3.6.2
   (`h264_vulkan`, `h264_rkmpp`, `h264_mediacodec`): the open of V4L2 M2M opens each `/dev/video*` node, cameras too
   [@ffmpegV4l2M2m], and no one has shown the others safe. A V4L2 M2M row needs a device path of a codec node that the
-  run checks is not a camera. Also `vaapi`, `h264_vaapi`, `h264_qsv` and `vdpau` off Windows with no
-  `LIBVA_DRIVER_NAME` or with a name that is not on the list of the VA driver rule: with no name, libva takes the
-  name of the kernel driver of the render node, and no source shows that it is a GPU driver [@libvaDrmUtils]. A row
-  for that case needs a way to know the VA name before the libva call. Also the VA driver rule for the Quick Sync
-  JPEG rows (`mjpeg_qsv`), which open libva off Windows with no rule.
+  run checks is not a camera. Also, off Windows, the VA names in the cases where the VA driver rule of 3.6.2 does
+  not hold: a machine with render nodes of two drivers (for example `i915` and `nvidia`) and no
+  `LIBVA_DRIVER_NAME`; a render node of a kernel driver that is not on the list (for example `nouveau`, `nvidia` or
+  a driver of an ARM board); `vdpau` with no listed name; a process in secure mode. Also the VA driver rule for the
+  Quick Sync JPEG rows (`mjpeg_qsv`), which open libva off Windows with no rule.
 
 ### 23.2 Not verified
 
@@ -7739,7 +7769,8 @@ Each item is word for word. An item that names another source came from that sou
   `os.label` `Windows 2025Server 24H2` [NV].
 - The H.264 codec checks of 3.6.2 on each system other than the development machine, until a full report of
   that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, Vulkan, NVENC on
-  Linux, VA-API, VDPAU and Quick Sync on Linux with a listed `LIBVA_DRIVER_NAME`, the option names of each row of the table that has [NV], and the GPU that a route of the
+  Linux, VA-API and Quick Sync on Intel and AMD Linux machines (the render nodes or a listed `LIBVA_DRIVER_NAME`),
+  VDPAU with a listed name, that `getauxval` gives `AT_SECURE` on each Linux C library, the option names of each row of the table that has [NV], and the GPU that a route of the
   OS picks. Also: that the routes of 3.6.2 whose safety comes from their API open no video node; the `held` of a
   stream child against the `held` of a live take; the decode and long-GOP numbers with camera footage; and whether
   the server of the player decodes its streams in one thread
