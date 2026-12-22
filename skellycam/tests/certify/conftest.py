@@ -51,6 +51,16 @@ def fake_quick_sync_rate(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def quick_sync_va_rule_holds(monkeypatch):
+    """The VA driver rule of the rows `system:quick-sync-rate:...` (3.6.2, ADR-5S2D) holds, so that the rows run on each
+    system as on Windows. Returns the real call: T-CERT-575 and T-CERT-576 replace the fake."""
+    codec = importlib.import_module("skellycam.core.camera.capture.codec_check")
+    real = getattr(codec, "quick_sync_va_skipped", None)
+    monkeypatch.setattr(codec, "quick_sync_va_skipped", lambda: False, raising=False)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def installed_with_no_build_file(monkeypatch, tmp_path_factory):
     """3.5.16 "The tests": no certify test reads git in the real work tree. Each test gets an installed package
     with no build file (no `.git` beside the package folder): `null` values and `build-file`. A test asks for git

@@ -118,7 +118,7 @@ def main():
     import threading
     from types import SimpleNamespace
 
-    from skellycam.core.camera.capture import bounded, encoder
+    from skellycam.core.camera.capture import bounded, codec_check, encoder
     from skellycam.core.camera.capture.media_foundation import detect
     from skellycam.core.camera import identity
     from skellycam.core.certify import run
@@ -163,6 +163,7 @@ def main():
     identity.model_product = lambda device, private_terms=(): None
     device_notifications.interface_links = lambda: []
     encoder.check_quick_sync_rate = lambda *args, **kwargs: rate_answer()
+    codec_check.quick_sync_va_skipped = lambda: False
     encoder.check_quick_sync = lambda **kwargs: SimpleNamespace(**WORKS)
 
     controls = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30))
