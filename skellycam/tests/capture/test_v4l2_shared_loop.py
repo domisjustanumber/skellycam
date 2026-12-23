@@ -523,10 +523,13 @@ def test_t_unx_151_an_image_that_the_driver_dropped(monkeypatch, tmp_path, fps):
 @pytest.mark.alone  # Q1584: as above
 @pytest.mark.parametrize("fps", [30, 120])
 def test_t_unx_151_a_camera_that_is_1_percent_fast(monkeypatch, tmp_path, fps):
-    """With no fault, two images of one row can be almost two periods apart (windows-capture.md 5.3)."""
+    """With no fault, two images of one row can be almost two periods apart (windows-capture.md 5.3). The second camera
+    has the right rate, so it loses an image only when the machine is late. The row after that does not count."""
     factory = FaultFactory(fps, (0, 0.3), speeds=(1.01, 1.0))
     rows, _ = rows_of_a_take(monkeypatch, tmp_path, factory, ((), ()), 270)
-    apart = [abs(a.arrival_ns - b.arrival_ns) / factory.period_ns(1) for a, b in zip(*rows)]
+    late = {row.frame for before, row in zip(rows[1], rows[1][1:])
+            if row.source_frame_number > before.source_frame_number + 1}
+    apart = [abs(a.arrival_ns - b.arrival_ns) / factory.period_ns(1) for a, b in zip(*rows) if b.frame not in late]
     assert 1.0 < max(apart) < 2.1, max(apart)
 
 

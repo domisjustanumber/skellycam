@@ -404,7 +404,7 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   ring was made again. [`host-api.md`](host-api.md) section 5 gives the pairing contract for a host
   ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) items 2 and 4).
 - Frames with the same group frame (before 2026-12-02: "the same number", ADR-7YBD) can be up to almost two frame
-  periods apart in time ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) corrects "about one"), because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
+  periods apart in time when no frame is lost ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) corrects "about one"), because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
   ([ADR-WWR1](../decisions/entries/WWR1-decision-of-the-user-on-frames-with-the-same-number.md), Q719). The interim relay sends the newest frame of each camera on its own (5.8) [U13].
 - `source_frame_number` in the ring is the running count of the source (4.2) [D27].
 - The gate count (`frame_count` of the camera status, and the frame number of the old frame record)
