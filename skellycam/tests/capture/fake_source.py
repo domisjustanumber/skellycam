@@ -310,7 +310,7 @@ class VirtualClock:
 @dataclass
 class FakeScript:
     """The behaviour of one fake camera. Frame numbers are source frame numbers (from 0 at each open)."""
-    modes: tuple = ((640, 480, 30, 1, "MJPG"),)  # native types in list order: (w, h, fps_num, fps_den, format)
+    modes: tuple = ((1280, 720, 30, 1, "MJPG"),)  # native types in list order: (w, h, fps_num, fps_den, format)
     detected_modes: tuple | None = None  # the native types that detection sees; None: `modes`
     rate: float | None = None  # delivered frames per second; None: the rate of the opened mode
     intervals_ms: tuple = ()  # a cycled pattern of frame intervals; it replaces `rate`

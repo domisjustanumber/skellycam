@@ -10,13 +10,14 @@ import { emptyReopen, reopenAfterDetect, reopenAfterUserRetry, reopenStep } from
 
 /** True when a row was added or removed, or changed its tick or its desired config: the parts that are stored. */
 const storedPartChanged = (now: Camera[], before: Camera[]) => now.length !== before.length
-    || now.some((camera, i) => camera.id !== before[i].id || camera.selected !== before[i].selected || camera.desiredConfig !== before[i].desiredConfig);
+    || now.some((camera, i) => camera.id !== before[i].id || camera.selected !== before[i].selected
+        || camera.rateTookTick !== before[i].rateTookTick || camera.autoResolution !== before[i].autoResolution || camera.desiredConfig !== before[i].desiredConfig);
 
 /** Store the settings of the list under the key of the host. A thunk, because the host is the extra argument of the
  * thunks and not of the listener middleware. */
 const saveCameraSettings = () => (_dispatch: CamerasDispatch, getState: () => CamerasRoot, { cameras: host }: CamerasExtra) =>
     savePersistedCameraSettings(host.storageKeys.settings, Object.fromEntries(
-        getState().cameras.cameras.map(camera => [camera.id, buildPersistedEntry(camera.desiredConfig, camera.selected)])));
+        getState().cameras.cameras.map(camera => [camera.id, buildPersistedEntry(camera.desiredConfig, camera.selected || !!camera.rateTookTick, camera.autoResolution)])));
 
 /** The listeners of the module on the listener middleware of the host (specs/shared-packages.md 7).
  *

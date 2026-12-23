@@ -3,11 +3,11 @@ import React, { createContext, ReactNode, useContext, useEffect, useRef, useStat
 
 import { ConnectionState, WebSocketConnection } from "@/services/server/server-helpers/websocket-connection";
 import { serverUrls } from "@/services";
-import {FramerateStore} from "@/services/server/server-helpers/framerate-store";
+import {FramerateStore} from "@skellycam/cameras";
 import {LogStore, LogRecord} from "@/services/server/server-helpers/log-store";
 import { PreviewTiles } from "@/services/server/preview/preview-tiles";
 import type { OverlayValues } from "@/services/server/preview/preview-tiles";
-import { appStateValues, isCaptureTimings, isFramerateUpdate, rateTexts } from "@/services/server/preview/server-messages";
+import { appStateValues, isCaptureTimings, isFramerateUpdate } from "@/services/server/preview/server-messages";
 import type { AppStateLike, CameraOverlay } from "@/services/server/preview/server-messages";
 import { TileTimings } from '@skellycam/player';
 import type { Tile } from '@skellycam/player';
@@ -84,7 +84,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
     // 5.3 rule 4: one ready message for each draw; onDrawn feeds Displayed (5.8)
     const previewTilesRef = useRef<PreviewTiles>(new PreviewTiles(
         cameraId => void wsConnectionRef.current?.send({message_type: 'camera_ready', camera_id: cameraId}),
-        (cameraId, atMs) => framerateStoreRef.current.recordDrawn(cameraId, atMs),
+        (cameraId, atMs, frame) => framerateStoreRef.current.recordDrawn(cameraId, atMs, frame),
     ));
     // the last overlay values of each camera: a tile that mounts again gets them (5.3 rule 9 drops them)
     const overlaysRef = useRef<Record<string, Partial<OverlayValues>>>({});
@@ -120,7 +120,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
             const values = appStateValues(message, selectCameras(store.getState()));
             const labels: Record<string, string> = {};
             for (const [id, overlay] of Object.entries(values.overlays) as [string, CameraOverlay][]) {
-                setOverlay(id, {label: overlay.label, cameraState: overlay.cameraState});
+                setOverlay(id, {cameraState: overlay.cameraState});
                 if (overlay.fullLabel !== null) labels[id] = overlay.fullLabel;
             }
             setGridCameraIds(prev => (sameIds(prev, values.gridCameraIds) ? prev : values.gridCameraIds));
@@ -175,7 +175,6 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
                 if (isLogRecord(jsonData)) {
                     logStoreRef.current.add(jsonData);
                 } else if (isFramerateUpdate(jsonData)) {
-                    for (const [id, rateText] of Object.entries(rateTexts(jsonData))) setOverlay(id, {rateText});
                     framerateStoreRef.current.recordFramerateUpdate(jsonData as never);
                 } else if (isAppState(jsonData)) {
                     store.dispatch(serverStateReceived(jsonData));

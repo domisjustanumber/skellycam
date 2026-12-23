@@ -396,7 +396,8 @@ Rules:
    nothing. Messages stay newest-pending. This is the only pause of the display: the server has no
    public pause route, and the pause works also during a recording ([ADR-V8RS](../decisions/entries/V8RS-pause-freezes-the-ui-display-only.md), [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md) K1).
    While the UI pause is on, no layer dims the image. The tile shows the pause icon (`icon pause-icon`, 40 x 40 CSS px)
-   in its middle, and "Paused" (`tilePaused`) at the place of the state text (5.4). The owner asked on 2026-12-08:
+   in its middle, and since 2026-12-18 no text (5.11). Before that it also showed "Paused" (`tilePaused`) at the place of
+   the state text (5.4). The owner asked on 2026-12-08:
    "Also when pausing do not dim the whole image - show the pause icon and put the word Paused in the top-left where
    Ready/Loading/etc go now." A problem state (`failed`, `too_slow`, `dead`) and `recording` keep their text, and the
    pause icon still shows [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
@@ -443,6 +444,8 @@ The update of rule 3 of 5.3:
   Each tile draws its own newest frame (rule 3 of 5.3), so two tiles can still show numbers that
   differ by the frames between their draws. While `groupFrame` is -1 (the camera has not joined the
   gate [ring 7.9]), the label has no frame part.
+- **Changed on 2026-12-18 (5.11):** a live tile draws no state text and no "Paused". `previewStateTexts` is gone. The
+  text below is the record of the old way.
 - **The state texts** [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md). The owner asked on 2026-12-08: "ready/failed etc messages must be capitalized
   (Ready, Failed). Ready doesn't need to show on open cameras, only show a label if there's a problem." The texts of
   the tile start with a capital letter (player 8.3). `previewStateTexts(paused, words)` of `server-messages.ts` gives
@@ -553,6 +556,9 @@ DOM, over the tile canvas. The tile draws the fourth (5.4, [player 8.4]). The wa
   the tooltip "Stop the recording first"; a hung camera) and while its untick waits or runs. Its tooltip is its
   accessible name, or "Stop the recording first" during a recording. A tile of a camera
   with no row has no X: no untick exists for it.
+**Changed on 2026-12-18:** 5.11 replaces the search box, the start box, the error box, the insets and the text styles of
+the live tile below. The X and the rules of Retry and Close stay.
+
 - **The search box.** While the camera is `adjusting`, a text box with the text "Auto setting exposure..."
   (`autoSettingExposure`) shows in the middle of its tile, with `role="status"`. The image keeps its full
   brightness: no layer covers the tile. The box goes when the state changes.
@@ -692,6 +698,18 @@ The viewer has two series for each camera, named for what they mean [Q3]:
   (rule 4 of 5.3) [agent 22]. It is a count of the product about itself (6.1). A hidden window and
   a paused window draw nothing, so the series gets no new value.
 
+**Changed on 2026-12-18** [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md): `DisplayRate` of `@skellycam/cameras` is the one measurement of a display rate.
+`FramerateStore` uses it, and it moved to `packages/cameras/store/framerate-store.ts`, so that FreeMoCap can import both.
+
+- The window of the Displayed rate is 3 s, as the window of the Captured rate ([4a 6.4]).
+- `DisplayRate.record(atMs, frame)` takes each draw with the source frame number, or null. `read(nowMs)` gives the rate,
+  the number of camera frames that this window did not draw, and the times between the draws.
+- A time of more than 1 s between two draws starts a new window, so the frames of a pause are not skipped frames. A frame
+  number that goes back also starts a new window.
+- `FramerateStore.tileRate(cameraId)` gives the rate, the slow flag and the dropped frames for the text of a tile.
+- The panel scrolls inside its box. The title and its buttons stay in place. When the table moves sideways, the camera
+  names stay in view. The panel stays in the SkellyCam app and is not in a package.
+
 `FramerateStore` keeps one record for each camera id:
 
 - the Captured values: each `delivered_framerate` that arrives, in the windowed statistics of today
@@ -811,6 +829,29 @@ The UI reads the JSON of the server with the types of one generated file
   objects through the encoder of the websocket, a `capture_timings` summary, and `/openapi.json`. A change of a message
   on purpose runs the tool again, then the export and the generator.
 
+### 5.11 The live tile since 2026-12-18
+
+The rules come from [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). The components are `CameraGridCell`, `CameraTileText` and `CameraView` of `@skellycam/cameras`.
+
+- **No text at the top left.** A live tile draws no state text, also in a pause. The pause shows only its icon.
+- **Work in progress.** A camera that opens, waits or searches shows a small box with the loader icon in the middle of its
+  tile, with `role="status"`: "Opening…", "Waiting…" or "Setting exposure…". The image keeps its full brightness.
+- **A failed or dead camera** shows a `Callout` with the tone `error` in the middle of the tile. It holds the message of
+  `failureMessage`, the same text as the row ([`camera-requests.md`](camera-requests.md) 1.8c item 6). The text is centred.
+  Close and Retry are under the text, side by side and centred, at each size of the tile. The tooltip has the stage, the
+  technical reason and more advice. A short tile scrolls the box.
+- **The texts at the bottom.** `CameraTileText` draws them in the DOM, in JetBrains Mono, and reads its values four times a
+  second with no React render. At the left: the lines of the host (`lines`), then the label `Cam <n> · <name>`, cut with
+  "…" when it does not fit. At the right: `<n> dropped` when frames were dropped, then `<rate> fps`, or `-- fps` with no
+  rate.
+- **Orange.** The rate is orange only while the server says that the camera is slow (`rate_warning`, [4a 6.4]). The
+  dropped count is orange. A slow camera makes the app drop frames of the other cameras. Those cameras then have an
+  orange dropped count and a normal rate, so the slow camera is clear.
+- **The frame number** stays at the top right, in JetBrains Mono (the option `mono` of the tile, [player 8.4]).
+- **For other hosts.** A host gives `tileRate(cameraId)` in its `CamerasPreview`: `fps`, `slow`, `dropped` and its own
+  `lines`. A host with no `tileRate` gets no texts at the bottom.
+- **The recording border** shows on all four sides: the rows of the grid have whole pixels and fit in the grid.
+
 ## 6. The measurement: 8 cameras on the main-thread tile, at 30 and 60 fps [T, Q9]
 
 ### 6.1 What it measures, and what each observer proves
@@ -838,7 +879,7 @@ The user decided the split [Q9]:
   about each frame. 30 fps is the frame rate of the cameras of the user, and his floor: "we will
   not be doing anything lower than 30fps". T-PRV-51.
 - **60 fps: the inside counts only.** The ready messages that the server counts and the draw count
-  of the product. The UI offers 60 fps only when each ticked camera passed a real 60 fps check
+  of the product. The UI offers each rate of the connected cameras ([req 2.5])
   (`specs/camera-requests.md`). T-PRV-52.
 
 The capture times of the observer and the frame times of the cameras are not in step. Thus at
@@ -1354,6 +1395,7 @@ order [Q5, Q7].
 
 **T-PRV-66** (unit). The state texts of the preview (5.3 rule 7, 5.4) [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
+- Removed on 2026-12-18 with `previewStateTexts` (5.11). T-PRV-67 and T-PRV-87 test the new texts.
 - File: `skellycam-ui/src/services/server/preview/tests/unit/server-messages.test.ts`.
 - Steps: `previewStateTexts` with the pause off and on; a real `Tile` on the fake canvas with those texts, updated
   with `ready`, `too_slow`, `recording` and `adjusting`, then given the texts of the pause with `setOptions`.
@@ -1361,6 +1403,16 @@ order [Q5, Q7].
   "Paused" for the first four with the pause on; `adjusting` stays empty with the pause on; a `ready` tile draws no
   text; with the pause, it draws "Paused" at once; `too_slow` keeps "Too slow" and `recording` keeps "Recording"; an
   `adjusting` tile draws no text, also with the pause ([ADR-QT64](../decisions/entries/QT64-choices-of-the-stop-answer-lane.md)).
+
+**T-PRV-84** (unit). `DisplayRate` (5.8).
+
+- File: `skellycam-ui/packages/cameras/tests/unit/framerate-store.test.ts`.
+- Pass: 30 fps over the last 3 s; a camera frame that was not drawn is a skipped frame; no draw for 1 s gives 0; a pause and
+  a frame number that goes back start a new window.
+
+**T-PRV-85** (unit). `FramerateStore.tileRate` and the skipped frames of each camera (5.8). The same file.
+
+**T-PRV-86** (unit). The tile option `mono` ([player 8.4]): the canvas font is JetBrains Mono with it, and Inter without it.
 
 **T-PRV-79** (unit). The start box (5.6) [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md).
 
@@ -1436,7 +1488,8 @@ test falls back to a pixel read-back.
 
 - File: `skellycam-ui/src/components/camera-views/tests/browser/preview.spec.ts`.
 - Set-up: fake rings; 3 barcode cameras (640 x 360) at 30 fps.
-- Steps: connect; run 5 s; observe the last 4 s with the outside observer.
+- Steps: connect; run 5 s; observe the last 4 s with the outside observer. Changed on 2026-12-18: the rate and the label
+  are read from the DOM texts of 5.11.
 - Pass: in each capture, each tile reads the camera number of its own camera; for each tile, the
   frame number changes in at least 50 % of consecutive captures; the server counts at least 80 % of
   the frames as ready messages for each camera; the kept overlay of each tile has the camera list
@@ -1535,6 +1588,7 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 
 **T-PRV-59** (component). The search box over the full image.
 
+- Changed on 2026-12-18: the box has the loader icon and the text "Setting exposure…" (5.11).
 - Steps: set A to `adjusting`; observe A for 1 s; press the pause, then press it again; set A to `checking`.
 - Pass: the tile of A shows a box with the text "Auto setting exposure..." and `role="status"`, and its state text
   is empty; while the pause is on, the box stays and `elementFromPoint` at its middle gives the box (over the pause
@@ -1545,6 +1599,8 @@ with the page `preview`, fake rings and cameras A and B that stream. `ui_server.
 
 **T-PRV-60** (component). The error box of a failed camera, with Retry and Close.
 
+- Changed on 2026-12-18: the box has the one message of 5.11, with Close and Retry centred under it. With no failure
+  object, a `dead` camera shows "Camera stopped unexpectedly."
 - Set-up: the page answers the apply requests itself and keeps their bodies (`captureApplies`).
 - Steps: set B to `failed` with a failure; click Retry; set B to `failed` again with another reason; set B to
   `failed`, then `dead`, with no failure object; click Close.
@@ -1580,6 +1636,8 @@ The next two component tests are in the same file. Each one tests a later reques
 
 **T-PRV-64** (component). The text face of `freemocap-ui` and the spacing of the error box.
 
+- Changed on 2026-12-18: the messages have the UI face, and the canvas and the texts at the bottom have JetBrains Mono. The
+  error box has the one message of 5.11, then the buttons, and it scrolls in a short tile.
 - Steps: read `--font-sans`; set A to `adjusting`; read the canvas of A; set B to `failed` with a `rate-low` failure
   with `declared_fps` 30.0 and `measured_fps` 25.86.
 - Pass: `--font-sans` is `'Inter Variable', sans-serif`; the search box has the font `"Inter Variable", sans-serif`,
@@ -1594,6 +1652,7 @@ The next two component tests are in the same file. Each one tests a later reques
 
 **T-PRV-67** (component). The pause of the display [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
 
+- Changed on 2026-12-18: no state text shows, before, during and after the pause (5.11). The other criteria stay.
 - Steps: set A to `ready` and B to `too_slow`; press the pause (`togglePause` of the harness: the store action);
   read the tiles; press the pause again.
 - Pass: before the pause, the state text of A is empty and that of B is "Too slow"; while paused, the state text of
@@ -1616,11 +1675,23 @@ The next two component tests are in the same file. Each one tests a later reques
 
 - File: `skellycam-ui/packages/cameras/tests/browser/fake-host.spec.ts`, with the page `fake-host` of
   [`shared-packages.md`](shared-packages.md) 9.
+- Changed on 2026-12-18: the texts are "Opening…" and "Waiting…" (5.11).
 - Steps: detect two cameras; press Connect Cameras; then a live state with one camera `starting` and one `waiting`;
   then one with the first `ready` and the second `dead`.
 - Pass: no box before Connect; after Connect and in `starting` and `waiting`, each tile shows "Camera starting..."
   with `role="status"`, centred on the tile within 2 CSS px, on `--color-video-text-box`; with `ready` and `dead`, no
   box, and the `dead` camera shows its error box.
+
+**T-PRV-87** (component). The texts of a live tile (5.11).
+
+- File: `skellycam-ui/packages/cameras/tests/browser/` or the preview page of the app, as T-PRV-43.
+- Steps: `framerate_update` with a normal camera, a slow camera and a camera with dropped frames.
+- Pass: the camera is at the left and the rate at the right, with the dropped frames above it; only the slow rate and the
+  dropped count are orange.
+
+**T-PRV-88** (component). The frame rate viewer scrolls inside its box (5.8).
+
+- Pass: no part of the panel is outside its box; the camera names stay in view when the table moves sideways.
 
 #### Benchmarks
 
@@ -1659,8 +1730,8 @@ the rotation of the tile, and T-PRV-36 tests that the rotation reaches the tile.
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
 | T-PRV-25 to T-PRV-31, T-PRV-74, T-PRV-75 | runs | runs | runs |
-| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-66, T-PRV-71, T-PRV-72, T-PRV-76, T-PRV-77, T-PRV-79 | runs | runs | runs |
-| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78, T-PRV-80 | runs | runs, under `xvfb-run` | runs |
+| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-71, T-PRV-72, T-PRV-76, T-PRV-77, T-PRV-79, T-PRV-84 to T-PRV-86 | runs | runs | runs |
+| T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78, T-PRV-80, T-PRV-87, T-PRV-88 | runs | runs, under `xvfb-run` | runs |
 | T-PRV-49 | runs | not run: no one has verified that a hidden window under `xvfb-run` stops `requestAnimationFrame` [NV] [Q885] | not run: the same for the macOS runner [NV] |
 | T-PRV-51, T-PRV-52 | runs (test machine, by hand) | owed | owed |
 
@@ -1715,9 +1786,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc), T-PRV-74 (tool), T-PRV-75 (unit): 9.
-- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-66, T-PRV-71, T-PRV-72,
-  T-PRV-76, T-PRV-77 and T-PRV-79 (unit): 23. T-PRV-43, T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62,
-  T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78 and T-PRV-80 (component): 16.
+- UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-71, T-PRV-72,
+  T-PRV-76, T-PRV-77, T-PRV-79 and T-PRV-84 to T-PRV-86 (unit): 25. T-PRV-43, T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62,
+  T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78, T-PRV-80, T-PRV-87 and T-PRV-88 (component): 18.
 - Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 50. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).

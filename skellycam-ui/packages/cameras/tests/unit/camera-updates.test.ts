@@ -165,11 +165,11 @@ test('T-REQ-111: the tick of a camera after a detection, the changes sent at onc
     assert.deepEqual(pendingAfterReject([], ['a'], undefined), []);
 });
 
-test('T-REQ-112: the row texts "Opening…" and "Closing…"', async () => {
+test('T-REQ-112: the row texts "Opening…", "Waiting…" and "Closing…"', async () => {
     const { selectionRowKey } = await import('../../store/camera-updates.ts');
     const at = (over: object) => ({ id: 'x', selected: true, inGroup: true, connectionStatus: 'available', state: undefined, ...over });
     assert.equal(selectionRowKey(at({ state: 'starting' }), true, false), 'cameraOpening');
-    assert.equal(selectionRowKey(at({ state: 'waiting' }), true, false), 'cameraOpening');
+    assert.equal(selectionRowKey(at({ state: 'waiting' }), true, false), 'cameraWaiting');
     assert.equal(selectionRowKey(at({ inGroup: false }), true, true), 'cameraOpening');
     assert.equal(selectionRowKey(at({ inGroup: false }), true, false), null);
     assert.equal(selectionRowKey(at({ connectionStatus: 'error', state: 'failed' }), true, true), null);
@@ -179,6 +179,7 @@ test('T-REQ-112: the row texts "Opening…" and "Closing…"', async () => {
     const { readFileSync } = await import('node:fs');
     const en = JSON.parse(readFileSync(new URL('../../locales/en-english.json', import.meta.url), 'utf8'));
     assert.equal(en.cameraOpening, 'Opening…');
+    assert.equal(en.cameraWaiting, 'Waiting…');
     assert.equal(en.cameraClosing, 'Closing…');
 });
 

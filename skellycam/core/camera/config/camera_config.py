@@ -23,7 +23,6 @@ DEFAULT_CAMERA_NAME: CameraNameString = "Default Camera"
 DEFAULT_RESOLUTION: ImageResolution = ImageResolution(height=DEFAULT_IMAGE_HEIGHT, width=DEFAULT_IMAGE_WIDTH)
 DEFAULT_EXPOSURE_MODE: str = ExposureModes.AUTO.name  # camera-requests.md 1.5 [G1, H7]
 DEFAULT_EXPOSURE: int = -7
-MAX_MANUAL_EXPOSURE: int = -5  # a MANUAL request above it is clamped (sfn26 43e2b968a); -4 gives about 16 fps
 DEFAULT_FRAMERATE: float = -1.0  # Use camera default framerate
 DEFAULT_ROTATION: RotationTypes = RotationTypes.NO_ROTATION
 DEFAULT_CAPTURE_FOURCC: str = "MJPG"  # skellycam/system/diagnostics/run_cv2_video_capture_diagnostics.py
@@ -95,8 +94,8 @@ class CameraConfig(BaseModel):
     exposure_mode: str = Field(default=DEFAULT_EXPOSURE_MODE,
                                description="MANUAL sets `exposure`. AUTO: skellycam finds a manual value with its "
                                            "exposure search at each open, at a rate change and on request, and "
-                                           "holds it in `exposure` (specs/camera-requests.md 1.1). The camera's own "
-                                           "auto exposure is never a mode. RECOMMEND is read as AUTO.")
+                                           "holds it in `exposure` (specs/camera-requests.md 1.1). CAMERA: the camera's "
+                                           "own auto exposure and auto gain run. RECOMMEND is read as AUTO.")
     exposure: int = Field(
         default=DEFAULT_EXPOSURE,
         description="The exposure of the camera using the opencv convention (the number is the exposure time in ms, raised to the power of -2). "
@@ -154,10 +153,10 @@ class CameraConfig(BaseModel):
     @field_validator("exposure_mode", mode="before")
     @classmethod
     def read_exposure_mode(cls, value):
-        """camera-requests.md 1.5 [G6]: an old RECOMMEND is AUTO; each other value than MANUAL and AUTO is refused."""
+        """camera-requests.md 1.5 [G6]: an old RECOMMEND is AUTO; each value that is no mode is refused."""
         value = "AUTO" if value == "RECOMMEND" else value
-        if value not in ("MANUAL", "AUTO"):
-            raise ValueError(f"exposure_mode must be MANUAL or AUTO, not {value!r}")
+        if value not in ("MANUAL", "AUTO", "CAMERA"):
+            raise ValueError(f"exposure_mode must be MANUAL, AUTO or CAMERA, not {value!r}")
         return value
 
     @model_validator(mode="after")

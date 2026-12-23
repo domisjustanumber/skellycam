@@ -26,7 +26,6 @@ export type WarningKind =
   | "gain_search_failed"
   | "mixed_rate"
   | "no_manual_exposure"
-  | "rate_fallback"
   | "ring_not_closed"
   | "start_failure";
 /**
@@ -45,6 +44,7 @@ export interface ServerContract {
   group_state_response: AppState;
   capture_timings_message: CaptureTimingsMessage;
   detect_response: DetectedCamerasResponse;
+  usb_response: UsbTreeResponse;
   create_camera_group_response: CreateCameraGroupResponse;
   exposure_search_response: ExposureSearchResponse;
   capture_timings_switch: CaptureTimingsSwitch;
@@ -128,7 +128,7 @@ export interface CameraConfig {
    */
   pixel_format: string;
   /**
-   * MANUAL sets `exposure`. AUTO: skellycam finds a manual value with its exposure search at each open, at a rate change and on request, and holds it in `exposure` (specs/camera-requests.md 1.1). The camera's own auto exposure is never a mode. RECOMMEND is read as AUTO.
+   * MANUAL sets `exposure`. AUTO: skellycam finds a manual value with its exposure search at each open, at a rate change and on request, and holds it in `exposure` (specs/camera-requests.md 1.1). CAMERA: the camera's own auto exposure and auto gain run. RECOMMEND is read as AUTO.
    */
   exposure_mode: string;
   /**
@@ -221,7 +221,7 @@ export interface CameraStatusReport {
   };
 }
 /**
- * The failure object of windows-capture.md 12; only `rate-low` has the two rates.
+ * The failure object of windows-capture.md 12; only `rate-low` and `rate-high` have the two rates.
  *
  * This interface was referenced by `ServerContract`'s JSON-Schema
  * via the `definition` "CameraFailure".
@@ -255,6 +255,8 @@ export interface GroupWarning {
   kind: WarningKind;
   camera_ids: string[];
   control?: string;
+  asked?: number;
+  value?: number;
   text: string;
 }
 /**
@@ -401,6 +403,7 @@ export interface CameraDeviceInfo {
   needs_detect: boolean;
   hung: boolean;
   usb_link: string;
+  usb_controller: UsbController | null;
   backend: string | null;
   id_source: string | null;
   has_serial: boolean | null;
@@ -437,6 +440,37 @@ export interface CaptureModeEntry {
   uncompressed: boolean;
   selectable: boolean;
   reason: string | null;
+}
+/**
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "UsbController".
+ */
+export interface UsbController {
+  number: number;
+  name: string;
+  port: number;
+}
+/**
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "UsbTreeResponse".
+ */
+export interface UsbTreeResponse {
+  nodes: UsbNode[];
+}
+/**
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "UsbNode".
+ */
+export interface UsbNode {
+  kind: string;
+  name: string | null;
+  number: number | null;
+  link: string | null;
+  camera: boolean;
+  camera_id: string | null;
+  problem: boolean;
+  count: number | null;
+  children: UsbNode[];
 }
 /**
  * `POST /camera/group/apply` (`CreateCameraGroupResponse` of the router, with typed items).

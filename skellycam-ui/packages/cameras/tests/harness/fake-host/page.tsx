@@ -1,4 +1,4 @@
-// The harness page `fake-host` of T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-11 and T-PKG-12 (specs/shared-packages.md 7, 9): the screens of
+// The harness page `fake-host` of T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-11 and T-PKG-12 (specs/shared-packages.md 7, 9), T-REQ-243 to T-REQ-245: the screens of
 // @skellycam/cameras in a host of the FreeMoCap form, with no file of the SkellyCam app. Its server is a client object
 // (as the SDK of FreeMoCap), not fetch; its actions, its storage key and its i18n are its own; its app_state has no
 // device_changes and no detected_changes. The tests call `window['fake-host']`.
@@ -18,8 +18,11 @@ import {
     CameraConfigSidebarPanel, CameraViewsGrid, CamerasHostProvider, CamerasViewSettingsOverlay, createCamerasReducer, detectCameras, displayPauseToggled, filterVirtualCamerasToggled,
     selectError, selectFilterVirtualCameras, startCameraListeners, USER_DETECT,
 } from '../../../index.ts';
-import type {CameraStateName} from '../../../server-contract.ts';
+import type {CameraFailure, CameraStateName, UsbNode} from '../../../server-contract.ts';
 import type {CamerasAppState, CamerasDispatch, CamerasGroup, CamerasHost, CamerasPreview, CamerasResponse, CamerasRoot} from '../../../index.ts';
+import type {TileRate} from '../../../host-types.ts';
+
+type UsbController = {number: number; name: string; port: number};
 
 export interface StartOptions {
     settingsKey: string;    // storageKeys.settings of the host
@@ -32,6 +35,9 @@ export interface StartOptions {
     labelOff?: boolean;     // the host turns off the label of each tile in setTile, as FreeMoCap does (its label is in bottomLeft)
     overlay?: boolean;      // mount CamerasViewSettingsOverlay, which sends the first detect
     blocked?: boolean;      // the host starts with detectBlocked true; no value: the host gives no detectBlocked field
+    rates?: boolean;        // the host gives tileRate: the values of rate()
+    usb?: Record<string, UsbController>;  // the USB controller of each camera that the fake server detects
+    usbTree?: boolean;      // the host gives usbTree: the nodes of usbNodes(); without it there is no USB pop-up
 }
 
 // The actions of the host: other names and other payloads than the actions of SkellyCam
@@ -39,14 +45,16 @@ const appState = createAction<{state: CamerasAppState}>('freemocap/websocket/app
 const serverLost = createAction('freemocap/websocket/closed');
 const recordingStopped = createAction('freemocap/recording/stopped');
 const blockSet = createAction<boolean | undefined>('freemocap/check/blocked');
+const recordingSet = createAction<boolean>('freemocap/recording/set');
 
 const hostState = createSlice({
     name: 'freemocap',
-    initialState: {cameraGroups: [] as CamerasGroup[], detectBlocked: undefined as boolean | undefined},
+    initialState: {cameraGroups: [] as CamerasGroup[], detectBlocked: undefined as boolean | undefined, isRecording: false},
     reducers: {},
     extraReducers: builder => builder
         .addCase(appState, (state, action) => { state.cameraGroups = Object.values(action.payload.state.camera_groups); })
         .addCase(serverLost, state => { state.cameraGroups = []; })
+        .addCase(recordingSet, (state, action) => { state.isRecording = action.payload; })
         .addCase(blockSet, (state, action) => { state.detectBlocked = action.payload; }),
 });
 
@@ -60,7 +68,10 @@ const slotCalls: string[] = [];
 const rowEndCalls: string[] = [];
 const rowEndClicks: string[] = [];
 let virtualDevice = false;
-let detected: {camera_id: string; index: number; name: string; virtual: boolean; usb_link: string; supported_modes: unknown[]}[] = [];
+let detected: {camera_id: string; index: number; name: string; virtual: boolean; usb_link: string; supported_modes: unknown[]; usb_controller?: UsbController}[] = [];
+const rates: Record<string, TileRate> = {};
+const tileRate = (cameraId: string) => rates[cameraId] ?? null;
+let usbNodes: UsbNode[] | null = [];
 
 let labelOff = false;
 const tiles = new Map<string, Tile>();
@@ -100,12 +111,13 @@ const fakeHost = {
     async start(options: StartOptions): Promise<void> {
         await i18next.use(initReactI18next).init({lng: 'en', fallbackLng: 'en', resources: {en: {cameras: en}}, interpolation: {escapeValue: false}});
         detected = Array.from({length: options.cameras}, (_, i) => ({
-            camera_id: `cam${i}`, index: i, name: `Camera ${i}`, virtual: false, usb_link: 'USB 3', supported_modes: [],
+            camera_id: `cam${i}`, index: i, name: `Camera ${i}`, virtual: false, usb_link: 'USB 3', supported_modes: [], usb_controller: options.usb?.[`cam${i}`],
         }));
         virtualDevice = options.virtual ?? false;
         labelOff = options.labelOff ?? false;
         const preview: CamerasPreview = {
             setTile, tileTimings, connectedCameraIds: [], gridCameraIds: options.gridIds ?? detected.map(c => c.camera_id), isConnected: true,
+            ...(options.rates ? {tileRate} : {}),
         };
         const host: CamerasHost = {
             server: {
@@ -122,10 +134,14 @@ const fakeHost = {
                 },
                 searchExposure: async cameraIds => { calls.push({route: 'exposure', body: cameraIds}); return answer({camera_configs: {}, results: {}, warnings: []}); },
                 closeAll: async () => { calls.push({route: 'closeAll'}); return answer({}); },
+                ...(options.usbTree ? {usbTree: async () => {
+                    calls.push({route: 'usb'});
+                    return usbNodes ? answer({nodes: usbNodes}) : {...answer({}), ok: false, status: 500};
+                }} : {}),
             },
             live: root => {
-                const {cameraGroups, detectBlocked} = (root as HostRoot).freemocap;
-                return {cameraGroups, isRecording: false, serverPid: 7, ...(detectBlocked === undefined ? {} : {detectBlocked})};
+                const {cameraGroups, detectBlocked, isRecording} = (root as HostRoot).freemocap;
+                return {cameraGroups, isRecording, serverPid: 7, ...(detectBlocked === undefined ? {} : {detectBlocked})};
             },
             usePreview: () => preview,
             useGuard: () => ({requestGuardedAction: (_label, action) => action()}),
@@ -161,8 +177,10 @@ const fakeHost = {
     detect: () => { void dispatch(detectCameras(USER_DETECT)); },
 
     /** An app_state of the host with one group of the cameras `ids`, each `ready` or its state in `states`. `counts`:
-     * device_changes and detected_changes, which the app_state of FreeMoCap does not have. */
-    liveState(ids: string[], counts: {device_changes: number; detected_changes: number} | null = null, states: Record<string, string> = {}): void {
+     * device_changes and detected_changes, which the app_state of FreeMoCap does not have. `failures`: the failure of a
+     * failed camera. */
+    liveState(ids: string[], counts: {device_changes: number; detected_changes: number} | null = null, states: Record<string, string> = {},
+              failures: Record<string, CameraFailure> = {}): void {
         const cams = state().cameras.cameras.filter(c => ids.includes(c.id));
         // the desired configs of the package stand for the server configs, which have a few wire fields more
         const configs = Object.fromEntries(cams.map(c => [c.id, c.desiredConfig])) as unknown as CamerasGroup['configs'];
@@ -170,7 +188,7 @@ const fakeHost = {
         const cameras = Object.fromEntries(cams.map(c => [c.id, {status: {
             state: (states[c.id] ?? 'ready') as CameraStateName, mode: null, measured_fps: null, warnings: [], exposure_search: null, controls: null,
             // T-REQ-222: a `dead` camera has the failure of an unplug (windows-capture.md 6.7)
-            failure: states[c.id] === 'dead' ? {stage: 'streaming', reason: 'device removed', code: 'device_removed'} : null,
+            failure: failures[c.id] ?? (states[c.id] === 'dead' ? {stage: 'streaming', reason: 'device removed', code: 'device-removed'} : null),
         }}]));
         const group: CamerasGroup = {configs, cameras, recording_in_progress: false};
         store!.dispatch(appState({state: {camera_groups: {g: group}, ...(counts ?? {})}}));
@@ -191,6 +209,11 @@ const fakeHost = {
         return tile.overlay;
     },
     block: (on: boolean) => { store!.dispatch(blockSet(on)); },
+    /** The values that `tileRate` gives from now on for `cameraId` (with `rates`). */
+    rate: (cameraId: string, value: TileRate) => { rates[cameraId] = value; },
+    /** The answer of the USB route from now on (with `usbTree`); null: it answers 500. */
+    usbNodes: (nodes: UsbNode[] | null) => { usbNodes = nodes; },
+    record: (on: boolean) => { store!.dispatch(recordingSet(on)); },
     toggleFilter: () => { dispatch(filterVirtualCamerasToggled()); },
     filterOn: () => selectFilterVirtualCameras(state()),
     lose: () => { store!.dispatch(serverLost()); },

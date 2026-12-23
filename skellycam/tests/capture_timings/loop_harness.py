@@ -73,7 +73,7 @@ def count_reads(monkeypatch):
     return calls
 
 
-JPEG = synthetic_jpeg(640, 480)  # the size floor of windows-capture.md 22.2 (Q887)
+JPEG = synthetic_jpeg(1280, 720)  # the size floor of windows-capture.md 22.2
 
 
 class ScriptSource:
@@ -100,7 +100,7 @@ class ScriptSource:
 
     def open(self, request):
         from skellycam.core.camera.capture.source import OpenedMode
-        return OpenedMode(width=640, height=480, fps_num=30, fps_den=1, format="MJPG", device_path="fake")
+        return OpenedMode(width=1280, height=720, fps_num=30, fps_den=1, format="MJPG", device_path="fake")
 
     def set_controls(self, changes):
         from skellycam.core.camera.capture.source import ControlValue
@@ -134,10 +134,10 @@ class ScriptSource:
                 steps.add("camera_sample_copy", steps.control.clock() - t0)
         if self.raw:
             from skellycam.tests.capture.uncompressed import synthetic_raw
-            payload = synthetic_raw("YUY2", 640, 480)
+            payload = synthetic_raw("YUY2", 1280, 720)
             fmt, length = "YUY2", payload.nbytes
         elif self.bgr:
-            payload, fmt, length = np.full((480, 640, 3), 128, np.uint8), "BGR", 0
+            payload, fmt, length = np.full((720, 1280, 3), 128, np.uint8), "BGR", 0
         else:
             payload = with_comment(JPEG, number)
             fmt, length = "MJPG", len(payload)
@@ -167,7 +167,7 @@ class FakeRing(_writer_class()):
     """A JPEG or BGR ring writer: each write moves the clock by `write_ns`. A `FrameRingWriter` with no shared
     memory, so that the annotations of the product accept it."""
 
-    def __init__(self, clock, write_ns=0, name="ring", shape=(480, 640, 3)):
+    def __init__(self, clock, write_ns=0, name="ring", shape=(720, 1280, 3)):
         self.clock, self.write_ns, self.name, self.shape = clock, write_ns, name, shape
         self.writes = []
         self._counters = [0] * 8
@@ -236,7 +236,7 @@ class StubCapture:
 
     def retrieve(self):
         self.clock.advance(self.retrieve_ns)
-        return True, np.full((480, 640, 3), 128, np.uint8)
+        return True, np.full((720, 1280, 3), 128, np.uint8)
 
     def release(self):
         pass
@@ -254,6 +254,11 @@ def opencv_source(monkeypatch, clock, grab_ns=20 * MS, retrieve_ns=5 * MS):
     source = module.OpenCVSource(CameraConfig(camera_id=CAMERA_ID, camera_index=0))
     source._capture = StubCapture(clock, grab_ns, retrieve_ns)
     return source
+
+
+def idle_control():
+    """In place of the control thread: no live change waits for its answer, and a stop has nothing to wait for."""
+    return SimpleNamespace(answered=0, thread=threading.current_thread())
 
 
 def make_loop(monkeypatch, clock, source, *, bgr_ring=False, state="ready", ring_ns=0, config=None, on=False):
@@ -279,6 +284,7 @@ def make_loop(monkeypatch, clock, source, *, bgr_ring=False, state="ready", ring
     loop.gate, loop.diagnostics = gate, topics[TopicTypes.DIAGNOSTICS].messages
     loop.finished = topics[TopicTypes.RECORDING_FINISHED].messages
     loop.source = loop._new_source(config)
+    loop.control = idle_control()
     loop.ring_writer = FakeRing(clock, ring_ns)
     loop.started, loop.stage = True, "streaming"
     loop.last_arrival = clock.now()
@@ -313,7 +319,7 @@ def take_spec(tmp_path, queue_size=90, camera_id=CAMERA_ID):
     from skellycam.core.take_recorder.take import CameraTakeSpec
     return CameraTakeSpec(camera_id=camera_id, mkv_path=tmp_path / f"{camera_id}.mkv",
                           csv_path=tmp_path / f"{camera_id}.csv", header=(), take_start_host_ns=0, num=30, den=1,
-                          width=640, height=480, layout=None, queue_size=queue_size, stall_limit_s=10.0)
+                          width=1280, height=720, layout=None, queue_size=queue_size, stall_limit_s=10.0)
 
 
 def start_take(loop, tmp_path, **kwargs):

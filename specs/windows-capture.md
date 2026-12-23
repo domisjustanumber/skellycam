@@ -21,8 +21,8 @@ T-CAP-10, T-CAP-35 and T-CAP-85 are replaced by T-REC-41 to T-REC-44 of [`record
 Note of 2026-11-20 (exposure on each source, one frame rate, the USB link, [ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md),
 [ADR-JK79](../decisions/entries/JK79-exposure-search-at-each-open-and-camera-requests.md), [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md),
 [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md)): the user ruled that the camera's own auto exposure is never a mode, on Windows too.
-[`camera-requests.md`](camera-requests.md) owns the exposure search (its algorithm, its states, its names and its limits), the 60 fps
-fall back and the USB link lookup. [`unix-capture.md`](unix-capture.md) owns the failure codes, the diagnostics keys, the restore of
+[`camera-requests.md`](camera-requests.md) owns the exposure search (its algorithm, its states, its names and its limits), the frame
+rate rules and the USB link lookup. [`unix-capture.md`](unix-capture.md) owns the failure codes, the diagnostics keys, the restore of
 the controls at the close and the main-process stall watch. Their changes to this spec are applied in
 sections 1.3, 3, 4.3, 6.6, 6.7, 6.9, 7.1, 7.5, 8.1 to 8.4, 9.1, 9.3, 9.4, 9.5, 10.1, 10.4, 11.1 to
 11.3, 11.5, 12, 14.1, 16.2, 16.3, 16.5, 16.6 and 20. They replace D29, the text of 10.4 and the
@@ -699,7 +699,7 @@ Rules [D14]:
 - A rate is `fps_num / fps_den`, rounded to 2 decimal places [agent 18]. Thus 30.00003 reports as 30
   and 29.97 stays 29.97. JSON writes 30 as `30.0`. It is the same number for a JSON reader.
 - Rates below 29.97 fps are left out. A size with no rate left is left out [U11]. A size below the size
-  floor is left out too (640 wide and 360 high, 22.2 [U Q887, Q888]).
+  floor is left out too (1280x720 since 2026-12-18, 22.2).
 - A camera whose mode list cannot be read has `supported_modes = []`, as on `sfn26`.
 
 ### 7.4 Full mode list (3c) [D14]
@@ -728,7 +728,7 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
 - Order: sizes as in 7.3, rates ascending, and for one size and rate MJPG first ("JPEG preferred")
   [D14] [agent 19].
 - A mode of a size below the size floor (22.2 [U Q887, Q888]) is listed with `selectable: false` and the
-  reason "below 640x360" [YQN1 2]. A mode below 29.97 fps is listed with `selectable: false` and the reason "below 30 fps" [U11]
+  reason "below 1280x720" [YQN1 2]. A mode below 29.97 fps is listed with `selectable: false` and the reason "below 30 fps" [U11]
   [agent 53]. The field `reason` is null for a selectable mode. H.264 and RAW modes have
   the reason "never opened" [agent 53].
 - `supported_modes` stays as in 7.3.
@@ -739,7 +739,7 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
   the rate nearest to the request within 0.5 fps. Of two equally near rates, the first in the native
   list wins [proto parse.py `select_native_type`]. No such mode: the camera fails, stage `set mode`,
   with a message that lists its modes in the form of 7.3.
-- **Size floor** [U Q887, Q888]: skellycam does not offer a mode below 640 wide and 360 high either.
+- **Size floor** [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md): skellycam does not offer a mode below 1280x720 either.
   The rules of the size floor are in 22.2. A camera whose every mode is below a floor is not usable
   (22.2).
 - **Floor of 30 fps** [U11]: skellycam does not offer a mode below 30 fps. A mode at 29.97 fps counts
@@ -760,11 +760,9 @@ fields of `CameraMode` [ring 9] plus the rounded rate:
 - **Auto rate** [D16]: a requested rate of -1 or 0 means 30 fps if the camera has 30 in MJPG at the
   requested size, else the highest rate that it has there. No region rule. Only the modes at the
   floor or above count [U11]. Because 29.97 counts as 30, a camera with 29.97 and 60 but no 30 at
-  the size gets 29.97 [agent 57]. The UI does not send the auto rate. It writes one rate, 30 or 60, to
+  the size gets 29.97 [agent 57]. The UI does not send the auto rate. It writes one rate to
   each camera ([`camera-requests.md`](camera-requests.md) 2.2). The API keeps -1 and 0 for other consumers.
-- **Fall back to 30 fps**: a request whose group rate is 60 fps falls back to the configs from before
-  the request, one time, when a selected camera fails at `set mode` or `rate check`, or when a camera
-  in `AUTO` finds no exposure that keeps 60 fps or fails the check after its search
+- **No fall back** [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): a camera that cannot hold the rate fails, and the group never changes its rate by itself
   ([`camera-requests.md`](camera-requests.md) 2.4).
 - **Stored rate** [D17]: the config stores the mode rate, so -1 becomes the real rate.
 - **Tolerance** [D17]: frame rates compare with a relative tolerance of 0.0001
@@ -931,7 +929,7 @@ Rules of this spec:
     replug (`released_camera_ids`, item 18), and a camera that an apply opens now (`opening_camera_ids`, item 17).
     A held camera whose stored modes pass
     item 6 keeps them, because a copy activates nothing: a `failed` camera that stays plugged in keeps its
-    60 fps modes, so the rate choice of 2.5 of `camera-requests.md` does not drop the group to 30 fps. A held
+    60 fps modes, so it can still use the chosen rate (2.5 of `camera-requests.md`). A held
     camera with no such modes is listed with `modes_read` false and `needs_detect` true. Its modes are read only
     by a Detect or by "Update Cameras", and never while it is in `hung_camera_ids` (items 17, 19). The
     detection of an apply request uses the same hold (item 19) [U Q1158]. Thus a wedged Kiyo Pro that drops off
@@ -999,15 +997,7 @@ Rules of this spec:
     to 20 s, when that detection meets a hung camera; this is an estimate, not a measurement. Under the lock it puts its selected cameras in
     `opening_camera_ids` until it ends (an exit of each kind). Thus no camera opens while a detection runs, and each
     later detection holds the cameras that the apply opens. An apply that waited for the lock checks the stored
-    result under the lock, so it uses the result of the detection that it waited for. A fall back of 2.4
-    ([`camera-requests.md`](camera-requests.md) 2.4a) never starts a camera of `hung_camera_ids` again: each
-    group holds the set object of the manager, and the manager changes that set only in place (T-CAP-268). Inside an
-    apply it opens only cameras of that apply, which are in `opening_camera_ids`. The fall back of the watch (2.4a
-    item 5) takes no lock and adds nothing to `opening_camera_ids`, because it starts no camera process again
-    ([ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md), Q1168 of the user): it
-    only changes the settings of cameras whose process runs, and a camera that is not `failed` or `dead` is open,
-    so each detection holds it during that change. A camera that is `failed` or `dead` when the watch fires stays
-    as it is (T-CAP-267). A Detect with no `user_act` (the automatic Detect
+    result under the lock, so it uses the result of the detection that it waited for. A Detect with no `user_act` (the automatic Detect
     of a UI that finds an empty list: a reload, a second client) holds each camera of `held_camera_ids()` and
     passes the stored rows of those cameras as `known`: a held camera is not activated and keeps its stored modes,
     and each other camera is read as in 7.1. Thus a client that forgets the flag reads no held camera [U Q1161]
@@ -1051,8 +1041,7 @@ Rules of this spec:
       that selects only hung cameras selects no camera: HTTP 422 (8.3) [K9S3 5]. No detection reads an open camera
       (item 17) [U Q1165], so an open camera never becomes hung. One path puts a camera in `hung_camera_ids` and in
       the configs of a group: a `failed` camera of a group that hangs in a Detect of the user. The request removes
-      each hung camera before the group gets the request, so "Update Cameras" does not open it, and the fall back of
-      2.4 leaves out each camera of `hung_camera_ids` (item 17) [31CX 6]. Q1078 ("Update Cameras" opens a
+      each hung camera before the group gets the request, so "Update Cameras" does not open it. Q1078 ("Update Cameras" opens a
       `failed` or `dead` camera again, item 11) does not apply to a hung camera. A tick
       of a camera of `released_camera_ids` opens it, as an act of the user [U Q1161].
     - No mode is read during a take [U Q1162]. The order [K9S3 6]: for an existing group, the request runs the
@@ -1122,7 +1111,7 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 
 | State | Meaning | Preview | In the gate |
 |---|---|---|---|
-| `starting` | Open, mode, stream start, first frame, controls, read-back, warm-up, rate check [D20, D21, D22]. Also after "apply again" and after a resolution or rate change [D23, D31]. A camera in `AUTO` has no rate check here ([`camera-requests.md`](camera-requests.md) 1.3b). | no | no |
+| `starting` | Open, mode, stream start, first frame, controls, read-back, warm-up, rate check [D20, D21, D22]. Also after "apply again" and after a resolution or rate change [D23, D31]. A camera in `AUTO` has no rate check here ([`camera-requests.md`](camera-requests.md) 1.3b): the check after its search judges it ([`camera-requests.md`](camera-requests.md) 1.8c item 2). | no | no |
 | `waiting` | Warm-up done and rate check passed (a camera in `AUTO`: warm-up done). The camera waits paused for the other selected cameras [D21] [agent 51]. | no | no |
 | `adjusting` | The exposure search runs on the open stream: at an open of a camera in `AUTO`, after a change of the rate, or on request ([`camera-requests.md`](camera-requests.md) 1.2, 1.4). | yes | yes |
 | `failed` | The start failed: cannot open, in use, no mode, not ready in 15 s, rate check failed [D23]; or the writer of the recorder stayed stuck past its limit (disk stall) [C6]. The camera is closed. | no | no |
@@ -1130,7 +1119,7 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `too_slow` | The rate check after a live change failed [D32]. The camera stays open. | yes | yes |
 | `ready` | Open, checked, no recording. | yes | yes |
 | `recording` | Recording runs. | yes | yes |
-| `dead` | Device removed, or 2 s without a frame [D38]. The camera is closed. | no | no |
+| `dead` | Device removed, 2 s without a frame [D38], or too slow during a recording (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md). The camera is closed, during a recording after its end. | no | no |
 
 ### 8.2 Transitions
 
@@ -1145,18 +1134,18 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `waiting` (a camera in `AUTO`) | no selected camera is in `starting` | `adjusting` ([`camera-requests.md`](camera-requests.md) 1.3b) |
 | `ready`, `too_slow`, `checking` | the button "Auto-set exposure", "Search again", or a change of the mode from `MANUAL` to `AUTO` | `adjusting` |
 | `adjusting` | the search ended (with its result, or with the old setting after a failure) | `checking` |
-| `failed` at 60 fps (stage `set mode` or `rate check`) | the fall back of [`camera-requests.md`](camera-requests.md) 2.4 | `starting` at 30 fps |
-| `adjusting`, `checking` or `too_slow` at 60 fps (a camera in `AUTO` whose search keeps no value, or whose check after its search fails) | the fall back of [`camera-requests.md`](camera-requests.md) 2.4 | `starting` at 30 fps |
 | `ready`, `too_slow`, `checking` | live change of exposure or gain [D31] | `checking` |
 | `ready`, `too_slow`, `checking` | live change of focus only (11.5.4, [AP5N 3]) | no change of state |
 | `checking` | rate check passed | `ready` |
-| `checking` | rate check failed | `too_slow` [D32] |
+| `checking` (after a live change or a search on request) | rate check failed | `too_slow` [D32] |
+| `checking` (after the search of an open) | the camera is too slow or too fast | `failed`, stage `rate check`, code `rate-low` or `rate-high`; then the close ([`camera-requests.md`](camera-requests.md) 1.8c item 2) |
 | `ready`, `too_slow`, `checking` | change of resolution or rate [D31] | `starting` (only this camera) |
 | `ready`, `too_slow`, `checking` | a live control change fails without a hang | the same state: the camera keeps running with its earlier values; the response reports the failed change [U14] |
 | `failed`, `dead` | "apply again": the request names the camera in `retry_camera_ids`, with the same config or a changed config (8.3) | `starting` (only this camera) [D23] [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) |
 | `ready` | recording starts | `recording` |
 | `recording` | recording stops | `ready` |
-| `recording` | camera slows down | `recording`, with a warning [D39] |
+| `recording` | the camera is slow for three windows of 1 s, and another camera of the gate keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md) | `dead`, stage `streaming`, code `rate-low` |
+| `recording` | the camera is slow for three windows of 1 s, and no other camera keeps its rate (10.3) | `recording`, with a warning [D39] |
 | `recording` | the take ends because of a disk stall or a write error of any camera, and this camera's writer finished | `ready` [C5, C6] |
 | `recording` | this camera's writer is stuck past the limit of [`recorder.md`](recorder.md) 5.3 | `failed`, stage `recording`, reason "disk stall"; the main process ends the process [C6] |
 | `waiting`, `adjusting`, `checking`, `too_slow`, `ready`, `recording` | device removed; 2 s without a frame | `dead` [D38] |
@@ -1204,8 +1193,7 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   failure. Its stored config takes only the `framerate` of the request, so that the group keeps one
   rate. The answer names each such camera: its failure is in `camera_failures`, and one warning
   `camera_not_retried` (`camera_ids`, and the text `Camera <id> failed and did not open again: name it
-  in retry_camera_ids to open it again`) lists them. Such a camera does not start the fall back of
-  [req 2.4] and gets no `start_failure` text. The field `carry_failures` of a request that makes a group keeps
+  in retry_camera_ids to open it again`) lists them. Such a camera gets no `start_failure` text. The field `carry_failures` of a request that makes a group keeps
   the failed cameras of the last closed group failed (11.3). An ID in `retry_camera_ids` that is unknown, that is not
   `failed` or `dead`, or that is not in `camera_configs` is ignored, with no 422. A camera that is not in the group, and a camera that the request selects again after
   an unselect, need no retry list [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). One exception: a camera that was `failed` or `dead`
@@ -1271,6 +1259,8 @@ example, not a measurement. Focus and gain also give `settable`: false for a sou
 capabilities, `_read_range`), or null with no range. The UI shows its button "Auto" only when it is true
 ([`camera-requests.md`](camera-requests.md) 1.8) [T34V 12]. Linux and macOS: [NV].
 
+- Since 2026-12-18: each control has `auto_supported`, not only focus. The UI offers "Camera decides" only when it is true
+  ([`camera-requests.md`](camera-requests.md) 1.8c). The UI has no button "Auto" now. `counts_delivered` is true for a source that counts delivered frames (10.6).
 - `failure` is null or the object of section 12.
 - `measured_fps` is the result of the last rate check, or null. It is not rounded [U17].
 - `replaced_count` is the count of the stop line of 5.2: the frames replaced since the first frame
@@ -1282,7 +1272,7 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
 - `warnings` holds the items of 11.3 for the recording that runs [agent 33].
 - `exposure_search` is null or the result object of [`camera-requests.md`](camera-requests.md) 1.5. `warnings` also holds the items
   of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`) and the items of
-  the main process (`rate_fallback`, `start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
+  the main process (`start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
   these items are in [`camera-requests.md`](camera-requests.md) 1.5 [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The route `GET /camera/group/state` returns the same
   state as the `app_state` message of the websocket ([`camera-requests.md`](camera-requests.md) 1.5).
 - `diagnostics` holds only the counter subset of [`unix-capture.md`](unix-capture.md) 4.2 item 2. The full dict of 4.6.2 goes to the
@@ -1403,6 +1393,8 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 - After a live control change, skipped frame 1 is the first frame that the loop takes whose arrival time
   is later than the time that the control thread reads just before it calls the set of the change, also
   when the loop took that frame before it read the result of the change [ADR-53VB](../decisions/entries/53VB-decision-of-the-user-on-the-exact-skip-after-a-live-change.md).
+- After a live change in the opening check, skipped frame 1 is the first frame after the last answer of the changes of exposure and gain
+  ([`camera-requests.md`](camera-requests.md) 2.4 item 4) [ADR-G4C0](../decisions/entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md). A failure there closes the camera, so no frame of the old setting may count.
 - After an exposure search ([`camera-requests.md`](camera-requests.md) 1.3) whose last set answers,
   skipped frame 1 is the first frame that the loop takes whose arrival time is later than the time that the
   loop reads just before it sends that set to the control thread, also when the loop took that frame before
@@ -1430,7 +1422,8 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   waits at the gate or in a pause gives no decision [agent 88].
 - A rate above the limit is known when the window is complete. That is the earliest time.
 - While the check runs, the state is `checking`. A recording cannot start [D33].
-- A camera that fails is `too_slow`. It stays open with its preview, and recording is blocked until a
+- After the search of an open, a camera that is too slow becomes `failed` (since 2026-12-18, [`camera-requests.md`](camera-requests.md) 1.8c item 2).
+- After a live change, a camera that fails is `too_slow`. It stays open with its preview, and recording is blocked until a
   later change passes the check [D32].
 - On a source that does not count delivered frames (the OpenCV source), the check gives no verdict. It
   measures and logs the rate, and the camera goes to `ready` (10.6).
@@ -1447,14 +1440,32 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 
 ### 10.3 During a recording [D39]
 
-- The loop measures the rate over each block of 60 delivered frames with the formula of 10.1
-  [agent 28].
-- A block more than 3 % below the mode rate starts a "slow" period and gives one warning with the
-  camera ID and the measured rate. The next block at a normal rate ends the period. Each new slow
-  period gives one more warning [agent 28].
-- On a source that does not count delivered frames (the OpenCV source), a block gives no "slow" warning.
-  A block outside the 3 % limit gives the line of 10.7 (10.6).
-- The recording continues [D39].
+Changed on 2026-12-21 [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md): a slow camera stops, so that it does not slow the group.
+
+- The loop measures the rate of the camera with the formula of 10.1, in windows that follow each other. A window ends at the
+  first frame that comes 1 s or more after the start of the window. The next window starts at that frame.
+- The rate counts each frame that the camera delivered. Thus the wait at the gate, a dropped frame and a full recorder queue
+  do not make a camera slow.
+- A camera is slow when three windows in a row are more than 3 % below the mode rate [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md). One late or lost
+  frame is in one window only, so it stops no camera. At 30 fps, one frame is 3.3 % of a window: one lost frame in each of
+  three windows in a row stops the camera (23.3).
+- A slow camera stops when at least one other camera of the gate keeps its rate. A camera keeps its rate when its last window was
+  not more than 3 % below. The camera is then `dead` with the code `rate-low`, the stage `streaming`, the reason of 10.4 and the two rates
+  of section 12. It leaves the gate at once. Its files get placeholders to the end of the recording, the manifest has
+  `camera_dead`, and its close restores its controls, as for each other camera that is `dead` and not wedged.
+- The close comes after the end of the recording, as for each camera that fails in a recording (D38). Until then the camera
+  streams and uses its USB bandwidth.
+- No camera stops after the last frame of the recording is known.
+- A slow camera stays open when no other camera keeps its rate: it is the last camera, or all cameras are slow, for example
+  because the computer is too busy. The loop then gives one warning for the slow period, with the camera ID and the measured
+  rate. At the end of each later slow window, the loop looks at the other cameras again.
+- A recording allows no change of a setting and no exposure search (D36). But a camera
+  with the exposure mode `CAMERA` sets its own exposure, so less light can make it slow and stop it.
+- On a source that does not count delivered frames (the OpenCV source), a window gives no "slow" warning and stops no
+  camera (10.6).
+- A window outside the 3 % limit gives the line of 10.7.
+- Outside a recording, a slow camera stays open. Only a check after a live change shows it as `too_slow`
+  ([`camera-requests.md`](camera-requests.md) 2.4 item 5). A camera that went slow with no such check starts a recording and then stops.
 
 ### 10.4 Message of a slow camera [D25]
 
@@ -1503,7 +1514,7 @@ Q1044, Q1046).
   Under the gate (5.2), a camera that waits for a slower camera loses frames, and its rate is the rate of the
   group. A control call or a control read of another camera of the group stops the loop of that camera, and the
   wait reaches each camera through the gate.
-- Thus a rate that the 10.2 check, an exposure search or a block of 10.3 measures on the OpenCV source is not
+- Thus a rate that the 10.2 check, an exposure search or a window of 10.3 measures on the OpenCV source is not
   the rate of the camera. On 2026-12-01 the C922 got the slow text and the flag `add_light` on the OpenCV source
   of Windows, while it keeps 30 fps from -7 to -5 (10.5). With fake pull sources at 30.00 and 29.2 fps under the
   gate, the camera at 30.00 fps read 29.1 to 29.2 fps, and the camera at 29.2 fps read 28.6 fps; with a push
@@ -1518,7 +1529,7 @@ Q1044, Q1046).
     same line.
   - The exposure search drops no value for its rate, measures no value again and sets no `add_light`
     ([`camera-requests.md`](camera-requests.md) 1.3c).
-  - A block of 10.3 gives no "slow" warning.
+  - A window of 10.3 gives no "slow" warning and stops no camera.
 - The start-up check of 10.1 keeps its verdict on each source (10.1).
 - `arrival_ns` of the OpenCV source is `perf_counter_ns()` after `retrieve()` returns, not after `grab()`. On
   Windows DirectShow, `grab()` returns at once and `retrieve()` waits for the frame, so the stamp after `grab()`
@@ -1532,13 +1543,13 @@ Q1044, Q1046).
 
 Each window of a rate check after the start-up whose rate is more than 3 % below or above the mode rate gives
 one log line at level INFO: the window of the 10.2 check, the window that decides a value of the exposure search
-(the longer window when the value is measured again), and a block of 10.3. This holds on each source, also on a
+(the longer window when the value is measured again), and a window of 10.3. This holds on each source, also on a
 source that gives no verdict (10.6). The start-up check of 10.1 does not give it ([ADR-XJB0](../decisions/entries/XJB0-choices-of-the-slow-flag-lane.md))
 [ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md) (Q1045).
 
 `Camera <id>: <window> measures <rate> fps at <mode rate> fps: <n> frames taken in <d> s; <g> ms waited at the gate; <w> ms waited in the read; longest gap between takes <gap> ms`
 
-- `<window>` is `the rate check`, `the exposure search at <value>` or `the recording block`.
+- `<window>` is `the rate check`, `the exposure search at <value>` or `the recording window`.
 - `<rate>` and `<d>` have two decimals, `<mode rate>` has the form `%g`, and `<g>`, `<w>` and `<gap>` are whole
   milliseconds.
 - `<n>`: the frames that the loop took from frame a (the first frame of the window) to the last taken frame of
@@ -1553,6 +1564,22 @@ source that gives no verdict (10.6). The start-up check of 10.1 does not give it
   when the window ends with no frame, also the time from the last taken frame to the decision.
 - A large `<g>` tells that the camera waited for the group. A large `<w>` with a large `<gap>` tells that the
   camera itself was slow.
+
+### 10.8 The line of the dropped frames of a recording
+
+The recording stays after the gate [ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md). A frame that a newer frame replaced at the gate
+(5.2) is not in the recording. While a camera records, the loop logs these frames at level WARNING:
+
+`Camera <id>: <n> frames dropped up to row <k> of the recording; <total> in this recording`
+
+- `<n>`: the frames dropped since the line before. `<total>`: the frames dropped since the first frame of the recording.
+  `<k>`: the row of the timing sidecar of the last frame, from 0.
+- The numbers come from the gaps of `source_frame_number` between recorded frames. Thus `<total>` agrees with the rows of the
+  sidecar that have `gap` (`recorder.md` 7.1).
+- The first dropped frame gives a line at once. The next line comes 1 s of arrival time later or more, because a camera
+  that waits for a slower one drops frames all the time. The first frame after the recording gives the line of the rest.
+- A frame dropped before the first frame of the recording gives no line.
+- When a camera fails in the recording, the drops of its last second can have no line. The sidecar has them.
 
 ## 11. Controls
 
@@ -1614,8 +1641,10 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
 - Each warning item has the same form: `kind`, `camera_ids`, `text`, and `control` where a control
   applies [agent 33]. The kinds are `auto_control`, `mixed_rate` (7.5), `ring_not_closed` (an apply answer only,
   [`host-api.md`](host-api.md) 6, [ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md) item 13, Q1151), `control_change_failed`
-  (11.2), and `add_light`, `exposure_search_failed`, `no_manual_exposure` and `rate_fallback`
+  (11.2), and `add_light`, `exposure_search_failed` and `no_manual_exposure`
   ([`camera-requests.md`](camera-requests.md) 1.5, 2.4). On a native source, `auto_control` no longer comes for exposure.
+  It does not come for the exposure and the gain of a camera in the mode `CAMERA` ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The clamp items also have
+  `asked` and `value`.
 - Spare places (Q1055 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)): a group makes 4 spare statuses (`SPARE_PLACES` of `camera_manager.py`)
   when it is made, and each camera process gets them at its spawn, with the statuses of the group and of
   each unselected camera. An apply to a running group that selects a camera that was never in the group
@@ -1646,7 +1675,7 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   that did not fail stays a plain open. A request with no `carry_failures` (Connect after a close of all cameras
   by the user) is a new start, as before this lane: it opens a camera that had failed [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The memory is
   cleared when the group is made, not before: a start that fails keeps it. A carried camera was never started, so it
-  takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
+  gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
   its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
 - The memory of failed cameras
@@ -1741,8 +1770,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
 1. Changed on 2026-12-09 ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
    rule 1): an open writes focus only when the config holds a focus value (a value that the user or a host set,
    11.5.4). With `focus: None` the open makes no focus call, and the camera stays as found: its auto flag and its
-   value do not change. Each open is each start-up of 9.1: a connect, a tick, "apply again", a reopen for a size or
-   rate change, and the fall back of [`camera-requests.md`](camera-requests.md) 2.4. One rule holds at each open,
+   value do not change. Each open is each start-up of 9.1: a connect, a tick, "apply again", and a reopen for a size or
+   rate change. One rule holds at each open,
    also at a reopen: with a focus value, the open writes focus only when its read differs from the wanted state,
    that is when it reads auto on, or when the read is more than one step from the value (item 4). Thus a reopen
    that kept its state makes no write [AP5N 14]; a camera with a focus value that reset its own state at the new
@@ -1875,10 +1904,9 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    guard the exposure restore today: T-UNX-27, T-UNX-78, T-UNX-91, T-UNX-92, T-UNX-94 to T-UNX-101 and T-REQ-15
    (`test_restore.py`, `test_restore_store.py`, `test_camera_shutdown.py`, `test_media_foundation_source.py`).
    They must pass with no change, except the forced changes of 16.8. T-CAP-294 tests the new record form.
-6. A reopen keeps focus and gain [AP5N 14]: a reopen for a size or rate change (`CameraLoop._reopen`), also the
-   fall back of 2.4 of a camera that still runs, does not restore them, and its open writes them only by the rule
-   of 11.5.2 item 1. A camera that failed at 60 fps gets a full close (with the restore of focus and gain) and a new
-   open in a new camera process (2.4); that open is a first open. The restore of focus and gain runs only at the
+6. A reopen keeps focus and gain [AP5N 14]: a reopen for a size or rate change (`CameraLoop._reopen`) does not restore them, and its open writes them only by the rule
+   of 11.5.2 item 1. A camera that failed gets a full close (with the restore of focus and gain). Its next
+   open is in a new camera process, and is a first open. The restore of focus and gain runs only at the
    last close. The exposure keeps its reopen of today (the close restores it, the new open sets it again). How:
    - [8KWZ 37] `_reopen` calls `self.source.close(keep=("focus", "gain"))`. `ControlRestore.restore(set_controls, keep)`
      restores each changed name that is not in `keep`. With no failure it saves the record with the kept names
@@ -2031,6 +2059,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
 
 #### 11.5.5 Gain (item 2)
 
+- In the mode `CAMERA`, the auto gain of the camera runs. The open and the change of the mode turn it on, and a request
+  cannot set a gain ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The rules below are for `MANUAL` and `AUTO`.
 - `CameraConfig.gain: int | None = None`. One mode governs exposure and gain: `exposure_mode` [AP5N 8]. In `MANUAL`, `gain` is the value to set, and `None` leaves the gain as the camera reads it. In
   `AUTO`, `gain` is the held gain of the exposure search, beside `exposure` ([`camera-requests.md`](camera-requests.md) 1.3a, 1.3d).
   There is no field `gain_auto`. The config stores the read-back of the gain at each open (as for focus, 11.5.2
@@ -2599,7 +2629,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-34 | 3a | fake | Start a recording with the config in `MANUAL`; the fake reports its exposure in auto (a script value), because a config cannot ask for the auto exposure of the camera now. | The recording starts; the response `warnings` holds the camera, `exposure` and the text of 11.3; the status shows the same item; the log has the text; the capture info has `controls.exposure_us.auto` true (note of 2026-11-20). |
 | T-CAP-35 | 3a | fake | Three fakes record; one gives device removed at its next frame after 60 recorded frames [agent 68]. | That camera is `dead` at once; its files are finished; its timing file ends at its last frame; the multi-frame rows after it hold the two live cameras: the time of each such row is the mean of the times of the two live cameras [agent 68]; the two keep recording to the stop; `dead_cameras` holds its ID and `last_frame_number`. Replaced by T-REC-43 (note of 2026-11-20). |
 | T-CAP-36 | 3a | fake | One fake stops delivering after `ready`. | `dead` between 2.0 and 2.25 s after its last arrival, not before. |
-| T-CAP-37 | 3a | fake | During a recording, one fake goes to 27 fps for 5 s, then back to 30. | One warning with the camera and the rate, from 27 to under 29.1 fps (the first block below the limit can hold slow and normal frames) [agent 72]; the recording continues; a later slow period gives one more warning. |
+| T-CAP-37 | 3a | fake | During a recording, one fake goes to 27 fps for 5 s, then back to 30. | One warning with the camera and the rate, from 27 to under 29.1 fps [agent 72]; the recording continues, because no other camera keeps its rate (10.3); a later slow period gives one more warning. |
 | T-CAP-38 | 3a | fake | Two failures of one camera, then a group shutdown. | The object has `camera_id`, `stage`, `reason`; the text is `Camera {id} failed during {stage}: {reason}`; the first failure stays; it is in the queue before the flag changes. |
 | T-CAP-39 | 3a | fake | Record with the fake source and with the OpenCV fake; give the recorder a frame with a wrong camera ID. | The wrong camera ID is refused with an error (note of 2026-11-20: the CSV column part goes with the old CSV; the refusal is of a take spec whose `camera_id` is not the camera of the process). |
 | T-CAP-40 | 3a | fake | A fake source in a real camera process hangs in `open` past the limit, at the reopen after a resolution change, while a second camera streams in `ready` [agent 69]. The fake hangs for 1.5 s (`FakeScript.hang_s`), not for the 5 s of `BOUNDED_CALL_LIMIT_S`: "the limit" in the checks is that hang [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) [ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md). | The failure arrives with stage `open`; the process exits within the limit plus 2 s; the main process cleans up only that camera; the second camera has no gap above 100 ms. The blocking test: each check, with the exit within 10 times the limit and no gap above 1 s. The `pace` test `test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance`: the exit within the limit plus 2 s, and no gap above 100 ms (16.1) [ADR-F4N7](../decisions/entries/F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md). |
@@ -2680,7 +2710,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-114 | 3a | fake | Two fakes are `ready`; then the close of all groups. | `CAMERA_GROUP_PUB_SUB_MANAGERS` has no entry for the group; each subscription queue of the group refuses a `put` (it is closed), and the read end of each subscription queue and of the queue of the setup failures is closed (5.9) [ADR-2SX2]. |
 | T-CAP-176 | 3a | fake | One push fake `ready` in `MANUAL -7`; a live exposure change after which it delivers 15 fps. | `too_slow`; one INFO line of 10.7 for `the rate check`, with 29 to 32 frames taken, 0 ms waited at the gate, at least 1500 ms waited in the read, and a longest gap of 66 to 68 ms ([ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md), Q1045). |
 | T-CAP-177 | 3a | fake | `OpenCVSource` with a stand-in capture: `grab()` returns at once, `retrieve()` waits 20 ms and records the time when it ends. Read 5 frames. | The `arrival_ns` of each frame is at or after the end of its `retrieve()` (10.6, Q1044). |
-| T-CAP-178 | 3a | fake | One fake pull source (`counts_delivered_frames` false) at 30 fps, `ready`; a recording; during it the fake delivers 20 fps for 5 s. | No "slow during the recording" warning; at least one INFO line of 10.7 for `the recording block` (10.3, 10.6, Q1043). |
+| T-CAP-178 | 3a | fake | One fake pull source (`counts_delivered_frames` false) at 30 fps, `ready`; a recording; during it the fake delivers 20 fps for 5 s. | No "slow during the recording" warning; at least one INFO line of 10.7 for `the recording window` (10.3, 10.6, Q1043). |
 | T-CAP-179 | 3a | fake | `select_capture_source()` with the platform `win32`: no setting, an empty value, `opencv`, `media_foundation`, a wrong value; with the platforms `linux` and `darwin`: no setting and `media_foundation`. Runs only before the last commit of phase 3. | `win32`: Media Foundation, Media Foundation, OpenCV, Media Foundation, an error that names the allowed values; `linux` and `darwin`: OpenCV in each case (14.2, Q1042). |
 | T-CAP-180 | 3a | fake | `CameraOrchestrator` with two statuses and 4 spare `CameraStatus()` in each combination of the states of 8.1 for the two; then one fake camera `ready` with THREAD workers, whose camera process holds 4 spare statuses that never change. | `should_grab_by_id` and `largest_gate_count` give the same values with and without the spares; the camera reaches `ready` and its gate count goes up by at least 30 in 1 s of the virtual clock (5.2). |
 | T-CAP-181 | 3a | fake | PROCESS workers; two fakes; a group of A `ready`; an apply that selects only B (never in the group); then a take of A and B, and its stop. | 200 with no `cameras_left_out`; the process, the JPEG ring name and the open count of A do not change, and A gets no set call (the set count of the fake, which the processes share); B goes `starting`, `waiting`, `ready`; in one snapshot (A read before and after B, unchanged) the gate counts of A and B differ by at most 1; the take starts and its stop response counts frames for A and B (5.2, 11.3). |
@@ -2755,8 +2785,8 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-264 | 3a | fake | As T-CAP-263 with A open and M, P in the stored result. (a) A Detect waits in its detection; an apply selects A and M (no detection needed). (b) An apply that opens P waits in a stand-in open; a Detect runs. (c) A Detect waits in its detection; A closes; the Detect ends; a second Detect. Prevents: a camera that opens or closes while a detection reads it. | (a) No open while the Detect waits; the Detect holds only A (the state at the start of its pass); then the apply opens M with the lock free; `opening_camera_ids` is empty at the end. (b) The Detect holds P while the open runs; the set is empty after the apply. (c) The first Detect holds A; the second does not (7.6 items 12, 17) [U Q1166] [31CX 6]. |
 | T-CAP-265 | 3a | fake | The stand-in group of T-CAP-251 with A and F, F `failed`; a Detect of the user whose first pass hangs on F; then "Update Cameras" with A and F and `retry_camera_ids` F; the group records each apply. Prevents: a hung camera of a group that a retry opens. | F is `hung` and still in the configs of the group; the answer has a `camera_hung` item for F; the group gets no F (7.6 items 17, 19) [U Q1165] [31CX 6]. |
 | T-CAP-266 | 3a | fake | As T-CAP-264: an apply that opens P waits in a stand-in open; a rescan; an automatic Detect. Then P in `opening_camera_ids` (one group runs at a time, so the test puts it there) and an apply that needs a detection. Prevents: a camera that is being opened is read by a detection that is not the Detect of the user (review of the fix round, item 2). | The rescan, the automatic Detect and the detection of the apply each hold P (7.6 items 13, 17) [31CX 6]. |
-| T-CAP-267 | 3a | fake | A stand-in group with A `too_slow`, F `failed`, H `failed` and in `hung_camera_ids`; the real `fall_back` with A, F and H as `slow`, then the real start of the fall back of the watch; the apply records its retry list. Prevents: a fall back that starts a hung camera, or a camera that no detection holds (review of the fix round, item 3). | The fall back inside an apply retries A and F, not H; the fall back of the watch retries no camera (7.6 items 17, 19; `camera-requests.md` 2.4a items 3, 5) [31CX 6]. |
-| T-CAP-268 | 3a | fake | A real `CameraGroupManager`; its `_create_and_start` makes a real `CameraGroup` (no IPC, no camera process) with A and H `failed`; then a Detect of the user whose first pass hangs on H; a removal of H; a second hang of H; `fall_back` with A and H after each step. Prevents: a group that does not see a later hang, because the manager rebinds the set or the group has its own set (review of the fix round, item 1). | The retry list is A, then A and H after the release, then A after the second hang (7.6 items 16, 18, 19) [31CX 6]. |
+| T-CAP-267 | 3a | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-CAP-268 | 3a | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): the group holds no set of the hung cameras. | - |
 | T-CAP-302 | 3a | fake | One fake camera in a PROCESS worker with `hang_at="set_controls"`, `hang_s` 1.5 s and `hold_first_change`. The main-process stall watch is off. A live exposure change holds the next read of the loop thread for 60 s. Then the periodic control read hangs on the control thread (6.6, 11.4) [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) section 5, Q1288. | The control thread ends the process: the exit code is 1 within 15 s, and the loop thread makes no pass from the arm of the hang to the exit. The status has `hung` true and a failure with stage `streaming` and code `hung`. |
 | T-CAP-310 | 3a | fake | Two fakes are `ready`, with the full warm-up of 90 frames. A close takes 0.34 s and an open takes 0.35 s. The main-process stall watch runs on the virtual clock. A live exposure change of the first, then a change of its resolution 1.8 s after the set, while the window of the check is open (8.2, 10.2). | The states of the first are `starting`, then `waiting`, then `ready`, with no state between. `measured_fps` is empty, then the rate of the start-up check. The apply returns after `waiting`. The watch does not trip. The second camera keeps its frames during the reopen. |
 | T-CAP-311 | 3a | fake | One fake. A change of resolution comes (1) 0.2 s after the set of an exposure change, when the check has no window yet; (2) before the loop read the result of the exposure change; (3) as (1), and a result comes while the reopen stops the control thread (10.2). | As T-CAP-310 for the states and `measured_fps`, also in the 4 s after `ready`: no check of the old open decides. The config of the loop holds the new resolution. |
@@ -2790,6 +2820,11 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-342 | 3a | fake | `_create_and_start` with a stand-in group whose `start` waits on an event, on one event loop. (a) The task is cancelled; the close raises `CamerasNotClosed`. (b) The task is cancelled, and cancelled again while the close waits on an event; then the close ends. (c) As (b), and the close raises. (d) One cancel; the close waits on an event. (e) As (b), and the teardown task is cancelled. (f) `start` raises `RuntimeError`; the close raises. | (a) The caller gets `CancelledError`; the group stays listed with `request_runs`, and `held_camera_ids()` holds its camera. (b) The caller gets `CancelledError` while the group is still listed; after the close the group and its subscription are gone. (c) The group stays listed; one close error is logged. (d) The caller is not done until the close ends. (e) The group stays listed; one close error is logged, and no other error. (f) The caller gets the `RuntimeError`, not the close error. The manager holds each teardown task until it ends (2.4a item 7) [ADR-5XBK]. |
 | T-CAP-343 | 3a | fake | A log capture. `_ControlThread` with a stand-in loop whose source reads through `bounded.call` at once, and a wait of 0.02 s; then, inside `quiet_below(100)`, a read of 120 ms; outside it, a quick control call and a quick `ActivateObject`; inside it, a control call that raises; then a quick control call. | No line for three or more reads of the thread; one DEBUG line with its time for the slow read; one line each for the quick control call (a start-up set or a live change) and the open; one WARNING line for the call that raises; one line for the last call (the block ended) (6.6) [U Q1707] [ADR-4XKF]. |
 | T-CAP-344 | 3a | fake | Added on 2026-12-16 (lane `camera-live-findings`), 7.6 item 13 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), through the router, the real detection and its child with a fake backend: a Detect reads four cameras; camera 0 is held as `dead`; a rescan with cameras 0 and 1 unplugged; then a rescan with both back on the same links. | The first rescan lists neither, and the manager keeps the row of camera 0 only (camera 1 is not held). The second reads only camera 1; camera 0 has its stored modes, `modes_read` true and no `needs_detect`; the kept row goes. |
+| T-CAP-345 | 3a | fake | Two fakes at 30 fps; one delivers 60 fps for 3 s before a recording and for 3 s in it. | The lines of 10.8 name only that camera; the sum of `<n>`, the last `<total>` and the gaps of `source_frame_number` in the sidecar are equal, and each `<total>` agrees with the rows up to `<k>`; 3 to 5 lines; no line before the recording. |
+| T-CAP-346 | 3a | fake | Three fakes at 30 fps record; one goes to 15 fps and stays there. Then "apply again" for it after the stop. | The slow camera is `dead`, stage `streaming`, code `rate-low`, with the two rates, 2 s to 3.6 s after its first slow frame; its close restores its controls; the two others record on with no gap above 100 ms after that; the files of the three cameras have equal rows; the manifest has `camera_dead` for the slow camera only; "apply again" opens it. |
+| T-CAP-347 | 3a | fake | Two fakes at 30 fps record; one delivers no frame for 0.9 s, two times with 3 s between them. | No camera is `dead`, and no "slow" warning. |
+| T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
+| T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30, 60, 120 and 200 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 3 only for the half rate, 2 s to 3.2 s after its start; a window at the rate sets it to 0. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -2806,6 +2841,8 @@ is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` an
 2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
 T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
+T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
+T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
 ([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)); its step is 3a.
 T-CAP-310 to T-CAP-312 come with the rule of 10.2 that a reopen ends the check, on 2026-12-14
@@ -2902,7 +2939,7 @@ its restore must pass (16.8, ADR-GXE9 rule 5). 11.5.7 gives the results of 2026-
 | D36 | T-CAP-33, T-CAP-279 |
 | D37 | T-CAP-34, T-CAP-274 |
 | D38 | T-CAP-35, T-CAP-36, T-CAP-58, T-CAP-81, T-CAP-82, T-CAP-108, T-CAP-109 |
-| D39 | T-CAP-37 |
+| D39 | T-CAP-37, T-CAP-346 to T-CAP-349 |
 | D40 | T-CAP-38 |
 | D41 | T-CAP-39 |
 | D42 | T-CAP-50 |
@@ -2951,10 +2988,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 199 (199 / 170 / 170) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 214 (214 / 171 / 171) |
+| 3a | 201 (201 / 172 / 172) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 217 (217 / 174 / 174) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 259 (258 / 229 / 229) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 294 (293 / 242 / 242) |
+| All | 261 (260 / 231 / 231) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 297 (296 / 245 / 245) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3242,8 +3279,8 @@ Reasons:
 | T-CAP-264 | runs | runs | runs |
 | T-CAP-265 | runs | runs | runs |
 | T-CAP-266 | runs | runs | runs |
-| T-CAP-267 | runs | runs | runs |
-| T-CAP-268 | runs | runs | runs |
+| T-CAP-267 | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) |
+| T-CAP-268 | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) | removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) |
 | T-CAP-269 | runs | runs | runs |
 | T-CAP-270 | runs | runs | runs |
 | T-CAP-271 | runs | runs | runs |
@@ -3317,8 +3354,13 @@ Reasons:
 | T-CAP-342 | runs | runs | runs |
 | T-CAP-343 | runs | runs | runs |
 | T-CAP-344 | runs | not applicable (h) | not applicable (h) |
+| T-CAP-345 | runs | runs | runs |
+| T-CAP-346 | runs | runs | runs |
+| T-CAP-347 | runs | runs | runs |
+| T-CAP-348 | runs | runs | runs |
+| T-CAP-349 | runs | runs | runs |
 
-Short form: Windows runs 293 tests, Linux 242 and macOS 242 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 296 tests, Linux 245 and macOS 245 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -3618,8 +3660,8 @@ not fix. The body marks each one [agent n].
     that is not valid by its content, 409 for a valid request that the state does not allow.
 26. The rate formula through `source_frame_number` differences.
 27. No early decision at start-up; a new live change restarts the check.
-28. The rule of the slow warning during a recording (blocks of 60 frames, one warning per slow
-    period).
+28. The rule of the slow warning during a recording (one warning per slow period; since 2026-12-21, windows of 1 s and
+    the stop of 10.3).
 29. `RECOMMEND` runs in the shared loop with today's range and settle count, before the read-back;
     the stored config then holds `MANUAL` and the found value, as today.
 30. The config names `gain`, `gain_auto`, `focus`, `focus_auto`; `None` means "not set".
@@ -3878,7 +3920,7 @@ and D38 replace the two older plan statements of 1.4.
   this differs on purpose). The recording must state the dead camera and its last frame clearly,
   because frame counts are then unequal across cameras.
 - D39: A camera that slows down during a recording: a warning with the camera and the measured rate;
-  the recording continues.
+  the recording continues. Changed on 2026-12-21: the camera stops when another camera keeps its rate (10.3) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md).
 
 **Reporting, controls, smaller items**
 
@@ -4287,30 +4329,31 @@ side of these rules is the certify checks of section 20 of [`certify.md`](certif
   `capture_modes`, so the main process does not refuse a request that the raw mode serves [N72V 3]. A
   camera with an MJPG mode at the floor at that size opens MJPG and logs no such line. No UI flag shows
   the raw-mode open: the log line and the `capture_format` of the take are enough for now [U Q846].
-- **Size floor [U Q887, Q888, Q889].** As with rates below 30 fps, skellycam ignores each mode of a size
-  below 640x480; 640x360 is allowed too. A size is at the floor when its width is 640 or more and its
-  height is 360 or more [U Q898] (one function, `modes.size_at_floor`) [YQN1 1, U Q900]. The floor applies everywhere
+- **Size floor** [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md) (640x360 before 2026-12-18 [U Q887, Q888, Q889, Q898]). As with rates below 30 fps, skellycam
+  ignores each mode of a size below 1280x720. A size is at the floor when its long side is 1280 or more and its
+  short side is 720 or more, so 720x1280 of an upright camera passes (one function, `modes.size_at_floor`) [YQN1 1, U Q900]. The floor applies everywhere
   the rate floor of U11 does: each OS, the native sources and the OpenCV source, and the mode list that
   the UI offers [U Q889]. It leaves a mode out of `supported_modes` (7.3), of the choice of a mode (7.5,
   13.1, the raw-mode open of Q807) and of the auto rate. `capture_modes` (7.4) lists such a mode with
-  `selectable: false` and the reason "below 640x360"; a mode below both floors has this reason
+  `selectable: false` and the reason "below 1280x720"; a mode below both floors has this reason
   [YQN1 2]. A request for a size below the floor is refused as a request with no mode at the floor
   rate is: in the whole-request check (HTTP 422), else at the open, stage `set mode`, code
-  `below-floor`, with the reason "no mode of 640x360 or more" [YQN1 3]. The 422 of a requested size below
-  the floor says so: "camera `<id>`: the requested size `<w>x<h>` is below the smallest size 640x360"
+  `below-floor`, with the reason "no mode of 1280x720 or more" [YQN1 3]. The 422 of a requested size below
+  the floor says so: "camera `<id>`: the requested size `<w>x<h>` is below the smallest size 1280x720"
   [YQN1 9]. After the open, a source that reports a size below the floor (the OpenCV source) fails the
   same way (14.1) [YQN1 4].
 - **A camera with no usable mode [U Q887, Q889].** A camera whose every mode is below the size floor or
   below 30 fps is not usable: each request that selects it gets HTTP 422. This changes the behaviour
-  of step 3a for a camera with modes of 640x360 or more at no rate of 30 fps or more and others below
-  640x360. When a mode of the camera is below the size floor, the text names that floor:
-  "camera `<id>` has no mode of 640x360 or more at 30 fps", with no list of modes [YQN1 9]; else the text
+  of step 3a for a camera with modes of 1280x720 or more at no rate of 30 fps or more and others below
+  1280x720. When a mode of the camera is below the size floor, the text names that floor:
+  "camera `<id>` has no mode of 1280x720 or more at 30 fps", with no list of modes [YQN1 9]; else the text
   of 7.5 stays.
 - **The size in the UI [U Q888, Q889].** The one resolution control, in the camera settings box
-  (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 640x480, 1280x720 and 1920x1080, and
+  (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 1280x720 and 1920x1080, and
   it has no custom size [YQN1 5]. This is a fixed list. It is not the list of the sizes of the camera [U Q1509,
   [ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)]. The custom size and its error line went with the deleted `CameraConfigResolution`,
-  which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. When the chosen size is below 1280x720 (a width below 1280 or a height below
+  which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. Since 2026-12-18 the note on limited tracking that the
+  rest of this item describes is gone, because no size below 1280x720 is left. When the chosen size is below 1280x720 (a width below 1280 or a height below
   720), a note under the control tells the user that hand and face tracking will be limited by the
   resolution. The note does not block the choice. Its English text is "Hand and face tracking will be
   limited at this resolution. 1280 × 720 or more gives the best tracking." (key
@@ -4395,14 +4438,14 @@ missing module, not with an error at collection (22.6 item 20).
 | T-CAP-158 | 3b | fake | Removed on 2026-12-02 [U Q1144]. Quick Sync holds one frame; a reopen (BGR ring on), then the close [U Q881]. | Each encoder closes with one frame more in than out; each JPEG out is a ring frame of its own frame. |
 | T-CAP-159 | 3b | fake | Removed on 2026-12-02 [U Q1144]. The encoder fails while no take runs; then a reopen [ZEK6 7]. | No `encoder_fallback` item; the WARNING line; the reopen opens no Quick Sync encoder; one fallback in the stop line. |
 | T-CAP-161 | 3b | fake | Removed on 2026-12-02, both tests [U Q1144]. The encoder fails; then the group closes and a new group opens the camera in YUY2 again [U Q886]. | No second Quick Sync encoder opens; `jpeg_encoder` is "cv2" in the new group. |
-| T-CAP-162 | 3b | fake | `supported_modes`, `capture_modes` and the mode choice with modes of 320x240, 424x240, 480x360, 600x480, 639x480, 640x359, 640x360 and 640x480 [U Q887, Q888]. | Only 640x480 and 640x360 are in `supported_modes` and selectable; the others have the reason "below 640x360"; a request for each of them fails at `set mode` with "no mode of 640x360 or more"; the raw-mode open of Q807 never opens a size below the floor. |
-| T-CAP-163 | 3b | fake | A request for 320x240 to a fake with a mode there, with the MJPG and with the OpenCV detection data [U Q887, Q889]. | HTTP 422 with "no mode of 640x360 or more"; no camera opens. |
-| T-CAP-164 | 3b | fake | The OpenCV fake opens and reports 320x240 for a request of 640x480 [U Q887, Q889]. | The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 640x360 or more". |
-| T-CAP-165 | 3b | UI unit | `resolution-floor.ts` of the UI: the size floor and the note of 22.2 [U Q888, Q889]. | 640x480, 640x360, 1280x720 are at the floor and 320x240, 424x240, 480x360, 639x480, 640x359 are not; the note shows for 640x480, 640x360, 1279x720 and 1280x719, not for 1280x720 and 1920x1080; the English text is as 22.2; the `es`, `zh-CN` and `ar` files have both keys, with "1280 × 720" and "640 × 360" unchanged. |
+| T-CAP-162 | 3b | fake | `supported_modes`, `capture_modes` and the mode choice with modes of 320x240, 424x240, 480x360, 600x480, 639x480, 640x359, 640x360 and 640x480 [U Q887, Q888]. | Only 640x480 and 640x360 are in `supported_modes` and selectable; the others have the reason "below 640x360"; a request for each of them fails at `set mode` with "no mode of 640x360 or more"; the raw-mode open of Q807 never opens a size below the floor. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the sizes at and around 1280x720; only 1280x720, 720x1280 and more pass, and the reason is "below 1280x720". |
+| T-CAP-163 | 3b | fake | A request for 320x240 to a fake with a mode there, with the MJPG and with the OpenCV detection data [U Q887, Q889]. | HTTP 422 with "no mode of 640x360 or more"; no camera opens. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the reason names 1280x720. |
+| T-CAP-164 | 3b | fake | The OpenCV fake opens and reports 320x240 for a request of 640x480 [U Q887, Q889]. | The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 640x360 or more". **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the request is 1280x720, and the reason names 1280x720. |
+| T-CAP-165 | 3b | UI unit | `resolution-floor.ts` of the UI: the size floor and the note of 22.2 [U Q888, Q889]. | 640x480, 640x360, 1280x720 are at the floor and 320x240, 424x240, 480x360, 639x480, 640x359 are not; the note shows for 640x480, 640x360, 1279x720 and 1280x719, not for 1280x720 and 1920x1080; the English text is as 22.2; the `es`, `zh-CN` and `ar` files have both keys, with "1280 × 720" and "640 × 360" unchanged. **Changed on 2026-12-18 (`camera-requests.md` 1.8c):** the floor is 1280x720, and the part on the note is removed. |
 | T-CAP-160 | 3b | fake | `input_range` "full" and "limited" against the share of the warm-up; "auto" with the OS flag "full" [ZEK6 4]. | The log gives the set range; the ring JPEG is the full-range BGR of the source with that range, within 3 levels. |
 
-The fake tests use sizes at the size floor of 22.2: 640x480 in place of 320x240, 1280x720 for a second
-size, and 640x360 at 100 fps for T-RING-40 (two rings of about 89 MiB) [YQN1 7, U Q903].
+The fake tests use sizes at the size floor of 22.2: since 2026-12-18 1280x720, and 1920x1080 for a second
+size. T-RING-40 uses 1280x720 at 100 fps (two rings of about 352 MiB; 640x360 and about 89 MiB before) [YQN1 7, U Q903].
 
 T-CAP-150 to T-CAP-153 are T-CAP-105, T-CAP-106, T-CAP-109 and T-CAP-110 of `dom/3bc-tests` and of
 ADR-8MTY. On this branch T-CAP-105 to T-CAP-114 are other tests (22.6 item 16). T-CAP-151 runs on
@@ -4644,6 +4687,9 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 
 ### 23.1 Not built
 
+- **Record each frame before the gate** [ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md): a later step, in one review with the removal of the lockstep
+  gate (phase 8). Each camera then has its own number of frames, because no two camera clocks are equal. These need equal
+  counts today: `recorder.md` 7.6, the player, and the processing of a take in FreeMoCap. The review decides on them first.
 - Q1401 ([ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) item 1): the check of
   `ready` and the check of more than 30 passes of the blocking `[thread]` case of
   `test_the_watch_ends_no_healthy_camera_under_load` move into the `pace` test
@@ -4656,3 +4702,12 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 - The two-phase test steps of CI on the `macos-15` runners (`-n auto`, 3 workers) are not verified [NV] until a macOS
   run passes. A macOS run must still show the times and the failures of the macOS jobs with `-n auto`
   ([ADR-766Q](../decisions/entries/766Q-two-phase-test-steps-in-ci.md) item 4).
+- The stop of a slow camera (10.3) on a real camera that becomes slow during a recording [NV] [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md). The rule was measured on
+  recorded arrival times, and tested with fakes.
+
+### 23.3 Weak points
+
+- **A healthy camera at 30 fps can stop** (10.3) [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md): one lost frame in each of three windows in a row is enough.
+  The estimate is one false stop in some thousands of hours of one camera.
+- **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera
+  on the bus can become slow too.

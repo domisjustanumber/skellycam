@@ -262,7 +262,6 @@
   "replacedCount": "Replaced",
   "replacedCountTooltip": "Frames that the gate replaced.",
   "framerateSourceTooltip": "Each camera has two rows: Captured, the frames that reached SkellyCam, and Displayed, the frames that this window drew.",
-  "smallestSizeIs640x360": "The smallest size is 640 × 360",
   "savingRecordingsMessage": "Recordings are still being saved.",
   "savingRecordingsDetail": "SkellyCam closes by itself when this is done.",
   "portInUseMessage": "SkellyCam cannot start its server: port {{port}} is in use.",

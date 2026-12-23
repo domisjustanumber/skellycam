@@ -1,7 +1,7 @@
 // Component tests T-PRV-59, T-PRV-60 and T-PRV-61 of the step 4b preview (specs/preview-4b.md 5.6): the request of the
-// owner of 2026-12-08. The search box "Auto setting exposure..." over the full image; the red error box of a failed
-// camera with Retry and Close; the X at the top left of each tile. T-PRV-62 and T-PRV-64: the later requests of
-// 2026-12-08: the X built as the settings button, the UI face of freemocap-ui and the spacing of the error box.
+// owner of 2026-12-08. The box "Setting exposure…" over the full image; the red error box of a failed
+// camera with Close and Retry under its text; the X at the top left of each tile. T-PRV-62 and T-PRV-64: the later requests of
+// 2026-12-08: the X built as the settings button, the UI face of freemocap-ui and the places in the error box. T-PRV-87: the name, the rate and the dropped frames.
 // T-PRV-67: the pause of the display (the request of the owner of 2026-12-08, ADR-G46F).
 // Fake rings; the server scripts the states.
 import {expect} from '@playwright/test';
@@ -31,18 +31,18 @@ async function boxIn(item: Locator, tile: Locator) {
     return {x: b!.x - t!.x, y: b!.y - t!.y, width: b!.width, height: b!.height, tileWidth: t!.width, tileHeight: t!.height};
 }
 
-test('T-PRV-59 the search box: "Auto setting exposure..." over the full image, only while that camera is adjusting', async ({preview}) => {
+test('T-PRV-59 the search box: "Setting exposure…" over the full image, only while that camera is adjusting', async ({preview}) => {
     const {server, win, page} = await openTwo(preview);
-    // the screenshots are for the review only (UIPREV_SHOTS); the rate text at the bottom right is T-PRV-58
+    // the screenshots are for the review only (UIPREV_SHOTS)
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item4_fps_bottom_right.png` : test.info().outputPath('live.png')});
     await server.command({cmd: 'set_state', camera: A.id, state: 'adjusting'});
-    const box = cell(page, A.id).locator('.camera-tile-search');
-    await expect(box).toHaveText('Auto setting exposure...');
+    const box = cell(page, A.id).locator('.camera-tile-busy');
+    await expect(box).toHaveText('Setting exposure…');
     const overlayState = () => page.evaluate(i => window.preview.overlay(i)?.state ?? null, A.id);
     await expect.poll(overlayState, {message: 'the box is the one text: no state text (QT64)'}).toBe('');
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item1_search_box.png` : test.info().outputPath('search.png')});
     await expect(box).toHaveAttribute('role', 'status');
-    await expect(cell(page, B.id).locator('.camera-tile-search'), 'only the searching camera').toHaveCount(0);
+    await expect(cell(page, B.id).locator('.camera-tile-busy'), 'only the searching camera').toHaveCount(0);
     const b = await boxIn(box, cell(page, A.id));
     expect(b.width * b.height, 'a text box, not a layer over the tile').toBeLessThan(b.tileWidth * b.tileHeight / 4);
     // nothing covers the image: the canvas is the top element at the barcode row and at the corners of the box
@@ -56,7 +56,7 @@ test('T-PRV-59 the search box: "Auto setting exposure..." over the full image, o
     expect(caps.some(k => describe(k.tiles[A.id]).startsWith(`camera ${A.number} frame`)), 'the image of A shows during the search').toBe(true);
     await page.evaluate(() => window.preview.togglePause());
     await expect(cell(page, A.id).getByTestId('camera-tile-paused'), 'the pause is on').toBeVisible();
-    await expect(box, 'the box stays while the display pauses').toHaveText('Auto setting exposure...');
+    await expect(box, 'the box stays while the display pauses').toHaveText('Setting exposure…');
     expect(await box.evaluate(e => {
         const r = e.getBoundingClientRect();
         (e as HTMLElement).style.pointerEvents = 'auto';   // elementFromPoint skips an element with no pointer events
@@ -70,20 +70,21 @@ test('T-PRV-59 the search box: "Auto setting exposure..." over the full image, o
     await expect(box, 'the box goes when the search ends').toHaveCount(0);
 });
 
-test('T-PRV-60 a failed camera: a red error box in the middle with its reason, Retry and Close', async ({preview}) => {
+test('T-PRV-60 a failed camera: a red error box in the middle with its message, Close and Retry', async ({preview}) => {
     const {server, page} = await openTwo(preview);
     await page.evaluate(() => window.preview.captureApplies());
     await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: {stage: 'open', reason: 'the camera did not answer'}});
-    const box = cell(page, B.id).locator('.camera-tile-error');
-    await expect(box).toHaveAttribute('role', 'alert');
-    const lines = (l: Locator) => l.evaluate(e => (e as HTMLElement).innerText);
-    await expect.poll(() => lines(box.locator(':scope > p')), {message: 'the title line, then the reason'}).toBe('Failed open\nthe camera did not answer.');
-    await expect(cell(page, A.id).locator('.camera-tile-error'), 'only the failed camera').toHaveCount(0);
+    const box = cell(page, B.id).getByRole('alert');
+    const message = box.locator('p').first();
+    const tooltip = cell(page, B.id).locator('.camera-tile-message');
+    await expect(message).toHaveText('Camera failed: the camera did not answer.');
+    await expect(tooltip, 'the stage and the reason').toHaveAttribute('title', 'Failed open: the camera did not answer.');
+    await expect(cell(page, A.id).getByRole('alert'), 'only the failed camera').toHaveCount(0);
     const b = await boxIn(box, cell(page, B.id));
     expect(Math.abs(b.x + b.width / 2 - b.tileWidth / 2), 'in the middle across').toBeLessThanOrEqual(b.tileWidth * 0.05);
     expect(Math.abs(b.y + b.height / 2 - b.tileHeight / 2), 'in the middle down').toBeLessThanOrEqual(b.tileHeight * 0.05);
-    const [r, g, bl] = (await box.evaluate(e => getComputedStyle(e).backgroundColor)).match(/\d+/g)!.map(Number);
-    expect(r - Math.max(g, bl), `a red box (${r}, ${g}, ${bl})`).toBeGreaterThan(60);
+    const [r, g, bl] = (await box.evaluate(e => getComputedStyle(e).borderTopColor)).match(/\d+/g)!.map(Number);
+    expect(r - Math.max(g, bl), `a red border (${r}, ${g}, ${bl})`).toBeGreaterThan(60);
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item2_failed_box.png` : test.info().outputPath('failed.png')});
 
     const retry = box.getByRole('button', {name: `Retry ${label(B)}`});
@@ -95,13 +96,14 @@ test('T-PRV-60 a failed camera: a red error box in the middle with its reason, R
     expect(apply.retry_camera_ids).toEqual([B.id]);
     // the retried camera waits for the live state (no box), and the next live state fails it again
     await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: {stage: 'open', reason: 'no answer again'}});
-    await expect.poll(() => lines(box.locator(':scope > p'))).toBe('Failed open\nno answer again.');
+    await expect(message).toHaveText('Camera failed: no answer again.');
 
-    // no failure object: one capital word (the review of round 3)
+    // no failure object: the state
     await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: null});
-    await expect.poll(() => lines(box.locator(':scope > p')), {message: 'a failed camera with no failure object'}).toBe('Failed');
+    await expect(message, 'a failed camera with no failure object').toHaveText('Failed');
+    await expect(tooltip).not.toHaveAttribute('title');
     await server.command({cmd: 'set_state', camera: B.id, state: 'dead', failure: null});
-    await expect.poll(() => lines(box.locator(':scope > p')), {message: 'a dead camera with no failure object'}).toBe('Dead');
+    await expect(message, 'a dead camera with no failure object').toHaveText('Camera stopped unexpectedly.');
 
     await box.getByRole('button', {name: `Close ${label(B)}`}).click();
     await expect.poll(() => page.evaluate(id => window.preview.selection().find(c => c.id === id), B.id), {message: 'Close unticks B'})
@@ -184,48 +186,59 @@ test('T-PRV-62 the X is built as the settings button of the tile: the same compo
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item5_x_as_settings.png` : test.info().outputPath('x-look.png')});
 });
 
-test('T-PRV-64 the tile texts take the UI face of freemocap-ui; the error box has white text, 18 px lines, a blank line before the hint and the buttons', async ({preview}) => {
+/** The colour that a token gives on the page. */
+const colourOf = (page: Page, token: string) => page.evaluate(name => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+}, token);
+
+test('T-PRV-64 the messages of a tile take the UI face of freemocap-ui and its data takes the mono face; the error box has its buttons under the text, in the middle, and scrolls in a short tile', async ({preview}) => {
     const {server, page} = await openTwo(preview);
-    const sans = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim());
-    expect(sans, 'the font variable of freemocap-ui').toBe(`'Inter Variable', sans-serif`);
+    const tokens = await page.evaluate(() => ['--font-sans', '--font-mono'].map(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()));
+    expect(tokens, 'the font variables of freemocap-ui').toEqual([`'Inter Variable', sans-serif`, `'JetBrains Mono Variable', ui-monospace, monospace`]);
     const style = (l: Locator) => l.evaluate(e => {
         const s = getComputedStyle(e);
-        return {family: s.fontFamily, size: s.fontSize, weight: s.fontWeight, color: s.color, lineHeight: s.lineHeight};
+        return {family: s.fontFamily, size: s.fontSize, color: s.color};
     });
-    const ui = {family: '"Inter Variable", sans-serif', size: '12px', weight: '500', color: 'rgb(255, 255, 255)'};
+    const ui = {family: '"Inter Variable", sans-serif', size: '12px', color: await colourOf(page, '--color-text-secondary')};
     await server.command({cmd: 'set_state', camera: A.id, state: 'adjusting'});
-    const search = cell(page, A.id).locator('.camera-tile-search');
-    await expect(search).toBeVisible();
-    expect(await style(search), 'the search box: the UI text of freemocap-ui, white').toMatchObject(ui);
-    expect(await search.evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0.75)');
-    await expect.poll(() => page.evaluate(() => [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded')),
-        {message: 'the bundled face is loaded'}).toBe(true);
+    const busy = cell(page, A.id).locator('.camera-tile-busy');
+    await expect(busy).toBeVisible();
+    expect(await style(busy), 'the busy box: the UI text').toEqual(ui);
+    expect(await busy.evaluate(e => getComputedStyle(e).backgroundColor), 'a solid box').toBe(await colourOf(page, '--color-bg-secondary'));
+    expect(await style(cell(page, A.id).locator('.camera-tile-text-name')), 'the name and the rate').toEqual(
+        {family: '"JetBrains Mono Variable", ui-monospace, monospace', size: '11px', color: await colourOf(page, '--color-text-primary')});
+    await expect.poll(() => page.evaluate(() => ['Inter Variable', 'JetBrains Mono Variable'].every(name => [...document.fonts].some(f => f.family === name && f.status === 'loaded'))),
+        {message: 'the bundled faces are loaded'}).toBe(true);
     const canvas = await page.evaluate(id => {
         const c = document.querySelector<HTMLCanvasElement>(`canvas[data-camera-id="${id}"]`)!;
         const ctx = c.getContext('2d')!;
         return {font: ctx.font, dpr: devicePixelRatio, digits: [...'0123456789'].map(d => ctx.measureText(d).width)};
     }, A.id);
-    expect(canvas.font, 'the canvas text: the same face and weight').toBe(`500 ${12 * canvas.dpr}px "Inter Variable", sans-serif`);
-    expect(new Set(canvas.digits).size, `tabular digits: one width (${canvas.digits.join(', ')})`).toBe(1);
+    expect(canvas.font, 'the canvas text: the mono face').toBe(`500 ${12 * canvas.dpr}px "JetBrains Mono Variable", monospace`);
+    expect(new Set(canvas.digits).size, `one width for each digit (${canvas.digits.join(', ')})`).toBe(1);
 
-    // a rate-low failure with its two rates (windows-capture.md 12): the box of the owner of 2026-12-08
+    // a rate-low failure with its two rates (windows-capture.md 12)
     await server.command({cmd: 'set_state', camera: B.id, state: 'failed', failure: {stage: 'rate check', code: 'rate-low',
         reason: 'the camera gives 25.86 fps, below 30.00 fps', declared_fps: 30.0, measured_fps: 25.86}});
-    const box = cell(page, B.id).locator('.camera-tile-error');
-    const [facts, hint] = [box.locator(':scope > p').first(), box.locator(':scope > p').nth(1)];
-    await expect.poll(() => facts.evaluate(e => (e as HTMLElement).innerText), {message: 'the title line and the two facts'})
-        .toBe('Failed rate check\nDeclared: 30.00 fps\nMeasured: 25.86 fps');
-    await expect(hint).toHaveText('Adding more light may help, else this camera may not support 30 fps.');
-    await expect(box.locator(':scope > p'), 'two text blocks').toHaveCount(2);
-    expect(await style(facts), 'white UI text, 18 px lines').toEqual({...ui, lineHeight: '18px'});
-    const [f, h, buttons] = [await facts.boundingBox(), await hint.boundingBox(), await box.locator('.camera-tile-error-buttons').boundingBox()];
-    expect(f!.height, 'three lines with no blank line between them').toBeLessThanOrEqual(3 * 18 + 1);
-    expect(h!.y - (f!.y + f!.height), 'one blank line before the hint').toBeGreaterThanOrEqual(18);
-    expect(buttons!.y - (h!.y + h!.height), 'the buttons below the hint, a blank line apart').toBeGreaterThanOrEqual(18);
+    const box = cell(page, B.id).getByRole('alert');
+    const message = box.locator('p').first();
+    await expect(message).toHaveText('Only 25.9 of 30 fps. Try adding light.');
+    await expect(cell(page, B.id).locator('.camera-tile-message')).toHaveAttribute('title',
+        'Failed rate check: the camera gives 25.86 fps, below 30.00 fps. If more light does not help, this camera may not support 30 fps.');
+    expect(await style(message), 'the UI text').toEqual(ui);
+    const [m, buttons] = [await message.boundingBox(), await box.locator('.callout-actions').boundingBox()];
+    expect(buttons!.y - (m!.y + m!.height), 'the buttons under the text').toBeGreaterThanOrEqual(8 - 0.5);
+    expect(Math.abs(buttons!.x + buttons!.width / 2 - (m!.x + m!.width / 2)), 'in the middle').toBeLessThanOrEqual(1);
+    await expect(box.getByRole('button')).toHaveText(['Close', 'Retry']);
     // a short tile: the box keeps 4 px from the top and the bottom edges and scrolls, so Close stays reachable
     const tileB = cell(page, B.id);
-    await tileB.evaluate(e => { e.style.height = '120px'; });
-    const short = await boxIn(box, tileB);
+    await tileB.evaluate(e => { e.style.height = '60px'; });
+    const short = await boxIn(cell(page, B.id).locator('.camera-tile-message'), tileB);
     expect(short.y >= 4 - 0.5 && short.y + short.height <= short.tileHeight - 4 + 0.5, `the box inside the short tile (${short.y}, ${short.height})`).toBe(true);
     const close = box.getByRole('button', {name: `Close ${label(B)}`});
     await close.scrollIntoViewIfNeeded();
@@ -237,21 +250,16 @@ test('T-PRV-64 the tile texts take the UI face of freemocap-ui; the error box ha
     await tileB.evaluate(e => { e.style.height = '100%'; });
     for (const button of await box.getByRole('button').all()) {
         await expect(button, 'a secondary button sm').toHaveClass(/\bbutton\b.*\bsm\b.*\bsecondary\b/);
-        expect(await style(button.locator('p')), 'its text: text md').toMatchObject({size: '12px', weight: '500'});
+        expect((await style(button.locator('p'))).size, 'its text: text md').toBe('12px');
     }
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item6_text_styles.png` : test.info().outputPath('text-styles.png')});
 });
 
-test('T-PRV-67 the pause of the display: no dimming, the pause icon, "Paused" at the state place; a problem state keeps its text', async ({preview}) => {
+test('T-PRV-67 the pause of the display: no dimming, the pause icon alone; no text in any state', async ({preview}) => {
     const {server, page} = await openTwo(preview);
-    const overlayState = (id: string) => page.evaluate(i => window.preview.overlay(i)?.state ?? null, id);
-    await server.command({cmd: 'set_state', camera: A.id, state: 'ready'});
+    const overlayState = (id: string) => page.evaluate(i => window.preview.overlay(i)?.state || null, id);
     await server.command({cmd: 'set_state', camera: B.id, state: 'too_slow'});
-    await expect.poll(() => overlayState(A.id), {message: 'a ready camera shows no state label'}).toBe('');
-    await expect.poll(() => overlayState(B.id)).toBe('Too slow');
     await page.evaluate(() => window.preview.togglePause());
-    await expect.poll(() => overlayState(A.id), {message: '"Paused" in the state place'}).toBe('Paused');
-    expect(await overlayState(B.id), 'the problem state wins').toBe('Too slow');
     for (const c of [A, B]) {
         const icon = cell(page, c.id).getByTestId('camera-tile-paused');
         await expect(icon, `the pause icon of ${c.name}`).toBeVisible();
@@ -259,6 +267,8 @@ test('T-PRV-67 the pause of the display: no dimming, the pause icon, "Paused" at
         const b = await boxIn(icon, cell(page, c.id));
         expect([b.width, b.height], 'a 40 px icon').toEqual([40, 40]);
         expect(Math.abs(b.x + 20 - b.tileWidth / 2) <= 2 && Math.abs(b.y + 20 - b.tileHeight / 2) <= 2, 'in the middle').toBe(true);
+        expect(await overlayState(c.id), 'no text on the canvas').toBeNull();
+        await expect(cell(page, c.id).locator('.camera-tile-message'), 'no box').toHaveCount(0);
     }
     // no layer over the image: the canvas is the top element away from the icon
     const covered = await page.evaluate(id => {
@@ -267,9 +277,39 @@ test('T-PRV-67 the pause of the display: no dimming, the pause icon, "Paused" at
         return points.filter(([x, y]) => document.elementFromPoint(x, y)?.tagName !== 'CANVAS').length;
     }, A.id);
     expect(covered, 'no layer dims the image').toBe(0);
-    await expect(page.getByText('PAUSED', {exact: true}), 'the old PAUSED box is gone').toHaveCount(0);
+    await expect(page.getByText(/^paused$/i), 'no "Paused" text').toHaveCount(0);
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item7_paused.png` : test.info().outputPath('paused.png')});
     await page.evaluate(() => window.preview.togglePause());
-    await expect.poll(() => overlayState(A.id), {message: 'no label again after the pause'}).toBe('');
     await expect(cell(page, A.id).getByTestId('camera-tile-paused')).toHaveCount(0);
+});
+
+test('T-PRV-87 the texts of a live tile: the camera at the left, the rate at the right with the dropped frames above it; orange only for a slow rate and for dropped frames', async ({preview}) => {
+    const {server, page} = await openTwo(preview);
+    const [normal, orange] = [await colourOf(page, '--color-text-primary'), await colourOf(page, '--color-status-warning-text')];
+    expect(orange, 'two colours').not.toBe(normal);
+    const name = (c: typeof A) => cell(page, c.id).locator('.camera-tile-text-name');
+    const lines = (c: typeof A) => cell(page, c.id).locator('.camera-tile-text-rate > div');   // the dropped frames, then the rate
+    for (const c of [A, B]) {
+        await expect(name(c)).toHaveText(`Cam ${c.index} · ${c.name}`);
+        await expect(lines(c)).toHaveText(['', /^(29|30)\.\d fps$/]);
+        await expect(lines(c).nth(1), 'a normal rate').toHaveCSS('color', normal);
+    }
+    const [n, r] = [await boxIn(name(A), cell(page, A.id)), await boxIn(lines(A).nth(1), cell(page, A.id))];
+    expect(n.x, 'the camera at the left').toBeLessThan(n.tileWidth * 0.1);
+    expect(r.x + r.width, 'the rate at the right').toBeGreaterThan(r.tileWidth * 0.9);
+    expect([n.y, r.y].every(y => y > n.tileHeight * 0.8), 'at the bottom').toBe(true);
+
+    // A must keep 60 fps and gives 30: slow. B drops frames and keeps its rate.
+    await server.command({cmd: 'set_counts', camera: A.id, counts: [0, 0, 60]});
+    await server.command({cmd: 'set_counts', camera: B.id, counts: [12, 5, 30]});
+    await expect(lines(A).nth(1), 'a slow rate is orange').toHaveCSS('color', orange);
+    await expect(lines(A)).toHaveText(['', /^(29|30)\.\d fps$/]);
+    await expect(lines(B), 'the dropped frames of the take').toHaveText(['5 dropped', /^(29|30)\.\d fps$/]);
+    await expect(lines(B).nth(0)).toHaveCSS('color', orange);
+    await expect(lines(B).nth(1), 'its rate is normal').toHaveCSS('color', normal);
+    const [d, under] = [await boxIn(lines(B).nth(0), cell(page, B.id)), await boxIn(lines(B).nth(1), cell(page, B.id))];
+    expect(d.y + d.height, 'the dropped frames above the rate').toBeLessThanOrEqual(under.y + 0.5);
+
+    await server.command({cmd: 'set_counts', camera: A.id, counts: [0, 0, 30]});
+    await expect(lines(A).nth(1), 'fast enough again').toHaveCSS('color', normal);
 });

@@ -17,6 +17,6 @@ export {default as ToggleButtonComponent} from './components/ToggleButtonCompone
 export {default as ToggleComponent} from './components/ToggleComponent.tsx';
 export {default as Tooltip} from './components/Tooltip.tsx';
 export {default as TooltipSurface} from './components/TooltipSurface.tsx';
-export {default as ValueSelector} from './components/ValueSelector.tsx';
+export {default as ValueSelector, InputWithUnit} from './components/ValueSelector.tsx';
 export {STATES} from './components/states.ts';
 export type {TooltipPosition} from './components/ui-component-types.ts';

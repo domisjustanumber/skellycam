@@ -11,7 +11,7 @@ import time
 import pytest
 
 from skellycam.tests.capture_timings.loop_harness import (
-    JPEG, MS, FakeRing, ScriptSource, VClock, end_take, frames, loop_module, make_loop, slow, start_take, summary,
+    JPEG, MS, FakeRing, ScriptSource, VClock, end_take, frames, idle_control, loop_module, make_loop, slow, start_take, summary,
     switch_on, take_spec, timings)
 from skellycam.tests.capture_timings.test_statistics import assert_known_ids
 
@@ -47,7 +47,8 @@ def test_t_tim_11_retired_sets_go_into_the_next_summary(monkeypatch, tmp_path):
 
     new = ScriptSource(clock, copy_ns=70_000, timing_steps=module.MEDIA_FOUNDATION_STEPS)
     loop.source_factory = lambda config: new
-    monkeypatch.setattr(loop, "_start_up", lambda: setattr(loop, "source", loop._new_source(loop.config)))
+    monkeypatch.setattr(loop, "_start_up", lambda: vars(loop).update(
+        source=loop._new_source(loop.config), control=idle_control()))
     loop._reopen(loop.config)
     assert old.closed and loop.source is new
     loop.ring_writer = FakeRing(clock)

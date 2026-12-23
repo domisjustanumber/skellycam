@@ -1,7 +1,7 @@
 """The take of a camera group (specs/recorder.md 8 to 10): the start, the stop and the error end of a take, one at a
 time under `_end_lock`, and the state of the take. Its own module because the take has its own lock, state and spec;
-it drives the cameras of its group through `group` (`cameras`, `ipc`, `configs`, `_loop`) and reads the flags of the
-group (`request_runs`, `fall_back_armed`) at a record start."""
+it drives the cameras of its group through `group` (`cameras`, `ipc`, `configs`, `_loop`) and reads the flag of the
+group (`request_runs`) at a record start."""
 import asyncio
 import logging
 import queue
@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from skellycam import __version__
+from skellycam.core.camera.capture.modes import take_fraction
 from skellycam.core.camera_group.camera_orchestrator import FRAME_LOCK_WAIT_S
 from skellycam.core.camera_group.camera_status import FAILED_STATES
 from skellycam.core.camera_group.refusals import REQUEST_RUNS, RequestRefused
@@ -131,7 +132,6 @@ class GroupTake:
             raise RequestRefused(409, "A recording needs each selected camera ready: " + "; ".join(blocking or ["a recording runs"]))
         if self.group.request_runs:
             raise RequestRefused(409, REQUEST_RUNS)
-        self.group.fall_back_armed = None  # camera-requests.md 2.4a item 9: a rate change never disturbs a recording
         folder = Path(recording_info.recording_directory) / recording_info.recording_name
         if folder.is_dir() and any(folder.iterdir()):
             raise RequestRefused(409, f"The take folder holds files: {folder}")  # [agent 16]
@@ -140,9 +140,13 @@ class GroupTake:
             controls = status.info_dict().get("controls") or {}
             # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them; not focus
             # of a camera whose config holds no focus value: its own auto focus is the chosen state (ADR-GXE9 rule 8)
-            no_focus = getattr(self.group.configs.get(camera_id), "focus", None) is None
+            # Not exposure and gain in the mode CAMERA: the auto exposure and the auto gain of the camera are the chosen state
+            config = self.group.configs.get(camera_id)
+            chosen = {"focus"} if getattr(config, "focus", None) is None else set()
+            if getattr(config, "exposure_mode", None) == "CAMERA":
+                chosen |= {"exposure", "gain"}
             auto = [name for name in ("exposure", "focus", "gain") if (controls.get(name) or {}).get("auto")
-                    and (controls.get(name) or {}).get("settable", True) and not (name == "focus" and no_focus)]
+                    and (controls.get(name) or {}).get("settable", True) and name not in chosen]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
                           text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
                      for name in auto]
@@ -168,6 +172,7 @@ class GroupTake:
             self.take = take
             for camera_id in self.recording_ids:
                 statuses[camera_id].update_info(writer_failure=None)
+                statuses[camera_id].take_replaced_count.value = 0  # before the spec goes out, so before the first frame
             sent = True  # from here, a camera can have a writer
             self.group.ipc.pubsub.topics[TopicTypes.RECORDING_INFO].publish(RecordingInfoMessage(take_specs=specs))
             await self._await_writers()
@@ -227,7 +232,7 @@ class GroupTake:
         config, info = self.group.configs[camera_id], self.group.cameras.orchestrator.camera_statuses[camera_id].info_dict()
         mode, layout, controls = info.get("mode") or {}, info.get("layout"), info.get("controls") or {}
         if mode.get("fps_num"):
-            rate = (mode["fps_num"], mode["fps_den"])
+            rate = take_fraction(mode["fps_num"], mode["fps_den"])
         else:  # OpenCV reports no rate: the requested rate, or 30 for "auto" (ADR-PDD3 W2)
             fraction = Fraction(config.framerate if config.framerate > 0 else 30).limit_denominator(1001)
             rate = (fraction.numerator, fraction.denominator)
@@ -248,7 +253,8 @@ class GroupTake:
             backend=backend, os_index=device.index if device is not None else config.camera_index,
             requested=dict(width=config.resolution.width, height=config.resolution.height,
                            framerate=config.framerate, capture_format=capture_format,
-                           exposure_mode=config.exposure_mode.lower()),
+                           # the recording format has no word for CAMERA; `controls` gives the auto flag of the camera
+                           exposure_mode="manual" if config.exposure_mode == "MANUAL" else "auto"),
             controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")})
 
     async def _await_writers(self) -> None:

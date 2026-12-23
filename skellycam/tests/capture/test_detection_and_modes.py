@@ -157,30 +157,30 @@ def test_detection_marks_a_camera_under_a_software_device_root_virtual():
 # ---------------------------------------------------------------------------
 
 NATIVE_25 = (
-    (1280, 720, 30, 1, "NV12"),  # synthesized: immediately before the MJPG type
-    (1280, 720, 30, 1, "MJPG"),
-    (1280, 720, 60, 1, "NV12"),
-    (1280, 720, 60, 1, "MJPG"),
-    (1280, 720, 30, 1, "MJPG"),  # a duplicate
-    (1280, 720, 10, 1, "YUY2"),
-    (1920, 1080, 10000000, 333333, "MJPG"),  # 30.00003
-    (1920, 1080, 24, 1, "MJPG"),
-    (1920, 1080, 30, 1, "H264"),
-    (640, 480, 30000, 1001, "MJPG"),  # 29.97
-    (640, 480, 30, 1, "MJPG"),
-    (640, 480, 15, 2, "MJPG"),  # 7.5
-    (640, 480, 30, 1, "YUY2"),
-    (960, 960, 30, 1, "MJPG"),  # the same area as 1280x720, smaller width (above the size floor, Q887)
-    (1024, 576, 15, 2, "MJPG"),  # only low rates: the size is left out (above the size floor, Q887)
-    (1024, 576, 24, 1, "MJPG"),
-    (800, 600, 30, 1, "YUY2"),  # no MJPG type: left out
-    (960, 540, 30, 1, "H264"),  # only H.264: left out
+    (2560, 1440, 30, 1, "NV12"),  # synthesized: immediately before the MJPG type
+    (2560, 1440, 30, 1, "MJPG"),
+    (2560, 1440, 60, 1, "NV12"),
+    (2560, 1440, 60, 1, "MJPG"),
+    (2560, 1440, 30, 1, "MJPG"),  # a duplicate
+    (2560, 1440, 10, 1, "YUY2"),
+    (3840, 2160, 10000000, 333333, "MJPG"),  # 30.00003
+    (3840, 2160, 24, 1, "MJPG"),
+    (3840, 2160, 30, 1, "H264"),
+    (1280, 960, 30000, 1001, "MJPG"),  # 29.97
+    (1280, 960, 30, 1, "MJPG"),
+    (1280, 960, 15, 2, "MJPG"),  # 7.5
+    (1280, 960, 30, 1, "YUY2"),
+    (1920, 1920, 30, 1, "MJPG"),  # the same area as 2560x1440, smaller width (above the size floor)
+    (2048, 1152, 15, 2, "MJPG"),  # only low rates: the size is left out (above the size floor)
+    (2048, 1152, 24, 1, "MJPG"),
+    (1600, 1200, 30, 1, "YUY2"),  # no MJPG type: left out
+    (1920, 1080, 30, 1, "H264"),  # only H.264: left out
 )
 EXPECTED_25 = [
-    {"width": 1920, "height": 1080, "framerates": [30.0]},
-    {"width": 1280, "height": 720, "framerates": [30.0, 60.0]},
-    {"width": 960, "height": 960, "framerates": [30.0]},
-    {"width": 640, "height": 480, "framerates": [29.97, 30.0]},
+    {"width": 3840, "height": 2160, "framerates": [30.0]},
+    {"width": 2560, "height": 1440, "framerates": [30.0, 60.0]},
+    {"width": 1920, "height": 1920, "framerates": [30.0]},
+    {"width": 1280, "height": 960, "framerates": [29.97, 30.0]},
 ]
 
 
@@ -217,9 +217,9 @@ def _refused(native, width, height, framerate):
 
 
 # The NV12 type is at 15 fps (Q876): below the floor, so the raw-mode open of 22.2 (Q807) does not take it, and
-# 1920x1080 has no mode that an MJPG request opens, as in the spec row.
-NATIVE_26 = ((1280, 720, 30000, 1001, "MJPG"), (1280, 720, 30, 1, "MJPG"), (640, 480, 30, 1, "MJPG"),
-             (1920, 1080, 30, 1, "H264"), (1920, 1080, 15, 1, "NV12"))
+# 3840x2160 has no mode that an MJPG request opens, as in the spec row.
+NATIVE_26 = ((2560, 1440, 30000, 1001, "MJPG"), (2560, 1440, 30, 1, "MJPG"), (1280, 960, 30, 1, "MJPG"),
+             (3840, 2160, 30, 1, "H264"), (3840, 2160, 15, 1, "NV12"))
 
 
 def test_t_cap_26_mode_choice():
@@ -229,16 +229,16 @@ def test_t_cap_26_mode_choice():
 
     "Lists the modes": the reason holds the modes as the JSON of 7.3 (ADR-HP7D)."""
     modes = product(MODES_MODULE)
-    opened, _ = _open(NATIVE_26, 1280, 720, 30.0)
+    opened, _ = _open(NATIVE_26, 2560, 1440, 30.0)
     assert (opened.fps_num, opened.fps_den, opened.format) == (30, 1, "MJPG")
     listed = json.dumps([m.model_dump() for m in modes.supported_modes([modes.NativeMode(*m) for m in NATIVE_26])])
-    for width, height, framerate in ((640, 480, 60.0), (800, 600, 30.0), (1920, 1080, 30.0)):
+    for width, height, framerate in ((1280, 960, 60.0), (1600, 1200, 30.0), (3840, 2160, 30.0)):
         failure = _refused(NATIVE_26, width, height, framerate)
         assert failure.stage == "set mode"
         assert listed in failure.reason, f"the failure for {width}x{height}@{framerate} does not list the modes"
     fake = FakeSource(FakeScript(modes=NATIVE_26), clock=VirtualClock())
     with pytest.raises(product(SOURCE_MODULE).CaptureFailure):
-        fake.open(product(SOURCE_MODULE).CaptureRequest(camera_id="0", width=1920, height=1080, framerate=30.0,
+        fake.open(product(SOURCE_MODULE).CaptureRequest(camera_id="0", width=3840, height=2160, framerate=30.0,
                                                         capture_fourcc="MJPG"))
     assert "read_sample" not in fake.log.names(), "no stream was started for an H.264-only size"
 
@@ -246,13 +246,13 @@ def test_t_cap_26_mode_choice():
 def test_t_cap_27_auto_rate():
     """T-CAP-27, section 7.5 [D16, U11]: requests of -1 and 0: with 30 at the size; with 60 but no 30;
     with only 15 and 24. 30; 60; failed with "no mode at 30 fps or more"."""
-    with_30 = ((640, 480, 60, 1, "MJPG"), (640, 480, 30, 1, "MJPG"), (640, 480, 24, 1, "MJPG"))
-    with_60 = ((640, 480, 24, 1, "MJPG"), (640, 480, 60, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
-    low = ((640, 480, 15, 1, "MJPG"), (640, 480, 24, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+    with_30 = ((1280, 720, 60, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"), (1280, 720, 24, 1, "MJPG"))
+    with_60 = ((1280, 720, 24, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
+    low = ((1280, 720, 15, 1, "MJPG"), (1280, 720, 24, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
     for auto in (-1.0, 0.0):
-        assert _open(with_30, 640, 480, auto)[0].fps_num == 30
-        assert _open(with_60, 640, 480, auto)[0].fps_num == 60
-        failure = _refused(low, 640, 480, auto)
+        assert _open(with_30, 1280, 720, auto)[0].fps_num == 30
+        assert _open(with_60, 1280, 720, auto)[0].fps_num == 60
+        failure = _refused(low, 1280, 720, auto)
         assert (failure.stage, failure.reason) == ("set mode", "no mode at 30 fps or more")
 
 
@@ -262,7 +262,7 @@ def test_t_cap_28_stored_rate_and_tolerance(monkeypatch):
     modes = product(MODES_MODULE)
     assert modes.rates_equal(30.0, 30.00003)
     assert not modes.rates_equal(30.0, 29.97)
-    script = FakeScript(modes=((640, 480, 10000000, 333333, "MJPG"),))
+    script = FakeScript(modes=((1280, 720, 10000000, 333333, "MJPG"),))
     with capture_app(monkeypatch, [script]) as app:
         app.detect()
         camera_id = app.factory.camera_ids[0]
@@ -270,6 +270,17 @@ def test_t_cap_28_stored_rate_and_tolerance(monkeypatch):
         assert response.status_code == 200, response.text
         stored = response.json()["camera_configs"][camera_id]["framerate"]
         assert stored == pytest.approx(10000000 / 333333, rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize("native, stored", [
+    ((10000000, 83333), (120, 1)), ((10000000, 50000), (200, 1)), ((10000000, 333333), (30, 1)),
+    ((10000000, 166833), (60000, 1001)), ((10000000, 333667), (30000, 1001)), ((10000000, 66667), (150, 1)),
+    ((10000000, 400000), (25, 1)), ((10000000, 266667), (75, 2)), ((60000, 1001), (60000, 1001)), ((30000, 1000), (30000, 1000))])
+def test_t_req_266_a_rate_in_100_ns_units_fits_the_recording_format(native, stored):
+    """T-REQ-266, recorder.md 16 item 20 [SFF-750]: a camera gives its rate as 10^7 over a frame time in 100 ns units.
+    `num` is then above the limit 2^20 of the format, and the record start refused the camera."""
+    modes = product(MODES_MODULE)
+    assert modes.take_fraction(*native) == stored
 
 
 @pytest.mark.parametrize("kind", ["CameraDeviceInfo", "MediaFoundationDeviceInfo"])
@@ -322,3 +333,14 @@ def test_the_device_list_looks_up_no_usb_link(monkeypatch):
     assert detect_cameras_devices.detect_available_cameras(modes=False)[0].usb_link != "USB 2"
     assert looked_up == []
     assert detect_cameras_devices.detect_available_cameras()[0].usb_link == "USB 2"
+
+
+def test_t_req_261_the_rate_classes():
+    """T-REQ-261, 2.6 [ADR-2GYZ]: 29.97 and 30, 59.94 and 60, and 119.88 and 120 are one rate, also when rounded."""
+    from skellycam.core.camera.capture import modes
+
+    for low, high in ((30000 / 1001, 30.0), (60000 / 1001, 60.0), (120000 / 1001, 120.0), (29.97, 30.0), (59.94, 60.0),
+                      (119.88, 120.0)):
+        assert modes.same_rate_class(low, high) and modes.same_rate_class(high, low) and modes.same_rate_class(high, high)
+    for a, b in ((50.0, 59.94), (100.0, 119.88), (60.0, 30.0), (59.9, 60.0)):
+        assert not modes.same_rate_class(a, b)

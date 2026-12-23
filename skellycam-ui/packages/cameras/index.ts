@@ -9,7 +9,9 @@ export {CamerasViewSettingsOverlay} from './camera-view-settings-overlay/Cameras
 export {createCamerasReducer, displayPauseToggled, cameraErrorCleared, cameraDesiredConfigUpdated, filterVirtualCamerasToggled} from './store/cameras-slice.ts';
 export {startCameraListeners, startCameraRequests} from './store/camera-listeners.ts';
 export {CamerasHostProvider} from './host.tsx';
-export type {CamerasAppState, CamerasDispatch, CamerasGroup, CamerasExtra, CamerasHost, CamerasLive, CamerasMatchers, CamerasPreview, CamerasResponse, CamerasRoot, CamerasServer} from './host-types.ts';
+export type {CamerasAppState, CamerasDispatch, CamerasGroup, CamerasExtra, CamerasHost, CamerasLive, CamerasMatchers, CamerasPreview, CamerasResponse, CamerasRoot, CamerasServer, TileRate} from './host-types.ts';
+export {DisplayRate, FramerateStore} from './store/framerate-store.ts';
+export type {CameraFramerate, DetailedFramerate, FramerateUpdateLike, TimestampedSample} from './store/framerate-store.ts';
 export type {Camera, CameraConfig, CamerasState} from './store/cameras-types.ts';
 export {areConfigsEqual, createDefaultCameraConfig} from './store/cameras-types.ts';
 export {applyCameraSettings, camerasConnectOrUpdate, closeCameras, detectCameras, resetCameraSettings, searchExposure} from './store/cameras-thunks.ts';
@@ -24,7 +26,6 @@ export {cameraLabel, labelText, shortCameraLabel} from './store/camera-labels.ts
 export {CAMERA_UNCHECKED_EVENT, promptAfterEvent, promptClosed, turnOnRequest} from './store/unchecked-gate.ts';
 export type {CameraUncheckedDetail, NotNowModel, PromptState, UncheckedModel} from './store/unchecked-gate.ts';
 // The helpers
-export {previewStateTexts} from './camera-views/preview-state-texts.ts';
 export {useZoomTransform} from './camera-views/useZoomTransform.ts';
 export {errorDetail} from './error-detail.ts';
 export {autoLayout, computeTiling, dropTile, GRID_COLS, rowHeightFor} from './tile-grid.ts';

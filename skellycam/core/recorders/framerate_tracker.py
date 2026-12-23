@@ -1,13 +1,19 @@
 # skellycam/core/recorders/framerate_tracker.py
-import itertools
+import time
 from collections import deque
 from dataclasses import dataclass
 
 import msgspec
 import numpy as np
 
+from skellycam.core.camera.capture.rate_check import is_slow, measured_rate
+from skellycam.core.ipc.frame_ring import FrameRead
+
 MAX_FRAMERATE_TRACKER_WINDOW = 1000
 FRAMERATE_UPDATE_INTERVAL = 1.0
+NO_FRAME_S = 1.0  # no new frame for this time: the camera has no rate
+JUDGE_AFTER_S = 1.0  # a shorter window gives no slow flag: two late frames would show as a slow camera
+RATE_WINDOW_S = 3.0  # long enough that one late frame does not look like a slow camera
 
 
 class CurrentFramerate(msgspec.Struct):
@@ -46,46 +52,84 @@ class CurrentFramerate(msgspec.Struct):
 
 
 class ServerFramerateCalculator:
-    """Compute true camera capture framerate from (frame_number, capture_timestamp_ns) pairs.
+    """The rate at which a camera delivers frames, and the frames that the app dropped, over the last `window_s`.
 
-    frame_number increments by 1 for every camera capture at the hardware level.
-    capture_timestamp_ns is perf_counter_ns at the moment of camera grab.
-    When the websocket skips frames due to backpressure, frame_number jumps
-    but we can still compute the true per-frame duration from the gap.
+    `frame_number` counts each frame that the camera delivered, so a frame that the preview skips or that the app
+    drops does not change the rate. `dropped_total` is the running count of the dropped frames of the camera.
     """
 
-    def __init__(self, source_name: str, max_observations: int = 200):
+    def __init__(self, source_name: str, window_s: float = RATE_WINDOW_S):
         self._source_name: str = source_name
-        self._observations: deque[tuple[int, float]] = deque(maxlen=max_observations)
-        self._per_frame_durations_ms: deque[float] = deque(maxlen=1000)
+        self._window_ns: float = window_s * 1e9
+        self._points: deque[tuple[int, float, int]] = deque()
 
-    def update(self, frame_number: int|np.integer, capture_timestamp_ns: int|float) -> None:
-        if self._observations:
-            prev_fn, prev_ts = self._observations[-1]
-            frame_delta = frame_number - prev_fn
-            if frame_delta > 0:
-                per_frame_ns = (capture_timestamp_ns - prev_ts) / frame_delta
-                per_frame_ms = per_frame_ns / 1e6
-                # One duration entry per actual frame captured; at most maxlen, so a large jump is no long loop
-                self._per_frame_durations_ms.extend(
-                    itertools.repeat(per_frame_ms, min(frame_delta, self._per_frame_durations_ms.maxlen)))
-        self._observations.append((frame_number, capture_timestamp_ns))
+    def update(self, frame_number: int | np.integer, capture_timestamp_ns: int | float, dropped_total: int = 0) -> None:
+        if self._points and frame_number <= self._points[-1][0]:
+            if frame_number == self._points[-1][0]:
+                return
+            self._points.clear()  # the camera opened again: its numbers start from 0
+        self._points.append((int(frame_number), capture_timestamp_ns, dropped_total))
+        while len(self._points) > 2 and self._points[1][1] <= capture_timestamp_ns - self._window_ns:
+            self._points.popleft()
 
     @property
     def current_framerate(self) -> CurrentFramerate | None:
-        if len(self._per_frame_durations_ms) < 2:
+        if len(self._points) < 2 or self._points[-1][0] - self._points[0][0] < 2:
             return None
-        durations = np.array(self._per_frame_durations_ms)
-        return CurrentFramerate.from_durations_ms(
-            durations_ms=durations,
-            framerate_source=self._source_name,
-        )
+        numbers, times, _ = (np.array(column) for column in zip(*self._points, strict=True))
+        frames = np.diff(numbers)
+        # one duration for each delivered frame; the limit keeps a large jump of the number from a large array
+        durations_ms = np.repeat(np.diff(times) / frames / 1e6, np.minimum(frames, MAX_FRAMERATE_TRACKER_WINDOW))
+        framerate = CurrentFramerate.from_durations_ms(durations_ms=durations_ms, framerate_source=self._source_name)
+        framerate.mean_frames_per_second = measured_rate(*self._points[0][:2], *self._points[-1][:2])
+        return framerate
+
+    @property
+    def span_s(self) -> float:
+        return (self._points[-1][1] - self._points[0][1]) / 1e9 if self._points else 0.0
+
+    @property
+    def dropped(self) -> int:
+        """The frames dropped in the window; 0 when the count started again in it."""
+        return max(0, self._points[-1][2] - self._points[0][2]) if self._points else 0
 
     def clear(self) -> None:
-        """Reset accumulated durations. Keep the last observation, so the next update() gives one interval."""
-        while len(self._observations) > 1:
-            self._observations.popleft()
-        self._per_frame_durations_ms.clear()
+        """Start a new window. Keep the last point, so that the next update() gives one interval."""
+        while len(self._points) > 1:
+            self._points.popleft()
+
+
+class CameraRateMeter:
+    """The rate, the dropped frames and the slow flag of one camera for a display. The preview of SkellyCam uses it, and
+    a host with its own websocket, such as FreeMoCap, uses it too: this is the one measurement of a camera rate.
+
+    `feed` takes each frame that the host reads from the ring of the camera. `dropped_total` is
+    `CameraGroup.dropped_count(camera_id)`. `report` gives the three values, some times a second. `counts` is
+    `CameraGroup.capture_counts(camera_id)`."""
+
+    def __init__(self, camera_id: str) -> None:
+        self.calculator = ServerFramerateCalculator(source_name=camera_id)
+        self._newest = -1
+        self._newest_at = 0.0
+
+    def feed(self, read: FrameRead, dropped_total: int) -> None:
+        # The OpenCV loop before phase 3 writes source_frame_number -1 (preview.md 6.3).
+        number = read.frame_number if read.source_frame_number == -1 else read.source_frame_number
+        if number != self._newest:
+            self._newest, self._newest_at = number, time.monotonic()
+        self.calculator.update(number, read.arrival_ns, dropped_total)
+
+    def report(self, counts: tuple[int, int | None, float | None]) -> dict:
+        _, dropped_in_take, must_keep = counts
+        if time.monotonic() - self._newest_at > NO_FRAME_S:
+            self.calculator.clear()
+        framerate = self.calculator.current_framerate
+        dropped = self.calculator.dropped if dropped_in_take is None else dropped_in_take
+        slow = (framerate is not None and must_keep is not None and self.calculator.span_s >= JUDGE_AFTER_S
+                and is_slow(framerate.mean_frames_per_second, must_keep))
+        if must_keep is None:
+            self.calculator.clear()  # the frames of an opening or a search do not count for a ready camera
+        return {"delivered_framerate": framerate, "dropped_count": dropped, "rate_warning": slow}
 
 
 @dataclass

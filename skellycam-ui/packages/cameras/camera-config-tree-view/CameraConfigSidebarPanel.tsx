@@ -1,20 +1,19 @@
 import { USER_DETECT } from "../store/camera-updates.ts";
 import React, { useEffect, useCallback, useId, useState } from 'react';
 import { useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
-import type { CamerasRoot } from '../host-types.ts';
-import { camerasConnectOrUpdate, closeCameras, detectCameras, retryCameras, searchExposure } from '../store/cameras-thunks.ts';
-import { displayPauseToggled, cameraErrorCleared, frameRateChosen } from '../store/cameras-slice.ts';
+import { camerasConnectOrUpdate, closeCameras, detectCameras, pickFrameRate, retryCameras, searchExposure } from '../store/cameras-thunks.ts';
+import { displayPauseToggled, cameraErrorCleared } from '../store/cameras-slice.ts';
 import { startCameraRequests } from '../store/camera-listeners.ts';
 import { selectCameras, selectConnectedCameras, selectError, selectIsLoading, selectIsPaused } from '../store/cameras-selectors.ts';
 import { CameraTreeItem } from './CameraTreeItem.tsx';
 import { NoCamerasPlaceholder } from './NoCamerasPlaceholder.tsx';
 import { useTranslation } from 'react-i18next';
-import {ButtonSm, IconButton, SegmentedControl} from '@skellycam/style';
+import {ButtonSm, IconButton, NameDropdownSelector} from '@skellycam/style';
 import { pendingCameraChanges } from '../store/camera-updates.ts';
 import { cameraLabel, labelText } from '../store/camera-labels.ts';
 import { searchBlocked } from '../store/exposure-row.ts';
-import { chosenRate, groupRate, OFFER_60, offeredRate, rateChoice, rateRequestConfigs } from '../store/rate-choice.ts';
-import { useStore } from 'react-redux';
+import { chosenRate } from '../store/rate-choice.ts';
+import { fpsText, rateOptions, sameRate } from '../store/frame-rates.ts';
 
 
 // An empty live region stays mounted but out of the layout (1.8)
@@ -64,7 +63,6 @@ export const CameraConfigSidebarPanel: React.FC = () => {
     const ringNote = useAppSelector((state) => state.cameras.ringNote);
     // the tick requests and the rescan go while the list is shown (camera-requests.md 1.8)
     useEffect(() => dispatch(startCameraRequests()), [dispatch]);
-    const store = useStore<CamerasRoot>();
 
     // Disabled during a recording (ADR-F2KY), so no recording guard
     const handleUpdateCameras = async () => {
@@ -94,37 +92,26 @@ export const CameraConfigSidebarPanel: React.FC = () => {
     };
 
     // The one frame rate of the group (camera-requests.md 2.1, 2.5, 2.7, 2.8)
-    const rateNote = useAppSelector((state) => state.cameras.rateNote);
     const rateChecking = useAppSelector((state) => state.cameras.rateChecking);
     const rateReasonId = useId();
-    const rate = offeredRate(chosenRate(cameras));
-    // 2.5: while OFFER_60 is off, 60 fps is disabled for each camera set, with no reason text (2026-12-08)
-    const { can60, reasons } = OFFER_60 ? rateChoice(cameras) : { can60: false, reasons: [] };
+    const rate = chosenRate(cameras);
+    const rates = rateOptions(cameras, rate);
+    const noCameraText = cameras.length > 0 && rates.find(option => sameRate(option.rate, rate))?.count === 0
+        ? t('noCameraAtRate', { fps: fpsText(rate) }) : undefined;
     const rateDisabledText = isRecording ? t('stopRecordingFirst') : searchBlocked(groups) ? t('settingExposure') : undefined;
-    const rateReason = rateDisabledText ?? (can60 ? undefined : reasons.join(' '));
+    const rateReason = rateDisabledText;
     // The list's own texts, by priority: a warning of the last apply (no spare place, a frame ring not closed: host-api.md 6,
-    // ADR-VV21; a camera with no row shows its ID), then the rate reason, then the rate note (2.4)
+    // ADR-VV21; a camera with no row shows its ID), then the rate that no camera has, the reason why the rate is disabled, and "Checking 60 fps…" (2.8)
     const listWarning = [...(noSpareNote ? [t('noSparePlaceReopened'), ...cameras.filter(cam => noSpareNote.includes(cam.id))
         .map(cam => t('failedCameraLeftClosed', { label: cameraLabel(cam) }))] : []),
         ...(ringNote ?? []).map(id => {
             const cam = cameras.find(row => row.id === id);
             return t('ringNotClosed', { label: cam ? cameraLabel(cam) : id });
         })].join(' ');
-    const listMessages = [listWarning, rateReason, rateChecking ? t('checkingSixtyFps') : rateNote]
+    const listMessages = [listWarning, noCameraText, rateReason, rateChecking && t('checkingRate', { fps: fpsText(rate) })]
         .filter((text): text is string => Boolean(text));
-    const handleRate = async (value: string) => {
-        const picked = Number(value);
-        if (picked === rate || rateDisabledText || (picked === 60 && !can60)) return;
-        const send = connectedCameras.length > 0;  // no camera streams: the next connect sends the choice (2.4)
-        dispatch(frameRateChosen({ rate: picked, check: send && picked === 60 }));
-        if (!send) return;
-        try {
-            await dispatch(camerasConnectOrUpdate({ configs: rateRequestConfigs(groupConfigs, picked), kind: 'rate' })).unwrap();
-        } catch {
-            // the server keeps its rate (read now: a fall back can have come meanwhile); the error line shows why
-            const live = Object.assign({}, ...host.live(store.getState()).cameraGroups.map(group => group.configs));
-            dispatch(frameRateChosen({ rate: groupRate(live, rate), check: false }));
-        }
+    const handleRate = (value: string) => {
+        if (Number(value) !== rate && !rateDisabledText) void dispatch(pickFrameRate(Number(value)));  // the store keeps an error
     };
 
     const handleDetect = useCallback(() => {
@@ -158,15 +145,13 @@ export const CameraConfigSidebarPanel: React.FC = () => {
                             )}
                     <div className="flex-1" />
                     <span title={rateReason}>
-                        <SegmentedControl
-                            options={[
-                                { label: '30 fps', value: '30', disabled: !!rateDisabledText },
-                                { label: '60 fps', value: '60', disabled: !!rateDisabledText || !can60 },
-                            ]}
-                            value={String(rate)}
+                        <NameDropdownSelector
+                            ariaLabel={t('frameRate')}
+                            options={rates.map(option => ({ value: String(option.rate), label: t('fpsOf', { fps: option.label }),
+                                                            detail: t('rateCameras', { count: option.count, total: option.total }) }))}
+                            initialValue={String(rates.find(option => sameRate(option.rate, rate))?.rate)}
                             onChange={handleRate}
-                            size="sm"
-                            className="segmented-control-sm"
+                            disabled={!!rateDisabledText}
                             describedBy={rateReason ? rateReasonId : undefined}
                         />
                     </span>
@@ -247,7 +232,7 @@ export const CameraConfigSidebarPanel: React.FC = () => {
                 texts are its tooltip (ADR-8Y9N). The rate reason keeps its id for the rate selector, also when it is not shown. */}
             <div className="camera-list-message text sm">
                 <p role="status" title={listMessages.slice(1).join(' ') || undefined}
-                   className={`text sm p-1 text-wrap ${listWarning ? "text-warning" : "text-gray"}`}>
+                   className={`text sm p-1 text-wrap ${listWarning || noCameraText ? "text-warning" : "text-gray"}`}>
                     {listMessages[0] === rateReason && rateReason ? <span id={rateReasonId}>{rateReason}</span> : listMessages[0]}
                 </p>
                 {rateReason && listMessages[0] !== rateReason && <span id={rateReasonId} className="live-region-empty">{rateReason}</span>}

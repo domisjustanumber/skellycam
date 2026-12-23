@@ -18,7 +18,7 @@ from skellycam.tests.capture.capture_session import Spies, capture_app, ready_ap
 from skellycam.tests.capture.fake_source import FakeScript
 from skellycam.tests.capture_timings.loop_harness import GROUP_ID, FakeRing, ScriptSource, Topic, VClock, loop_module
 
-MODES = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+MODES = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
 TAKE_FRAMES = 30
 
 
@@ -100,6 +100,7 @@ def joining_loop(monkeypatch, clock, orchestrator, camera_id, ring=None, source=
     loop = module.CameraLoop(lambda _config: source, config, ipc, orchestrator, queue.Queue(), queue.Queue(),
                              queue.Queue())
     loop.source = loop._new_source(config)
+    loop.control = SimpleNamespace(answered=0)  # no control thread: no live change waits for its answer
     if ring is None:
         ring = RecordingRing(clock)
     if isinstance(ring, RecordingRing):
@@ -165,7 +166,7 @@ def test_t_cap_211_the_pairing_after_each_kind_of_restart(monkeypatch, tmp_path,
             assert app.apply([app.config(second, use_this_camera=False)]).status_code == 200
             assert app.apply([app.config(second)]).status_code == 200
         elif kind == "mode":
-            assert app.apply([app.config(second, width=1280, height=720)]).status_code == 200
+            assert app.apply([app.config(second, width=1920, height=1080)]).status_code == 200
         else:
             joined = ids[2]
             assert app.apply([app.config(joined)]).status_code == 200
@@ -225,8 +226,8 @@ def test_t_cap_212_a_frame_in_hand_and_two_joins_at_one_time(monkeypatch):
 def test_t_cap_213_the_value_is_stored_at_the_join(monkeypatch):
     """T-CAP-213, ring 7.9: while another camera is `starting`, the loop stays `waiting` and its ring gives -1; at the
     call of `set_state` that leaves `waiting` the ring already gives 0 or more and has no frame; the value stays."""
-    creator = FrameRingCreator.create(camera_id="own", camera_index=0, pixel_format=PixelFormat.JPEG, width=640,
-                                      height=480, fps_num=30, fps_den=1, history_s=1.0)
+    creator = FrameRingCreator.create(camera_id="own", camera_index=0, pixel_format=PixelFormat.JPEG, width=1280,
+                                      height=720, fps_num=30, fps_den=1, history_s=1.0)
     writer = FrameRingWriter.attach(creator.name)
     reader = FrameRingReader.attach(creator.name)
     try:
@@ -290,9 +291,9 @@ def test_t_cap_214_the_generation_at_each_event(monkeypatch):
         step(lambda: app.apply([app.config(b, use_this_camera=False)]), lambda: b not in group.ring_snapshot()[1])
         step(lambda: app.apply([app.config(b)]), lambda: app.state(b) == "ready")
         step(lambda: app.apply([app.config(c)]), lambda: app.state(c) == "ready")
-        step(lambda: app.apply([app.config(b, width=1280, height=720)]), lambda: app.state(b) == "ready")
-        step(lambda: app.apply([app.config(b, width=1280, height=720, exposure=-6)]))
-        step(lambda: app.apply([app.config(b, width=1280, height=720, exposure=-6)]))
+        step(lambda: app.apply([app.config(b, width=1920, height=1080)]), lambda: app.state(b) == "ready")
+        step(lambda: app.apply([app.config(b, width=1920, height=1080, exposure=-6)]))
+        step(lambda: app.apply([app.config(b, width=1920, height=1080, exposure=-6)]))
         app.client.delete("/skellycam/camera/group/close/all")
         steps.append(group.ring_snapshot()[0])
         assert [after - before for before, after in zip(steps, steps[1:])] == [1, 1, 1, 1, 1, 2, 0, 0, 1], steps
@@ -453,7 +454,7 @@ def test_t_cap_217_a_host_reattaches_by_generation_and_pairs_by_group_frame(monk
                      app.apply([app.config(b)], retry=[b])),
             lambda: (app.apply([app.config(b, use_this_camera=False)]), app.apply([app.config(b)])),
             lambda: (members.append(c), app.apply([app.config(c)])),
-            lambda: app.apply([app.config(b, width=1280, height=720)]),
+            lambda: app.apply([app.config(b, width=1920, height=1080)]),
         ]
 
         def read_on_current_rings(camera_id):
@@ -623,7 +624,7 @@ def test_t_cap_232_a_mode_change_keeps_the_key_and_adds_2(monkeypatch):
             return open_rings(configs)
 
         group._open_rings = waiting_open
-        apply = threading.Thread(target=lambda: app.apply([app.config(b, width=1280, height=720)]), daemon=True)
+        apply = threading.Thread(target=lambda: app.apply([app.config(b, width=1920, height=1080)]), daemon=True)
         apply.start()
         try:
             assert entered.wait(30), "no reopen of B"

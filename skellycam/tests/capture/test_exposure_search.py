@@ -73,12 +73,12 @@ def test_t_req_02_a_value_that_loses_the_rate_is_never_kept():
 def test_t_req_03_the_c922_pattern_keeps_the_only_value_that_holds_60():
     """T-REQ-03 (pure part), 1.3 items 3 and 4 [E8, Q5]: mode 60 fps; 60 at -7 only, 29.7 at each other value;
     the brightness is nearest to 127.5 at -6. The result is -7 (-6 and -8 did not keep the rate). A rate is
-    measured at each of the 8 values."""
+    measured at each of the 7 values: the search at 60 fps ends at -6 [ADR-2GYZ]."""
     brightness = {-12: 5, -11: 10, -10: 20, -9: 40, -8: 70, -7: 100, -6: 128, -5: 200}
     rates = {value: 29.7 for value in range(-12, -4) if value != -7}
     search, _, _ = simulate(brightness, rates=rates, mode_rate=60.0)
     assert search.result["chosen"] == -7
-    assert [t["value"] for t in search.result["trials"]] == list(range(-12, -4))
+    assert [t["value"] for t in search.result["trials"]] == list(range(-12, -5))
     assert all(t["measured_fps"] > 0 for t in search.result["trials"])
 
 
@@ -383,8 +383,9 @@ K30 = (True, 30.0, None)
 BEFORE_3C = {
     "t01": (list(EVERY), "done", -9, False, None, 10666666560, [K30] * 8),
     "t02": (list(EVERY), "done", -9, False, None, 11364261100, [K30] * 6 + [(False, 14.55, None)] * 2),
-    "t03": (list(EVERY), "done", -7, False, None, 6569336038,
-            [(False, 29.1, None)] * 5 + [(True, 60.0, None)] + [(False, 29.1, None)] * 2),
+    # changed on 2026-12-18: at 60 fps the search ends at -6 [ADR-2GYZ], so one slow value and its time are gone
+    "t03": (list(EVERY)[:-1], "done", -7, False, None, 5727585188,
+            [(False, 29.1, None)] * 5 + [(True, 60.0, None)] + [(False, 29.1, None)]),
     "t04": (list(EVERY), "done", -6, True, None, 10666666560, [K30] * 8),
     "t05": (list(EVERY), "failed", None, False, "no-value-kept-rate", 11201735347, [(False, 25.22, None)] * 8),
     "t07": (list(EVERY), "done", -9, False, None, 10666666560, [K30] * 8),
@@ -671,3 +672,15 @@ def test_a_gain_range_that_is_not_valid_gives_no_gain_control(gain_range):
     assert all(isinstance(value, int) for value in sets)
     assert (search.result["state"], search.result["gain"]) == ("done", None)
     assert search.final_set(-8) == -9
+
+
+def test_t_req_260_the_longest_exposure_of_a_rate():
+    """T-REQ-260, 2.4 [ADR-2GYZ]: the largest whole value that fits into one frame, and not more than -5; a rate "auto" gives
+    -5. The UI has the same values (`frame-rates.test.ts`). The search ends at that value, also with no range."""
+    from skellycam.core.camera.capture.exposure_search import ExposureSearch, longest_exposure, search_values
+
+    table = {29.97: -5, 30.0: -5, 50.0: -6, 59.94: -6, 60.0: -6, 80.0: -7, 100.0: -7, 119.88: -7, 120.0: -7, 150.0: -8,
+             200.0: -8, -1.0: -5, 0.0: -5}
+    assert {rate: longest_exposure(rate) for rate in table} == table
+    assert search_values(None, 60.0) == tuple(range(-12, -5)) and search_values((-11, -2, 1), 120.0) == (-11, -10, -9, -8, -7)
+    assert ExposureSearch(60.0, T0, (-13, 0, 1)).values[-1] == -6

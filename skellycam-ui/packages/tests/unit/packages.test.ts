@@ -207,7 +207,7 @@ test('T-PKG-7 the texts of cameras: en has each key that a module file uses, no 
     for (const file of walk(cameras.dir, /\.(ts|tsx)$/).filter(f => !/^tests[\\/]/.test(path.relative(cameras.dir, f)))) {
         const where = path.relative(cameras.dir, file).split(path.sep).join('/');
         const text = readFileSync(file, 'utf8');
-        for (const [, key] of text.matchAll(/\bt\(\s*['"]([^'"]+)['"]/g)) if (!(key in en)) problems.push(`${where}: t('${key}') is not in en`);
+        for (const [, key] of text.matchAll(/\bt\(\s*['"]([^'"]+)['"]/g)) if (!(key in en) && !(`${key}_other` in en)) problems.push(`${where}: t('${key}') is not in en`);  // `_other`: a plural
         // A key that a helper gives (a row note, a lock, a chip) is a literal of the file, not an argument of t(): such a
         // literal that is still an app key would show its key name in the namespace cameras.
         for (const [, word] of text.matchAll(/['"`]([a-z]+[A-Z][A-Za-z0-9]*)['"`]/g)) {

@@ -189,6 +189,11 @@ FreeMoCap file `hooks/useZoomTransform.ts` comes into the package (7, "Zoom and 
 | `./locales`, `./locales/en-english.json` | `CAMERAS_LOCALES` alone, and the `en` texts for the i18n init of the host (8.1). `./locales` does not load the screens and the grid CSS of `.` |
 | `./labels` | `cameraLabel`, `shortCameraLabel`, `labelText` (`store/camera-labels.ts`), for an app file that a Node unit test loads: Node cannot load the `.tsx` files of `.` |
 
+- Changed on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md): `previewStateTexts` is gone. `DisplayRate`, `FramerateStore` and the types
+  `CameraFramerate`, `DetailedFramerate`, `FramerateUpdateLike`, `TimestampedSample` and `TileRate` joined the export `.`.
+  Two host values are new, and a host can leave each one out: `usbTree` of `CamerasServer` (the USB pop-up,
+  `camera-requests.md` 3.8) and `tileRate` of `CamerasPreview` (the texts of a tile, `preview-4b.md` 5.11). FreeMoCap gets
+  a notice before it takes this version.
 - The list above is the list that step 3 made again at its start: the names that the app code of SkellyCam (also its
   harness pages, which are app code) and FreeMoCap `fdf95892` import, and the names of the host contract. Before
   that, the list was the names that the app code of SkellyCam imports at `391655f96` [S3 2]. Step 3 makes it again from

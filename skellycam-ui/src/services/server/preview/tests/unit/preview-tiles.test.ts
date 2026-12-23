@@ -32,7 +32,7 @@ test('T-PRV-34 newest pending; one ready message for each draw', async () => {
     await fake[A].resolve('drawn');
     assert.deepEqual(f.ready, [A]);
     assert.equal(tiles.drawnCount.get(A), 1);
-    assert.deepEqual(f.drawn, [[A, 4321]]);
+    assert.deepEqual(f.drawn, [[A, 4321, 3]], 'the camera, the time and the camera frame');
     assert.equal(fake[A].last!.label?.frameDigits, 6);
     assert.equal(fake[A].last!.label?.timeNs, null);
     assert.equal(fake[A].last!.label?.nominalFps, 0);
@@ -88,18 +88,18 @@ test('T-PRV-36 a flagged message', async () => {
     assert.equal(fake[A].last!.mark, null);
 });
 
-test('T-PRV-37 an overlay update with no frame; the label before the first frame [Q1]', async () => {
+test('T-PRV-37 an overlay update with no frame; the canvas draws no name and no rate (CameraTileText shows them) [Q1]', async () => {
     const {tiles, f, fake} = await setUp(A);
-    tiles.setOverlay(A, {label: 'Camera 2 · USB Camera', cameraState: 'starting', rateText: '29.9 fps'});
+    tiles.setOverlay(A, {cameraState: 'starting'});
     tiles.tick();
     await flush();
     assert.equal(fake[A].updates.length, 1, 'one overlay update');
     const first = fake[A].last!;
     assert.equal(first.jpeg, null);
     assert.equal(first.label?.frame, null, 'no frame part before the first frame');
-    assert.equal(first.label?.camera, 'Camera 2 · USB Camera');
+    assert.equal(first.label?.camera, '');
     assert.equal(first.cameraState, 'starting');
-    assert.equal(first.rateText, '29.9 fps');
+    assert.equal(first.rateText, null);
     await fake[A].resolve('drawn');
     assert.deepEqual(f.ready, [], 'no ready message for an overlay update');
     assert.deepEqual(f.drawn, [], 'no onDrawn for an overlay update');
@@ -120,7 +120,7 @@ test('T-PRV-37 an overlay update with no frame; the label before the first frame
     assert.equal(overlay.jpeg, null);
     assert.equal(overlay.cameraState, 'too_slow');
     assert.equal(overlay.label?.frame, 20, 'the frame number of the drawn frame');
-    assert.equal(overlay.label?.camera, 'Camera 2 · USB Camera');
+    assert.equal(overlay.label?.camera, '');
 });
 
 test('T-PRV-38 a hidden page and the UI pause', async () => {
@@ -181,7 +181,7 @@ test('T-TIM-26 (Node part) receivedAtMs: the stamp of receive goes with the upda
     assert.deepEqual(fake[A].frames(), [2]);
     assert.equal(fake[A].last!.receivedAtMs, 150, 'the stamp of frame 2 at its receive, not at the tick');
     await fake[A].resolve('drawn');
-    tiles.setOverlay(A, {rateText: '30.0 fps'});
+    tiles.setOverlay(A, {cameraState: 'ready'});
     tiles.tick();
     await flush();
     assert.equal(fake[A].updates.length, 2);

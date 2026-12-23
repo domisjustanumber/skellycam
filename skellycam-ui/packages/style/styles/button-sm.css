@@ -172,16 +172,16 @@ button.quaternary:hover,
 
 .button.sm.dropdown:after {
   content: "";
-  width: 16px;
-  height: 16px;
   flex-shrink: 0;
   margin-left: auto;
-  background-image: var(--dropdown-icon);
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  /* or 16px 16px */
+  -webkit-mask: var(--dropdown-icon) center / contain no-repeat;
+  mask: var(--dropdown-icon) center / contain no-repeat;
+  background-color: var(--color-icon-idle);
   display: block;
+}
+
+.button.sm.dropdown:not(:disabled):hover:after {
+  background-color: var(--color-icon-primary);
 }
 
 .button.sm.select-folder:after {

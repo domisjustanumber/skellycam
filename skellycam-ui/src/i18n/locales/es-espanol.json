@@ -239,7 +239,6 @@
   "checkForUpdates": "Check for Updates",
   "upToDate": "You are up to date",
   "updateError": "Update check failed",
-  "smallestSizeIs640x360": "El tamaño mínimo es 640 × 360",
   "savingRecordingsMessage": "Todavía se están guardando las grabaciones.",
   "savingRecordingsDetail": "SkellyCam se cerrará solo cuando termine.",
   "portInUseMessage": "SkellyCam no puede iniciar su servidor: el puerto {{port}} está en uso.",

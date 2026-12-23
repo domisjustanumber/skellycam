@@ -17,11 +17,13 @@ import { type ApplyKind, closeAllAndConnect, detectQuery, pendingCameraChanges, 
 import { serverStatusOf } from './exposure-row.ts';
 import { cameraStatesFromAppState, NOT_IN_GROUP } from './camera-state.ts';
 import { withControlRanges } from './control-row.ts';
+import { chosenRate, groupRate, rateRequest } from './rate-choice.ts';
 import { errorDetail } from '../error-detail.ts';
 import { CAMERA_UNCHECKED, CAMERA_UNCHECKED_EVENT, type NotNowModel, type UncheckedModel, uncheckedEventDetail, uncheckedRefusal, withNotNow } from './unchecked-gate.ts';
 import {
     loadPersistedCameraSettings,
     savePersistedCameraSettings,
+    storedAutoResolution,
     storedDesiredConfig,
     type PersistedCameraSettingsMap,
 } from './camera-settings-storage.ts';
@@ -104,9 +106,12 @@ export const detectCameras = createAsyncThunk<
                 desiredConfig,
                 ...(live[cameraId] ?? NOT_IN_GROUP),
                 selected,
+                autoResolution: existing ? existing.autoResolution : !saved || storedAutoResolution(saved),
+                rateTookTick: existing?.rateTookTick,
                 deviceInfo: {
                     virtual: serverCamera.virtual,
                     usbLink: serverCamera.usb_link,
+                    usbController: serverCamera.usb_controller ?? undefined,
                     supportedModes: serverCamera.supported_modes,
                     vendorId: serverCamera.vendor_id,
                     productId: serverCamera.product_id,
@@ -211,6 +216,22 @@ export const retryCameras = (ids?: string[], auto = false) => (dispatch: Cameras
     const retry = ids ?? pendingCameraChanges(cameras.cameras, Object.keys(groupConfigs), groupConfigs).retry;
     const configs = updateRequestConfigs(cameras.cameras, { retry, close: [], add: [], renumber: [] }, groupConfigs);
     return dispatch(camerasConnectOrUpdate({ configs, kind: 'update-cameras', retry, auto }));
+};
+
+/** A pick of the frame rate (camera-requests.md 2.8): the list takes the rate. `check`: the UI sends it to the server. */
+export const frameRateChosen = createAction<{ rate: number; check: boolean }>('cameras/frameRateChosen');
+
+/** A pick of the frame rate selector: the list takes it, and an open camera group gets one request. A failed request puts the
+ * rate of the group back, and with it the ticks and the sizes; the error line shows why. */
+export const pickFrameRate = (rate: number) => async (dispatch: CamerasDispatch, getState: () => CamerasRoot, { cameras: host }: CamerasExtra): Promise<void> => {
+    const groupConfigs = (): Record<string, CameraConfig> => Object.assign({}, ...host.live(getState()).cameraGroups.map(group => group.configs));
+    const before = getState().cameras.cameras, group = groupConfigs();
+    const send = Object.keys(group).length > 0;  // no camera group: the next connect sends the choice
+    dispatch(frameRateChosen({ rate, check: send }));
+    if (!send) return;
+    const result = await dispatch(camerasConnectOrUpdate({ ...rateRequest(before, getState().cameras.cameras, group, rate), kind: 'rate' }));
+    // the live state of now: a change of the group can have come meanwhile
+    if (camerasConnectOrUpdate.rejected.match(result)) dispatch(frameRateChosen({ rate: groupRate(groupConfigs(), chosenRate(before)), check: false }));
 };
 
 /** The response of POST /camera/group/exposure/auto (camera-requests.md 1.5). */

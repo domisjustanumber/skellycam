@@ -14,7 +14,7 @@ on some choices of 4Z7T are in
 (section 5b). [ADR-6QFG](../decisions/entries/6QFG-pause-in-the-ui-search-on-native-sources-and-restore-at-close.md)
 supersedes 379P: it keeps H1 to H7 and adds K1 to K4 (section 5c).
 This spec is the one definition of the exposure search (its algorithm, its states, its names and its
-time limits), of the fall back to 30 fps (2.4) and of the USB link lookup (part 3).
+time limits), of the frame rate rules (2) and of the USB link lookup (part 3).
 `unix-capture.md` and `certify.md` point to it. This file holds the spec
 text and the test list only. The user accepts them before any code is written. The changes of this
 spec to [`windows-capture.md`](windows-capture.md) and [`recorder.md`](recorder.md) are applied in
@@ -116,7 +116,7 @@ This spec uses British spelling.
 
 ### 1.1 The rule
 
-- The UI and the API have two exposure modes: `MANUAL` and `AUTO` [E1].
+- The UI and the API have three exposure modes: `MANUAL`, `AUTO` [E1] and, since 2026-12-18, `CAMERA` (1.8c) [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md).
 - `MANUAL`: the camera uses the value of the config. It never searches [G1]. The unit stays log2 of
   seconds (-7 = 1/128 s) [D35].
 - A route with no time unit (a macOS route whose `exposure_unit` is `ev`, `native` or `native-data`
@@ -124,8 +124,8 @@ This spec uses British spelling.
   shows eight plain steps with no time label, for now (item 10 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)). A value below 0 in a request
   is a log2 value: the source sets the step `v + 12`, clamped to 0 to 7, and the config stores that
   step. The status reports `exposure_unit`, so that a client knows the scale [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
-- The `MANUAL` clamp: a `MANUAL` value above -5 becomes -5 (`MAX_MANUAL_EXPOSURE` of
-  `camera_config.py`, applied in `CameraGroupManager.create_or_update_camera_group`; item 5 of
+- The `MANUAL` clamp: a `MANUAL` value above the longest exposure of the rate (2.4) becomes that limit, for example -5 at
+  30 fps and -6 at 60 fps [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) (`longest_exposure`, applied in `CameraGroupManager.create_or_update_camera_group`; item 5 of
   [ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md)). It applies only to a
   route whose unit is a time. Until step 7b no route without a time unit exists, so the clamp of the
   main process stays as it is. Step 7b moves the clamp into the source, which knows its route, and a
@@ -136,8 +136,9 @@ This spec uses British spelling.
   open of the camera, at a change of the frame rate and when the user asks (1.2) [G1]. Each search is
   one shot on the open stream. SkellyCam holds its value until the next search. The camera control
   stays in its manual setting at all times [E1, E3, G4].
-- The auto exposure of the camera is never a mode. On a native source (Media Foundation, V4L2,
-  AVFoundation), SkellyCam never turns it on, also not at the start-up [E1, Q1, K2].
+- `CAMERA` ("Camera decides"): the auto exposure and the auto gain of the camera run (1.6, 1.8c). In each other
+  mode, on a native source (Media Foundation, V4L2, AVFoundation), SkellyCam never turns the auto exposure on, also not
+  at the start-up [E1, Q1, K2].
 - One exception: the restore of the controls at the close of a camera [ux 4.7] can turn the auto
   exposure of the camera on again. It is not a mode, because the camera is then closed [K4].
 - Exception for now: on Linux and macOS, the OpenCV source leaves the exposure to the camera. This is
@@ -156,7 +157,7 @@ A camera in `AUTO` runs the search in these cases [G1]:
 
 1. (a) At each open of the camera: a connect; a tick of the camera while cameras are open (1.8); a
    reopen for a change of size; "apply again" of a `failed` or `dead` camera ("Update Cameras"); the
-   reopen of the fall back to 30 fps of 2.4. The search runs after the warm-up, in the gate (1.3b)
+   change of the size. The search runs after the warm-up, in the gate (1.3b)
    [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md).
 2. (b) When the user changes the frame rate. The camera reopens at the new rate, and the search runs
    before the rate check judges the camera (1.3b, 2.3).
@@ -186,6 +187,7 @@ with the guard of the frame rate [E2]:
 1. The values are -12 to -5, in that order [E6]. On a route with no time unit (1.1), the values are
    the steps 0 to 7, in that order: the step k takes the place of the value k - 12. The offset of item
    4 is then one step down, and the result is a step.
+   The last value is the longest exposure of the rate (2.4): -6 at 60 fps, -7 at 120 fps [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).
    The search tries only the values that are in the exposure range of the camera, in the same order.
    The source reads the range before the first set of the open (`exposure_range()`, which gives
    `(min, max, step)` or None on each source; on Media Foundation
@@ -344,7 +346,7 @@ Who does what:
   value: -7 for a new camera [A7]. Then it searches, as each camera in `AUTO` [G1]. Until a search
   finds a value, its row says "Auto: no value found yet" (1.8) [B9], but only after a search of the
   running group started on it or failed. Before that, for example for a camera that the user has not
-  tried to open, the row shows the chip `E: auto` and no warning (Q1056 of
+  tried to open, the row shows the chip `AE` and no warning (Q1056 of
   [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)).
 - A reopen of a running camera (size or rate) uses the held value of its current config, not the
   `exposure` of the request, so that an old value in a request cannot replace it [A8]. With [G1],
@@ -390,7 +392,7 @@ The limits [B3]:
   `starting` [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). That is about 1 s to open and 3 s of warm-up at 30 fps, so about 4 s for one
   camera. With more cameras it is longer: certify measured 5.8 s for three cameras [cert 4.7].
 - Each wait of the main process uses `PARENT_WAIT_LIMIT_S` (30 s, `camera_group.py`): the wait of
-  the apply above and the waits of the reopen of the fall back of 2.4, which waits as an apply. A camera
+  the apply above. A camera
   process that gives no answer in that time is `failed` by `_give_up`, as today [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
   The wait of the endpoint of 1.5 for the end of each search uses `SEARCH_WAIT_LIMIT_S` (40 s: the search
   limit of 20 s, `GAIN_LIMIT_S` of 5 s of 1.3d, two bounded set calls of 5 s and 5 s of margin) [8KWZ 19, ADR-NXJ2](../decisions/entries/NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md). At that limit, a
@@ -403,10 +405,6 @@ The limits [B3]:
   each rate, and the check takes about 2.5 s at 30 fps and 1.3 s at 60 fps. The clock starts at the
   response, because the warm-up (about 4 s, up to 15 s) comes before the response [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
   (Step 3c, 2026-12-08.) With the gain phase of 1.3d, the client must allow 30 s.
-- After a fall back of 2.4 that a search starts, the client must allow 45 s more from the time when
-  the live state first holds the `rate_fallback` item: the ready limit of 15 s of the reopen at 30 fps,
-  then 25 s for the search and its check, with margin. A usual fall back takes about 18 s (2.4).
-  (Step 3c, 2026-12-08.) With the gain phase of 1.3d, the client must allow 50 s more.
 - The search and the check then take, for each camera at 30 fps, about 10.7 s and 2.5 s. Thus a
   record start can come about 17 s after the apply. The worst case: 15 s, then 20 s, then about 3 s,
   so about 38 s. At 60 fps: about 1 s, 1.5 s, 5.3 s and 1.3 s, so about 9 s. The cameras of one apply
@@ -448,10 +446,11 @@ A failed search at an open [H3]:
 
 - The search sets the previous value again (the held value, or -7 with no held value), and the
   warning `exposure_search_failed` comes (1.5). `exposure_found_at_fps` keeps its old value. The
-  camera keeps running. Then the check of [cap 10.2] judges the camera: `ready` or `too_slow`.
+  camera keeps running. Then the check of [cap 10.2] judges the camera: `ready`, `failed` or `too_slow` (1.8c).
 - A search that finds too little light holds its result with the flag `add_light` (1.3 item 5)
   [Q6]. The check then judges the result.
-- A search never makes a camera `failed` [H3]. A camera that is `too_slow` keeps its preview and
+- A search itself never makes a camera `failed` [H3]. Since 2026-12-18 the check after the search of an open does:
+  a camera that is still too slow then becomes `failed` (1.8c). A camera that is `too_slow` keeps its preview and
   counts as streaming (Q10 of [ADR-VYS7](../decisions/entries/VYS7-answers-of-the-user-to-the-step-4b-spec-and-go-ahead-for-its-tests.md)). Its row shows the text of 1.5a.
 - A hang, a stall or a removed device during the search: 1.3 item 7.
 
@@ -558,7 +557,7 @@ The search of a camera with a gain control:
    The text of the warning stays the text of 1.5.
 7. **Time.** Phase 2 has its own limit `GAIN_LIMIT_S`, 5 s from its first set. At 30 fps, 8 values of 10 frames
    take about 2.7 s; at 60 fps about 1.3 s. A whole search can now take 25 s: the limits of 1.3b change with
-   it (the client waits 30 s, `SEARCH_WAIT_LIMIT_S` is 40 s, the fall back adds 50 s).
+   it (the client waits 30 s, `SEARCH_WAIT_LIMIT_S` is 40 s).
 8. **Failures.**
    - The set of the gain floor returns an error, or its read-back differs: the search goes on with no gain walk,
      and the warning `gain_search_failed` comes. The result has `gain` null. The last set of the search holds
@@ -592,11 +591,11 @@ The search of a camera with a gain control:
    does not stop them.
 10. **`MANUAL`.** No search. The exposure and the gain are the values of the config [cap 11.5.5]. A switch from
     `AUTO` to `MANUAL` keeps `exposure` and `gain` as the manual values.
-11. **60 fps.** A gain change does not change the exposure time, so the rate guard of phase 1 (1.3 item 2.5) and
-    the fall back of 2.4 do not change. The research of the user: 60 fps needs an exposure of 1/60 s or shorter,
+11. **60 fps.** A gain change does not change the exposure time, so the rate guard of phase 1 (1.3 item 2.5)
+    does not change. The research of the user: 60 fps needs an exposure of 1/60 s or shorter,
     and low light compensation and HDR drop a camera to 30 fps. Thus at 60 fps phase 1 keeps only short
     exposures, and phase 2 makes the image brighter with gain. The search never turns on low light
-    compensation or HDR. The text of `rate_fallback` keeps its form (2.4a item 4): it names the exposure only.
+    compensation or HDR.
 12. **The OpenCV source.** No gain in the search: the OpenCV source sets no gain in step 3c [cap 11.5.7]. 1.3c
     does not change. A source with no rate verdict (1.3c) gets no gain floor and no gain walk, also when it gives a
     gain range [8KWZ 38].
@@ -617,7 +616,7 @@ The search of a camera with a gain control:
   that camera is refused (HTTP 409).
 - At an open, all cameras in `AUTO` that open together search at the same time (1.3b) [G2].
 - After the search, the camera sets its result value. Its state goes to `checking`, and the check of
-  [cap 10.2] decides `ready` or `too_slow`, as after a live change.
+  [cap 10.2] decides `ready` or `too_slow`, as after a live change. At an open, a camera that is too slow fails (1.8c).
 - A `too_slow` camera keeps its tile and counts as streaming (Q10 of [ADR-VYS7](../decisions/entries/VYS7-answers-of-the-user-to-the-step-4b-spec-and-go-ahead-for-its-tests.md)). This agrees with
   [cap 8.1] (`too_slow`: preview yes, in the gate yes).
 - Code: `STATES` and `GATE_STATES` of `camera_status.py` have no `adjusting` today. Step 3 adds it to
@@ -732,8 +731,7 @@ keeps it too. A new group starts at 0. A client counts the searches with it.
 
 `reason` of `exposure_search` has a fixed vocabulary [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md): `null` (the search found a value), or,
 with `state` `"failed"`, one of `no-value-in-range` (no value of 1.3 item 1 is in the exposure range of
-the camera) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md), `no-value-kept-rate` (no value kept the rate; at 60 fps this value
-starts the fall back of 2.4), `set-failed` (a set call returned an error), `readback-differs` (the
+the camera) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md), `no-value-kept-rate` (no value kept the rate), `set-failed` (a set call returned an error), `readback-differs` (the
 read-back differed from the value), `timed-out` (the limit of 20 s from the first set) and `camera-closed`
 (the group closed the camera, it was unselected, or a reopen for a change of the size, the rate, `capture_fourcc` or `bgr_ring` (`needs_reopen`) ended the search). A camera that fails or dies during its search gives
 its failure code ([ux 4.6.3]) as the reason [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md).
@@ -763,6 +761,8 @@ camera, so they stay [H5]:
 - `control_value_clamped`, control `focus` or `gain` (step 3c, [cap 11.5.4], [AP5N 15]):
   `Camera a1b2: focus 300 is outside the range 0 to 250. SkellyCam set 250.` It has the lifetime of
   `control_change_failed`.
+- Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
+  request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
 The text of `exposure_search_failed` names the reason: `no exposure from -12 to -5 is in the range of
 the camera (-4 to 3)` or `no exposure from -12 to -5 could be set on the camera` (`no-value-in-range`) [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md), `no exposure from -11 to -5 keeps 30 fps` with the first and
@@ -784,9 +784,8 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
   the next open and at the next change of that control that succeeds [8KWZ 21]. `add_light` and `exposure_search_failed`
   clear at the next search or the next exposure change of that camera. `no_manual_exposure` comes
   again at each open.
-- The main process owns `rate_fallback`, `start_failure` and `exposure_clamped`. It writes them into a
-  new array `CameraStatus.group_warnings`. `rate_fallback` clears at the next apply request of the user, not
-  at the reopen or the "apply again" of the fall back itself (2.4). `start_failure` clears at the next
+- The main process owns `start_failure` and `exposure_clamped`. It writes them into a
+  new array `CameraStatus.group_warnings`. `start_failure` clears at the next
   apply request of the user too. `exposure_clamped` clears at the next apply request of the user, and
   that request writes it again when it clamps again. It also clears when the main process copies the held
   value of a search into the config (the camera is then in `AUTO`) [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
@@ -806,6 +805,10 @@ has the code `rate-low`. A failed search, too little light and a camera with no 
 warnings, not failures, so they have no failure code.
 
 ### 1.5a The texts of a slow camera
+
+**Changed on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md):** 1.8c gives the texts of the UI. A slow camera has one text in the row and on the tile,
+`Only <measured> of <rate> fps. Try adding light.`, also after a failed search. The server reasons of this section stay.
+The text below is the rule from before that date.
 
 The text of a slow camera is exactly `Camera is slow. Try adding more light` [G3]. One case is
 different, since 2026-12-17: the row of a slow camera whose exposure search failed (the warning
@@ -837,11 +840,9 @@ then search again".
   `measured_fps` ([`windows-capture.md`](windows-capture.md) 12), and the UI shows them with "Adding more light may
   help, else this camera may not support <rate> fps." (`preview-4b.md` 5.6). The server reason keeps the text of
   this section [ADR-G46F](../decisions/entries/G46F-choices-of-the-tile-style-lane.md).
-- The addition ` Or choose 30 fps.` of [Q8] goes, because the fall back of 2.4 is automatic at
-  60 fps. The user accepted this removal as a group with the other choices of 4Z7T (Q1320) ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
-- A camera in `AUTO` has no start-up rate check (1.3b). Thus in practice only a camera in `MANUAL`
-  gets the server reason. A camera in `AUTO` that is slow is `too_slow` after its search and its
-  check, and its row has the text.
+- The addition ` Or choose 30 fps.` of [Q8] goes. Since 2026-12-18 the text above 30 fps names a lower rate (1.8c item 6). The user accepted this removal as a group with the other choices of 4Z7T (Q1320) ([B8], [ADR-4Z7T](../decisions/entries/4Z7T-choices-after-the-search-at-each-open.md)).
+- A camera in `AUTO` has no start-up rate check (1.3b). Its check after the search of its open takes that place since
+  2026-12-18: a camera that is too slow fails with the same server reason (1.8c).
 - The text names no exposure value. A shorter exposure is not always faster: the C922 at 60 fps is
   slower at -8 than at -7 (1.3 item 3).
 - On a source that does not count delivered frames (the OpenCV source), only the start-up rate check gives
@@ -850,8 +851,9 @@ then search again".
 
 ### 1.6 The auto exposure of the camera
 
-SkellyCam never uses it on a native source, also not at the start-up [Q1, K2]. The restore at the
-close is the one call that can turn it on again [K4, ux 4.7]. The reasons:
+Since 2026-12-18 the user can choose it: the mode `CAMERA` (1.8c) [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). In `AUTO` and `MANUAL`, SkellyCam never uses
+it on a native source, also not at the start-up [Q1, K2]. The restore at the close can then turn it on again [K4,
+ux 4.7]. The reasons:
 
 - The search tries each value from -12 to -5 anyway. A start point from the camera does not make the
   search shorter.
@@ -900,6 +902,9 @@ What the OpenCV source can do:
   [cap 14.2]), because DirectShow and Media Foundation use the same log2 unit.
 
 ### 1.8 UI
+
+**Changed on 2026-12-18:** 1.8c replaces the settings rows for exposure, gain and focus, the texts of the camera row
+and the boxes of the tile. Where this section says something else, 1.8c wins.
 
 - Camera settings (`CameraGridSettingsModal.tsx`): the row "Exposure" keeps the two choices Manual
   and Auto. Manual shows the value selector, as today. On a route with no time unit (1.1), Manual
@@ -1051,7 +1056,7 @@ What the OpenCV source can do:
   sidebar; this makes the list scroll [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)].
 - The message line of the list [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). The texts under
   the header share one slot (`.camera-list-message`): the warning line of a group with no spare place and of
-  `ring_not_closed` (below), the reason of the rate selector, and the note of the selector or "Checking 60 fps…"
+  `ring_not_closed` (below), the reason of the rate selector, and "No connected camera has …" or "Checking 60 fps…"
   (2.8). The slot always takes one line, also when it is empty, so no row moves when a text comes or goes. It shows
   one text, by priority: the no-spare-place or ring-not-closed warning, then the rate reason, then the rate note (or
   "Checking 60 fps…"). The other texts are its tooltip. The error line is not in the slot.
@@ -1093,7 +1098,7 @@ What the OpenCV source can do:
     ([`shared-packages.md`](shared-packages.md) 5.3), then the settings. The third line is the message line.
   - The settings are plain values with no box, in one strip with its own shade (`.camera-settings-row`). The strip is
     as wide as its values. The values are the resolution, the rotation, the format and the exposure chip: `E:-8` for
-    `MANUAL` as today, `E:-8 auto` for `AUTO`, and `E: auto` for `AUTO` with no held value. The link chip of 3.5 keeps
+    `MANUAL` as today, `AE:-8` for `AUTO`, and `AE` for `AUTO` with no held value. The link chip of 3.5 keeps
     its box and its place by the name.
   - A row has no box. A thin line is between two camera rows. The first row has no line above it.
   - The message line shows at most one message, as plain text with no box. It is a polite live region
@@ -1111,7 +1116,7 @@ What the OpenCV source can do:
          `measured_fps` is above its mode rate;
        - "Setting exposure…" for a camera in `adjusting`;
        - "Auto: no value found yet" for `AUTO` with no held value [B9], only when the camera is in the group and its
-         `exposure_search.state` is `failed` or its `exposure_search.count` is 1 or more. Else the chip `E: auto`,
+         `exposure_search.state` is `failed` or its `exposure_search.count` is 1 or more. Else the chip `AE`,
          with no message (Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)).
          The text "Auto: no value found yet" of the settings box does not change;
        - "Add light" for an `add_light` warning;
@@ -1231,8 +1236,7 @@ What the OpenCV source can do:
     `serverPid` and the old `cameraGroups`. Only `DISCONNECTED` and `FAILED` call `serverDisconnected`, which sets
     `serverPid` to null. Thus a new server process that answers within the 3 s with no group passes the check. This
     needs a crash of the server and a manual relaunch within 3 s. No automatic restart of the server exists [[ADR-W5TP](../decisions/entries/W5TP-choices-of-the-ring-close-ui-lane.md)].
-  - At 60 fps, a tick of a camera with no 60 fps mode at its size sets 30 fps for each camera and puts
-    the reason under the selector (2.5; since 2026-12-08 the UI offers no 60 fps, see the note of 2.5). Each camera reopens and searches again (1.2 (b)) (Q1053). The
+  - A camera that cannot use the chosen rate has no tick that the user can set (2.5) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). The
     request holds each camera of the group with its applied config at 30 fps, also a `failed` or `dead`
     one, which the server leaves closed with the new rate [cap 8.3], and the new camera [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - The request also holds each camera of the group whose number or name of the current detection
@@ -1412,8 +1416,9 @@ What the OpenCV source can do:
 
 ### 1.8a Each setting applies at once
 
-The rule [U Q1433]: each setting of the camera settings box goes to its camera when the user changes it. "Copy to N
-others" is the only control that uses the button "Update Settings". "Clear" becomes "Reset".
+The rule [U Q1433]: each setting of the camera settings box goes to its camera when the user changes it. "Clear" becomes
+"Reset". **Changed on 2026-12-18 (1.8c item 5):** "Copy to N others" also applies at once. The button "Update Settings"
+and the memory of a copy that was not sent are gone. The texts of this section on them are the record of the old way.
 
 - The box (`CameraGridSettingsModal.tsx`) opens from the settings button of a row of the camera list in the side bar
   (`CameraConfigSidebarPanel.tsx`, which `LeftSidePanelContent.tsx` mounts) and from the tile. It is the only settings UI of a camera in the app. The app did not mount `CameraConfigPanel.tsx`,
@@ -1451,7 +1456,7 @@ others" is the only control that uses the button "Update Settings". "Clear" beco
 - The stored settings follow the list. One listener of the store writes them after each action that adds or removes
   a row, or changes the tick or the desired config of a row (`startPersistingCameraSettings` of `camera-listeners.ts`).
   No reducer writes them. An action that changes none of these writes nothing: a live state that comes before the
-  first detection, also one with a fall back to 30 fps, keeps the stored settings (T-REQ-210). The `AUTO` that an
+  first detection keeps the stored settings (T-REQ-210). The `AUTO` that an
   exposure search puts into the desired config is stored (T-REQ-211). After each change the stored settings equal the
   entries of the rows (T-REQ-212) (CR16 of the user, 2026-12-16)
   [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)].
@@ -1579,6 +1584,85 @@ These rules hold for each request that a setting of the box sends. The lane that
    Settings" cause at most this for each camera of the request: the same calls as one Connect of these cameras. [NV]
    The number 23 comes from the spec text. No count on a real camera exists.
 
+### 1.8c The live view of 2026-12-18
+
+The rules of this section come from the review rounds of the user on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). The choices of the agent are in
+[ADR-793T](../decisions/entries/793T-choices-of-the-live-view-work.md), which is proposed. When an older text of this spec, of [`windows-capture.md`](windows-capture.md) or of
+[`preview-4b.md`](preview-4b.md) says something else, this section wins. A test row that quotes an old text of a message
+or a size below 1280x720 takes the value of this section.
+
+1. **The mode `CAMERA`.**
+   - The exposure modes are `AUTO`, `MANUAL` and `CAMERA`. Each other value gets HTTP 422. `RECOMMEND` is read as `AUTO`.
+   - `CAMERA` turns the auto exposure and the auto gain of the camera on, at the open and at a live change. It runs no
+     search. `same_config` does not compare `exposure` and `gain` then.
+   - A change to `MANUAL` keeps the values that the camera holds at that time, for exposure and for gain.
+   - The gain follows the exposure mode. When the change of the mode fails, the gain does not change.
+   - A change from `CAMERA` to `MANUAL` whose exposure reads back at another value, with auto off, is done: the config
+     holds the value of the read. When the read still gives auto on, the change failed and the mode stays `CAMERA`.
+   - A camera with no auto exposure of its own goes to `AUTO` and searches, at an open and at a live change [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). The box
+     does not offer "Camera decides" for it (`controls.exposure.auto_supported`, [cap 8.4]), and not on the OpenCV source.
+   - A record start gives no `auto_control` warning for the exposure and the gain of such a camera. The take records
+     `exposure_mode` `auto`, and its `controls` hold the auto flags.
+2. **A slow camera fails at its open.**
+   - The check after the search of an open judges a camera in `AUTO`. A camera that is too slow or too fast becomes `failed`,
+     with the stage `rate check`, the code `rate-low` or `rate-high` and the two rates. It leaves the gate before its close, so
+     the other cameras keep their rate. The rule is the same at each rate [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).
+   - 2.4 item 4 gives this opening check: which changes start it again, and when it ends.
+   - A camera that failed, or that the main process closes, never goes back to `checking`.
+   - Each failure with the code `rate-low` or `rate-high` has `declared_fps` and `measured_fps`.
+3. **The smallest size** is 1280x720, or 720x1280 for an upright camera ([cap 22.2]). The box offers the sizes of the camera (2.5). A stored size below the
+   floor loads as "Auto". The note on limited tracking is gone.
+4. **The settings box.**
+   - One list "Exposure and gain" has Auto, Manual and Camera decides. One list "Focus" has Manual and Camera decides. A
+     mode that the camera does not have is not in the list, but the mode that is set always shows.
+   - "Exposure" and "Gain" are indented rows under the first list, and "Focus" is an indented row under its list. Each has
+     the value at the left of its slider. The slider is as wide as the list. Without a manual mode, the rows and the values
+     stay and only the slider goes. In Auto, "Search again" is in the row "Exposure".
+   - In Manual, the value is a field. A typed value goes at Enter, at the blur and at the close of the box. The UI puts it
+     into the range and on the step of the camera.
+   - The exposure slider has the range of the camera, up to the longest exposure of the rate (2.4).
+5. **"Copy to N others"** applies the settings to the other cameras at once, with one request. It does not copy focus and
+   gain. The buttons "Update Settings" and, for focus, "Auto" are gone.
+6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row and the tile. The row shows the
+   text with at most 90 characters. The tooltip has the stage with the technical reason, then more advice, then the retry
+   hint.
+
+   | Case (failure code, or state) | Text |
+   |---|---|
+   | `rate-low`, and a camera that is slow while it streams, at 30 fps | Only 25.8 of 30 fps. Try adding light. |
+   | The same above 30 fps | Only 29.7 of 60 fps. Add light or pick a lower fps. |
+   | A camera with no mode at the chosen rate (2.5) | No 60 fps mode |
+   | A camera with no mode at the rate at its picked size (2.5) | No 60 fps at 1080p |
+   | `rate-high` | Camera is too fast: 31.4 fps instead of 30. |
+   | `camera-in-use` | In use by another program. |
+   | `stalled` | Images stopped sending. |
+   | `device-removed` | Camera unplugged. |
+   | `not-found` | Camera not found. |
+   | `usb-bandwidth` | USB port out of bandwidth. Try another PC port. |
+   | `below-floor`: no size at the floor | Resolution too low. Needs 720p and up. |
+   | `below-floor`: no rate at the floor | No 30 fps mode. Try a lower resolution. |
+   | `no-mode` | Not supported. Try another resolution. |
+   | `not-ready` | Camera took too long to start. |
+   | `first-frame-timeout` | Camera opened but sent no image. |
+   | `hung` | Camera stopped responding. |
+   | `process-ended`, or `dead` with no failure object | Camera stopped unexpectedly. |
+   | `previous-process-alive`, `not-killed` | Did not close properly. Restart the app. |
+   | `disk-stall` | Disk is too slow to record this camera. |
+   | `control-failed` | Camera refused its settings. |
+   | each other code | Camera failed: <reason> |
+   | the search failed, and the camera is not slow | No working exposure. Try adding light. |
+   | `add_light` | Image is dark. Try adding light. |
+   | `exposure_clamped` | Exposure -2 not supported. Set to -5. |
+   | `control_value_clamped` | Focus 300 not supported. Focus set to 250. (The same form for gain.) |
+   | `control_change_failed`, `gain_search_failed` | Could not set the focus. / Could not set the gain. |
+   | `no_manual_exposure` | No manual exposure on this camera. |
+
+7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
+   slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A
+   camera in `waiting` shows "Waiting…".
+8. **The tile.** [`preview-4b.md`](preview-4b.md) 5.11 gives the boxes and the texts of the tile.
+9. **The rate.** [`preview.md`](preview.md) 6.4 gives the one measurement of the server, its window and its limit.
+
 ### 1.9 Edge cases
 
 - A camera with no working exposure control (`present: false`; on macOS no route that sets the
@@ -1657,7 +1741,7 @@ Change to section 8.3: add the row "| `adjusting` | blocked | refused | no effec
 
 Change to section 8.4: add "`exposure_search` is null or the result object of `camera-requests.md`
 1.5. `warnings` also holds the items of the camera process (`add_light`, `exposure_search_failed`,
-`no_manual_exposure`) and of the main process (`rate_fallback`, `start_failure`), with the owners and
+`no_manual_exposure`) and of the main process (`start_failure`), with the owners and
 lifetimes of `camera-requests.md` 1.5. The route `GET /camera/group/state` returns the same state as
 the `app_state` message of the websocket (`camera-requests.md` 1.5)." (Changed on 2026-11-20,
 [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).)
@@ -1693,7 +1777,7 @@ rate runs the exposure search after the warm-up, in place of the start-up rate c
 (`camera-requests.md` 1.3b)."
 
 Change to section 11.3: the kinds are `auto_control`, `mixed_rate`, `control_change_failed`,
-`add_light`, `exposure_search_failed`, `no_manual_exposure` and `rate_fallback`. On a native source,
+`add_light`, `exposure_search_failed` and `no_manual_exposure`. On a native source,
 `auto_control` no longer comes for exposure.
 
 Change to section 11.5: add "A request that names an exposure for a camera with no working exposure
@@ -1746,7 +1830,7 @@ the text of a slow camera.
 |---|---|---|---|
 | T-REQ-01 | fake | One fake at 30 fps, `ready` in `MANUAL -7`, `brightness` = (-12, 10), (-11, 20), (-10, 40), (-9, 70), (-8, 110), (-7, 150), (-6, 190), (-5, 230); rate 30 at each value; apply `AUTO`. | The fake gets the sets -12 to -5 in order, then -9 (-8 is nearest to 127.5, then one darker). The config holds `AUTO`, -9, `exposure_found_at_fps` 30. No `add_light`. State `adjusting`, `checking`, `ready`. |
 | T-REQ-02 | fake | As T-REQ-01, with a new script field `rate_by_exposure` = (-6, 15), (-5, 15); press the button. | Open count stays 1; the JPEG ring name does not change; the ring gets frames during the search; state `ready` → `adjusting` → `checking` → `ready`; result -9: -6 and -5 are never kept; the trials of -6 and -5 have `kept_rate: false`. |
-| T-REQ-03 | fake | The C922 pattern: mode 60 fps; `rate_by_exposure` 60 at -7 only, 29.7 at each other value; brightness nearest to 127.5 at -6; press the button. | Result -7 (-6 did not keep the rate; -8 did not keep it, so no offset). A rate is measured at each of the 8 values. |
+| T-REQ-03 | fake | The C922 pattern: mode 60 fps; `rate_by_exposure` 60 at -7 only, 29.7 at each other value; brightness nearest to 127.5 at -6; press the button. | Result -7 (-6 did not keep the rate; -8 did not keep it, so no offset). A rate is measured at each of the 7 values (2.4, the exposure limit). |
 | T-REQ-04 | fake | Brightness 50 at -5, darker below; rate 30 at each value; press the button. | Result -6; `add_light` true; the response and the status `warnings` hold `add_light` with the text of 1.5; the camera is `ready`. |
 | T-REQ-05 | fake | The generic camera: 25.76 fps at each value; `ready` with `MANUAL -7`; press the button. | The search fails; the last set is `MANUAL -7`; the warning `exposure_search_failed` with its text; the camera then runs the check of [cap 10.2] and is `too_slow`, and it stays in the gate with its preview. |
 | T-REQ-06 | fake | Connect one fake with `AUTO`, `exposure` -7 and `exposure_found_at_fps` `None`, with the brightness and the rates of T-REQ-01. | One set of -7 at step 5; no start-up rate check; the states `starting`, `waiting`, `adjusting`, `checking`, `ready`; the apply answers only when the camera is `adjusting` (or later), not at `waiting`; the fake holds its frames after the first set of the search until the response is read, so the response has the camera in `adjusting`, with `exposure` -7 and `exposure_found_at_fps` `None` in its config; then the sets -12 to -5, then -9; open count 1; the ring gets frames during the search; at the end, the live state holds `AUTO`, -9, `exposure_found_at_fps` 30 and `exposure_search.count` 1 [G1, G2, B1, H1, B20]. |
@@ -1755,24 +1839,24 @@ the text of a slow camera.
 | T-REQ-09 | fake | Each value at 5 fps (the fake still delivers); press the button. | The search fails at 20 s (±0.25 s) of the virtual clock; the old setting is set again. |
 | T-REQ-77 | fake | The model of T-REQ-01; at -8 the frame `s_a + 30` comes 50 ms late, and the camera keeps 30 fps. Then -8 at 28.1 fps for each frame; then -8 at 25 fps. | No case without a repeat has a `first_fps`. First case: the early decision reads 28.1 fps; -8 is measured again over 60 intervals (30 fps) and kept, so the result is -9, not -7; `first_fps` is 28.1; the search takes about 1.0 s more than with no borderline value. Second case: -8 is measured again and dropped, with a `first_fps`. Third case: -8 is measured one time (25 fps is more than 10 % below 30), dropped, `first_fps` null. Each value is set one time (1.3 item 2.7). |
 | T-REQ-80 | fake | One value, mode 30 fps, 600 runs with seeds; arrival jitter: gaussian with sd 2 ms, and 3 % of the frames 10 to 30 ms late, with the cadence kept. The value at 29.0 fps with and with no repeat; at 30.0 fps with the repeat. | At 29.0 fps the repeat keeps the value at most 1 point more often than no repeat; at 30.0 fps each run keeps it (1.3 item 2.7). |
-| T-REQ-78 | fake | One fake with the brightness of T-REQ-01; apply `MANUAL -2`; press the button; apply `MANUAL -2` again; then apply `MANUAL -7`. | The first response has `warnings` with the item `exposure_clamped` (control `exposure`, the text of 1.5); the config holds -5; the status `warnings` hold the same item; after the button the camera is in `AUTO` and the status has no `exposure_clamped`; the third response and the status have it again; after the last apply the status has no `exposure_clamped` (1.1, 1.5). |
+| T-REQ-78 | fake | One fake with the brightness of T-REQ-01; apply `MANUAL -2`; press the button; apply `MANUAL -2` again; then apply `MANUAL -7`. | The first response has `warnings` with the item `exposure_clamped` (control `exposure`, the text of 1.5); the config holds -5; the status `warnings` hold the same item; after the button the camera is in `AUTO` and the status has no `exposure_clamped`; the third response and the status have it again; after the last apply the status has no `exposure_clamped` (1.1, 1.5). **Changed on 2026-12-18 (1.8c):** the item `exposure_clamped` also has `asked` -2 and `value` -5. |
 | T-REQ-79 | fake | Two fakes `ready`; one stops delivering and its camera process ends; then the other stops. | `alive` of `GET /camera/group/state` is true at the start and after the first death; false when both are `dead` (1.5) [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md). |
 | T-REQ-10 | fake | Two fakes `ready`, A and B in `MANUAL`; apply B with `AUTO` only. During the search of B: a record start; an apply that changes the size of B. | Only B searches; A gets no set call; the rings of A and B get frames at each gate round during the search; the record start gets 409 that names B and `adjusting`; the apply gets 409. |
 | T-REQ-11 | fake | A recording runs with two fakes. Press the button; send "Search again" for one camera; send an apply with `AUTO` for one camera. | Each gets 409; the fakes get no set call; the configs do not change. |
 | T-REQ-12 | fake | Connect, reopen by a size change, reopen by a rate change, and "apply again" after a fail, each with one fake in `AUTO` held at -9 (`exposure_found_at_fps` 30) and the brightness of T-REQ-01 at each rate. In the reopens, the request holds `exposure` -5. | Each open gives one set of -9 at step 5, not -5 [A8], then a search after the warm-up [G1]; each ends with -9 and `exposure_found_at_fps` at the mode rate of that open. |
 | T-REQ-13 | fake | Three fakes `ready`: two `MANUAL`, one `AUTO`; press the button; then press it again while it runs. | Each camera searches one time and ends in `AUTO` with its own value; the response has `results` for the three; the second press gets 409; `exposure_search.count` of each camera is one more than before the press [B20]. |
-| T-REQ-14 | fake | Apply requests with `RECOMMEND`, `AUTO`, `MANUAL`, `CAMERA`; a connect with `RECOMMEND`; a new `CameraConfig()`. | `RECOMMEND` is stored as `AUTO`, and the connect searches [G6]; `CAMERA` gets 422; the default is `AUTO`, -7, `exposure_found_at_fps` `None` [G1, H7]; an apply of the current config with another `exposure_found_at_fps`, `camera_index` and `camera_name` while the camera is `adjusting` gets no 409 and no set call, and the new `camera_index` and `camera_name` are stored (1.5). |
-| T-REQ-15 | fake | A spy on `set_controls` of the fake in each test of this table and in T-CAP-41. | No call with `ControlSetting(auto=True)` for exposure, except the restore at the close of [ux 4.7], which comes after the last frame is taken and only for a camera whose exposure was in auto before the open [K4]. |
+| T-REQ-14 | fake | Apply requests with `RECOMMEND`, `AUTO`, `MANUAL`, `CAMERA`; a connect with `RECOMMEND`; a new `CameraConfig()`. | `RECOMMEND` is stored as `AUTO`, and the connect searches [G6]; `CAMERA` gets 422; the default is `AUTO`, -7, `exposure_found_at_fps` `None` [G1, H7]; an apply of the current config with another `exposure_found_at_fps`, `camera_index` and `camera_name` while the camera is `adjusting` gets no 409 and no set call, and the new `camera_index` and `camera_name` are stored (1.5). **Changed on 2026-12-18 (1.8c):** `CAMERA` is accepted, and the unknown mode `SCENE` gets 422. |
+| T-REQ-15 | fake | A spy on `set_controls` of the fake in each test of this table and in T-CAP-41. | No call with `ControlSetting(auto=True)` for exposure, except the restore at the close of [ux 4.7], which comes after the last frame is taken and only for a camera whose exposure was in auto before the open [K4]. **Changed on 2026-12-18 (1.8c):** the spy does not run in T-REQ-252 and T-REQ-253, because the mode `CAMERA` makes that call. |
 | T-REQ-16 | fake | `ready` with `AUTO -9`, found at 30; apply `MANUAL -7`. | One live set of -7; no search; state `checking`, then `ready`; `exposure_found_at_fps` is `None`. |
 | T-REQ-17 | fake | `live_set_faults`: the set of -9 returns an error; then the set of -9 reads back -8; then each value is slow so that the search passes 20 s (virtual clock); press the button each time. | The search fails each time; the last set is the old setting; `exposure_search.reason` is `set-failed`, `readback-differs`, `timed-out`; `exposure_search_failed` has the text of 1.5 for each reason; the camera stays open. |
 | T-REQ-18 | fake | Three fakes search; one gives device removed during its search. | That camera is `dead`, with no restore set; the two others end their searches; `camera_failures` holds it. |
-| T-REQ-19 | fake | Cameras in `MANUAL` that fail the start-up rate check at 30 and at 60; one camera in `AUTO` at 30 that delivers 25.76 fps at each value. | The two reasons have the form `declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light`, to the character, with no ` Or choose 30 fps.` [G3, H5, B8]; the `AUTO` camera gets no start-up reason, and it is `too_slow` after its search and its check (1.3b). At 60 the fall back of 2.4 follows, so the reason at 60 is read in the log line of the failure (2.4a item 8). |
+| T-REQ-19 | fake | Cameras in `MANUAL` that fail the start-up rate check at 30 and at 60; one camera in `AUTO` at 30 that delivers 25.76 fps at each value. | The two reasons have the form `declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light`, to the character, with no ` Or choose 30 fps.` [G3, H5, B8]; the `AUTO` camera gets no start-up reason, and it is `failed` after its search and its opening check (1.8c item 2). |
 | T-REQ-20 | fake | A fake with no exposure control (`present: false`); connect it in `AUTO`; press the button; apply `MANUAL -7` for it. | No search and no `adjusting` at the connect; the start-up rate check judges it as for `MANUAL`; the warning `no_manual_exposure` with the text of 1.5 at the open; the button skips it and names it with the warning; the apply gets no 422, and the fake gets no exposure set [K3, B21]. |
 | T-REQ-21 | fake | (1) The OpenCV fake with the platform read as Linux, then as macOS: press the button; send "Search again"; apply `AUTO` on a running camera; connect a fake in `AUTO`. (2) A native fake source with the platform read as Linux, then as macOS: connect in `AUTO`. | (1) The button and "Search again" get 422 with the text of 1.5; the apply sets no value through a search; `_apply_exposure` sets the camera's auto exposure for `MANUAL` and `AUTO` on both systems (1.7); the connect runs no search, and no camera is `adjusting` (1.7). (2) The camera searches at the open as on Windows, with the same states [K2]. |
 | T-REQ-22 | fake | "Search again" for one of three `ready` fakes; then the body with a camera ID that is not selected. | Only that camera searches; the others get no set call; the second request gets 422. |
 | T-REQ-42 | fake | Three fakes connect in `AUTO` at 30 (a new group), each with its own brightness model; one fake takes 1 s longer to open. During the searches, a record start. | No camera is `adjusting` before the last camera leaves `starting`; then the three are `adjusting` together; the apply answers only after each camera is `adjusting` (the fakes hold their frames after the first set of each search until the response is read), with the three in `adjusting`, and not after the searches; the record start gets 409 that names each camera and `adjusting`; during its search, the status of each camera has `exposure_search.state` `"running"`; the rings get frames; the live state holds the three results after the last search [G2, B1, H1]. |
 | T-REQ-43 | fake | Two fakes `ready` in `AUTO`, held at -9 and -8. An apply adds a third fake in `AUTO` (a tick, 1.8): a camera selected again after an unselect, and a camera that was never in the group (a spare place, [cap 11.3]). | Only the third camera searches; the two others get no set call and stay `ready` at -9 and -8; their rings get frames during the search; a record start during the search gets 409 that names the third camera [H2]. |
-| T-REQ-44 | fake | The generic camera (25.76 fps at each value) connects in `AUTO` held at -7, found at 30. | No `failed` state and no start-up reason; the search fails with `exposure_search_failed`; the last set is -7; `exposure_found_at_fps` stays 30; the check gives `too_slow`; the camera stays in the gate with its preview [H3]. |
+| T-REQ-44 | fake | The generic camera (25.76 fps at each value) connects in `AUTO` held at -7, found at 30. | No `failed` state and no start-up reason; the search fails with `exposure_search_failed`; the last set is -7; `exposure_found_at_fps` stays 30; the check gives `too_slow`; the camera stays in the gate with its preview [H3]. **Changed on 2026-12-18 (1.8c):** a second good camera is beside it. The search fails and the last set is the old value. Then the camera becomes `failed` with the stage `rate check`, the code `rate-low` and the reason with "measured 25.", and the good camera goes on. |
 | T-REQ-45 | fake | One fake in `MANUAL -6`: connect; a reopen by a rate change; "apply again" after a fail. | No search in any case; one set of -6 at each open; the start-up rate check of [cap 10.1] judges each open; `waiting`, then `ready` [G1]. |
 | T-REQ-46 | fake | On the virtual clock: one fake in `AUTO` whose warm-up ends 4 s after the open, and whose search takes 13 s (one value kept, each other value slow). | The camera does not fail with "not ready in 15 s"; the search ends with the kept value; the limit of 20 s of the search counts from its first set [B3]. |
 | T-REQ-47 | fake | One fake connects in `AUTO` with the model of T-REQ-01. A client with no websocket reads `GET /camera/group/state` each 0.5 s from the apply to the end of the check. A hook calls `CameraGroupManager.to_state_dict()` in the same handler as each read. | Each body equals the dict of the hook of the same read; the camera is `adjusting` with `exposure_search.state` `"running"`, then `checking`, then `ready`; the last read holds `configs` with -9 and `exposure_found_at_fps` 30; no body has a field `paused` [H1, B15, K1]. |
@@ -1784,12 +1868,12 @@ the text of a slow camera.
 | T-REQ-65 | fake | Two fakes at 30 fps, push sources, on the virtual clock; B delivers 15 fps at -5 and -6. A searches while B is at -6 (a new search on B at the same time). | The trials of A keep the rate at each value; A gets no early decision for a frame that arrived in time and waited at the gate [cap 10.2 agent 88]. |
 | T-REQ-66 | fake | One fake `starting`, then `waiting`; press the button and send "Search again" in each state. | 409 each time; the detail names the camera and its state (1.5). |
 | T-REQ-67 | fake | One fake `starting`, then `waiting`; apply 60 in each state. | 409 each time; nothing reopens (2.7). |
-| T-REQ-68 | fake | A search ends with `add_light`. Then a live change of gain (3c), an apply with the same config, a record start and stop, and an apply with `MANUAL -7`. Then a fall back of 2.4 writes `rate_fallback`; its reopen and its "apply again" run; then a new apply request. | `add_light` stays in the status `warnings` after the first three; it goes after the apply with `MANUAL -7`; `rate_fallback` survives the reopen and the "apply again" of the fall back, and goes at the new apply request; the record items of `warnings` still clear at the stop (1.5). |
+| T-REQ-68 | fake | A search ends with `add_light`. Then a live change of gain (3c), an apply with the same config, a record start and stop, and an apply with `MANUAL -7`. | `add_light` stays in the status `warnings` after the first three; it goes after the apply with `MANUAL -7`; the record items of `warnings` still clear at the stop (1.5). |
 | T-REQ-69 | fake | Three fakes: one `ready`, one `failed`, one `dead`; press the button. | Only the `ready` camera searches; the response detail names the two others as "not streaming" (1.9). |
 | T-REQ-70 | ui-unit | `normalizeExposureMode(config)` with `RECOMMEND`, `AUTO` and `MANUAL`, as the store loads saved settings. | `AUTO`, `AUTO`, `MANUAL`; the other fields do not change [G6]. |
 | T-REQ-71 | ui-manual | The pause button while the cameras stream, while a camera is `adjusting`, and during a recording. | The tiles keep the shown frame (`setStreamPaused` of `MainTabPanel.tsx`); no request goes to the server; the camera rows still change when a new live state arrives; un-pause shows the current frame [K1]. |
 | T-REQ-72 | fake | Run `await CameraGroupManager.search_exposure(camera_ids=None)` with no HTTP server, then `POST /camera/group/exposure/auto` on a second group with the same fakes. | The two responses are equal, apart from the measured times; the states and the `count` move in the same way [B18]. |
-| T-REQ-27 | ui-unit | `exposureRowText`: `MANUAL -8`; `AUTO -8` found at 30 with mode rate 30; `AUTO` with no held value after a failed search (`exposure_search` `failed`, count 1); a camera in `adjusting`; `too_slow` in `MANUAL` and in `AUTO`; an `add_light` warning; an `exposure_clamped` warning in `MANUAL` and in `AUTO`; `MANUAL` step 2 and `AUTO` step 5 on a route with `exposure_unit` `ev`; `too_slow` with `measuredFps` 31.42 at mode rate 30; an `exposure_search_failed` warning in `MANUAL`; a `no_manual_exposure` warning in `AUTO`. | `E:-8`; `E:-8 auto`; `No working exposure found at {{fps}}fps - Try adding more light` (the English text before `fps` is put in) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md); "Setting exposure…"; `Camera is slow. Try adding more light` for both `too_slow` cases, to the character [G3]; "Add light"; "The longest manual exposure is -5. The camera uses -5." in `MANUAL` only; `E:3/8` and "Auto: step 6 of 8", with no time label; `The camera delivers more frames than its mode rate` for the fast camera; `E:-8` and the no-working-exposure text; "No manual exposure on this camera" with no chip. Each case gives at most one message [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). No case gives a "Found at" text [B9]. |
+| T-REQ-27 | ui-unit | `exposureRowText`: `MANUAL -8`; `AUTO -8` found at 30 with mode rate 30; `AUTO` with no held value after a failed search (`exposure_search` `failed`, count 1); a camera in `adjusting`; `too_slow` in `MANUAL` and in `AUTO`; an `add_light` warning; an `exposure_clamped` warning in `MANUAL` and in `AUTO`; `MANUAL` step 2 and `AUTO` step 5 on a route with `exposure_unit` `ev`; `too_slow` with `measuredFps` 31.42 at mode rate 30; an `exposure_search_failed` warning in `MANUAL`; a `no_manual_exposure` warning in `AUTO`. | `E:-8`; `E:-8 auto`; `No working exposure found at {{fps}}fps - Try adding more light` (the English text before `fps` is put in) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md); "Setting exposure…"; `Camera is slow. Try adding more light` for both `too_slow` cases, to the character [G3]; "Add light"; "The longest manual exposure is -5. The camera uses -5." in `MANUAL` only; `E:3/8` and "Auto: step 6 of 8", with no time label; `The camera delivers more frames than its mode rate` for the fast camera; `E:-8` and the no-working-exposure text; "No manual exposure on this camera" with no chip. Each case gives at most one message [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). No case gives a "Found at" text [B9]. **Changed on 2026-12-18 (1.8c):** each slow case gives `cameraIsSlow`, also after a failed search, and the more-frames case gives `cameraDeliversMoreFrames`. The texts are those of 1.8c item 6. |
 | T-REQ-105 | ui-browser | The harness page `camera-list` with four fake cameras in a group: three `ready` and one ticked and `failed` (so "Update Cameras" shows, Q1052); then each camera `ready` (no "Update Cameras"). Windows 560, 800, 1280 and 1600 px wide, 900 px high. | Each button of the header is inside the box of the sidebar panel, and `elementFromPoint` at its centre gives that button; the right edge of the last button is within 8 px of the inner right edge of the header; the auto-set exposure button shows no text, has the icon `autoexposure-icon` and the accessible name "Auto-set exposure (all cameras)" (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-106 | ui-unit | `placeTooltip(anchor, size, viewport, position)` of `tooltip-place.ts`: each `TooltipPosition` with room; the Detect case (anchor 17 to 45 px from the left, `pos-bottom`, a tooltip 140 px wide); an anchor at the right edge with `pos-bottom-left`; `pos-top` at the top edge; `pos-bottom` at the bottom edge; `pos-left` at the left edge; a tooltip wider than the window. | The box is at least 8 px inside the window, or 8 px from the left edge when it is wider than the window; the side is the named side when it has room, else the other side; the arrow points at the centre of the anchor and is at least 12 px from each end of the box (1.8). |
 | T-REQ-107 | ui-browser | The page `camera-list` (three cameras open, one `failed`, so "Update Cameras" shows, Q1052) at 560, 800 and 1280 px wide, and the host view of the player with a take of 2 cameras at 800 and 1280 px (`skellycam-ui/src/components/playback/tests/browser/`; it hides the sync info, so it has 7 controls with a tooltip). Each button and cell with a tooltip: a pointer hover; each one that takes the focus: a focus (`focus()`). Then a `PromptTooltip` 20 px from the left edge of the page `camera-list`, on its left side. The shared walk is `src/components/ui-components/tests/harness/tooltip-walk.ts` ([ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md) item 13). | One tooltip shows, in the layer, with the text of the in-place tooltip of that host; its box is at least 8 px inside the window; `elementFromPoint` at its centre is inside it; it hides when the pointer leaves or the focus goes; no in-place copy shows; each host of the page shows its tooltip. The prompt is at least 8 px inside the window, and its close button removes it (1.8). |
@@ -1797,7 +1881,7 @@ the text of a slow camera.
 | T-REQ-109 | ui-browser | The page `camera-list`: the settings button of camera 0 closed, open, then closed; then the settings button of camera 1 while the box of camera 0 is open. | Closed: the icon `settings-icon` and `aria-expanded="false"`. Open: the same icon (never `close-icon`), `aria-expanded="true"`, and a background colour that differs from the closed one by a contrast of at least 1.5:1. The second button closes the first box and opens its own: one box at a time (1.8) [Q1050]. |
 | T-REQ-110 | ui-unit | `selectionRequest(cameras, groupConfigs, pending, blocked)`: no group; `blocked`; a pending tick of a camera not in the group; a pending untick of a camera of the group; a pending tick then untick of a camera not in the group; a pending virtual camera; a pending ticked `failed` camera of the group; a pending camera of the group with a new number; a pending ID of the group with no row; a pending tick of a camera at 30 fps while the group runs at 60 fps; a camera with no pending change. | null; null; that camera with `use_this_camera` true and its desired config; that camera with false; null; null; null (no retry); its applied config with the new number, true; its group config with false; each camera of the group with its applied config at 30 fps and true, and the new camera; nothing for it (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-111 | ui-unit | `selectedAfterDetect` for a new camera with a stored tick, with and without an open group; for a camera of the list; for a virtual camera; for a camera of the group with no row before. `pendingAfterDetect` with an open camera whose number changed and an ID of the group with no row. `pendingAfterReject` with the codes `409` and `422`. | Ticked with no group, unticked with a group (Q1061); the old tick; unticked; ticked; both IDs; the sent IDs back in the pending list for `409` only (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
-| T-REQ-112 | ui-unit | `selectionRowKey` for a ticked camera `starting`, `waiting`, not in the group and in transit, not in the group and not in transit, `failed`; an unticked camera in the group in transit and not in transit; any camera with no group. | `cameraOpening` ("Opening…") for the first three; null; null; `cameraClosing` ("Closing…"); null; null (1.8). |
+| T-REQ-112 | ui-unit | `selectionRowKey` for a ticked camera `starting`, `waiting`, not in the group and in transit, not in the group and not in transit, `failed`; an unticked camera in the group in transit and not in transit; any camera with no group. | `cameraOpening` ("Opening…") for the first three; null; null; `cameraClosing` ("Closing…"); null; null (1.8). **Changed on 2026-12-18 (1.8c):** a ticked camera in `waiting` gives `cameraWaiting`. |
 | T-REQ-113 | ui-unit | `exposureRowText` for `AUTO` with no held value: no group (`search` undefined); in the group with `search` null (`starting`); `running` with count 1 in `adjusting`; `failed` with count 1; `done` with count 0. | `E: auto` with no row text; `E: auto`; "Setting exposure…"; the no-working-exposure text of 1.5a [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md); `E: auto` (1.8, Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). |
 | T-REQ-114 | ui-browser | The page `camera-list` with four fake cameras, three in a group and `ready`, the fourth unticked; the apply route answered by the test (`holdApplies` of the harness page). Tick the fourth; while its request is held, untick camera 1 and tick it again, and untick camera 2; release. Then a recording runs. Then camera 3 `failed` in the group. | The first request holds only the fourth camera with `use_this_camera` true, and its row shows "Opening…" in its `role="status"` element, which is mounted, empty, before the tick; no "Update Cameras" shows; after the release one request holds only camera 2 with false; during the recording each checkbox is disabled, a hover of it shows the tooltip "Stop the recording first" in the layer, and its `aria-describedby` names an element with that text; with camera 3 `failed`, "Update Cameras" shows, and its request holds only camera 3 in `retry_camera_ids` (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-115 | ui-browser | The page `camera-list` with a tile of camera 0 (`CameraGridCell`): open the box from the row, then from the tile, then from the row again. | One camera settings box at a time: after the tile opens it, the row button has no pressed shade and `aria-expanded="false"`, and the tile button has both; the reverse after the row opens it (1.8, Q1050 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); item 19 of [ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md)). |
@@ -1835,15 +1919,15 @@ the text of a slow camera.
 | T-REQ-144 | ui-browser | As T-REQ-142: Detect is pressed and held; `device_changes` 1 comes; Detect is answered. Then a tick of camera 3 whose open is held; `device_changes` 2 comes; the open is answered. | No second detection while Detect runs; exactly one detection with `new_only=true` after it. No detection while the open runs; exactly one after it (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-145 | ui-browser | Changed on 2026-12-16 [U Q1708, Q1711] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). The page `camera-list` with four fake cameras, three in a group, camera 2 `dead` (device removed); the server of the page keeps an unselected failed camera failed (`removed_failed`). (A) A rescan that no longer finds camera 2; then a rescan that finds it again. (B) In a new page, the same first rescan; an untick of camera 2; the rescan that finds it again; a tick of camera 2; then "Update Cameras". | (A) The first rescan sends no request; camera 2 keeps its row, its tick and its failure line. After the second rescan, no request within 500 ms, then exactly one request: "Update Cameras" with `retry_camera_ids` `[cam2]` and only camera 2 in `camera_configs` (1.8, the reopen after an unplug, items 1, 2 and 9). (B) The untick sends the close of camera 2. After the rescan that finds it again, no request in 2 s, and camera 2 is unticked (item 6, [U Q1705]). The tick sends an open with no `retry_camera_ids`, and the page server, as the server, opens it because its device came back: no failure and no "Update Cameras" [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md). (C) A new page, camera 2 `dead` with no rescan: an untick, then a tick. | (C) The tick sends no `retry_camera_ids`; camera 2 shows as failed with "Click Update Cameras to retry." (no replug, 8.3 [cap], T-CAP-183); "Update Cameras" sends camera 2 in `retry_camera_ids` [U Q1078]. |
 | T-REQ-146 | ui-browser | The page `camera-list` with three cameras in a group. (A) The first live state already has `device_changes` 1 and `detected_changes` 0 (a camera came while no UI was connected). (B) The server is lost; a live state with `device_changes` 2 and `detected_changes` 1 comes after the reconnect. | (A) One `new_only` detection at once. (B) One `new_only` detection after the reconnect (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
-| T-REQ-160 | ui-browser | The harness page `camera-list` with 4 cameras that each have a 60 fps mode at their size (`can60` true), then with cameras that have none; each time the detected configs say 60 fps, as a saved config can. | The desired rate of each camera in the store is 30; the selector shows 30 fps as the choice; its 60 fps option is disabled; no text under the selector or in the tooltip of the selector names "60 fps mode" or "59.94"; a click on the disabled option leaves 30 fps (2.5, the note of 2026-12-08) [ADR-0XH1](../decisions/entries/0XH1-the-ui-offers-no-60-fps-for-now.md). |
-| T-REQ-147 | ui-unit | `rateChoice` for three selected cameras at 1280x720 with 60 fps: a `ready` camera, a `failed` camera whose detection kept its modes, and a new camera; then the same with the `failed` camera's `supportedModes` empty (what a rescan that dropped its modes gave). | 60 fps stays offered (`can60` true, no reason); with the empty modes, `can60` is false with "has no 60 fps mode": the reason why the server keeps the stored modes of a held camera [cap 7.6 item 13]. |
+| T-REQ-160 | - | Removed on 2026-12-18 with `rateChoice` and `OFFER_60` [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). T-REQ-263 replaces it. | - |
+| T-REQ-147 | - | Removed on 2026-12-18 with `rateChoice` and `OFFER_60` [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). T-REQ-263 replaces it. | - |
 | T-REQ-148 | ui-browser | As T-REQ-142 with no recording in the live state. (A) `device_changes` 1; the server answers the rescan with 409 (a start of a recording runs, and the UI does not know it yet); then a live state with the recording, twice; then a live state with no recording. (B) `device_changes` 2; the rescan gets 409 again; then the answer of a start request and the answer of a stop request, with no live state between them. | (A) and (B): after the 409, no second detection while the start runs or the recording runs (no 409 loop); exactly one detection with `new_only=true` after the stop, and no second one when it is answered (1.8, automatic rescan) (Q1062) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-149 | ui-unit | `deviceRowNote` for a device with `hung` and `needsDetect`, with `hung` only, with `needsDetect` only, and with neither. `selectedAfterDetect` with no group for a camera with `needsDetect` and no stored tick, with a stored tick, and with a tick of the list; with `hung` and a tick of the list; with neither and no stored tick. Prevents: a hung row that asks for a Detect that cannot help, and a default tick of a camera whose modes were not read. | `cameraHung`, `cameraHung`, `modesNotRead`, null. Unticked, unticked, ticked; unticked; ticked (1.8, automatic rescan) [U Q1159] [K9S3 1, 8]. |
 | T-REQ-150 | ui-browser | The page `camera-list` with three cameras in a group. `device_changes` 1; the rescan answers 200 with a new camera 4 that has `hung` and `needs_detect` and a new camera 5 with modes. Prevents: the other new cameras missing from the list, and a tick that opens a hung camera. | Cameras 4 and 5 are listed; no error line; row 4 says "This camera stopped responding. Unplug it and plug it in again, or restart SkellyCam." and not the `modesNotRead` line; its checkbox is disabled and unticked, with that text as its tooltip; a click on it sends no request; camera 5 can be ticked (1.8, automatic rescan) [U Q1155, Q1156, Q1159, Q1160]. |
 | T-REQ-151 | ui-browser | The page `camera-list` with no group. Detect answers with cameras 1 and 2 and camera 3 with `hung` (stored settings tick it); Connect. Then a rescan whose answer has no camera 3; then a rescan with camera 3, `needs_detect` and no `hung`. | Cameras 1 and 2 are ticked; camera 3 is listed unticked with its hung line and a disabled checkbox; the Connect request does not select camera 3. The second answer drops row 3; the third (camera 3 with `needs_detect` and no `hung`) gives a new row 3 with the `modesNotRead` line and an enabled checkbox, unticked; a second Connect does not select camera 3 (1.8, automatic rescan) [U Q1156, Q1159, Q1161] [K9S3 8]. |
 | T-REQ-152 | ui-unit | `detectQuery` of `AUTO_DETECT`, of a request with no flag, of `USER_DETECT` and of a request with `newOnly`. Prevents: the effect of an empty list reads a held camera, and a click that does not. | `''`, `''`, `'?user_act=true'`, `'?new_only=true'` (1.8) [31CX 1]. |
 | T-REQ-153 | ui-browser | The page `camera-list` with no group: a click on Detect; then `device_changes` 1 (a rescan). | The Detect request has `user_act=true`; the rescan request has `new_only=true` and no `user_act` (1.8) [31CX 1]. |
-| T-REQ-154 | fake | As T-REQ-32 (second case): one fake in `AUTO` whose check after its search fails at 60; a spy on `fall_back`. Prevents: the change of Q1168 stops the fall back of a camera that is only slow. | The watch starts the one fall back with no restart; the camera has its `rate_fallback` item and runs `ready` at 30 fps after three opens (2.4a items 3, 5) [ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md). |
+| T-REQ-154 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
 | T-REQ-155 | ui-unit | `ringNotClosedIds(warnings)`: no list; a list with no `ring_not_closed` item; a list with a `cameras_left_out` item and two `ring_not_closed` items that name `b`, then `a` and `b`. | null; null; `['b', 'a']`: the cameras of each `ring_not_closed` item, each one time, in order (1.8) [U Q1170] [[ADR-VV21](../decisions/entries/VV21-choices-of-the-ring-warning-and-bundled-font-lane.md), proposed]. |
 | T-REQ-156 | ui-browser | The page `camera-list` with three cameras in a group; an untick of camera 2, answered with one `ring_not_closed` item that names camera 2; then a tick of camera 2, answered with no warning; then an untick of camera 1; then the server is lost. (B) In a new page for each answer, the same warning; then Close All, answered with HTTP 500 (as the server answers after a ring failure) or with HTTP 200. | After the first answer, the warning line (`role="status"`) shows "Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory of its old frames. The camera is not affected. Restart SkellyCam to free that memory."; after the second answer, the line still shows it [U Q1174]; an untick of camera 1, answered with one item that names cameras 1 and 2, adds the sentence of camera 1 after it; a lost server empties the line. (B) With each answer of Close All, the line still shows the warning (1.8) [U Q1170] [[ADR-VV21](../decisions/entries/VV21-choices-of-the-ring-warning-and-bundled-font-lane.md), proposed]. |
 | T-REQ-157 | ui-browser | The harness build `dist-player-harness` and the page `camera-list`. | No built file holds `fonts.googleapis.com` or `fonts.gstatic.com`; the built renderer holds at least one `.woff2` file; the page has at least one FontFace of Inter, and each is `loaded`; no resource entry of the page (`performance.getEntriesByType('resource')`) goes to a font host (1.8) [U Q1171] [[ADR-VV21](../decisions/entries/VV21-choices-of-the-ring-warning-and-bundled-font-lane.md), proposed]. |
@@ -1854,19 +1938,19 @@ the text of a slow camera.
 | T-REQ-163 | unit | Step 3c, 1.3d. Gain range 0 to 255, step 1; the trials of phase 1 give the chosen -9 with `b_e` 45, and the longest kept value (-8) gives 90, so `walk_gain` is false [AP5N 11]. | No set of phase 2; the chosen gain is 0; `add_light` false (1.3d item 6: the rule of today, from the longest kept value, not from `b_e`). |
 | T-REQ-164 | unit | Step 3c, 1.3d. `walk_gain` true. (1) Brightness at the cap 60; (2) brightness at the cap 100. | (1) The chosen gain is the cap; `add_light` true. (2) The chosen gain is the cap; `add_light` false. Neither value is above the cap. |
 | T-REQ-165 | unit | Step 3c, 1.3d. Phase 2 with (1) a set error at the third gain value; (2) a read-back that differs; (3) no 10th frame within 5 s of the first gain set (a virtual clock). | `state` `done` with the exposure of phase 1; the last set holds that exposure and gain 0; `gain_reason` `set-failed`, `readback-differs`, `timed-out`; the warning `gain_search_failed` with the text of 1.5. |
-| T-REQ-166 | fake | Step 3c, 1.3d. One fake with a gain range, in `AUTO`, held exposure -8 and held gain 20; connect. | Step 5 of [cap 9.1] sets -8, then gain 20; the search sets gain 0 first; each gain trial takes the 10th frame after its set returned; at the end the live state holds `exposure`, `gain` and `exposure_found_at_fps`, and the status `exposure_search` has `gain` and `gain_trials`. A second fake whose search fails (each value slow) sets -8 and gain 20 again. |
+| T-REQ-166 | fake | Step 3c, 1.3d. One fake with a gain range, in `AUTO`, held exposure -8 and held gain 20; connect. | Step 5 of [cap 9.1] sets -8, then gain 20; the search sets gain 0 first; each gain trial takes the 10th frame after its set returned; at the end the live state holds `exposure`, `gain` and `exposure_found_at_fps`, and the status `exposure_search` has `gain` and `gain_trials`. A second fake whose search fails (each value slow) sets -8 and gain 20 again. **Changed on 2026-12-18 (1.8c):** the second fake ends `failed`, and the last set before its close is -8 and gain 20. |
 | T-REQ-167 | fake | Step 3c, 1.3d. A fake with a gain range whose set of the gain floor returns an error. Prevents: a gain failure that changes the exposure search. | The exposure sets and the choice are those of the same fake with no gain control; the warning `gain_search_failed`; `gain_reason` `set-failed`; no other gain set. A mutation target of the camera-safety review. |
 | T-REQ-168 | fake | Step 3c, 1.3d. A fake with a gain range in `MANUAL` -7, `gain: 4`; then a switch to `AUTO`; then a switch back to `MANUAL`. | `MANUAL`: no search, gain 4. `AUTO`: the search with gain runs. Back to `MANUAL` with the held values: one live set of the exposure, and no gain set, because the gain already equals the held value (as [cap 11.5.4] and T-CAP-283); no search. This reading is a choice of the agent (lane 3c-C2). |
-| T-REQ-169 | fake | Step 3c, 1.3d. As T-REQ-03 (the C922 pattern at 60 fps) with a gain range; then a fake whose search keeps no value at 60. | First: the result -7, then the gain walk; the check of [cap 10.2] runs after it. Second: the fall back of 2.4 as before; the text of `rate_fallback` has no gain. |
-| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. Added on 2026-12-09 [T34V 5]: focus streaming with status `auto: true`, value 30, and desired and applied focus null; the same with an applied focus 60 (changed on 2026-12-09 by the code review); status `auto: false` with a desired value of null, with `auto_supported` true, false and missing; a desired focus `'auto'`. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. Added: a slider at 30 with the text key `focusAuto` and no button "Auto"; with the applied focus 60, no text key `focusAuto`; a slider at the value of the status with the button "Auto" (only with `auto_supported` true; no button for false or missing) and no text "Auto"; a slider with the text key `focusAuto`. |
+| T-REQ-169 | fake | Step 3c, 1.3d. As T-REQ-03 (the C922 pattern at 60 fps) with a gain range; then a fake whose search keeps no value at 60. | First: the result -7, then the gain walk; the check of [cap 10.2] runs after it. Second: the camera is `failed`, `rate-low`, after its opening check (2.4). |
+| T-REQ-170 | ui-unit | Step 3c, 1.8. `controlRow` for focus and gain: absent; range `min` equal to `max`; streaming with no range; `settable: false`; not streaming; a recording; streaming with range 0 to 250, step 5 and a desired value of null; `AUTO` for gain with and with no held gain. Added on 2026-12-09 [T34V 5]: focus streaming with status `auto: true`, value 30, and desired and applied focus null; the same with an applied focus 60 (changed on 2026-12-09 by the code review); status `auto: false` with a desired value of null, with `auto_supported` true, false and missing; a desired focus `'auto'`. | The text keys `noFocusControl`, `noGainControl`, `fixedFocus`, `noControlRange` and `controlNotSettable` (each with the value of the status); the disabled reasons `controlNeedsOpenCamera` and `stopRecordingFirst`; a slider with 0, 250, 5 and the value of the status; for gain in `AUTO` the text `gainAutoValue` or `gainAutoNoValue` and no slider. Added: a slider at 30 with the text key `focusAuto` and no button "Auto"; with the applied focus 60, no text key `focusAuto`; a slider at the value of the status with the button "Auto" (only with `auto_supported` true; no button for false or missing) and no text "Auto"; a slider with the text key `focusAuto`. **Changed on 2026-12-18 (1.8c):** gain has no row out of `MANUAL`, and the note and the button "Auto" of focus are gone; `focusMode` gives `CAMERA` or `MANUAL`. |
 | T-REQ-171 | ui-unit | Step 3c, 1.8. `areConfigsEqual` with a desired `focus` or `gain` of null against an actual 30; a desired 40 against 30; a desired gain 10 in `AUTO` against 32; a desired focus `'auto'` against an actual null and against 30 (added on 2026-12-09). | Equal, not equal, equal; not equal, not equal [T34V 5]. |
 | T-REQ-172 | ui-unit | Step 3c, 1.8. `copyHeldValues` with a done search that holds -8 and gain 32; `configCopiedToAll` from a camera with focus 120 and gain 8. | The desired config gets -8, the found rate and gain 32; the other cameras keep their own `focus` and `gain`. |
 | T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. Added on 2026-12-09 [T34V 6]: a stored entry with `focus: 120` and no `focusRule`; a stored entry with `focus: 120` and `focusRule: 2`; persist a desired focus `'auto'`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. Added: the first loads with `focus: null`; the second keeps 120; the persisted entry has `focus: null` and `focusRule: 2`. |
-| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; hold the right arrow key on the focus slider for 18 steps (to 120), then release it (changed on 2026-12-09, 1.8a). Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a new live state and a click on the button "Auto"; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; one apply request goes, at the release, and it holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"`; the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording to change camera settings" [U Q1435]. |
-| T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". |
-| T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the message "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
+| T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; hold the right arrow key on the focus slider for 18 steps (to 120), then release it (changed on 2026-12-09, 1.8a). Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a new live state and a click on the button "Auto"; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; one apply request goes, at the release, and it holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"`; the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording to change camera settings" [U Q1435]. **Changed on 2026-12-18 (1.8c):** the list "Focus" has "Camera decides" in place of the text and the button "Auto". With `auto_supported` false, the list does not offer it. |
+| T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". **Changed on 2026-12-18 (1.8c):** in `AUTO` the row "Gain" shows the value with no slider. |
+| T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the message "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. **Changed on 2026-12-18 (1.8c):** the texts are "Could not set the focus." and "Could not set the gain." |
 | T-REQ-177 | ui-unit | Step 3c, 1.8 ([AP5N 7]). Persist and load the settings of a camera with `focus: 120` and `gain: 8`; build the connect request. | The loaded desired config holds 120 and 8, and the connect request sends them for that camera. |
-| T-REQ-178 | fake | Step 3c, 1.3d item 8. A fake with a gain range, gain read 20 before the search, `AUTO` with held exposure -8 and held gain 20; (1) each exposure value is slow (phase 1 `no-value-kept-rate`); (2) phase 1 passes the limit of 20 s (`timed-out`, a virtual clock). Prevents: a camera left dark at the gain floor. | The search sets gain 0 first; after the failure the last set holds -8 and gain 20 (`gain_before`); the warning `exposure_search_failed`; the status gives gain 20. A mutation target of the camera-safety review. |
+| T-REQ-178 | fake | Step 3c, 1.3d item 8. A fake with a gain range, gain read 20 before the search, `AUTO` with held exposure -8 and held gain 20; (1) each exposure value is slow (phase 1 `no-value-kept-rate`); (2) phase 1 passes the limit of 20 s (`timed-out`, a virtual clock). Prevents: a camera left dark at the gain floor. | The search sets gain 0 first; after the failure the last set holds -8 and gain 20 (`gain_before`); the warning `exposure_search_failed`; the status gives gain 20. A mutation target of the camera-safety review. **Changed on 2026-12-18 (1.8c):** the camera then ends `failed`, because each value is slow. The last set before its close is the held set. |
 | T-REQ-179 | fake | Step 3c, 1.3d item 8. As T-REQ-178 with a good phase 1, but the last set of the search returns an error. | The camera gets the held exposure -8 and gain 20 again; the warning `exposure_search_failed`; the gain is not left at 0. A mutation target of the camera-safety review. |
 | T-REQ-180 | unit | Step 3c, 1.3d item 5. The last set of the search reads back the chosen exposure and a gain 4 away from the chosen gain. | `state` `done` with the chosen exposure; `gain_reason` `readback-differs`; the warning `gain_search_failed`; the config holds the gain of the read-back. |
 | T-REQ-181 | ui-unit | Step 3c, 1.8. The connect request of stored settings with `focus: 300` for a camera whose status gives focus 0 to 250, step 5, and with `gain: 8` for a camera whose status gives gain absent. | The request sends `focus: 250` and `gain: null`. |
@@ -1875,30 +1959,30 @@ the text of a slow camera.
 | T-REQ-184 | fake | Step 3c, 1.3d item 5, through the loop. The last set of the walk of T-REQ-166 reads back the chosen exposure and another gain. | No set after it; `state` `done` with the chosen exposure; `gain_reason` `readback-differs`; the camera and the config hold the gain of the read-back; the warning `gain_search_failed` gives that gain. A mutation target of the camera-safety review. |
 | T-REQ-185 | fake | Step 3c, 1.3d item 8, through the loop. The last set of the walk of T-REQ-166 reads back another exposure. | The search fails with `readback-differs`; the held set (the held exposure and `gain_before`) follows; the camera and the config hold them; the warning `exposure_search_failed`. A mutation target of the camera-safety review. |
 | T-REQ-186 | fake | Step 3c, 1.3d items 1 and 8, 1.5. After a search, the camera moves its gain, and the read of the controls gives the new gain. The button starts a search whose gain floor returns an error. | The last set holds `gain_before`, the gain of the read; the config holds that gain, not the gain of the config before the search; the response of the button and the status have the warning `gain_search_failed`. |
-| T-REQ-187 | fake | Step 3c, 1.3d item 8. A search that fails, and whose held set fails too: (1) the set reads back another gain; (2) the set returns an error. | No retry. (1) The config and the status hold the values of the read-back, and the text of `exposure_search_failed` names them. (2) The text says that the camera did not confirm the held values; the config holds the held values. |
-| T-REQ-188 | ui-unit | Added on 2026-12-09, 1.8 [T34V 5]. A desired focus `'auto'` through `clampControls` with a focus range 0 to 250, step 5; `withControlRanges` with that range, with focus absent and with `settable: false`; `keepControls` with an answer of `focus: null` and with an answer with no `focus` key; `controlRow` with status `auto: false`, value 60; then the sequence: set desired `'auto'`, fit the desired config to a new live state (`clampControls`), build the apply request. | `'auto'` each time (never `NaN`, never a number); `keepControls` gives null, then `'auto'`; `controlRow` gives a slider at 60 with the text key `focusAuto`; the request of the sequence holds `focus: "auto"`. |
+| T-REQ-187 | fake | Step 3c, 1.3d item 8. A search that fails, and whose held set fails too: (1) the set reads back another gain; (2) the set returns an error. | No retry. (1) The config and the status hold the values of the read-back, and the text of `exposure_search_failed` names them. (2) The text says that the camera did not confirm the held values; the config holds the held values. **Changed on 2026-12-18 (1.8c):** the camera then ends `failed`. The status, not a later config, holds the values. |
+| T-REQ-188 | ui-unit | Added on 2026-12-09, 1.8 [T34V 5]. A desired focus `'auto'` through `clampControls` with a focus range 0 to 250, step 5; `withControlRanges` with that range, with focus absent and with `settable: false`; `keepControls` with an answer of `focus: null` and with an answer with no `focus` key; `controlRow` with status `auto: false`, value 60; then the sequence: set desired `'auto'`, fit the desired config to a new live state (`clampControls`), build the apply request. | `'auto'` each time (never `NaN`, never a number); `keepControls` gives null, then `'auto'`; `controlRow` gives a slider at 60 with the text key `focusAuto`; the request of the sequence holds `focus: "auto"`. **Changed on 2026-12-18 (1.8c):** `focusMode` gives `CAMERA` for the desired `'auto'`, in place of the text key `focusAuto`. |
 | T-REQ-189 | ui-unit | Added on 2026-12-09, 1.8a [U Q1433]. `settingsRequest(cameras, applied, ids, differs)`: (a) camera a `ready`, desired rotation 1, applied rotation -1, `ids` [a]; (b) as (a) with the desired config equal to the applied config; (c) as (a) with camera a `failed`, `dead`, not in `applied`, and `available`; (d) as (a) with camera a `starting`, `waiting` and `adjusting`; (e) as (a) with camera a `checking`, `too_slow` and `recording`; (f) no `ids`, four cameras: a `ready` with a difference, b `ready` with none, c `failed` with a difference, d `adjusting` with a difference. | (a) `{a: desired of a}`; (b) null; (c) null for each; (d) null for each; (e) `{a: ...}` for each; (f) only `{a: ...}`: one object for one request. |
 | T-REQ-190 | ui-unit | Added on 2026-12-09, 1.8a and 1.8b items 1 and 2 [U Q1434, Q1435]. `settingsLock(camera, recording, loading, applyingIds)` for each row of the lock table and for each pair of rows; the English texts of the keys. | Recording gives `stopRecordingToChangeSettings` over each other row; a request that holds the camera gives `applyingSettings`, another request or a detection gives `otherCameraChangeRuns`; `starting` and `waiting` give `cameraOpening`; `adjusting` gives `settingExposure`; `ready`, `checking`, `too_slow` and no state give null. The texts are, to the character: "Stop the recording to change camera settings", "Applying…", "Another camera change runs. Wait for it to end.", "Reset", "Reset this camera to the default settings", "Reset all cameras to the default settings", "Reset all cameras to the default settings?". `en-english.json` has no key `clearCameraSettings`. |
 | T-REQ-191 | ui-unit | Added on 2026-12-09, 1.8a [U Q1436]. `resetConfig(defaults, current, focusStatus)` with a current config at 60 fps, unticked (`use_this_camera` false), rotation 1, 640 x 480, `MANUAL` -9, focus 120, gain 8; the focus status `{auto: false, auto_supported: true}`, `{auto: false}`, `{auto: true, auto_supported: true}` and none. | The defaults with framerate 60 and `use_this_camera` false; `focus` is `'auto'` only for the first status, else null; `gain` is null; rotation -1, 1280 x 720, `AUTO` -7, `exposure_found_at_fps` null. |
 | T-REQ-192 | ui-unit | Added on 2026-12-09, 1.8a [U Q1435]. The source of `CameraGridSettingsModal.tsx`. | It does not call `requestGuardedAction` and does not import `RecordingGuardProvider`; it has no text "Clear"; it does not dispatch `camerasConnectOrUpdate` itself (only the thunks of 1.8a send). |
 | T-REQ-193 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b items 1 and 3 [U Q1434]. The page `camera-list`, two cameras in a group, `ready`, camera 0 in `MANUAL` with a gain range 0 to 255; the apply route answers only when the test releases it. (A) In the box of camera 0, a mouse drag of the gain slider through five positions, then the release. (B) While that request is held: the box of camera 0, then the box of camera 1. (C) The release of the answer. (D) In the box of camera 0, the number of "Change exposure": type -9, wait 1 s, then Enter. | (A) No request during the drag; one request after the release, with only camera 0 and the gain of the last position, and no `retry_camera_ids`. (B) In the box of camera 0 the gain slider and the rotate segments are disabled, and the line is "Applying…"; "Update Settings" is disabled; in the box of camera 1 the controls are disabled, and the line is "Another camera change runs. Wait for it to end.". (C) The controls are enabled; no other request went. (D) No request before Enter; then one request with only camera 0 and `exposure` -9. |
-| T-REQ-194 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 2 [U Q1433, Q1437, Q1438]. The page `camera-list`, three cameras. (A) No group: in the box of camera 0, a pick of the rotation 90°. (B) A group of cameras 0 and 1, `ready`: in the box of camera 0, a pick of 640 × 480; the answer is held; then released; then a live state with camera 0 `starting`; then `ready`. (C) A group of cameras 0 and 1 with camera 1 `failed`: in the box of camera 1, a pick of the rotation 90°. | (A) No request; the desired config of camera 0 holds rotation 0 (90°); Connect sends it. (B) One request with only camera 0 at 640 x 480; while it is held and while camera 0 is `starting` the list button of the resolution is disabled (the line "Applying…", then "Opening…"); at `ready` it is enabled; no second request. (C) No request; the desired config of camera 1 holds rotation 0; "Update Cameras" sends it with `retry_camera_ids` [cam1]. |
-| T-REQ-195 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 5. The page `camera-list`, two cameras in a group, `ready`, rotation none. (A) In the box of camera 0, a pick of the rotation 90°; the server answers HTTP 409. (B) The same with the pick of the resolution 640 x 480 from the list. | (A) The error line of the list shows the text of the answer; the desired config of camera 0 goes back to rotation -1, and the segment "0°" is active; no other request goes within 1.5 s; the controls are enabled. (B) The request holds 640 x 480 for camera 0 and the list shows 640 × 480 while it is held; after the 409 the error line shows, the desired resolution and the shown item are the applied ones, the list is enabled, and no other request goes within 1.5 s. |
+| T-REQ-194 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 2 [U Q1433, Q1437, Q1438]. The page `camera-list`, three cameras. (A) No group: in the box of camera 0, a pick of the rotation 90°. (B) A group of cameras 0 and 1, `ready`: in the box of camera 0, a pick of 1280 × 720 (since 2026-12-18); the answer is held; then released; then a live state with camera 0 `starting`; then `ready`. (C) A group of cameras 0 and 1 with camera 1 `failed`: in the box of camera 1, a pick of the rotation 90°. | (A) No request; the desired config of camera 0 holds rotation 0 (90°); Connect sends it. (B) One request with only camera 0 at 1280 x 720; while it is held and while camera 0 is `starting` the list button of the resolution is disabled (the line "Applying…", then "Opening…"); at `ready` it is enabled; no second request. (C) No request; the desired config of camera 1 holds rotation 0; "Update Cameras" sends it with `retry_camera_ids` [cam1]. |
+| T-REQ-195 | ui-browser | Added on 2026-12-09, 1.8a and 1.8b item 5. The page `camera-list`, two cameras in a group, `ready`, rotation none. (A) In the box of camera 0, a pick of the rotation 90°; the server answers HTTP 409. (B) The same with the pick of the resolution 1280 x 720 from the list (since 2026-12-18). | (A) The error line of the list shows the text of the answer; the desired config of camera 0 goes back to rotation -1, and the segment "0°" is active; no other request goes within 1.5 s; the controls are enabled. (B) The request holds 1280 x 720 for camera 0 and the list shows 1280 × 720 while it is held; after the 409 the error line shows, the desired resolution and the shown item are the applied ones, the list is enabled, and no other request goes within 1.5 s. |
 | T-REQ-196 | ui-browser | Added on 2026-12-09, 1.8a [U Q1435]. The page `camera-list`, two cameras in a group, camera 0 in `AUTO`; a live state with a recording. The box of camera 0; a forced click on a rotate segment. | The line of the box is "Stop the recording to change camera settings"; the rotate segments, the list buttons, "Copy to 1 other", "Update Settings", "Reset", "Reset all cameras to the default settings" and "Search again" are disabled; the forced click sends no request and shows no box "Recording in Progress". |
-| T-REQ-197 | ui-browser | Added on 2026-12-09, 1.8a [U Q1436]. The page `camera-list`, three cameras; cameras 0 and 1 in a group, `ready`, each at rotation 1, camera 0 with focus 120 and a status with focus `auto: false`, `auto_supported: true`; camera 2 unticked, rotation 1. (A) "Reset" in the box of camera 0, then the release of the answer. (B) "Reset all cameras to the default settings", then "Cancel". (C) Again, then "Reset". | (A) No question; one request with only camera 0: rotation -1, 1280 x 720, `AUTO`, `focus: "auto"`, frame rate 30. (B) The question "Reset all cameras to the default settings?" shows; "Cancel" sends nothing. (C) One request with only camera 1 (camera 0 has its defaults already); the desired config of camera 2 has rotation -1 and camera 2 stays unticked; the ticks of cameras 0 and 1 stay; the stored settings of each camera hold rotation -1. |
-| T-REQ-198 | ui-browser | Added on 2026-12-09, 1.8a [U Q1433]. The page `camera-list`, three cameras in a group, `ready`; camera 0 at rotation 1 (applied); camera 2 `failed`. "Copy to 2 others" in the box of camera 0, then "Update Settings", then the release of the answer. | The copy sends no request; "Update Settings" is enabled after it and disabled before it; its one request holds only camera 1 with rotation 1 (camera 0 has no difference; camera 2 does not stream); the desired config of camera 2 keeps rotation 1; after the answer and the next live state "Update Settings" is disabled. |
+| T-REQ-197 | ui-browser | Added on 2026-12-09, 1.8a [U Q1436]. The page `camera-list`, three cameras; cameras 0 and 1 in a group, `ready`, each at rotation 1, camera 0 with focus 120 and a status with focus `auto: false`, `auto_supported: true`; camera 2 unticked, rotation 1. (A) "Reset" in the box of camera 0, then the release of the answer. (B) "Reset all cameras to the default settings", then "Cancel". (C) Again, then "Reset". | (A) No question; one request with only camera 0: rotation -1, the size of "Auto" (2.5), `AUTO`, `focus: "auto"`, frame rate 30. (B) The question "Reset all cameras to the default settings?" shows; "Cancel" sends nothing. (C) One request with only camera 1 (camera 0 has its defaults already); the desired config of camera 2 has rotation -1 and camera 2 stays unticked; the ticks of cameras 0 and 1 stay; the stored settings of each camera hold rotation -1. |
+| T-REQ-198 | ui-browser | Added on 2026-12-09, 1.8a [U Q1433]. The page `camera-list`, three cameras in a group, `ready`; camera 0 at rotation 1 (applied); camera 2 `failed`. "Copy to 2 others" in the box of camera 0, then "Update Settings", then the release of the answer. | The copy sends no request; "Update Settings" is enabled after it and disabled before it; its one request holds only camera 1 with rotation 1 (camera 0 has no difference; camera 2 does not stream); the desired config of camera 2 keeps rotation 1; after the answer and the next live state "Update Settings" is disabled. **Changed on 2026-12-18 (1.8c):** the click on "Copy to 2 others" sends the one request at once. The box has no button "Update Settings". |
 | T-REQ-199 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [SW0V 2]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -3 (outside -13 to -5). In the box of camera 0, the number of "Change exposure": focus, then Enter; then focus again, then the blur of the field. | The field shows -5; no request goes after the Enter or after the blur. |
 | T-REQ-200 | ui-browser | Added on 2026-12-09 (fix round), 1.8b item 1 [U Q1435]. The page `camera-list`, two cameras in a group. The thunk `applyCameraSettings` dispatched directly (no control): (A) during a recording, with a difference of camera 0, with `ids` [cam0] and with no `ids`; (B) after the recording, a difference of camera 0 sent and held, then a difference of camera 1, with `ids` [cam1] and with no `ids`. | (A) No request. (B) One request (camera 0) only; after its release no other request goes. |
 | T-REQ-201 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [SW0V 16]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; then the loss of the server connection; then a pick of 90° again (no group now); then the held answer is released with HTTP 409. | After the loss: `loading` is 0, the line of the box is empty, and the desired config of camera 0 has rotation -1 again. The second pick sends nothing and puts rotation 0 into the desired config. The late 409 does not change it back. One request went in all. |
-| T-REQ-202 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1434]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -7. In the box of camera 0, "Change exposure": a click of plus; the answer is held, then released, then the next live state; a click of minus, held; a forced click of plus while it is held. | The plus sends one request with `exposure` -6; the minus sends one request with `exposure` -7; while a request is held the plus button is disabled, and the forced click sends nothing. Two requests in all. |
-| T-REQ-203 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1457]. The page `camera-list`, two cameras in a group, `ready`, both in `MANUAL`; camera 0 at 640 x 480, camera 1 at 1280 x 720 with a gain range 0 to 255. (A) In the box of camera 0, "Copy to 1 other", then Escape. (B) In the box of camera 1, a key ArrowRight on the gain slider. (C) After the answer and the next live state: in the box of camera 0, "Copy to 1 other", "Update Settings", the release of the answer, then Escape. | (A) No request; after the close the desired config of camera 1 has 1280 x 720 again, also in the stored settings. (B) One request with only camera 1, at 1280 x 720, with `gain` 1. (C) One request with only camera 1 at 640 x 480; after the close the desired config of camera 1 keeps 640 x 480. Three requests in all. |
+| T-REQ-202 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1434]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -7. In the box of camera 0, "Change exposure": a click of plus; the answer is held, then released, then the next live state; a click of minus, held; a forced click of plus while it is held. | The plus sends one request with `exposure` -6; the minus sends one request with `exposure` -7; while a request is held the plus button is disabled, and the forced click sends nothing. Two requests in all. **Changed on 2026-12-18 (1.8c):** removed, because the buttons minus and plus are gone. T-REQ-241 tests a typed value. |
+| T-REQ-203 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1457]. The page `camera-list`, two cameras in a group, `ready`, both in `MANUAL`; camera 0 at 640 x 480, camera 1 at 1280 x 720 with a gain range 0 to 255. (A) In the box of camera 0, "Copy to 1 other", then Escape. (B) In the box of camera 1, a key ArrowRight on the gain slider. (C) After the answer and the next live state: in the box of camera 0, "Copy to 1 other", "Update Settings", the release of the answer, then Escape. | (A) No request; after the close the desired config of camera 1 has 1280 x 720 again, also in the stored settings. (B) One request with only camera 1, at 1280 x 720, with `gain` 1. (C) One request with only camera 1 at 640 x 480; after the close the desired config of camera 1 keeps 640 x 480. Three requests in all. **Changed on 2026-12-18 (1.8c):** removed, because a copy applies at once. |
 | T-REQ-204 | ui-browser | Added on 2026-12-09 (review fix), 1.8a [SW0V 16, ADR-KK0S]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; the loss of the server connection; a new live group; a pick of 180°, also held. Then the first answer is released, once with HTTP 200 and once (a new run) with HTTP 409. | After the late first answer: `loading` is still 1, the line of the box says "Applying…", the segment 180° is disabled, and the error line of the list shows no text of the old answer. After the release of the second answer `loading` is 0. |
 | T-REQ-205 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [ADR-B07E]. The page `camera-list`, four cameras, camera 3 unticked, a group of cameras 0 to 2 with `device_changes` 0 and `detected_changes` 0; `showList` unmounts and mounts the list. (A) A tick of camera 3 (held) and an untick of camera 2 (it waits); hide; the release of the answer. (B) A tick of camera 3 answered with HTTP 409; hide; a live state. (C) Hide; live states with `device_changes` 1, then 2. (D) Hide; the loss of the server connection; a live state with `device_changes` 0 and `detected_changes` null. (E) Hide; a Detect of the user whose answer no longer lists camera 1. Then each case shows the list. | No apply request and no detection while the list is hidden, other than the Detect of (E). After the show: (A) one request, the close of camera 2; (B) one request, the open of camera 3 again; (C) and (D) one rescan with `new_only=true`; (E) no request: camera 1 is a ticked camera of the group, so it keeps its row and its tick (changed on 2026-12-16 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)). Nothing more. |
 | T-REQ-206 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [13D4 17] [ADR-B07E]. The page `camera-list`, as T-REQ-205. A tick of camera 3 (held) and an untick of camera 2 (it waits); a live state with `device_changes` 1; the release of the first answer, then of the second. | No rescan while a request runs. After the first answer, the close of camera 2 goes first. The rescan goes only after the second answer. |
 | T-REQ-207 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [13D4 20] [ADR-B07E]. The page `camera-list`, four cameras, a group of cameras 0 to 2 that records, `device_changes` 0, then 1. A live state ends the recording; the rescan answers HTTP 500; then the answer of a stop request. | One rescan only: the stop answer, which sets only `deviceChangesSeen` to null, does not send the failed rescan again. |
 | T-REQ-208 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [G2, B14]. The page `camera-list`, two cameras; the tool bar of the collapsed sidebar (`CollapsedToolbar` of `LeftSidePanelContent.tsx`) with a camera that streams. Live states: each camera `ready`; camera 1 `adjusting`; camera 1 `adjusting` during a recording; each camera `ready`. | The record button is enabled, disabled, enabled (a stop is always possible) and enabled, as the record button of the recording panel. |
 | T-REQ-209 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR17), 1.8 [ADR-32PN]. The page `preview` with `requests`: the overlay of the camera page and the camera list, an empty list, the provider connected to `ui_server.py` with no camera; each Detect answers no camera. 1.5 s of live states after the first Detect. | One Detect in all, with no `user_act`. |
-| T-REQ-210 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list` with no camera; stored settings of camera 0 with `MANUAL`, `exposure` -5 and rotation 1. A live state with a group of camera 0 whose status has a `rate_fallback` warning; then a Detect that lists camera 0. | The desired config of camera 0 and its stored settings keep `MANUAL`, -5 and rotation 1. |
+| T-REQ-210 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list` with no camera; stored settings of camera 0 with `MANUAL`, `exposure` -5 and rotation 1. A live state with a group of camera 0 whose applied config has another exposure; then a Detect that lists camera 0. | The desired config of camera 0 and its stored settings keep `MANUAL`, -5 and rotation 1. |
 | T-REQ-211 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a, 1.5 [ADR-32PN]. The page `camera-list`, two cameras; camera 0 set to `MANUAL`; then the answer of an exposure search with `done` for camera 0 and a config equal to its desired config in `AUTO`. | The desired config and the stored settings of camera 0 hold `AUTO`. |
 | T-REQ-212 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list`, three cameras, a group of cameras 0 and 1. In turn: an untick of camera 2; a change of rotation of camera 0; its apply answered with HTTP 409; a Detect that no longer lists camera 2; a desired focus 300 of camera 1 and a live state with a focus range 0 to 250. Then, in a new page, camera 0 stored unticked before the first Detect, and a tick of it. | After each step the stored settings equal `buildPersistedEntry` of each row of the list: camera 2 unticked; rotation -1 again after the refusal; no entry of camera 2 after the Detect; focus 250; camera 0 of the new page stored ticked. |
 | T-REQ-213 | ui-browser | Added on 2026-12-16 (lane `ui-store`, part 2), 1.8 [ADR-32PN]. The page `camera-list`, four cameras, a group of cameras 0 to 2, the applies held. A tick of camera 3; while its request runs, an untick and a tick of camera 1; the answer released; then a live state with cameras 0, 2 and 3. | One request went in all: the open of camera 3. The untick and the tick of camera 1 leave nothing that waits, so the live state that leaves camera 1 out sends no open. |
@@ -1908,11 +1992,9 @@ the text of a slow camera.
 ### 2.1 The rule
 
 - The camera list has one frame rate choice for all cameras, at the top [F1].
-- It offers 30 fps and 60 fps (the UI offers only 30 fps since 2026-12-08: 2.5). Nothing below 30 fps is offered [F3], and no size below the size
-  floor (640 wide and 360 high, [`windows-capture.md`](windows-capture.md) 22.2, Q887 to Q889); 29.97 fps counts as 30 (2.6,
-  item 8 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)). A rate above 60 fps is not offered [A14].
-- The group runs at 60 fps only when each selected camera passed a real 60 fps rate check. Else the
-  group runs at 30 fps, and the camera list says which camera could not [F2].
+- It offers each rate of 30 fps or more that a connected camera has at 1280x720 or more (2.5) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). Nothing below
+  30 fps is offered [F3].
+- A camera that cannot hold the rate fails at its open. The other cameras run at the rate (2.4).
 - A change of the rate is refused during a take [F4].
 
 ### 2.2 Where the value lives
@@ -1938,166 +2020,53 @@ the text of a slow camera.
 
 ### 2.4 The real 60 fps check and the fall back
 
-**Note (2026-12-08).** Rule 10 of [ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md) replaces this fall back: a camera that cannot hold 60 fps fails, and the
-other cameras run at 60 fps. That rule is decided, not built. For now the 60 fps lane only keeps 60 fps off in the
-UI (the note of 2.5, [ADR-JHK0](../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md) rule 8). The change of rule 10 is its own lane with a design review (rule 7 of ADR-JHK0
-replaces the place of that lane in rule 11 of ADR-YR30). Until then, the fall back of this section stays, with
-[cert 5.3] and T-CERT-58.
+This heading and the heading of 2.4a keep their old names, because decided entries link to them. Since 2026-12-18 there is
+no fall back to 30 fps [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). It builds rule 10 of
+[ADR-YR30](../decisions/entries/YR30-decisions-of-the-user-after-the-design-review-of-the-phase-7-spec-q1293-to-q1304.md).
 
-This section is the one definition of the fall back to 30 fps. [ux 4.5] and [cert 8.2, 5.3] point
-to it. In short:
+1. **Each rate has the same rules.** The rules of 1.3b and 1.8c item 2 hold at 30 fps and at each higher rate.
+2. **A camera that cannot hold the rate fails.** It gets the stage `rate check` and the code `rate-low` or `rate-high`. A
+   camera with no mode at the rate gets the stage `set mode`. The other cameras run at the rate of the request.
+3. **The server never changes the rate of a request.** The warning kind `rate_fallback` does not exist.
+4. **The opening check.** It is the check of [cap 10.2] after the search of an open (1.3b). It judges the camera at more
+   than 3 % below or above the mode rate. A camera outside the limit becomes `failed`.
+   - A live change of exposure or gain stops the check when the change goes to the control thread. The check starts again
+     when the change has its answer, also when the camera refused the change. The check is then still the opening check.
+   - While such a change has no answer, no check runs. The new check counts only frames that come after the answer. Thus a
+     camera never fails for a setting that it no longer has [ADR-G4C0](../decisions/entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md).
+   - A request of the user that comes before the check decides stops the check too: the change runs first.
+   - "Search again", the button and a change to `AUTO` start a new search. The check after that search is still the
+     opening check.
+   - A change of focus, rotation, name or number does not stop the check.
+   - The opening check ends when it gives a result, or at a new open.
+5. **After the opening check**, a check of a live change gives `ready` or `too_slow`. The camera stays open. During a
+   recording, a slow camera stops ([cap 10.3]) [ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md).
 
-1. When: the group rate of the request is 60 fps, and one selected camera fails at 60 fps: a camera in
-   `MANUAL` (or with no working exposure control) at the stage `set mode` or `rate check`; a camera
-   in `AUTO` whose search finds no value that holds 60 fps [H4]; or a camera in `AUTO` whose check
-   after its search fails [B7]. The last case is decided by [F2] and [Q10]: the group runs at 60 fps
-   only when each selected camera passes a real 60 fps rate check, and the server falls the group
-   back to 30 fps one time [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
-2. What: the main process applies the configs from before the request, at 30 fps, to each selected
-   camera, one time for the group. Each camera reopens at 30 fps, and each camera in `AUTO` searches
-   again.
-3. What a client sees: no camera stays `failed` for that failure, and `camera_failures` does not hold
-   it. The configs are at 30 fps, and one `rate_fallback` item names each camera that failed at
-   60 fps: in the apply response for a failure at the start-up, else in the status `warnings` of the
-   live state [B17]. Thus a client that asked for 60 fps reads `framerate` 30 and the
-   `rate_fallback` item, not a `rate-low` failure. The time limits of a client that waits are in
-   1.3b: 25 s from the apply response, and 45 s more after the `rate_fallback` item appears (30 s and 50 s with
-   the gain phase of 1.3d).
-4. No fall back: a failure at another stage (`open`, for example), a request at 30 fps, or a second
-   failure at 30 fps (that camera stays `failed`).
+### The exposure limit
 
-The detail:
+- The longest exposure of a rate is the largest whole value `v` with `2^v` not longer than one frame, and not more than -5
+  (`longest_exposure` in `exposure_search.py`). It is -5 at 29.97 and 30 fps, -6 at 59.94 and 60, -7 at 80, 100 and 120, and
+  -8 at 150 and 200.
+- The search tries no longer value (1.3 item 1). A camera in `AUTO` opens at the nearest search value (1.3a).
+- A `MANUAL` value above the limit becomes the limit, with the warning `exposure_clamped` (1.1). The main process uses the rate
+  of the config. With the rate "auto" (-1 or 0) it uses the rate of the camera in the group, else the limit is -5.
 
-- When the user picks 60 fps while cameras stream, the UI sends the apply request at once. When no
-  camera streams, the UI keeps the choice, and the next connect sends it.
-- For a camera in `MANUAL`, the check is the start-up rate check of [cap 10.1] at 60 fps, over the
-  warm-up frames 6 to 90 of each camera, with the exposure of its config. No other probe runs [A16].
-- For a camera in `AUTO`, the check at 60 fps is its search at 60 fps and the check of [cap 10.2]
-  after it (1.3b) [G1].
-- The fall back [Q10]: when the group rate of a request is 60 fps, the main process applies the
-  configs from before the request to each selected camera [A17] in these cases:
-  - a selected camera fails at the stage `set mode` or `rate check` [A17];
-  - the search of a camera in `AUTO` finds no value that keeps 60 fps [H4]. The fall back then starts
-    at once, with no check of that camera;
-  - the check of [cap 10.2] after the search of a camera in `AUTO` fails [B7], decided by [F2] and
-    [Q10] (item 1 above). The fall back then starts when the check fails.
+### Times of an open
 
-  For a new group, the configs from before the request are the configs of the request with
-  `framerate` 30. Each camera then reopens at 30 fps (`failed` cameras by "apply again" [cap 8.3]),
-  with its held value. Each camera in `AUTO` searches again at 30 fps (1.2 item 1) [G1].
-- The fall back runs one time. A camera that also fails at 30 fps stays `failed`.
-- A failure at another stage (`open`, for example "in use by another program") gives no fall back.
-  That camera is `failed`, and the others run at 60 fps [A17].
-- The fall back runs in the main process. It is one fall back for the group: a second camera that
-  fails at 60 fps does not start a second one [H4].
-- A fall back at the start-up (a camera in `MANUAL`, stage `set mode` or `rate check`) comes before
-  the apply answers. A fall back that the search of a camera in `AUTO` starts comes after the apply
-  has answered [H1]. It runs with no new request. Its `rate_fallback` items go into the status
-  `warnings` of each camera that failed at 60 fps, and the configs at 30 fps go into the live state
-  (1.3b) [B17].
-- The result has the configs at 30 fps and one warning item of the kind `rate_fallback` for each
-  camera that failed at 60 fps: in the apply response for a fall back at the start-up, else in the
-  live state:
-  `The group runs at 30 fps. Camera a1b2 measured 29.66 fps in its 60 fps mode at exposure -7.`
-  The UI shows it with the label form, for example `Camera 2 · Razer Kiyo Pro measured ...` (1.8).
-  `camera_failures` does not hold these failures, because the cameras run again.
-- For a camera in `AUTO` whose search found no value, the measured rate and the exposure of the text
-  are those of the trial with the highest measured rate [B7].
-- The extra sentence of the earlier draft for a value found at another rate goes [B9]: a camera in
-  `AUTO` searches at each rate (1.3a) [G1].
-- Measured: the Kiyo Pro gave 29.7 to 30.4 fps in its 60 fps mode at each exposure from -7 to -10
-  [M `research/usb_cameras/docs/free_run_log_20261120.md` §9]. Thus a group with the Kiyo Pro falls
-  back to 30 fps.
-
-The cost: each camera closes (272 to 1,122 ms [cap 6.9]), opens (about 0.9 s on the Kiyo Pro, same
-file), and counts 90 warm-up frames (1.5 s at 60 fps). That is about 3 to 4 s for a group in
-`MANUAL`. A fall back adds about 5 s more (warm-up of 3 s at 30 fps). The worst case is about 9 s.
-
-With cameras in `AUTO`, each open also has a search and a check (1.3b) [G1]:
-
-- At 60 fps: about 5.3 s of search and 1.3 s of check, so about 10 s in total. A camera that is slow
-  at each value but one (the C922 pattern of 1.3 item 3) takes about 0.85 s for each slow value, so
-  about 7 s of search.
-- A fall back after a failed search at 60 fps (about 7 s): about 2 s to close and open, 3 s of
-  warm-up, 10.7 s of search and 2.5 s of check at 30 fps, so about 18 s more.
-- The worst case of a usual group is then about 30 s.
-
-During this time, the selector shows "Checking 60 fps…": the UI reads the live state, and the text
-stays until no selected camera is `starting`, `waiting`, `adjusting` or `checking` [H1]. Each camera
-tile shows its state:
-`starting` and `waiting` with no preview, then `adjusting` and `checking` with the preview.
-
-How the result is kept [A18]:
-
-- The main process keeps nothing new. The `rate_fallback` items of the response, or of the status
-  `warnings`, are the result. The status keeps them until the next apply request of the user [B17].
-  The reopen and the "apply again" of the fall back itself do not clear them: they are in
-  `CameraStatus.group_warnings`, which `reset_for_start` does not clear (1.5) [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
-- The main process tells "no value kept 60 fps" from other failures by `exposure_search.reason`
-  `no-value-kept-rate` (1.5) [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md).
-- The UI keeps the last `rate_fallback` text for the app run and shows it under the selector. It
-  clears the text at the next pick of the rate or at a new detection.
-- The 60 fps choice stays available after a fall back. A new pick runs the check again, for example
-  after the user adds light or changes an exposure [Q9].
+An open closes the camera (272 to 1,122 ms [cap 6.9]), opens it (about 0.9 s on the Kiyo Pro) and counts 90 warm-up frames
+(1.5 s at 60 fps). In `AUTO`, the search and the check follow: about 5.3 s and 1.3 s at 60 fps, and less at a higher rate.
 
 ### 2.4a The fall back in the code
 
-The rules above do not give these points. Each item is a choice of the agent of step 4 that the user
-accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-one-frame-rate-and-the-fall-back.md):
+Items 1 to 6 and 8 gave the fall back in the code. They are removed [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). Items 7 and 9 stay, with their
+numbers, because other texts name them
+([ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-one-frame-rate-and-the-fall-back.md)):
 
-1. The group rate of a request is 60 fps when the request selects a camera whose `framerate` is
-   within 0.5 fps of 60, the tolerance of 2.5.
-2. The configs from before the request: each camera of the group after the apply gets its config from
-   before the request. A camera that the request adds, and each camera of a new group, gets the config
-   of the request. Each config gets `framerate` 30. A camera that the request unselects stays closed.
-3. The main process runs the fall back as an apply of these configs (`CameraGroup.apply`). The fall back
-   has no whole-request check of [cap 8.3], and it does not clear the group warnings. Its retry list
-   (`retry_camera_ids`, [cap 8.3]) holds each camera that failed at 60 fps, except a camera whose failure
-   code (at the request, and again when the fall back runs) is a wedge code (`WEDGE_CODES`: `stalled`,
-   `hung`, `device-removed`, `process-ended`); no other `failed` or `dead` camera opens again [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
-   It also leaves out each camera of `hung_camera_ids` ([cap 7.6 item 19]) ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)
-   item 6). The fall back that the watch starts (item 5) has an empty retry list: it starts no camera
-   process again ([ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md),
-   Q1168 of the user, which changes this item and item 5 of ADR-1T0S for the watch only). A camera that is only
-   slow still goes to 30 fps: its running process takes the configs at 30 fps (a settings change, with a reopen
-   of its source when the mode changes). A slow camera that is `failed` or `dead` when the watch fires, with a
-   code that is not a wedge code, stays as it is, with `camera_not_retried`, until "Update Cameras" names it.
-   Thus the watch opens no camera that a detection does not hold ([cap 7.6 item 17]). Before the reopen,
-   it writes one `rate_fallback` item into `group_warnings` of each camera that failed at 60 fps. A fall
-   back at the start-up also puts these items in `warnings` of the apply response. The item has `kind`,
-   `camera_ids` (one camera) and `text`. It has no `control`, as `start_failure`.
-4. The text gives the measured rate with two decimals, the mode rate as the shortest number (`60`,
-   `59.94`) and the exposure as an integer. A camera in `MANUAL` gives the rate of its start-up rate
-   check and the exposure of its config. A camera in `AUTO` whose check after its search failed gives
-   the rate of that check and its held value. A camera that failed at the stage `set mode` has no
-   measured rate. Its text is `The group runs at 30 fps. Camera a1b2 could not set its 60 fps mode.`
-   A text with a measured rate and no exposure value ends after the mode: `... in its 60 fps mode.`
-   A camera in `AUTO` whose search ran but gave no measured rate has the text
-   `The group runs at 30 fps. Camera a1b2 found no exposure that keeps 60 fps.` The main process reads
-   the mode rate, the measured rate and the exposure when it sees the failure, not when the fall back
-   runs.
-5. A fall back that a search starts: after an apply request at 60 fps, the watch thread of the group
-   examines each camera in `AUTO` each 0.1 s (`WATCH_INTERVAL_S`). It starts the fall back when the last
-   ended search of a camera came after the request and has the reason `no-value-kept-rate`, or when the
-   camera is `too_slow` after such a search. The status field `held.count` (the search count of the
-   ended search) is more than the search count before the request for such a search. The watch stops
-   when the fall back starts, when no camera of the group is `starting`, `waiting`, `adjusting` or
-   `checking`, at the next apply request of the user, at a search of the button or of "Search again",
-   and at the close. Thus a search on request starts no fall back: it is not a request at 60 fps. The fall back
-   that the watch starts restarts no camera process (item 3) ([ADR-15CJ](../decisions/entries/15CJ-decision-of-the-user-the-fall-back-watch-restarts-no-camera.md)).
-6. The watch thread starts the fall back on the event loop of the group, as the end of a take after an
-   error. The log gets a failure of the fall back.
 7. One flag of the group (`request_runs`) tells that a change of the cameras runs: an apply request of
-   the user from its whole-request check to its end, with its fall back at the start-up, and each fall
-   back. The check of the flag and its set have no wait between them. While the flag is set, an apply
-   request, a record start, the button and "Search again" get HTTP 409 with the reason
-   `Another change of the cameras runs now. Send the request again when the cameras are ready.` Each
-   apply request of the user also adds one to a request count of the group. The watch keeps the count
-   of the request at 60 fps with its configs. On the event loop, a fall back of the watch does not run
-   when its count is not the current count, or while the flag is set, and the log tells why. The watch
-   clears its configs only when they are still the configs that it read. Thus two changes of the
-   cameras never run at the same time, a fall back never replaces a later request of the user, and the
-   `rate_fallback` items keep the lifetimes of 1.5. The close is not refused: it ends a change that
+   the user from its whole-request check to its end. The check of the flag and its set have no wait between them. While
+   the flag is set, an apply request, a record start, the button and "Search again" get HTTP 409 with the reason
+   `Another change of the cameras runs now. Send the request again when the cameras are ready.` Thus two changes of
+   the cameras never run at the same time. The close is not refused: it ends a change that
    runs. An apply request to a group whose close runs, or whose close failed (the teardown of a failed start keeps
    such a group listed with its flag set, [`windows-capture.md`](windows-capture.md) 11.3), gets HTTP 409 with the
    reason `The close of the cameras runs now or failed. Close the cameras, then send the request again.` [U Q1610]. This
@@ -2113,38 +2082,50 @@ accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-on
    same reason. A close of all groups adds one to the count `closes` of the manager; a request that makes
    a group and finds the count changed after its detection gets HTTP 409 with the reason `The cameras
    were closed while the request ran. Send the request again.` and makes no group. Thus two requests never make two groups [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md).
-8. T-REQ-19 at 60 fps: the fall back comes after the failure, so the status then holds the result at
-   30 fps. The test reads the reason at 60 fps in the log line of the failure.
-9. A recording is never changed by a change of the rate (a decision of the user). A fall back does not
-   run during a take, during a record start (`take_busy`) or during a close. The log tells why. A
-   record start that passes its check clears the configs of the watch.
+9. A recording is never changed by a change of the rate (a decision of the user). A request during a take, a record start
+   (`take_busy`) or a close gets HTTP 409.
 
 ### 2.5 When the UI offers 60 fps
 
-**Note of 2026-12-08.** The owner said: "drop that message and disable the 60fps option for now. Tackling higher
-fps will come later when we remove the lockstep gate". So the UI disables 60 fps for each camera set, chooses 30 fps
-and shows no reason text and no tooltip for it. One switch, `OFFER_60` of `rate-choice.ts`, does this; `rateChoice` and
-its tests stay. A stored or incoming choice of 60 ends at 30 in what the UI sends. The server and its 60 fps logic do
-not change: a client of the API, for example FreeMoCap, can still ask for 60 fps [ADR-0XH1](../decisions/entries/0XH1-the-ui-offers-no-60-fps-for-now.md). The rules below hold
-again when `OFFER_60` is true. T-REQ-160 tests the switch.
+Since 2026-12-18 the UI offers each rate of the connected cameras [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). The switch `OFFER_60` is gone.
+The functions are in `packages/cameras/store/frame-rates.ts`.
 
-- 60 fps is enabled when each selected camera has a rate within 0.5 fps of 60 at its size in
-  `supported_modes` (the mode choice of [cap 7.5]), and those rates are equal by D17.
-- Else 60 fps is disabled. Its tooltip names each camera that has no 60 fps mode at its size, for
-  example `Camera 3 · Logitech C930e has no 60 fps mode at 1920x1080`.
-- A camera with 59.94 fps only at the size makes 60 fps disabled when another camera has 60, because
-  D18 refuses 59.94 with 60. No new rate class for 59.94 and 60 [Q14].
-- When 60 fps is the choice and the user ticks a camera that has no 60 fps mode, the UI sets 30 fps
-  and shows the reason under the selector. While cameras are open, the tick sends this change at once:
-  each camera reopens at 30 fps and searches again (1.8) (Q1053 of
-  [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)).
+- **The options.** One option for each rate class (2.6) of 30 fps or more in `supported_modes` of the detected cameras that
+  are not virtual. A class with two true rates shows both: `59.94 / 60 fps`. Each option shows the number of cameras that can
+  use it at their size: `4 of 6 cameras`. A rate has at most two decimals, and a whole rate has none.
+- **The chosen rate is always an option.** The app never changes it. When no connected camera can use it, the message line shows
+  `No connected camera has 200 fps. Pick another rate.`
+- **A source with no mode list** (the OpenCV source of Linux and macOS) has only 30 fps.
+- **A camera that cannot use the rate.** A camera with no mode at the rate shows `No 60 fps mode`. A camera whose size the user
+  picked, with no mode at the rate at that size, shows `No 60 fps at 1080p`. Its row is grey and its tick is disabled. Its
+  settings stay open. Its chips show its top rate: `up to 30 fps`.
+- **A pick of a rate** closes each open camera that cannot use it, with no question. The UI remembers that the camera had its
+  tick, and gives the tick back at the next pick of a rate that the camera can use. A tick or an untick by the user replaces
+  what the UI remembers. The stored settings hold such a camera as ticked, so its tick also comes back after a restart of the app.
+- A detection does the same for a camera that is not open.
+- **The size.** `autoResolution` of a camera of the list tells that the size is "Auto". "Auto" gives the largest size at the
+  rate that fits inside 1920x1080, else the smallest size at the rate. A pick of a rate, a detection and a pick of "Auto" set it.
+  A size that the user picked stays. A stored camera with no `autoResolution` gets true at 1280x720 and false at each other
+  size.
+- **The resolution menu** has "Auto" first, with its size. Then it has each size of `supported_modes` with its top rate:
+  `up to 30 fps`. A size with no mode at the rate is disabled. The note `Select a lower fps to enable the greyed resolutions.`
+  is then under the list.
+- **"Copy to N others"** copies the size only to a camera that has the rate at that size. A copied "Auto" gives each camera its
+  own "Auto" size. The other settings copy as in 1.8c item 5.
+- **The text of a slow camera** above 30 fps is `Only 29.7 of 60 fps. Add light or pick a lower fps.`
+- **The exposure slider** stops at the longest exposure of the rate (2.4).
+- **The row** shows the size as `1080p` or `720p`, else as `1280×800`. The exposure chip of a camera in `AUTO` is `AE`, or
+  `AE:-8` with a held value. The row shows a rate only when the true rate of the camera differs from the chosen rate.
 
 ### 2.6 The one-rate rule and the warning `mixed_rate`
 
-- The rule of D18 stays. It is the enforcement in the API.
-- With the choice 30 fps, a camera that has 29.97 and no 30 gets 29.97 [D15]. The group can then mix
-  29.97 and 30. The warning `mixed_rate` of U15 stays as it is.
-- The selector shows "30 fps" for a group at 29.97 fps.
+- The rule of D18 stays. It is the enforcement in the API. All cameras of a group have one rate class.
+- Two rates are one class when they differ by not more than 0.11 %: 29.97 and 30, 59.94 and 60, 119.88 and 120 (`same_rate_class`
+  in `modes.py`) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). This replaces [Q14].
+- A request for 60 fps gives 59.94 to a camera that has 59.94 and no 60 [D15]. The config stores the true rate. A later request in
+  the same class does not open the camera again (`needs_reopen`).
+- A group with two rates of one class runs at the lower rate. The faster camera then skips one frame about every 17 s at 59.94
+  and 60. The warning `mixed_rate` of U15 tells this.
 
 ### 2.7 Refusals
 
@@ -2156,76 +2137,40 @@ again when `OFFER_60` is true. T-REQ-160 tests the switch.
 
 ### 2.8 UI
 
-- `CameraConfigSidebarPanel.tsx`: a `SegmentedControl` "30 fps | 60 fps" in the header, before the
-  stream buttons. Since 2026-12-08 its 60 fps option is always disabled (the note of 2.5). It uses the house components of the header.
-- The selector is in the flow of the header row. It is never drawn over another item. The selector uses
-  the small size `segmented-control-sm` [ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md).
-  When the header is too narrow for one row, its items wrap to the next row. The selector stays fully
-  visible inside the sidebar at each window size ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 7).
+- `CameraConfigSidebarPanel.tsx`: one `NameDropdownSelector` with the rates of 2.5 in the header, before the stream buttons [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).
+- The selector is in the flow of the header row. It is never drawn over another item. When the header is too narrow for one row,
+  its items wrap to the next row. The selector stays fully visible inside the sidebar at each window size
+  ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 7).
 - `SegmentedControl` is in the flow of its parent by default. Only the Cameras/Playback tab switch of
   `MainTabPanel.tsx` has the fixed place: it passes the class `main-segmented-control` (position
   absolute) [ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md). No other
   caller passes `main-segmented-control` [ADR-A716 item 6].
-- The store slice gets one action that sets `framerate` of each camera config (desired) to the
-  choice. The default choice is 30. `createDefaultCameraConfig` sets `framerate: 30` [A15].
-- A pure function `rateChoice(cameras)` in a new file `skellycam-ui/src/store/slices/cameras/rate-choice.ts`
-  gives `{can60: boolean, reasons: string[]}` from the selected cameras, their sizes and their
-  `supported_modes`. The reasons use the label form.
-- The per-camera rate control `CameraConfigFramerate.tsx` is not used by any rendered component. It
-  goes [A15].
-
-The rules above do not give these points. Each item is a choice that the user accepted on 2026-11-21
-[ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-one-frame-rate-and-the-fall-back.md):
-
-- The selector shows 60 fps when the desired `framerate` of the first selected camera (else of the
-  first camera) is within 0.5 fps of 60. Else it shows 30 fps. A pure function `chosenRate(cameras)` in
-  `rate-choice.ts` gives the choice.
-- A pick sets the choice (the action `frameRateChosen`) and clears the note under the selector. When
-  a camera streams, the UI then sends one apply request at once. It holds each camera of the group with
-  its applied config (the config of the server) and the new rate. It holds no edit that the user did not
-  apply, and no camera that is not in the group: a tick adds it (1.8). A pure function
-  `rateRequestConfigs(groupConfigs, rate)` in `rate-choice.ts` gives the configs. The response of a
-  pick does not replace the desired configs: an edit that the user did not apply stays. When the
-  request fails, the choice goes to the rate of the group in the live state at that time, else to the
-  rate before the pick (`groupRate` in `rate-choice.ts`).
+- Each camera of the list has the chosen rate in its desired `framerate`. The default is 30 [A15].
+- A pick sets the rate (the action `frameRateChosen`), the "Auto" sizes and the ticks of 2.5. When the server has a camera group, the UI then
+  sends one apply request at once, also when each camera of it failed. It holds each camera of the group with its applied config (the config of the server), the new
+  rate and its "Auto" size. A camera of the group that cannot use the rate goes with `use_this_camera` false. A camera that gets
+  its tick back goes with its desired config. The request holds no other edit that the user did not apply. The response of a pick
+  does not replace the desired configs.
+- When the request fails, the choice goes to the rate of the group in the live state at that time, else to the rate before the
+  pick (`groupRate`). The ticks and the sizes go back with it.
 - The selector is disabled during a recording ("Stop the recording first"), and while a camera is
-  `starting`, `waiting` or `adjusting` (2.7, "Setting exposure…", as the button of 1.8). Each option is
-  then a disabled button, also for the keyboard. The option 60 fps is a disabled button when `can60` is
-  false. The reason is a visible text under the selector, and the selector names it with
-  `aria-describedby`. `SegmentedControl` gets an optional field `disabled` for each option and an
-  optional `describedBy`.
-- The selection request of 1.8 also sends a camera of the group whose desired rate differs by more than 0.5 fps
-  from the rate of the group in the live state, with its applied config and the desired rate (`selectionRequest`) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A detection gives each camera the
-  current choice: the rate of `chosenRate` of the camera list before the detection, else of the new
-  list (`withChosenRate` in `rate-choice.ts`). Thus the tick of 2.5 and a new camera never give a
-  request with two rates.
-- `rateChoice`: a camera with an empty `supported_modes` has no 60 fps mode at its size. A camera with
-  59.94 fps at its size, when another camera has 60, gets the reason
-  `Camera 3 · Logitech C930e has 59.94 fps, not 60 fps, at 1280x720`. The UI keeps `supported_modes` of
-  the detection result (`Camera.deviceInfo.supportedModes`). The reasons are in English only, as the
-  texts of the server.
-- The note under the selector: when a live state holds a `rate_fallback` item whose text the last live
-  state did not hold, the UI sets `framerate` 30 in the desired config of each camera. It keeps the text of the
-  item, in the label form of 1.8, as the note. A pure function `rateFallbackText(groups)` gives the text
-  of the first `rate_fallback` item, or null. The note stays for the app run. A pick or a detection
-  clears it. The tick of 2.5 puts its reason in the same note.
-- "Checking 60 fps…" shows under the selector in place of the note from a pick of 60 fps that the UI
-  sends, or from a new `rate_fallback` item in a live state where a camera is busy. It ends at a live
-  state with no camera that is `starting`, `waiting`, `adjusting` or `checking`, while no apply request
-  of the UI runs. A failed request also ends it. At the response of a pick that holds a camera in
-  `AUTO`, the text stays until the next live state, because the cameras search after the response. At
-  the response of another pick, the last live state decides. The pure functions
-  `nextRateChecking(checking, busy, applying, newFallback)` and
-  `rateCheckingAtResponse(checking, autoSent, busy)` in `rate-choice.ts` give the next value. Thus a
-  later search on request or a restart does not show the text, and the text does not stay on when no
-  camera is busy.
-- The reason of the selector, its note and "Checking 60 fps…" share the one message line of the list with the
-  warning line (1.8). The line shows one of them, and the others are its tooltip
+  `starting`, `waiting` or `adjusting` (2.7, "Setting exposure…", as the button of 1.8).
+- The selection request of 1.8 also sends a camera of the group whose desired rate is not in the class of the rate of the group
+  in the live state, with its applied config and the desired rate (`selectionRequest`)
+  [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. A detection gives each camera the
+  current choice: the rate of the camera list before the detection, else of the new list. It sets the ticks and the sizes of 2.5
+  (`camerasAtRate`), but it closes no open camera.
+- The message line of the list shows "Checking 60 fps…", with the chosen rate, from a pick that the UI sends. It ends at a live
+  state with no camera that is `starting`, `waiting`, `adjusting` or `checking`, while no apply request of the UI runs. A failed
+  request also ends it. At the response of a pick that holds a camera in `AUTO`, the text stays until the next live state
+  (`nextRateChecking`, `rateCheckingAtResponse`).
+- The message line shows one text, and the others are its tooltip
   [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md).
 
 ### 2.9 Changes to windows-capture.md
 
-Applied on 2026-11-20 in [`windows-capture.md`](windows-capture.md) sections 7.5, 8.2, 11.3 and 16.2.
+Applied on 2026-11-20 in [`windows-capture.md`](windows-capture.md) sections 7.5, 8.2, 11.3 and 16.2. The changes on the fall back
+were removed there on 2026-12-18 (2.4).
 The text below is the record of the change.
 
 Change to section 7.5, item "Auto rate": add "The UI does not send the auto rate. It writes one rate,
@@ -2251,34 +2196,43 @@ Change to section 16.2, T-CAP-20 item (3): "apply a request that gives all three
 
 | ID | Kind | Set-up | Pass criterion |
 |---|---|---|---|
-| T-REQ-30 | fake | Three fakes `ready` at 30 in `MANUAL -7`, each with 60 in its modes and delivering 60; apply 60 for each. | Each camera reopens one time; the group rate is 60; no `rate_fallback`; each is `ready`. |
-| T-REQ-31 | fake | As T-REQ-30, but one fake delivers 29.66 fps in its 60 mode. | Each camera reopens two times (60, then 30); the response has configs at 30 and one `rate_fallback` item for that camera with "29.66"; `camera_failures` is empty; each is `ready`. |
-| T-REQ-32 | fake | Three fakes `ready` at 30 in `AUTO`, each with 60 in its modes and the brightness of T-REQ-01; one delivers 29.66 fps at each value in its 60 mode; apply 60 for each. | The apply answers with the three at 60 in `adjusting`; each camera searches at 60; the search of the slow camera fails because no value keeps 60 fps, and the one fall back of the group starts with no check of that camera and with no new request [H4, B17]; each camera reopens at 30 and searches again [G1]; the live state then has the configs at 30 with `exposure_found_at_fps` 30, and the status `warnings` of the slow camera hold one `rate_fallback` item, with no sentence on a value found at another rate [B9]. Second case: the slow camera keeps 60 fps at -7 in its search, then delivers 29.66 fps in the check of [cap 10.2]: the same one fall back starts when the check fails [B7, F2, Q10]. |
-| T-REQ-33 | fake | As T-REQ-30, but one fake is in use at the reopen. | No fall back; that camera is `failed`, stage `open`; the two others run at 60. |
-| T-REQ-34 | fake | As T-REQ-31, and the slow fake also fails at 30. | One fall back only; that camera is `failed`, stage `rate check`, at 30; the others run at 30. |
-| T-REQ-35 | fake | A new group (no group runs) connects at 60 in `MANUAL -7`; one fake delivers 29.66 at 60. | The group runs at 30; the response has `rate_fallback`. |
+| T-REQ-30 | fake | Three fakes `ready` at 30 in `MANUAL -7`, each with 60 in its modes and delivering 60; apply 60 for each. | Each camera reopens one time; the group rate is 60; each is `ready`. |
+| T-REQ-31 | fake | As T-REQ-30, but one fake delivers 29.66 fps in its 60 mode. Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | That camera is `failed`, stage `rate check`, code `rate-low`, with 60 and 29.66 in its failure, also in `camera_failures`. The two others are `ready` at 60 after one reopen. No camera opens at 30. |
+| T-REQ-32 | fake | Three fakes `ready` at 30 in `AUTO`, each with 60 in its modes and the brightness of T-REQ-01; one delivers 29.66 fps at each value in its 60 mode; apply 60 for each. Second case: the slow camera keeps 60 fps at -7 in its search, then delivers 29.66 fps in the check of [cap 10.2]. Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | The apply answers with the three at 60 in `adjusting`. The slow camera becomes `failed`, `rate-low`, after its opening check, in both cases. The two others are `ready` at 60. No camera opens at 30. |
+| T-REQ-33 | fake | As T-REQ-30, but one fake is in use at the reopen. | That camera is `failed`, stage `open`; the two others run at 60. |
+| T-REQ-34 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-35 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
 | T-REQ-36 | fake | A recording runs at 30; apply 60. | 409; nothing reopens. |
 | T-REQ-37 | fake | A camera is `adjusting`; apply 60. | 409; the detail names the camera and `adjusting`. |
 | T-REQ-41 | fake | A fake in `AUTO` held at -7, found at 30, delivering 60 at -7 and 30 at each other value at 60 fps; apply 60. | The apply answers with the camera `adjusting` at 60; the camera searches before its check judges it [G1]: the result is -7, and `exposure_found_at_fps` is 60 in the live state; then the check of [cap 10.2] passes, and the camera is `ready` at 60 [H1]. |
-| T-REQ-38 | ui-unit | `rateChoice`: (1) all with 60 at their sizes; (2) one with 60 at 1280x720 only and set to 1920x1080; (3) one with 59.94 and one with 60; (4) no selected camera. | (1) `can60` true; (2) false, the reason has the label form and 1920x1080; (3) false; (4) false. |
-| T-REQ-39 | ui-manual | The app with the C922 and the Kiyo Pro streaming at 30 in `AUTO`; pick 60; pick 60 again. | "Checking 60 fps…" shows; the previews show while the cameras search at 60, then at 30; then 30 fps is the choice, with the `rate_fallback` text for `Camera n · Razer Kiyo Pro` under the selector; 60 stays available, and the second pick runs the check again. |
-| T-REQ-40 | hardware | Windows. The C922 and the C930e at 1280x720 in `MANUAL -7`; pick 60, then 30. Then the same in `AUTO`. | The result (60 or the fall back) and the time of each change are recorded; no camera stays `failed`. In `AUTO`, the time of each search at 60 fps and at 30 fps is recorded. |
-| T-REQ-84 | fake | One fake in `AUTO` with 30 and 60 in its modes and the brightness of T-REQ-01, `ready` at 60 after an apply of 60. The watch of the group makes no round from the apply until the end of the search below. Then the fake delivers 29.66 fps after each later set (`rate_after_change`); press the button; then the watch makes its rounds again. | The search fails with `no-value-kept-rate`; no fall back: the camera stays at 60 with no new open, and no status has a `rate_fallback` item (2.4a item 5). The test fails when the button search does not stop the watch, at each thread timing. |
-| T-REQ-85 | fake | Three fakes in `MANUAL -7` with 30 and 60 in their modes; C delivers 29.66 fps. All three `ready` at 30; unselect C; apply 60 for A and B; then a request that names only C, at 60. | A and B run at 60 before the last request. After it: one fall back; A, B and C run at 30 and are `ready`; C has one `rate_fallback` item; A and B have none (2.4a item 2). |
-| T-REQ-86 | fake | One fake whose detection lists 60 fps (`detected_modes`), but whose source has 30 fps only; `MANUAL -7`; connect at 60. | The apply answers 200 with the config at 30 and one `rate_fallback` item with the text `The group runs at 30 fps. Camera <id> could not set its 60 fps mode.`; `camera_failures` is empty; the camera is `ready` (2.4a item 4). |
-| T-REQ-87 | ui-unit | `rateChoice`: (1) a selected camera with an empty `supported_modes`; (2) one camera with 59.94 only and one with 60 at 1280x720. | (1) `can60` false, the reason `Camera 1 · Cam A has no 60 fps mode at 1280x720`; (2) false, the reason `Camera 1 · Cam A has 59.94 fps, not 60 fps, at 1280x720` (2.8). |
-| T-REQ-88 | ui-unit | `chosenRate`: the first selected camera at 60, at 59.94, at 30, at 29.97; no selected camera; no camera. | 60, 60, 30, 30, the rate of the first camera, 30 (2.8). |
-| T-REQ-89 | ui-unit | `rateRequestConfigs` with the applied configs of A and B (B unticked in the list, still in the group), A with a pending edit in the list, and C ticked but not in the group; rate 60. | A and B with their applied configs, `framerate` 60 and `use_this_camera` true; no pending edit; no C (2.8). |
-| T-REQ-90 | ui-unit | `rateFallbackText` with no item, with a `rate_fallback` item and with an `add_light` item; `nextRateChecking` with a new fall back item; while checking with a busy camera, with no busy camera while an apply runs, and with no busy camera and no apply; not checking with a busy camera (a later search on request, with an old item); a new item with no busy camera. `rateCheckingAtResponse` with a camera in `AUTO` and no busy camera, and with no camera in `AUTO` and no busy camera. `groupRate` with a group at 30, with a group at 60, and with no group. | null, the text, null; true, true, true, false, false, false; true, false; 30, 60, the rate before the pick (2.8). |
-| T-REQ-91 | fake | One fake in `AUTO` at 30, then an apply of 60 where the search keeps no value but the check passes (`ready`). The watch of the group makes no round until a take runs; then it makes its rounds. During the take, `CameraGroup.fall_back` is also called on the event loop. | The take keeps running at 60 with no new open; no status has a `rate_fallback` item; the log has a line that the fall back did not run; the record start cleared the configs of the watch (2.4a item 9). |
-| T-REQ-92 | fake | One fake in `AUTO` at 30 delivers 29.66 fps; apply 60. The fall back that the search starts waits on the event loop until a request of the user (`MANUAL -9` at 30) has answered. | The request of the user answers 200; the fall back does not run, and the log tells why; the camera runs `MANUAL -9` at 30; no status has a `rate_fallback` item (2.4a item 7). |
-| T-REQ-93 | fake | As T-REQ-92, but the apply of the fall back waits until a request of the user (`MANUAL -9` at 30) has answered; then the fall back ends; then a new request of the user. | The first request of the user gets 409 with the reason of 2.4a item 7; the camera then runs the configs of the fall back, with its `rate_fallback` item; the new request clears the item (2.4a item 7, 1.5). |
-| T-REQ-94 | fake | One camera `ready` at 30. On the event loop, `CameraGroup.fall_back` with a camera that has no measured rate after a search, then with a camera whose mode rate at the failure was 60, then with a measured rate and no exposure value. | The texts `The group runs at 30 fps. Camera <id> found no exposure that keeps 60 fps.`, `... measured 29.66 fps in its 60 fps mode at exposure -7.` and `... measured 29.66 fps in its 60 fps mode.` (2.4a item 4). |
+| T-REQ-38 | - | Removed on 2026-12-18 with `rateChoice` [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). T-REQ-263 replaces it. | - |
+| T-REQ-39 | ui-manual | The app with the Global Shutter camera, the DECXIN camera and the C922 streaming at 30 in `AUTO`; pick 60, then 120, then 30. Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | "Checking 60 fps…" shows; the previews show while the cameras search; at 120 the C922 closes and its row is grey; at 30 it opens again. |
+| T-REQ-40 | hardware | Windows. Two cameras with a 60 fps mode at 1280x720 in `MANUAL -7`; pick 60, then 30. Then the same in `AUTO`. | The result of each camera and the time of each change are recorded. A camera that cannot hold 60 fps is `failed`, and the other one runs at 60. |
+| T-REQ-84 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-85 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-86 | fake | One fake whose detection lists 60 fps (`detected_modes`), but whose source has 30 fps only; `MANUAL -7`; connect at 60. Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | The apply answers 200; the camera is `failed`, stage `set mode`, code `no-mode`; it never opens at 30. |
+| T-REQ-87 | - | Removed on 2026-12-18 with `rateChoice` and `OFFER_60` [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). T-REQ-263 replaces it. | - |
+| T-REQ-88 | - | Removed on 2026-12-18 with `rateChoice` and `OFFER_60` [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). T-REQ-263 replaces it. | - |
+| T-REQ-89 | ui-unit | Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). `rateRequest` at 60 with the applied configs of four cameras: one that has 60 and a pending edit in the list, one with no 60, one with no 60 at its picked size, and one that the list does not have. One more camera is ticked but not in the group. | The first camera with its applied config, 60 and its "Auto" size, and no pending edit. The two others of the list with `use_this_camera` false. The fourth with its applied config at 60. Not the ticked camera (2.8). |
+| T-REQ-90 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-91 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-92 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-93 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
+| T-REQ-94 | - | Removed on 2026-12-18 with the fall back [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). | - |
 | T-REQ-98 | ui-unit | `replacesDesired` for the response of a pick, of a settings request and for a camera that the request did not send. | false, true, false: the response of a pick keeps the unapplied edits of the list (2.8). |
-| T-REQ-96 | fake | Two fakes `ready` at 30 in `MANUAL -7`; B delivers 29.66 fps. A request at 60 for both; its apply waits after it returned. During the wait: a request at 30 with `exposure` -9, a press of the button and "Search again" for A. | Each gets 409 with the reason of 2.4a item 7. Then the first request falls back: both cameras run at 30 with -7; B has one `rate_fallback` item (2.4a item 7). Also: two apply requests while no group exists, the detection of the first one slow: the second gets the same 409 (the flag `creating`), a third after it still gets it, and one group is made [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
-| T-REQ-97 | fake | As T-REQ-96, but with no wait in the product code: the reopen of A at 60 waits in its open (`hold_opens`), so B fails at 60 while A is `starting`. Then a request for B alone at 30 with -9. | That request gets 409. After the release of A, the first request falls back: A and B run at 30 and are `ready`; no camera is `dead` (2.4a item 7). |
-| T-REQ-101 | ui-browser | The harness page `camera-list`: `CameraConfigSidebarPanel` with four fake detected cameras in the store and no server. Two cases: no camera has a 60 fps mode, and each camera has one. Since 2026-12-08 no reason text shows in either case (the note of 2.5). Windows 560, 800, 1280 and 1600 px wide, each 500 and 900 px high. | The box of the selector overlaps no other item of the header (the count, each button), no reason or note line and no camera row; it is inside the box of the sidebar panel; at the centre of each option, `elementFromPoint` gives that option, or the selector itself for a disabled option, which takes no pointer events (`.disabled` of `components.css`) (2.8) ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 3). |
-| T-REQ-95 | ui-unit | `pendingCameraChanges` with a group camera whose desired rate is 30 and applied rate 60, one at 30 and 29.97, and one ticked camera not in the group; `withChosenRate` with an old list at 60 and a new list at 30, and with an empty old list. | The first camera is in `renumber`, the second is not, the third is in `add`; each new camera gets 60, then the rate of the first selected camera of the new list (2.8). |
+| T-REQ-96 | fake | Two fakes `ready` at 30 in `MANUAL -7`; a request at 60 for both; its apply waits after it returned. During the wait: a request at 30 with `exposure` -9, a press of the button and "Search again" for A. | Each gets 409 with the reason of 2.4a item 7. Then the first request ends: both cameras run at 60 with -7 (2.4a item 7). Also: two apply requests while no group exists, the detection of the first one slow: the second gets the same 409 (the flag `creating`), a third after it still gets it, and one group is made [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
+| T-REQ-97 | fake | As T-REQ-96, but with no wait in the product code: the reopen of A at 60 waits in its open (`hold_opens`), so A is `starting`. Then a request for B alone at 30 with -9. | That request gets 409. After the release of A, the first request ends: A and B run at 60 and are `ready`; no camera is `dead` (2.4a item 7). |
+| T-REQ-101 | ui-browser | The harness page `camera-list`: `CameraConfigSidebarPanel` with four fake detected cameras in the store and no server. Two cases: no camera has a 60 fps mode, and each camera has one. Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): the selector is a list. Windows 560, 800, 1280 and 1600 px wide, each 500 and 900 px high. | The box of the selector overlaps no other item of the header (the count, each button), no reason or note line and no camera row; it is inside the box of the sidebar panel; at its centre, `elementFromPoint` gives the selector (2.8) ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 3). |
+| T-REQ-95 | ui-unit | `pendingCameraChanges` with a group camera whose desired rate is 30 and applied rate 60, one at 30 and 29.97, and one ticked camera not in the group; Changed on 2026-12-18 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): T-REQ-264 tests the rate of a detection. | The first camera is in `renumber`, the second is not, the third is in `add` (2.8). |
+| T-REQ-258 | fake | 2.4 item 4 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). One fake in `AUTO` with a good camera beside it. During its opening check: (1) `MANUAL` at a value that keeps the rate; (2) `MANUAL` at a value that is slow; (3) a change that the camera refuses, with a camera that is slow at the old value; (4) "Search again" with a camera that is slow at each value; (5) a rotation, and a focus change, with a slow camera; (6) a change of the gain alone that raises an exception in the control call. | (1) `ready`. (2) to (6) `failed`, `rate-low`, and never `too_slow`. (5): the check does not start again. The good camera is `ready` at its full rate. |
+| T-REQ-259 | fake | 2.4 item 4 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). `CameraLoop` with a spy: a change of exposure waits in its control call past the end of the old check window; then a second change goes out before the first answer. | No check runs while a change has no answer. One check runs after the last answer. Also: a request that waits when the check decides gives no failure, and a request is compared with the config after the answer before it. |
+| T-REQ-260 | fake | 2.4, the exposure limit [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). `longest_exposure` at 29.97, 30, 50, 59.94, 60, 80, 100, 119.88, 120, 150 and 200 fps, and at -1 and 0; `search_values` with a rate; an open in `AUTO` at 60 held at -5; a request `MANUAL -5` at 60, then 30. | -5, -5, -6, -6, -6, -7, -7, -7, -7, -8, -8, -5, -5. The search at 60 ends at -6, and the open sets -6. The request gives -6 with `exposure_clamped` (`asked` -5, `value` -6), and -6 stays at 30. |
+| T-REQ-261 | fake | 2.6 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). `same_rate_class` for each pair of 2.6, and for 50 with 59.94 and 100 with 119.88. A camera with 59.94 only and one with 60: apply 60 for both, then the same again. | True for the pairs of 2.6, else false. Both are `ready`, at 59.94 and 60, with the warning `mixed_rate`. The second apply opens no camera. |
+| T-REQ-262 | fake | 1.8c item 1 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md). A camera with no auto exposure of its own: an open in `CAMERA`; a live change from `MANUAL` to `CAMERA`. | Both times the camera searches, and its config holds `AUTO`. No call has auto on for the exposure. |
+| T-REQ-263 | ui-unit | `frame-rates.ts`, 2.5 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): `rateOptions`, `modeAtRate`, `autoSize`, `fpsText`, `shortSizeText`, `longestExposure`, with the modes of six real cameras; a camera at 59.94 beside one at 60; a camera with no mode list; a virtual camera; no camera. | The options, counts, sizes and labels of 2.5. A camera with no mode list has only 30 fps. |
+| T-REQ-264 | ui-unit | The slice, 2.5 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): pick 120 with cameras that have it, lack it, and lack it at a picked size; pick 30; an untick by the user between two picks; a failed request; a detection; a stored list with 1280x720, 1920x1080 and 640x360. | The ticks, the remembered ticks and the sizes of 2.5. A failed request gives back the ticks, the sizes and the rate. |
+| T-REQ-265 | ui-browser | The page `camera-list` with the modes of six cameras, 2.5 [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md): the list of rates; a pick of 60 and 30 while the cameras run; the resolution menu; "Copy to N others"; a rate that no camera has. | The texts, the grey rows, the disabled options and the note of 2.5. The requests hold the true sets of cameras, the rate and the sizes. |
+| T-REQ-266 | unit | `take_fraction` with the rates 10^7/83333, 10^7/50000, 10^7/333333, 10^7/166833, 10^7/333667, 10^7/66667, 10^7/400000, 10^7/266667, 60000/1001 and 30000/1000. | 120/1, 200/1, 30/1, 60000/1001, 30000/1001, 150/1, 25/1, 75/2; the two last do not change ([`recorder.md`](recorder.md) 16 item 20). |
 
 ## 3. Part 3: USB link label
 
@@ -2378,9 +2332,10 @@ each camera:
   line below them [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). The chip gives way to the name: when the first
   line has no room for the whole name and the chip, the chip goes to the hidden second line of the label, and the name
   keeps the rules of 1.8 (T-REQ-129) [U Q1706] [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md).
-- `USB 3`, `USB 2`, `USB 1`: the value, as a chip after the name, with the tooltip "Connected at USB 3
-  speed (5 Gbit/s or more)", "Connected at USB 2 speed (480 Mbit/s)" or "Connected at USB 1 speed
-  (12 Mbit/s or less)".
+- `USB 3`, `USB 2`, `USB 1`: the chip `USB 3.0`, `USB 2.0` or `USB 1.0` after the name, with the tooltip "Connected at
+  USB 3.0 speed (5 Gbit/s or more)", "Connected at USB 2.0 speed (480 Mbit/s)" or "Connected at USB 1.0 speed
+  (12 Mbit/s or less)". The ".0" makes clear that it is the USB version and not a port number (2026-12-18) [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md).
+  The values of the API stay `USB 1`, `USB 2` and `USB 3`.
 - `unknown` on a camera that is not virtual: the chip `USB ?`, with the tooltip "SkellyCam could not
   read the USB link of this camera" [Q12].
 - A virtual camera (`virtual: true`): the chip `virtual`, with the tooltip "A virtual camera: it has
@@ -2432,11 +2387,34 @@ whose link starts with `\\?\root#` and whose name does not contain "virtual"; it
 
 Change to section 16.5, row D45: "T-REQ-50 to T-REQ-59 (the USB link label of `camera-requests.md`)".
 
-### 3.8 Future work (not now)
+### 3.8 The USB controller and the USB connections
 
-A click on the label opens a diagram of the cameras on their USB controllers and hubs [L5]. The
-research script finds the controller of each hub from the parent chain (the first `PCI\` parent).
-No spec and no test now.
+This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). It works on Windows only. The code is
+`skellycam/core/device_detection/usb_tree.py`.
+
+- **The field.** `CameraDeviceInfo.usb_controller` is null, or `{"number": 1, "name": "...", "port": 5}`. `number` starts
+  at 1, in the PCI order of all controllers, so a camera that moves does not change the number of a controller. `port` is
+  the port of the PC that the camera uses, also through hubs.
+- **Why the port.** The bandwidth limit of USB is a limit of one port of the PC. All cameras behind a hub share the port
+  of that hub. Windows refuses the camera that does not fit, and the other cameras keep their stream. Some controllers
+  that are not from Intel can share bandwidth between ports [NV].
+- **The detection reads no port.** It reads only the device list of Windows. It sends no request to a hub, because such a
+  request has no time limit, and the detection holds the lock that each open of a camera needs [ADR-793T](../decisions/entries/793T-choices-of-the-live-view-work.md).
+- **A hub** is a root hub, or a device whose compatible IDs have `USB\USB20_HUB`, `USB\USB30_HUB` or `USB\CLASS_09`.
+  Windows gives an external hub one of the first two.
+- **The route** `GET /camera/usb` gives `{"nodes": [...]}`: one tree for each controller, with hubs, devices and free
+  ports. One USB 3 socket is two ports, so it counts one time, as `USB 2/3`, and it is free only when its two ports are
+  free. A port that the user cannot reach does not count. On Linux and macOS the list is empty. During a recording the
+  route answers HTTP 409 and sends no request to a hub. An error gives an empty list and never stops a detection.
+- **The chip.** The row shows `Controller <n>` (`usbController`) in the settings line. Its tooltip gives the name of the
+  controller and the cameras that share the PC port. A camera with the failure `usb-bandwidth` also has this text in the
+  tooltip of its message. A click opens the pop-up. The chip is disabled during a recording.
+- **The pop-up** "USB connections" (`UsbTreeModal`) shows each controller at the left and its devices to the right. It
+  highlights the cameras and dims each other device. A hub on a PC port with a camera that failed with `usb-bandwidth`
+  shows "Out of bandwidth", and the free ports of that hub are dimmed. The pop-up reads the tree again after each plug
+  or unplug of a camera and after each detection. Thus it is live.
+- **For other hosts.** The pop-up and the chip are in `@skellycam/cameras`. A host gives `usbTree` in its
+  `CamerasServer`. A host with no `usbTree` shows the chip with no pop-up.
 
 ### 3.9 Tests
 
@@ -2448,7 +2426,7 @@ No spec and no test now.
 | T-REQ-53 | fake | Windows decode with the IOCTL seam: V2 flag 1 set; flag clear and speed byte 2; speed byte 0; USB IDs at the port that differ from the camera. Runs on each OS (pure). | `USB 3`, `USB 2`, `USB 1`, `unknown`. Only the two connection-information codes are sent; no descriptor request. |
 | T-REQ-54 | fake | Extends `skellycam/tests/capture/test_usb_connection.py`. Detection with a lookup that raises, with a virtual camera by its name, and with a camera whose link starts with `\\?\root#` and whose name does not contain "virtual". | The detection returns each camera; the field is `unknown` for each; the two virtual cameras have `virtual: true` and get no lookup call [G9]. |
 | T-REQ-55 | fake | Windows only [U18]: the detection child with a lookup that hangs. | That camera has `unknown`; the detection returns within 9 s: `STEP_LIMIT_S` (7 s, `media_foundation/detect.py`) plus 2 s. |
-| T-REQ-59 | ui-unit | `linkChip` with `USB 3`, `USB 2`, `USB 1`, `unknown`, and `unknown` with `virtual: true`. | The chips `USB 3`, `USB 2`, `USB 1`, `USB ?`, `virtual`, with the tooltips of 3.5. |
+| T-REQ-59 | ui-unit | `linkChip` with `USB 3`, `USB 2`, `USB 1`, `unknown`, and `unknown` with `virtual: true`. | The chips `USB 3`, `USB 2`, `USB 1`, `USB ?`, `virtual`, with the tooltips of 3.5. **Changed on 2026-12-18 (1.8c):** the chips are `USB 3.0`, `USB 2.0` and `USB 1.0`. |
 | T-REQ-214 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 3.5 [U Q1706] [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md). The page `fake-host` of [`shared-packages.md`](shared-packages.md) 9, two cameras with `usb_link` `USB 3`, after a detection. | The chip `USB 3` of the first row has the tooltip of 3.5 and the class `info-chip`; it is on the line of the name (centres within 3 px), right of the name and left of the settings button, and its whole box, the bottom border too, is inside the one-line box of the name (`.camera-row-name-group`); it has a 1 px solid border, a corner of 4 px and no wrap; the settings chips (`camera-config-chip`) are there, and none of them is the link chip. With the list 200 px wide, the name is not cut and the chip is hidden (not the top element at its centre). |
 | T-REQ-215 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 1.8 [U Q1709] [[ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)]. The page `camera-list`, three cameras named "Logitech Webcam C930e", "c922 Pro Stream Webcam" and "Razer Kiyo Pro", at 1280 x 900, the sidebar at the default size of `SidebarPanel` (no resize). | Each name is whole (not cut), and the link chip of each row is inside the one-line box of the name. |
 | T-REQ-216 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, item 7 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). `skellycam/tests/capture/test_camera_requests.py`: two fakes in a group, one `dead`; an apply with each config and `retry_camera_ids` of the `dead` camera; at once the same apply again (a second client). | Both answers 200. The first opens the camera again; the second answers with no failure, and the opens and closes of the two fakes do not change; the camera then is `ready`. |
@@ -2468,9 +2446,27 @@ No spec and no test now.
 | T-REQ-230 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B closed while it is healthy; an unplug and a replug seen by two detections; a tick opens B (a plain open); B streams and goes `dead`; an untick and a tick. | B stays `dead`: each open attempt ends the marks. |
 | T-REQ-231 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B `dead` and closed; a detection whose device list raises (500); then a detection that lists each camera; a tick of B. | B stays `dead`: a detection that did not complete marks no camera gone. |
 | T-REQ-232 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 8.1 and 1.8 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md): the page `camera-list`, whose server refuses two equal numbers among the cameras that can stream; cameras 0 to 2 in a group, camera 1 `dead`. A rescan without camera 1 that gives camera 2 the number 1; then a rescan with camera 1 back (A) at number 1 and camera 2 at 2, (B) at number 2 and camera 2 at 1. | The renumber of camera 2 to 1 is accepted. (A) The renumber of camera 2 back to 2 goes and is answered before the reopen of camera 1 at 1; (B) no renumber, the reopen of camera 1 at 2. No 422, no error line. |
-| T-REQ-233 | ui-unit | Added on 2026-12-17, 1.5a and 1.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md): `exposureRowText` of a camera in `AUTO` with no found value: slow with a failed search; slow with no failed search; slow with a failed search and more frames than the mode rate; `adjusting` with an `add_light` warning; slow with `add_light` and a failed search. | The keys are `noWorkingExposure`, `cameraIsSlow`, `cameraDeliversMoreFrames` and `settingExposure`. Each result has one key or less. |
+| T-REQ-233 | ui-unit | Added on 2026-12-17, 1.5a and 1.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md): `exposureRowText` of a camera in `AUTO` with no found value: slow with a failed search; slow with no failed search; slow with a failed search and more frames than the mode rate; `adjusting` with an `add_light` warning; slow with `add_light` and a failed search. | The keys are `noWorkingExposure`, `cameraIsSlow`, `cameraDeliversMoreFrames` and `settingExposure`. Each result has one key or less. **Changed on 2026-12-18 (1.8c):** a slow camera with a failed search gives `cameraIsSlow`. |
 | T-REQ-234 | ui-browser | Added on 2026-12-17, 1.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md): the page `camera-list` at 1280 x 800, two cameras. A message of a camera and a message of the list come and go. | No row and no checkbox moves. A thin line is between two rows. The settings are plain values in a shaded strip. The link chip keeps its box. |
 | T-REQ-235 | ui-browser | Added on 2026-12-17, 1.8 and 2.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md) item 8: the page `camera-list`, three cameras in a group, the applies held. A rate reason, then a no-spare-place warning at the same time. | The list message line shows one text: the warning wins over the rate reason. The rate reason is the tooltip and keeps its id. No row moves when the second text comes. |
+| T-REQ-236 | ui-unit | 1.8c item 6: `failureMessage` for each code, with and with no failure object. | The texts of the table, and the technical reason with the camera label. |
+| T-REQ-237 | ui-unit | 1.8c item 6: `rowMessage` with a text of 90 and of 91 characters or more. | At most 90 characters; a cut text ends with "…". |
+| T-REQ-238 | ui-unit | 1.8c items 1 and 4: `exposureSlider`, `manualExposure` and `manualFocus` with and with no range of the camera. | The range of the camera up to -5; "Manual" goes on from the values that the camera holds. |
+| T-REQ-239 | ui-unit | 1.8c item 7: `exposureRowText` in `CAMERA`. | The chip `E: camera`. |
+| T-REQ-240 | ui-unit | 1.8c item 3: the load of a stored size below 1280x720. | 1280x720. |
+| T-REQ-241 | ui-browser | 1.8c item 4: typed values for exposure, gain and focus; a value out of the range; a click outside the box after a typed value. | One request for each value, in the range and on the step; the last value is sent too. |
+| T-REQ-242 | ui-browser | 1.8c items 1 and 4: the list "Exposure and gain": Camera decides, then Manual; a camera with no auto exposure. | The requests hold `CAMERA`, then `MANUAL` with the held values; the slider goes and the rows stay; the second camera does not offer the mode. |
+| T-REQ-243 | ui-browser | 1.8c item 7: `framerate_update` with `rate_warning` true, then false; then with dropped frames only. | The slow text comes and goes; dropped frames alone give no message. |
+| T-REQ-244 | ui-browser | 3.8: two cameras on one PC port and one on another. | The chips `Controller <n>` with the tooltips of 3.8. |
+| T-REQ-245 | ui-browser | 3.8: the pop-up with a camera that failed with `usb-bandwidth`; then a plug of a camera. | The cameras stand out; the hub shows "Out of bandwidth" and its free ports are dimmed; the tree is read again. |
+| T-REQ-250 | fake | 1.8c item 2: the check after the search of an open, at 30, 50 and 60 fps, too slow and too fast; then a second check. | `failed` before the close in each case. A check of a live change gives `too_slow`. |
+| T-REQ-251 | fake | 1.8c item 2: a live change during the opening check; the check ends before the answer of the change. Then an answer for a camera that failed, and for a camera that the main process closes. | `too_slow`, not `failed`; the two cameras keep their state. Prevents: a camera that closes and stands in the gate, which stops each other camera. |
+| T-REQ-252 | fake | 1.8c item 1: open in `CAMERA`; a record start; a change to `MANUAL` and back; a camera with no auto exposure. | The sets of exposure and gain in this order; no search; no `auto_control`; the last camera opens in `MANUAL`. |
+| T-REQ-253 | fake | 1.8c item 1: the exposure set of a change of the mode fails, in each direction. Then a change to `MANUAL` that reads back another value, and one that reads back auto on. | No set of the gain, and the mode stays. With another value the mode is `MANUAL` at that value and the gain follows. With auto on the mode stays `CAMERA`. |
+| T-REQ-254 | fake | [`preview.md`](preview.md) 6.4: `capture_counts` and `dropped_count` of a camera that opens, that is `ready`, and of no camera. | The rate that the camera must keep comes only when it is `ready` or `too_slow`. |
+| T-REQ-255 | fake | 3.8: the controller and the PC port of each camera, with a hub; a hub with each compatible ID. | The cameras of a hub have the port of the hub. A camera behind an external hub is in the tree. Detection sends no request to a hub. |
+| T-REQ-256 | fake | 3.8: the boxes of the tree; a device that Windows cannot read; free ports and the two halves of a socket; Linux and macOS; an error. | As 3.8. |
+| T-REQ-257 | fake | 3.8: `GET /camera/usb`, then in a recording. | 200 with the controllers, then 409 with no request to a hub. |
 | T-REQ-102 | ui-browser | The harness page `camera-list` of T-REQ-101, at 1280 x 800, with an `add_light` warning on one camera. | In each row, the font size of the name is larger, and the name is brighter (relative luminance), than the number and each chip; the number and each chip have a contrast of at least 4.5:1 against the row background, against the settings strip and against the hover background of the settings button; a hover of the name gives the row no background, and a hover of the settings button gives that button its own background; the message "Add light" is plain text with no border, in the warning colour (3.6) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). |
 | T-REQ-56 | hardware | Windows. The Kiyo Pro in a USB 3 port, then the same Kiyo Pro in a USB 2 port (or behind a USB 2 hub); the C922 and the C930e. Compare with the output of the research script. | `USB 3`, then `USB 2`; `USB 2` for the C922 and the C930e; each value agrees with the speed of the research script. |
 | T-REQ-57 | hardware | Linux and macOS (phase 0, the user): the same cameras and ports as T-REQ-56. Compare with `lsusb -t` (Linux) or `system_profiler SPUSBDataType` (macOS). | Each value agrees with the speed that the system tool gives. |
@@ -2514,7 +2510,8 @@ other choices as a group on 2026-12-08 (Q1320, [ADR-JHK0](../decisions/entries/J
 16. The real 60 fps check is the start-up rate check at 60 fps; no other probe (2.4). **Now for a
     camera in `MANUAL` only; a camera in `AUTO`: [G1], [B1].**
 17. The fall back runs only for the stages `set mode` and `rate check`, with the warning
-    `rate_fallback` (2.4). **[B7] adds the cases of a camera in `AUTO`.**
+    `rate_fallback` (2.4). **[B7] adds the cases of a camera in `AUTO`.** **Replaced by**
+    **[ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) on 2026-12-18.**
 18. Only the UI keeps the last fall back text, for the app run (2.4).
 19. The field `usb_link` with the values `USB 1`, `USB 2`, `USB 3`, `unknown` (3.2). **Decided by
     [G8].**
@@ -2545,12 +2542,14 @@ The answers [Hn] of section 5b decided some of them. Each such choice has its ma
 7. At 60 fps, the fall back also runs when a camera in `AUTO` finds no value that keeps 60 fps, or
    fails the check after its search; the text then uses its trial with the highest rate (2.4).
    **The first case is accepted by [H4]. The second case is decided by [F2] and [Q10] (2.4). The user
-   accepted the text as a group (Q1320).**
+   accepted the text as a group (Q1320).** **Replaced by**
+   **[ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) on 2026-12-18.**
 8. The server reason keeps the declared and measured rates before the text of [G3]; " Or choose
    30 fps." goes; the warnings keep their own texts (1.5, 1.5a). **Accepted by [H5], except the
    removal of " Or choose 30 fps.", which the user accepted as a group (Q1320).**
 9. The row text "Found at N fps", and the `rate_fallback` sentence for a value found at another
-   rate, go; "Auto: no value found yet" (1.3a, 1.8, 2.4).
+   rate, go; "Auto: no value found yet" (1.3a, 1.8, 2.4). **Replaced by**
+   **[ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) on 2026-12-18.**
 10. The UI fills `camera_index` and `camera_name` from the current detection; the recorder uses the
     `camera_index` of the request for the order of `group_position`; no new field in the take files
     (section 8). **Accepted by [H6].**
@@ -2604,7 +2603,8 @@ except Q3 and Q8, which the decisions of section 5a replace.
 8. **Q8.** The texts of a slow camera of the first draft (1.5a). **Replaced by [G3]: "Camera is
    slow. Try adding more light".**
 9. **Q9.** After a fall back to 30 fps, the 60 fps choice stays available, and a new pick runs the
-   check again (2.4).
+   check again (2.4). **Replaced by**
+   **[ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) on 2026-12-18.**
 10. **Q10.** The main process returns the whole group to 30 fps, one time, and says which camera
     could not hold 60 fps (2.4).
 11. **Q11.** On Linux and macOS, the forced camera auto exposure of today stays until phase 7, and
@@ -2720,7 +2720,8 @@ them, or cites the entry that holds them. This spec agrees with them:
 3. The C922 at 60 fps through the search: the notes measured -6 to -10 only; -12, -11 and -5 are not
    known (T-REQ-24).
 4. The search at 60 fps after a pick of 60 fps, and the fall back of 2.4 with cameras in `AUTO`
-   (T-REQ-40).
+   (T-REQ-40). **Replaced by**
+   **[ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) on 2026-12-18.**
 5. The C922 with the Kiyo Pro open at 60 fps: one test gave 46.5 fps over frames 6 to 90 and 58.7 fps
    over 10 s (not repeated). The start-up check can then fail a camera that reaches 60 fps later.
 6. The Kiyo Pro under five searches at five connects (T-REQ-26, the wedge rule).
@@ -2796,3 +2797,35 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 |---|---|---|---|
 | T-REQ-73 | ui-unit | `endedTakeNotice`: a state with `take_state` `"recording"`; then `"ended_with_error"` with `ended_take_summary`; the same state again; then `"none"`. | `null`; the notice with the error text, the camera label and the summary; `null`; `null` (8.4). |
 | T-REQ-76 | ui-manual | The app with two cameras records; the writer of one is held past the stall limit (a test build), or the disk is removed. | Within about 1 s, the record button shows "Start", and the error and the summary show with no click on "Stop" (8.4). |
+
+## 9. Not built, not verified, weak points
+
+### 9.1 Not built
+
+**Rates above 30 fps in SkellyCam (2026-12-18) [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-user-on-rates-above-30-fps.md).**
+
+- A source with no mode list asks for 30 fps only. It must also fail when the system grants another rate. This comes with the
+  native capture of Linux and macOS.
+- Certify checks no rate above 30 fps.
+- The UI has no field for another rate. That comes with the trigger support.
+- Weak point: the check after a search starts at the start of the last set (10.2 of `windows-capture.md`). It skips 15 frames,
+  which is 75 ms at 200 fps. A camera whose set takes longer can give frames of an old exposure to the check.
+- Weak point: the waiting place of a camera holds one frame (4.3 of `windows-capture.md`). At 120 fps Windows can give the
+  frames in groups of two. In some runs with two cameras, the gate then loses frames of both cameras, also in a take. Each
+  such row has the flag `gap`, and the UI shows the count of dropped frames. The user decides about the design that pairs by time
+  ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
+- The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
+  outside a recording stays open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
+
+**Rates above 30 fps in other repositories (2026-12-18).** The user enables the rates above 30 fps in SkellyCam first.
+Other repositories count some limits in frames, so these limits act faster at a higher rate. Nothing is changed in those
+repositories. The user says when each item starts.
+
+| Repository | Work |
+|---|---|
+| freemocap | Measure the realtime pipeline at 60 and 120 fps. It is measured only at 30 fps. |
+| freemocap | `segment_scale_window_frames` of `realtime_filter_config.py` is 30 frames: make it a time. |
+| freemocap | `pyav_video_writer.py` writes a whole rate, so 59.94 becomes 60: keep the true rate. |
+| freemocap | `PREVIEW_LIMIT_MS` of `certification.py` is the frame period at 30 fps: use the rate of the group. |
+| skellytracker | Make these limits times: `n_frames` and `min_shrink_ratio_per_frame` of `temporal_processing_config.py`, `max_velocity` of `keypoint_filtering.py`, `side_vote_frames` of `pipelines/config.py`. |
+| skellyforge | `DEFAULT_SCALE_WINDOW_FRAMES` of `model_scale_fitting.py` is 30 frames: make it a time. |

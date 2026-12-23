@@ -32,7 +32,7 @@ from skellycam.tests.capture.uncompressed import (
     Q90_TABLES, RAW_FORMATS, BgrImages, QuickSyncFake, full_range_to_bgr, is_quick_sync_jpeg, jpeg_chroma,
     jpeg_quant_tables, mean_difference, synthetic_raw, to_bgr)
 
-W, H = 640, 480  # the size floor of 22.2 (Q887): the smallest size that a camera opens
+W, H = 1280, 720  # the size floor of 22.2: the smallest size that a camera opens
 CLOSE = "/skellycam/camera/group/close/all"
 MODES_MODULE = "skellycam.core.camera.capture.modes"
 CHROMA = {"YUY2": "4:2:2", "NV12": "4:2:0"}
@@ -96,18 +96,18 @@ def range_values(logs, camera_id):
 # ---------------------------------------------------------------------------
 
 NATIVE_61 = (
-    (1280, 720, 30, 1, "NV12"),  # synthesized: immediately before the MJPG type of the same size and rate
-    (1280, 720, 30, 1, "MJPG"),
-    (1280, 720, 30, 1, "YUY2"),
-    (640, 480, 30, 1, "MJPG"),
-    (640, 480, 30, 1, "NV12"),  # native: it comes after the MJPG type
-    (1920, 1080, 30, 1, "NV12"),  # native: the MJPG type after it has another rate
-    (1920, 1080, 60, 1, "MJPG"),
+    (2560, 1440, 30, 1, "NV12"),  # synthesized: immediately before the MJPG type of the same size and rate
+    (2560, 1440, 30, 1, "MJPG"),
+    (2560, 1440, 30, 1, "YUY2"),
+    (1280, 960, 30, 1, "MJPG"),
+    (1280, 960, 30, 1, "NV12"),  # native: it comes after the MJPG type
+    (3840, 2160, 30, 1, "NV12"),  # native: the MJPG type after it has another rate
+    (3840, 2160, 60, 1, "MJPG"),
     # for the auto rate of V2: each size also has MJPG at 30
-    (960, 540, 30, 1, "MJPG"), (960, 540, 60, 1, "YUY2"), (960, 540, 30, 1, "YUY2"),
-    (800, 600, 30, 1, "MJPG"), (800, 600, 60, 1, "YUY2"), (800, 600, 30000, 1001, "YUY2"),
-    (1024, 768, 30, 1, "MJPG"), (1024, 768, 24, 1, "YUY2"), (1024, 768, 60, 1, "YUY2"),
-    (1600, 900, 30, 1, "MJPG"), (1600, 900, 10, 1, "YUY2"),
+    (1920, 1080, 30, 1, "MJPG"), (1920, 1080, 60, 1, "YUY2"), (1920, 1080, 30, 1, "YUY2"),
+    (1600, 1200, 30, 1, "MJPG"), (1600, 1200, 60, 1, "YUY2"), (1600, 1200, 30000, 1001, "YUY2"),
+    (2048, 1536, 30, 1, "MJPG"), (2048, 1536, 24, 1, "YUY2"), (2048, 1536, 60, 1, "YUY2"),
+    (3200, 1800, 30, 1, "MJPG"), (3200, 1800, 10, 1, "YUY2"),
 )
 
 
@@ -126,22 +126,22 @@ def test_t_cap_61_native_raw_types_are_chosen():
     format: 30 if it has 30, else 29.97, else its highest rate at the floor or above; with none,
     `set mode` with "no mode at 30 fps or more"."""
     source_module = product(SOURCE_MODULE)
-    for fmt, width, height in (("YUY2", 1280, 720), ("NV12", 640, 480), ("NV12", 1920, 1080)):
+    for fmt, width, height in (("YUY2", 2560, 1440), ("NV12", 1280, 960), ("NV12", 3840, 2160)):
         fake, request = _open_format(fmt, width, height)
         opened = fake.open(request)
         assert (opened.width, opened.height, opened.fps_num, opened.fps_den, opened.format) == (width, height, 30, 1, fmt)
-    for fmt, width, height in (("NV12", 1280, 720), ("YUY2", 1920, 1080), ("YUY2", 640, 480)):
+    for fmt, width, height in (("NV12", 2560, 1440), ("YUY2", 3840, 2160), ("YUY2", 1280, 960)):
         fake, request = _open_format(fmt, width, height)
         with pytest.raises(source_module.CaptureFailure) as failure:
             fake.open(request)
         assert failure.value.stage == "set mode", f"{fmt} {width}x{height}"
         assert "read_sample" not in fake.log.names(), f"a stream was started for {fmt} {width}x{height}"
     for auto in (-1.0, 0.0):
-        for width, height, rate in ((960, 540, (30, 1)), (800, 600, (30000, 1001)), (1024, 768, (60, 1))):
+        for width, height, rate in ((1920, 1080, (30, 1)), (1600, 1200, (30000, 1001)), (2048, 1536, (60, 1))):
             fake, request = _open_format("YUY2", width, height, auto)
             opened = fake.open(request)
             assert (opened.format, (opened.fps_num, opened.fps_den)) == ("YUY2", rate), f"auto at {width}x{height}"
-        fake, request = _open_format("YUY2", 1600, 900, auto)
+        fake, request = _open_format("YUY2", 3200, 1800, auto)
         with pytest.raises(source_module.CaptureFailure) as failure:
             fake.open(request)
         assert (failure.value.stage, failure.value.reason) == ("set mode", "no mode at 30 fps or more")
@@ -342,12 +342,12 @@ def test_t_cap_70_one_rate_rule_with_a_raw_format(monkeypatch):
 
 def test_t_cap_89_floor_of_30_fps_for_a_raw_format(monkeypatch):
     """T-CAP-89, sections 7.5 and 13.1 [U11, agent 58, V1]: a YUY2 request at 1280x720 for a fake with
-    YUY2 only at 10 fps there; then at 640x480 where it has 30. The first gets 422 with "no mode at 30
+    YUY2 only at 10 fps there; then at 1920x1080 where it has 30. The first gets 422 with "no mode at 30
     fps or more"; the second opens.
 
     The fake has MJPG at 30 fps at 1280x720, so the check must use the YUY2 types of `capture_modes`."""
     script = FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (1280, 720, 10, 1, "YUY2"),
-                               (640, 480, 30, 1, "MJPG"), (640, 480, 30, 1, "YUY2")))
+                               (1920, 1080, 30, 1, "MJPG"), (1920, 1080, 30, 1, "YUY2")))
     with capture_app(monkeypatch, [script], full_modes=True) as app:
         QuickSyncFake(monkeypatch, available=False)
         app.detect()
@@ -356,11 +356,11 @@ def test_t_cap_89_floor_of_30_fps_for_a_raw_format(monkeypatch):
         assert refused.status_code == 422, refused.text
         assert "no mode at 30 fps or more" in detail(refused)
         assert opens(app, camera_id) == 0 and not app.manager.camera_groups
-        response = app.apply([app.config(camera_id, capture_fourcc="YUY2", framerate=30.0, width=640, height=480)])
+        response = app.apply([app.config(camera_id, capture_fourcc="YUY2", framerate=30.0, width=1920, height=1080)])
         assert response.status_code == 200, response.text
         app.wait_state(camera_id, "ready")
         mode = app.status(camera_id)["mode"]
-        assert (mode["width"], mode["height"], mode["format"], mode["fps_num"]) == (640, 480, "YUY2", 30)
+        assert (mode["width"], mode["height"], mode["format"], mode["fps_num"]) == (1920, 1080, "YUY2", 30)
 
 
 # ---------------------------------------------------------------------------
@@ -368,7 +368,7 @@ def test_t_cap_89_floor_of_30_fps_for_a_raw_format(monkeypatch):
 # ---------------------------------------------------------------------------
 
 # The native types of T-CAP-25, and two more: the criterion names RAW, and 7.4 lists native NV12.
-NATIVE_71 = NATIVE_25 + ((800, 600, 30, 1, "NV12"), (640, 480, 30, 1, "RAW"))
+NATIVE_71 = NATIVE_25 + ((1600, 1200, 30, 1, "NV12"), (1280, 960, 30, 1, "RAW"))
 
 
 def _mode(width, height, fps_num, fps_den, fmt, framerate, reason=None):
@@ -379,23 +379,23 @@ def _mode(width, height, fps_num, fps_den, fmt, framerate, reason=None):
 
 LOW, NEVER = "below 30 fps", "never opened"
 EXPECTED_71 = [
-    _mode(1920, 1080, 24, 1, "MJPG", 24.0, LOW),
-    _mode(1920, 1080, 10000000, 333333, "MJPG", 30.0),
+    _mode(3840, 2160, 24, 1, "MJPG", 24.0, LOW),
+    _mode(3840, 2160, 10000000, 333333, "MJPG", 30.0),
+    _mode(3840, 2160, 30, 1, "H264", 30.0, NEVER),
+    _mode(2560, 1440, 10, 1, "YUY2", 10.0, LOW),
+    _mode(2560, 1440, 30, 1, "MJPG", 30.0),
+    _mode(2560, 1440, 60, 1, "MJPG", 60.0),
+    _mode(1920, 1920, 30, 1, "MJPG", 30.0),
+    _mode(2048, 1152, 15, 2, "MJPG", 7.5, LOW),
+    _mode(2048, 1152, 24, 1, "MJPG", 24.0, LOW),
     _mode(1920, 1080, 30, 1, "H264", 30.0, NEVER),
-    _mode(1280, 720, 10, 1, "YUY2", 10.0, LOW),
-    _mode(1280, 720, 30, 1, "MJPG", 30.0),
-    _mode(1280, 720, 60, 1, "MJPG", 60.0),
-    _mode(960, 960, 30, 1, "MJPG", 30.0),
-    _mode(1024, 576, 15, 2, "MJPG", 7.5, LOW),
-    _mode(1024, 576, 24, 1, "MJPG", 24.0, LOW),
-    _mode(960, 540, 30, 1, "H264", 30.0, NEVER),
-    _mode(800, 600, 30, 1, "YUY2", 30.0),
-    _mode(800, 600, 30, 1, "NV12", 30.0),
-    _mode(640, 480, 15, 2, "MJPG", 7.5, LOW),
-    _mode(640, 480, 30000, 1001, "MJPG", 29.97),
-    _mode(640, 480, 30, 1, "MJPG", 30.0),
-    _mode(640, 480, 30, 1, "YUY2", 30.0),
-    _mode(640, 480, 30, 1, "RAW", 30.0, NEVER),
+    _mode(1600, 1200, 30, 1, "YUY2", 30.0),
+    _mode(1600, 1200, 30, 1, "NV12", 30.0),
+    _mode(1280, 960, 15, 2, "MJPG", 7.5, LOW),
+    _mode(1280, 960, 30000, 1001, "MJPG", 29.97),
+    _mode(1280, 960, 30, 1, "MJPG", 30.0),
+    _mode(1280, 960, 30, 1, "YUY2", 30.0),
+    _mode(1280, 960, 30, 1, "RAW", 30.0, NEVER),
 ]
 
 
@@ -609,7 +609,7 @@ def take_capture_format(directory, camera_id, name="take"):
     return configs[camera_key_of(directory, camera_id, name)]["requested"]["capture_format"]
 
 
-# Each case: the native types at W x H (each script also has MJPG at 30 at 1280x720), the format that
+# Each case: the native types at W x H (each script also has MJPG at 30 at 1920x1080), the format that
 # opens, and the capture format of the take; None: not checked (NV12 waits for SFF-800, Q808).
 CASES_154 = {
     "MJPG below 30 and YUY2": (((W, H, 15, 1, "MJPG"), (W, H, 30, 1, "YUY2")), "YUY2", "YUYV"),
@@ -628,7 +628,7 @@ def test_t_cap_154_a_camera_with_no_mjpg_mode_opens_its_raw_mode(monkeypatch, tm
     source; `jpeg_encoder` is "cv2"; the take records the format of 22.2 (Q808). A camera with MJPG at
     30 there opens MJPG and logs no such line."""
     native, opened, recorded = CASES_154[case]
-    script = FakeScript(modes=native + ((1280, 720, 30, 1, "MJPG"),))
+    script = FakeScript(modes=native + ((1920, 1080, 30, 1, "MJPG"),))
     with capture_logs() as logs, capture_app(monkeypatch, [script], full_modes=True) as app:
         QuickSyncFake(monkeypatch, available=False)
         spies = Spies(monkeypatch, app, keep_payloads=True)
@@ -695,36 +695,38 @@ def test_t_cap_160_the_range_setting_and_the_os_flag(monkeypatch, case):
 
 
 # ---------------------------------------------------------------------------
-# T-CAP-162 to T-CAP-164: the size floor of 640x480 (22.2, Q887)
+# T-CAP-162 to T-CAP-164: the size floor of 1280x720 (22.2)
 # ---------------------------------------------------------------------------
 
-NO_SIZE_MODE = "no mode of 640x360 or more"
-SMALL_SIZES = ((320, 240), (424, 240), (480, 360), (600, 480), (639, 480), (640, 359))
+NO_SIZE_MODE = "no mode of 1280x720 or more"
+SMALL_SIZES = ((320, 240), (640, 480), (1024, 768), (960, 960), (1279, 720), (1280, 719), (719, 1280))
 FLOOR_MODES = (tuple((w, h, 30, 1, "MJPG") for w, h in SMALL_SIZES)
-               + ((640, 480, 30, 1, "MJPG"), (640, 360, 30, 1, "MJPG"), (320, 240, 30, 1, "YUY2")))
+               + ((1280, 960, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"), (720, 1280, 30, 1, "MJPG"),
+                  (320, 240, 30, 1, "YUY2")))
 
 
 def test_t_cap_162_modes_below_the_size_floor_are_ignored():
-    """T-CAP-162, section 22.2 [U Q887, Q888, YQN1 1 to 3]: modes below 640 wide or 360 high (320x240, 424x240,
-    480x360, 600x480, 639x480, 640x359) are left out of `supported_modes`, listed in `capture_modes` with the reason
-    "below 640x360" (also a mode below both floors), and refused by the mode choice with "no mode of 640x360 or
-    more", code `below-floor`. 640x480 and 640x360 pass. The raw-mode open of Q807 never opens a size below the
+    """T-CAP-162, section 22.2 [YQN1 1 to 3]: modes whose long side is below 1280 or whose short side is below 720
+    (320x240, 640x480, 1024x768, 960x960, 1279x720, 1280x719, 719x1280) are left out of `supported_modes`, listed in `capture_modes` with the reason
+    "below 1280x720" (also a mode below both floors), and refused by the mode choice with "no mode of 1280x720 or
+    more", code `below-floor`. 1280x960, 1280x720 and the upright 720x1280 pass. The raw-mode open of Q807 never opens a size below the
     floor."""
     modes = product(MODES_MODULE)
     source_module = product(SOURCE_MODULE)
     native = [modes.NativeMode(*m) for m in FLOOR_MODES]
     assert [m.model_dump() for m in modes.supported_modes(native)] == [
-        {"width": 640, "height": 480, "framerates": [30.0]}, {"width": 640, "height": 360, "framerates": [30.0]}]
+        {"width": 1280, "height": 960, "framerates": [30.0]}, {"width": 1280, "height": 720, "framerates": [30.0]},
+        {"width": 720, "height": 1280, "framerates": [30.0]}]
     listed = {(e.width, e.height, e.format): (e.selectable, e.reason) for e in modes.capture_modes(native)}
-    assert listed[(640, 480, "MJPG")] == listed[(640, 360, "MJPG")] == (True, None)
+    assert listed[(1280, 960, "MJPG")] == listed[(1280, 720, "MJPG")] == (True, None)
     for width, height in SMALL_SIZES:
-        assert listed[(width, height, "MJPG")] == (False, "below 640x360"), (width, height)
-    assert listed[(320, 240, "YUY2")] == (False, "below 640x360")
+        assert listed[(width, height, "MJPG")] == (False, "below 1280x720"), (width, height)
+    assert listed[(320, 240, "YUY2")] == (False, "below 1280x720")
     (both,) = modes.capture_modes([modes.NativeMode(320, 240, 15, 1, "MJPG")])
-    assert (both.selectable, both.reason) == (False, "below 640x360")
+    assert (both.selectable, both.reason) == (False, "below 1280x720")
     fake = FakeSource(FakeScript(modes=FLOOR_MODES), clock=VirtualClock())
-    opened = fake.open(source_module.CaptureRequest(camera_id="0", width=640, height=360, framerate=30.0))
-    assert (opened.width, opened.height) == (640, 360)
+    opened = fake.open(source_module.CaptureRequest(camera_id="0", width=1280, height=720, framerate=30.0))
+    assert (opened.width, opened.height) == (1280, 720)
     for width, height in SMALL_SIZES:
         for fmt, framerate in (("MJPG", 30.0), ("MJPG", -1.0), ("YUY2", 30.0)):
             fake = FakeSource(FakeScript(modes=FLOOR_MODES), clock=VirtualClock())
@@ -737,28 +739,28 @@ def test_t_cap_162_modes_below_the_size_floor_are_ignored():
             assert "read_sample" not in fake.log.names()
 
 
-SMALL_REQUEST = "the requested size 320x240 is below the smallest size 640x360"
+SMALL_REQUEST = "the requested size 320x240 is below the smallest size 1280x720"
 
 
 def test_t_cap_163_a_request_below_the_size_floor_gets_422(monkeypatch):
     """T-CAP-163, section 22.2 [U Q887, Q889, YQN1 3, YQN1 9]: a request for 320x240, to a fake with a mode there, gets
     HTTP 422 that says the requested size is below the floor, once, and opens no camera; also with the OpenCV
     detection data (no mode list). A camera whose modes are each below a floor (320x240 at 30 fps in MJPG and YUY2,
-    640x480 at 15 fps) is not usable: a request at 640x480 gets 422 that names the size floor, with no empty mode list."""
-    script = FakeScript(modes=((640, 480, 30, 1, "MJPG"), (320, 240, 30, 1, "MJPG")))
+    1280x720 at 15 fps) is not usable: a request at 1280x720 gets 422 that names the size floor, with no empty mode list."""
+    script = FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (320, 240, 30, 1, "MJPG")))
     with capture_app(monkeypatch, [script], full_modes=True) as app:
         app.detect()
         camera_id = app.factory.camera_ids[0]
         refused = app.apply([app.config(camera_id, width=320, height=240)])
         assert refused.status_code == 422 and detail(refused).count(SMALL_REQUEST) == 1, refused.text
         assert opens(app, camera_id) == 0 and not app.manager.camera_groups
-    small_only = FakeScript(modes=((320, 240, 30, 1, "MJPG"), (320, 240, 30, 1, "YUY2"), (640, 480, 15, 1, "MJPG")))
+    small_only = FakeScript(modes=((320, 240, 30, 1, "MJPG"), (320, 240, 30, 1, "YUY2"), (1280, 720, 15, 1, "MJPG")))
     with capture_app(monkeypatch, [small_only], full_modes=True) as app:
         app.detect()
         camera_id = app.factory.camera_ids[0]
-        refused = app.apply([app.config(camera_id, width=640, height=480, framerate=30.0)])
+        refused = app.apply([app.config(camera_id, width=1280, height=720, framerate=30.0)])
         assert refused.status_code == 422, refused.text
-        assert f"camera {camera_id} has no mode of 640x360 or more at 30 fps" in detail(refused), refused.text
+        assert f"camera {camera_id} has no mode of 1280x720 or more at 30 fps" in detail(refused), refused.text
         assert "[]" not in detail(refused) and "no mode at 30 fps" not in detail(refused), refused.text
         assert opens(app, camera_id) == 0
     factory = OpenCVFakeFactory(monkeypatch)
@@ -775,7 +777,7 @@ def test_t_cap_163_a_request_below_the_size_floor_gets_422(monkeypatch):
 
 def test_t_cap_164_an_opencv_camera_that_reports_a_small_size_fails(monkeypatch):
     """T-CAP-164, section 14.1 [U Q887, Q889, YQN1 4]: the OpenCV fake opens and reports 320x240 for a request of
-    640x480. The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 640x360 or more"."""
+    1280x720. The camera fails, stage `set mode`, code `below-floor`, reason "no mode of 1280x720 or more"."""
     factory = OpenCVFakeFactory(monkeypatch)
     fake_class = factory._fake_class
 

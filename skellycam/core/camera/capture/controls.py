@@ -42,7 +42,8 @@ def clamped(camera_id: str, name: str, asked: int, control_range: tuple | None) 
              else f"is not a step of the range {low} to {high} (step {step})")
     text = f"Camera {camera_id}: {name} {asked} {where}. SkellyCam set {value}."
     logger.warning(text)
-    return value, [dict(kind="control_value_clamped", camera_ids=[camera_id], control=name, text=text)]
+    return value, [dict(kind="control_value_clamped", camera_ids=[camera_id], control=name, asked=asked, value=value,
+                        text=text)]
 
 
 def no_control_text(camera_id: str, name: str) -> str:
@@ -55,19 +56,19 @@ def no_auto_focus_text(camera_id: str) -> str:
 
 def control_failed_text(camera_id: str, name: str, setting: ControlSetting, reason: str) -> str:
     """The text of `control_change_failed` of a focus or gain write at an open (11.5.2 item 6, 11.5.4, 11.5.5)."""
-    if name == "focus" and setting.auto:
-        return f"Camera {camera_id}: auto focus could not be turned on: {reason}."
+    if setting.auto:
+        return f"Camera {camera_id}: auto {name} could not be turned on: {reason}."
     if name == "focus":
         return f"Camera {camera_id}: the focus could not be fixed: {reason}. Auto focus can still be on."
     return f"Camera {camera_id}: the gain could not be set: {reason}."
 
 
 def kept_focus_gain(requested: CameraConfig, current: CameraConfig) -> CameraConfig:
-    """11.5.4 [8KWZ 25]: a request with None keeps the current focus and gain; a camera in `AUTO` keeps its held gain
-    (11.5.5)."""
+    """11.5.4 [8KWZ 25]: a request with None keeps the current focus and gain; a camera in `AUTO` or `CAMERA`
+    keeps its gain (11.5.5)."""
     update = {}
     if requested.focus is None:
         update["focus"] = current.focus
-    if requested.gain is None or requested.exposure_mode == "AUTO":
+    if requested.gain is None or requested.exposure_mode != "MANUAL":
         update["gain"] = current.gain
     return requested.model_copy(update=update) if update else requested

@@ -26,7 +26,7 @@ RUN = "skellycam.core.certify.run"
 CATALOG = "skellycam.core.certify.catalog"
 IDENTITY = "skellycam.core.camera.identity"
 OS_KEY, ABI = "11 26H2", "lp64"
-MODE = ((640, 480, 30, 1, "MJPG"),)
+MODE = ((1280, 720, 30, 1, "MJPG"),)
 # The diagnostics keys that a native source fills and the fake leaves null (unix-capture.md 4.6.2).
 SOURCE_FACTS = {"delivered": "jpeg", "clock": "monotonic", "later_than_arrival": 0, "sample_minus_arrival_p95_ms": -4.0,
                 "sequence_available": False, "long_intervals": 0, "control_path": "iam", "exposure_unit": "log2-s"}
@@ -85,7 +85,7 @@ FULL_ONLY = ("native-jpeg:not-reencoded", "native-jpeg:size", "native-jpeg:ring-
 
 
 def group_checks(label, level="full"):
-    names = [f"{label}:opens", f"{label}:rate", f"{label}:modes:granted:640x480@30",
+    names = [f"{label}:opens", f"{label}:rate", f"{label}:modes:granted:1280x720@30",
              f"{label}:settings-stick:readback", f"{label}:settings-stick:holds", f"{label}:settings-stick:image-effect",
              *(f"{label}:native-jpeg:{c}" for c in ("format", "not-reencoded", "valid", "size", "ring-equals-mkv",
                                                      "source-equals-ring")),
@@ -98,7 +98,7 @@ def own(report, label):
     return [c["name"].split(":", 1)[1] for c in report["checks"] if c["name"].startswith(label + ":")]
 
 
-def planned_count(label, level="quick", base=(640, 480, 30.0)):
+def planned_count(label, level="quick", base=(1280, 720, 30.0)):
     """The count of the planned checks of one camera (3.6.1: `numbers.checks` of a `not-reached` row)."""
     catalog = product(CATALOG)
     names = catalog.camera_names(label, base, level, catalog.system_backend() != "media-foundation")
@@ -558,7 +558,7 @@ def test_t_cert_08_and_17_a_slow_camera_and_a_progress_that_raises(monkeypatch, 
     assert checks[f"{slow}:rate"]["result"] == "fail" and checks[f"{slow}:rate"]["reason"] == "rate-low"
     assert checks[f"{slow}:opens"]["result"] == "pass"
     # 3.6.1: the rows up to the cause, the `modes:granted` row of the same apply, then one `not-reached` row
-    assert own(report, slow) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:640x480@30",
+    assert own(report, slow) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:1280x720@30",
                                  "not-reached"]
     assert checks[f"{slow}:not-reached"] == {**checks[f"{slow}:not-reached"], "result": "not-run",
                                              "reason": "prior-check-failed",
@@ -603,9 +603,9 @@ def test_t_cert_10_a_camera_in_use(monkeypatch, tmp_path):
     checks = by_name(report)
     busy, fine = labels(devices)
     # the three checks of the open have a progress message, so each keeps its own row (3.6.1)
-    assert own(report, busy) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:640x480@30",
+    assert own(report, busy) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:1280x720@30",
                                  "not-reached"]
-    for name in ("opens", "rate", "modes:granted:640x480@30", "not-reached"):
+    for name in ("opens", "rate", "modes:granted:1280x720@30", "not-reached"):
         check = checks[f"{busy}:{name}"]
         assert check["result"] == "not-run" and check["reason"] == "camera-in-use", check
     assert checks[f"{busy}:not-reached"]["numbers"] == {"checks": planned_count(busy) - 5}
@@ -683,7 +683,7 @@ def test_t_cert_153_the_quick_plan_leaves_out_the_six_full_checks():
     of the six, in either level."""
     catalog = product(CATALOG)
     label = "cam.x.0001-0002.0"
-    units = [(label, (640, 480, 30.0), "C")]
+    units = [(label, (1280, 720, 30.0), "C")]
     for backend in ("media-foundation", "v4l2", "avfoundation"):
         def camera(level):
             return [n.split(":", 1)[1] for n, _ in catalog.planned_checks(level, units, backend)
@@ -702,7 +702,7 @@ def test_t_cert_153_the_b1_row_of_a_quick_session_is_never_a_full_check(tmp_path
     """T-CERT-153, 3.6.1 B1 (Q902): the first check with no result of a quick session, at each point of the ready,
     settings and take steps, is never one of the six; a full session goes through all six."""
     session = product("skellycam.core.certify.session")
-    unit = session.Unit(label="cam.media-foundation.feed-0000.0", camera_id="e605", index=0, base=(640, 480, 30.0),
+    unit = session.Unit(label="cam.media-foundation.feed-0000.0", camera_id="e605", index=0, base=(1280, 720, 30.0),
                         module="Fake camera 0", device=None)
 
     def order(level):
@@ -1021,7 +1021,7 @@ def test_t_cert_12_a_camera_that_hangs_at_the_open(monkeypatch, tmp_path):
     hung, fine = labels(devices)
     assert checks[f"{hung}:opens"]["result"] == "fail" and checks[f"{hung}:opens"]["reason"] == "hung"
     # Q648 (ADR-056Z): the three rows of the open and one `not-reached` row
-    assert own(report, hung) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:640x480@30",
+    assert own(report, hung) == ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:1280x720@30",
                                  "not-reached"]
     assert checks[f"{hung}:not-reached"]["reason"] == "prior-failure"
     assert checks[f"{hung}:not-reached"]["numbers"] == {"checks": planned_count(hung, "full") - 5}

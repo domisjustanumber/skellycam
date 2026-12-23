@@ -239,7 +239,6 @@
   "checkForUpdates": "Check for Updates",
   "upToDate": "You are up to date",
   "updateError": "Update check failed",
-  "smallestSizeIs640x360": "最小尺寸为 640 × 360",
   "savingRecordingsMessage": "录像仍在保存中。",
   "savingRecordingsDetail": "保存完成后，SkellyCam 会自动关闭。",
   "portInUseMessage": "SkellyCam 无法启动其服务器：端口 {{port}} 已被占用。",

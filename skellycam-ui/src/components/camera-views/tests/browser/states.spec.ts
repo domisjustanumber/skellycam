@@ -8,7 +8,8 @@ import type {Page} from '@playwright/test';
 import {describe, requirePreviewTiles, sleep, test, watch} from './preview-kit.ts';
 import type {UiServer} from './preview-kit.ts';
 
-const MODE = [640, 360, 30, 1, 'MJPG'];
+const SIZE: [number, number] = [1280, 720];   // the smallest size of a camera (windows-capture.md 22.2)
+const MODE = [...SIZE, 30, 1, 'MJPG'];
 const SHOW_WITHIN_MS = 1500;
 
 interface States {
@@ -30,11 +31,12 @@ async function waitStates(server: UiServer, want: Record<string, string>, timeou
     }
 }
 
-/** The state text that a preview tile shows for each server state: capital words, no label for `ready` (G46F). */
-const SHOWN: Record<string, string> = {starting: 'Starting', failed: 'Failed', ready: '', dead: 'Dead'};
+/** The text that the middle of a tile shows for each server state; nothing for `ready`. */
+const SHOWN: Record<string, string> = {starting: 'Opening…', failed: 'Camera failed: in use by another program.', ready: '', dead: 'Images stopped sending.'};
+const shownText = (page: Page, id: string) => page.evaluate(i =>
+    document.querySelector(`[data-tile="${i}"] :is(.camera-tile-busy, .callout-text)`)?.textContent ?? '', id);
 
-/** The time when the server first gives `state` for the camera, and the time when the kept overlay of its tile
- * first shows it. */
+/** The time when the server first gives `state` for the camera, and the time when its tile first shows it. */
 async function stateTimes(server: UiServer, page: Page, id: string, state: string, timeoutMs = 30_000) {
     let atServer: number | null = null;
     let atTile: number | null = null;
@@ -43,8 +45,7 @@ async function stateTimes(server: UiServer, page: Page, id: string, state: strin
     while ((atServer === null || atTile === null) && Date.now() < deadline) {
         const s = last = await states(server);
         if (atServer === null && s.states[id] === state) atServer = s.at;
-        const o = await page.evaluate(i => window.preview.overlay(i), id);
-        if (atTile === null && o?.state === SHOWN[state]) atTile = Date.now();
+        if (atTile === null && await shownText(page, id) === SHOWN[state]) atTile = Date.now();
         await sleep(50);
     }
     expect(atServer, `the server gives ${state} for ${id} (last states ${JSON.stringify(last?.states)}, applies ${JSON.stringify(last?.applies)})`).not.toBeNull();
@@ -86,13 +87,11 @@ test('T-PRV-44 the states of the cameras, with no filter on alive', async ({prev
     await expect.poll(async () => (await page.evaluate(() => window.preview.cells())).map(c => c.id).sort(),
         {message: 'three grid cells'}).toEqual([...ids].sort());
     const overlays = await page.evaluate(i => i.map(id => window.preview.overlay(id)), ids);
-    expect(overlays.map(o => o?.state), 'the states of A, B and C').toEqual(['Starting', 'Failed', '']);
-    for (const [k, c] of [[0, A], [1, B]] as const) {
-        expect(overlays[k]?.camera, `the label of ${c.name}`).toBe(label(c));
-        expect(overlays[k]?.frame, `no frame part for ${c.name} [Q1]`).toBeNull();
-    }
-    expect(overlays[2]?.camera, 'the label of Cam C').toBe(label(C));
-    let caps = await watch(win, ids, 1000);
+    expect(await Promise.all(ids.map(id => shownText(page, id))), 'the states of A, B and C').toEqual([SHOWN.starting, SHOWN.failed, '']);
+    expect(overlays.map(o => o?.state || null), 'no state text on the canvas, in each state').toEqual([null, null, null]);
+    for (const c of [A, B, C]) await expect(page.locator(`[data-tile="${c.id}"] .camera-tile-text-name`), `the label of ${c.name}`).toHaveText(label(c));
+    for (const k of [0, 1]) expect(overlays[k]?.frame ?? null, 'no frame part with no image [Q1]').toBeNull();
+    let caps = await watch(win, ids, 1000, SIZE);
     expect(caps.length, 'the observer got captures').toBeGreaterThan(5);
     for (const k of caps) {
         expect(k.tiles[A.id], 'A is black').toBe('none');
@@ -104,14 +103,14 @@ test('T-PRV-44 the states of the cameras, with no filter on alive', async ({prev
     await server.command({cmd: 'release', camera: A.id});
     await stateTimes(server, page, A.id, 'ready');
     await expect.poll(async () => {
-        const k = await watch(win, [A.id], 400);
+        const k = await watch(win, [A.id], 400, SIZE);
         return k.some(x => describe(x.tiles[A.id]).startsWith(`camera ${A.number} frame`));
     }, {message: 'the observer reads the camera of A', timeout: 5000}).toBe(true);
 
     // C stalls for more than 2 s: dead
     await server.command({cmd: 'stall', camera: C.id});
     await stateTimes(server, page, C.id, 'dead', 15_000);
-    caps = await watch(win, [C.id], 1000);
+    caps = await watch(win, [C.id], 1000, SIZE);
     expect(caps.length).toBeGreaterThan(5);
     expect(caps[0].tiles[C.id], 'the last image of C stays').not.toBe('none');
     expect(new Set(caps.map(k => describe(k.tiles[C.id]))).size, 'the reading of C stops changing').toBe(1);

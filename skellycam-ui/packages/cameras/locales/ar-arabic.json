@@ -8,6 +8,5 @@
   "closeSettings": "إغلاق الإعدادات",
   "gridSettings": "إعدادات الشبكة",
   "noCamerasDetected": "لم يتم اكتشاف كاميرات",
-  "clickRefreshToScan": "انقر تحديث للبحث عن الكاميرات المتاحة",
-  "trackingLimitedByResolution": "سيكون تتبع اليدين والوجه محدودًا بهذه الدقة. تعطي دقة ⁦1280 × 720⁩ أو أعلى أفضل تتبع."
+  "clickRefreshToScan": "انقر تحديث للبحث عن الكاميرات المتاحة"
 }

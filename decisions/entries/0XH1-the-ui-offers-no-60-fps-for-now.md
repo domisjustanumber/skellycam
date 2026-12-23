@@ -1,7 +1,7 @@
 # 0XH1 — The UI offers no 60 fps for now
 
-**Status:** proposed, 2026-12-08 (agent of the lane `dom/ui-tile-style`; the request is the words of the user, the way
-to build it waits for his decision).
+**Status:** rejected, 2026-12-18 (user). [ADR-2GYZ](2GYZ-decisions-of-the-user-on-rates-above-30-fps.md) turns on the rates
+above 30 fps, so the switch goes. It was proposed on 2026-12-08 by the agent of the lane `dom/ui-tile-style`.
 
 ## Decision
 

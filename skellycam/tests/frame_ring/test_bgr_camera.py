@@ -93,11 +93,11 @@ async def test_t_ring_37_bgr_ring_only_when_asked(monkeypatch, caplog, cleanup):
     only for the camera that asks; its size is logged; it has the layout of section 3 with
     `pixel_format = 2`; it is gone after the session."""
     fr = ring()
-    configs = fake_configs(2, 640, 480, 30.0, bgr_ids=("0",))
+    configs = fake_configs(2, 1280, 720, 30.0, bgr_ids=("0",))
     assert configs["0"].bgr_ring is True, "8.1: `bgr_ring` is a field of CameraConfig"
     assert configs["1"].bgr_ring is False, "8.1: `bgr_ring` is off by default"
-    jpeg_ring = 8192 + 30 * 311_296  # tables 3.6 and 3.8: 640x480, N = 30
-    bgr_ring = 8192 + 30 * bgr_size()
+    jpeg_ring = 8192 + 30 * 925_696  # tables 3.6 and 3.8: 1280x720, N = 30
+    bgr_ring = 8192 + 30 * bgr_size(1280, 720)
     total = 2 * jpeg_ring + bgr_ring
     pid = os.getpid()
     with caplog.at_level(logging.DEBUG):
@@ -112,8 +112,8 @@ async def test_t_ring_37_bgr_ring_only_when_asked(monkeypatch, caplog, cleanup):
             finally:
                 raw.close()
             assert header["pixel_format"] == PIXEL_FORMAT_BGR24
-            assert (header["width"], header["height"]) == (640, 480)
-            assert header["slot_capacity"] == bgr_size()
+            assert (header["width"], header["height"]) == (1280, 720)
+            assert header["slot_capacity"] == bgr_size(1280, 720)
             assert header["slot_count"] == 30 and header["history_ms"] == 1000
             assert header["total_size"] == bgr_ring
             assert header["camera_index"] == 0
@@ -123,7 +123,7 @@ async def test_t_ring_37_bgr_ring_only_when_asked(monkeypatch, caplog, cleanup):
                 read = reader.read_newest()
             finally:
                 reader.close()
-            assert type(read.payload) is np.ndarray and read.payload.shape == (480, 640, 3)
+            assert type(read.payload) is np.ndarray and read.payload.shape == (720, 1280, 3)
             for generation in range(64):
                 assert not ring_exists(f"skc{pid:x}_1_B{generation}"), "a BGR ring that nobody asked for"
     log = " ".join(record.getMessage() for record in caplog.records)
@@ -140,12 +140,12 @@ async def test_t_ring_37_bgr_ring_recreated_on_a_mode_change(monkeypatch, cleanu
     recreated as its JPEG ring is: a new name (generation + 1); the old ring has `closed = 1`; old
     readers get `CLOSED`; the old segment is gone; the new ring has the new shape."""
     fr = ring()
-    async with fake_session(monkeypatch, fake_configs(2, 640, 480, 30.0, bgr_ids=("0",))) as group:
+    async with fake_session(monkeypatch, fake_configs(2, 1280, 720, 30.0, bgr_ids=("0",))) as group:
         old = group.ring_infos["0"].bgr_ring_name
         old_reader = cleanup.handle(fr.FrameRingReader.attach(old))
         old_raw = cleanup.handle(open_raw(old))
         await wait_until(lambda: old_reader.read_newest().result == fr.ReadResult.OK, "first BGR frame")
-        await group.update_camera_settings(fake_configs(2, 1280, 720, 30.0, bgr_ids=("0",)))
+        await group.update_camera_settings(fake_configs(2, 1920, 1080, 30.0, bgr_ids=("0",)))
         new = group.ring_infos["0"].bgr_ring_name
         assert new is not None and new != old
         assert int(new.rsplit("B", 1)[1]) == int(old.rsplit("B", 1)[1]) + 1
@@ -161,13 +161,13 @@ async def test_t_ring_37_bgr_ring_recreated_on_a_mode_change(monkeypatch, cleanu
         finally:
             raw.close()
         assert header["pixel_format"] == PIXEL_FORMAT_BGR24
-        assert (header["width"], header["height"]) == (1280, 720)
-        assert header["slot_capacity"] == bgr_size(1280, 720)
+        assert (header["width"], header["height"]) == (1920, 1080)
+        assert header["slot_capacity"] == bgr_size(1920, 1080)
         new_reader = cleanup.handle(fr.FrameRingReader.attach(new))
         await wait_until(lambda: new_reader.read_newest().result == fr.ReadResult.OK, "first new BGR frame")
         read = new_reader.read_newest()
         assert read.frame_number >= 0
-        assert type(read.payload) is np.ndarray and read.payload.shape == (720, 1280, 3)
+        assert type(read.payload) is np.ndarray and read.payload.shape == (1080, 1920, 3)
         new_reader.close()
 
 
@@ -191,7 +191,7 @@ def test_t_ring_38_slow_bgr_stage_in_the_camera_loop(monkeypatch, cleanup):
         return real_write(writer, payload, **kwargs)
 
     monkeypatch.setattr(fr.FrameRingWriter, "write", slow_bgr_write)
-    with capture_app(monkeypatch, [FakeScript(modes=((640, 480, 60, 1, "MJPG"),), stop_after_frame=200)]) as app:
+    with capture_app(monkeypatch, [FakeScript(modes=((1280, 720, 60, 1, "MJPG"),), stop_after_frame=200)]) as app:
         camera_id, _, (jpeg_shm, bgr_shm) = _ready_fake_camera(cleanup, app, until=("ready", "dead"), hold=False)
         app.wait(lambda: app.status(camera_id)["closed"], "the end of the loop after the last frame")
     jpeg = parse_ring_header(jpeg_shm.buf)
@@ -243,7 +243,7 @@ async def test_t_ring_39_flagged_frame_in_the_camera_loop(monkeypatch, cleanup):
     for k in (4, 7):
         read = reads[k]
         assert read.result == fr.ReadResult.OK, (k, read.result)
-        assert read.payload.shape == (480, 640, 3)
+        assert read.payload.shape == (720, 1280, 3)
     assert header["cut_off_count"] == 1 and header["capture_error_count"] == 1
 
 
@@ -255,16 +255,15 @@ def test_t_ring_40_both_rings_match(monkeypatch, cleanup):
     `rotation_cw_deg`; the BGR `published_ns` is not earlier than that of the JPEG. Each number
     that the BGR ring does not give is a counted BGR skip.
 
-    The fake source gives 640x360 MJPG frames (the smallest size of the floor, windows-capture.md 22.2, Q888)
-    at 100 frames/s of a virtual clock, and each ring has 100 slots (about 89 MiB for the two rings, near the
-    82 MB of the 160x120 frames at 1,000 slots before the floor). The test thread holds the clock from the open of
+    The fake source gives 1280x720 MJPG frames (the smallest size of the floor, windows-capture.md 22.2)
+    at 100 frames/s of a virtual clock, and each ring has 100 slots (about 352 MiB for the two rings). The test thread holds the clock from the open of
     the JPEG ring until its first read, and while it is half of the slots (50 frames) behind the ring, so that the
     reader keeps up also on a slow machine (`hold_clock_from_the_ring_open`, `hold_clock_while_behind`) [ADR-2HW5].
     """
     fr = ring()
     both = not_in_bgr = 0
     k = 0
-    with capture_app(monkeypatch, [FakeScript(modes=((640, 360, 100, 1, "MJPG"),))]) as app:
+    with capture_app(monkeypatch, [FakeScript(modes=((1280, 720, 100, 1, "MJPG"),))]) as app:
         camera_id, names, (jpeg_shm, bgr_shm) = _ready_fake_camera(cleanup, app)
         jpeg_reader, bgr_reader = (cleanup.handle(fr.FrameRingReader.attach(name)) for name in names)
         deadline = time.monotonic() + max(WAIT_TIMEOUT_S, 180.0)
@@ -344,7 +343,7 @@ async def test_t_ring_47_opencv_source_hands_a_copy_to_the_decode_thread(monkeyp
     assert len(handed) >= 10
     for item in handed.values():
         assert item.source == "BGR"
-        assert type(item.payload) is np.ndarray and item.payload.shape == (480, 640, 3)
+        assert type(item.payload) is np.ndarray and item.payload.shape == (720, 1280, 3)
         assert item.payload.dtype == np.uint8 and item.payload.flags.c_contiguous
     assert len({id(item.payload) for item in handed.values()}) == len(handed), "one array for two frames"
     checked = 0

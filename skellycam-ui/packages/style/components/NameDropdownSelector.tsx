@@ -2,7 +2,16 @@ import React, { useState, useEffect, useId, useRef, useLayoutEffect } from "reac
 import { createPortal } from "react-dom";
 
 /** An option as a plain string, or a value with its own label and an optional icon at the right of the label. */
-export type NameDropdownOption = string | { value: string; label: string; iconClass?: string; iconLabel?: string };
+export type NameDropdownOption = string | {
+  value: string;
+  label: string;
+  iconClass?: string;
+  iconLabel?: string;
+  /** A fact about the option at its right, only in the list. */
+  detail?: string;
+  /** The option shows but cannot be picked; dimmed by colour. `note` tells why. */
+  disabled?: boolean;
+};
 
 interface NameDropdownSelectorProps {
   options?: NameDropdownOption[];
@@ -20,6 +29,9 @@ interface NameDropdownSelectorProps {
   ariaLabel?: string;
   /** Size the button to the widest option, whatever option is selected. */
   fitWidest?: boolean;
+  /** One line under the options, for example why some are disabled. */
+  note?: string;
+  disabled?: boolean;
 }
 
 const asObject = (option: NameDropdownOption) => (typeof option === "string" ? { value: option, label: option } : option);
@@ -34,6 +46,8 @@ const NameDropdownSelector: React.FC<NameDropdownSelectorProps> = ({
   describedBy,
   ariaLabel,
   fitWidest = false,
+  note,
+  disabled = false,
 }) => {
   const items = options.map(asObject);
   const [selected, setSelected] = useState(initialValue);
@@ -88,6 +102,7 @@ const NameDropdownSelector: React.FC<NameDropdownSelectorProps> = ({
   }, [open, active]);
 
   const handleSelect = (value: string) => {
+    if (items.find((item) => item.value === value)?.disabled) return;
     setSelected(value);
     onChange?.(value);
     setOpen(false);
@@ -136,7 +151,8 @@ const NameDropdownSelector: React.FC<NameDropdownSelectorProps> = ({
       <button
         ref={buttonRef}
         type="button"
-        className="flex flex-1 min-w-full flex-1 gap-1 br-1 button sm flex-inline text-left items-center dropdown border-1 border-mid-black"
+        disabled={disabled}
+        className={`flex flex-1 min-w-full flex-1 gap-1 br-1 button sm flex-inline text-left items-center dropdown border-1 border-mid-black ${disabled ? "disabled" : ""}`}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={handleKeyDown}
         aria-describedby={describedBy}
@@ -185,17 +201,20 @@ const NameDropdownSelector: React.FC<NameDropdownSelectorProps> = ({
                 data-index={index}
                 role="option"
                 aria-selected={item.value === selected}
+                aria-disabled={item.disabled || undefined}
                 onMouseEnter={() => setActive(index)}
                 onClick={() => handleSelect(item.value)}
-                className={`w-full gap-1 br-1 button sm fit-content flex-inline text-left items-center full-width ${item.value === selected ? "selected" : ""} ${index === active ? "active" : ""}`}
+                className={`w-full gap-1 br-1 button sm fit-content flex-inline text-left items-center full-width ${item.value === selected ? "selected" : ""} ${index === active && !item.disabled ? "active" : ""} ${item.disabled ? "option-disabled" : ""}`}
               >
                 <p className="text-gray text md text-align-left text-nowrap">{item.label}</p>
+                {item.detail && <p className="name-dropdown-detail text-gray text sm text-nowrap">{item.detail}</p>}
                 {item.iconClass && (
                   <span className={`icon icon-size-20 ${item.iconClass}`} role="img" aria-label={item.iconLabel} aria-hidden={item.iconLabel ? undefined : true} />
                 )}
               </div>
             ))}
           </div>
+          {note && <p className="name-dropdown-note text-gray text sm p-1">{note}</p>}
         </div>,
         document.body,
       )}

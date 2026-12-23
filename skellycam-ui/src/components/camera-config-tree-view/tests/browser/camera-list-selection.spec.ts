@@ -380,21 +380,19 @@ test('T-REQ-156 an apply whose frame ring close failed shows the warning ring_no
         await page.evaluate(() => window['camera-list'].releaseApply(0, 200, [{kind: 'ring_not_closed', camera_ids: ['cam2'],
             text: 'The frame ring of camera cam2 did not close: OSError: x'}]));
         await idle(page);
-        await expect(line).toHaveText('Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory of its old frames. '
-            + 'The camera is not affected. Restart SkellyCam to free that memory.');
+        await expect(line).toHaveText('Camera 2 · HD Pro Webcam C920: could not free the memory of its old frames. Restart the app to free it.');
         await box(page, 2).click();
         await expect.poll(async () => (await sent(page)).length).toBe(2);
         await page.evaluate(() => window['camera-list'].releaseApply(1));
         await idle(page);
-        const two = 'Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory of its old frames. '
-            + 'The camera is not affected. Restart SkellyCam to free that memory.';
+        const two = 'Camera 2 · HD Pro Webcam C920: could not free the memory of its old frames. Restart the app to free it.';
         await expect(line, 'an answer with no warning does not clear it (Q1174)').toHaveText(two);
         await box(page, 1).click();
         await expect.poll(async () => (await sent(page)).length).toBe(3);
         await page.evaluate(() => window['camera-list'].releaseApply(2, 200, [{kind: 'ring_not_closed', camera_ids: ['cam1', 'cam2'], text: 'x'}]));
         await idle(page);
-        await expect(line, 'a later answer adds its cameras, each one time').toHaveText(two + ' Camera 1 · Razer Kiyo Pro: SkellyCam could not '
-            + 'free the memory of its old frames. The camera is not affected. Restart SkellyCam to free that memory.');
+        await expect(line, 'a later answer adds its cameras, each one time').toHaveText(two + ' Camera 1 · Razer Kiyo Pro: could not free the memory of its old frames. '
+            + 'Restart the app to free it.');
         await page.evaluate(() => window['camera-list'].disconnect());
         await expect(line, 'a lost server clears it').toHaveText('');
     });
@@ -413,7 +411,7 @@ test('T-REQ-235 (ADR-8Y9N item 8): the list shows one message, by priority; the 
         await page.evaluate(() => window['camera-list'].releaseApply(0, 200, [{kind: 'ring_not_closed', camera_ids: ['cam2'],
             text: 'The frame ring of camera cam2 did not close: OSError: x'}]));
         await idle(page);
-        const warning = /^Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory/;
+        const warning = /^Camera 2 · HD Pro Webcam C920: could not free the memory/;
         await expect(line).toHaveText(warning);
         const before = await rows();   // this long warning wraps (ADR-8Y9N: wrap, do not cut); a second text must move nothing
         // a search gives the rate reason "Setting exposure…" (2.5): the warning stays, the reason is the tooltip
@@ -440,8 +438,7 @@ for (const status of [500, 200]) test(`T-REQ-156 (B) a Close All that answers ${
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         await page.evaluate(() => window['camera-list'].releaseApply(0, 200, [{kind: 'ring_not_closed', camera_ids: ['cam2'], text: 'x'}]));
         await idle(page);
-        const text = 'Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory of its old frames. '
-            + 'The camera is not affected. Restart SkellyCam to free that memory.';
+        const text = 'Camera 2 · HD Pro Webcam C920: could not free the memory of its old frames. Restart the app to free it.';
         await expect(line).toHaveText(text);
         await page.getByRole('button', {name: 'Close all cameras'}).click();
         await page.waitForTimeout(500);
@@ -477,7 +474,7 @@ test('T-REQ-158 (A) the close of a reopen answers 500 and a live state shows no 
         await idle(page);
         await expect(page.locator('.camera-config-sidebar-panel p[role="alert"]'), 'the close error shows')
             .toContainText("rings did not close: {'cam2': 'OSError: x'}");
-        await expect(page.locator('.camera-config-sidebar-panel p[role="status"]').first()).toContainText('Camera 2 · HD Pro Webcam C920: SkellyCam could not free');
+        await expect(page.locator('.camera-config-sidebar-panel p[role="status"]').first()).toContainText('Camera 2 · HD Pro Webcam C920: could not free');
     });
 });
 

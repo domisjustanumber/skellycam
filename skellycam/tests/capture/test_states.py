@@ -21,7 +21,7 @@ from skellycam.tests.capture.fake_source import FakeScript
 from skellycam.tests.pace import bound, one_run
 
 FRAME_NS = round(1e9 / 30)
-MODES_30_60 = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))
+MODES_30_60 = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))
 
 
 def opens(app, camera_id):
@@ -251,7 +251,7 @@ def test_t_cap_30_live_exposure_change_and_resolution_reopen(monkeypatch):
         app.wait_state(changed, "ready")
         assert opens(app, changed) == 1 and app.ring_name(changed) == ring
         t_resize = app.clock.now_ns()
-        assert app.apply([app.config(changed, width=1280, height=720), app.config(other)]).status_code == 200
+        assert app.apply([app.config(changed, width=1920, height=1080), app.config(other)]).status_code == 200
         app.wait(lambda: app.ring_name(changed) != ring and app.state(changed) == "ready", "the reopen")
         t_starting = app.tracker.first(changed, "starting", t_resize)
         assert t_starting is not None
@@ -355,7 +355,7 @@ def test_t_cap_310_a_resolution_change_in_the_window_of_a_check(monkeypatch):
     of 3 s. A `too_slow` there trips the stall watch, ends the wait of the apply and shuts the gate of the second
     camera."""
     scripts = [FakeScript(modes=MODES_30_60, **REAL_TIMES), FakeScript()]
-    states, measured, check, trips, gap, _ = reopen_in_a_check(monkeypatch, scripts, dict(width=1280, height=720), 1.8)
+    states, measured, check, trips, gap, _ = reopen_in_a_check(monkeypatch, scripts, dict(width=1920, height=1080), 1.8)
     assert check["deadline"] is not None, "the window of the check was not open"
     only_the_start_up_judges(states, measured, trips)
     assert gap <= 0.2, f"the second camera got no frame for {gap:.2f} s while the first reopened"
@@ -379,20 +379,20 @@ def test_t_cap_311_a_resolution_change_before_the_window_of_a_check(monkeypatch,
         monkeypatch.setattr(loop_class, "_stop_control", stop_with_a_late_result)
     script = FakeScript(modes=MODES_30_60, live_set_delay_s=0.1)
     states, measured, check, trips, _, config = reopen_in_a_check(
-        monkeypatch, [script], dict(width=1280, height=720), after_s)
+        monkeypatch, [script], dict(width=1920, height=1080), after_s)
     assert check is None if after_s is None else check["start"] is None, check
     only_the_start_up_judges(states, measured, trips)
-    assert (config.resolution.width, config.resolution.height) == (1280, 720)
+    assert (config.resolution.width, config.resolution.height) == (1920, 1080)
 
 
 @pytest.mark.parametrize("change, rate, first", [
     (dict(framerate=60.0), 60, None), (dict(capture_fourcc="YUY2"), 30, None),
-    (dict(width=1280, height=720), 30, dict(gain=10))], ids=["rate", "format", "after a gain change"])
+    (dict(width=1920, height=1080), 30, dict(gain=10))], ids=["rate", "format", "after a gain change"])
 def test_t_cap_312_each_other_reopen_in_the_window_of_a_check(monkeypatch, change, rate, first):
     """T-CAP-312, 8.2, 10.2 and 11.5.5 [ADR-9K4F]: as T-CAP-310, for a change of the rate, a change of the format, and a
     change of the resolution in the check of a live change of the gain only (a camera in `MANUAL`: a camera in `AUTO`
     ignores the gain of a request)."""
-    script = FakeScript(modes=(*MODES_30_60, (640, 480, 30, 1, "YUY2")), **REAL_TIMES)
+    script = FakeScript(modes=(*MODES_30_60, (1280, 720, 30, 1, "YUY2")), **REAL_TIMES)
     states, measured, check, trips, _, _ = reopen_in_a_check(monkeypatch, [script], change, 1.8, first)
     assert check["deadline"] is not None, "the window of the check was not open"
     only_the_start_up_judges(states, measured, trips, rate)
@@ -537,7 +537,7 @@ def test_t_cap_37_slow_camera_during_a_recording(monkeypatch, tmp_path):
     back to 30. One warning with the camera and the rate; the recording continues; a later slow period
     gives one more warning.
 
-    The warned rate is the rate of the first block below the limit: from 27 to 29.1 fps."""
+    The warned rate is that of the second slow window in a row: from 27 to 29.1 fps. The camera is alone, so it stays."""
     with capture_logs() as logs, capture_app(monkeypatch, [FakeScript()]) as app:
         spies = Spies(monkeypatch, app)
         ready_app_steps(app)
@@ -625,7 +625,7 @@ def test_t_cap_42_status_shows_values_that_change_in_auto(monkeypatch):
                 # W 11.5.4: the status also gives the range fields, null with no range
                 if cid == camera_id and t >= t_drift and controls and controls["exposure"] == \
                         {"present": True, "auto": True, "value": -5, "min": None, "max": None, "step": None,
-                         "default": None} and controls["gain"]["value"] == 4 \
+                         "default": None, "auto_supported": None} and controls["gain"]["value"] == 4 \
                         and controls["focus"]["value"] == 40:
                     return t
             return None
@@ -676,12 +676,12 @@ def test_t_req_79_the_group_stays_alive_while_one_selected_camera_lives(monkeypa
 
 
 FLOOR_CASES = {
-    "25": (FakeScript(modes=((640, 480, 30, 1, "MJPG"),)), 25.0, "refused"),
-    "only 15 and 24 detected": (FakeScript(modes=((640, 480, 15, 1, "MJPG"), (640, 480, 24, 1, "MJPG"))), 30.0, "refused"),
-    "30 detected, 24 at the open": (FakeScript(modes=((640, 480, 24, 1, "MJPG"),),
-                                              detected_modes=((640, 480, 30, 1, "MJPG"),)), 30.0, "set mode"),
-    "29.97": (FakeScript(modes=((640, 480, 30000, 1001, "MJPG"),)), 29.97, "29.97"),
-    "auto with 29.97 and 60": (FakeScript(modes=((640, 480, 30000, 1001, "MJPG"), (640, 480, 60, 1, "MJPG"))), -1.0, "29.97"),
+    "25": (FakeScript(modes=((1280, 720, 30, 1, "MJPG"),)), 25.0, "refused"),
+    "only 15 and 24 detected": (FakeScript(modes=((1280, 720, 15, 1, "MJPG"), (1280, 720, 24, 1, "MJPG"))), 30.0, "refused"),
+    "30 detected, 24 at the open": (FakeScript(modes=((1280, 720, 24, 1, "MJPG"),),
+                                              detected_modes=((1280, 720, 30, 1, "MJPG"),)), 30.0, "set mode"),
+    "29.97": (FakeScript(modes=((1280, 720, 30000, 1001, "MJPG"),)), 29.97, "29.97"),
+    "auto with 29.97 and 60": (FakeScript(modes=((1280, 720, 30000, 1001, "MJPG"), (1280, 720, 60, 1, "MJPG"))), -1.0, "29.97"),
 }
 
 
@@ -729,11 +729,11 @@ def test_t_cap_84_whole_request_check_then_each_camera_alone(monkeypatch):
         for camera_id in app.factory.camera_ids:
             assert app.state(camera_id) == "ready" and app.status(camera_id)["mode"]["fps_num"] == 30
             assert app.ring_name(camera_id) == rings[camera_id] and opens(app, camera_id) == 1
-        configs = [app.config(resized, width=1280, height=720), app.config(failing, width=1280, height=720),
+        configs = [app.config(resized, width=1920, height=1080), app.config(failing, width=1920, height=1080),
                    app.config(untouched)]
         assert app.apply(configs).status_code == 200
         app.wait_state(failing, "failed")
-        app.wait(lambda: app.state(resized) == "ready" and app.status(resized)["mode"]["width"] == 1280, "new size")
+        app.wait(lambda: app.state(resized) == "ready" and app.status(resized)["mode"]["width"] == 1920, "new size")
         assert app.state(untouched) == "ready"
         assert app.ring_name(untouched) == rings[untouched] and opens(app, untouched) == 1
 
@@ -780,8 +780,8 @@ def test_t_cap_91_rate_class_30(monkeypatch):
     The 100 s start at the first frame that the 30 fps camera takes in the gate (5.2). A probe reads
     `replaced_count` of that fake at each of its reads. The group rate is the rate of the gate frames
     of each camera in the same 100 s."""
-    scripts = [FakeScript(modes=((640, 480, 30000, 1001, "MJPG"),)), FakeScript(modes=((640, 480, 30, 1, "MJPG"),)),
-               FakeScript(modes=((640, 480, 60, 1, "MJPG"),))]
+    scripts = [FakeScript(modes=((1280, 720, 30000, 1001, "MJPG"),)), FakeScript(modes=((1280, 720, 30, 1, "MJPG"),)),
+               FakeScript(modes=((1280, 720, 60, 1, "MJPG"),))]
     samples = []
 
     def probe(source, now_ns):

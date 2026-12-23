@@ -71,7 +71,7 @@ def test_t_cap_16_limit_of_3_percent(monkeypatch, rate, passes):
 def test_t_cap_16_auto_rate_checks_against_the_mode_rate(monkeypatch):
     """T-CAP-16, section 10.1 [D22]: a fake with no 30 at the size, whose auto rate (-1) gives mode
     rate 60, and that delivers 60 fps. The auto case passes against 60, not against 30."""
-    script = FakeScript(modes=((640, 480, 60, 1, "MJPG"), (1280, 720, 30, 1, "MJPG")))
+    script = FakeScript(modes=((1280, 720, 60, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG")))
     with one_camera(monkeypatch, script, framerate=-1.0) as (app, camera_id, response):
         status = app.status(camera_id)
         assert status["state"] == "ready", status

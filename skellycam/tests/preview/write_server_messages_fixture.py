@@ -80,7 +80,7 @@ def _app_state() -> dict:
                                        "text": "Camera c3: exposure is in auto mode"}])
     statuses["c3"].set_warning_items([{"kind": "add_light", "camera_ids": ["c3"], "control": "exposure",
                                        "text": "Add light"}], "camera_warnings")
-    statuses["c3"].set_warning_items([{"kind": "rate_fallback", "camera_ids": ["c3"], "text": "30 fps, not 60"}],
+    statuses["c3"].set_warning_items([{"kind": "start_failure", "camera_ids": ["c3"], "text": "in use by another program"}],
                                      "group_warnings")
     statuses["c3"].diagnostics = {"frames": 120, "late": 0}
     statuses["rec"] = _status("ready", recording=True)

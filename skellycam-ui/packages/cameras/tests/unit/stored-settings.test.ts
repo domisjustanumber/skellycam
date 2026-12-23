@@ -71,3 +71,12 @@ test('a store that does not parse gives no settings, as before: the loader clear
     const { result } = await detect(['cam0']);
     assert.equal(result.type, detectCameras.fulfilled.type);
 });
+
+test('T-REQ-240: a stored size below 1280x720 loads as 1280x720; a size at or above it and the other settings stay', async () => {
+    storage.clear();
+    const sized = (width: number, height: number) => ({ ...good, desiredConfig: { ...good.desiredConfig, resolution: { width, height } } });
+    storage.set(KEY, JSON.stringify({ cam0: sized(640, 480), cam1: sized(1920, 1080), cam2: sized(1280, 719) }));
+    const { state } = await detect(['cam0', 'cam1', 'cam2']);
+    const shown = selectCameras(state).map(({ id, desiredConfig: c }) => [id, c.resolution.width, c.resolution.height, c.exposure]);
+    assert.deepEqual(shown, [['cam0', 1280, 720, -9], ['cam1', 1920, 1080, -9], ['cam2', 1280, 720, -9]]);
+});

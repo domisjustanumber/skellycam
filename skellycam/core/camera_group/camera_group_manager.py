@@ -19,7 +19,7 @@ from skellycam.core.camera.capture.modes import (
     mixed_rate_text,
     native_from_capture_modes,
     native_from_supported,
-    rates_equal,
+    same_rate_class,
     size_at_floor,
     small_request_text,
 )
@@ -27,9 +27,10 @@ from skellycam.core import capture_timings
 from skellycam.core.camera.camera_manager import CamerasNotClosed, add_failure
 from skellycam.core.camera.capture import restore_store as restore_files
 from skellycam.core.camera.capture.camera_checks import mark_devices, markable
-from skellycam.core.camera.capture.failure_codes import WEDGE_CODES, blocks, memory_failure
+from skellycam.core.camera.capture.exposure_search import longest_exposure
+from skellycam.core.camera.capture.failure_codes import blocks, memory_failure
 from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
-from skellycam.core.camera.config.camera_config import CameraConfigs, MAX_MANUAL_EXPOSURE
+from skellycam.core.camera.config.camera_config import CameraConfigs
 from skellycam.core.camera_group.camera_group import CLOSING, REQUEST_RUNS, CameraGroup, RequestRefused, failure_keys, same_config
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
 from skellycam.core.camera_group.camera_status import FAILED_STATES, NO_CHANGE_STATES, SEARCHABLE_STATES
@@ -88,8 +89,6 @@ class CameraGroupManager:
     detected_changes: int | None = None  # 7.6 item 5: device_changes at the start of the last detection
     detect_lock: object = field(default_factory=asyncio.Lock)  # 7.6 item 12: one detection at a time
     hung_camera_ids: set = field(default_factory=set)  # 7.6 item 16: a mode read hung; for the life of the server
-    # 7.6 item 19 [31CX 6]: each group holds this same set object (`fall_back` reads it): change it only in place,
-    # never assign a new set (T-CAP-268)
     released_camera_ids: set = field(default_factory=set)  # 7.6 item 18: a hung camera that was unplugged; still held
     opening_camera_ids: set = field(default_factory=set)  # 7.6 item 17 [31CX 6]: the cameras that an apply opens now
     # certify.md 2.5.1 [U Q1603, Q1615]: the gate of an unchecked model. A host sets it only when its screen shows the
@@ -168,7 +167,6 @@ class CameraGroupManager:
         self.camera_group_framerate_subscriptions[camera_group.id] = (
             camera_group.ipc.pubsub.get_subscription(TopicTypes.FRAMERATE)
         )
-        camera_group.hung_camera_ids = self.hung_camera_ids  # the fall back leaves them out (7.6 item 19)
         self.camera_groups[camera_group.id] = camera_group
         camera_group.request_runs = True  # camera-requests.md 2.4a item 7: before the first wait; the caller clears it
         try:
@@ -219,7 +217,8 @@ class CameraGroupManager:
         Return the group, the failure object of each camera that failed (8.4) and the warnings (11.3).
         Raise `RequestRefused` (422 or 409) before any change.
         """
-        clamped, camera_configs = _clamp(camera_configs)
+        clamped, camera_configs = _clamp(camera_configs, {
+            camera_id: config.framerate for group in self.camera_groups.values() for camera_id, config in group.configs.items()})
         camera_groups = self._get_configs_by_group(camera_configs)
         if len(camera_groups) > 1:
             raise NotImplementedError("Cannot update multiple camera groups at once (yet).")
@@ -270,14 +269,8 @@ class CameraGroupManager:
         self.replugged_ids -= attempts
         # 7.6 item 18: an attempt to open a released camera is the act of the user that reads it
         self.released_camera_ids -= {camera_id for camera_id, config in camera_configs.items() if config.use_this_camera}
-        before, counts = {}, {}  # camera-requests.md 2.4a [ADR-1T0S]: for the fall back to 30 fps
         if camera_group is not None:  # camera-requests.md 1.5 [AC5B]: each apply request of the user clears them
             camera_group.clear_group_warnings()
-            camera_group.fall_back_armed = None
-            camera_group.request_count += 1  # 2.4a item 7: a fall back of an earlier request does not run
-            before = dict(camera_group.configs)
-            counts = {camera_id: status.search_count.value for camera_id, status in {
-                **camera_group.cameras.orchestrator.camera_statuses, **camera_group.cameras.removed_statuses}.items()}
         started = datetime.now(timezone.utc)
         carried = {}  # 11.3 [U Q1078]: the cameras that a carry puts into the new group, failed, never started
         if camera_group is None:
@@ -290,13 +283,11 @@ class CameraGroupManager:
             warnings += change_warnings
         # [Z7F3]: a failed camera that the request left alone is in the answer, but it is no failure of this request
         kept = {camera_id for item in warnings if item["kind"] == "camera_not_retried" for camera_id in item["camera_ids"]}
-        kept |= set(carried)  # a carried camera takes no part in the fall back or the start_failure text [U Q1078]
+        kept |= set(carried)  # a carried camera takes no part in the start_failure text [U Q1078]
         for item in clamped + hung:  # the main process owns it (camera-requests.md 1.5)
             logger.warning(item["text"])
             warnings.append(item)
             camera_group.add_group_warning(item)
-        failures, fallback_warnings = await _fall_back_at_60(camera_group, camera_configs, failures, kept, before, counts)
-        warnings += fallback_warnings
         new = {camera_id: failure for camera_id, failure in failures.items() if camera_id not in kept}
         if new:
             # One explanation of the failed start, where it adds a cause to the reasons (port from sfn26)
@@ -508,7 +499,7 @@ class CameraGroupManager:
         else:  # agent 56: the requested rates must be all equal or all auto
             requested = [config.framerate for config in selected.values()]
             autos = [rate in (-1, 0) for rate in requested]
-            if not all(autos) and (any(autos) or not all(rates_equal(rate, requested[0]) for rate in requested)):
+            if not all(autos) and (any(autos) or not all(same_rate_class(rate, requested[0]) for rate in requested)):
                 problems.append("all cameras of a group must request one frame rate, or each 'auto': "
                                 + ", ".join(f"camera {camera_id} {config.framerate:g}"
                                             for camera_id, config in selected.items()))
@@ -557,7 +548,6 @@ class CameraGroupManager:
         streaming = [camera_id for camera_id in named if camera_id not in opencv and camera_id not in lacking
                      and statuses[camera_id].state in SEARCHABLE_STATES]
         self.searching = True
-        group.fall_back_armed = None  # 2.4a item 5 [ADR-1T0S]: a search on request is not a request at 60 fps
         try:
             response = await group.search_exposure(streaming)
         finally:
@@ -829,17 +819,21 @@ def _name(device) -> str:
     return identity.known_entry(identity.device_key(device), device.product).get("name") or device.product or device.name
 
 
-def _clamp(camera_configs: CameraConfigs) -> tuple[list, CameraConfigs]:
-    """The `exposure_clamped` items, and the configs with each manual exposure above the limit clamped."""
-    clamped = [dict(kind="exposure_clamped", camera_ids=[camera_id], control="exposure",  # 1.1, 1.5 [NYT6]
-                    text=f"Camera {camera_id}: manual exposure {config.exposure} is above the limit "
-                         f"{MAX_MANUAL_EXPOSURE}. The exposure is {MAX_MANUAL_EXPOSURE}.")
-               for camera_id, config in camera_configs.items() if config.use_this_camera
-               and config.exposure_mode == "MANUAL" and config.exposure > MAX_MANUAL_EXPOSURE]
-    camera_configs = {camera_id: config.model_copy(update=dict(exposure=MAX_MANUAL_EXPOSURE))
-                      if config.exposure_mode == "MANUAL" and config.exposure > MAX_MANUAL_EXPOSURE else config
-                      for camera_id, config in camera_configs.items()}  # sfn26 43e2b968a: the clamp
-    return clamped, camera_configs
+def _clamp(camera_configs: CameraConfigs, rates: dict) -> tuple[list, CameraConfigs]:
+    """The `exposure_clamped` items, and the configs with each manual exposure above the longest exposure of its rate
+    clamped (camera-requests.md 1.1, 2.4). `rates`: the rate of each camera of the group, for a request "auto"."""
+    items, out = [], {}
+    for camera_id, config in camera_configs.items():
+        limit = longest_exposure(config.framerate if config.framerate > 0 else rates.get(camera_id, config.framerate))
+        if config.exposure_mode != "MANUAL" or config.exposure <= limit:
+            out[camera_id] = config
+            continue
+        out[camera_id] = config.model_copy(update=dict(exposure=limit))
+        if config.use_this_camera:
+            items.append(dict(kind="exposure_clamped", camera_ids=[camera_id], control="exposure", asked=config.exposure,
+                              value=limit, text=f"Camera {camera_id}: manual exposure {config.exposure} is above the limit "
+                                                f"{limit}. The exposure is {limit}."))
+    return items, out
 
 
 def _hung(camera_configs: CameraConfigs, hung_camera_ids) -> tuple[list, CameraConfigs]:
@@ -852,28 +846,6 @@ def _hung(camera_configs: CameraConfigs, hung_camera_ids) -> tuple[list, CameraC
     camera_configs = {camera_id: config for camera_id, config in camera_configs.items()
                       if not any(camera_id in item["camera_ids"] for item in hung)}
     return hung, camera_configs
-
-
-async def _fall_back_at_60(camera_group: CameraGroup, camera_configs: CameraConfigs, failures: dict, kept: set,
-                           before: dict, counts: dict) -> tuple[dict, list]:
-    """2.4: a request at 60 fps falls the group back to the configs from before the request, at 30 fps, one time.
-    Return the failures (new after a fall back) and the warnings to add."""
-    if not any(config.use_this_camera and abs(config.framerate - 60) <= 0.5 for config in camera_configs.values()):
-        return failures, []
-    fallback = {camera_id: (before.get(camera_id) or camera_configs.get(camera_id) or config).model_copy(
-        update=dict(framerate=30.0)) for camera_id, config in camera_group.configs.items()}
-    statuses = camera_group.cameras.orchestrator.camera_statuses
-    slow = {camera_id: (statuses[camera_id].info_dict().get("measured_fps"), camera_group.configs[camera_id].exposure,
-                        camera_group.mode_rate(camera_id) or camera_group.configs[camera_id].framerate)
-            if failure.get("stage") == "rate check" else (None, None, None)  # 2.4a item 4: `set mode`
-            for camera_id, failure in failures.items() if camera_id not in kept
-            and failure.get("stage") in ("set mode", "rate check") and failure.get("code") not in WEDGE_CODES}
-    if not slow:  # a search at 60 fps can still start it: the watch of the group (2.4a item 5)
-        camera_group.fall_back_armed = (fallback, counts, camera_group.request_count)
-        return failures, []
-    failures, fallback_warnings = await camera_group.fall_back(fallback, slow)
-    return failures, [item for item in fallback_warnings if not (  # one item for a camera left alone
-        item["kind"] == "camera_not_retried" and set(item["camera_ids"]) <= kept)]
 
 
 def _check_busy(camera_group: CameraGroup) -> None:

@@ -41,11 +41,12 @@ from skellycam.core.camera.capture.exposure_search import (
     controls_text,
     failed_text,
     gain_failed_text,
+    longest_exposure,
     search_values,
 )
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.loop_timings import LoopTimings
-from skellycam.core.camera.capture.modes import NO_FLOOR_MODE, NO_SIZE_MODE, RAW_FORMATS, at_floor, rates_equal, size_at_floor
+from skellycam.core.camera.capture.modes import NO_FLOOR_MODE, NO_SIZE_MODE, RAW_FORMATS, at_floor, same_rate_class, size_at_floor
 from skellycam.core.camera.capture.source import (
     BOUNDED_CALL_LIMIT_S,
     CONTROL_NAMES,
@@ -124,7 +125,7 @@ def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
     """A change of resolution or rate reopens the camera (D31). Each other change is live (11.2)."""
     return ((requested.resolution, requested.capture_fourcc, requested.bgr_ring)
             != (current.resolution, current.capture_fourcc, current.bgr_ring)
-            or (requested.framerate > 0 and not rates_equal(requested.framerate, current.framerate)))
+            or (requested.framerate > 0 and not same_rate_class(requested.framerate, current.framerate)))
 
 
 class CameraLoop:
@@ -159,10 +160,12 @@ class CameraLoop:
         self.started = False
         self.last_good_payload: bytes | None = None  # its SOF gives the placeholder layout (recorder.md 6.4)
         self.check: dict | None = None  # the check after a live change (10.2)
-        self.block: tuple[int, int] | None = None  # the block of a recording (10.3)
-        self.slow = False
+        self.recording_rate: rate_check.RecordingRate | None = None  # during a recording (10.3)
+        self.slow_warned = False
         self.replaced_base: int | None = None
         self.replaced_total = 0
+        self.take_base: int | None = None  # `replaced_count` at the first frame of the take that runs
+        self.drops: dict | None = None  # the dropped frames of the take that runs (10.8)
         self.control: _ControlThread | None = None
         # The exposure search (camera-requests.md 1.3): the search, the config fields before it, the value of its
         # last set (None while it tries the values) and the results of its sets from the control thread.
@@ -186,6 +189,9 @@ class CameraLoop:
         self.failed = False
         self.lost_heartbeat = False  # not a camera fault: the close restores the controls (unix-capture.md 4.7)
         self.end_state: str | None = None  # the state that the end sets after the close
+        # camera-requests.md 2.4 item 4: from the join of the gate to the result of the check after the search of the open
+        self.opening_check = False
+        self.changes_sent = 0  # the live changes that went to the control thread of this open (`_ControlThread.answered`)
         # The diagnostics of the loop (unix-capture.md 4.2 item 3, 4.6.2 D-10, D-11)
         self.next_diagnostics_ns = 0
         self.diagnostics_logged = False  # one log line for a dict over the limit or a failed dict
@@ -331,7 +337,7 @@ class CameraLoop:
     # ----- start-up (9) -----
 
     def _start_up(self) -> None:
-        self.started = False
+        self.started = self.opening_check = False
         self.encoded = self.decoded_closed = self.dht_inserted = 0  # the counters of D-10 and D-11 count each open
         self._arm_hashes(None)  # the hashes of an earlier open go; the first `ready` arms a new set
         self.wait_ns = self.gate_ns = 0  # capture-timings.md 3.1: the start-up reads are not measured
@@ -343,7 +349,8 @@ class CameraLoop:
         self.source = self._new_source(config)
         self.rate_verdict = self.source.counts_delivered_frames  # 10.6
         # `searches`: false for the OpenCV source of Linux and macOS (camera-requests.md 1.7); the endpoint reads it
-        self.status.update_info(source=self.source.name, searches=self.source.searches)
+        self.status.update_info(source=self.source.name, searches=self.source.searches,
+                                counts_delivered=self.rate_verdict)
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc))
@@ -352,7 +359,7 @@ class CameraLoop:
         self.take_log.clear()
         # 10.2 [ADR-9K4F]: a reopen ends the check, also one whose live change the loop did not read yet. An old deadline
         # set `too_slow` inside the warm-up, and the stall watch then ended a healthy camera
-        self.check, self.signals = None, queue.Queue()
+        self.check, self.signals, self.changes_sent = None, queue.Queue(), 0
         rate = opened.fps_num / opened.fps_den if opened.fps_num > 0 else 0.0
         if rate and not at_floor(rate):
             raise CaptureFailure("set mode", NO_FLOOR_MODE, code="below-floor")  # 14.1: OpenCV reports a rate under the floor
@@ -405,11 +412,7 @@ class CameraLoop:
             measured = rate_check.measured_rate(*window_start, frame.source_frame_number, frame.arrival_ns)
             self.status.update_info(measured_fps=measured)
             if not rate_check.within_limit(measured, self.reference_rate):
-                slow = rate_check.is_slow(measured, self.reference_rate)
-                # section 12: a slow camera also gives the two rates of its reason, as numbers with 2 decimals
-                facts = dict(declared_fps=round(self.reference_rate, 2), measured_fps=round(measured, 2)) if slow else None
-                raise CaptureFailure("rate check", rate_check.slow_reason(self.reference_rate, measured),
-                                     code="rate-low" if slow else "rate-high", facts=facts)
+                raise self._rate_failure(measured)
         if self.raw_format:
             self._open_encoder(opened, *outside)
         self.started = True
@@ -418,6 +421,13 @@ class CameraLoop:
         self.control = _ControlThread(self)
         self._publish_diagnostics()  # at the end of the open
         self.next_diagnostics_ns = perf_counter_ns() + DIAGNOSTICS_INTERVAL_NS
+
+    def _rate_failure(self, measured: float) -> CaptureFailure:
+        slow = rate_check.is_slow(measured, self.reference_rate)
+        # section 12: the two rates of the reason, as numbers with 2 decimals
+        facts = dict(declared_fps=round(self.reference_rate, 2), measured_fps=round(measured, 2))
+        return CaptureFailure("rate check", rate_check.slow_reason(self.reference_rate, measured),
+                              code="rate-low" if slow else "rate-high", facts=facts)
 
     def _open_encoder(self, opened, outside: int, total: int) -> None:
         """13.3: decide the input range one time, before the first recorded frame, and log it (recorder.md 6.7). Then
@@ -493,16 +503,21 @@ class CameraLoop:
         self.exposure_range = None if self.no_exposure else self.source.exposure_range()
         if self.no_exposure:
             logger.warning(text)
+        elif self.config.exposure_mode == "CAMERA" and self._camera_auto("exposure"):
+            readback = self.source.set_controls({"exposure": ControlSetting(auto=True, value=None)})
         else:
-            if self.config.exposure_mode == "AUTO" and self.exposure_range is not None:
+            self.config = self._no_camera_mode(self.config)
+            if self.config.exposure_mode == "AUTO":
                 # 1.3a: the held value is set at the nearest search value (with none, inside the range of the
-                # camera), and the config stores the read-back
-                low, high, _ = self.exposure_range  # (min, max, step), the one shape of each source
-                values = search_values(self.exposure_range)
-                opened_at = min(values, key=lambda v: abs(v - value)) if values else min(max(value, low), high)
+                # camera; with no range, up to the limit of the rate), and the config stores the read-back
+                opened_at = min(value, longest_exposure(self.reference_rate))
+                if self.exposure_range is not None:
+                    low, high, _ = self.exposure_range  # (min, max, step), the one shape of each source
+                    values = search_values(self.exposure_range, self.reference_rate)
+                    opened_at = min(values, key=lambda v: abs(v - value)) if values else min(max(opened_at, low), high)
                 if opened_at != value:
-                    logger.info(f"Camera {self.camera_id}: the held exposure {value} is not a search value in the "
-                                f"range {low} to {high} of the camera; it opens at {opened_at}")
+                    logger.info(f"Camera {self.camera_id}: the held exposure {value} is not a search value of the camera "
+                                f"at {self.reference_rate:g} fps; it opens at {opened_at}")
                     value = opened_at
             readback = self.source.set_controls({"exposure": ControlSetting(auto=False, value=value)})
         exposure = readback.get("exposure")
@@ -510,6 +525,18 @@ class CameraLoop:
             value = exposure.value
         self.config = self.config.model_copy(update=dict(exposure=value))
         self._publish_controls(self._set_focus_gain(readback))
+
+    def _camera_auto(self, name: str) -> bool:
+        """The camera has an auto mode of its own for the control `name`."""
+        control_range = self.source.control_ranges().get(name)
+        return bool(control_range and control_range[4])
+
+    def _no_camera_mode(self, config: CameraConfig) -> CameraConfig:
+        """camera-requests.md 1.8c item 1: `CAMERA` on a camera with no auto exposure of its own becomes `AUTO`."""
+        if config.exposure_mode != "CAMERA" or self.no_exposure or self._camera_auto("exposure"):
+            return config
+        logger.info(f"Camera {self.camera_id} has no auto exposure of its own. It goes to AUTO.")
+        return config.model_copy(update=dict(exposure_mode="AUTO"))
 
     def _set_focus_gain(self, readback: ControlState) -> ControlState:
         """windows-capture.md 11.5.2 and 11.5.5: after the exposure call, focus and then gain, each in one bounded call
@@ -544,6 +571,11 @@ class CameraLoop:
                     logger.info(no_auto_focus_text(self.camera_id))
                     continue
                 setting = ControlSetting(auto=True, value=None)
+            elif name == "gain" and self.config.exposure_mode == "CAMERA" and self._camera_auto("gain"):
+                if got.auto:
+                    update[name] = got.value
+                    continue
+                setting = ControlSetting(auto=True, value=None)
             else:
                 if wanted is not None:
                     wanted, clamp_items = clamped(self.camera_id, name, wanted, control_range)
@@ -564,7 +596,7 @@ class CameraLoop:
                 text = control_failed_text(self.camera_id, name, setting, reason)
                 logger.warning(text)
                 items.append(dict(kind="control_change_failed", camera_ids=[self.camera_id], control=name, text=text))
-            if not setting.auto:  # a failed focus write keeps the asked value, so the next open writes it again [T34V 2]
+            if name == "gain" or not setting.auto:  # a failed focus write keeps the asked value, so the next open writes it again [T34V 2]
                 update[name] = wanted if name == "focus" and reason is not None else got.value
         focus = readback.get("focus")  # D-4 `af_off_ok`: null for an absent focus, a source that sets no focus, and a
         # config with no focus value (the product asked for no write, 11.5.2 item 5 [T34V 3])
@@ -605,9 +637,18 @@ class CameraLoop:
         self.status.connected.value = True
         self._arm_hashes("ready")  # the first move to `ready` of this open (D-11); a live change does not arm
         if self._searches():
+            self.opening_check = True
             self._start_search()  # camera-requests.md 1.3b: `waiting` to `adjusting`
         else:
-            self.status.set_state("ready")
+            self._set_gate_state("ready")
+
+    def _set_gate_state(self, state: str) -> None:
+        """Set a state that holds the camera in the gate, but never on a camera that failed or that the main process
+        closes: it gives no more frames, and each other camera would wait for it. `_fail` sets its state after this
+        lock. The loop and the control thread both call it."""
+        with self._failure_lock:
+            if not self.failed and not self.status.should_close.value:
+                self.status.set_state(state)
 
     # ----- the exposure search (camera-requests.md 1.3, 1.3b) -----
 
@@ -616,11 +657,17 @@ class CameraLoop:
         return self.config.exposure_mode == "AUTO" and self.source.searches and not self.no_exposure
 
     def _start_search(self) -> None:
-        """The one-shot search on the open stream, in the state `adjusting`. A check that runs stops (1.5)."""
+        """The one-shot search on the open stream, in the state `adjusting`. A check that runs stops (1.5). The check after
+        a search in the opening check is still the opening check (2.4 item 4)."""
         self.check = None
         self.status.search_count.value += 1
         self._replace_warnings(SEARCH_WARNINGS, [])
         self.search_before = {name: getattr(self.config, name) for name in HELD_FIELDS}
+        # a failed search sets it again, and the camera's own auto exposure can hold a value longer than one frame
+        longest = longest_exposure(self.reference_rate)
+        if self.exposure_range is not None:
+            longest = max(longest, self.exposure_range[0])  # a camera with no value that fits: its shortest one
+        self.search_before["exposure"] = min(self.config.exposure, longest)
         while not self.search_replies.empty():  # a late reply of an earlier search
             self.search_replies.get_nowait()
         # 1.3d: a camera with a gain control gets the gain floor and the gain walk; `gain_before` is the last read. A
@@ -634,7 +681,7 @@ class CameraLoop:
         self.search.on_decided = self._search_window  # 10.7
         self.status.update_info(exposure_search=dict(state="running", chosen=None, add_light=False, reason=None,
                                                      trials=[], skipped=[]))
-        self.status.set_state("adjusting")
+        self._set_gate_state("adjusting")
 
     def _search_step(self) -> None:
         """One pass: take the results of the sets, send the next set to the control thread, and at the end set the
@@ -748,7 +795,7 @@ class CameraLoop:
         """A new check of 10.2 from `after_ns` (see the callers). Each frame that the loop took after `after_ns`,
         before this call, counts, so the skip of 15 is exact [ADR-53VB, ADR-JWZ1, ADR-0R76]."""
         self.check = dict(after=after_ns, first=None, start=None, deadline=None)
-        self.status.set_state("checking")
+        self._set_gate_state("checking")
         for sfn, arrival_ns in [frame for frame in self.recent_frames if frame[1] > after_ns]:
             self._feed_check(sfn, arrival_ns)
 
@@ -859,14 +906,22 @@ class CameraLoop:
         except Exception as error:  # a failing ring write does not stop capture or recording (ring 5.3)
             logger.exception(f"Frame ring write failed for camera {self.camera_id}: {error}")
         self.status.frame_count.value = number
-        self.status.replaced_count.value = self.replaced_total + self.source.replaced_count - self.replaced_base
+        replaced = self.replaced_total + self.source.replaced_count - self.replaced_base
+        self.status.replaced_count.value = replaced
+        if should_record:
+            if self.take_base is None:  # not the start request: the frames replaced before the first frame are not in the take
+                self.take_base = replaced
+            self.status.take_replaced_count.value = replaced - self.take_base
+        else:
+            self.take_base = None
+        self._log_drops(frame, should_record)
         self.recent_frames.append((frame.source_frame_number, frame.arrival_ns))
         self.take_log.append((frame.source_frame_number, frame.arrival_ns, self.gate_total_ns, self.read_total_ns))
         self._feed_check(frame.source_frame_number, frame.arrival_ns)
         if self.search is not None:
             self.search.frame(frame.source_frame_number, frame.arrival_ns,
                               lambda: self._measured_brightness(payload, image, flags))
-        self._feed_block(frame)
+        self._feed_recording_rate(frame)  # last: it can stop this camera, and the frame is stored by now
 
     def _feed_check(self, sfn: int, arrival_ns: int) -> None:
         """The check after a live change (10.2): skip 15 delivered frames, then measure over 60. Skipped frame 1
@@ -892,7 +947,21 @@ class CameraLoop:
         within = rate_check.within_limit(measured, self.reference_rate)
         self._log_check(check["start"][0], measured, within)
         if not self._check_waits():  # a newer change starts a new check (agent 27)
-            self.status.set_state("ready" if within or not self.rate_verdict else "too_slow")  # 10.6: no verdict
+            self._end_check(measured, within)
+
+    def _end_check(self, measured: float, within: bool) -> None:
+        """The state after a check of 10.2. The opening check fails a camera that is too slow or too fast, as the start-up
+        rate check does in `MANUAL`: in the gate it would slow each other camera (camera-requests.md 2.4 item 4)."""
+        opening, self.opening_check = self.opening_check, False
+        if within or not self.rate_verdict:  # 10.6: no verdict
+            self._set_gate_state("ready")
+        elif opening:
+            failure = self._rate_failure(measured)
+            self.started = False  # the failure is one of the open: `failed` with the stage `rate check`
+            self._fail(failure)  # before the close, so that the camera leaves the gate at once
+            raise failure
+        else:
+            self._set_gate_state("too_slow")
 
     def _too_slow(self, measured: float, s_a: int, end_ns: int | None = None) -> None:
         """The early decision of 10.2. Only a frame that did not come decides it: a frame that came in time
@@ -906,7 +975,7 @@ class CameraLoop:
         self.status.update_info(measured_fps=measured)
         self._log_check(s_a, measured, False, end_ns)
         if not self._check_waits():
-            self.status.set_state("too_slow" if self.rate_verdict else "ready")  # 10.6: no verdict
+            self._end_check(measured, False)
 
     def _log_check(self, s_a: int, measured: float, within: bool, end_ns: int | None = None) -> None:
         """The log lines of a 10.2 check that decided: the line of 10.7 outside the limit, and the measured rate on a
@@ -939,44 +1008,88 @@ class CameraLoop:
                     f"{(self.read_total_ns + reading - taken[0][3]) / 1e6:.0f} ms waited in the read; "
                     f"longest gap between takes {gap / 1e6:.0f} ms")
 
-    def _feed_block(self, frame: CapturedFrame) -> None:
-        """10.3: one warning for each slow period of a recording; blocks of 60 delivered frames."""
+    def _feed_recording_rate(self, frame: CapturedFrame) -> None:
+        """10.3: a camera that goes slow during a recording stops, so that the gate does not slow the others to its rate."""
         if self.take.writer is None:
-            self.block, self.slow = None, False
+            self.recording_rate, self.slow_warned, self.status.rate_slow.value = None, False, False
             return
-        if self.block is None:
-            self.block = (frame.source_frame_number, frame.arrival_ns)
+        if self.recording_rate is None:
+            self.recording_rate = rate_check.RecordingRate(float(self.reference_rate))
+        watch = self.recording_rate
+        start = watch.start
+        measured = watch.feed(frame.source_frame_number, frame.arrival_ns)
+        if measured is None:
             return
-        if frame.source_frame_number < self.block[0] + rate_check.BLOCK_FRAMES:
-            return
-        measured = rate_check.measured_rate(*self.block, frame.source_frame_number, frame.arrival_ns)
         if not rate_check.within_limit(measured, self.reference_rate):
-            self._window_line("the recording block", self.block[0], measured)
-        slow = self.rate_verdict and rate_check.is_slow(measured, self.reference_rate)  # 10.6: no "slow"
-        if slow and not self.slow:
+            self._window_line("the recording window", start[0], measured)
+        if not self.rate_verdict:  # 10.6: no "slow"
+            return
+        # Before the look at the others: two cameras that go slow together then see each other and both stay.
+        self.status.rate_slow.value = watch.slow_windows > 0
+        if watch.slow_windows == 0:
+            self.slow_warned = False
+        if watch.slow_windows < rate_check.SLOW_WINDOWS:
+            return
+        other_keeps_rate = any(not status.rate_slow.value for status in self.orchestrator.gate_statuses.values()
+                               if status is not self.status)
+        ends = self.orchestrator.last_frame != -1  # each camera clears its flag at the end
+        if other_keeps_rate and not ends:
+            raise self._rate_failure(measured)
+        if not self.slow_warned:
             logger.warning(f"Camera {self.camera_id} is slow during the recording: {measured:.2f} fps")
-        self.slow = slow
-        self.block = (frame.source_frame_number, frame.arrival_ns)
+            self.slow_warned = True
+
+    def _log_drops(self, frame: CapturedFrame, in_take: bool) -> None:
+        """10.8: the lines of the frames that the recording does not have, at most one a second: a camera that waits for
+        a slower one drops frames all the time. The count is that of the `gap` rows, from the source frame numbers."""
+        drops = self.drops
+        if drops is None:
+            if in_take:
+                self.drops = {"sfn": frame.source_frame_number, "row": 0, "new": 0, "total": 0, "logged_ns": None}
+            return
+        if in_take:
+            lost = max(frame.source_frame_number - drops["sfn"] - 1, 0)
+            drops["sfn"] = frame.source_frame_number
+            drops["row"] += 1
+            drops["new"] += lost
+            drops["total"] += lost
+        else:
+            self.drops = None  # the first frame after the take: the rest goes out now
+        due = not in_take or drops["logged_ns"] is None or frame.arrival_ns - drops["logged_ns"] >= 10**9
+        if drops["new"] and due:
+            logger.warning(f"Camera {self.camera_id}: {drops['new']} frames dropped up to row {drops['row']} of the "
+                           f"recording; {drops['total']} in this recording")
+            drops["new"], drops["logged_ns"] = 0, frame.arrival_ns
 
     # ----- changes (8.3, 11.2) and recordings -----
 
     def _check_updates(self) -> None:
-        if not self.update_sub.empty():
-            requested = self.update_sub.get().requested_configs.get(self.camera_id)
-            if requested is not None:
-                self._apply_change(requested)
-        while not self.recording_sub.empty():
-            spec = self.recording_sub.get().take_specs.get(self.camera_id)
-            if spec is not None:
-                self._start_take(spec)
-        while not self.signals.empty():  # first: a queued live change lands before a search starts
+        settled = self.control.answered == self.changes_sent  # read before the signals: each answer puts its signal first
+        control, changed_ns = self.control, None
+        while not self.signals.empty():  # first: a live change lands before a search starts or a request is compared
             kind, after_ns, config = self.signals.get_nowait()
             if self.search is not None:  # [GEH0]: its other fields (rotation) land; the search keeps its held fields
                 self.config = config.model_copy(update={name: getattr(self.config, name) for name in HELD_FIELDS})
                 continue
             self.config = config
-            if kind == "check":  # windows-capture.md 11.5.4 [AP5N 3]: a focus change ("config") starts no check
-                self._start_check(after_ns)  # 10.2: the frames taken after the change and before this read count
+            # windows-capture.md 11.5.4 [AP5N 3]: a focus change ("config") starts no check
+            if kind == "check" and not self.opening_check:
+                changed_ns = after_ns
+        if self.opening_check and self.check is None and self.search is None and settled:
+            # 2.4 item 4: a change stopped the opening check, and no change waits for its answer. From now, not from the
+            # start of the set as after a live change: the 15 skipped frames take only 75 ms at 200 fps, and this check
+            # must not fail the camera for frames of its old exposure. A refused change also comes here.
+            self._start_check(perf_counter_ns())
+        if not self.update_sub.empty():
+            requested = self.update_sub.get().requested_configs.get(self.camera_id)
+            if requested is not None:
+                self._apply_change(requested)
+        if changed_ns is not None and self.control is control and self.search is None:  # no reopen and no new search
+            self._start_check(changed_ns)  # 10.2: the frames taken after the change and before this read count
+        while not self.recording_sub.empty():
+            spec = self.recording_sub.get().take_specs.get(self.camera_id)
+            if spec is not None:
+                self._start_take(spec)
         if self.status.search_requested.value:
             self._requested_search()
 
@@ -990,7 +1103,10 @@ class CameraLoop:
         self.status.search_requested.value = False  # last: the main process then sees the new count and state
 
     def _check_waits(self) -> bool:
-        """A newer change that starts a check waits (agent 27); a focus change ("config") does not (11.5.4)."""
+        """A newer change that starts a check waits (agent 27); a focus change ("config") does not (11.5.4). In the opening
+        check, also a request that the loop did not read yet: the change of the user comes before a failure (2.4 item 4)."""
+        if self.opening_check and (self.status.search_requested.value or not self.update_sub.empty()):
+            return True
         with self.signals.mutex:  # shortcut: the private deque of queue.Queue, one read with its own lock
             return any(item[0] == "check" for item in self.signals.queue)
 
@@ -1027,9 +1143,14 @@ class CameraLoop:
             values[name] = value
         return changes, items, values
 
+    def _send_change(self, config: CameraConfig, changes: dict, items: list) -> None:
+        """Send a live change to the control thread (U16), and count it: `_check_updates` compares the answers."""
+        self.changes_sent += 1
+        self.control.requests.put((config, changes, items))
+
     def _apply_change(self, requested: CameraConfig) -> None:
         current = self.config
-        requested = kept_focus_gain(requested, current)
+        requested = self._no_camera_mode(kept_focus_gain(requested, current))
         if needs_reopen(requested, current):
             self._reopen(requested)
             return
@@ -1045,7 +1166,7 @@ class CameraLoop:
             # exposure trial (its queue is in order). The gain is the held gain in AUTO (11.5.5), so only focus remains.
             changes, items, values = self._focus_gain_changes(requested, current)
             if changes:  # the control thread publishes the config with the read-back, for the response
-                self.control.requests.put((self.config.model_copy(update=values), changes, items))
+                self._send_change(self.config.model_copy(update=values), changes, items)
                 return
             if items:
                 self._replace_warnings(("control_value_clamped",), items, [item["control"] for item in items])
@@ -1053,7 +1174,7 @@ class CameraLoop:
             self._publish_config(warnings=items)
             return
         adopted = requested.model_copy(update=dict(framerate=current.framerate, resolution=current.resolution))
-        if requested.exposure_mode == "MANUAL":
+        if requested.exposure_mode != "AUTO":
             adopted = adopted.model_copy(update=dict(exposure_found_at_fps=None))  # camera-requests.md 1.3a
         else:
             adopted = adopted.model_copy(update=dict(exposure=current.exposure,
@@ -1063,16 +1184,28 @@ class CameraLoop:
             pass
         elif requested.exposure_mode == "MANUAL" and (current.exposure_mode, current.exposure) != ("MANUAL", requested.exposure):
             changes["exposure"] = ControlSetting(auto=False, value=requested.exposure)
+        elif requested.exposure_mode == "CAMERA" != current.exposure_mode:
+            changes["exposure"] = ControlSetting(auto=True, value=None)
         more, items, values = self._focus_gain_changes(requested, current)
         changes.update(more)
+        # The gain follows the exposure mode: the camera's own auto gain goes on with CAMERA, and off with MANUAL
+        gain = (self.controls_state or {}).get("gain")
+        if "exposure" in changes and self.source.takes_focus_gain and gain is not None and gain.present:
+            if changes["exposure"].auto:
+                if self._camera_auto("gain") and not gain.auto:
+                    changes["gain"] = ControlSetting(auto=True, value=None)
+            elif gain.auto and "gain" not in changes and gain.value is not None:
+                changes["gain"] = ControlSetting(auto=False, value=gain.value)
         adopted = adopted.model_copy(update=values)
         if changes:
             if "exposure" in changes:
                 self._replace_warnings(SEARCH_WARNINGS, [])  # 1.5: an exposure change
+            if self.opening_check and ("exposure" in changes or "gain" in changes):
+                self.check = None  # 2.4 item 4: it starts again in `_check_updates` after the last answer
             # A failed change publishes self.config: it must hold the request's number and name (camera-requests.md 8.1)
             self.config = current.model_copy(update=dict(camera_index=requested.camera_index,
                                                          camera_name=requested.camera_name))
-            self.control.requests.put((adopted, changes, items))  # live, on the control thread (U16)
+            self._send_change(adopted, changes, items)
             return
         if items:  # a clamp to the value that the camera holds: no set; the item still goes out (11.5.4)
             self._replace_warnings(("control_value_clamped",), items, [item["control"] for item in items])
@@ -1361,8 +1494,8 @@ class CameraLoop:
                                   **dict(zip(RANGE_FIELDS[:4], control_range[:4] if control_range else (None,) * 4)))
             if name in FOCUS_GAIN:
                 controls[name]["settable"] = takes
-            if name == "focus":  # 8.4 [T34V 12]: the UI shows its button "Auto" only when it is true
-                controls[name]["auto_supported"] = control_range[4] if control_range else None
+            # 8.4 [T34V 12]: the UI offers "Camera decides" only when it is true
+            controls[name]["auto_supported"] = control_range[4] if control_range else None
         self.status.update_info(controls=controls)
 
 
@@ -1387,6 +1520,7 @@ class _ControlThread:
     def __init__(self, loop: CameraLoop):
         self.loop = loop
         self.requests = queue.Queue()
+        self.answered = 0  # the live changes that have their answer, also a refusal or an error; a hang gives none
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, name=f"controls {loop.camera_id}", daemon=True)
         self.thread.start()
@@ -1423,6 +1557,8 @@ class _ControlThread:
                 continue
             except Exception as error:
                 logger.exception(f"Camera {loop.camera_id} control thread error: {error}")
+            if request and not isinstance(request[0], str):
+                self.answered += 1
             failing = False
 
     def _search_set(self, value: int | dict) -> None:
@@ -1463,6 +1599,8 @@ class _ControlThread:
             if self.stop.is_set():  # the close or a reopen: no call after the stop (see `_stop_control`)
                 failed[name] = f"Camera {loop.camera_id}: the {name} change was not applied: the camera closes"
                 continue
+            if name == "gain" and "exposure" in failed and (wanted.auto or loop.config.exposure_mode == "CAMERA"):
+                continue  # the mode did not change, so the gain must not follow it
             back_to_auto = name == "focus" and wanted.auto  # the request `focus: "auto"` (11.5.4 [T34V 4])
             try:
                 readback = loop.source.set_controls({name: wanted})
@@ -1480,14 +1618,24 @@ class _ControlThread:
                     continue
                 done[name] = None  # the config holds `focus: None`, not the value read (11.5.4)
                 continue
-            if name == "exposure":
-                bad = not wanted.auto and got is not None and not got.auto and got.value != wanted.value
+            if wanted.auto:  # the camera's own auto exposure or auto gain (the mode CAMERA)
+                if got is None or not got.auto:
+                    failed[name] = (f"Camera {loop.camera_id}: the camera's own auto {name} could not be turned on: it "
+                                    f"still reads auto off.")
+                    continue
+                done[name] = got.value
+                continue
+            if name == "exposure" and loop.config.exposure_mode == "CAMERA" and loop.source.takes_focus_gain:
+                # from the camera's own auto exposure: with auto off the mode has changed, also at a rounded value
+                bad = got is not None and got.auto
+            elif name == "exposure":
+                bad = got is not None and not got.auto and got.value != wanted.value
             else:
                 bad = got is None or got.auto or got.value != wanted.value
             if bad:
                 failed[name] = (f"Camera {loop.camera_id}: the {name} change to {wanted.value} failed; the camera "
                                 f"read back {got.value if got is not None else None}"
-                                f"{' with auto on' if got is not None and got.auto and name != 'exposure' else ''}")
+                                f"{' with auto on' if got is not None and got.auto else ''}")
                 continue
             done[name] = got.value if got is not None else None
         for text in failed.values():
@@ -1507,7 +1655,7 @@ class _ControlThread:
             loop._replace_warnings(CONTROL_ITEMS, [item for item in warnings if item["control"] in touched], touched)
         check = "exposure" in done or "gain" in done
         if check and loop.search is None:  # a search that runs keeps `adjusting` (1.4)
-            loop.status.set_state("checking")  # before the response, so that a record start sees it (D33)
+            loop._set_gate_state("checking")  # before the response, so that a record start sees it (D33)
         if done or "exposure" not in failed:
             loop.signals.put(("check" if check else "config", after_ns, config))
         loop.ipc.pubsub.topics[TopicTypes.EXTRACTED_CONFIG].publish(DeviceExtractedConfigMessage(

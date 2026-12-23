@@ -7,10 +7,11 @@ import { selectCameraById, selectCameras } from '../store/cameras-selectors.ts';
 import { cameraSelectionToggled, openCameraSettings, closeCameraSettings } from '../store/cameras-slice.ts';
 import { retryCameras } from '../store/cameras-thunks.ts';
 import { tileControls } from '../store/camera-state.ts';
-import { cameraLabel, failureParts } from '../store/camera-labels.ts';
+import { HELP_KEYS, cameraLabel, failureMessage } from '../store/camera-labels.ts';
 import { CameraView } from './CameraView.tsx';
+import { CameraTileText } from './CameraTileText.tsx';
 import { CameraGridSettingsModal } from './CameraGridSettingsModal.tsx';
-import {IconButton, ButtonSm} from '@skellycam/style';
+import {IconButton, ButtonSm, Callout} from '@skellycam/style';
 
 interface CameraGridCellProps {
     cameraId: string;
@@ -24,6 +25,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const camera = useAppSelector(state => selectCameraById(state, cameraId));
     const cameras = useAppSelector(selectCameras);
     const host = useCamerasHost();
+    const { tileRate } = host.usePreview();
     const isRecording = useAppSelector(state => host.live(state).isRecording);
     // one camera settings box at a time, from a row or a tile (camera-requests.md 1.8, preview-4b.md 5.6)
     const settingsOpen = useAppSelector(state => state.cameras.openCameraSettingsId === cameraId && state.cameras.openCameraSettingsFrom === 'tile');
@@ -38,7 +40,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const label = cameraLabel(camera);
     const closeName = t('closeCameraLabel', { label });
     const busyText = isRecording ? t('stopRecordingFirst') : undefined;
-    const failure = camera.failure && failureParts(camera.failure, cameras);  // the words of the row
+    const failure = failureMessage(camera.failure, camera.state, cameras);  // the words of the row
 
     const handleOpenSettings = () => {
         if (settingsOpen) {
@@ -77,39 +79,31 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
         <div data-tile={cameraId} className="pos-rel w-full h-full">
             <CameraView cameraId={cameraId} />
             {host.bottomLeft && <div className="camera-tile-bottom-left">{host.bottomLeft(cameraId)}</div>}
+            {tileRate && <CameraTileText camera={camera} getRate={tileRate} />}
 
-            {/* The search of this camera: a text box over the image, at full brightness */}
-            {searching && (
-                <div className="camera-tile-search text md" role="status">{t('autoSettingExposure')}</div>
+            {/* Work in progress: a small box over the image, which keeps its full brightness */}
+            {(searching || starting) && (
+                <div className="camera-tile-message camera-tile-busy" role="status">
+                    <span className="icon loader-icon icon-size-20" aria-hidden="true" />
+                    <p>{t(searching ? 'settingExposure' : camera.state === 'waiting' ? 'cameraWaiting' : 'cameraOpening')}</p>
+                </div>
             )}
 
-            {/* A camera that starts, also after a reconnect: a text box in the place and style of the search box */}
-            {starting && (
-                <div className="camera-tile-search text md" role="status">{t('cameraStarting')}</div>
-            )}
-
-            {/* A failed or dead camera: its reason, with Retry and Close, in the middle */}
+            {/* A failed or dead camera: its reason, with Close and Retry */}
             {failed && (
-                <div className="camera-tile-error" role="alert" onMouseDown={stop}>
-                    {/* "Failed <stage>" and its facts; a rate-low hint one blank line below (the words of 2026-12-08) */}
-                    {!failure ? <p>{t(camera.state === 'dead' ? 'tileDead' : 'tileFailed')}</p> : (
-                        <p>
-                            {t('cameraFailedTitle', { stage: failure.stage })}<br />
-                            {failure.rates ? <>
-                                {t('declaredFps', { fps: failure.rates.declared })}<br />
-                                {t('measuredFps', { fps: failure.rates.measured })}
-                            </> : failure.reason}
-                        </p>
-                    )}
-                    {failure?.rates && <p>{t('addLightOrRate', { fps: failure.rates.hintFps })}</p>}
-                    <div className="camera-tile-error-buttons">
-                        <ButtonSm buttonType="secondary" text={t('retryCamera')} textColor="" textClass="md"
-                                  ariaLabel={t('retryCameraLabel', { label })}
-                                  title={busyText} disabled={!canRetry || retrying} onClick={handleRetry} />
+                <div className="camera-tile-message" onMouseDown={stop}
+                     title={[failure.technical && t('cameraFailedRow', failure.technical),
+                             HELP_KEYS.has(failure.key) && t(`${failure.key}Help`, failure.values)].filter(Boolean).join(' ') || undefined}>
+                    <Callout tone="error" action={<>
                         <ButtonSm buttonType="secondary" text={t('closeCamera')} textColor="" textClass="md"
                                   ariaLabel={closeName}
                                   title={busyText} disabled={!canClose} onClick={handleClose} />
-                    </div>
+                        <ButtonSm buttonType="secondary" text={t('retryCamera')} textColor="" textClass="md"
+                                  ariaLabel={t('retryCameraLabel', { label })}
+                                  title={busyText} disabled={!canRetry || retrying} onClick={handleRetry} />
+                    </>}>
+                        <p>{t(failure.key, failure.values)}</p>
+                    </Callout>
                 </div>
             )}
 

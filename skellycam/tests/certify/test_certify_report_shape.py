@@ -214,7 +214,7 @@ def test_t_cert_91_a_check_with_no_code_has_no_row(monkeypatch, tmp_path, level)
     for names in not_built.values():
         assert names == sorted(set(names)), names
     no_code = set(not_built["run"]) | {f"{label}:{name}" for label in labels(devices) for name in not_built["camera"]}
-    no_code |= {f"{label}:{name.replace('base', catalog.mode_name(640, 480, 30.0))}" for label in labels(devices)
+    no_code |= {f"{label}:{name.replace('base', catalog.mode_name(1280, 720, 30.0))}" for label in labels(devices)
                 for name in not_built["camera"]}
     assert not [c for c in report["checks"] if c["name"] in no_code]
     assert not [c for c in report["checks"] if c["reason"] == "same-model"]
@@ -341,7 +341,7 @@ def test_t_cert_92_17_one_not_reached_row_for_a_camera_that_cannot_go_on(monkeyp
     """T-CERT-92, T-CERT-17, 3.6.1: a camera in use, one with no MJPG mode and one with a rate failure, beside a
     good camera: each of the first three has one `not-reached` row (`camera-in-use`, `no-mjpg-mode`,
     `prior-check-failed`); the good camera has none; `done` counts a `not-reached` row as its checks."""
-    yuy2 = good(modes=((640, 480, 30, 1, "YUY2"),))
+    yuy2 = good(modes=((1280, 720, 30, 1, "YUY2"),))
     messages = []
     with capture_app(monkeypatch, [good(), yuy2, good(rate=25.0), good()]) as app:
         factory = InUseFactory(app.factory.scripts, clock=app.factory.clock)  # the first camera is in use
@@ -430,7 +430,7 @@ def test_a_cancel_in_the_open_step_ends_the_ring_look(tmp_path):
         async def create_or_update_camera_group(self, configs):
             await asyncio.Event().wait()  # an apply that does not end
 
-    unit = session.Unit(label="cam.media-foundation.feed-0000.0", camera_id="e605", index=0, base=(640, 480, 30.0),
+    unit = session.Unit(label="cam.media-foundation.feed-0000.0", camera_id="e605", index=0, base=(1280, 720, 30.0),
                         module="Fake camera 0", device=None)
     run = session.Session(Manager(), [unit], tmp_path, "quick", False, begin=lambda name: None,
                           done=lambda result: None, fact=lambda name, value: None, sleep=time.sleep)
@@ -513,7 +513,7 @@ def test_a_gate_step_whose_check_is_in_the_not_reached_row_is_not_run():
     `gate-check-not-run`; a step whose checks all have their own `pass` rows passes; the item is `partial`."""
     catalog = product(CATALOG)
     model, label = "cam.x.0001-0002", "cam.x.0001-0002.0"
-    names = ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:640x480@30", "native-jpeg:format",
+    names = ["detect", "detect:mjpg-mode", "opens", "rate", "modes:granted:1280x720@30", "native-jpeg:format",
              "native-jpeg:not-reencoded", "native-jpeg:source-equals-ring", "settings-stick:readback",
              "settings-stick:holds", "settings-stick:image-effect", "native-jpeg:valid", "native-jpeg:size",
              "native-jpeg:ring-equals-mkv"]

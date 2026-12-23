@@ -1,6 +1,7 @@
 // Component test T-PRV-50 of the step 4b preview (specs/preview-4b.md 7.4, 5.8): the frame rate viewer, full and
 // collapsed. The test reads the DOM and the SVG of the viewer, not a tile. Fake rings: camera A gets 3 oversize
 // frames, 1 ring skip and `replaced_count` 7 in app_state.
+// T-PRV-88: its scroll and its source column.
 import {expect} from '@playwright/test';
 import {requirePreviewTiles, sleep, test, waitDrawn} from './preview-kit.ts';
 import type {PreviewWindow} from './preview-kit.ts';
@@ -82,4 +83,29 @@ test('T-PRV-50 the frame rate viewer: Captured and Displayed for each camera, an
     for (const c of cams) {
         expect(cell(v, row(v, label(c), 'Captured'), 'Not shown'), `Not shown of ${label(c)}`).toBe(String(notShown.connections[conn]?.[c.id]));
     }
+});
+
+test('T-PRV-88 the frame rate viewer scrolls inside its box; the source column stays in view when the table moves sideways', async ({preview}) => {
+    const cams = [1, 2, 3].map(n => ({id: `f${n}`, number: n, index: n, name: `Camera with a name ${n}`}));
+    const server = await preview.server({cameras: cams, fps: 30});
+    const {page} = await preview.open(server, cams.map(({id, index, name}) => ({id, index, name})), {viewer: 'full'});
+    await requirePreviewTiles(page);
+    const sources = page.locator('#viewer td.stats-source-cell');
+    await expect(sources).toHaveCount(6);
+    // a small panel: the content is wider and higher than it
+    const seen = await page.locator('#viewer').evaluate(async panel => {
+        panel.style.width = '420px';
+        panel.style.height = '200px';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const body = panel.querySelector<HTMLElement>('.framerate-viewer-body')!;
+        const source = panel.querySelector('td.stats-source-cell')!, value = source.nextElementSibling!;
+        const places = () => [source.getBoundingClientRect().left, value.getBoundingClientRect().left, source.getBoundingClientRect().top];
+        body.scrollTo(20, 0);   // past the border and the padding of the table: from here the column holds
+        const before = places();
+        body.scrollTo(150, 60);
+        const after = places();
+        return {moved: after.map((x, i) => Math.round(x - before[i])), larger: [body.scrollWidth > body.clientWidth, body.scrollHeight > body.clientHeight],
+            inside: [panel.scrollWidth <= panel.clientWidth, panel.scrollHeight <= panel.clientHeight]};
+    });
+    expect(seen, 'the source cell stays, the value cell goes left, the rows go up').toEqual({moved: [0, -130, -60], larger: [true, true], inside: [true, true]});
 });

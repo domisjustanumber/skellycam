@@ -1,5 +1,5 @@
 // ui-browser tests of the stored camera settings (specs/camera-requests.md 1.8a "the stored settings follow"; CR16 of
-// the user, ADR-32PN): T-REQ-210 (a fall back to 30 fps before the first detection keeps the stored settings),
+// the user, ADR-32PN): T-REQ-210 (a live state before the first detection keeps the stored settings),
 // T-REQ-211 (the AUTO of an exposure search is stored) and T-REQ-212 (after each kind of change, also the tick of a
 // camera that was stored unticked, the stored settings equal the rows of the list). The harness page `camera-list`; the detect and apply routes answer only when the test
 // releases them.
@@ -31,7 +31,7 @@ const follows = (page: Page, what: string) =>
     expect.poll(() => page.evaluate(() => window['camera-list'].storedFollowsList()), `the stored settings follow the list: ${what}`).toBe(true);
 const stored = (page: Page) => page.evaluate(() => window['camera-list'].stored());
 
-test('T-REQ-210 a fall back to 30 fps before the first detection keeps the stored settings', async () => {
+test('T-REQ-210 a live state before the first detection keeps the stored settings', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {
         await page.evaluate(() => localStorage.setItem('skellycam-camera-settings', JSON.stringify({
@@ -39,7 +39,7 @@ test('T-REQ-210 a fall back to 30 fps before the first detection keeps the store
         })));
         await page.evaluate(() => window['camera-list'].start({cameras: 0, can60: false}));
         await page.evaluate(() => window['camera-list'].holdApplies());
-        await page.evaluate(() => window['camera-list'].fallbackState(['cam0']));
+        await page.evaluate(() => window['camera-list'].stateBeforeDetect(['cam0']));
         await page.evaluate(() => window['camera-list'].detect());
         await expect.poll(async () => (await page.evaluate(() => window['camera-list'].detectUrls)).length).toBe(1);
         await page.evaluate(() => window['camera-list'].releaseDetect(0, {add: [{id: 'cam0', index: 0, name: 'Logitech BRIO'}]}));

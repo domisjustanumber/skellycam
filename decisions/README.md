@@ -54,7 +54,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
-| [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
 | [EK6H](entries/EK6H-choices-of-the-second-ui-clean-up-lane.md) | Second UI clean-up: ten unreached files and six i18n keys deleted; `ResizableCameraView`, icons, types and configs stay | `skellycam_ui` | proposed |
 | [FMD7](entries/FMD7-choices-of-the-kit-pull-to-29cd542.md) | Kit pull to 29cd542: block `tests` in `AGENTS.md`, the lists of the open-work move-out named, rule 6 of 16ZV in the skill, 16ZV and YJB5 absorbed | none | proposed |
@@ -84,6 +83,10 @@ These entries wait for a decision of the user. Section is the section or area of
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
 | [5S2D](entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md) | Q1674: the VA driver rule for the 12 rows `system:quick-sync-rate:...` (not `system:quick-sync`, Windows only), where the wheel has `mjpeg_qsv` | `certify` | proposed |
+| [793T](entries/793T-choices-of-the-live-view-work.md) | Choices of the live view work: no `auto_control` for `CAMERA`, 1 s for the slow flag, no hub request in a detection, the copy at once, an upright camera | none | proposed |
+| [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
+| [00WR](entries/00WR-pair-the-waiting-frames-by-time.md) | Keep the count gate, and let a late camera skip a frame so that the pairs are near in time (design) | `skellycam.core.camera.capture` | proposed |
+| [8DAM](entries/8DAM-tell-identical-cameras-apart-by-usb-port.md) | Tell identical cameras apart by the USB port when their serial numbers are equal | `skellycam.core.device_detection` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

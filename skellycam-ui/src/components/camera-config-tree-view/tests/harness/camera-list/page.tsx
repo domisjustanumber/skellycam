@@ -35,9 +35,11 @@ import type {AppStateMessage} from '@/store/slices/connection/connection-types';
 
 export interface StartOptions {
     cameras: number;      // fake cameras, `Camera 0` to `Camera n-1`
-    can60: boolean;       // each camera has a 60 fps mode at its size: no reason text under the selector
+    can60: boolean;       // each camera has 60 fps at 1280x720
     names?: Record<number, string>;  // T-REQ-129: the name of camera i in place of its default name
     indexes?: Record<number, number>;  // T-REQ-129: the index of camera i in place of i
+    /** Real cameras in place of the numbered ones: the modes, the link and what the user chose. */
+    list?: {name: string; modes: [number, number, number[]][]; usbLink?: string; controller?: number; resolution?: [number, number]; selected?: boolean; config?: Partial<Camera['desiredConfig']>}[];
     framerate?: number;   // T-REQ-160: the desired rate of each detected camera, as a saved config gives it
 }
 
@@ -50,11 +52,10 @@ const NAMES = ['Logitech BRIO', 'Razer Kiyo Pro', 'HD Pro Webcam C920', 'USB Cam
 function seedCamera(i: number, can60: boolean, names: Record<number, string> = {}, indexes: Record<number, number> = {}, framerate?: number): Camera {
     const id = `cam${i}`, name = names[i] ?? NAMES[i % NAMES.length], index = indexes[i] ?? i;
     const config = createDefaultCameraConfig(id, index, name);
-    const {width, height} = config.resolution;
     return {
         id, index, name, actualConfig: config, desiredConfig: {...config, framerate: framerate ?? config.framerate},
         connectionStatus: 'available', selected: true,
-        deviceInfo: {usbLink: i % 2 ? 'USB 2' : 'USB 3', supportedModes: can60 ? [{width, height, framerates: [30, 60]}] : []},
+        deviceInfo: {usbLink: i % 2 ? 'USB 2' : 'USB 3', supportedModes: [{width: 1920, height: 1080, framerates: [30]}, {width: 1280, height: 720, framerates: can60 ? [30, 60] : [30]}]},
     };
 }
 
@@ -130,6 +131,16 @@ const cameraList = {
         await i18n.changeLanguage('en');
         const cameras = Array.from({length: options.cameras}, (_, i) => seedCamera(i, options.can60, options.names, options.indexes, options.framerate));
         // no seed with 0 cameras: a seed saves the empty list over the stored settings, which a reload must keep (T-REQ-177)
+        options.list?.forEach((real, i) => {
+            const camera = cameras[i];
+            camera.deviceInfo = {usbLink: real.usbLink ?? 'USB 2', usbController: real.controller ? {number: real.controller, name: 'USB host controller', port: i + 1} : undefined, supportedModes: real.modes.map(([width, height, framerates]) => ({width, height, framerates}))};
+            camera.selected = real.selected ?? true;
+            camera.desiredConfig = {...camera.desiredConfig, ...real.config};
+            if (real.resolution) {
+                camera.autoResolution = false;
+                camera.desiredConfig = {...camera.desiredConfig, resolution: {width: real.resolution[0], height: real.resolution[1]}};
+            }
+        });
         if (cameras.length > 0) store.dispatch(detectCameras.fulfilled(cameras, 'camera-list-harness-seed', undefined));
         root ??= ReactDOM.createRoot(document.getElementById('root')!);
         root.render(<Page/>);
@@ -217,11 +228,11 @@ const cameraList = {
         void store.dispatch(detectCameras(USER_DETECT));
     },
 
-    /** T-REQ-210: a live state with one group of the cameras `ids` (default configs), each `ready` with a fall back to
-     * 30 fps (`rate_fallback`), before any detection. */
-    fallbackState(ids: string[]): void {
+    /** T-REQ-210: a live state with one group of the cameras `ids` (default configs), each `ready`, before any
+     * detection. */
+    stateBeforeDetect(ids: string[]): void {
         const configs = Object.fromEntries(ids.map((id, i) => [id, createDefaultCameraConfig(id, i, NAMES[i % NAMES.length])]));
-        const cameras = Object.fromEntries(ids.map(id => [id, {status: {state: 'ready', warnings: [{kind: 'rate_fallback', text: 'The cameras fell back to 30 fps.'}]}}]));
+        const cameras = Object.fromEntries(ids.map(id => [id, {status: {state: 'ready', warnings: []}}]));
         const group = {id: 'g', configs, cameras, alive: true, recording_in_progress: false};
         store.dispatch(serverStateReceived({message_type: 'app_state', server_pid: 1, state: {camera_groups: {g: group}}} as unknown as AppStateMessage));
     },
@@ -240,7 +251,7 @@ const cameraList = {
 
     /** T-REQ-212: the stored settings equal the entries of the rows of the list. */
     storedFollowsList(): boolean {
-        const rows = Object.fromEntries(store.getState().cameras.cameras.map(c => [c.id, buildPersistedEntry(c.desiredConfig, c.selected)]));
+        const rows = Object.fromEntries(store.getState().cameras.cameras.map(c => [c.id, buildPersistedEntry(c.desiredConfig, c.selected || !!c.rateTookTick, c.autoResolution)]));
         return JSON.stringify(rows) === JSON.stringify(loadPersistedCameraSettings(camerasHost.storageKeys.settings));
     },
 

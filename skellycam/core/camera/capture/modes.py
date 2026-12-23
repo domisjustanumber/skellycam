@@ -16,13 +16,13 @@ from skellycam.core.types.type_overloads import NEVER_OPENED_FORMATS, UNCOMPRESS
 
 FLOOR_FPS = 30000 / 1001  # U11: 29.97 counts as 30
 NO_FLOOR_MODE = "no mode at 30 fps or more"
-NO_SIZE_MODE = "no mode of 640x360 or more"  # 22.2 [YQN1 3]
-NO_USABLE_MODE = "has no mode of 640x360 or more at 30 fps"  # 22.2 [YQN1 9]: each mode is below a floor
+NO_SIZE_MODE = "no mode of 1280x720 or more"  # 22.2 [YQN1 3]
+NO_USABLE_MODE = "has no mode of 1280x720 or more at 30 fps"  # 22.2 [YQN1 9]: each mode is below a floor
 
 
 def small_request_text(width: int, height: int) -> str:
     """22.2 [YQN1 9]: the whole-request check of a requested size below the floor."""
-    return f"the requested size {width}x{height} is below the smallest size 640x360"
+    return f"the requested size {width}x{height} is below the smallest size 1280x720"
 RAW_FORMATS = ("YUY2", "NV12")  # 13.1: the uncompressed formats that skellycam opens
 RAW_ORDER = ("YUY2", "NV12")  # 22.2 [N72V 1, Q845]: the raw mode that an MJPG request opens when the size has no MJPG
 
@@ -75,14 +75,15 @@ def at_floor(fps: float) -> bool:
 
 
 def size_at_floor(width: int, height: int) -> bool:
-    """22.2 [U Q887, Q888]: a mode below 640 wide or 360 high is ignored, as a mode below 30 fps is (640x480 and 640x360
-    pass). The one place of the rule on the server [YQN1 1]; the UI has the same two numbers (`resolution-floor.ts`)."""
-    return width >= 640 and height >= 360
+    """22.2: a mode below 720p is ignored, as a mode below 30 fps is. An upright camera has 720p as 720x1280. The one
+    place of the rule on the server [YQN1 1]; the UI has the same two numbers (`resolution-floor.ts`)."""
+    return max(width, height) >= 1280 and min(width, height) >= 720
 
 
 def same_rate_class(a: float, b: float) -> bool:
-    """The one-rate rule (D18): equal rates, or 29.97 and 30, which are one rate class (U15)."""
-    return rates_equal(a, b) or all(rates_equal(r, 30.0) or rates_equal(r, FLOOR_FPS) for r in (a, b))
+    """The one-rate rule (D18): equal rates, or a rate and its 1000/1001 form (29.97 and 30, 59.94 and 60, 119.88 and
+    120), which are one rate class (camera-requests.md 2.6). The two differ by 0.10 %."""
+    return math.isclose(a, b, rel_tol=0.0011)
 
 
 def auto_rate(rates: list[float]) -> float | None:
@@ -133,7 +134,7 @@ def _reason(mode: NativeMode) -> str | None:
     if mode.format in NEVER_OPENED_FORMATS:
         return "never opened"
     if not size_at_floor(mode.width, mode.height):
-        return "below 640x360"
+        return "below 1280x720"
     return None if at_floor(mode.fps) else "below 30 fps"
 
 
@@ -180,6 +181,19 @@ def mode_fraction(rate: float) -> tuple[int, int]:
         return 30000, 1001
     fraction = Fraction(rate).limit_denominator(1001)
     return fraction.numerator, fraction.denominator
+
+
+def take_fraction(num: int, den: int) -> tuple[int, int]:
+    """`num`/`den` of a mode for the nominal rate of a take (recorder.md 16 item 20). A camera can give 120 fps as
+    10^7 over 83333, its frame time in 100 ns units. The recording format takes `num` and `den` to 2^20 [SFF-750]."""
+    if max(num, den) <= 2 ** 20:
+        return num, den
+    rate = Fraction(num, den)
+    for exact in (Fraction(round(rate)), Fraction(round(rate * 1001 / 1000) * 1000, 1001)):
+        if exact and abs(1 / exact - 1 / rate) * 10 ** 7 < 1:  # the same frame time in 100 ns units
+            return exact.numerator, exact.denominator
+    rate = rate.limit_denominator(1001)
+    return rate.numerator, rate.denominator
 
 
 def native_from_supported(supported: list[CaptureMode]) -> list[NativeMode]:

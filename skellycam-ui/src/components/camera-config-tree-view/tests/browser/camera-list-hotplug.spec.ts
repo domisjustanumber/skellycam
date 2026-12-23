@@ -208,7 +208,7 @@ test('T-REQ-145 a dead camera that the user closed and that no detection saw com
         expect((await sent(page))[1].retry_camera_ids, 'a tick never retries').toEqual([]);
         await page.evaluate(() => window['camera-list'].releaseApply(1));
         await expect(cam2(page).getByRole('alert'), 'the server keeps it failed: no replug (Q1078, Q1711)').toBeVisible();
-        await expect(cam2(page), 'the row tells the way out').toContainText('Click Update Cameras to retry.');
+        await expect(cam2(page).locator('.camera-message'), 'the tooltip tells the way out').toHaveAttribute('title', /Click Update Cameras to retry\.$/);
 
         await page.getByText('Update Cameras', {exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(3);
@@ -342,7 +342,8 @@ test('T-REQ-148 a rescan refused with 409 while a recording starts runs once aft
     });
 });
 
-const HUNG = 'This camera stopped responding. Unplug it and plug it in again, or restart SkellyCam.';
+const HUNG = 'Camera stopped responding.';
+const HUNG_HELP = 'Unplug it and plug it in again, or restart the app.';
 const NOT_READ = 'Click Detect new cameras to read its modes.';
 
 test('T-REQ-150 a rescan with a hung camera answers the other new cameras; the hung row cannot be ticked', async () => {
@@ -362,7 +363,8 @@ test('T-REQ-150 a rescan with a hung camera answers the other new cameras; the h
         await expect(row(page, 3), 'Q1159: a Detect does not read it').not.toContainText(NOT_READ);
         await expect(box(page, 3)).toBeDisabled();
         await expect(box(page, 3)).not.toBeChecked();
-        await expect(box(page, 3)).toHaveAttribute('title', HUNG);
+        await expect(box(page, 3)).toHaveAttribute('title', HUNG_HELP);
+        await expect(row(page, 3).locator('.camera-message')).toHaveAttribute('title', HUNG_HELP);
         await box(page, 3).click({force: true});
         await page.waitForTimeout(400);
         expect(await sent(page), 'Q1160: a click sends nothing').toEqual([]);

@@ -29,10 +29,18 @@ GAIN_STEPS = 8  # 1.3d item 3: the walk has up to 8 values
 GAIN_LIMIT_NS = 5_000_000_000  # 1.3d item 7: phase 2 has 5 s from its first set
 
 
-def search_values(exposure_range: tuple | None) -> tuple:
-    """1.3 item 1: the values of VALUES in the range (min, max, step), on its step grid; with no range, each value."""
+def longest_exposure(rate: float) -> int:
+    """camera-requests.md 2.4: the largest whole value whose time 2^value s fits into one frame, and not more than the
+    last of VALUES; a rate "auto" (-1 or 0) gives that last value. `longestExposure` of the UI (`frame-rates.ts`) is its twin."""
+    return min(VALUES[-1], math.floor(math.log2(1 / rate))) if rate > 0 else VALUES[-1]
+
+
+def search_values(exposure_range: tuple | None, rate: float) -> tuple:
+    """1.3 item 1: the values of VALUES in the range (min, max, step), on its step grid, up to the longest exposure of
+    the rate; with no range, each of these values."""
     low, high, step = exposure_range or (VALUES[0], VALUES[-1], 1)
     step = step if step and step > 0 else 1
+    high = min(high, longest_exposure(rate))
     return tuple(value for value in VALUES if low <= value <= high and (value - low) % step == 0)
 
 
@@ -87,7 +95,7 @@ class ExposureSearch:
         self.limit_ns = None if start_ns is None else start_ns + LIMIT_NS
         self.strict = exposure_range is not None
         low, high, _ = exposure_range or (VALUES[0], VALUES[-1], 1)
-        self.values = search_values(exposure_range)
+        self.values = search_values(exposure_range, mode_rate)
         self.skipped: list[int] = []  # values that the camera could not set, with no range (1.3 item 6) [GEH0]
         self.trials: list[dict] = []
         self.pending: int | None = self.values[0] if self.values else None
@@ -114,7 +122,7 @@ class ExposureSearch:
         if self.values and gain_range is not None:
             self.pending = {"gain": gain_range[0]}  # 1.3d item 1: the gain floor before the first exposure value
         if not self.values:
-            self.fail("no-value-in-range", f"no exposure from {VALUES[0]} to {VALUES[-1]} is in the range of the "
+            self.fail("no-value-in-range", f"no exposure from {VALUES[0]} to {longest_exposure(mode_rate)} is in the range of the "
                                            f"camera ({low} to {high})")
 
     @property
@@ -217,7 +225,8 @@ class ExposureSearch:
             self.pending = self.values[index]
             return
         if not self.trials:  # no value could be set (with no range)
-            self.fail("no-value-in-range", f"no exposure from {VALUES[0]} to {VALUES[-1]} could be set on the camera")
+            self.fail("no-value-in-range", f"no exposure from {VALUES[0]} to {longest_exposure(self.mode_rate)} "
+                                           f"could be set on the camera")
             return
         chosen, add_light, reason = choose(self.trials)
         tried = [trial["value"] for trial in self.trials]

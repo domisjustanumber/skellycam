@@ -331,13 +331,12 @@ def test_t_cap_186_a_carried_camera_has_the_identity_of_its_restore_file(monkeyp
 
 
 
-MODES_60 = ((640, 480, 30, 1, "MJPG"), (640, 480, 60, 1, "MJPG"))
+MODES_60 = ((1280, 720, 30, 1, "MJPG"), (1280, 720, 60, 1, "MJPG"))
 
 
-def test_t_cap_186_a_carried_camera_takes_no_part_in_the_fall_back_at_60_fps(monkeypatch):
+def test_t_cap_186_a_carried_camera_stays_failed_at_60_fps(monkeypatch):
     """T-CAP-186, 11.3 [U Q1078] (the fifth review, R5-1): B failed at `set mode` (no wedge code) in a group at 60 fps;
-    a carry reopen at 60 fps keeps B failed: the fall back to 30 fps does not retry it, the group stays at 60 fps,
-    and the answer has no `rate_fallback` and no `start_failure` for B."""
+    a carry reopen at 60 fps keeps B failed, the group stays at 60 fps, and the answer has no `start_failure` for B."""
     b_script = FakeScript(modes=MODES_60, fail_opens=(2, 3), open_failure=("set mode", "no such mode"))
     with capture_app(monkeypatch, [FakeScript(modes=MODES_60), b_script]) as app:
         first, second = app.factory.camera_ids
@@ -357,11 +356,11 @@ def test_t_cap_186_a_carried_camera_takes_no_part_in_the_fall_back_at_60_fps(mon
         assert response.status_code == 200, response.text
         app.wait_state(first, "ready")
         app.wait_clock(1.0)
-        assert opens(app, second) == before, "the fall back opened the carried camera"
+        assert opens(app, second) == before, "the request opened the carried camera"
         assert app.state(second) == "failed"
-        assert app.group.configs[first].framerate == 60.0, "the carried failure made the group fall back"
+        assert app.group.configs[first].framerate == 60.0
         kinds = [item["kind"] for item in response.json()["warnings"]]
-        assert "rate_fallback" not in kinds and "start_failure" not in kinds, kinds
+        assert "start_failure" not in kinds, kinds
 
 
 def test_t_cap_186_a_start_that_raises_keeps_the_memory(monkeypatch):

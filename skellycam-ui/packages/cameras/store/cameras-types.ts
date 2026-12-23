@@ -2,10 +2,12 @@
 import { z } from 'zod';
 import type { GroupWarning } from '../server-contract.ts';
 import type { CameraFailure } from './camera-state.ts';
+import { sameRate } from './frame-rates.ts';
 
 // ==================== Constants ====================
 export const PIXEL_FORMATS = ['RGB', 'BGR', 'GRAY'] as const;
-export const EXPOSURE_MODES = ['MANUAL', 'AUTO'] as const;  // a stored RECOMMEND loads as AUTO (normalizeExposureMode)
+// AUTO: the exposure search of SkellyCam; CAMERA: the camera's own auto exposure and auto gain
+export const EXPOSURE_MODES = ['MANUAL', 'AUTO', 'CAMERA'] as const;  // a stored RECOMMEND loads as AUTO (normalizeExposureMode)
 export const CONNECTION_STATUS = ['disconnected', 'connecting', 'connected', 'error'] as const;
 
 
@@ -89,6 +91,8 @@ export interface Camera {
     desiredConfig: CameraConfig;    // User's desired configuration
     connectionStatus: 'available' | 'connected' | 'error';  // Connection state
     selected: boolean;              // UI selection state
+    autoResolution?: boolean;       // false: the user chose the size; else the largest size at the rate (frame-rates.ts)
+    rateTookTick?: boolean;         // a pick of a rate that the camera cannot use took its tick: it comes back at a rate that it can use
     failure?: CameraFailure;        // The server failure object while connectionStatus is 'error' (camera-state.ts)
     inGroup?: boolean;              // The server's camera group has this camera (any state)
     state?: string;                 // The server state of the camera, e.g. 'too_slow' (camera-state.ts)
@@ -97,6 +101,7 @@ export interface Camera {
     deviceInfo: {
         virtual?: boolean;
         usbLink?: string;           // 'USB 1' | 'USB 2' | 'USB 3' | 'unknown' (detect_cameras_devices.py sends it)
+        usbController?: { number: number; name: string; port: number };
         supportedModes?: { width: number; height: number; framerates: number[] }[];  // the rate choice (rate-choice.ts)
         vendorId?: string;
         productId?: string;
@@ -110,8 +115,6 @@ export interface CamerasState {
     cameras: Camera[];
     isPaused: boolean;
     error: string | null;
-    rateNote: string | null;        // the text under the rate selector: a fall back to 30 fps, or why 60 fps went (2.4, 2.5)
-    rateFallbackSeen: string | null;  // the rate_fallback text of the last live state: only a new one changes the rate
     rateChecking: boolean;          // "Checking 60 fps…" (rate-choice.ts nextRateChecking)
     // camera-requests.md 1.8 [ADR-6YX0]: the ticks while cameras are open that wait to be sent, the cameras of the
     // selection request that runs, a 409 that waits for the next live state, and the line of a group with no spare place
@@ -157,6 +160,7 @@ export interface DetectCamerasResponse {
         product_id?: string;
         virtual?: boolean;
         usb_link?: string;          // the server sends it for each camera; optional only for an older server
+        usb_controller?: { number: number; name: string; port: number } | null;  // Windows only
         supported_modes?: { width: number; height: number; framerates: number[] }[];
         needs_detect?: boolean;     // windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
         hung?: boolean;             // windows-capture.md 7.6 item 16: its mode read hung in this server process
@@ -208,14 +212,14 @@ export function areConfigsEqual(
     return (
         config1.resolution.width === config2.resolution.width &&
         config1.resolution.height === config2.resolution.height &&
-        config1.framerate === config2.framerate &&
+        sameRate(config1.framerate, config2.framerate) &&  // the config of the server holds the true rate, for example 59.94
         config1.exposure_mode === config2.exposure_mode &&
-        config1.exposure === config2.exposure &&
-        // a desired (config2) focus or gain of null is each actual value; AUTO does not compare the gain (1.8); an
+        (config2.exposure_mode === 'CAMERA' || config1.exposure === config2.exposure) &&  // CAMERA: the camera moves it
+        // a desired (config2) focus or gain of null is each actual value; only MANUAL compares the gain (1.8); an
         // actual config with no such key (an older server) does not know the value
         // (ADR-GXE9) a desired focus 'auto' never equals an actual value
         (config2.focus == null || config2.focus !== 'auto' && (config1.focus === undefined || config1.focus === config2.focus)) &&
-        (config2.exposure_mode === 'AUTO' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
+        (config2.exposure_mode !== 'MANUAL' || config2.gain == null || config1.gain === undefined || config1.gain === config2.gain) &&
         config1.rotation === config2.rotation &&
         config1.pixel_format === config2.pixel_format &&
         config1.capture_fourcc === config2.capture_fourcc &&

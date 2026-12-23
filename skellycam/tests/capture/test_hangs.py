@@ -24,7 +24,7 @@ from skellycam.tests.capture.capture_session import (
 from skellycam.tests.capture.fake_source import FakeScript, product_types
 from skellycam.tests.pace import bound, one_run
 
-MODES = ((640, 480, 30, 1, "MJPG"), (1280, 720, 30, 1, "MJPG"))  # above the size floor (Q887)
+MODES = ((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG"))  # above the size floor (Q887)
 FRAME_S = 1 / 30  # the nominal gap between two frames of one camera (16.1) [ADR-B7YV]
 HANG_S = 1.5  # the fake hang [ADR-J0T5]: above the 1 s gap bound of T-CAP-40 and T-CAP-82 (ADR-HS5Q item 2)
 FIRST_FRAME_S = 0.5  # the first-frame limit that the fake waits in T-CAP-80; the product limit is 5.0 [ADR-J0T5]
@@ -85,7 +85,7 @@ def _t_cap_40_run():
         log = app.factory.logs[hung]
         try:
             log.arm_hang()
-            thread, _ = apply_in_thread(app, [app.config(hung, width=1280, height=720), app.config(streaming)])
+            thread, _ = apply_in_thread(app, [app.config(hung, width=1920, height=1080), app.config(streaming)])
             app.wait(lambda: log.hang_started_ns.value > 0, "the hang starts")
             app.wait(lambda: watcher.failure is not None, "the failure arrives")
             stage = watcher.failure["stage"]

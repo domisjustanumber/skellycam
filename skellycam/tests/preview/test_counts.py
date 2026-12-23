@@ -148,3 +148,66 @@ def test_t_prv_24_calculator_and_reader_counts(cleanup, case):
             reader.oversize_count = 0
         with pytest.raises(AttributeError):
             reader.skipped_count = 0
+
+
+# ---------------------------------------------------------------------------
+# T-PRV-89: CameraRateMeter (6.3)
+# ---------------------------------------------------------------------------
+
+def feed(meter, frames, start=0, fps=30.0, dropped=0, numbers=None):
+    """Give `frames` frames of a camera at `fps` to the meter."""
+    from skellycam.core.ipc.frame_ring import FrameRead, ReadResult
+
+    for k in range(start, start + frames):
+        number = numbers(k) if numbers else k
+        meter.feed(FrameRead(ReadResult.OK, number, round(1e9 + k * 1e9 / fps), 0, 0, number, 0, 0, 0, None), dropped)
+
+
+def test_t_prv_89_the_slow_flag_of_the_rate_meter():
+    """T-PRV-89, section 6.3: the flag comes when the rate is more than 3 % below the rate that the camera must keep,
+    from 1 s of frames on: two late frames just after `ready` are not a slow camera. It never comes while the camera
+    opens or searches, and the frames of that time do not count afterwards. A frame that the preview skips changes
+    nothing."""
+    CameraRateMeter = framerate_tracker().CameraRateMeter
+    meter = CameraRateMeter(CAM1)
+    feed(meter, 10, fps=15.0)
+    assert meter.report((0, None, 30.0))["rate_warning"] is False, "0.6 s of frames"
+    feed(meter, 10, start=10, fps=15.0)
+    report = meter.report((0, None, 30.0))
+    assert report["rate_warning"] is True and report["delivered_framerate"].mean_frames_per_second == pytest.approx(15.0)
+    for fps, slow in ((29.5, False), (28.5, True)):
+        meter = CameraRateMeter(CAM1)
+        feed(meter, 80, fps=fps, numbers=lambda k: k)
+        assert meter.report((0, None, 30.0))["rate_warning"] is slow, fps
+    meter = CameraRateMeter(CAM1)
+    feed(meter, 60, fps=10.0)
+    assert meter.report((0, None, None))["rate_warning"] is False
+    feed(meter, 2, start=60, fps=10.0)
+    assert meter.report((0, None, 30.0))["rate_warning"] is False, "the frames before `ready` counted"
+
+
+def test_t_prv_89_the_dropped_frames_of_the_rate_meter():
+    """T-PRV-89, section 6.3: outside a take the count is that of the last 3 s; in a take it is the count of the take."""
+    meter = framerate_tracker().CameraRateMeter(CAM1)
+    feed(meter, 30)
+    feed(meter, 30, start=30, dropped=4)
+    assert meter.report((4, None, 30.0))["dropped_count"] == 4
+    assert meter.report((4, 2, 30.0))["dropped_count"] == 2
+    feed(meter, 120, start=60, dropped=4)
+    assert meter.report((4, None, 30.0))["dropped_count"] == 0, "drops older than 3 s"
+
+
+def test_t_prv_89_a_camera_with_no_new_frame_has_no_rate(monkeypatch):
+    """T-PRV-89, section 6.3: 1 s with no new frame: no rate and no flag, not the rate of before. A camera that opens
+    again starts its numbers from 0, and the rate starts again too."""
+    tracker = framerate_tracker()
+    now = [100.0]
+    monkeypatch.setattr(tracker.time, "monotonic", lambda: now[0])
+    meter = tracker.CameraRateMeter(CAM1)
+    feed(meter, 60)
+    assert meter.report((0, None, 30.0))["delivered_framerate"].mean_frames_per_second == pytest.approx(30.0)
+    now[0] += 1.1
+    report = meter.report((0, None, 30.0))
+    assert report["delivered_framerate"] is None and report["rate_warning"] is False
+    feed(meter, 60, start=300, numbers=lambda k: k - 300)
+    assert meter.report((0, None, 30.0))["delivered_framerate"].mean_frames_per_second == pytest.approx(30.0)

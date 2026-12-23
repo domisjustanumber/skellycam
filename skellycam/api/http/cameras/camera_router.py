@@ -12,6 +12,7 @@ from skellycam.core.camera_group.camera_group import RequestRefused
 from skellycam.core.camera_group.camera_group_manager import get_or_create_camera_group_manager
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo, detect_available_cameras
 from skellycam.core.device_detection.detect_microphone_devices import get_available_microphones
+from skellycam.core.device_detection.usb_tree import UsbNode, usb_controllers, usb_tree
 from skellycam.core.recorders.videos.recording_info import RecordingInfo
 from skellycam.core.types.type_overloads import CameraIdString, CameraGroupIdString, CameraBackendInt
 from skellycam.system.default_paths import default_recording_name, get_default_recording_folder_path
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 camera_router = APIRouter(prefix="/camera", tags=["Cameras"])
 RETRY_AFTER_S = 2.0  # windows-capture.md 7.6 item 14: the one retry of a new camera whose mode read failed
+USB_TREE_IN_TAKE = "A recording runs: the USB connections are read after it ends"
 RESCAN_IN_TAKE = "A recording runs: the rescan waits until it ends"  # 7.6 item 15 (Q1062)
 
 
@@ -110,6 +112,10 @@ class DetectedCamerasResponse(BaseModel):
     cameras: list[CameraDeviceInfo]
 
 
+class UsbTreeResponse(BaseModel):
+    nodes: list[UsbNode]  # the USB controllers; empty on a system other than Windows
+
+
 class DetectedMicrophonesResponse(BaseModel):
     microphones: dict[int, str]
 
@@ -178,6 +184,16 @@ async def cameras_detect_endpoint(
         previous, manager.detected_cameras = manager.detected_cameras, {camera.camera_id: camera for camera in cameras}
         manager.keep_absent_modes(previous, cameras)
         return DetectedCamerasResponse(cameras=cameras)
+
+
+@camera_router.get("/usb", summary="The USB controllers with their hubs, devices and free ports")
+@_http_errors
+async def usb_tree_endpoint(request: Request) -> UsbTreeResponse:
+    manager = get_or_create_camera_group_manager(app=request.app)
+    if manager.recording():  # no query to a hub during a take
+        raise RequestRefused(409, USB_TREE_IN_TAKE)
+    paths = {camera_id: camera.path for camera_id, camera in manager.detected_cameras.items()}
+    return UsbTreeResponse(nodes=usb_tree(await run_in_threadpool(usb_controllers), paths))
 
 
 @camera_router.get("/microphone/detect", summary="Detect available microphone devices")

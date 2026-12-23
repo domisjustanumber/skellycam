@@ -1,5 +1,5 @@
-// ui-browser tests of the camera list: T-REQ-101 (the 30/60 fps selector, specs/camera-requests.md 2.8), T-REQ-160
-// (60 fps disabled since 2026-12-08, 2.5), T-REQ-102 (the classes of the row, 3.6) and the camera texts of the
+// ui-browser tests of the camera list: T-REQ-101 (the frame rate selector, specs/camera-requests.md 2.8), T-REQ-265
+// (the rates above 30 fps, 2.5), T-REQ-102 (the classes of the row, 3.6) and the camera texts of the
 // package (specs/shared-packages.md 8.1). The harness page `camera-list` mounts the real CameraConfigSidebarPanel
 // in the sidebar of the app with fake cameras in the store, and no server. Each window size is set with
 // setViewportSize, so the test does not depend on the size of the screen.
@@ -34,7 +34,7 @@ interface Box {
     bottom: number;
 }
 
-/** The selector, the items it must not cover, the sidebar panel, and the item at the centre of each option. */
+/** The selector, the items it must not cover, the sidebar panel, and whether a click at its centre reaches it. */
 const geometry = (page: Page) => page.evaluate(() => {
     const box = (e: Element, what: string) => {
         const b = e.getBoundingClientRect();
@@ -42,27 +42,22 @@ const geometry = (page: Page) => page.evaluate(() => {
     };
     const text = (e: Element) => (e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
     const header = document.querySelector('.camera-group-header')!;
-    const selector = header.querySelector('[role="group"]')!;
+    const selector = header.querySelector('.name-dropdown-selector')!;
     const others = [
         ...[...header.querySelectorAll(':scope > p, :scope > span')].filter(e => !e.contains(selector)),
         ...header.querySelectorAll('.button-group > *'),
         ...document.querySelectorAll('.camera-config-sidebar-panel > p'),
         ...document.querySelectorAll('.camera-item-row'),
     ].filter(e => e.getBoundingClientRect().width > 0).map(e => box(e, text(e)));
-    const options = [...selector.querySelectorAll('button')].map(b => {
-        const r = b.getBoundingClientRect();
-        const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-        // a disabled option takes no pointer events (`.disabled` of components.css): the hit is then the selector
-        const hitIsOption = !!hit && (hit.closest('button') === b || (b.disabled && hit === selector));
-        return {label: text(b), hitIsOption, hit: hit ? `${hit.tagName}.${hit.className}`.slice(0, 60) : 'nothing'};
-    });
-    return {selector: box(selector, 'selector'), panel: box(document.querySelector('.camera-config-sidebar-panel')!, 'panel'), others, options};
+    const r = selector.getBoundingClientRect();
+    const hit = selector.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+    return {selector: box(selector, 'selector'), panel: box(document.querySelector('.camera-config-sidebar-panel')!, 'panel'), others, hit};
 });
 
 const overlap = (a: Box, b: Box) =>
     Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
 
-test('T-REQ-101 the 30/60 fps selector covers no other item and stays inside the sidebar at each window size', async () => {
+test('T-REQ-101 the frame rate selector covers no other item and stays inside the sidebar at each window size', async () => {
     test.setTimeout(120_000);
     await withPage(async page => {
         const faults: string[] = [];
@@ -74,15 +69,12 @@ test('T-REQ-101 the 30/60 fps selector covers no other item and stays inside the
                     await page.waitForTimeout(100);
                     const g = await geometry(page);
                     const at = `${width}x${height}, ${can60 ? 'cameras with 60 fps' : 'cameras without 60 fps'}`;
-                    const reasonShown = g.others.some(o => o.what.includes('has no 60 fps'));
-                    // since 2026-12-08 the UI offers no 60 fps and shows no reason text (camera-requests.md 2.5)
-                    expect(reasonShown, `${at}: no reason text`).toBe(false);
                     for (const o of g.others) if (overlap(g.selector, o)) faults.push(`${at}: the selector covers "${o.what}"`);
                     const s = g.selector, p = g.panel;
                     if (s.left < p.left - 0.5 || s.right > p.right + 0.5 || s.top < p.top - 0.5 || s.bottom > p.bottom + 0.5) {
                         faults.push(`${at}: the selector (${Math.round(s.left)}..${Math.round(s.right)}) is not inside the sidebar panel (${Math.round(p.left)}..${Math.round(p.right)})`);
                     }
-                    for (const o of g.options) if (!o.hitIsOption) faults.push(`${at}: the centre of "${o.label}" hits ${o.hit}`);
+                    if (!g.hit) faults.push(`${at}: the selector is under another item`);
                 }
             }
         }
@@ -90,26 +82,110 @@ test('T-REQ-101 the 30/60 fps selector covers no other item and stays inside the
     });
 });
 
-test('T-REQ-160 the 60 fps option is disabled for each camera set; 30 fps is the choice; no reason text', async () => {
+type Real = NonNullable<StartOptions['list']>[number];
+const SHUTTER: Real = {name: 'Global Shutter Camera', modes: [[1920, 1200, [30, 60, 120]], [1920, 1080, [30, 60, 120]], [1280, 720, [30, 60, 120, 200]]]};
+const C922: Real = {name: 'c922 Pro Stream Webcam', modes: [[1920, 1080, [30]], [1280, 720, [30, 60]]]};
+const C930E: Real = {name: 'Logitech Webcam C930e', modes: [[1920, 1080, [30]], [1280, 720, [30]]]};
+const NTSC: Real = {name: 'Camera at 59.94', modes: [[1280, 720, [29.97, 59.94]]]};
+const startReal = (page: Page, list: Real[], framerate = 30) =>
+    start(page, {cameras: list.length, can60: false, names: Object.fromEntries(list.map((camera, i) => [i, camera.name])), list, framerate});
+const item = (page: Page, i: number) => page.locator('.camera-item-row').nth(i);
+const tick = (page: Page, i: number) => item(page, i).locator('input[type="checkbox"]');
+const chips = (page: Page, i: number) => item(page, i).locator('.camera-config-chip').allInnerTexts();
+const rate = (page: Page) => page.getByRole('button', {name: 'Frame rate', exact: true});
+const options = (page: Page) => page.getByRole('option').evaluateAll(all => all.map(e => [...e.querySelectorAll('p')].map(p => p.textContent).join(' | ')));
+const pickRate = async (page: Page, label: string) => {
+    await rate(page).click();
+    await page.getByRole('option', {name: new RegExp(`^${label}`)}).click();
+};
+type Applied = {camera_configs: Record<string, {use_this_camera: boolean; framerate: number; resolution: {width: number; height: number}}>; retry_camera_ids: string[]};
+const applied = (page: Page) => page.evaluate(() => window['camera-list'].sentApplies() as unknown as Applied[]);
+/** Release request i and give the live state that follows it. */
+const answer = async (page: Page, i: number, open: string[]) => {
+    await expect.poll(async () => (await applied(page)).length).toBe(i + 1);
+    await page.evaluate(n => window['camera-list'].releaseApply(n), i);
+    await expect.poll(() => page.evaluate(() => window['camera-list'].loading())).toBe(0);
+    await page.evaluate(ids => window['camera-list'].group(ids), open);
+};
+
+test('T-REQ-265 a pick of a rate while the cameras run: the options, one request, the grey rows, and the ticks that come back', async () => {
     await withPage(async page => {
-        for (const can60 of [true, false]) {
-            // a saved config at 60 fps: the store loads it at 30 fps, the rate that the next request sends
-            await start(page, {cameras: 4, can60, framerate: 60});
-            expect(await page.evaluate(() => window['camera-list'].desiredRates()), 'a stored 60 ends at 30').toEqual([30, 30, 30, 30]);
-            const selector = page.locator('.camera-group-header [role="group"]');
-            const [thirty, sixty] = [selector.getByRole('button', {name: '30 fps'}), selector.getByRole('button', {name: '60 fps'})];
-            const at = can60 ? 'each camera has a 60 fps mode' : 'no camera has a 60 fps mode';
-            await expect(sixty, `${at}: 60 fps is disabled`).toBeDisabled();
-            await expect(thirty, `${at}: 30 fps is the choice`).toHaveClass(/\bactive\b/);
-            await sixty.dispatchEvent('click');
-            await expect(thirty, `${at}: a click on 60 fps leaves 30 fps`).toHaveClass(/\bactive\b/);
-            const texts = await page.evaluate(() => [
-                ...[...document.querySelectorAll('.camera-config-sidebar-panel p')].map(p => p.textContent ?? ''),
-                ...[...document.querySelectorAll('.camera-group-header [title]')].map(e => e.getAttribute('title') ?? ''),
-            ]);
-            expect(texts.filter(t => /60 fps mode|59\.94/.test(t)), `${at}: no reason text and no tooltip about 60 fps`).toEqual([]);
-            expect(await selector.getAttribute('aria-describedby'), `${at}: the selector has no description`).toBeNull();
-        }
+        await startReal(page, [SHUTTER, C922, C930E]);
+        await page.evaluate(() => window['camera-list'].holdApplies());
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2']));
+        await rate(page).click();
+        expect(await options(page)).toEqual(['30 fps | 3 of 3 cameras', '60 fps | 2 of 3 cameras', '120 fps | 1 of 3 cameras', '200 fps | 1 of 3 cameras']);
+        await page.keyboard.press('Escape');
+        expect(await chips(page, 1)).toEqual(['1080p', '0°', 'MJPG', 'AE']);
+
+        await pickRate(page, '60 fps');
+        await expect(page.locator('.camera-list-message p')).toHaveText('Checking 60 fps…');
+        await expect.poll(async () => (await applied(page)).length, 'one request, with no question').toBe(1);
+        const first = (await applied(page))[0];
+        expect(Object.entries(first.camera_configs).map(([id, c]) => [id, c.use_this_camera, c.resolution.height])).toEqual([['cam0', true, 1080], ['cam1', true, 720], ['cam2', false, 1080]]);
+        expect([first.camera_configs.cam0.framerate, first.camera_configs.cam1.framerate, first.retry_camera_ids]).toEqual([60, 60, []]);
+        await answer(page, 0, ['cam0', 'cam1']);
+        await expect(page.locator('.camera-list-message p')).toHaveText('');
+        await expect(item(page, 2).locator('.camera-message')).toHaveText('No 60 fps mode');
+        await expect(tick(page, 2)).not.toBeChecked();
+        await expect(tick(page, 2)).toBeDisabled();
+        expect(await chips(page, 2)).toEqual(['up to 30 fps']);
+        expect(await chips(page, 1)).toEqual(['720p', '0°', 'MJPG', 'AE']);
+
+        await pickRate(page, '30 fps');
+        await answer(page, 1, ['cam0', 'cam1', 'cam2']);
+        const second = (await applied(page))[1];
+        expect(Object.entries(second.camera_configs).map(([id, c]) => [id, c.use_this_camera, c.framerate, c.resolution.height])).toEqual([['cam0', true, 30, 1080], ['cam1', true, 30, 1080], ['cam2', true, 30, 1080]]);
+        await expect(tick(page, 2)).toBeChecked();
+        await expect(tick(page, 2)).toBeEnabled();
+    });
+});
+
+test('T-REQ-265 the resolution menu at 60 fps; a picked size keeps its place; "Copy to N others"', async () => {
+    await withPage(async page => {
+        await startReal(page, [SHUTTER, C922]);
+        const size = page.locator('.camera-settings-modal').getByRole('button', {name: 'Resolution', exact: true});
+        const settings = (i: number) => item(page, i).locator('button.camera-settings-toggle').dispatchEvent('click');
+        await settings(1);
+        await size.click();
+        expect(await options(page)).toEqual(['Auto · 1920 × 1080', '1920 × 1080 | up to 30 fps', '1280 × 720 | up to 60 fps']);
+        await expect(page.locator('.name-dropdown-note'), 'each size has 30 fps').toHaveCount(0);
+        await page.getByRole('option', {name: /^1920 × 1080/}).click();
+        await settings(1);
+        await pickRate(page, '60 fps');
+        await expect(item(page, 1).locator('.camera-message'), 'the size of the user must hold').toHaveText('No 60 fps at 1080p');
+        await expect(tick(page, 1)).not.toBeChecked();
+        await settings(1);
+        await size.click();
+        await expect(page.getByRole('option', {name: /^1920 × 1080/})).toHaveAttribute('aria-disabled', 'true');
+        await expect(page.locator('.name-dropdown-note')).toHaveText('Select a lower fps to enable the greyed resolutions.');
+        await page.getByRole('option', {name: /^Auto/}).click();
+        await expect(size.locator('p').first()).toHaveText('Auto · 1280 × 720');
+        await expect(tick(page, 1), 'the camera can have its tick again').toBeEnabled();
+        await settings(1);
+
+        await settings(0);
+        await size.click();
+        await page.getByRole('option', {name: /^1920 × 1200/}).click();
+        await page.locator('.camera-settings-modal').getByRole('button', {name: '90°', exact: true}).click();
+        await page.locator('.camera-settings-modal').getByRole('button', {name: 'Copy to 1 other'}).click();
+        expect(await chips(page, 0)).toEqual(['1920×1200', '90°', 'MJPG', 'AE']);
+        expect(await chips(page, 1), 'the other camera has no 60 fps at that size').toEqual(['720p', '90°', 'MJPG', 'AE']);
+    });
+});
+
+test('T-REQ-265 a rate that no camera has stays chosen; 59.94 and 60 are one option; the exposure slider stops at one frame', async () => {
+    await withPage(async page => {
+        await startReal(page, [C922, C930E], 200);
+        await expect(page.locator('.camera-list-message p')).toHaveText('No connected camera has 200 fps. Pick another rate.');
+        await expect(rate(page).locator('p').first()).toHaveText('200 fps');
+    });
+    await withPage(async page => {
+        await startReal(page, [{...SHUTTER, config: {exposure_mode: 'MANUAL', exposure: -9}}, NTSC], 60);
+        await expect(rate(page).locator('p').first()).toHaveText('59.94 / 60 fps');
+        expect(await chips(page, 1), 'the row shows the true rate when it differs').toEqual(['720p', '59.94 fps', '0°', 'MJPG', 'AE']);
+        await item(page, 0).locator('button.camera-settings-toggle').dispatchEvent('click');
+        await expect(page.getByRole('slider', {name: 'Exposure'})).toHaveAttribute('max', '-6');
     });
 });
 
@@ -158,7 +234,7 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
         await page.setViewportSize({width: 1280, height: 800});
         await start(page, {cameras: 4, can60: false});
         await page.evaluate(() => window['camera-list'].addLight('cam1'));
-        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);   // plain text in the message slot (ADR-8Y9N)
+        await expect(page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'})).toHaveCount(1);   // plain text in the message slot (ADR-8Y9N)
         await page.mouse.move(1270, 790);   // no row is hovered
         const {rows, warning} = await rowStyles(page);
         expect(rows.length, 'four rows').toBe(4);
@@ -195,7 +271,7 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
         }
         expect(faults, 'the faults of the row styles').toEqual([]);
         // A problem message is plain text in the warning colour, not in a box (ADR-8Y9N, Dom 2026-12-17).
-        const message = await page.locator('.camera-message', {hasText: 'Add light'}).evaluate(e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderTopWidth}));
+        const message = await page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'}).evaluate(e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderTopWidth}));
         expect(message.color, 'a problem is orange').toBe(warning);
         expect(message.border, 'the message has no box').toBe('0px');
     });
@@ -215,11 +291,11 @@ test('T-REQ-234 (ADR-8Y9N): a message of a camera or of the list comes and goes 
         await page.evaluate(() => window['camera-list'].liveStatus({}));
         const before = await places();
         await page.evaluate(() => window['camera-list'].addLight('cam1'));
-        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);
+        await expect(page.locator('.camera-message', {hasText: 'Image is dark. Try adding light.'})).toHaveCount(1);
         expect(await places(), 'a message of a camera moves no row').toEqual(before);
         // a focus warning and a tick and untick share the one line (Dom, 2026-12-17: rows bounced at a tick)
         await page.evaluate(() => window['camera-list'].liveStatus({cam0: {warnings: [{kind: 'control_change_failed', control: 'focus', camera_ids: ['cam0'], text: 'x'}]}}));
-        await expect(rows.nth(0).locator('.camera-message', {hasText: 'Focus not set'})).toHaveCount(1);
+        await expect(rows.nth(0).locator('.camera-message', {hasText: 'Could not set the focus.'})).toHaveCount(1);
         expect(await places(), 'a focus warning moves no row').toEqual(before);
         await page.evaluate(() => window['camera-list'].liveStatus({}));
         await page.evaluate(() => window['camera-list'].holdApplies());   // the ticks wait, so "Opening…" and "Closing…" show

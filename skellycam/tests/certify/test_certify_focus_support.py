@@ -16,7 +16,7 @@ FOCUS_ON = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", T
 
 def opened(**values):
     source = FakeSource(FakeScript(controls=FOCUS_ON, **values), clock=VirtualClock())
-    source.open(CaptureRequest(camera_id="0", width=640, height=480, framerate=30.0))
+    source.open(CaptureRequest(camera_id="0", width=1280, height=720, framerate=30.0))
     return source
 
 

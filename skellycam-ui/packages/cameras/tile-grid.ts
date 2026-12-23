@@ -46,7 +46,8 @@ export function dropTile(before: LayoutItem[], item: LayoutItem, rows: number): 
     });
 }
 
-/** The row height that fills `height` with `rows` rows, at least 30 pixels. */
+/** The row height that fills `height` with `rows` rows, at least 30 pixels. Whole pixels: the grid rounds each tile, and a
+ * tile rounded up loses its bottom border at the edge of the page. */
 export function rowHeightFor(height: number, rows: number, margin: readonly [number, number]): number {
-    return Math.max(30, (height - (rows - 1) * margin[1]) / rows);
+    return Math.max(30, Math.floor((height - (rows - 1) * margin[1]) / rows));
 }
