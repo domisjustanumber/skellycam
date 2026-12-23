@@ -58,7 +58,7 @@ STATUS_REFRESH_SECONDS = 5.0  # the store can also change outside a check (a CLI
 # While the check's process is alive, `run.heartbeat` counts up this often: a "still running" signal for the dialog's
 # hung line, also while a check sends no progress (owner Q330, ADR-X57J).
 HEARTBEAT_SECONDS = 30.0
-KILL_JOIN_SECONDS = 1.0  # the one wait of a close of the app for the killed child (specs/certify.md 9.3.2 rule 2)
+KILL_JOIN_SECONDS = 1.0  # the wait of a close of the app for the killed child (specs/certify.md 9.3.2 rule 2)
 CANCEL_GRACE_SECONDS = 5.0  # a set cancel stops certify()'s own child within about a second, then it writes its report
 # The wait of `CheckJob.end()`; a close of the app does not wait (9.3.2). skellycam's certify() restores the camera controls
 # in the calling process, and a kill loses that restore. Its bound is 52.5 s + 29.5 s for each checked camera: at most

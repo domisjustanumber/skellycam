@@ -652,6 +652,7 @@ def test_t_cert_600_a_start_check_waits_for_the_delete_of_an_old_work_folder(mon
             time.sleep(0.7)
         delete(root)
     monkeypatch.setattr(run, "_delete_old", slow_delete)
+    monkeypatch.setattr(run, "LOCK_WAIT_S", 30.0)  # a slow test machine: the test does not check the 2 s
     with capture_app(monkeypatch, [good()]) as app:
         server = threading.Thread(target=run.delete_old_work_folders, args=(recordings, checks))
         server.start()

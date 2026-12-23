@@ -4800,7 +4800,7 @@ in that thread.
 
 **Status: built on 2026-12-23.** No real camera ran it yet [NV]. The rules replace the wait of the app at its exit.
 Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
-its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597 and T-CERT-599 to T-CERT-603. The user
+its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597 and T-CERT-599 to T-CERT-604. The user
 decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
 
 1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls `CheckJob.kill()`. It makes
@@ -7114,6 +7114,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-601 | 3 OS, unit [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The read of the progress, the read of the result and the list of the children raise. `kill()` and `end()` with a child that ended by itself and one that lives. | The main process is killed and the run is cleared. The order is: the list, the main process, each child. |
 | T-CERT-602 | 3 OS, unit [9.3.2 rule 2, 22.3 item 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `refresh()` raises `SystemExit`, then `RuntimeError`. | The refresh loop makes the next pass. |
 | T-CERT-603 | 3 OS, fakes, real processes [9.3.2 rule 5, recorder 9; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A server dies hard in a take. Its two camera processes have the limit of the OpenCV source, set to 0.5 s, and the last heartbeat is 8 s old. | Each camera finishes its files with the same number of rows and `# end`, and its process ends. |
+| T-CERT-604 | 3 OS, no camera, a spawn child [22.5 items 2 and 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_start_check.py`). A start check whose part of `skellycam` is `not-run` `cameras-busy`; the other parts pass. | No `start-check.json` is written, and the start check is still needed. The lock is open, also after the next status read. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7838,7 +7839,7 @@ parts only inside its functions, because each process imports it, also the spawn
    `True`. The lock applies only while certify is on (22.7 item 9) [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md). On a platform with no record and no
    reviewed row, the dialog is required and the rest of the app is
    `inert`. A Connect gets 409 `start-check-required`. A Detect is admitted. A start check that ends other than by a
-   cancel opens the app; its record keeps it open at the next start. The lock condition [P]: the app does not lock
+   cancel opens the app; its record, if it makes one (item 4), keeps it open at the next start. The lock condition [P]: the app does not lock
    when a Detect of this server found no camera. The shared code reads the condition only at a status read (each 5 s), so
    the condition is true before the first Detect and while a Detect runs. A condition that waited for a found camera
    would admit a Connect in the seconds after the first Detect.
@@ -7847,6 +7848,9 @@ parts only inside its functions, because each process imports it, also the spawn
    loop makes the first read about 0.5 s after the start. While the read raises, the refusal stays (23.3).
 4. **The records** [U Q1575 to Q1583]. One record at the end of each run, only when no row is `cancelled`. A crash of the check
    child counts as finished and is recorded, and its report goes into the hand-in list. The shared code does this.
+   A row `cameras-busy` also makes no record [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]:
+   another certify run held `certify.lock` (9.5), and no camera was checked. The next start asks again. The app opens
+   for this session as after each run with no cancel (item 2), so the person is not asked in a loop.
 5. **An unknown platform key** [U Q1575 to Q1583]. The shared code stores the key `null` and compares `null` with `null`. So the app
    does not lock at each start.
 
