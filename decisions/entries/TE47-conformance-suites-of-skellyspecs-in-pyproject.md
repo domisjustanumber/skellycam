@@ -33,19 +33,21 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
 
 ## Evidence
 
-One run of each suite on Windows, Python 3.13.18, with `tools/run_conformance.py --project` of skellyspecs. The
-tests came from the working tree of skellyspecs on 2026-12-23: the commit `1e971bf9` and changes with no commit.
+One run of each suite on Windows, Python 3.13.18.
+
+- At the pin `e18a3c1a8acbe77be899f20a7914cda1cb08363d`, `test_skellyspecs.py` passes: 3 tests, 2026-12-23. `fetch`
+  got the commit from GitHub. Suite `recording-files`: 9 pass, 20 fail and 5 skip, each as `sff_expected.toml`
+  expects. Suite `certify-reports`: 1 pass. The check of the declarations of item 5: no fault.
+
+Before that commit, `tools/run_conformance.py --project` ran with the working tree of skellyspecs: `1e971bf9` and
+changes with no commit.
 
 - Suite `recording-files`, the recorder at `728f3db30` with the old version fields: one difference from
   `sff_expected.toml`, `test_sft_771_missing_rows_and_placeholder` fails.
-- Suite `recording-files`, the recorder at `72a3aede6` with the version of item 5: 9 pass, 20 fail and 5 skip, each
-  as `sff_expected.toml` expects.
-- Suite `certify-reports`: 1 pass. The check of the declarations of item 5: no fault.
+- Suite `recording-files`, the recorder at `72a3aede6` with the version of item 5: no difference.
 
 ## Open work
 
-- Move the default pin to the commit of skellyspecs that holds `tools/run_conformance.py`. At `1e971bf9`,
-  `test_skellyspecs.py` cannot pass.
 - No tracked test opens a take of the real recorder in the real player reader. The planned TypeScript adapter must close it.
 - `template_texts()` reads the template files of other packages and does not check their version. It must refuse
   each major other than 1. Then add `reads = [1]`.

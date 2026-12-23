@@ -281,7 +281,7 @@ exempt-modules = ["typing", "typing_extensions"]
 # The conformance suites of skellyspecs that skellycam runs (implementer-guide.md of skellyspecs). `commit` is the default pin.
 [tool.skellyspecs]
 repository = "https://github.com/domisjustanumber/skellyspecs"
-commit = "1e971bf9a5eb1920d55557f20016cc67285690be"
+commit = "e18a3c1a8acbe77be899f20a7914cda1cb08363d"
 
 # T-REC-37 (specs/recorder.md section 12.3): the tests of the writer.
 [[tool.skellyspecs.suite]]
