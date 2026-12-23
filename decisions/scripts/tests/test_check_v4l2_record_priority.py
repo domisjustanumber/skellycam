@@ -152,6 +152,7 @@ def test_a_stop_at_each_line_of_the_log_leaves_each_control_as_before(monkeypatc
             controls[check.abi.CID_EXPOSURE_AUTO].value = 1
             controls[check.abi.CID_EXPOSURE_ABSOLUTE].flags, controls[check.abi.CID_EXPOSURE_ABSOLUTE].value = 0, 100
             controls[check.abi.CID_AUTOGAIN].value = controls[check.abi.CID_FOCUS_AUTO].value = 0
+            controls[check.abi.CID_FOCUS_ABSOLUTE].flags = 0
         before, path = settings(system), tmp_path / f"{at[1]}.log"
         result = check.main([*CAMERA, "--log", str(path), "--dry-run", "--part", part])
         text = path.read_text(encoding="utf-8")
