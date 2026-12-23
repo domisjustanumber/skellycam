@@ -15,8 +15,9 @@
    - Each part is one test of about a minute, and one pytest call runs one part. A person can stop between two parts.
    - Rule 8 names the OV9281 and two AR0234. The user then plugged in another hub, a USB 3 hub, whose two halves are two
      devices in sysfs. So the test takes each known camera at speed 480 behind one hub, by its USB port. Two cameras with
-     one USB id and one serial text stay apart. With two cameras, only the parts A, B and E1 run.
-   - An option adds the cameras of the USB 3 half to part B. They must run and must not lose a frame.
+     one USB id and one serial text stay apart. With two cameras, the parts C and D do not run.
+   - An option adds the cameras of the USB 3 half to part B. They must run and must not lose a frame. Part F1 starts them
+     alone. A start with too many frames (`rate-high`) is a problem, not a stop: the camera closed in a normal way.
    - Only `usb-bandwidth` with `ENOSPC` is a refusal of the bus, and a result. The same code with another `errno` can be a
      fault of a camera, so it stops the part.
    - A part also stops at a dead camera, a forced close, a restore that failed, and a reservation that stays 5 s after a
@@ -74,7 +75,7 @@ The release times are from the run `bandwidth_stops_1` of 2026-12-21, 9 rounds o
 | first (planned) | 9 | -0.51 to -0.48 s | 0.14 to 0.16 s |
 
 In the second case the large camera started late, so it also stopped late. The run tried every 0.25 s, so the real release
-can be earlier. No real camera ran with the two tries.
+can be earlier. In the parts A and B of the hub test on real cameras, no close needed a try.
 
 ## Alternatives rejected
 

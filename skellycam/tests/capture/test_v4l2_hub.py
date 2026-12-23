@@ -8,15 +8,16 @@ The hardware part has the marker `camera_hardware`: it runs only with `SKELLYCAM
     SKELLYCAM_HARDWARE=1 SKELLYCAM_HARDWARE_RESULTS=<file>.jsonl uv run pytest \
         "skellycam/tests/capture/test_v4l2_hub.py::test_t_unx_142_the_hub_run[B1]"
 
-| Part | What it does | About (an estimate from earlier runs, for 3 cameras) |
+| Part | What it does | About (A and B: measured with 3 cameras; the others: an estimate) |
 |---|---|---|
-| A1 to A6 | One camera alone, 3 times. A1 is the camera a, and so on; a part with no camera is skipped | 45 s each |
-| B1, B2 | All cameras at once, 5 times | 65 s each |
+| A1 to A6 | One camera alone, 3 times. A1 is the camera a, and so on; a part with no camera is skipped | 26 s each |
+| B1, B2 | All cameras at once, 5 times | 50 s each |
 | C1 to C6 | One order of the cameras by joins, 2 times | 75 s each |
 | D1, D2 | After a refusal: unselect a running camera and retry the refused one, in one request (D1) or two (D2), 2 times | 50 s each |
 | E1 | All cameras at once, then the close, 3 times | 45 s |
+| F1 | The USB 3 camera of the hub with no other camera, 5 times, with 6 s of frames. It needs `SKELLYCAM_HUB_USB3=1` | 70 s |
 
-C and D need three cameras; with two, they are skipped with the reason, and A, B and E1 run.
+C and D need three cameras; with two, they are skipped with the reason, and A, B, E1 and F1 run.
 
 - `SKELLYCAM_HARDWARE_RESULTS`: the file of the results, one JSON object in each line. It must be set, on a disk (not
   tmpfs) and outside each git repository. Use one file for all parts of a session: the stop rule reads it.
@@ -24,13 +25,21 @@ C and D need three cameras; with two, they are skipped with the reason, and A, B
   before each open.
 - `SKELLYCAM_HUB_PORT`: the hub, for example `1-2`. The default is the hub with the most cameras at USB 2 speed.
 - `SKELLYCAM_HUB_USB3=1`: B1 and B2 also start the cameras behind the USB 3 half of the same hub. They must run and must
-  not lose a frame.
+  not lose a frame. F1 starts only these.
 - `SKELLYCAM_HARDWARE_HOLD`: parts of camera names or models (for example `ov9281`), with commas: these cameras are not
   in the test. A part that matches no camera refuses the run.
 
 Each camera that is not in the test, and always the Razer Kiyo Pro and the generic camera, stays closed. The test does
 not start when the hub has fewer than two cameras of the test or an unknown model, when a camera behind the hub streams,
 or when another program has a camera of the test open. It takes no frame out of the app.
+
+**The rows.** Each start and each look has `rows` for each camera: [number, `sequence`, time in ns, arrival in ns, size].
+They are the 3 buffers on each side of a damaged buffer (negative size) and of a buffer that comes less than half a period
+after the one before it, by the time or by the arrival. Two buffers of one frame would show there: two times close
+together, and two sizes that are one frame together. After a blocked read, only the arrivals are close together. For
+this, a camera process of the test keeps 256 rows, and the product keeps 64.
+
+A camera that fails with `rate-high` (too many frames) is a problem: the part goes on, and pytest fails at its end.
 
 **After a stop.** A part stops when a camera is dead, fails for another reason than `ENOSPC` or its rate, is ended by
 force, keeps its USB reservation 5 s after the close, or does not restore its controls. The results then have a line
@@ -48,18 +57,22 @@ import errno
 import json
 import multiprocessing
 import os
+import pickle
 import signal
 import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from skellycam.core.camera_group.camera_group import CameraGroup
+from skellycam.core.camera.capture import camera_loop
+from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
-from skellycam.core.camera.capture.v4l2 import detect
+from skellycam.core.camera.capture.v4l2 import abi, detect
 from skellycam.tests.capture import capture_hardware, hub_run
 from skellycam.tests.capture.camera_guard import OnlyTheSet, guard
 from skellycam.tests.capture.capture_hardware import HardwareApp
@@ -91,8 +104,8 @@ def run_on_the_cameras(monkeypatch, files, part):
     system = V4L2System()
     try:
         hub_run.refuse_after_a_stop(files.results)
-        found = hub_run.find_set(system, os.environ.get("SKELLYCAM_HUB_PORT") or None,
-                                 part[0] == "B" and os.environ.get("SKELLYCAM_HUB_USB3") == "1", HELD_NAMES)
+        found = hub_run.set_of_part(system, part, os.environ.get("SKELLYCAM_HUB_PORT") or None,
+                                    os.environ.get("SKELLYCAM_HUB_USB3") == "1", HELD_NAMES)
         reason = hub_run.not_for(part, found.count)
         if reason is not None:
             files.record(part=part, kind="skipped", reason=reason)
@@ -200,7 +213,8 @@ def dry_run(monkeypatch, tmp_path, hub, part, usb3=False, break_run=None, kernel
     files = Files(tmp_path / "results.jsonl")
     factory = HubFactory(hub)  # it opens each fake node for the mode lists of the fake detection
     hub.calls.clear()
-    found = hub_run.find_set(hub, usb3=usb3)
+    monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)  # the run makes it longer
+    found = hub_run.set_of_part(hub, part, usb3=usb3)
     assert hub_run.not_for(part, found.count) is None
     hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "no_proc"))
     ours = {camera.camera_id for camera in found.cameras}
@@ -261,6 +275,8 @@ def test_t_unx_142_dry_a_camera_alone(monkeypatch, tmp_path):
     counters = look["counters"][OV2]
     assert counters["reserved_mbit_s"] == 184.3 and counters["sent_mbit_s"] > 0, counters
     assert (counters["error_flag_frames"], counters["sequence_gaps"]) == (0, 0) and counters["frames"] > 0, counters
+    assert (counters["first_frames_dropped"], counters["meta_flagged"], counters["rows"]) == (1, 0, []), counters
+    assert counters["measured_fps"] == facts["measured_fps"] and 29 < facts["measured_fps"] < 31, counters
     done = close["cameras"][OV2]
     assert (done["usb_alt_before"], done["usb_alt_after"], done["usb_alt_left"], done["tries"]) == (10, 0, 0, 0), done
     assert done["free_ms"] is not None and done["restore_ok"] is True and close["cut"] == {} and end["problems"] == []
@@ -296,6 +312,89 @@ def test_t_unx_142_dry_the_usb_3_camera_of_the_hub(monkeypatch, tmp_path):
         run._diagnostics = lambda label: {**real(label), **(dict(sequence_gaps=1, sequence_lost=2) if label == AR else {})}
     problems, _, _ = dry_run(monkeypatch, tmp_path / "lost", FakeHub(), "B2", usb3=True, break_run=lose_a_frame)
     assert len(problems) == 1 and f"the USB 3 camera {AR} is ready with" in problems[0] and "(1, 2)" in problems[0]
+
+
+def change_buffers(factory, camera, change):
+    """`change(buffer)` gives the buffers that the fake driver gives in place of one. Each has its own `sequence`, as in
+    uvcvideo."""
+    push, more = factory.hub.push, [0]
+
+    def push_changed(target, buffer):
+        if target is not camera:
+            return push(target, buffer)
+        if buffer.sequence == 0:  # a new stream
+            more[0] = 0
+        changed, first = change(buffer), buffer.sequence + more[0]
+        for step, one in enumerate(changed):
+            one.sequence = first + step
+        more[0] += len(changed) - 1
+        push(target, *changed)
+    factory.hub.push = push_changed
+
+
+def second_buffer(buffer, after_ns, **values):
+    """A copy with no metadata, `after_ns` later."""
+    stamp = buffer.arrival_ns - 5_000_000 if buffer.stamp_ns is None else buffer.stamp_ns
+    return replace(buffer, stamp_ns=stamp + after_ns, arrival_ns=buffer.arrival_ns + after_ns, meta=None, **values)
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_the_usb_3_camera_alone(monkeypatch, tmp_path):
+    """F1: no other camera opens. The look has the rows around a damaged buffer and around a buffer that comes too early."""
+    def damage(run, factory):
+        def change(buffer):
+            if buffer.sequence == 30:
+                buffer.flags |= abi.BUF_FLAG_ERROR
+            return [buffer, second_buffer(buffer, 3_000_000)] if buffer.sequence == 40 else [buffer]
+        change_buffers(factory, factory.hub.cameras[3], change)
+    problems, lines, factory = dry_run(monkeypatch, tmp_path, FakeHub(), "F1", usb3=True, look_s=2.0, break_run=damage)
+    assert problems == [] and list(kinds(lines, "cameras")[0]["cameras"]) == [AR]
+    assert [camera.port for camera, _ in factory.opened_after] == ["4-1.4"]
+    assert {call.split(":")[0] for call in factory.hub.calls if call.startswith("video")} == {"video6", "video7"}
+    counters = kinds(lines, "look")[0]["counters"][AR]
+    assert (counters["error_flag_frames"], counters["sequence_gaps"], counters["first_frames_dropped"]) == (1, 0, 1), counters
+    rows = {row[1]: row for row in counters["rows"]}
+    assert list(rows) == [*range(27, 34), *range(38, 45)], rows  # 3 rows on each side of 30, and of the early buffer 41
+    assert [sequence for sequence, row in rows.items() if row[4] < 0] == [30], rows
+    assert rows[41][2] - rows[40][2] == 3_000_000 and all(len(row) == 5 for row in rows.values()), rows
+    assert hub_run.PARTS["F1"] == 5 and hub_run.HubRun(None, None, [], None, "F1").look_s == 6.0
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_too_many_frames_are_a_problem_and_no_stop(monkeypatch, tmp_path):
+    """`rate-high`: the camera failed and closed in a normal way, so the next round runs, and the next part can start."""
+    problems, lines, _ = dry_run(monkeypatch, tmp_path, FakeHub(), "F1", usb3=True, rounds=2, break_run=lambda run, factory:
+                                 change_buffers(factory, factory.hub.cameras[3],
+                                                lambda buffer: [buffer, second_buffer(buffer, 3_000_000)]))
+    assert len(problems) == 2 and all(f"round {number}: {AR} is failed: rate-high (declared 30.00 fps" in text
+                                      for number, text in enumerate(problems, 1)), problems
+    assert not kinds(lines, "stopped") and lines[-1]["problems"] == problems
+    for request, close in zip(kinds(lines, "request"), kinds(lines, "close"), strict=True):
+        facts = request["cameras"][AR]
+        assert (facts["code"], facts["error_flag_frames"], facts["sequence_gaps"]) == ("rate-high", 0, 0), facts
+        assert facts["measured_fps"] > 40 and facts["first_frames_dropped"] == 1 and len(facts["rows"]) > 10, facts
+        assert close["cameras"][AR]["restore_ok"] is True, close
+    assert hub_run.refuse_after_a_stop(tmp_path / "results.jsonl") is None
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_the_long_frame_log_fits_the_diagnostics(monkeypatch, tmp_path):
+    """The product does not send a dict over 32 KiB: a full log must leave room, or `restore_ok` is lost with it."""
+    message, sizes = camera_loop.DiagnosticsMessage, []
+
+    def full(**values):
+        log = values["diagnostics"].get("frame_log")
+        if log:
+            fill = capture_source.FRAME_LOG_ROWS - len(log)
+            values["diagnostics"]["frame_log"] = [[10**6, 10**6, 10**15, 10**15 + 1, -10**6] for _ in range(fill)] + log
+        made = message(**values)
+        sizes.append(len(pickle.dumps(made)))
+        return made
+    monkeypatch.setattr(camera_loop, "DiagnosticsMessage", full)
+    problems, lines, _ = dry_run(monkeypatch, tmp_path, FakeHub(), "A1")
+    assert problems == [] and kinds(lines, "close")[0]["cameras"][OV1]["restore_ok"] is True
+    assert hub_run.LOG_ROWS == capture_source.FRAME_LOG_ROWS == 256
+    assert 5_000 < max(sizes) < camera_loop.DIAGNOSTICS_LIMIT_BYTES * 3 / 4, max(sizes)
 
 
 @pytest.mark.capture_timing
@@ -715,7 +814,13 @@ def test_t_unx_142_dry_the_path_of_the_hardware_run(monkeypatch, tmp_path):
     found = hub_run.find_set(hub)
     app = HardwareApp(monkeypatch)
     guard(monkeypatch, app, hub, found.allowed, make=hub_with_frames)
-    assert hub_run.run_part(app, hub, found, files, "E1", kernel=lambda since: [], rounds=1, look_s=1.0) == []
+    lengths = []
+
+    def on_run(run):
+        real = run._diagnostics
+        run._diagnostics = lambda label: (data := real(label), lengths.append(len(data.get("frame_log") or [])))[0]
+    assert hub_run.run_part(app, hub, found, files, "E1", on_run, lambda since: [], rounds=1, look_s=1.0) == []
+    assert max(lengths) > 64, "the log of a camera process is as short as that of the product"
     lines = lines_of(files)
     assert [line["kind"] for line in lines] == ["cameras", "request", "look", "close", "end"]
     states = {label: (facts["state"], facts["usb_alt"]) for label, facts in lines[1]["cameras"].items()}
@@ -792,9 +897,9 @@ def test_t_unx_142_the_run_refuses_a_hub_with_too_few_cameras():
 def test_t_unx_142_the_parts_for_a_count_of_cameras():
     def run(count):
         return [part for part in hub_run.PARTS if hub_run.not_for(part, count) is None]
-    assert run(2) == ["A1", "A2", "B1", "B2", "E1"]
-    assert "only A, B and E1 run" in hub_run.not_for("C1", 2)
-    assert run(3) == ["A1", "A2", "A3", "B1", "B2", "C1", "C2", "C3", "C4", "C5", "C6", "D1", "D2", "E1"]
+    assert run(2) == ["A1", "A2", "B1", "B2", "E1", "F1"]
+    assert "only A, B, E1 and F1 run" in hub_run.not_for("C1", 2)
+    assert run(3) == ["A1", "A2", "A3", "B1", "B2", "C1", "C2", "C3", "C4", "C5", "C6", "D1", "D2", "E1", "F1"]
     assert len(set(hub_run.orders(3))) == 6
     for count in (4, 5, 6):
         found = hub_run.orders(count)
@@ -803,6 +908,32 @@ def test_t_unx_142_the_parts_for_a_count_of_cameras():
 
 
 @ON_LINUX
+def test_t_unx_142_the_set_of_the_usb_3_part():
+    """F1 holds the cameras at USB 2 speed behind the hub, and they must not stream."""
+    hub = FakeHub()
+    hub.calls.clear()
+    found = hub_run.set_of_part(hub, "F1", usb3=True)
+    assert found.allowed == {"4-1.4": "1bcf:2d50"} and sorted(found.neighbours) == ["3-1.1", "3-1.2", "3-1.3"]
+    assert [camera.label for camera in found.cameras] == [AR]
+    with pytest.raises(Refused, match="F1 needs SKELLYCAM_HUB_USB3=1"):
+        hub_run.set_of_part(hub, "F1")
+    # only B and F take it: each other part has the cameras at USB 2 speed only
+    assert [part for part in hub_run.PARTS if AR in [camera.label for camera in hub_run.set_of_part(hub, part, usb3=True).cameras]
+            ] == ["B1", "B2", "F1"]
+    assert hub.calls == [], "no call goes to a node"
+
+
+def test_t_unx_142_the_rows_around_a_damaged_or_early_buffer():
+    period = 33_333_333
+    log = [[n, n, n * period, n * period + 9, 100] for n in range(20)]
+    assert hub_run.rows_around(log) == [] == hub_run.rows_around([])
+    log[1][4], log[19][4], log[10][2] = -100, 0, log[9][2] + period // 3  # damaged; empty; early
+    assert [row[0] for row in hub_run.rows_around(log)] == [0, 1, 2, 3, 4, *range(7, 14), 16, 17, 18, 19]
+    late = [[n, n, n * period, n * period + 9, 100] for n in range(20)]
+    late[9][3] = late[10][3] - 1_000_000  # the read was blocked: the times of the driver are right, the arrival is late
+    assert [row[0] for row in hub_run.rows_around(late)] == list(range(7, 14))
+
+
 def test_t_unx_142_a_camera_in_use_refuses_the_run(tmp_path):
     hub = FakeHub(ports={**USUAL, "3-1.4": KIYO})
     found = hub_run.find_set(hub)

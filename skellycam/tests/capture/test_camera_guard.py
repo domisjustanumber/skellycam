@@ -8,7 +8,6 @@ into a file.
 import sys
 import time
 from functools import partial
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest

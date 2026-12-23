@@ -23,9 +23,11 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from itertools import permutations
 from pathlib import Path
 
+from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.core.camera.capture.v4l2.source import CLOSE_TRIES_S, _streaming_interfaces
@@ -41,7 +43,11 @@ WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")
 # part -> its rounds. A1 to A6: one camera of the set each. C1 to C6: the orders of `orders`
 PARTS = {**{f"A{n}": 3 for n in range(1, MOST + 1)}, "B1": 5, "B2": 5, **{f"C{n}": 2 for n in range(1, 7)}, "D1": 2, "D2": 2,
-         "E1": 3}
+         "E1": 3, "F1": 5}
+LOOK_S = {"F1": 6.0}  # each other part: 3 s
+LOG_ROWS = 256  # of `frame_log`, 8 s at 30 fps; the dict of the diagnostics must stay under 32 KiB (T-UNX-142 measures it)
+AROUND = 3  # the rows on each side of a damaged or early buffer
+FRAME_KEYS = ("frames", "error_flag_frames", "sequence_gaps", "sequence_lost", "first_frames_dropped", "meta_flagged")
 KERNEL_LINE = re.compile(r"not enough (bandwidth|host controller resources)", re.IGNORECASE)
 
 
@@ -96,7 +102,7 @@ def not_for(part: str, count: int) -> str | None:
     if part[0] == "A" and int(part[1]) > count:
         return f"the hub has {count} cameras of the test, and {part} is for camera {part[1]}"
     if part[0] in "CD" and count < 3:
-        return f"{part} needs 3 cameras at USB 2 speed behind the hub, and it has {count}: only A, B and E1 run"
+        return f"{part} needs 3 cameras at USB 2 speed behind the hub, and it has {count}: only A, B, E1 and F1 run"
     return None
 
 
@@ -249,6 +255,18 @@ def find_set(system, hub: str | None = None, usb3: bool = False, held_names=()) 
                                  path=camera.path, meta_path=camera.meta_path, alt_path=paths[0],
                                  reserved=_reserved_mbit_s(system, camera.usb_dir, paths[0], f"{label} at {port}")))
     return HubSet(hub, cameras, neighbours)
+
+
+def set_of_part(system, part: str, hub: str | None = None, usb3: bool = False, held_names=()) -> HubSet:
+    """The set of `find_set` for one part. B adds the USB 3 cameras of the hub with `usb3`. F has only these: the cameras
+    at USB 2 speed are then neighbours that stay closed."""
+    if part[0] == "F" and not usb3:
+        raise Refused(f"{part} needs SKELLYCAM_HUB_USB3=1: it opens the camera behind the USB 3 half of the hub")
+    found = find_set(system, hub, usb3 and part[0] in "BF", held_names)
+    if part[0] != "F":
+        return found
+    slow = {camera.port: [camera.alt_path] for camera in found.cameras if not camera.usb3}
+    return HubSet(found.hub, [camera for camera in found.cameras if camera.usb3], found.neighbours | slow)
 
 
 def _reserved_mbit_s(system, usb_dir: str, alt_path: str, name: str) -> dict:
@@ -433,6 +451,13 @@ class Watch:
 
 # ----- the run -----
 
+def with_long_log(factory, config):
+    """A `source_factory` that keeps `LOG_ROWS` rows in `frame_log`. The product keeps 64: a buffer that is damaged in the
+    start is then gone before the test reads the log. It changes the camera process only."""
+    capture_source.FRAME_LOG_ROWS = LOG_ROWS
+    return factory(config)
+
+
 def run_part(app, system, found: HubSet, files: Files, part: str, on_run=None, kernel=kernel_lines, **options) -> list[str]:
     """Run one part and close the app. Gives its problems. After an error the results have a line `stopped`, written
     before the app closes. The last line of each part is `end`; `refuse_after_a_stop` reads both. `on_run` is for the dry
@@ -442,6 +467,7 @@ def run_part(app, system, found: HubSet, files: Files, part: str, on_run=None, k
     files.record(part=part, kind="cameras", kernel=".".join(system.kernel_release().split(".")[:2]), hub=found.hub,
                  cameras={camera.label: dict(usb_id=camera.usb_id, port=camera.port, usb3=camera.usb3,
                                              reserved_mbit_s=camera.reserved) for camera in found.cameras})
+    app.manager.source_factory = partial(with_long_log, app.manager.source_factory)
     run, reasons = HubRun(app, system, found.cameras, files, part, **options), []
 
     def stopped(error):
@@ -473,9 +499,9 @@ class HubRun:
     """The parts of the test through the app. Each request to the app has a line in the log before it. `rounds`, `look_s`,
     `gap_s` and `free_s` are smaller in the dry part."""
 
-    def __init__(self, app, system, cameras, files, part, *, rounds=None, look_s=3.0, gap_s=1.0, limit_s=60.0, free_s=5.0):
+    def __init__(self, app, system, cameras, files, part, *, rounds=None, look_s=None, gap_s=1.0, limit_s=60.0, free_s=5.0):
         self.app, self.system, self.cameras, self.files, self.part = app, system, cameras, files, part
-        self.rounds, self.look_s, self.gap_s = rounds or PARTS[part], look_s, gap_s
+        self.rounds, self.look_s, self.gap_s = rounds or PARTS[part], look_s or LOOK_S.get(part, 3.0), gap_s
         self.limit_s, self.free_s = limit_s, free_s
         self.by_label = {camera.label: camera for camera in cameras}
         self.configs, self.problems, self.errnos, self.watch = {}, [], {}, None
@@ -551,6 +577,10 @@ class HubRun:
         self._request("all at once", list(self.by_label))
         self._look("before the close")
 
+    def _part_f(self, part, number):
+        self._request("the USB 3 cameras", list(self.by_label))
+        self._look("the USB 3 cameras")
+
     # ----- one request, one look, one close -----
 
     def _request(self, name, labels, new=None, retry=(), unselect=(), **more) -> dict:
@@ -614,22 +644,23 @@ class HubRun:
             measured_fps=status.get("measured_fps"), usb_alt=alt, usb_alt_mbit_s=camera.reserved.get(alt),
             grant_ms=next((round(ms, 1) for ms, value in alts if value), None),
             end_state_ms=next((round(ms, 1) for ms, value in reversed(states) if value in END_STATES), None),
-            **{key: data.get(key) for key in ("t_open_ms", "t_set_mode_ms", "t_stream_on_ms", "t_first_frame_ms")})
+            **{key: data.get(key) for key in ("t_open_ms", "t_set_mode_ms", "t_stream_on_ms", "t_first_frame_ms",
+                                              *FRAME_KEYS)}, rows=rows_around(data.get("frame_log") or []))
 
     def _look(self, name) -> None:
         """Let the cameras stream, then record the counters of each camera that runs and the bytes that it sent."""
         time.sleep(self.look_s)
-        self.files.record(part=self.part, round=self.round, kind="look", name=name, counters=self._counters(sorted(self.used)))
+        self.files.record(part=self.part, round=self.round, kind="look", name=name, counters=self._counters(sorted(self.used), rows=True))
         self._check(sorted(self.used))
         for label in sorted(self.used):  # a USB 3 camera uses none of the USB 2 bandwidth: it must not see the others
             if self.by_label[label].usb3:
                 state, data = self._state(label), self._diagnostics(label)
                 lost = data.get("sequence_gaps"), data.get("sequence_lost")
-                if state not in ("ready", "too_slow") or lost != (0, 0):
+                if self._code(label) != "rate-high" and (state not in ("ready", "too_slow") or lost != (0, 0)):
                     self.problems.append(f"part {self.part} round {self.round}: the USB 3 camera {label} is {state} with "
                                          f"(sequence_gaps, sequence_lost) {lost}")
 
-    def _counters(self, labels) -> dict:
+    def _counters(self, labels, rows=False) -> dict:
         found = {}
         for label in labels:
             state, data = self._state(label), self._diagnostics(label)
@@ -637,8 +668,10 @@ class HubRun:
                 alt = self.watch.alt(label)
                 found[label] = dict(
                     state=state, usb_alt=alt, reserved_mbit_s=self.by_label[label].reserved.get(alt),
-                    sent_mbit_s=sent_mbit_s(data.get("frame_log") or []),
-                    **{key: data.get(key) for key in ("frames", "error_flag_frames", "sequence_gaps", "sequence_lost")})
+                    sent_mbit_s=sent_mbit_s((data.get("frame_log") or [])[-64:]),
+                    measured_fps=self.app.status(self.by_label[label].camera_id).get("measured_fps"),
+                    **{key: data.get(key) for key in FRAME_KEYS},
+                    **(dict(rows=rows_around(data.get("frame_log") or [])) if rows else {}))
         return found
 
     def _close(self) -> None:
@@ -691,6 +724,11 @@ class HubRun:
         except (KeyError, AssertionError):  # not in the group: unselected
             return None
 
+    def _code(self, label) -> str | None:
+        """The code of the failure of a camera of the group."""
+        failed = self._state(label) in ("failed", "dead")
+        return (self.app.status(self.by_label[label].camera_id).get("failure") or {}).get("code") if failed else None
+
     def _diagnostics(self, label) -> dict:
         group = self.app.group_or_none()
         return (group.diagnostics(self.by_label[label].camera_id) if group is not None else {}) or {}
@@ -700,13 +738,19 @@ class HubRun:
         return code == "usb-bandwidth" and self.errnos.get(label) == errno.ENOSPC
 
     def _check(self, labels) -> None:
-        """A refusal of the bus and a low rate are results. Each other failure, and a camera that is dead, ends the run."""
+        """A refusal of the bus and a low rate are results. Too many frames are a problem of the part: that camera failed
+        its rate check and closes in a normal way. Each other failure, and a camera that is dead, ends the run."""
         for label in labels:
             state = self._state(label)
             if state not in ("failed", "dead"):
                 continue
             failure = self.app.status(self.by_label[label].camera_id).get("failure") or {}
             code = failure.get("code")
+            if (state, code) == ("failed", "rate-high"):
+                problem = self.files.named(f"part {self.part} round {self.round}: {label} is failed: {code} "
+                                           f"({failure.get('reason')})")
+                self.problems += [problem] if problem not in self.problems else []
+                continue
             if state == "dead" or not (code == "rate-low" or self._refused_by_the_bus(label, code)):
                 raise Stopped(f"{label} is {state}: {code} ({failure.get('reason')}; errno {self.errnos.get(label)})")
 
@@ -727,6 +771,16 @@ def _restore_problem(label: str, data: dict, ran: bool) -> str | None:
     if data.get("restore_ok") is None and (ran or first_read_ran(data)):
         return f"{label} gave no result of the restore of its controls"
     return None
+
+
+def rows_around(frame_log: list, around: int = AROUND) -> list:
+    """The rows of `frame_log` near each damaged buffer (its size is negative) or empty buffer, and near each buffer whose
+    time or arrival is less than half a period after the one before it. Two buffers of one frame would show in both. After
+    a blocked read, only the arrivals are close together."""
+    marked = [at for at, row in enumerate(frame_log)
+              if row[4] <= 0 or at and any(row[time_] - frame_log[at - 1][time_] < 0.5e9 / RATE for time_ in (2, 3))]
+    near = sorted({at for mark in marked for at in range(mark - around, mark + around + 1) if 0 <= at < len(frame_log)})
+    return [list(frame_log[at]) for at in near]
 
 
 def sent_mbit_s(frame_log: list) -> float | None:
