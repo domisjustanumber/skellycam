@@ -147,6 +147,29 @@ test('T-PLAY-09 versions, prerelease and the flags gap and encode_skip', async t
     }
 });
 
+test('T-PLAY-09 the kind of time in the flags (32, 64, 96, 48, 33) gives no warning and no refusal', async t => {
+    const o = await openFixture(t, 'time_kind_flags');
+    const text = readFileSync(path.join(o.built.dir, ...o.built.cameras[2].csv.split('/')), 'utf8');
+    const written = text.split('\n').filter(l => /^[0-9]/.test(l)).map(l => l.split(',')[4]);
+    assert.deepEqual([0, 1, 20, 40].map(k => written[k]), ['32', '64', '96', '48'], 'the flags of the fixture');
+    assert.deepEqual(o.player.state.take.warnings, []);
+    for (const [i, warnings] of [[], [], [], ['gap']].entries()) {  // the flags 33 hold a gap: only that gives a warning
+        const c = o.player.state.cameras[i];
+        assert.equal(c.state, 'finished', `camera ${i}`);
+        assert.equal(c.reason, null, `camera ${i}`);
+        assert.equal(c.rows, 120, `camera ${i}`);
+        assert.equal(c.missingRows, i === 2 ? 1 : 0, `camera ${i}: 48 is a missing row, 32, 64 and 96 are not`);
+        assert.deepEqual(c.warnings.filter(w => w !== 'prerelease'), warnings, `camera ${i}`);
+    }
+    for (const k of [0, 1, 20, 30]) {
+        await seek(o, k);
+        for (const i of [0, 1, 2, 3]) {
+            assert.equal(o.shown(i).identity?.row, k, `camera ${i}, row ${k}`);
+            assert.equal(o.shown(i).mark, null, `camera ${i}, row ${k}`);
+        }
+    }
+});
+
 test('T-PLAY-10 times of 2^53 - 1 and 2^53; a take start above 2^53', async t => {
     const o = await openFixture(t, 'header_times_2p53');
     assert.notEqual(o.player.state.cameras[1].state, 'invalid', '2^53 - 1 reads');

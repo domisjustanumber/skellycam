@@ -44,7 +44,7 @@ def test_d1_a_slow_disk_ends_the_take_normally(tmp_path, runs, disk):
     assert result.error is None and result.files_closed and result.rows == 30
     run.finish(30)
     sidecar = sidecar_check.read(run.csv("0a1b"))
-    assert len(sidecar.rows) == 30 and sidecar.footer_words() == ["sample_time", "end"]
+    assert len(sidecar.rows) == 30 and sidecar.footer_words() == ["end"]
     assert run.manifest()["warnings"] == []
 
 

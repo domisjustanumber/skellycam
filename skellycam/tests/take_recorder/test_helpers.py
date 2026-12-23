@@ -219,10 +219,12 @@ def test_sidecar_reader_refuses_a_byte_order_mark_and_cr():
         sidecar_check.parse(HEADER.replace("\n", "\r\n").encode())
 
 
-def test_expected_flags_follow_7_1_and_7_2():
+def test_expected_flags_follow_7_1_7_2_and_7_8():
     f = sidecar_check.expected_flags
     assert f(None, 5, False) == 0 and f(5, 6, False) == 0 and f(5, 8, False) == 1
     assert f(5, 5, False) == 8 and f(5, None, True) == 16 and f(None, 7, True) == 16 and f(5, 9, True) == 17
+    assert f(5, 6, False, "camera") == 32 and f(5, 6, False, "driver") == 64
+    assert f(5, 8, False, "camera") == 33 and f(5, 9, True, "driver") == 81
 
 
 # ---------------------------------------------------------------------------

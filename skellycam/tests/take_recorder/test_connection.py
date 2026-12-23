@@ -432,7 +432,8 @@ def test_t_rec_46_inserted_dht_is_in_the_ring_and_the_mkv(monkeypatch, tmp_path)
         assert slot["flags"] & ring_flags().DHT_INSERTED
         assert slot["payload"] == block, f"row {row.frame}: the ring slot and the MKV block differ"
         assert b"\xff\xc4" in block, "no DHT in the block"
-        assert row.flags & ~(sidecar.GAP | sidecar.REPEAT) == 0, f"row {row.frame} has the flags {row.flags}"
+        # 64: `driver_time` (7.8), the kind of the fake. The ring flag DHT_INSERTED (0x20) must not come through as 32.
+        assert row.flags & ~(sidecar.GAP | sidecar.REPEAT) == 64, f"row {row.frame} has the flags {row.flags}"
 
 
 def test_t_rec_47_row_0_is_group_frame_gate_count_plus_3(monkeypatch, tmp_path):

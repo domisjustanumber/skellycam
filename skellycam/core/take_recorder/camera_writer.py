@@ -80,7 +80,6 @@ class CameraTakeWriter:
         self._held = []  # rows that wait for the first good frame when the spec has no layout (6.4)
         self._layout_warned = self._sof_warned = False
         self._k, self._pending, self._previous_sfn = 0, None, None
-        self._sample_source = "none"  # the kind of time of the first row with a `sample_ns` (6.5)
         self._kind_warned = False
 
     def _progress(self) -> None:
@@ -278,16 +277,13 @@ class CameraTakeWriter:
     def _write(self, entry) -> None:
         """Mux block k, then write row k - 1: its block is now in the file (6.3)."""
         sfn, arrival, sample, missing, payload, sample_source = entry
+        time_kind = 0  # 7.8: a row with no sample time has no kind
         if sample is not None:
-            if self._sample_source == "none":
-                self._sample_source = sample_source
-            elif sample_source != self._sample_source:  # one file has one kind of time (6.5)
-                sample = None
-                if not self._kind_warned:
-                    self._kind_warned = True
-                    logger.warning("camera %s: the kind of the sample time changed from %s to %s in row %d; the times of "
-                                   "another kind are not written", self.spec.camera_id, self._sample_source, sample_source,
-                                   self._k)
+            time_kind = sidecar.TIME_KINDS.get(sample_source, 0)
+            if time_kind == 0 and not self._kind_warned:  # the time stays: a reader sees that its kind is unknown
+                self._kind_warned = True
+                logger.warning("camera %s: the kind of the sample time of row %d is not known (%s); the flags of such a "
+                               "row do not tell it", self.spec.camera_id, self._k, sample_source)
         if payload is not None:
             try:
                 layout = parse_sof(payload)
@@ -315,7 +311,7 @@ class CameraTakeWriter:
         self._blocks += 1
         if self._pending is not None:
             self._write_row(self._mkv.tell())
-        flags = sidecar.row_flags(self._previous_sfn, sfn, missing)
+        flags = sidecar.row_flags(self._previous_sfn, sfn, missing) | time_kind
         self._previous_sfn = sfn
         self._pending = (sidecar.Row(self._k, sfn, arrival, sample, flags, None, len(block)), block)
         self._k += 1
@@ -397,11 +393,6 @@ class CameraTakeWriter:
                 raise OSError(f"camera {self.spec.camera_id}: the last block is not in the camera file after the close")
             self._write_row(last_cluster + at + len(block))
         if frame_count is not None:
-            if self._sample_source in sidecar.SAMPLE_SOURCES:
-                self._write_line(sidecar.sample_time_line(self._sample_source))
-            else:  # no false value: a reader gives `unknown`
-                logger.warning("camera %s: the kind of the sample time is not known (%s); the sidecar has no "
-                               "`# sample_time` line", self.spec.camera_id, self._sample_source)
             self._write_line(sidecar.end_line(self._rows, self._gaps, self._missing))
         self._fsync_both()
         self._mkv.raw.close()

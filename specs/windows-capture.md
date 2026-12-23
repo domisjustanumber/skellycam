@@ -302,7 +302,7 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 | `driver_error` | bool | `False` [agent 11] [NV] | `False` | as scripted |
 | `source_frame_number` | int | the running count of delivered frames since the open, from 0 [D27] | the count of successful grabs since the open, from 0 [agent 5]: the frames that the loop took, not the frames that the camera delivered (10.6) | as scripted |
 | `discontinuity` | bool | `MFSampleExtension_Discontinuity` is non-zero [proto mf.py] | `False` | as scripted |
-| `sample_source` | str or None | `driver` | None | as scripted. It is the kind of time of `sample_ns` for the recorder ([recorder.md](recorder.md) 6.5) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The V4L2 source gives `ts_kind` ([unix-capture.md](unix-capture.md) 4.3.9). |
+| `sample_source` | str or None | `driver` | None | as scripted. It is the kind of time of `sample_ns` for the recorder ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The V4L2 source gives `ts_kind` ([unix-capture.md](unix-capture.md) 4.3.9). |
 
 A gap in `source_frame_number` between two taken frames shows only the frames that the gate did not
 take, because the count counts delivered samples [D27]. A frame that the camera drops leaves no gap
@@ -2448,8 +2448,8 @@ and each set forces auto exposure.
   `pace` test with the bounds of time. More `pace` tests: the time-out of T-CAP-04; the exit time and the gap of
   T-CAP-40; the gap of T-CAP-82 (the limit of 100 ms of U16 is strict on a real machine; on CI it warns, it does
   not block); the arrivals of a row of `test_a_camera_selected_again_shares_the_gate_with_a_restarted_camera`; the
-  largest gap of the loop passes of `test_the_watch_ends_no_healthy_camera_under_load` with THREAD workers, and
-  with PROCESS workers (Q721, [ADR-2AQT](../decisions/entries/2AQT-decision-of-the-user-on-the-gap-of-the-stall-test-with-process-workers.md)); and
+  largest gap of the loop passes of the run of `test_the_watch_ends_no_healthy_camera_under_load` with PROCESS workers
+  only (Q721, [ADR-2AQT](../decisions/entries/2AQT-decision-of-the-user-on-the-gap-of-the-stall-test-with-process-workers.md); Q59, [ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md); 16.2); and
   the shares and the counts of messages of [`preview.md`](preview.md) 9.2. The blocking half of the test under load
   keeps, with PROCESS workers: no healthy camera is ended, both cameras stay `ready`, and the loops keep passing
   (more than 30 passes in the 12 s, Q721). With THREAD workers the camera loops share the GIL of the test process, a
@@ -2461,6 +2461,8 @@ and each set forces auto exposure.
   under the load stays [U Q1401]
   [ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) item 1. This test change is
   not built (23.1): until then, `ready` and more than 30 passes stay blocking for each camera that did not end.
+  A test must not measure a time from a thread of a process that it loads: that thread measures its own wait for the
+  GIL. A process with no load must measure it [ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md).
   T-CAP-110 (16.2) and the gate test
   have no fixed count of rows (Q671): conditions replace the counts. The gate test waits for frame 300 of camera A
   with a loose time limit (100 s), not for 12 s, and the take must hold the gap of A. After frame 300 it waits for 30 ring
@@ -2826,6 +2828,20 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-347 | 3a | fake | Two fakes at 30 fps record; one delivers no frame for 0.9 s, two times with 3 s between them. | No camera is `dead`, and no "slow" warning. |
 | T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
 | T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30, 60, 120 and 200 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 3 only for the half rate, 2 s to 3.2 s after its start; a window at the rate sets it to 0. |
+
+The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
+([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
+
+- One run has two fake cameras on the real clock. Four threads of the test process run Python with no pause for 12 s.
+  The measurement goes on for 0.5 s after the load.
+- A process with no load (`OutsideWatcher`) measures the longest pause of the loop passes of each camera. A pause that
+  goes on to the end of the measurement counts too.
+- `test_the_loop_passes_have_no_pause_above_1_s_under_load` (`pace`) holds the bound of 1 s with PROCESS workers only.
+  With THREAD workers the loops wait for the GIL of the loaded test process. That pause is real and can pass 1 s, but
+  the product runs camera loops as processes only.
+- The other checks with THREAD workers stay: `test_the_watch_ends_no_healthy_camera_under_load[thread]` and
+  `test_no_camera_ends_under_load_with_thread_workers` (16.1).
+- T-UNX-75 measures with a thread of the test process (`AliveWatcher`), because that process has no load there.
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.

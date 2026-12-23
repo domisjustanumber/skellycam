@@ -1,17 +1,26 @@
 # ETS3 — The pause of the loop passes under load is a measuring effect: the test measures from a process with no load
 
-**Status:** proposed, 2026-12-23 (agent; commit to dom/pause-under-load).
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds),
+[`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list),
+2026-12-23 (commit to dom/pause-test-answers; was accepted, 2026-12-23 (user; the coordinator asked the questions and relayed the answers)).
 
 ## Decision
+
+The words of the user, 2026-12-23: "Q59-62 yes". This entry records two of them:
+
+- **Q59.** "Thread mode in the pause test: Remove only its 1-second check, since the app never runs cameras that way?"
+  Yes. The recommendation was "Yes. The separate-process check stays."
+- **Q60.** "accept the written finding that the pauses came from the test's timer" (this entry). Yes.
 
 1. `test_the_loop_passes_have_no_pause_above_1_s_under_load` of `skellycam/tests/capture/test_stall_watch.py` measures
    the pause of the loop passes from a process with no load (`OutsideWatcher`), not from a thread of the loaded test
    process. The bound (1 s) and the window (12 s of load and 0.5 s after it) do not change.
 2. A stop of the counter that goes on to the end of the window counts as a pause. The old watcher counted only a
    pause that ended.
-3. The two worker kinds stay. With THREAD workers the pause is real, and the test still fails in about half of the
-   runs on the development laptop. The user decides what happens with that case. The recommended answer is to remove
-   it: the product runs camera loops as processes only.
+3. Only PROCESS workers have the bound of 1 s (Q59). With THREAD workers the pause is real, and that case failed in
+   about half of the runs on the development laptop, but the product runs camera loops as processes only. The other
+   THREAD tests stay, also the check that no camera ends. This changes the THREAD half of Q672
+   ([ADR-F4N7](F4N7-decisions-of-the-user-on-the-pace-tests-of-fix-lane-6.md) item 4), not the PROCESS half (Q721).
 4. `AliveWatcher` stays for T-UNX-75, where the test process has no load.
 
 ## Reason

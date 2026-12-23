@@ -50,9 +50,11 @@ a Q number of this log. This entry supersedes
 The rules of ADR-73SV:
 
 - Rule 2 stays ([4.3.9](../../specs/unix-capture.md#439-the-time-stamp-of-the-camera-5f7e-4)). So do rule 3
-  ([10.3](../../specs/unix-capture.md#103-not-verified)), rule 5
-  ([recorder.md 6.5](../../specs/recorder.md#65-the-timing-sidecar-csv)) and rule 8
+  ([10.3](../../specs/unix-capture.md#103-not-verified)) and rule 8
   ([req 3.8](../../specs/camera-requests.md#38-the-usb-controller-and-the-usb-connections)).
+- Rule 5: the recorder writes the kind of time.
+  [ADR-D4FK](D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) replaces its form: the kind is in the flags of each
+  row ([recorder.md 7.8](../../specs/recorder.md#78-the-kind-of-time-of-sample_ns)), not in a footer line.
 - Rule 4: all Linux work stays on one branch. Rules 1 and 14 replace the rest.
 - Rule 6: the proof stays ([10.2](../../specs/unix-capture.md#102-not-built)). Rule 1 replaces its merge condition.
 - Rule 7 stays: the bandwidth tests of the suite, and T-UNX-138
@@ -68,5 +70,5 @@ The rules of ADR-73SV:
 ## Consequences
 
 - The Linux branch lives longer, so each stage starts with the merge of rule 13.
-- How a recording stores the kind of time is still open
-  ([ADR-D4FK](D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md), proposed).
+- A recording stores the kind of time in the flags of each row (Q48,
+  [ADR-D4FK](D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md)).

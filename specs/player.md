@@ -884,7 +884,8 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
   this comparison: it never reads `summary` (6.2) and it gives no `summary_stale` for any member
   (6.13, L2). The full result of 6c makes it ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 - The flags: bit 0 `gap`, bit 1 `filled`, bit 2 `encode_skip`, bit 3 `repeat` and the flag
-  `missing`, bit 4 (16) [SFF-756, M3]. A
+  `missing`, bit 4 (16) [SFF-756, M3]. Bit 5 `camera_time` (32) and bit 6 `driver_time` (64) give the kind of time of
+  `sample_ns` ([`recorder.md`](recorder.md) 7.8): the player does not use `sample_ns`, so it ignores them. A
   usable row with `gap` gives the file warning `gap`; with `encode_skip`, the file warning
   `encode_skip` [SFF-887]. The player shows the frames with `gap`, `filled`, `encode_skip` or
   `repeat` as all other frames.
@@ -1691,7 +1692,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-06 | unit | Open `pairs` with a recording spy on `TakeFiles`. | The lone MKV is not in the take; the lone sidecar is `invalid` with `missing_media` and not counted; a sidecar with no mark is ignored; no read of the `.m4a` file. |
 | T-PLAY-07 | unit | Open `pairs` with two takes and a `.tmp` file. | The first take in `take_uuid` order opens; warnings `multiple_takes` and `stray_tmp`; the `.tmp` file is not read. |
 | T-PLAY-08 | unit | Open each `header_*` form fixture. | `invalid` with the reason of 6.5 for each: `bad_metadata`, `bad_rate`, `bad_rotation`, `bad_label`, `missing_metadata` (also for the missing column); the other cameras open. A `take_uuid` with dashes: the pair is in no take and does not count, so 3 cameras and `incomplete_take` [SFF-865, SFF-869, SFF-889]. |
-| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. | Major 3: `unsupported_version`, reason null; minor 1: reads with the unknown key, column and flag bit; prerelease 1: warning `prerelease`; prerelease 0: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images. |
+| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. Open a take with the flags 32, 64, 96, 48 and 33 (the kind of time, [`recorder.md`](recorder.md) 7.8). | Major 3: `unsupported_version`, reason null; minor 1: reads with the unknown key, column and flag bit; prerelease 1: warning `prerelease`; prerelease 0: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images; the kind of time gives no warning and no refusal, 48 is a `missing` row, and 33 gives only `gap`. |
 | T-PLAY-10 | unit | Times of 2^53 − 1 and of 2^53; `take_start_host_ns` above 2^53. | 2^53 − 1 reads exactly; 2^53 gives `invalid` with `bad_time`; the large take start parses as `BigInt` with no loss. |
 | T-PLAY-11 | unit | Open `bad_crc`. | Camera 1 `damaged`, `crc_mismatch`, `rows` 50, `damagedAt` 50; K = 50; the other cameras have 120 usable rows. |
 | T-PLAY-12 | unit | Camera 3 of `unfinished` (torn last line). | The torn row is not used; `torn_bytes` includes its bytes; state `unfinished`. |

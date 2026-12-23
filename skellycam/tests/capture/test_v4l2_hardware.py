@@ -19,6 +19,7 @@ The test changes no setting of a driver, and it saves no frame.
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -169,8 +170,12 @@ def test_t_unx_137_a_recording_of_each_camera_through_the_app(monkeypatch, tmp_p
             skipped = sum(after - before - 1 for before, after in zip(numbers, numbers[1:]))
             replaced = live[camera_id].get("replaced_count")
             warned = [w for w in take_warnings(folder, "camera_gap") if w["camera_key"].startswith(camera_id)]
-            footer = take_files(folder)[camera_id][1].read_bytes().splitlines()[-2].decode()
-            result = dict(states=sorted(states[camera_id]), sample_time_line=footer, rows=len(rows), missing_rows=missing, no_sample_ns=no_sample,
+            # recorder.md 7.8: 32 camera time, 64 driver time, 0 in a row with no `sample_ns`
+            mark = {"camera": 32, "driver": 64}.get(data.get("ts_kind"))
+            marks = Counter((row.sample_ns is not None, row.flags & 96) for row in rows)
+            result = dict(states=sorted(states[camera_id]), rows=len(rows), missing_rows=missing, no_sample_ns=no_sample,
+                          rows_camera_time=marks[True, 32], rows_driver_time=marks[True, 64],
+                          rows_wrong_mark=sum(marks.values()) - marks[True, mark] - marks[False, 0],
                           measured_fps=live[camera_id].get("measured_fps"), skipped_frames=skipped,
                           replaced_count=replaced, camera_gap_warnings=len(warned),
                           **{key: data.get(key) for key in (
@@ -189,7 +194,8 @@ def test_t_unx_137_a_recording_of_each_camera_through_the_app(monkeypatch, tmp_p
                 "camera stamps in each row": data.get("ts_kind") != "camera" or no_sample <= allowed,
                 "a reason and a driver time in each row": data.get("ts_kind") != "driver" or (
                     data.get("ts_kind_reason") in DRIVER_REASONS and no_sample == 0),
-                "the kind of time in the sidecar": footer == f"# sample_time source={data.get('ts_kind')}",
+                "the kind of time in the flags of each row": mark is not None and set(marks) <= {(True, mark), (False, 0)},
+                "no line `# sample_time`": b"# sample_time" not in take_files(folder)[camera_id][1].read_bytes(),
                 "the restore passed": data.get("restore_ok") is True,
                 "no USB reservation after the close": data.get("usb_alt_left") == 0,
             }

@@ -35,7 +35,7 @@ PACE_TESTS = [
     ("skellycam.tests.capture.test_states", "test_a_row_of_the_two_cameras_is_one_moment"),
     # T-UNX-25: the gap of the other camera after a hung V4L2 control call (as T-CAP-82)
     ("skellycam.tests.capture.test_v4l2_shared_loop", "test_t_unx_25_the_other_camera_has_no_gap_above_100_ms"),
-    # THREAD workers (Q672) and PROCESS workers (Q721 [ADR-2AQT])
+    # PROCESS workers only (Q721 [ADR-2AQT], Q59 [ADR-ETS3])
     ("skellycam.tests.capture.test_stall_watch", "test_the_loop_passes_have_no_pause_above_1_s_under_load"),
     ("skellycam.tests.preview.test_ws_flow", "test_t_prv_05_the_cameras_that_fit_get_their_share"),
     ("skellycam.tests.preview.test_ws_flow", "test_t_prv_09_the_answered_cameras_get_their_share"),
