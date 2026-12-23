@@ -1489,23 +1489,36 @@ class CameraLoop:
     def _own_set(self, *names: str) -> None:
         """Before a set of `names` by the app: the next read of these controls is compared with nothing, and their
         items of `_watch_controls` clear."""
-        if [name for name in names if self.watched.pop(name, None) is not None]:
+        for name in (*names, "gain") if "exposure" in names else names:  # an exposure set can end the auto exposure of
+            self.watched.pop(name, None)  # a camera, and then its gain moves
+        if self._changed_by_other() & set(names):
             self._replace_warnings((CHANGED_BY_OTHER,), [], names)
+
+    def _changed_by_other(self) -> set:
+        """The controls that have an item of `_watch_controls`."""
+        return {item.get("control") for item in self.status.warning_items("camera_warnings")
+                if item.get("kind") == CHANGED_BY_OTHER}
 
     def _watch_controls(self, readback: ControlState) -> None:
         """unix-capture.md 4.13.1 item 8: the source could not lock the settings, so the loop compares each read with the
-        read before it. One warning for each change by another program; the value is not set back."""
-        before, self.watched = self.watched, {**self.watched, **readback}
+        read before it. A control that another program changes gets one warning, until the app sets it or the camera opens
+        again; the value is not set back. A failed read is not compared, and it does not replace the read before it."""
+        good = {name: value for name, value in readback.items() if value.present and value.auto_read}
+        exposure = readback.get("exposure")
+        if "exposure" not in good and ("exposure" in self.watched or (exposure is not None and exposure.present)):
+            good.pop("gain", None)  # its comparison needs the auto flag of the exposure, and that read failed
+        before, self.watched = self.watched, {**self.watched, **good}
+        warned = self._changed_by_other()
 
-        def manual(name: str) -> bool:
-            return all(name in read and not read[name].auto for read in (before, readback))
+        def in_auto(name: str) -> bool:
+            return any(name in read and read[name].auto for read in (before, good))
         for name in ("exposure", *FOCUS_GAIN):
-            old, new = before.get(name), readback.get(name)
-            if old is None or new is None or not (old.present and new.present):
+            old, new = before.get(name), good.get(name)
+            if old is None or new is None or name in warned:
                 continue
-            if name == "gain" and not manual("exposure"):  # the auto exposure of a camera can move the gain
+            if name == "gain" and in_auto("exposure"):  # the auto exposure of a camera can move the gain
                 continue
-            if old.auto != new.auto or (manual(name) and old.value != new.value):
+            if old.auto != new.auto or (not in_auto(name) and old.value != new.value):
                 text = f"Camera {self.camera_id}: another program changed the {name}."
                 logger.warning(text)
                 self._replace_warnings((CHANGED_BY_OTHER,), [

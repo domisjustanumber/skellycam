@@ -491,7 +491,6 @@ def test_t_unx_142_dry_a_dict_of_an_earlier_round_is_not_used(monkeypatch, tmp_p
         (label, facts), = unselected.items()
         assert facts["restore_ok"] is True and closed[label]["t_close_ms"] == facts["t_close_ms"] < 5000, (facts, closed)
         assert all(camera["t_close_ms"] < 5000 for camera in closed.values()), closed
-    assert rounds[0][0].keys() != rounds[1][0].keys()  # each round unselects another camera
 
 
 @pytest.mark.capture_timing

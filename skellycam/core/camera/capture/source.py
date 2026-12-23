@@ -69,6 +69,7 @@ class ControlValue:
     present: bool
     auto: bool
     value: int | None
+    auto_read: bool = True  # false: the camera lists an auto control, and its read failed, so `auto` is not known
 
 
 ControlState = dict[str, ControlValue]
@@ -102,7 +103,7 @@ class CaptureSource(Protocol):
     timing_steps: tuple[str, ...]  # capture-timings.md 5.4; () for none
     retrieve_ns: tuple[int, int] | None  # the OpenCV retrieve of the last frame (capture-timings.md 3.1); else None
     # False: another program can change the controls while the camera is open, and the loop warns (unix-capture.md 4.13.1
-    # item 8); None: a source with no such lock, and no warning
+    # item 8); None: no warning (a source with no such lock, or a device whose streams can share their controls)
     priority_record: bool | None
     # The loop writes `timing_set` (a `StepSet`) on a source with `timing_steps`, and the source writes its steps into
     # it (capture-timings.md 5.1). A source that also runs with no loop keeps a class default (`OFF_SET`).

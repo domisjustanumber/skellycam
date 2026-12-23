@@ -16,7 +16,7 @@ from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.fake_source import FakeScript
 from skellycam.tests.capture.fake_v4l2 import INTERACTIVE, RECORD, FakeCamera, FakeControl, OtherProgram
-from skellycam.tests.capture.test_camera_requests import bare_loop
+from skellycam.tests.capture.test_camera_requests import DARK, GAIN_20, GAIN_RANGE, bare_loop
 from skellycam.tests.capture.test_v4l2_source import no_meta, rig  # noqa: F401 - `rig` is a fixture
 
 GAIN, WHITE_BALANCE = abi.CID_GAIN, abi.CID_AUTO_WHITE_BALANCE
@@ -51,8 +51,11 @@ def test_the_fake_keeps_the_priority_until_the_last_buffer_is_unmapped(rig):  # 
     mapped = r.system.mmap(video.handle, r.system._length(r.system.node(r.camera)), 0)
     video.close()
     assert r.system.highest_priority(r.camera) == RECORD
+    # the buffers have their owner until then, as the priority
+    late = OtherProgram(r.system, r.camera)
+    assert r.system.node(r.camera).owner == video.handle and late.request_buffers(4) == BUSY
     mapped.close()
-    assert r.system.highest_priority(r.camera) == 0
+    assert r.system.highest_priority(r.camera) == INTERACTIVE and late.request_buffers(4) == 0
 
 
 # ----- the open (4.3.2 step 7a) -----
@@ -218,15 +221,26 @@ def test_t_unx_144_a_driver_with_no_priority(rig, caplog, number):  # noqa: F811
     assert caplog.text.count("cannot lock its settings") == 1 and errno.errorcode[number] in caplog.text
 
 
-def test_t_unx_144_another_driver_gets_no_priority_call(rig):  # noqa: F811
+def test_t_unx_144_an_unplug_at_the_lock(rig, caplog):  # noqa: F811
+    """The camera is gone, so the open fails, and no line says that another program can change its settings."""
+    r = rig()
+    r.system.before_call["S_PRIORITY"] = lambda: r.system.remove(r.camera)
+    assert refuse_open(r, "open-failed").reason == "s-priority: ENODEV"
+    assert "cannot lock its settings" not in caplog.text
+
+
+def test_t_unx_144_another_driver_gets_no_priority_call(rig, caplog):  # noqa: F811
     r = rig(FakeCamera(0, driver="other").with_controls())
     r.open()
     assert "S_PRIORITY" not in r.calls() and r.source.diagnostics()["priority_record"] is False
+    assert caplog.text.count("cannot lock its settings (its driver is other); another program can change them") == 1
+    assert r.source.diagnostics()["failed_calls"] == 0
 
 
-def test_t_unx_144_the_second_stream_of_a_device_is_not_blocked(rig):  # noqa: F811
+def test_t_unx_144_the_second_stream_of_a_device_is_not_blocked(rig, caplog):  # noqa: F811
     """A USB device with two video streams has one priority state for its four nodes. The lock of the first stream would
-    refuse the open of the second, so the source takes none."""
+    refuse the open of the second, so the source takes none. The two can also share their controls, so an own set of one
+    is no change of another program in the other: the loop gets None, and it does not warn."""
     second = FakeCamera(2, serial="SER-0042", port="3-1").with_controls()
     r = rig(FakeCamera(0, serial="SER-0042", port="3-1").with_controls())
     r.system.cameras.append(second)
@@ -243,16 +257,86 @@ def test_t_unx_144_the_second_stream_of_a_device_is_not_blocked(rig):  # noqa: F
         other.open(CaptureRequest(second_id, 1280, 720, 30.0))
         for one in (r.source, other):
             data = one.diagnostics()
-            assert (data["priority_record"], data["meta_node"], data["fail_code"]) == (False, True, None)
+            assert (data["priority_record"], data["meta_node"], data["fail_code"]) == (None, True, None)
+        assert caplog.text.count("cannot lock its settings (the device has 2 video streams)") == 2
         assert not [call for call in r.system.calls if "S_PRIORITY" in call]
     finally:
         other.close()
 
 
+def test_t_unx_144_a_new_open_forgets_the_lock_of_the_earlier_open(rig):  # noqa: F811
+    r = rig()
+    r.open()
+    r.source.close()
+    r.system.fail("S_FMT", errno.EINVAL, r.camera)
+    refuse_open(r, "no-mode")
+    assert r.source.diagnostics()["priority_record"] is None
+
+
 # ----- the warning when there is no lock (4.13.1 item 8) -----
 
-def value(number, auto=False, present=True):
-    return ControlValue(present=present, auto=auto, value=number)
+def value(number, auto=False, present=True, auto_read=True):
+    return ControlValue(present=present, auto=auto, value=number, auto_read=auto_read)
+
+
+@pytest.mark.parametrize("name, auto_id", [("exposure", abi.CID_EXPOSURE_AUTO), ("gain", abi.CID_AUTOGAIN),
+                                           ("focus", abi.CID_FOCUS_AUTO)])
+def test_t_unx_145_a_failed_read_of_an_auto_control_is_marked(rig, name, auto_id):  # noqa: F811
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    assert all(one.auto_read for one in r.source.set_controls({}).values() if one.present)
+    r.system.unreadable.add(auto_id)
+    assert {key for key, one in r.source.set_controls({}).items() if one.present and not one.auto_read} == {name}
+    r.system.unreadable.clear()
+    assert r.source.set_controls({})[name].auto_read
+
+
+@pytest.mark.parametrize("name", ["exposure", "gain", "focus"])
+@pytest.mark.parametrize("auto", [False, True])
+def test_t_unx_145_a_failed_read_is_no_change(name, auto, caplog):
+    """One failed read, of the auto control or of the value, gives no warning; the next good read gives none too, but a
+    change that came in between is found. The gain needs the auto flag of the exposure, so it is not compared then."""
+    good = dict(exposure=value(-7), gain=value(4), focus=value(30))
+    good[name] = value(good[name].value, auto=auto)
+    loop = bare_loop(CameraConfig(camera_id="a1b2"))
+    loop.source = SimpleNamespace(takes_focus_gain=True, control_ranges=dict, priority_record=False)
+    for failed in (value(good[name].value, auto_read=False), value(None, present=False)):
+        for read in (good, {**good, name: failed}, {**good, name: failed}, good):
+            loop._publish_controls(read)
+        assert loop.status.warning_items("camera_warnings") == [] and "another program" not in caplog.text
+    changed = value(good[name].value + 10, auto=not auto)
+    loop._publish_controls({**good, name: value(good[name].value, auto_read=False)})
+    loop._publish_controls({**good, name: changed})
+    assert [item["control"] for item in loop.status.warning_items("camera_warnings")] == [name]
+
+
+def test_t_unx_145_an_own_exposure_set_can_move_the_gain():
+    """The set of the app ends the auto exposure of the camera, and the gain then reads another value."""
+    loop = bare_loop(CameraConfig(camera_id="a1b2"))
+    loop.source = SimpleNamespace(takes_focus_gain=True, control_ranges=dict, priority_record=False)
+    loop._publish_controls(dict(exposure=value(-7, auto=True), gain=value(255), focus=value(30)))
+    loop._own_set("exposure")
+    loop._publish_controls(dict(exposure=value(-6), gain=value(4), focus=value(30)))
+    assert loop.status.warning_items("camera_warnings") == []
+    # an own set of the gain clears its item, also just after an exposure set with no read-back
+    loop._publish_controls(dict(exposure=value(-6), gain=value(9), focus=value(30)))
+    assert [item["control"] for item in loop.status.warning_items("camera_warnings")] == ["gain"]
+    loop._own_set("exposure")
+    assert [item["control"] for item in loop.status.warning_items("camera_warnings")] == ["gain"]
+    loop._own_set("gain")
+    assert loop.status.warning_items("camera_warnings") == []
+
+
+def test_t_unx_145_a_value_that_moves_at_each_read_gives_one_line(caplog):
+    loop = bare_loop(CameraConfig(camera_id="a1b2"))
+    loop.source = SimpleNamespace(takes_focus_gain=True, control_ranges=dict, priority_record=False)
+    for step in range(100):
+        loop._publish_controls(dict(exposure=value(-7), gain=value(step), focus=value(30)))
+    assert caplog.text.count("another program changed the gain") == 1
+    loop._own_set("gain")
+    for step in range(100):
+        loop._publish_controls(dict(exposure=value(-7), gain=value(step), focus=value(30)))
+    assert caplog.text.count("another program changed the gain") == 2  # an own set starts it again
 
 
 @pytest.mark.parametrize("before, after, changed", [
@@ -265,6 +349,8 @@ def value(number, auto=False, present=True):
     # the auto exposure of the camera can move the gain
     (dict(exposure=value(-7, auto=True), gain=value(4)), dict(exposure=value(-7, auto=True), gain=value(9)), []),
     (dict(gain=value(None, present=False)), dict(gain=value(4)), []),
+    # a camera with no exposure control: no auto exposure moves its gain
+    (dict(exposure=value(None, present=False)), dict(exposure=value(None, present=False), gain=value(9)), ["gain"]),
 ])
 def test_t_unx_145_what_counts_as_a_change_of_another_program(before, after, changed):
     usual = dict(exposure=value(-7), gain=value(4), focus=value(30))
@@ -328,3 +414,42 @@ def test_t_unx_145_the_warning_through_the_app(monkeypatch, caplog, lock):
         app.wait_clock(3)
         assert caplog.text.count(text) == (1 if lock is False else 0)
         assert app.state(camera_id) == "ready"
+
+
+def changed_items(app, camera_id):
+    return [item["control"] for item in app.status(camera_id)["warnings"] if item["kind"] == "control_changed_by_other"]
+
+
+def test_t_unx_145_the_exposure_search_is_no_change_of_another_program(monkeypatch, caplog):
+    """A camera in `AUTO` with no lock: each set of the search moves its exposure, and none is a change of another
+    program."""
+    script = FakeScript(controls=GAIN_20, control_ranges=(GAIN_RANGE,), brightness=DARK, priority_record=False)
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = app.factory.camera_ids[0]
+        ready_app_steps(app, [app.config(camera_id, exposure_mode="AUTO")])
+        assert app.status(camera_id)["exposure_search"]["count"] == 1
+        exposures = [changes["exposure"].value for changes in app.factory.logs[camera_id].settings if "exposure" in changes]
+        assert len(set(exposures)) >= 3, exposures
+        app.wait_clock(3)
+        assert changed_items(app, camera_id) == [] and "another program changed" not in caplog.text
+
+
+def test_t_unx_145_a_reopen_starts_again(monkeypatch, caplog):
+    """Another program changes the gain, and then a new size reopens the camera. The item goes, and the values of the
+    earlier open are not compared with those of the new one."""
+    script = FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG")), priority_record=False,
+                        controls=(("exposure", True, False, -7), ("gain", True, False, 4), ("focus", True, False, 30)))
+    with capture_app(monkeypatch, [script], warm_up_frames=20) as app:
+        camera_id = app.factory.camera_ids[0]
+        ready_app_steps(app, [app.config(camera_id, exposure_mode="MANUAL", exposure=-7)])
+        source = app.factory.sources[camera_id]
+        source._controls["gain"][1:], source._controls["focus"][1:] = [False, 90], [False, 60]
+        app.wait(lambda: changed_items(app, camera_id) == ["focus", "gain"], "the read of the changes")
+        assert caplog.text.count("another program changed") == 2
+        size = dict(width=1920, height=1080)
+        assert app.apply([app.config(camera_id, exposure_mode="MANUAL", exposure=-7, **size)]).status_code == 200
+        app.wait_state(camera_id, "ready")
+        assert app.factory.sources[camera_id] is not source
+        assert app.status(camera_id)["controls"]["gain"]["value"] == 4
+        app.wait_clock(3)
+        assert changed_items(app, camera_id) == [] and caplog.text.count("another program changed") == 2

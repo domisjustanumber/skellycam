@@ -25,15 +25,16 @@ full rules.
    set-up of the metadata node, and the camera time stamps are lost. The source then reads the mode again. A changed mode
    fails the open with `camera-in-use`.
 2. **No lock on two kinds of device.** A USB device with more than one VideoStreaming interface: the lock of one stream
-   refuses the open of the other stream. A driver other than `uvcvideo`: its nodes can share the priority in another way.
+   refuses the open of the other stream. Such a device also gives no warning, because its streams can share
+   their controls. A driver other than `uvcvideo`: its nodes can share the priority in another way.
 3. **The errors.** `EBUSY` fails the open with `camera-in-use`, because another program holds the lock. A hang is a hang of
-   the open. With each other error the camera opens as before, with one log line and no failure. An `EBUSY` of the close
-   does not replace the call that failed the open in the diagnostics.
+   the open. An unplug fails the open. With each other error the camera opens as before, with one log line and no failure.
+   An `EBUSY` of the close does not replace the call that failed the open in the diagnostics.
 4. **The warning with no lock.** Each source states `priority_record`. When it is false, the loop compares each read of the
    controls (one time each second) with the read before it. It gives the warning `control_changed_by_other` for the
-   exposure, the gain and the focus, one time for each change. It does not compare with the config: a camera can round a
-   value, and the config holds no focus in some modes. The OpenCV source and the Media Foundation source give no such
-   warning.
+   exposure, the gain and the focus, one time for each control until the app sets it or the camera opens again. A read that
+   failed is not compared. The loop does not compare with the config: a camera can round a value, and the config holds no
+   focus in some modes. The OpenCV source and the Media Foundation source give no such warning.
 5. **The texts.** The status and the log have `Camera a1b2: another program changed the gain.` The row of the camera has
    "Another program changed the gain." The same forms are for the exposure and the focus.
 6. **What this entry does not build**: the control events, the names, a take mark for a change that the warning finds, and
@@ -62,6 +63,9 @@ full rules.
 Only the fake of the tests, with the priority rules of the kernel source (tag v7.0.14). No real camera was opened. The tests
 are T-UNX-102 and T-UNX-143 to T-UNX-145 (`skellycam/tests/capture/test_v4l2_priority.py`) and T-UNX-146
 (`skellycam/tests/capture/test_v4l2_shared_loop.py`).
+
+The check on a real camera is [`check_v4l2_record_priority.py`](../scripts/check_v4l2_record_priority.py). Only its dry run
+on the fake ran. Its results on a real camera go into this entry before the entry is decided.
 
 ## Alternatives rejected
 

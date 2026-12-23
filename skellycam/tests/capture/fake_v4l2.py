@@ -13,7 +13,8 @@ It has the priority rules of the kernel (4.13.1). The permalinks pin the tag v7.
 - The video node and the metadata node of a camera have one state, that of the UVC video chain:
   `https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_driver.c#L2051`.
   The fake gives each node of one USB device the same chain.
-- A new handle has the priority INTERACTIVE, and the last release of the file ends it (also with a buffer still mapped):
+- A new handle has the priority INTERACTIVE. The last release of the file ends it, and frees the buffers and the stream
+  of the owner. That is the `close`, or the last `munmap` when a buffer is still mapped:
   `<v4l2-core>/v4l2-fh.c#L43-L54`, `<v4l2-core>/v4l2-fh.c#L69-L80`.
 """
 
@@ -33,6 +34,7 @@ STAMP_FLAGS = abi.BUF_FLAG_TIMESTAMP_MONOTONIC | abi.BUF_FLAG_TSTAMP_SRC_SOE
 JPEG = b"\xff\xd8fake jpeg %d\xff\xd9"
 USB_ROOT = "/sys/devices/pci0000:00/0000:00:14.0/usb3"
 INTERACTIVE, RECORD = 2, 3  # `enum v4l2_priority`; a new handle has the first
+G_PRIORITY = 0x80045643  # `VIDIOC_G_PRIORITY`: the product does not send it
 # the calls of the source with the flag `INFO_FL_PRIO` (`<v4l2-core>/v4l2-ioctl.c#L2920-L2974`)
 PRIORITY_CHECKED = ("S_FMT", "REQBUFS", "STREAMON", "STREAMOFF", "S_PARM", "S_PRIORITY", "S_EXT_CTRLS")
 EPOCH_NS = 1_000_000_000_000  # the virtual clock at the start; the clock of each fake camera counts from here
@@ -121,7 +123,7 @@ class _Map:
         self.closed = True
         self.node.system._log(self.node, "munmap")
         self.node.maps.pop(self.index, None)
-        self.node.system._end_priority(self.handle, self.node)
+        self.node.system._last_release(self.handle, self.node)
 
 
 class _Node:
@@ -291,10 +293,15 @@ class FakeV4L2System:
     def _chain(self, node: _Node):
         return node.camera.port or node.camera.number
 
-    def _end_priority(self, handle: int, node: _Node) -> None:
-        if handle not in self.handles and not any(one.handle == handle for one in node.maps.values()):
-            self.priorities.pop(handle, None)
-            self.chains.pop(handle, None)
+    def _last_release(self, handle: int, node: _Node) -> None:
+        if handle in self.handles or any(one.handle == handle for one in node.maps.values()):
+            return
+        if node.owner == handle:
+            if node.streaming:  # the kernel stops the stream of a file that ends with no `STREAMOFF`
+                self._stop(node)
+            node.owner, node.count, node.queued = None, 0, []
+        self.priorities.pop(handle, None)
+        self.chains.pop(handle, None)
 
     def remove(self, camera: FakeCamera) -> None:
         """The camera is unplugged: its sysfs entries go, and each later call gives `ENODEV`."""
@@ -366,9 +373,7 @@ class FakeV4L2System:
         node = self.handles.pop(handle)
         self._scripted("close", node)
         self._log(node, "close")
-        if node.owner == handle:
-            node.owner, node.streaming, node.count, node.queued = None, False, 0, []
-        self._end_priority(handle, node)
+        self._last_release(handle, node)
 
     def mmap(self, handle: int, length: int, offset: int):
         node = self.handles[handle]
@@ -448,7 +453,7 @@ class FakeV4L2System:
     def ioctl(self, handle: int, request: int, data) -> None:
         v = self.v
         node = self.handles[handle]
-        name = v.ioctl_names.get(request)
+        name = "VIDIOC_G_PRIORITY" if request == G_PRIORITY else v.ioctl_names.get(request)
         assert name is not None, f"an ioctl number that the fake does not know: {request:#x}"
         short = name[len("VIDIOC_"):]
         size = ctypes.sizeof(data)
@@ -470,6 +475,9 @@ class FakeV4L2System:
         if priority.value not in (1, INTERACTIVE, RECORD):
             raise OSError(errno.EINVAL, "no such priority")
         self.priorities[handle] = priority.value
+
+    def _g_priority(self, node, handle, priority) -> None:
+        priority.value = self.highest_priority(node.camera)
 
     def _querycap(self, node, handle, cap) -> None:
         caps = (abi.CAP_META_CAPTURE if node.meta and not node.no_meta_capability else abi.CAP_VIDEO_CAPTURE) | abi.CAP_STREAMING
@@ -579,6 +587,9 @@ class FakeV4L2System:
 
     def _streamoff(self, node, handle, kind) -> None:
         self._owned(node, handle)
+        self._stop(node)
+
+    def _stop(self, node) -> None:
         node.streaming, node.queued = False, []
         if not node.meta and node.camera.port is not None:
             left = node.camera.alt_after_off

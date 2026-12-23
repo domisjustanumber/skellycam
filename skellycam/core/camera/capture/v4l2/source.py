@@ -309,17 +309,24 @@ class V4L2Source:
         the node (4.13.1). The metadata node has the same priority state, so its set-up comes first. With no lock the
         open goes on, but not when another program holds it."""
         self.priority_record = False
-        if self._camera.driver != "uvcvideo" or len(self._streams) > 1:  # two streams: it would refuse the other one
-            return
-        try:
-            self._io(video, "s-priority", self._v.VIDIOC_S_PRIORITY, ctypes.c_uint32(abi.PRIORITY_RECORD))
-            self.priority_record = True
-        except CaptureFailure as failure:
-            if failure.hung or failure.code == "camera-in-use":
-                raise
-            self._failed_calls += 1
-            logger.warning(f"Camera {self._restore.camera_id}: SkellyCam cannot lock its settings ({failure.reason}); "
-                           f"another program can change them")
+        if len(self._streams) > 1:
+            # it would refuse the open of the other stream. The streams can share their controls, so the loop must not
+            # take a set of the other camera for a change of another program: None gives no warning
+            self.priority_record, reason = None, f"the device has {len(self._streams)} video streams"
+        elif self._camera.driver != "uvcvideo":
+            reason = f"its driver is {self._camera.driver}"
+        else:
+            try:
+                self._io(video, "s-priority", self._v.VIDIOC_S_PRIORITY, ctypes.c_uint32(abi.PRIORITY_RECORD))
+                self.priority_record = True
+                return
+            except CaptureFailure as failure:
+                if failure.hung or failure.code == "camera-in-use" or failure.native_code == errno.ENODEV:
+                    raise
+                self._failed_calls += 1
+                reason = failure.reason
+        logger.warning(f"Camera {self._restore.camera_id}: SkellyCam cannot lock its settings ({reason}); another program "
+                       f"can change them")
 
     def _open_meta(self, camera) -> None:
         """4.3.2 step 7: the metadata node streams before the video node starts. A failure closes the node and does
@@ -625,7 +632,9 @@ class V4L2Source:
             value, auto = exposure_units.from_native(native), auto_native in AUTO_MENU_ITEMS
         else:
             value, auto = native, bool(auto_native)
-        return ControlValue(present=True, auto=auto, value=value), dict(
+        # an auto control that the open found, and that gives no value now: `auto` is not known
+        auto_read = auto_native is not None or not (auto_listed or (name in self._ranges and self._ranges[name][4]))
+        return ControlValue(present=True, auto=auto, value=value, auto_read=auto_read), dict(
             native=native, auto_native=auto_native, auto_listed=auto_listed, query=query)
 
     def _read_all(self, video) -> dict:

@@ -37,7 +37,7 @@ stays [NV] for each other system. What changes:
   the agent are in [ADR-GS8Q](../decisions/entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) (proposed).
   The mark is **[GS8Q n]**.
 - The source holds the RECORD priority while a camera is open, also in the preview (4.13.1). Another program can then
-  change no setting of the camera. A person must set a setting that SkellyCam does not offer, for example the white
+  change no V4L2 control of the camera. A person must set a setting that SkellyCam does not offer, for example the white
   balance, before the camera opens. The answers of the user and the choices of the agent are in
   [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md) (proposed). The mark is **[YJ9T n]**.
 
@@ -2094,7 +2094,8 @@ before a take are those of [W 21.8].
    - `EBUSY` means that another handle holds RECORD: code `camera-in-use`, stage `open`, `busy_call` `s-priority`. A hang
      is a hang of the open. Each other error gives one log line, and the open goes on with no lock [YJ9T 3].
    - The source does not take it from a driver other than `uvcvideo`, or on a USB device with more than one VideoStreaming
-     interface. There, the lock of one stream would refuse the open of the other stream [YJ9T 2].
+     interface. There, the lock of one stream would refuse the open of the other stream [YJ9T 2]. One log line gives the
+     reason. An `ENODEV` of `S_PRIORITY` (an unplug) fails the open.
    - The kernel ends the priority at the last release of the file: at the close, at a failed open, and when the camera
      process ends for any reason. After a hang, the lock stays until the camera process ends.
 3. **Control events** (not built: the user decided on 2026-12-23 to have no control events, Q52 [YJ9T 6]).
@@ -2128,18 +2129,24 @@ before a take are those of [W 21.8].
 6. **Mid-take.** No other handle can start a second stream while the source owns the queue [S9]. Thus on Linux only
    a control change can happen during a take.
 7. Diagnostics keys [X 15]: `priority_record` (true when `S_PRIORITY` RECORD succeeded, false when the open goes on with no
-   lock or gets `EBUSY`, null before step 7a). Not built, with items 3 and 4: `ctrl_events_other` (the
+   lock or gets `EBUSY`, null before step 7a and on a device with more than one video stream). Not built, with items 3 and 4: `ctrl_events_other` (the
    count of control events from other handles), `holder_names` (the count of named holders; never the names).
 8. **The camera time stamps come first** [37MS 11]. When the source has no RECORD priority and the open goes on, the camera
    is not `camera-in-use`. The app then only warns when another program changes the exposure, the gain or the focus
-   [YJ9T 4]:
+   [YJ9T 4]. No other control is read, so a change of the white balance, for example, gives no warning.
    - The source gives `priority_record` to the loop ([W 4.1]). The loop warns only when it is false.
+   - It is null on a device with more than one video stream, and such a device gives no warning. The streams can share
+     their controls, so the loop cannot tell a set of the app for one camera from a change by another program.
    - The loop compares each read of [W 11.4] (one time each second) with the read before it. It compares the auto flag
      always, and the value only when the control is in manual in the two reads. It compares the gain only when the exposure
      is also in manual in the two reads, because the auto exposure of a camera can move the gain.
-   - A set of the app removes the last read of its control. Thus an own set gives no warning.
-   - Each change gives the warning `control_changed_by_other` ([req 1.5]) and one log line. The app does not set the value
-     back. There is no take mark (10.2).
+   - A read that failed is not compared: the read of the value, or the read of an auto control that the camera lists. The
+     loop keeps the read before it, and compares the next good read with that.
+   - A set of the app removes the last read of its control. A set of the exposure also removes the last read of the gain.
+     Thus an own set gives no warning.
+   - The first change of a control gives the warning `control_changed_by_other` ([req 1.5]) and one log line. The later
+     changes of that control give nothing more, until the app sets it or the camera opens again. The app does not set the
+     value back. There is no take mark (10.2).
 
 #### 4.13.2 macOS [Q787] (this reverses M-11)
 
@@ -2685,8 +2692,8 @@ Accepted on 2026-11-25, with 4.13 (Q813). The counts of 6.8 do not hold these te
 |---|---|---|---|
 | T-UNX-102 | fake | Linux: an open with and with no metadata node. Another program takes RECORD before the open, or just before step 7a; it has buffers before the open; it changes the size or the rate just before step 7a. `S_PRIORITY` hangs. | One `S_PRIORITY` on the video node, after the `STREAMON` of the metadata node and before `REQBUFS(n)`, then `G_FMT` and `G_PARM`; `priority_record` true; `ts_kind` `camera` with the metadata node. RECORD of another program just before step 7a: `camera-in-use`, stage `open`, `busy_call` `s-priority`, also after the `REQBUFS(0)` of the close gets `EBUSY`. RECORD or buffers of another program before the open: `camera-in-use`, `busy_call` `reqbufs`, and no `S_FMT`. A changed mode: the failure of step 7a. A hang: `hung`. No `STREAMON` of the video node in each failure, and each handle is closed. |
 | T-UNX-143 | fake | Linux: the lock while the camera is open, and its end. Another handle on each node sends each call with a priority check; the source sets its controls. A close with and with no bandwidth tries, a failed open, a hang of the close, and a killed process; then an open again. | Each call of the other handles gets `EBUSY`, also for a control that SkellyCam does not offer, and no value changes. The own sets, the read of each second, the camera stamps, the restore and the tries work. The lock ends at the close, at the failed open and at the end of the process. After a hang it stays until the process ends. The next open passes. |
-| T-UNX-144 | fake | Linux: `S_PRIORITY` gives `ENOTTY` or `EINVAL`; a driver that is not `uvcvideo`; a USB device with two video streams, and an open of the two. | The open passes with no failure and with the metadata node; `priority_record` false; one log line for the error. No `S_PRIORITY` for the other driver and for the two streams, and the two streams run at the same time. |
-| T-UNX-145 | fake | The warning with no lock (4.13.1 item 8), on the loop: changes of the value and of the auto flag; own sets, also one that fails; then through the app, with `priority_record` false, true and null. | One `control_changed_by_other` and one log line for each change by another program. None for a value in auto, for a gain in auto exposure, for an own set, and with `priority_record` true or null. |
+| T-UNX-144 | fake | Linux: `S_PRIORITY` gives `ENOTTY` or `EINVAL`; a driver that is not `uvcvideo`; a USB device with two video streams, and an open of the two; an unplug at `S_PRIORITY`. | The open passes with no failure and with the metadata node; `priority_record` false, and null for the two streams; one log line with the reason. No `S_PRIORITY` for the other driver and for the two streams, and the two streams run at the same time. The unplug fails the open, with no line about the lock. |
+| T-UNX-145 | fake | The warning with no lock (4.13.1 item 8), on the loop: changes of the value and of the auto flag; own sets, also one that fails; a failed read; a value that moves at each of 100 reads; then through the app, with `priority_record` false, true and null, an exposure search, and a reopen after a change. | One `control_changed_by_other` and one log line for each control that another program changes. None for a value in auto, for a gain in auto exposure, for an own set, for the search, for a failed read and the good read after it, after the reopen, and with `priority_record` true or null. |
 | T-UNX-146 | fake, through the app | Linux: one camera with the lock, and one whose `S_PRIORITY` gives `ENOTTY`. Another handle sets the gain of each. Then a live change of the exposure. | With the lock: `EBUSY`, the gain stays, and no warning. With no lock: the value changes, and the status has one `control_changed_by_other` for the gain. The live change passes in the two cases, and each camera stays `ready`. |
 | T-UNX-103 | fake | Not built (Q52). Linux: a take of 10 s. At 4 s the fake gives a value event of `V4L2_CID_EXPOSURE_ABSOLUTE` (manual) as from another handle. Also: a flags-only event of gain after an own set of gain; an own set of `V4L2_CID_EXPOSURE_AUTO`, with the value and flags event on `V4L2_CID_EXPOSURE_ABSOLUTE` 50 ms later; a value event of focus while focus is in auto (a device auto update). | One subscription for each listed control, after `STREAMON`, with no `ALLOW_FEEDBACK` flag; one `control_changed_by_other` warning and one `camera_control_changed` mark at the row after 4 s; the other three events give no warning and no mark; `ctrl_events_other` is 1. |
 | T-UNX-104 | fake | Not built, and the reason text of (1) does not agree with Q53. Linux: `EBUSY` at `REQBUFS(0)`, with a fake `/proc`: (1) one process of the same user holds the node, `comm` `obs`; (2) the link cannot be read (another user). | (1) the reason "in use by obs. Quit it and try again"; (2) "in use by another program". In both cases `/proc` is read only after the failure, never before the open. |
@@ -2883,7 +2890,6 @@ for word.
   a slow first frame can then get `camera-close-cut`.
 - **The second read-back of 4.3.5** adds 50 ms to each set on a camera whose read-back differs, also in the
   exposure search.
-
 - **The RECORD priority** (4.13.1) [YJ9T 1]:
   - Another program can still change a control between the open of the node and step 7a. The source reads the "before"
     values after step 7a, so it takes such a value as the value of the person.
@@ -2892,9 +2898,12 @@ for word.
   - A tool of this repository that sets a control from a second handle gets `EBUSY` while the app has the camera open.
   - Two SkellyCams that start at the same time: one can own the buffers of the metadata node while the other gets the
     lock. The camera then runs with the kind `driver`, and `ts_kind_reason` shows it.
-  - A device with one VideoStreaming interface and two capture nodes in one chain: the second node gets `camera-in-use`
-    while the first runs. No measured camera has this form.
-- **The warning with no lock** (4.13.1 item 8) [YJ9T 4]: a change within one step of the exposure scale is not seen. A
+  - A device with more than one video stream has no lock and no warning (4.13.1 items 2 and 8). uvcvideo makes one capture
+    node for each VideoStreaming interface
+    ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_driver.c#L168-L180)),
+    so the count of these interfaces finds each such device.
+- **The warning with no lock** (4.13.1 item 8) [YJ9T 4]: only the exposure, the gain and the
+  focus are read. A change within one step of the exposure scale is not seen. A
   change and its change back within 1 s are not seen. A camera that changes a manual value by itself, for example after a
   slow set, gives a false warning.
 
@@ -2942,6 +2951,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   source. The checks on one real camera at 1280x720 and 30 fps, not the Razer Kiyo Pro, come after the code review. The
   forced kill and Chromium come last (Q54). Until then these are [NV]: the metadata node streams under the lock; another
   process gets `EBUSY`; the lock ends at a forced kill; what a browser shows while the app has the camera.
+  The script `decisions/scripts/check_v4l2_record_priority.py` does the checks with no browser: the parts a to e in one run,
+  and the forced kill (part f) only when it is named.
 - Each [M] fact is a fact of one laptop: Ubuntu 26.04, kernel 7.0, one Intel xHCI controller, uvcvideo with
   `nodrop` 1. It is [NV] on each other system, kernel and USB controller.
 - [NV] also on that laptop: a hub; a long recording with the AR0234 mono, the AR0234 colour, the C922, the C930e
