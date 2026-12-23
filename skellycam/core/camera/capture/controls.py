@@ -8,6 +8,7 @@ logger = logging.getLogger(__name__)
 
 FOCUS_GAIN = ("focus", "gain")  # windows-capture.md 11.5: the open writes focus, then gain (9.1 step 5)
 CONTROL_ITEMS = ("control_change_failed", "control_value_clamped")  # of focus and gain (11.5.2 item 6, 11.5.4)
+CHANGED_BY_OTHER = "control_changed_by_other"  # unix-capture.md 4.13.1 item 8
 RANGE_FIELDS = ("min", "max", "step", "default", "auto_supported")  # `control_ranges()` (11.5.1), D-4 keys
 
 

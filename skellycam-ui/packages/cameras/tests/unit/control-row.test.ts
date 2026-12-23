@@ -218,6 +218,9 @@ test('T-REQ-176: the warning messages of focus and gain, each with its text', ()
         { kind: 'gain_search_failed', control: 'gain', text: 'Camera a: the gain search failed: it took more than 5 s. The gain is 0.' },
         { kind: 'control_value_clamped', control: 'focus', text: 'Camera a: focus 300 is outside the range 0 to 250. SkellyCam set 250.', asked: 300, value: 250 },
         { kind: 'control_value_clamped', control: 'gain', text: 'Camera a: gain 999 is outside the range 0 to 255. SkellyCam set 255.', asked: 999, value: 255 },
+        { kind: 'control_changed_by_other', control: 'exposure', text: 'Camera a: another program changed the exposure.' },
+        { kind: 'control_changed_by_other', control: 'gain', text: 'Camera a: another program changed the gain.' },
+        { kind: 'control_changed_by_other', control: 'focus', text: 'Camera a: another program changed the focus.' },
         { kind: 'add_light', control: 'exposure', text: 'Camera a: add light.' },
     ];
     const none = { asked: undefined, value: undefined };
@@ -227,10 +230,20 @@ test('T-REQ-176: the warning messages of focus and gain, each with its text', ()
         { key: 'gainNotSet', text: items[2].text, values: none },
         { key: 'focusClamped', text: items[3].text, values: { asked: 300, value: 250 } },
         { key: 'gainClamped', text: items[4].text, values: { asked: 999, value: 255 } },
+        { key: 'exposureChangedByOther', text: items[5].text, values: none },
+        { key: 'gainChangedByOther', text: items[6].text, values: none },
+        { key: 'focusChangedByOther', text: items[7].text, values: none },
     ]);
     assert.deepEqual(controlChips([]), []);
+    // the row shows the first message: a change by another program must not hide a problem that comes later
+    const mixed = [items[5], items[6], items[1], items[7], items[3]];
+    assert.deepEqual(controlChips(mixed).map(({ key }) => key),
+        ['gainNotSet', 'focusClamped', 'exposureChangedByOther', 'gainChangedByOther', 'focusChangedByOther']);
     assert.equal(en.focusNotSet, 'Could not set the focus.');
     assert.equal(en.gainNotSet, 'Could not set the gain.');
+    assert.equal(en.exposureChangedByOther, 'Another program changed the exposure.');
+    assert.equal(en.gainChangedByOther, 'Another program changed the gain.');
+    assert.equal(en.focusChangedByOther, 'Another program changed the focus.');
     assert.equal(en.focusClamped, 'Focus {{asked}} not supported. Focus set to {{value}}.');
     assert.equal(en.gainClamped, 'Gain {{asked}} not supported. Gain set to {{value}}.');
 });

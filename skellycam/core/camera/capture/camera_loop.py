@@ -22,6 +22,7 @@ from skellycam.core.camera.capture import bounded
 from skellycam.core.camera.capture import encoder as capture_encoder
 from skellycam.core.camera.capture import rate_check
 from skellycam.core.camera.capture.controls import (  # `grid_value`: certify/session.py imports it from here
+    CHANGED_BY_OTHER,
     CONTROL_ITEMS,
     FOCUS_GAIN,
     RANGE_FIELDS,
@@ -524,6 +525,8 @@ class CameraLoop:
         if exposure is not None and exposure.present and exposure.value is not None:
             value = exposure.value
         self.config = self.config.model_copy(update=dict(exposure=value))
+        self.watched = {}
+        self._replace_warnings((CHANGED_BY_OTHER,), [])  # the items of an earlier open clear
         self._publish_controls(self._set_focus_gain(readback))
 
     def _camera_auto(self, name: str) -> bool:
@@ -1483,10 +1486,50 @@ class CameraLoop:
         self.ipc.pubsub.topics[TopicTypes.EXTRACTED_CONFIG].publish(
             DeviceExtractedConfigMessage(extracted_config=self.config, warnings=warnings or None))
 
+    def _own_set(self, *names: str) -> None:
+        """Before a set of `names` by the app: the next read of these controls is compared with nothing, and their
+        items of `_watch_controls` clear. None, and no missing key: the camera has the control, also when a read fails."""
+        for name in (*names, "gain") if "exposure" in names else names:  # an exposure set can end the auto exposure of
+            self.watched[name] = None  # a camera, and then its gain moves
+        if self._changed_by_other() & set(names):
+            self._replace_warnings((CHANGED_BY_OTHER,), [], names)
+
+    def _changed_by_other(self) -> set:
+        """The controls that have an item of `_watch_controls`."""
+        return {item.get("control") for item in self.status.warning_items("camera_warnings")
+                if item.get("kind") == CHANGED_BY_OTHER}
+
+    def _watch_controls(self, readback: ControlState) -> None:
+        """unix-capture.md 4.13.1 item 8: the source could not lock the settings, so the loop compares each read with the
+        read before it. A control that another program changes gets one warning, until the app sets it or the camera opens
+        again; the value is not set back. A failed read is not compared, and it does not replace the read before it."""
+        good = {name: value for name, value in readback.items() if value.present and value.auto_read}
+        exposure = readback.get("exposure")
+        if "exposure" not in good and ("exposure" in self.watched or (exposure is not None and exposure.present)):
+            good.pop("gain", None)  # its comparison needs the auto flag of the exposure, and that read failed
+        before, self.watched = self.watched, {**self.watched, **good}
+        warned = self._changed_by_other()
+
+        def in_auto(name: str) -> bool:
+            return any(read.get(name) is not None and read[name].auto for read in (before, good))
+        for name in ("exposure", *FOCUS_GAIN):
+            old, new = before.get(name), good.get(name)
+            if old is None or new is None or name in warned:
+                continue
+            if name == "gain" and in_auto("exposure"):  # the auto exposure of a camera can move the gain
+                continue
+            if old.auto != new.auto or (not in_auto(name) and old.value != new.value):
+                text = f"Camera {self.camera_id}: another program changed the {name}."
+                logger.warning(text)
+                self._replace_warnings((CHANGED_BY_OTHER,), [
+                    dict(kind="control_changed_by_other", camera_ids=[self.camera_id], control=name, text=text)], (name,))
+
     def _publish_controls(self, readback: ControlState) -> None:
         """8.4: each control with its range fields (null when not known); focus and gain also give `settable`
         (windows-capture.md 11.5.4)."""
         self.controls_state = readback
+        if self.source.priority_record is False:
+            self._watch_controls(readback)
         ranges, takes = self.source.control_ranges(), self.source.takes_focus_gain
         controls = {}
         for name, value in readback.items():
@@ -1572,6 +1615,7 @@ class _ControlThread:
             return
         values = value if isinstance(value, dict) else {"exposure": value}
         names = [name for name in ("exposure", "gain") if name in values]
+        loop._own_set(*names)
         try:
             readback = loop.source.set_controls({name: ControlSetting(auto=False, value=values[name]) for name in names})
         except CaptureFailure as failure:
@@ -1603,6 +1647,7 @@ class _ControlThread:
             if name == "gain" and "exposure" in failed and (wanted.auto or loop.config.exposure_mode == "CAMERA"):
                 continue  # the mode did not change, so the gain must not follow it
             back_to_auto = name == "focus" and wanted.auto  # the request `focus: "auto"` (11.5.4 [T34V 4])
+            loop._own_set(name)
             try:
                 readback = loop.source.set_controls({name: wanted})
             except CaptureFailure as failure:

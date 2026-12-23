@@ -31,8 +31,8 @@ def test_each_source_states_each_member():
 
 class Full:
     """A source with each member. Each driver call is logged; the open fails, so that a loop that opens ends."""
-    name, searches, takes_focus_gain, counts_delivered_frames, timing_steps, retrieve_ns = (
-        "fake", False, True, True, (), None)
+    name, searches, takes_focus_gain, counts_delivered_frames, timing_steps, retrieve_ns, priority_record = (
+        "fake", False, True, True, (), None, None)
     replaced_count = 0
 
     def __init__(self):
@@ -64,7 +64,7 @@ class Full:
         return {}
 
 
-@pytest.mark.parametrize("missing", ["retrieve_ns", "control_ranges", "takes_focus_gain"])
+@pytest.mark.parametrize("missing", ["retrieve_ns", "control_ranges", "takes_focus_gain", "priority_record"])
 def test_a_source_that_lacks_a_member_fails_before_each_driver_call(monkeypatch, missing):
     """The loop never gives the member a default: the camera is `failed` at the stage `open`, the reason names the
     member, and the source gets no open, no control set and no close."""

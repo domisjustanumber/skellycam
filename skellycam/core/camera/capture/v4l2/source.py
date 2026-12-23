@@ -65,6 +65,7 @@ class V4L2Source:
     searches = True  # camera-requests.md 1.3
     takes_focus_gain = True  # 4.3.5
     retrieve_ns = None  # a push source has no retrieve
+    priority_record = None  # 4.13.1: true when this open holds the RECORD priority
     timing_set = OFF_SET  # the loop gives each open source its own set
 
     def __init__(self, system=None):
@@ -104,7 +105,7 @@ class V4L2Source:
         self._before_exposure = None  # (the native value, the menu item) of before the open
         self._request, self._mode, self._granted = request, None, {}
         self._buffers_granted = None
-        self._usb_alt = self._usb_alt_left = self._dynamic_off = None
+        self._usb_alt = self._usb_alt_left = self._dynamic_off = self.priority_record = None
         self._clock = self._tstamp_src = None
 
     @property
@@ -215,15 +216,23 @@ class V4L2Source:
         camera = self._camera = self._call("open", "querycap", describe, timing="t_open_ms")
         self._call("open", "reqbufs", lambda: self._reqbufs(video, 0), timing="t_open_ms")  # step 3 (A-14)
 
+        def read_format():
+            got = v.v4l2_format(type=CAPTURE)
+            self._io(video, "g-fmt", v.VIDIOC_G_FMT, got, "set mode")
+            return got.fmt.pix.width, got.fmt.pix.height, abi.fourcc_text(got.fmt.pix.pixelformat)
+
+        def read_rate():
+            got = v.v4l2_streamparm(type=CAPTURE)
+            self._io(video, "g-parm", v.VIDIOC_G_PARM, got, "set mode")
+            return got.parm.capture.timeperframe.denominator, got.parm.capture.timeperframe.numerator
+
         def set_format():  # step 4 (A-5)
             mode = choose_mode(list(camera.native or []), request)
             wanted = v.v4l2_format(type=CAPTURE)
             wanted.fmt.pix.width, wanted.fmt.pix.height = mode.width, mode.height
             wanted.fmt.pix.pixelformat, wanted.fmt.pix.field = abi.PIX_FMT_MJPEG, abi.FIELD_ANY
             self._io(video, "s-fmt", v.VIDIOC_S_FMT, wanted, "set mode", _mode_text(mode))
-            got = v.v4l2_format(type=CAPTURE)
-            self._io(video, "g-fmt", v.VIDIOC_G_FMT, got, "set mode")
-            granted = (got.fmt.pix.width, got.fmt.pix.height, abi.fourcc_text(got.fmt.pix.pixelformat))
+            granted = read_format()
             self._granted.update(granted_w=granted[0], granted_h=granted[1], granted_fourcc=granted[2])
             if granted != (mode.width, mode.height, "MJPG"):
                 raise CaptureFailure("set mode", f"the camera set {granted[0]}x{granted[1]} {granted[2]} instead of "
@@ -236,13 +245,11 @@ class V4L2Source:
             wanted.parm.capture.timeperframe.numerator = mode.fps_den
             wanted.parm.capture.timeperframe.denominator = mode.fps_num
             self._io(video, "s-parm", v.VIDIOC_S_PARM, wanted, "set mode", _mode_text(mode))
-            got = v.v4l2_streamparm(type=CAPTURE)
-            self._io(video, "g-parm", v.VIDIOC_G_PARM, got, "set mode")
-            interval = got.parm.capture.timeperframe
-            self._granted.update(granted_fps_num=interval.denominator, granted_fps_den=interval.numerator)
-            if not interval.numerator or not rates_equal(interval.denominator / interval.numerator, mode.fps):
-                raise CaptureFailure("set mode", f"the camera set {interval.denominator}/{interval.numerator} fps "
-                                                 f"instead of {_mode_text(mode)}", code="no-mode")
+            fps_num, fps_den = read_rate()
+            self._granted.update(granted_fps_num=fps_num, granted_fps_den=fps_den)
+            if not fps_den or not rates_equal(fps_num / fps_den, mode.fps):
+                raise CaptureFailure("set mode", f"the camera set {fps_num}/{fps_den} fps instead of {_mode_text(mode)}",
+                                     code="no-mode")
         self._call("set mode", "s-parm", set_rate, limit_s=SLOW_LIMIT_S, timing="t_set_mode_ms")
         self._mode = mode
         period_ns = round(1e9 * mode.fps_den / mode.fps_num)
@@ -253,6 +260,15 @@ class V4L2Source:
 
         self._free_bandwidth(video, "open", OPEN_TRIES_S)  # step 6
         self._open_meta(camera)  # step 7
+        self._call("open", "s-priority", lambda: self._take_priority(video), timing="t_open_ms")  # step 7a
+
+        def check_mode():  # another program could change the mode until the lock
+            granted = self._granted
+            if (*read_format(), *read_rate()) != (granted["granted_w"], granted["granted_h"], granted["granted_fourcc"],
+                                                  granted["granted_fps_num"], granted["granted_fps_den"]):
+                raise CaptureFailure("set mode", "another program changed the camera mode during the start",
+                                     code="camera-in-use")
+        self._call("set mode", "g-fmt", check_mode, timing="t_set_mode_ms")
 
         def buffers():  # step 8 (A-11)
             granted = self._buffers_granted = self._reqbufs(video, self._buffers)
@@ -287,6 +303,30 @@ class V4L2Source:
         self._call("open", "the control read", first_controls, timing="t_controls_ms", counts=False)
         return OpenedMode(width=mode.width, height=mode.height, fps_num=mode.fps_num, fps_den=mode.fps_den,
                           format="MJPG", device_path=camera.path)
+
+    def _take_priority(self, video) -> None:
+        """4.3.2 step 7a: with the RECORD priority, the kernel refuses each set of another program, until the close of
+        the node (4.13.1). The metadata node has the same priority state, so its set-up comes first. With no lock the
+        open goes on, but not when another program holds it."""
+        self.priority_record = False
+        if len(self._streams) > 1:
+            # it would refuse the open of the other stream. The streams can share their controls, so the loop must not
+            # take a set of the other camera for a change of another program: None gives no warning
+            self.priority_record, reason = None, f"the device has {len(self._streams)} video streams"
+        elif self._camera.driver != "uvcvideo":
+            reason = f"its driver is {self._camera.driver}"
+        else:
+            try:
+                self._io(video, "s-priority", self._v.VIDIOC_S_PRIORITY, ctypes.c_uint32(abi.PRIORITY_RECORD))
+                self.priority_record = True
+                return
+            except CaptureFailure as failure:
+                if failure.hung or failure.code == "camera-in-use" or failure.native_code == errno.ENODEV:
+                    raise
+                self._failed_calls += 1
+                reason = failure.reason
+        logger.warning(f"Camera {self._restore.camera_id}: SkellyCam cannot lock its settings ({reason}); another program "
+                       f"can change them")
 
     def _open_meta(self, camera) -> None:
         """4.3.2 step 7: the metadata node streams before the video node starts. A failure closes the node and does
@@ -378,14 +418,14 @@ class V4L2Source:
 
     def _quiet(self, stage, name, function) -> None:
         """A bounded step of the close: a failure is logged, and the close goes on; a hang raises."""
-        earlier = (self._last_failure, self._failed_call)
+        earlier = (self._last_failure, self._failed_call, self._busy_call)
         try:
             self._call(stage, name, function)
         except CaptureFailure as failure:
             if failure.hung:
                 raise
             if earlier[0] is not None:  # the first failure stays the failure of the camera; the count has both
-                self._last_failure, self._failed_call = earlier
+                self._last_failure, self._failed_call, self._busy_call = earlier
             logger.warning(f"{stage}: {name} failed: {failure.reason}")
 
     def _io(self, handle, call, request, data, stage=None, what="") -> None:
@@ -592,7 +632,9 @@ class V4L2Source:
             value, auto = exposure_units.from_native(native), auto_native in AUTO_MENU_ITEMS
         else:
             value, auto = native, bool(auto_native)
-        return ControlValue(present=True, auto=auto, value=value), dict(
+        # an auto control that the open found, and that gives no value now: `auto` is not known
+        auto_read = auto_native is not None or not (auto_listed or (name in self._ranges and self._ranges[name][4]))
+        return ControlValue(present=True, auto=auto, value=value, auto_read=auto_read), dict(
             native=native, auto_native=auto_native, auto_listed=auto_listed, query=query)
 
     def _read_all(self, video) -> dict:
@@ -859,6 +901,7 @@ class V4L2Source:
             buffers_requested=self._buffers if self._buffers_granted is not None else None,
             buffers_granted=self._buffers_granted, meta_node=self._meta_used, meta_flagged=self._meta_flagged,
             first_frames_dropped=self._first_dropped, dynamic_framerate_off=self._dynamic_off,
+            priority_record=self.priority_record,
             kernel=".".join(self._system.kernel_release().split(".")[:2]), **self._times)
         data.update({f"{name}_param": self._parameters.get(name) for name in PARAMETERS})
         if camera is not None:

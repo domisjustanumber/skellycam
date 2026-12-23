@@ -338,6 +338,7 @@ class FakeScript:
     exit_on_control: str | None = None  # the first set that names it ends the process with os._exit(3) after `changed()`
     moves_before_write: tuple | None = None  # (name, value): the read before `changed()` of the first write of name gives value
     takes_focus_gain: bool = True  # the attribute of 11.5.1
+    priority_record: bool | None = None  # False: another program can change the controls (unix-capture.md 4.13.1)
     reset_on_stream: tuple = ()  # (name, value): the camera sets this when the stream starts (C930e)
     keeps_controls: bool = False  # the camera keeps its control values from one open to the next (THREAD workers)
     reopen_shift: tuple = ()  # (name, delta): with keeps_controls, a later open reads a manual value moved by delta (C930e)
@@ -799,6 +800,10 @@ class FakeSource:
     @property
     def takes_focus_gain(self):
         return self.script.takes_focus_gain
+
+    @property
+    def priority_record(self):
+        return self.script.priority_record
 
     @property
     def replaced_count(self):

@@ -157,14 +157,19 @@ const CHIPS: Record<string, string> = {
     'control_change_failed:gain': 'gainNotSet',
     'control_value_clamped:focus': 'focusClamped',
     'control_value_clamped:gain': 'gainClamped',
+    'control_changed_by_other:exposure': 'exposureChangedByOther',
+    'control_changed_by_other:gain': 'gainChangedByOther',
+    'control_changed_by_other:focus': 'focusChangedByOther',
     gain_search_failed: 'gainNotSet',  // it fails only when the camera refuses, changes or delays the gain, not for light
 };
 
-/** The warning messages of the camera row for focus and gain (camera-requests.md 1.8), each with its text. */
+/** The warning messages of the camera row for exposure, focus and gain (camera-requests.md 1.8), each with its text. The
+ *  row shows the first one, so a change by another program comes after each problem of a setting. */
 export function controlChips(
     warnings: { kind: string; control?: string | null; text?: string; asked?: number; value?: number }[],
 ): { key: string; text: string; values: { asked?: number; value?: number } }[] {
-    return warnings.flatMap(({ kind, control, text, asked, value }) => {
+    const byOther = (item: { kind: string }) => Number(item.kind === 'control_changed_by_other');
+    return [...warnings].sort((a, b) => byOther(a) - byOther(b)).flatMap(({ kind, control, text, asked, value }) => {
         const key = CHIPS[`${kind}:${control ?? ''}`] ?? CHIPS[kind];
         return key ? [{ key, text: text ?? '', values: { asked, value } }] : [];
     });

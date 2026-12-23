@@ -277,6 +277,8 @@ Each source states each member that the loop reads ([ADR-8ZPD](../decisions/entr
 `device.backend` of a take, [`recorder.md`](recorder.md)), `searches` ([`camera-requests.md`](camera-requests.md) 1.7),
 `takes_focus_gain` (11.5.1), `counts_delivered_frames` (10.6), `timing_steps` (`()` for none,
 [`capture-timings.md`](capture-timings.md) 5.4), `retrieve_ns` (`None` until a frame gives it, 5.4),
+`priority_record` (false when another program can change the controls and the loop must warn; `None` for no warning: a source with no
+such lock, or a device with more than one video stream, [`unix-capture.md`](unix-capture.md) 4.13.1 item 8, [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)),
 `exposure_range()`, `control_ranges()` (11.5.1) and `diagnostics()`. The loop reads each with no default.
 `CameraLoop._new_source` checks the members after the factory and before each driver call: a source that lacks one
 fails at the stage `open`, with no open, no control set and no close.
@@ -1837,7 +1839,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    the config: the config has no auto flag for focus or gain. Thus a camera whose auto focus could not be turned
    off (item 6) gets no false `control_changed_by_other`; it gets `auto_control` (D37). The value is compared only
    when that flag is off [8KWZ 27]. The control monitor of 21.6 and the read-back at the take start are not built
-   today (no code names `control_changed_by_other`). This item applies when they are built.
+   today. This item applies when they are built. Only the Linux source gives `control_changed_by_other` today
+   ([`unix-capture.md`](unix-capture.md) 4.13.1 item 8).
 
 #### 11.5.3 Focus at the close
 

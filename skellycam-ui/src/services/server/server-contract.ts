@@ -20,6 +20,7 @@ export type WarningKind =
   | "camera_not_retried"
   | "cameras_left_out"
   | "control_change_failed"
+  | "control_changed_by_other"
   | "control_value_clamped"
   | "exposure_clamped"
   | "exposure_search_failed"
