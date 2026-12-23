@@ -12,4 +12,4 @@ class RecorderFrame:
     flags: int  # ring flags; a bit of the error mask 0x0F makes the row `missing` (7.2)
     delivered_len: int
     rotation_cw_deg: int
-    sample_source: str | None = None  # the kind of time of `sample_ns` (6.5): "camera", "driver"; None: not known
+    sample_source: str | None = None  # the kind of time of `sample_ns` (7.8): "camera", "driver"; None: not known
