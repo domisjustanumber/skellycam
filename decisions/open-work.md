@@ -136,6 +136,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   `_cleanup_log_queue` cancels the join of the log queue in place of the join (a branch there; no push without a
   yes). The request is not sent to skellylogs yet (Q1511). The start with no output limit (`recorder.md` 9.3,
   ADR-YR3G, ADR-D6YZ): the user tries the packaged Windows app (Q975). Q990 (ADR-XJA8), test first: a second close of one camera group does nothing (today `ValueError`).
+- **Linux capture** ([ADR-37MS](entries/37MS-linux-work-before-the-merge.md)): `unix-capture.md` 10.2.
 - **Docs** (Q951, [ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 10): `preview-4b.md` 5.9
   states the work of Q951.
   `docs/core/generic-usb-cameras.mdx` and the technical pages of skellycam-docs still describe OpenCV; Media

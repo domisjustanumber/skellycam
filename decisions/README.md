@@ -44,7 +44,7 @@ These entries are `accepted`.
 | [8YD2](entries/8YD2-decisions-of-the-user-on-the-shared-packages.md) | SkellyCam owns four UI packages (style, player, cameras, certify) that FreeMoCap imports by path, and the certify server code; Q1648 to Q1651 | accepted |
 | [7KYE](entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) | Q1670 to Q1675: a cancel only in the H.264 rows writes the record; no camera mark after a raise past the restore; the 180 s accepted | accepted |
 | [5F7E](entries/5F7E-decisions-of-the-user-on-the-first-build-of-the-linux-v4l2-source.md) | First build of the Linux V4L2 source: only with `SKELLYCAM_LINUX_CAPTURE=v4l2`; camera time stamps from the metadata node; rules for real cameras | accepted |
-| [73SV](entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md) | Next work of the Linux V4L2 source: modes of 720p and 30 fps or more only; kind of time in a recording; recording proof; bandwidth tests; USB pop-up on Linux | accepted |
+| [37MS](entries/37MS-linux-work-before-the-merge.md) | Linux work before the merge: build order (certify last), tests and review as the merge gate, limits of camera runs, camera time stamps win; supersedes 73SV | accepted |
 
 ### Proposed
 
@@ -89,6 +89,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [8DAM](entries/8DAM-tell-identical-cameras-apart-by-usb-port.md) | Tell identical cameras apart by the USB port when their serial numbers are equal | `skellycam.core.device_detection` | proposed |
 | [D4FK](entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | The kind of time goes with each frame; a file keeps the kind of its first sample time, and an unknown kind gives no `# sample_time` line | `skellycam.core.take_recorder` | proposed |
 | [K3Q5](entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md) | The USB connections of Linux show the reserved bandwidth of each camera and PC port, now and at most; the limit is about 330 Mbit/s at USB 2, not measured | `skellycam.core.device_detection` | proposed |
+| [ETS3](entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md) | The pause of the loop passes under load is a wait for the GIL of the watching thread; the test measures from a process with no load; the bound stays | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

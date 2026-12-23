@@ -5812,6 +5812,9 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   unchecked again [J83M 6]. No system is on in advance: each system uses the OpenCV source until a certify report of
   that system passes [J83M 4]. [ux 4.9] gives the state of a system, the source of the cameras and what a camera
   failure does.
+  - **Linux waits for a decision** ([ADR-37MS](../decisions/entries/37MS-linux-work-before-the-merge.md) rule 3).
+    The user decides what certify checks on Linux at the start of the certify work of [ux 4.15.1]. That work is the last
+    step of the Linux build. Until then, the lists below stay the plan for Linux.
   - **One step [YR30 6].** A row that turns a system on proves the frames and the controls together. No native
     source runs without its exposure control.
   - **The system checks [YR30 1].** This one list gives the `turn_on` of the `pipeline` row (2.5). Quick and full:
