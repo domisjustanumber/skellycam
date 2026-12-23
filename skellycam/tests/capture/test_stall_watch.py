@@ -277,11 +277,9 @@ def test_the_watch_ends_no_healthy_camera_under_load(workers):
     """The risk guard: two fake cameras stream for 12 s on the real clock while four threads of the main
     process run Python with no pause (they hold the GIL in turns with the watch thread and, with THREAD
     workers, with the camera loops: then a loop makes only about 5 passes each second). No camera ends;
-    each camera keeps its loop passes, with no pause near the limit of 2 s. The bound on the pause is in
-    `test_the_loop_passes_have_no_pause_above_1_s_under_load`, with THREAD workers (Q672) [ADR-F4N7] and with
-    PROCESS workers (Q721) [ADR-2AQT]. A thread of the loaded test process gave 0.78 s to 1.20 s on the CI
-    runners with THREAD workers (CI runs 45401541234 and 45412934839), and 1.067 s with PROCESS workers (CI run
-    45493213866); a process with no load measures it now [ADR-ETS3].
+    each camera keeps its loop passes. The bound of 1 s on the pause of the loop passes is in
+    `test_the_loop_passes_have_no_pause_above_1_s_under_load`, with PROCESS workers only (Q721 [ADR-2AQT], Q59
+    [ADR-ETS3]).
     With THREAD workers the camera loops share the GIL of the test process: a loop that gets no GIL for 2 s ends by
     the in-process rule (CI run 45933928951). There the check "no camera ended" is the `pace` test
     `test_no_camera_ends_under_load_with_thread_workers` (Q931); this test keeps `ready` and more than 30 passes for
@@ -307,15 +305,14 @@ def test_no_camera_ends_under_load_with_thread_workers():
     assert not facts["ended"], facts["ended"]
 
 
-@pytest.mark.pace  # Q672, Q721: the pause of the loop passes under a load of the main process depends on the pace
-@pytest.mark.parametrize("workers", ["thread", "process"])
-def test_the_loop_passes_have_no_pause_above_1_s_under_load(workers):
-    """The risk guard, the bound of time: no pause of the loop passes of 1 s or more, with THREAD workers (Q672) and
-    with PROCESS workers (Q721) [ADR-2AQT]. The nominal pause is one frame period (1/30 s); the margin multiplies
-    the part past it [ADR-B7YV]. With PROCESS workers, the mode of the product, the pause is at most 0.05 s on the
-    development machine. With THREAD workers the loops wait for the GIL of the test process: that pause is real, and
-    it can pass 1 s [ADR-ETS3]. `poll_gap` tells whether the watcher itself had to wait."""
-    facts = one_run(("under load", workers), lambda: _under_load_run(workers))
+@pytest.mark.pace  # Q721: the pause of the loop passes under a load of the main process depends on the pace
+def test_the_loop_passes_have_no_pause_above_1_s_under_load():
+    """The risk guard, the bound of time: no pause of the loop passes of 1 s or more, with PROCESS workers (Q721)
+    [ADR-2AQT]. The nominal pause is one frame period (1/30 s); the margin multiplies the part past it [ADR-B7YV].
+    The pause is at most 0.05 s on the development machine. THREAD workers have no bound here (Q59): their loops wait
+    for the GIL of the loaded test process, that pause is real and can pass 1 s, and the product runs camera loops as
+    processes only [ADR-ETS3]. `poll_gap` tells whether the watcher itself had to wait."""
+    facts = one_run(("under load", "process"), lambda: _under_load_run("process"))
     assert all(gap < bound(1 / 30, 1.0) for gap in facts["gaps"].values()), (facts["gaps"], facts["poll_gap"])
 
 
