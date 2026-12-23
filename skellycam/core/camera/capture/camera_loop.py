@@ -97,6 +97,8 @@ DIAGNOSTICS_INTERVAL_NS = 1_000_000_000  # unix-capture.md 4.2 item 2: one dict 
 DIAGNOSTICS_LIMIT_BYTES = 32 * 1024  # the pickled message; a larger dict is not sent
 DIAGNOSTICS_FLUSH_S = 1.0  # the longest wait of a camera process for its close dict to reach the pipe
 SEARCH_WARNINGS = ("add_light", "exposure_search_failed", "gain_search_failed")  # 1.5: they clear at the next search
+CORRUPT_IMAGES_TEXT = ("The USB connection is corrupting this camera's images. Plug it straight into the computer, or try "
+                       "another cable, port or hub.")  # camera-requests.md 1.5
 HELD_FIELDS = ("exposure_mode", "exposure", "exposure_found_at_fps", "gain")  # the held values of 1.3a and 1.3d item 9
 # [GEH0]: the reply of the last set of a search comes within the limit of a bounded call (6.6) and a margin
 FINAL_SET_LIMIT_NS = round((BOUNDED_CALL_LIMIT_S + 1.0) * 1e9)
@@ -132,6 +134,7 @@ def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
 class CameraLoop:
     encoder = None  # the JPEG encoder of a YUY2 or NV12 open (13.2); a class default for a loop that a test builds
     _warnings_lock = threading.Lock()  # the loop and the control thread both write `camera_warnings`; one per process
+    corrupt_warned = False  # the warning `corrupt_images` is on (camera-requests.md 1.5)
     control_stuck = False  # a control call still ran after the wait of the stop: no close of this loop restores (11.5.3)
 
     def __init__(self, source_factory, config, ipc, orchestrator, update_sub, shm_sub, recording_sub):
@@ -260,6 +263,7 @@ class CameraLoop:
         if now >= self.next_diagnostics_ns:
             self.next_diagnostics_ns = now + DIAGNOSTICS_INTERVAL_NS
             self._publish_diagnostics()
+            self._watch_corrupt_images(now)
         self._check_updates()
         if self.search is not None:
             self._search_step()
@@ -339,6 +343,7 @@ class CameraLoop:
 
     def _start_up(self) -> None:
         self.started = self.opening_check = False
+        self._warn_corrupt_images(False)  # also an item that "apply again" kept
         self.encoded = self.decoded_closed = self.dht_inserted = 0  # the counters of D-10 and D-11 count each open
         self._arm_hashes(None)  # the hashes of an earlier open go; the first `ready` arms a new set
         self.wait_ns = self.gate_ns = 0  # capture-timings.md 3.1: the start-up reads are not measured
@@ -622,6 +627,22 @@ class CameraLoop:
             kept = [item for item in self.status.warning_items("camera_warnings")
                     if item.get("kind") not in kinds or (controls is not None and item.get("control") not in controls)]
             self.status.set_warning_items(kept + list(items), "camera_warnings")
+
+    def _watch_corrupt_images(self, now: int) -> None:
+        """camera-requests.md 1.5 [86DB]: the warning `corrupt_images`, about each second, also in a pause and a recording."""
+        images = self.source.corrupt_images
+        if images is None or self.failed or images.warns(now, self.corrupt_warned) == self.corrupt_warned:
+            return
+        self._warn_corrupt_images(not self.corrupt_warned)
+        if self.failed:  # the control thread reported a failure in this call
+            self._warn_corrupt_images(False)
+
+    def _warn_corrupt_images(self, on: bool) -> None:
+        self.corrupt_warned = on
+        self._replace_warnings(("corrupt_images",), [
+            dict(kind="corrupt_images", camera_ids=[self.camera_id], text=CORRUPT_IMAGES_TEXT)] if on else [])
+        if on:
+            logger.warning(f"Camera {self.camera_id}: {CORRUPT_IMAGES_TEXT}")
 
     def _wait_pass(self) -> None:
         """`waiting` (9.4): keep the stream, take no frame to the rings, join the gate with the others."""
@@ -1289,6 +1310,8 @@ class CameraLoop:
         self.status.update_info(failure={**failure.facts, "camera_id": report.camera_id, "stage": report.stage,
                                          "reason": report.reason[:2048], "code": failure.code})
         self.ipc.report_setup_failure(report)
+        if self.corrupt_warned:  # the text of the failure takes its place (camera-requests.md 1.5)
+            self._warn_corrupt_images(False)
         self.failure_code, self.failure_stage = failure.code, report.stage
         if at_end and not self.started:
             self.end_state = "failed"

@@ -766,6 +766,17 @@ camera, so they stay [H5]:
 - `control_changed_by_other`, control `exposure`, `gain` or `focus` ([`unix-capture.md`](unix-capture.md) 4.13.1 item 8,
   [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)): `Camera a1b2: another program changed the gain.` Only a source that cannot lock the settings gives it. The row of
   the camera shows it after each other message of focus and gain.
+- `corrupt_images`, with no `control` [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md):
+  `The USB connection is corrupting this camera's images. Plug it straight into the computer, or try another cable, port or hub.`
+  - **On.** The last 10 s have two corrupt images that are 0.5 s or more apart [U Q68]. One event can corrupt two images within
+    some milliseconds, and it gives no warning.
+  - **Which images count.** A corrupt image with the error flag of the driver always counts. One with no flag counts only while more
+    than half of the images of the last 10 s are good. Without this rule, a camera with its own form of JPEG gets a text about USB.
+  - **Off.** The last 10 s have no corrupt image that counts. Thus the warning does not go off and on while single corrupt
+    images come.
+  - The loop looks about each second, also in a pause and during a recording. The warning stops nothing. The log gets one line
+    when it comes.
+  - A source that cannot tell a corrupt image (`corrupt_images` is `None`, [cap 4.1]) gives no warning. That is OpenCV.
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
@@ -787,7 +798,8 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
   them into a new array `CameraStatus.camera_warnings`. (Step 3c, 2026-12-08.) It also owns `gain_search_failed`,
   which has the lifetime of `exposure_search_failed`, and `control_change_failed` and `control_value_clamped` of focus or gain, which clear at
   the next open and at the next change of that control that succeeds [8KWZ 21]. It also owns `control_changed_by_other`,
-  which clears at the next open and at the next set of that control by the app. `add_light` and `exposure_search_failed`
+  which clears at the next open and at the next set of that control by the app. It also owns `corrupt_images`, which clears by
+  its own rule above, at each open, and when the camera fails: the text of the failure then takes its place [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). `add_light` and `exposure_search_failed`
   clear at the next search or the next exposure change of that camera. `no_manual_exposure` comes
   again at each open.
 - The main process owns `start_failure` and `exposure_clamped`. It writes them into a

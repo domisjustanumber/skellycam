@@ -22,6 +22,7 @@ export type WarningKind =
   | "control_change_failed"
   | "control_changed_by_other"
   | "control_value_clamped"
+  | "corrupt_images"
   | "exposure_clamped"
   | "exposure_search_failed"
   | "gain_search_failed"

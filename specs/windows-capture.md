@@ -1277,7 +1277,7 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
   through the config from 3c [D30, D43] [agent 31]. The rules are in 11.5.
 - `warnings` holds the items of 11.3 for the recording that runs [agent 33].
 - `exposure_search` is null or the result object of [`camera-requests.md`](camera-requests.md) 1.5. `warnings` also holds the items
-  of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`) and the items of
+  of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`, `corrupt_images`) and the items of
   the main process (`start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
   these items are in [`camera-requests.md`](camera-requests.md) 1.5 [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The route `GET /camera/group/state` returns the same
   state as the `app_state` message of the websocket ([`camera-requests.md`](camera-requests.md) 1.5).
@@ -1661,7 +1661,7 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
 - Each warning item has the same form: `kind`, `camera_ids`, `text`, and `control` where a control
   applies [agent 33]. The kinds are `auto_control`, `mixed_rate` (7.5), `ring_not_closed` (an apply answer only,
   [`host-api.md`](host-api.md) 6, [ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md) item 13, Q1151), `control_change_failed`
-  (11.2), and `add_light`, `exposure_search_failed` and `no_manual_exposure`
+  (11.2), and `add_light`, `exposure_search_failed`, `no_manual_exposure` and `corrupt_images`
   ([`camera-requests.md`](camera-requests.md) 1.5, 2.4). On a native source, `auto_control` no longer comes for exposure.
   It does not come for the exposure and the gain of a camera in the mode `CAMERA` ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The clamp items also have
   `asked` and `value`.
@@ -2182,6 +2182,8 @@ the recording info JSON of phase 3 is no longer written [R5].)
 
   `Camera a1b2 failed during rate check: declared 30.00 fps, measured 25.76 fps. ...`
 
+- Corrupt images are no failure. The camera gets the warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5) and
+  goes on [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md).
 - The first failure of each camera is kept [D40, U9].
 - A `CameraSetupFailure` goes whole through a `SimpleQueue` (pickle). Only its reason is cut, in UTF-8 bytes, and
   the cut text is decoded with `errors="ignore"`. The status JSON is ASCII (`json.dumps`). Thus no character is
@@ -2853,6 +2855,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
 | T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30, 60, 120 and 200 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 3 only for the half rate, 2 s to 3.2 s after its start; a window at the rate sets it to 0. |
 | T-CAP-350 | 3a | fake | The shared loop on a virtual clock, with a source that sets `corrupt`. (1) The first or the end frame of the window of 10.1 and of 10.2 is split, and its first piece comes 0.9 of a period early: 29.3, 29.5 and 30.6 fps in a mode of 30; also with the frames that the loop kept. (2) At 29.5 fps, frame `s_a + 59` is split, or whole with the error flag. (3) The last 3 frames, each frame after the start, and each frame are corrupt. (4) A camera at 28 fps with corrupt images; an end frame 60 ms late that the loop takes after the deadline. (5) Uneven times and no corrupt image, at 30, 60, 120 and 200 fps. (6) The whole start in `MANUAL` and `AUTO` at these rates, with 0 % and 10 % split images, at the mode rate, 10 % above it and 5 % below it. | (1) to (3): the camera passes, and the rate is that of the good frames of the rule. (4) `too_slow` at the same deadline. (5) The rate is equal to the bit to that of the first and the end frame. (6) Only a camera that is too fast fails with `rate-high`, and only one that is too slow with `rate-low`; the search keeps no value of the slow one. |
+| T-CAP-351 | 3a | fake | The warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5). (1) One corrupt image; two within 0.499 s, 0.5 s, 9.9 s and 10.1 s. (2) Each image fails the marks, with and with no error flag; images with no flag, with less and with more than half good. (3) The loop on a virtual clock: two corrupt images 1 s apart, then good images; a pause; a new open; an open that fails after "apply again"; a failure, also of the control thread while the warning comes; a source with `corrupt_images` `None`. | (1) On only for 0.5 s and 9.9 s. (2) With the flag, on. With no flag, on only when more than half are good. (3) On within 1.1 s, one log line, off 10 to 11.1 s after the last corrupt image. The open and the failure clear it, and each other item stays. `None` gives no warning. |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2883,7 +2886,8 @@ is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` an
 2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
 T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
-T-CAP-350 comes with the corrupt images at the ends of a rate window (10.1, 10.2) on 2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); its step is 3a.
+T-CAP-350 and T-CAP-351 come with the corrupt images at the ends of a rate window (10.1, 10.2) and with their warning on
+2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); their step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
@@ -3031,10 +3035,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 202 (202 / 173 / 173) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 218 (218 / 175 / 175) |
+| 3a | 203 (203 / 174 / 174) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 219 (219 / 176 / 176) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 262 (261 / 232 / 232) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 298 (297 / 246 / 246) |
+| All | 263 (262 / 233 / 233) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 299 (298 / 247 / 247) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3403,8 +3407,9 @@ Reasons:
 | T-CAP-348 | runs | runs | runs |
 | T-CAP-349 | runs | runs | runs |
 | T-CAP-350 | runs | runs | runs |
+| T-CAP-351 | runs | runs | runs |
 
-Short form: Windows runs 297 tests, Linux 246 and macOS 246 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 298 tests, Linux 247 and macOS 247 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 

@@ -61,7 +61,8 @@ class CorruptSource(ScriptSource):
         payload = with_comment(self.images[self.exposure], n)
         if fault in ("split", "cut"):
             payload = payload[:len(payload) // 2]
-        self.corrupt_images.add_image(arrival, fault is not None, fault == "flagged")
+        if self.corrupt_images is not None:
+            self.corrupt_images.add_image(arrival, fault is not None, fault == "flagged")
         return CapturedFrame(payload=payload, format="MJPG", arrival_ns=arrival, sample_ns=NO_SAMPLE_NS,
                              delivered_len=len(payload), driver_error=fault == "flagged", source_frame_number=n,
                              discontinuity=False, corrupt=fault is not None)

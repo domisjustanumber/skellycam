@@ -94,7 +94,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [GS8Q](entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) | Two bandwidth tries at the close of a V4L2 camera (0.5 s, 1.5 s), so that a healthy camera is not cut; the hub test T-UNX-142 | `skellycam.core.camera.capture` | proposed |
 | [YJ9T](entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md) | The Linux V4L2 source holds the RECORD priority while a camera is open, so no other program can change its settings; with no lock, a warning | `skellycam.core.camera.capture` | proposed |
 | [D1VF](entries/D1VF-a-split-camera-image-is-one-image.md) | A camera image that comes in several buffers is one image, one number and one row (Linux V4L2); corrupt images are counted | `skellycam.core.camera.capture` | proposed |
-| [86DB](entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md) | A corrupt image does not start or end a rate window: the last good frame ends it | `skellycam.core.camera.capture` | proposed |
+| [86DB](entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md) | A corrupt image does not start or end a rate window: the last good frame ends it. The life of the warning `corrupt_images` | `skellycam.core.camera.capture` | proposed |
 | [2DZE](entries/2DZE-a-reopen-holds-the-test-clock.md) | A reopen holds the virtual test clock from the begin of its start-up, as the first start does (T-CAP-311) | `skellycam.core.camera.capture` | proposed |
 | [P5JT](entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md) | macOS CI: a step turns the timer coalescing off (timed waits end 44 ms late); certify sends the time with `closing` | `ci` | proposed |
 
