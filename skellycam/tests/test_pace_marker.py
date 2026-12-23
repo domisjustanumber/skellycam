@@ -33,6 +33,8 @@ PACE_TESTS = [
     ("skellycam.tests.capture.test_hangs", "test_t_cap_40_the_exit_and_the_gap_are_within_their_tolerance"),
     ("skellycam.tests.capture.test_hangs", "test_t_cap_82_the_other_camera_has_no_gap_above_100_ms"),
     ("skellycam.tests.capture.test_states", "test_a_row_of_the_two_cameras_is_one_moment"),
+    # T-UNX-25: the gap of the other camera after a hung V4L2 control call (as T-CAP-82)
+    ("skellycam.tests.capture.test_v4l2_shared_loop", "test_t_unx_25_the_other_camera_has_no_gap_above_100_ms"),
     # THREAD workers (Q672) and PROCESS workers (Q721 [ADR-2AQT])
     ("skellycam.tests.capture.test_stall_watch", "test_the_loop_passes_have_no_pause_above_1_s_under_load"),
     ("skellycam.tests.preview.test_ws_flow", "test_t_prv_05_the_cameras_that_fit_get_their_share"),
@@ -87,6 +89,7 @@ NOT_PACE = [
     ("skellycam.tests.capture.test_hangs", "test_t_cap_40_hang_in_open_ends_only_that_process"),
     ("skellycam.tests.capture.test_hangs", "test_t_cap_82_hung_control_read_while_ready"),
     ("skellycam.tests.capture.test_hangs", "test_t_cap_110_files_after_a_hang"),
+    ("skellycam.tests.capture.test_v4l2_shared_loop", "test_t_unx_25_a_hung_control_call"),
     ("skellycam.tests.capture.test_states", "test_a_camera_selected_again_shares_the_gate_with_a_restarted_camera"),
     ("skellycam.tests.capture.test_stall_watch", "test_the_watch_ends_no_healthy_camera_under_load"),
     ("skellycam.tests.preview.test_ws_flow", "test_t_prv_05_camera_ids_that_do_not_fit"),

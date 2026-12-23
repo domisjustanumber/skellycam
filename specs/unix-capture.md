@@ -2226,7 +2226,8 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 
 **The build order** [37MS 2]. Each step is on the branch before the merge:
 
-1. The reserved bandwidth in the "USB connections" pop-up ([req 3.8], 10.2).
+1. The reserved bandwidth in the "USB connections" pop-up ([req 3.8]). Built on 2026-12-23
+   ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)).
 2. The start order of a group by USB reservation (4.3.10 item 4).
 3. The UI texts (lane L8). A text that needs a result of a certify run comes with step 5.
 4. The exclusive access (4.13.1). Item 8 of 4.13.1 gives the limit of the RECORD priority.
@@ -2833,12 +2834,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   repository until the user says to delete it. The proof of the kind `driver` is a recording of the C922 while a test
   hides its metadata node from the source [37MS 10]. That test is not built. The user accepted the proof with five
   cameras as enough for the merge [73SV 6]. The merge gate of 4.15.1 replaces that condition [37MS 1].
-- **The reserved bandwidth in the "USB connections" pop-up** [73SV 8]. Linux has the pop-up that Windows has
-  ([`camera-requests.md`](camera-requests.md#38-the-usb-controller-and-the-usb-connections) 3.8), from sysfs. The
-  pop-up does not give the reserved bandwidth of each camera and of each bus yet. The UI must show that figure only
-  when the data has it.
-- **The steps and the merge gate of 4.15.1** [37MS]. No step of the build order and no item of the merge
-  gate is complete.
+- **The steps and the merge gate of 4.15.1** [37MS]. Step 1 of the build order is built. No other step
+  and no item of the merge gate is complete.
 - **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
   0 on another, so the "before" gain is no manual value; the second model gives black frames at gain 0 in manual
   exposure. Two models have one USB id and different control ranges, which matters for a match by USB id (4.7.1).
