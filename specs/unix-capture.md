@@ -1433,9 +1433,11 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Place.** One file for each camera in the folder `camera_restore` of the data folder of the app
   (`get_default_skellycam_base_folder_path()`, the folder of `camera_checks.json`). Never in a
   recording folder. The functions of `skellycam/core/camera/capture/restore_store.py` take the folder
-  as an argument. Only the server of the app (`get_or_create_camera_group_manager`) gives the default
-  folder. Each other `CameraGroupManager` (certify, the tests) has no folder unless its caller gives
-  one; with no folder it reads and writes no file.
+  as an argument. The server of the app (`get_or_create_camera_group_manager`) gives the default
+  folder. A certify run gives the folder `camera_restore` beside its own `camera_checks.json`
+  ([`certify.md`](certify.md) 9.5) [U Q1686, [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)].
+  In a run of the app this is the same folder. Each other `CameraGroupManager` (the tests) has no folder unless its
+  caller gives one; with no folder it reads and writes no file.
 - **Identity input.** The input of the key is the stable identity of the camera that the product has:
   the lower-case Media Foundation link on Windows ([W 7.2]: it holds the USB port, or the serial
   number), the AVFoundation unique ID on macOS (it begins with the USB location ID), and on Linux
@@ -1474,7 +1476,8 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Removal.** The camera process removes the file when its record becomes empty: a restore with no
   failure, or a first read that drops each control of the record. The main process removes the file
   of each entry that it drops at a read, and each temporary file whose process does not run (a kill
-  between the write and the replace).
+  between the write and the replace). Phase G of certify removes the file of a camera whose controls it
+  found good or set back ([`certify.md`](certify.md) 8.3) [P [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)].
 - **Read (the main process).** At each group creation, the main process reads the file of each camera
   of the request that has no record in memory. It uses the entry only when the camera of the
   detection result with that key has the `vendor_id` and the `product_id` of the entry (detection
@@ -1501,12 +1504,18 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Age.** No age limit. The value rule is the guard: an old entry applies only when the camera still
   holds the value that this app set last.
 - **Two servers.** One file for each camera, and a camera is open in one server at a time. The atomic
-  replace keeps each file whole. The last writer wins.
+  replace keeps each file whole. The last writer wins. The same holds for a server and a certify run, also of
+  SkellyCam and FreeMoCap, which use one folder. An open that fails because another program holds the camera changes
+  no file: the camera loop reads the controls only after a good open. What is left: a server that has a record in
+  memory does not read the file. When a camera process of that server ended with no restore, and then a camera process
+  of a certify run or of another server also ended with no restore, that server compares the camera with its older
+  record. It can then drop the record and lose the "before" value [P [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)].
 - **Privacy.** The file holds the key (an HMAC with a salt of this machine), the USB IDs, the time and
   the control values. It holds no path, no link, no user name, no host name, no camera name and no
   serial number, although it is a local file. A tracked file never holds the path of the folder: the
   code finds it with its own function.
-- **Tests.** T-UNX-96 to T-UNX-101 (`skellycam/tests/capture/test_restore_store.py`).
+- **Tests.** T-UNX-96 to T-UNX-101 (`skellycam/tests/capture/test_restore_store.py`). For a certify run: T-CERT-598 and
+  T-CERT-605 (`skellycam/tests/certify/test_certify_restore_record.py`).
 
 ### 4.8 Threads
 

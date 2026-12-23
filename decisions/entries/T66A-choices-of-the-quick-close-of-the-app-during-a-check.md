@@ -1,7 +1,8 @@
 # T66A — Choices of the quick close of the app during a check
 
 **Status:** proposed, 2026-12-23 (agent, lane "recheck ready after load": the design of
-[ADR-DH4A](DH4A-a-close-of-the-app-kills-the-check-at-once.md)).
+[ADR-DH4A](DH4A-a-close-of-the-app-kills-the-check-at-once.md)). The user accepted two parts, marked [2XFK]
+([ADR-2XFK](2XFK-decisions-of-the-user-on-q1686-to-q1693.md)).
 
 ## Decision
 
@@ -24,7 +25,7 @@ The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
 7. **`refresh()` runs in a daemon thread**, so that no exit waits for the device list after a crash.
 8. **The server deletes old work folders 60 s after its start**, and each 60 s while one is left, at most one hour. It
    takes `certify.lock` only to delete, and a run waits up to 2 s for it. A folder that changed in the last 60 s stays.
-   A start check with `cameras-busy` makes no record.
+   A start check with `cameras-busy` makes no record [2XFK].
 9. **`camera_close_seconds` stays as a property and is always `None`.** `POST /shutdown` of freemocap reads it. With
    `None` Electron shows no box and kills after its 10 s, as for each other close.
 10. **`CAMERA_CANCEL_GRACE_SECONDS` stays.** `CheckJob.end()` uses it after a result, and a test of freemocap imports it.
@@ -42,10 +43,9 @@ The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
 
 ## Consequences
 
-- A close of the app during a check leaves no report of that run.
-- A camera whose process hangs in a driver call at the close, or that an installer update stops in its restore, can
-  keep a changed control, and nothing tells the person.
-  [ADR-3SRH](3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a restore record for this.
+- A close of the app during a check leaves no report of that run [2XFK].
+- A camera whose process hangs at the close, or that an installer update stops in its restore, keeps a changed
+  control until its next use ([ADR-3SRH](3SRH-a-restore-record-on-disk-for-a-certify-run.md)).
 - In freemocap these need a change: the list `waits` in `test_a_stop_waits_for_skellycams_part_with_its_own_grace`
   (`freemocap/tests/test_full_benchmark.py`) fails, and the texts on the stop grace and on the close during the camera
   part in `current-work-plans/02-pipeline/certification.md`, the open-work item on the kill after the constant,

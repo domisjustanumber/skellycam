@@ -1925,10 +1925,10 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    - A hang of a control call (`hung`, 11.5.2 item 7), and each other `hung` failure.
    - A stall (`stalled`) and a removal (`device-removed`).
    - A Kiyo Pro that the Kiyo Pro rule marks dead (8.2): no further call.
-   - A certify child that certify kills at a time-out. Exception for each path of this list in a certify run: a
-     certify run keeps no restore record on disk (the session child makes `CameraGroupManager` with no
-     `restore_store`), so the record does not stay, and the next open of SkellyCam does not repair the camera. Certify gives a notice in
-     place of the record ([`certify.md`](certify.md) 5.4.1, the notice `camera-focus-off`) [U Q1468,
+   - A certify child that certify kills at a time-out. A certify run keeps the record on disk too, for each path of
+     this list, so the next open of SkellyCam or FreeMoCap repairs the camera ([`certify.md`](certify.md) 9.5) [U Q1686,
+     [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)]. Certify also gives a
+     notice ([`certify.md`](certify.md) 5.4.1, the notice `camera-focus-off`) [U Q1468,
      [ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md);
      [ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md)].
    - A failed restore set at the close (item 5): the camera keeps the state of the failed set.
