@@ -739,6 +739,7 @@ class SlowSetFactory:
         return source
 
 
+@pytest.mark.alone  # Q1584: the phase G child must start and end its set of 1 s inside the real 5 s of `RECHECK_LIMIT_S`
 def test_t_cert_258_recheck_waits_for_its_child_at_a_keyboard_interrupt(monkeypatch, tmp_path):
     """T-CERT-258 (rule 9.2): a `KeyboardInterrupt` in the wait of `_recheck` while the child sets the controls:
     `_recheck` waits for the child up to the rest of its limit, the set and the read-back end, `kill_tree` is not
@@ -1123,6 +1124,7 @@ def test_t_cert_250_a_console_ctrl_c_in_the_take_gives_cancelled(tmp_path, kind)
     assert sorted(c["restored"] for c in closes if c["time"] >= sent) == [True, True], closes  # the close of the group
 
 
+@pytest.mark.alone  # Q1584: the phase G child must start, open and answer inside the real 5 s of `RECHECK_LIMIT_S`
 @pytest.mark.certify_slow
 @pytest.mark.parametrize("kind", KINDS)
 def test_t_cert_251_an_interrupt_cannot_end_a_phase_g_child(tmp_path, kind):
