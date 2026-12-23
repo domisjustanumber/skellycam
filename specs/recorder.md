@@ -28,7 +28,9 @@ Marks:
   M1 to M5 replace the "row with no image" reading of R2, R3 and R4.
 - **[SFF-n]**: requirement n of the skellyspecs recording format specification, draft v2,
   `recording-files/SPEC.md` of the repository `../skellyspecs` (`domisjustanumber/skellyspecs`),
-  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. **[SFT-n]**: test n of
+  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. The version rules SFF-707 to
+  SFF-711 are those of commit `1e971bf9a5eb1920d55557f20016cc67285690be`, with one version string
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). **[SFT-n]**: test n of
   `recording-files/conformance.md` of the same commit. An entry of the format is cited as
   "skellyspecs ADR-XXXX". Before 2026-12-02, this spec cited commit
   `24949df6c22093336c30b279c396ef593648de1e` of the same repository under its old name
@@ -577,8 +579,7 @@ Header lines, in the order of SFF-742 and section 8 of the format:
 
 ```
 # skellyspecs=video_timing
-# format_version=2.0
-# format_prerelease=1
+# format_version=2.0.0-alpha.1
 # writer=skellycam 2.0.0
 # take_uuid=<32 hex>
 # take_start_host_ns=<int>
@@ -598,7 +599,7 @@ frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32
 
 | Key | 5a value |
 |---|---|
-| `format_version`, `format_prerelease` | `2.0` and 1 [SFF-707, SFF-710]. |
+| `format_version` | `2.0.0-alpha.1`: the text of one SemVer version [SFF-707, SFF-710] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)). The files hold no `format_prerelease`. |
 | `writer` | `skellycam <version>`; the version from `importlib.metadata` [SFF-712]. |
 | `take_uuid` | `uuid.uuid4().hex` [SFF-703]. The same in each file of the take [SFF-749]. |
 | `take_start_host_ns`, `take_start_utc_ns` | `perf_counter_ns()`, then `time_ns()` at once after it, in `start_take`, before the first frame [SFF-774]. The camera processes stamp `arrival_ns` with the same clock [D28]. On Windows (QPC) and Linux (`CLOCK_MONOTONIC`) it is one clock for the whole machine; on macOS this is [NV]. |
@@ -663,7 +664,7 @@ Footer lines [SFF-745]:
 | Member | 5a value |
 |---|---|
 | `skellyspecs` | `"recording_manifest"` |
-| `format_version`, `format_prerelease`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
+| `format_version`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
 | `take_uuid`, `recording_name` | As in 6.5; `<rec>`. |
 | `purpose` | `"motion_capture"` [agent 17]. |
 | `state` | `"recording"` from `start_take`; `"finished"` from `finish` [SFF-724]. |
@@ -690,7 +691,7 @@ manifest, with the same content [SFF-801].
 
 | Member | 5a value | Waits for |
 |---|---|---|
-| `skellyspecs`, versions, `writer`, `take_uuid` | As in 6.6. | — |
+| `skellyspecs`, `format_version`, `writer`, `take_uuid` | `"capture_info"`; the others as in 6.6. | — |
 | `camera_configs` | One member for each camera, the key is `camera_key`, in order of `group_position` [SFF-800]. | — |
 | `audio` | null [R5]. | 5b |
 | config `camera_label` | 6.2. | 5d |
@@ -1618,8 +1619,8 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
 - T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
-  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the `commit` of
-  that suite in `pyproject.toml`, and only the test functions that use the fixture `writer`
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the default `commit` of
+  `[tool.skellyspecs]` in `pyproject.toml`, and only the test functions that use the fixture `writer`
   and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
   `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds the rows of
   the table below that are not a pass.

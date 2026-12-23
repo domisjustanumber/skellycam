@@ -5,19 +5,19 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
 
 ## Decision
 
-1. **The pins** are in `[tool.skellyspecs]` of `pyproject.toml`: one default pin, and the own pin
-   `cf6dcc23` of the suite `recording-files`. The pins in `sff_expected.py`, `test.yml`, `recorder.yml` and
+1. **The pins** are in `[tool.skellyspecs]` of `pyproject.toml`: one default pin for
+   the two suites. The pins in `sff_expected.py`, `test.yml`, `recorder.yml` and
    `certify-templates.yml` go. This replaces item 1 of [ADR-XCX0](XCX0-choices-of-the-format-sync-to-skellyspecs.md).
-   The commit that `specs/recorder.md` and `specs/player.md` cite as their source does not change.
+   `specs/recorder.md` and `specs/player.md` cite `cf6dcc23` as their source, and `1e971bf9` for the version rules.
 2. **T-REC-37** is the suite `recording-files` of `test_skellyspecs.py`. The adapter and `sff_select.py`
    stay. `sff_expected.toml` replaces `sff_expected.py`.
 3. **The template file.** The suite `certify-reports` replaces the workflow `certify-templates.yml`.
    `skellycam/tests/certify/skellyspecs_adapter.py` reads the codes from `REASON_CODES.md`.
 4. **CI.** `test.yml` (the shard `rest` and the quick tier) and `recorder.yml` get the pinned commit with
    `test_skellyspecs.py fetch`. When this step fails, the job fails. Before, T-REC-37 was skipped.
-5. **Declarations.** `[[tool.skellyspecs.format]]` gives the versions of the certify report and of the
-   template file. The recording files have none: the writer gives `format_version` 2.0 and
-   `format_prerelease` 1, and the format now has one version string (skellyspecs ADR-P3HY).
+5. **Declarations.** `[[tool.skellyspecs.format]]` gives the versions of the certify report, of the
+   template file and of the recording files. The recording files have `writes` `2.0.0-alpha.1` and `reads` `[2]`
+   ([ADR-945Z](945Z-one-format-version-in-the-recorder-and-the-player.md)).
 
 ## Reason
 
@@ -37,6 +37,6 @@ recording suite were the table of `specs/recorder.md` 12.3. At `1e971bf9`,
 
 ## Open work
 
-- Change the writer to the one version string. Then move the pin of the suite `recording-files` and add its
-  declaration.
+- Move the default pin to the commit of skellyspecs that holds `tools/run_conformance.py`. At `1e971bf9`,
+  `test_skellyspecs.py` cannot pass.
 - The reader of the player (TypeScript) has no adapter.

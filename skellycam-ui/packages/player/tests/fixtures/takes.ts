@@ -40,19 +40,24 @@ export const HEADER_VARIANTS: Record<string, {apply: (p: TakePlan) => void; reas
         reason: 'missing_metadata',
     },
     header_unknown_clock: {apply: p => (camByIndex(p, 1).header.clock = 'sundial'), reason: 'bad_metadata'},
+    // SFF-707: major.minor.patch, only the pre-release tag alpha.N, no build metadata, each number from 0 to 65,535
+    header_version_two_numbers: {apply: p => (camByIndex(p, 1).header.format_version = '2.0'), reason: 'bad_metadata'},
+    header_version_beta: {apply: p => (camByIndex(p, 1).header.format_version = '2.0.0-beta.1'), reason: 'bad_metadata'},
+    header_version_build: {apply: p => (camByIndex(p, 1).header.format_version = '2.0.0+5'), reason: 'bad_metadata'},
+    header_version_leading_zero: {apply: p => (camByIndex(p, 1).header.format_version = '2.00.0'), reason: 'bad_metadata'},
+    header_version_65536: {apply: p => (camByIndex(p, 1).header.format_version = '2.0.0-alpha.65536'), reason: 'bad_metadata'},
 };
 
 export const VERSION_VARIANTS: Record<string, (p: TakePlan) => void> = {
-    header_major3: p => (camByIndex(p, 1).header.format_version = '3.0'),
+    header_major3: p => (camByIndex(p, 1).header.format_version = '3.0.0-alpha.1'),
     header_minor1: p => {
         const c = camByIndex(p, 1);
-        c.header.format_version = '2.1';
+        c.header.format_version = '2.1.1-alpha.65535';
         c.extraHeader = ['# future_key=1'];
         c.columns = ['frame', 'source_frame_number', 'arrival_ns', 'sample_ns', 'flags', 'byte_offset', 'byte_size', 'future_col', 'crc32'];
         c.rows[7].flags = 128;
     },
-    header_prerelease0: p => (camByIndex(p, 1).header.format_prerelease = '0'),
-    header_prerelease1: p => (camByIndex(p, 1).header.format_prerelease = '1'),
+    header_released: p => (camByIndex(p, 1).header.format_version = '2.0.0'),
 };
 
 export const PLANS: Record<string, () => TakePlan> = {
@@ -145,6 +150,16 @@ export const PLANS: Record<string, () => TakePlan> = {
     bad_manifest_not_json: () => ({...defaultTake('bad_manifest_not_json'), manifest: 'not_json'}),
     bad_manifest_not_manifest: () => ({...defaultTake('bad_manifest_not_manifest'), manifest: 'not_manifest'}),
     bad_manifest_other_uuid: () => ({...defaultTake('bad_manifest_other_uuid'), manifest: 'other_uuid'}),
+
+    bad_manifest_major3: () => ({...defaultTake('bad_manifest_major3'), manifest: 'major3'}),
+    bad_manifest_version_text: () => ({...defaultTake('bad_manifest_version_text'), manifest: 'version_text'}),
+
+    major3: () => {
+        const p = defaultTake('major3');
+        p.manifest = 'major3';
+        for (const c of p.cameras) c.header.format_version = '3.0.0';
+        return p;
+    },
 
     bad_crc: () => {
         const p = defaultTake('bad_crc');
@@ -290,7 +305,7 @@ export const PLANS: Record<string, () => TakePlan> = {
         p.extraFiles = [
             {path: `${MEDIA}/${p.rec}.lonely.mkv`, content: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x80])},
             {path: `${MEDIA}/${p.rec}.audio.m4a`, content: new Uint8Array(64)},
-            {path: `${MEDIA}/${p.rec}.audio.csv`, content: '# skellyspecs=audio_timing\n# format_version=2.0\n'},
+            {path: `${MEDIA}/${p.rec}.audio.csv`, content: '# skellyspecs=audio_timing\n# format_version=2.0.0-alpha.1\n'},
             {path: `${MEDIA}/${p.rec}.e0e0e0.csv.tmp`, content: '# skellyspecs=video_timing\n'},
             {path: `${MEDIA}/${p.rec}.e0e0e0.mkv.tmp`, content: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])},
         ];
