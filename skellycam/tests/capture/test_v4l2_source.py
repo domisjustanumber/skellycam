@@ -1,7 +1,8 @@
-"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28 and 128 to 133.
+"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28, 128 to 133 and 153.
 Each system. The fake has a virtual clock; no test opens a camera.
 """
 
+import ctypes
 import errno
 import inspect
 import json
@@ -17,11 +18,13 @@ from skellycam.core.camera.capture.source import (
 from skellycam.core.camera.capture.v4l2 import abi, detect, source
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
-from skellycam.tests.capture.fake_v4l2 import DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System
+from skellycam.tests.capture.fake_v4l2 import (
+    DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System, OtherProgram)
 
 MS = 1_000_000
 EXPOSURE, MENU = abi.CID_EXPOSURE_ABSOLUTE, abi.CID_EXPOSURE_AUTO
 GAIN, AUTOGAIN = abi.CID_GAIN, abi.CID_AUTOGAIN
+FOCUS, FOCUS_AUTO = abi.CID_FOCUS_ABSOLUTE, abi.CID_FOCUS_AUTO
 OPEN_CALLS = ("open", "REQBUFS", "S_FMT", "G_FMT", "S_PARM", "G_PARM", "QUERYBUF", "mmap", "QBUF", "STREAMON",
               "S_PRIORITY")
 
@@ -475,7 +478,7 @@ def test_t_unx_24_gain_and_focus(rig):
     assert r.system.sets == [[(AUTOGAIN, 0)]] and state["gain"] == ControlValue(True, False, 64)
     state = r.source.set_controls({"gain": ControlSetting(auto=False, value=100),
                                    "focus": ControlSetting(auto=False, value=120)})
-    assert r.system.sets[1:] == [[(AUTOGAIN, 0), (GAIN, 100)], [(abi.CID_FOCUS_AUTO, 0), (abi.CID_FOCUS_ABSOLUTE, 120)]]
+    assert r.system.sets[1:] == [[(AUTOGAIN, 0), (GAIN, 100)], [(FOCUS_AUTO, 0)], [(FOCUS, 120)]]  # focus: two calls
     assert (state["gain"], state["focus"]) == (ControlValue(True, False, 100), ControlValue(True, False, 120))
     assert state["exposure"] == ControlValue(True, True, -5)  # the exposure is still in the auto mode of the camera
     assert set(state) == {"exposure", "gain", "focus"}
@@ -483,7 +486,111 @@ def test_t_unx_24_gain_and_focus(rig):
     assert (data["focus_min"], data["focus_max"], data["focus_step"], data["focus_auto_supported"]) == (0, 250, 5, True)
     assert all(data[f"{name}_{key}"] is None for name in ("white_balance", "power_line") for key in ("present", "value"))
     r.source.close()  # the order of the restore: focus, gain; each gets its auto control again
-    assert r.system.sets[3:] == [[(abi.CID_FOCUS_AUTO, 1)], [(AUTOGAIN, 1)]]
+    assert r.system.sets[4:] == [[(FOCUS_AUTO, 1)], [(AUTOGAIN, 1)]]
+
+
+# ----- the two calls of a focus set (A-17) -----
+
+def focus_state(r):
+    return r.camera.controls[FOCUS_AUTO].value, r.camera.controls[FOCUS].value
+
+
+def test_t_unx_153_the_fake_sends_the_controls_as_the_driver_does():
+    """The table of K26 and the measurement on the C922: one call with auto focus off and a value gives `EACCES`, and auto
+    focus stays on. The exposure menu goes before its value, so one call passes. The menu item 2 is not manual."""
+    camera = FakeCamera(0, menu_items=(1, 2, 3)).with_controls(focus=True)
+    system = FakeV4L2System(camera)
+    other = OtherProgram(system, camera)
+
+    def one_call(*pairs):
+        items = (other.v.v4l2_ext_control * len(pairs))()
+        for item, (ident, number) in zip(items, pairs):
+            item.id, item.u.value = ident, number
+        block = other.v.v4l2_ext_controls(which=0, count=len(pairs), controls=ctypes.addressof(items))
+        return other.call("S_EXT_CTRLS", block), block.error_idx
+    values = lambda *ids: tuple(camera.controls[ident].value for ident in ids)  # noqa: E731
+    assert one_call((FOCUS, 90)) == (errno.EACCES, 0)
+    assert one_call((FOCUS_AUTO, 0), (FOCUS, 90)) == (errno.EACCES, 1) and values(FOCUS_AUTO, FOCUS) == (1, 30)
+    assert [one_call((FOCUS_AUTO, 0))[0], one_call((FOCUS, 90))[0]] == [0, 0] and values(FOCUS_AUTO, FOCUS) == (0, 90)
+    assert one_call((FOCUS_AUTO, 0), (FOCUS, 60))[0] == 0 and values(FOCUS_AUTO, FOCUS) == (0, 60)
+    assert one_call((EXPOSURE, 100), (MENU, 1))[0] == 0 and values(MENU, EXPOSURE) == (1, 100)
+    assert one_call((MENU, 2), (EXPOSURE, 200)) == (errno.EACCES, 1) and values(MENU, EXPOSURE) == (1, 100)
+    # the camera takes the menu, and refuses the focus value: the menu stays set
+    assert one_call((FOCUS_AUTO, 1))[0] == 0
+    assert one_call((FOCUS, 90), (FOCUS_AUTO, 0), (MENU, 3)) == (errno.EACCES, 0)
+    assert values(MENU, FOCUS_AUTO, FOCUS) == (3, 1, 60)
+
+
+@pytest.mark.parametrize("auto, fails, after, reason", [
+    (1, 1, (1, 30), "focus: EACCES"),  # the mode is as before the set
+    (0, 1, (0, 30), "focus: EACCES"),  # auto focus was off: no third call
+    (1, 2, (0, 30), "focus: EACCES; auto focus is off now"),  # the mode did not go back
+    (None, 1, (0, 30), "focus: EACCES; auto focus is off now")])  # its value of before is not known
+def test_t_unx_153_a_focus_value_that_fails_leaves_auto_focus_as_before(rig, auto, fails, after, reason):
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    if auto == 0:
+        r.source.set_controls({"focus": ControlSetting(auto=False, value=None)})
+    if auto is None:
+        r.system.unreadable.add(FOCUS_AUTO)
+    r.system.sets.clear()
+    r.system.fail("S_EXT_CTRLS", errno.EACCES, r.camera, skip=1, times=fails)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+    assert (raised.value.code, raised.value.reason, raised.value.hung) == ("control-failed", reason, False)
+    assert focus_state(r) == after
+    # the fake keeps only the sets that it takes: the mode off, and the mode back
+    assert r.system.sets == [[(FOCUS_AUTO, 0)]] + ([[(FOCUS_AUTO, 1)]] if after[0] else [])
+    r.system.unreadable.clear()
+    assert r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})["focus"] == ControlValue(True, False, 120)
+
+
+def test_t_unx_153_an_unplug_between_the_two_calls_sends_no_third(rig):
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    r.system.fail("S_EXT_CTRLS", errno.ENODEV, r.camera, skip=1)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+    assert "ENODEV" in raised.value.reason and "auto focus" not in raised.value.reason
+    assert r.system.sets == [[(FOCUS_AUTO, 0)]]
+
+
+def test_t_unx_153_a_hang_of_the_second_call_is_a_hang_of_the_set(rig, monkeypatch):
+    """The two calls have the limit of one bounded call together, and no call follows the hang."""
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    monkeypatch.setattr(source, "LIMIT_S", 0.3)
+    real = FakeV4L2System._s_ext_ctrls
+
+    def then_hang(self, node, handle, controls):
+        real(self, node, handle, controls)
+        self.hang("S_EXT_CTRLS", r.camera)
+    monkeypatch.setattr(FakeV4L2System, "_s_ext_ctrls", then_hang)
+    at, t0 = len(r.system.calls), time.monotonic()
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+    assert raised.value.hung and raised.value.code == "hung" and time.monotonic() - t0 < 1.3
+    assert r.system.sets == [[(FOCUS_AUTO, 0)]]
+    assert sum(call == "video0:S_EXT_CTRLS" for call in r.system.calls[at:]) == 2
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_t_unx_153_the_restore_of_a_manual_focus(rig, fails):
+    """Focus was manual before the open, and the app turned auto focus on. When the value fails at the restore, auto focus
+    stays off, as before the open."""
+    camera = FakeCamera(0).with_controls(focus=True)
+    camera.controls[FOCUS_AUTO].value, camera.controls[FOCUS].value, camera.controls[FOCUS].flags = 0, 60, 0
+    r = rig(camera)
+    r.open()
+    assert r.source.set_controls({"focus": ControlSetting(auto=True, value=None)})["focus"].auto
+    camera.controls[FOCUS].value = 200  # auto focus at work
+    if fails:
+        r.system.fail("S_EXT_CTRLS", errno.EIO, r.camera, skip=1)
+    r.source.close()
+    data = r.source.diagnostics()
+    assert (focus_state(r), data["restore_ok"], data["restore_failed"]) == (
+        ((0, 200), False, 1) if fails else ((0, 60), True, 0))
+    assert r.system.sets[1:] == [[(FOCUS_AUTO, 0)]] + ([] if fails else [[(FOCUS, 60)]]) and not r.system.handles
 
 
 def test_t_unx_24_a_camera_with_no_focus_and_an_inactive_gain(rig):
@@ -547,6 +654,8 @@ def test_t_unx_136_the_restore_sets_the_exact_value_of_before(rig, menu):
     r.source.close()
     assert (camera.controls[MENU].value, camera.controls[EXPOSURE].value) == (menu, 100)
     assert r.source.diagnostics()["restore_ok"] is True
+    # the driver takes a value only with the menu item 1 (A-17): the item 2 has its own call
+    assert r.system.sets[1:] == [[(MENU, 1), (EXPOSURE, 100)]] + ([[(MENU, 2)]] if menu == 2 else [])
 
 
 def test_t_unx_132_a_value_outside_the_range_and_a_stale_read_back(rig):

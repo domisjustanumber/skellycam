@@ -136,7 +136,7 @@ Each source was read on 2026-11-20. The kernel sources are `torvalds/linux` mast
 | K23 | https://github.com/orgs/community/discussions/63910 | On a hosted ubuntu-22.04 runner, `linux-modules-extra-$(uname -r)` for the Azure kernel had no installation candidate. Nothing found for ubuntu-24.04. |
 | K24 | https://lkml.iu.edu/hypermail/linux/kernel/2503.3/06002.html | The uvcvideo series "Implement Granular Power Saving" (v6, 2025-03). The kernel release that holds it is not shown. |
 | K25 | `uvcvideo.h` and `videobuf2-v4l2.c`, `videobuf2-core.c` of the same tree | `UVC_CTRL_CONTROL_TIMEOUT` and `UVC_CTRL_STREAMING_TIMEOUT` are 5000 ms; `REQBUFS` returns `EBUSY` for a file that does not own the queue; after a queue error `DQBUF` returns `EIO`. |
-| K26 | `uvc_v4l2.c` and `uvc_ctrl.c` of the same tree | `S_FMT` runs the probe of `uvc_v4l2_try_format`, then returns `EBUSY` when the queue is busy; inside one `S_EXT_CTRLS` the value of the master (auto) control in the same call decides, and an absolute value with the master not manual gives `EACCES`. |
+| K26 | `uvc_v4l2.c` and `uvc_ctrl.c` of the same tree | `S_FMT` runs the probe of `uvc_v4l2_try_format`, then returns `EBUSY` when the queue is busy; inside one `S_EXT_CTRLS` the value of the master (auto) control in the same call decides, and an absolute value with the master not manual gives `EACCES` ([the check](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_ctrl.c#L1469-L1495)). Manual is MANUAL (1) only for the exposure ([the table](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_ctrl.c#L790-L801)), and 0 for the focus. This check does not look at the camera. After it, the driver sends the changed controls one by one in the order of their index, not in the order of the call ([the loop](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_ctrl.c#L2243-L2291)): AE mode 1, exposure time 3, focus absolute 5, focus auto 17. An error of the camera ends the loop: the controls before it stay set, and the ones after it are not sent. The error "wrong state" of a camera is `EACCES` ([the errors](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_video.c#L130-L141)). uvcvideo has no auto gain control. |
 | K27 | https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/linux/videodev2.h | `v4l2_buffer` holds `struct timeval timestamp` for user space and `struct __kernel_v4l2_timeval` (two `long long`) in the kernel, "the user space version of timeval for 64-bit time_t"; `m.userptr` is `unsigned long`, `m.planes` a pointer; `v4l2_format.fmt` holds `v4l2_window` with pointers; `v4l2_ext_controls.controls` is a pointer; `v4l2_ext_control` and its union are packed. |
 | K28 | https://raw.githubusercontent.com/torvalds/linux/master/drivers/media/v4l2-core/v4l2-compat-ioctl32.c and `v4l2-ioctl.c` of the same tree | A 64-bit kernel takes `v4l2_buffer32` (timestamp of two `compat_s64`), "correct for all architectures including i386, but not x32", and `v4l2_buffer32_time32` with `old_timeval32` only with `CONFIG_COMPAT_32BIT_TIME`; a 32-bit kernel translates the `VIDIOC_*_TIME32` numbers only when `!CONFIG_64BIT && CONFIG_COMPAT_32BIT_TIME`. |
 | K29 | The macOS approaches list of 2026-11-20 (a research note of this work, not in the repository), with the macOS 26.5 SDK headers that it read (mirror https://github.com/alexey-lysiuk/macos-sdk): `CMIOHardwareControl.h`, `CMIOHardwareStream.h`, `CMIOHardwareDevice.h`, `AVCaptureVideoDataOutput.h`, `AVCaptureFileOutput.h`, `AVCaptureDevice.h`, `IOUSBLib.h` | The approaches A1 to A10 and B1 to B7, their certify checks, the proof rules, the order and the drop rules. `IOUSBLib.h` L1221: "The device does not have to be open to use this function, but standard requests that change the state of the device may require that the device is opened first". The exposure absolute unit of the `xpsr` class is EV in one report; the `shtr` class carries seconds. |
@@ -417,9 +417,19 @@ APERTURE_PRIORITY [K2], that is 0 to 3. UVC cameras often offer only MANUAL (1) 
 APERTURE_PRIORITY (3) [NV]. `VIDIOC_QUERY_EXT_CTRL` gives the range, the step, the default and the
 flags.
 - Manual exposure: one `VIDIOC_S_EXT_CTRLS` with the menu set to MANUAL (1) and the absolute value.
-  uvcvideo honours the menu value inside one call whatever the order, and returns `EACCES` for an
-  absolute value while the menu is in an auto mode [K26]. The source puts the menu
+  uvcvideo sends the menu to the camera before the value, whatever the order in the call, and returns `EACCES` for an
+  absolute value while the menu is not MANUAL [K26]. The source puts the menu
   first and never sends an absolute value alone in an auto mode.
+- Exposure in SHUTTER_PRIORITY (2), only at the restore (4.7): one call with MANUAL and the value, and then one call
+  with the menu item 2. uvcvideo refuses a value in one call with the item 2 [K26].
+- Manual focus: two calls of `VIDIOC_S_EXT_CTRLS`, first `V4L2_CID_FOCUS_AUTO` = 0 and then the value. In one call,
+  uvcvideo sends the value first [K26], and a camera with auto focus on refuses it. [M]: the C922 gave `EACCES` 3
+  times in 3, and auto focus stayed on; the two calls passed 3 times in 3
+  ([the evidence](../decisions/evidence/YJ9T-lock-check-on-a-real-camera.md)). Other models are [NV].
+- When the second call of a focus set fails, the source sets `V4L2_CID_FOCUS_AUTO` back to its value of before the set.
+  The failure of the second call is the failure of the set. When the mode cannot go back, the reason also says
+  "auto focus is off now". The source sets no mode back in three cases: after a hang, after an unplug, and at the restore,
+  where auto focus was off before the open.
 - `V4L2_CID_EXPOSURE_AUTO_PRIORITY` (`exposure_dynamic_framerate`) acts only in the auto modes [K2]. It lets a
   camera lower its rate in dim light. After the first frame of each open, the source sets it to 0 when the camera
   lists it and its value is not 0 [5F7E 6] [4WZX 8]. The close does not set it back (4.7). A value that cannot be
@@ -747,7 +757,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | A-14 | In use is `EBUSY` at `REQBUFS(0)` or after the PROBE of `S_FMT`; the RECORD priority (4.13.1) | high | `<label>:in-use`, `<label>:in-use-mid-take` |
 | A-15 | Bandwidth refusal is `EIO` (or `ENOSPC`, `ENOMEM`, `EFBIG`) at `STREAMON` | med | `group:open` |
 | A-16 | No access is `EACCES`; seat ACL, `video` group or root | high / med | `system:camera-access` |
-| A-17 | Control ids; MANUAL in the same call; no absolute value in auto | high | `<label>:controls`, `<label>:auto-off:*` |
+| A-17 | Control ids; the exposure menu in the same call, auto focus off in its own call; no absolute value in auto | high | `<label>:controls`, `<label>:auto-off:*` |
 | A-18 | log2 s to 100 µs map; -7 gives 78 | high | `<label>:controls:exposure-scale` |
 | A-19 | Read-back can be cached | med | `<label>:settings-stick:image-effect` |
 | A-20 | Controls hold while streaming | med | `<label>:settings-stick:holds`, `<label>:settings-stick:each-open` |
@@ -985,8 +995,8 @@ back [W D20, W 6.8].
 |---|---|---|
 | `exposure` (a value) | `V4L2_CID_EXPOSURE_AUTO` = 1 and `V4L2_CID_EXPOSURE_ABSOLUTE` = A-18 value, in one `S_EXT_CTRLS`, menu first | log2 s outside, 100 µs inside |
 | `exposure` (`auto: true`) | Never sent: the camera's own auto exposure is never set (4.5) [U], except by the restore at the close (4.7) [U] | — |
-| `gain` | `V4L2_CID_AUTOGAIN` = 0 when present, then `V4L2_CID_GAIN` | raw |
-| `focus` | Only when [W 11.5.2] item 4 gives a write (a focus value of the config, since 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)): `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE`; `V4L2_CID_FOCUS_AUTO` = 1 only by the restore (4.7) and by the request `focus: "auto"` [W 11.5.4] | raw |
+| `gain` | `V4L2_CID_AUTOGAIN` = 0 when present, then `V4L2_CID_GAIN`, in one `S_EXT_CTRLS`. uvcvideo has no `V4L2_CID_AUTOGAIN` [K26], so this is one control on a UVC camera | raw |
+| `focus` | Only when [W 11.5.2] item 4 gives a write (a focus value of the config, since 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)): `V4L2_CID_FOCUS_AUTO` = 0, then `V4L2_CID_FOCUS_ABSOLUTE` in its own `S_EXT_CTRLS` (A-17); `V4L2_CID_FOCUS_AUTO` = 1 only by the restore (4.7) and by the request `focus: "auto"` [W 11.5.4] | raw |
 | `white_balance`, `power_line` | read only, from step 5d [J83M 15]; phase 7 does not read them, and their D-4 keys are null until then | raw, menu |
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
@@ -1010,8 +1020,10 @@ back [W D20, W 6.8].
   differences on V4L2 [FS8V 11]:
   - The auto flag is its own control. The open sets `V4L2_CID_AUTOGAIN` = 0 with no value. It sets
     `V4L2_CID_FOCUS_AUTO` = 0 only for a focus value of the config, and that value follows ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
-    rule 1). Media Foundation must write a value with the manual flag [W 11.5.2 item 4]; V4L2 does not. When a value
-    is due, it goes in the same `S_EXT_CTRLS` after the auto control, as the exposure menu does (A-17).
+    rule 1). Media Foundation must write a value with the manual flag [W 11.5.2 item 4]; V4L2 does not. When a gain
+    value is due, it goes in the same `S_EXT_CTRLS` after the auto control. A focus value goes in its own call (A-17).
+  - The two calls of a focus set are in one bounded call, with the limit of today. The camera gets the same two USB
+    requests as from one call. Only a failure of the value adds one more request.
   - `control_ranges()` gives `minimum`, `maximum`, `step` and `default_value` of `VIDIOC_QUERY_EXT_CTRL`, and auto
     supported when the auto control is listed.
   - `takes_focus_gain` is true.
@@ -1585,7 +1597,7 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   control of the restore, and the record of 4.7.1 does not hold it.
 - On Linux the source keeps the "before" exposure also in the units of the camera, with its menu item. The restore
   writes that value and that item: the log2 value of the record is not exact (a value of 100 would come back as
-  78), and SHUTTER_PRIORITY (2) is a manual mode too [S48M 7]. A "before" value from the record of 4.7.1 is in log2
+  78), and SHUTTER_PRIORITY (2) is a manual mode too, which gets its own call (A-17) [S48M 7]. A "before" value from the record of 4.7.1 is in log2
   seconds only: the restore of such a value is not exact.
 - A camera that failed, hung or was removed is not opened again to restore it [U]. The restore runs
   only inside the close of an open camera. It is skipped when the failure of the shared loop is a
@@ -2502,7 +2514,8 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-21 | Exposure: set -7; -12 with a minimum of 3; -5; a camera with only menu items 1 and 3. | One `S_EXT_CTRLS` per set with the menu item 1 first, then 78, 3 and 313; the read-back compares native values; status -7, -12, -5; `exposure_native_at_m7` 78. |
 | T-UNX-22 | The fake returns `EACCES` for an absolute value sent alone while the menu is 3. | The source never triggers it; a forced lone absolute set gives `control-failed`, and the camera stays in its earlier state [W U14]. |
 | T-UNX-23 | A camera in Auto through `V4L2Source` and the search of [req 1.3] (the camera requests spec owns the tests of the search), with a brightness model in the fake; then a close with the camera in aperture priority (3) before the open. | Each value of the search is one `S_EXT_CTRLS` with the menu MANUAL first; `V4L2_CID_EXPOSURE_AUTO` is never set to 0 or 3 during the open; the restore at the close sets 3 again. |
-| T-UNX-24 | Gain, focus, focus auto; a camera with no focus; white balance and power line values; a gain control with the flag `inactive`. | Set and read back; focus absent gives `present: false` and the text of [W 11.5]; white balance and power line get no set call; the inactive control gives `control-failed`. |
+| T-UNX-24 | Gain, focus, focus auto; a camera with no focus; white balance and power line values; a gain control with the flag `inactive`. | Set and read back; auto focus off and the focus value in two calls; focus absent gives `present: false` and the text of [W 11.5]; white balance and power line get no set call; the inactive control gives `control-failed`. |
+| T-UNX-153 | A fake camera that refuses a focus value while its auto focus is on, with the order of the driver [K26]. (1) A focus value while auto focus is on, live and at the open through the app. (2) The second call fails, with auto focus on, off and not readable before the set; the mode also fails to go back. (3) The second call hangs. (4) Manual focus before the open, auto focus on, the close; and a restore whose second call fails. | (1) Two calls; the value and auto off are read back, and no warning. (2) `control-failed`; auto focus is as before the set, and else the reason says "auto focus is off now". (3) `hung`, with no third call. (4) The value of before the open with auto off; with the failure, `restore_ok` is false and auto focus stays off. |
 | T-UNX-25 | A control ioctl hangs on the control thread while two fake cameras are `ready`. | As T-CAP-82: stage `streaming`, code `hung`, hard end; the other camera has no gap above 100 ms. |
 | T-UNX-26 | `STREAMOFF` hangs at the close; `S_FMT` takes 8 s (a slow camera); `S_FMT` hangs. | `hung`, stage `close`, hard end within 5 s + 2 s; the slow `S_FMT` passes (limit 11 s); the hung `S_FMT` gives `hung` at 11 s. |
 | T-UNX-27 | The close order; with the restore on (default) and with `SKELLYCAM_RESTORE_CONTROLS=0`; a restore set that fails. | Stop, join (under 1 s), restore (each changed control set back to its "before" value and auto flag, and read back; the exposure menu back to an auto mode when it was so before the open), `STREAMOFF`, `munmap` x8, `REQBUFS(0)`, `close`, then the metadata node; with the setting 0 no restore; a failed restore gives `restore_ok` false and `restore_failed` 1, is logged, and the close goes on. |
@@ -2947,12 +2960,17 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
 ### 10.3 Not verified
 
-- **The RECORD priority on a real camera** [YJ9T 6]. All tests of 4.13.1 ran on the fake, whose rules come from the kernel
-  source. The checks on one real camera at 1280x720 and 30 fps, not the Razer Kiyo Pro, come after the code review. The
-  forced kill and Chromium come last (Q54). Until then these are [NV]: the metadata node streams under the lock; another
-  process gets `EBUSY`; the lock ends at a forced kill; what a browser shows while the app has the camera.
-  The script `decisions/scripts/check_v4l2_record_priority.py` does the checks with no browser: the parts a to e in one run,
-  and the forced kill (part f) only when it is named.
+- **The RECORD priority on a real camera** [YJ9T]. The rules of the fake come from the kernel source. On one C922 at 1280x720
+  and 30 fps, the parts a to d of `decisions/scripts/check_v4l2_record_priority.py` passed: the metadata node streams under
+  the lock, another process gets `EBUSY`, and the lock ends at the close
+  ([the evidence](../decisions/evidence/YJ9T-lock-check-on-a-real-camera.md)). [NV]: each other model; no false warning in
+  manual with no lock (part e); the lock ends at a forced kill (part f, only when it is named); what a browser shows while
+  the app has the camera. The forced kill and Chromium come last (Q54).
+- **The two calls of a focus set** (A-17). The two calls passed on raw handles of one C922. The source with them ran on the
+  fake only. [NV]: whether each other model refuses a focus value while its auto focus is on, and how a camera answers
+  when auto focus goes back after a failed value.
+- **The exposure restore in SHUTTER_PRIORITY** (A-17) is from the kernel source only: [NV] on each
+  camera.
 - Each [M] fact is a fact of one laptop: Ubuntu 26.04, kernel 7.0, one Intel xHCI controller, uvcvideo with
   `nodrop` 1. It is [NV] on each other system, kernel and USB controller.
 - [NV] also on that laptop: a hub; a long recording with the AR0234 mono, the AR0234 colour, the C922, the C930e

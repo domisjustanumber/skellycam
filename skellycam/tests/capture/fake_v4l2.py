@@ -16,6 +16,15 @@ It has the priority rules of the kernel (4.13.1). The permalinks pin the tag v7.
 - A new handle has the priority INTERACTIVE. The last release of the file ends it, and frees the buffers and the stream
   of the owner. That is the `close`, or the last `munmap` when a buffer is still mapped:
   `<v4l2-core>/v4l2-fh.c#L43-L54`, `<v4l2-core>/v4l2-fh.c#L69-L80`.
+
+It sets controls as uvcvideo and a camera do (K26 of the spec). `<uvc>` is
+`https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc`:
+- Before any control goes to the camera, the driver refuses a value whose auto control is not manual with `EACCES`. An auto
+  control in the same call counts with its new value: `<uvc>/uvc_ctrl.c#L1469-L1495`.
+- Then it sends the controls one by one in the order of `COMMIT_INDEX`, not of the call. An error of the camera ends
+  that: the controls before it stay set, the ones after it do not go to the camera: `<uvc>/uvc_ctrl.c#L2243-L2291`.
+- The camera refuses a focus value while its own auto focus is on, with "wrong state" (`EACCES`), as the C922 does
+  (decisions/evidence/YJ9T-lock-check-on-a-real-camera.md).
 """
 
 import ctypes
@@ -35,6 +44,12 @@ JPEG = b"\xff\xd8fake jpeg %d\xff\xd9"
 USB_ROOT = "/sys/devices/pci0000:00/0000:00:14.0/usb3"
 INTERACTIVE, RECORD = 2, 3  # `enum v4l2_priority`; a new handle has the first
 G_PRIORITY = 0x80045643  # `VIDIOC_G_PRIORITY`: the product does not send it
+# a control -> (its auto control, the value of that for manual)
+AUTO_OF = {abi.CID_EXPOSURE_ABSOLUTE: (abi.CID_EXPOSURE_AUTO, abi.EXPOSURE_MANUAL),
+           abi.CID_FOCUS_ABSOLUTE: (abi.CID_FOCUS_AUTO, 0)}
+# `uvc_ctrls` of the driver: the index of each camera control. The others are in another unit, and have no such order here
+COMMIT_INDEX = {abi.CID_EXPOSURE_AUTO: 1, abi.CID_EXPOSURE_AUTO_PRIORITY: 2, abi.CID_EXPOSURE_ABSOLUTE: 3,
+                abi.CID_FOCUS_ABSOLUTE: 5, abi.CID_FOCUS_AUTO: 17}
 # the calls of the source with the flag `INFO_FL_PRIO` (`<v4l2-core>/v4l2-ioctl.c#L2920-L2974`)
 PRIORITY_CHECKED = ("S_FMT", "REQBUFS", "STREAMON", "STREAMOFF", "S_PARM", "S_PRIORITY", "S_EXT_CTRLS")
 EPOCH_NS = 1_000_000_000_000  # the virtual clock at the start; the clock of each fake camera counts from here
@@ -103,7 +118,7 @@ class FakeCamera:
         if gain and autogain:
             self.controls[abi.CID_AUTOGAIN] = FakeControl(0, 1, 1, 1, 1)
         if focus:
-            self.controls[abi.CID_FOCUS_ABSOLUTE] = FakeControl(0, 250, 5, 0, 30)
+            self.controls[abi.CID_FOCUS_ABSOLUTE] = FakeControl(0, 250, 5, 0, 30, abi.CTRL_FLAG_INACTIVE)
             self.controls[abi.CID_FOCUS_AUTO] = FakeControl(0, 1, 1, 1, 1)
         if dynamic_framerate is not None:
             self.controls[abi.CID_EXPOSURE_AUTO_PRIORITY] = FakeControl(0, 1, 1, 0, dynamic_framerate)
@@ -661,17 +676,22 @@ class FakeV4L2System:
             # negative gain into its maximum and reported no error
             new[ident] = control.maximum if value < control.minimum and value < 0 else min(
                 max(value, control.minimum), control.maximum)
-        menu = new.get(abi.CID_EXPOSURE_AUTO, getattr(camera.controls.get(abi.CID_EXPOSURE_AUTO), "value", 1))
-        if abi.CID_EXPOSURE_ABSOLUTE in new and menu not in (abi.EXPOSURE_MANUAL, abi.EXPOSURE_SHUTTER_PRIORITY):
-            raise OSError(errno.EACCES, "the exposure is in an auto mode")  # nothing of the call is applied
-        for ident, value in new.items():
-            control = camera.controls[ident]
+        for index, (ident, _) in enumerate(asked):  # the check of the driver: nothing of the call is applied
+            auto, manual = AUTO_OF.get(ident, (None, None))
+            if auto in camera.controls and new.get(auto, camera.controls[auto].value) != manual:
+                controls.error_idx = index
+                raise OSError(errno.EACCES, "the auto mode of the control is on")
+        for ident in sorted(new, key=lambda one: COMMIT_INDEX.get(one, 0)):
+            control, value = camera.controls[ident], new[ident]
+            if ident == abi.CID_FOCUS_ABSOLUTE and getattr(camera.controls.get(abi.CID_FOCUS_AUTO), "value", 0):
+                controls.error_idx = [one for one, _ in asked].index(ident)
+                raise OSError(errno.EACCES, "the camera: wrong state")
             if ident in camera.stale_reads and not isinstance(camera.stale_reads[ident], list):
                 camera.stale_reads[ident] = [camera.stale_reads[ident], control.value]
             control.value = value
-        if abi.CID_EXPOSURE_AUTO in new and abi.CID_EXPOSURE_ABSOLUTE in camera.controls:
-            manual = new[abi.CID_EXPOSURE_AUTO] in (abi.EXPOSURE_MANUAL, abi.EXPOSURE_SHUTTER_PRIORITY)
-            camera.controls[abi.CID_EXPOSURE_ABSOLUTE].flags = 0 if manual else abi.CTRL_FLAG_INACTIVE
+            for slave, (auto, manual) in AUTO_OF.items():
+                if ident == auto and slave in camera.controls:
+                    camera.controls[slave].flags = 0 if value == manual else abi.CTRL_FLAG_INACTIVE
 
 
 # ----- systems for a detection child (a `spawn` child gets a function of a module) -----

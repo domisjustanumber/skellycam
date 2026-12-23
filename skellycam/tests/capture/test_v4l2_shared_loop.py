@@ -257,6 +257,29 @@ def test_t_unx_146_another_program_and_the_app(monkeypatch):
         assert [changed(cid) for cid in ids] == [[], ["gain"]]
 
 
+# ----- focus -----
+
+def with_auto_focus(system, camera, opens):
+    camera.with_controls(focus=True)
+
+
+def test_t_unx_153_manual_focus_through_the_app(monkeypatch):
+    """T-UNX-153: auto focus is on. A focus value of the config at the open, "auto" live, and a value live."""
+    with v4l2_app(monkeypatch, V4L2AppFactory(prepare=with_auto_focus)) as app:
+        cid = app.factory.camera_ids[0]
+        ready_app_steps(app, [app.config(cid, exposure_mode="MANUAL", exposure=-7, focus=60)])
+        controls = app.factory.systems[cid].cameras[0].controls
+
+        def state():
+            return controls[abi.CID_FOCUS_AUTO].value, controls[abi.CID_FOCUS_ABSOLUTE].value
+        assert state() == (0, 60) and app.status(cid)["controls"]["focus"]["value"] == 60
+        for focus, wanted in (("auto", (1, 60)), (120, (0, 120))):
+            assert app.apply([app.config(cid, exposure_mode="MANUAL", exposure=-7, focus=focus)]).status_code == 200
+            app.wait(lambda wanted=wanted: state() == wanted, "the live change")
+        app.wait(lambda: app.status(cid)["controls"]["focus"]["value"] == 120, "the read-back")
+        assert app.status(cid)["warnings"] == [] and app.state(cid) == "ready"
+
+
 # ----- USB bandwidth (4.3.10) -----
 
 def keep_the_reservation(system, camera, opens):
