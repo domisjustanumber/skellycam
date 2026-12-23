@@ -406,12 +406,13 @@ class Clock:
 class Child:
     """A fake phase G child. `script`: what each wait gives: a message, "end" (the sentinel shows the end),
     KeyboardInterrupt (the wait raises it), or None (the wait times out and the sentinel shows the child alive). Each
-    wait moves the clock by `step_s`. `wait_end` records its timeout; with `ends` the child ends in it. `late`: a
-    message that is in the pipe after the kill."""
+    wait moves the clock by `step_s`. `wait_end` records its timeout; with `ends` the child ends in it. `late`: the
+    messages that are in the pipe after the kill. "between": the child sends `ready` and ends right after the next read
+    of the pipe."""
 
-    def __init__(self, clock, script, step_s, ends=False, late=None):
+    def __init__(self, clock, script, step_s, ends=False, late=()):
         self.clock, self.script, self.step_s, self.ends, self.late = clock, list(script), step_s, ends, late
-        self.pending, self.dead, self.killed, self.end_waits = [], False, False, []
+        self.pending, self.dead, self.killed, self.end_waits, self.between = [], False, False, [], False
 
     def wait(self, timeout):
         self.clock.now += min(self.step_s, timeout)
@@ -421,10 +422,16 @@ class Child:
                 self.dead = True
             elif item is KeyboardInterrupt:
                 raise item
+            elif item == "between":
+                self.between = True
             elif item is not None:
                 self.pending.append(item)
 
     def message(self):
+        if self.between:
+            self.between, self.dead = False, True
+            self.pending.append("ready")
+            return None
         return self.pending.pop(0) if self.pending else None
 
     def ended(self):
@@ -436,14 +443,13 @@ class Child:
 
     def kill(self):
         self.killed = True
-        if self.late is not None:
-            self.pending.append(self.late)
+        self.pending += self.late
 
     def close(self):
         pass
 
 
-def _loop(scripts, limit_s, step_s=0.5, most=50, ends=False, late=None):
+def _loop(scripts, limit_s, step_s=0.5, most=50, ends=False, late=()):
     clock, started = Clock(), []
 
     def start():
@@ -474,8 +480,10 @@ def test_t_cert_252_phase_g_starts_again_only_after_an_end_with_no_ready(monkeyp
     (e) a wait that times out while the child lives: no second start until the end; (f) the child target sends
     `ready` before the call of the source factory, and a real spawn child sends it while that call blocks; (g) after
     an answer the caller waits 1 s for the end of the child, then kills a child that still lives (it is not a daemon:
-    the exit of the caller would wait for it); (h) a `ready` that is in the pipe after the kill at the start limit:
-    `replug`; (i) the limit of the camera (5 s, 20 s) starts at `ready`, also when `ready` comes late."""
+    the exit of the caller would wait for it); (h) the messages that are in the pipe after the kill at a limit:
+    only `ready` gives `replug`, and an answer gives that answer; (i) the limit of the camera (5 s, 20 s) starts at
+    `ready`, also when `ready` comes late; (j) `ready` and the end of the child between the read of the pipe and the read
+    of the sentinel: `replug`, and no second child for the touched camera."""
     state, started, _ = _loop([["end"], ["end"], ["ready", "healthy"]], phase_g.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("healthy", 3)
     for limit in (phase_g.RECHECK_LIMIT_S, phase_g.RECHECK_CRASH_LIMIT_S):
@@ -498,8 +506,12 @@ def test_t_cert_252_phase_g_starts_again_only_after_an_end_with_no_ready(monkeyp
         assert (state, len(started), started[0].killed) == ("healthy", 1, True), (limit, clock.now)
         assert clock.now == 14.5 + limit - 0.5, (limit, clock.now)
     # (h) the child sent `ready` between the last read and the kill: it can have touched the camera
-    state, started, _ = _loop([[None] * 80], phase_g.RECHECK_LIMIT_S, late="ready")
-    assert (state, len(started), started[0].killed) == ("replug", 1, True)
+    for first, late, want in (([], ["ready"], "replug"), ([], ["ready", "restored"], "restored"),
+                              ([], ["not-restored"], "not-restored"), (["ready"], ["restored"], "restored")):
+        state, started, _ = _loop([first + [None] * 80], phase_g.RECHECK_LIMIT_S, late=late)
+        assert (state, len(started), started[0].killed) == (want, 1, True), (first, late)
+    state, started, _ = _loop([["between"], ["ready", "healthy"]], phase_g.RECHECK_LIMIT_S)  # (j)
+    assert (state, len(started)) == ("replug", 1)
     # (g) the answer: a child that lives on is killed after 1 s; a child that ends in that 1 s is not
     for ends in (False, True):
         state, started, _ = _loop([["ready", "healthy"]], phase_g.RECHECK_LIMIT_S, ends=ends)
@@ -846,6 +858,23 @@ def test_t_cert_258_the_rest_of_the_limit_at_a_keyboard_interrupt(script, rest):
     assert (child.end_waits, child.killed) == ([rest], False)
 
 
+def test_t_cert_258_an_interrupt_at_ready_never_shortens_the_wait():
+    """T-CERT-258 (rule 9.2), a fake clock: an interrupt between the read of a late `ready` (14.5 s) and the new
+    deadline. The child can be in its open, so it gets at least the limit of the camera."""
+    class InterruptedClock(Clock):
+        def __call__(self):
+            if child.pending == [] and child.script == [] and not raised:
+                raised.append(True)
+                raise KeyboardInterrupt
+            return self.now
+
+    raised, clock = [], InterruptedClock()
+    child = Child(clock, [None] * 28 + ["ready"], 0.5, ends=True)
+    with pytest.raises(KeyboardInterrupt):
+        phase_g._recheck_loop(lambda: child, phase_g.RECHECK_LIMIT_S, clock)
+    assert (child.end_waits, child.killed) == ([START_S - 14.5 + phase_g.RECHECK_LIMIT_S], False)
+
+
 def test_t_cert_259_the_opencv_probe_stops_at_a_keyboard_interrupt(monkeypatch):
     """T-CERT-259 (rule 9.3): a `KeyboardInterrupt` from `get` of the probe: `halt()`, then `finish(GRACE_S)`, one time
     each, and no `stop()`; the `KeyboardInterrupt` goes to the caller."""
@@ -961,8 +990,8 @@ def test_t_cert_260_the_start_window_imports_no_capture_module(monkeypatch, tmp_
 # T-CERT-578 to T-CERT-582: the start of the phase G child (rules 7.2, 7.4, 9.2 and 10)
 # ---------------------------------------------------------------------------
 
-# argv: `product` (no factory) or `factory`. The process ends hard at `ready` (product) or at the factory call, so it
-# never makes a source and never starts Media Foundation.
+# argv: `product` (no factory) or `factory`. The process ends hard at the open of the product source, which is a
+# stand-in from `ready` on, as is the start of Media Foundation, or at the factory call: it never opens a camera.
 AT_READY = r"""
 import json, os, sys
 from skellycam.core.certify import children
@@ -976,8 +1005,12 @@ class Sender:
         if message == "ready":
             seen["ready"] = sorted(sys.modules)
             if product:
-                done()
-def factory(config):
+                folder = "skellycam.core.camera.capture.media_foundation."
+                if folder + "source" not in sys.modules or folder + "com" not in sys.modules:
+                    done()
+                sys.modules[folder + "com"].startup = lambda: None
+                sys.modules[folder + "source"].MediaFoundationSource.open = factory
+def factory(*_):
     seen["factory"] = sorted(sys.modules)
     done()
 children._recheck_child(None if product else factory, "no-such-camera", 0, (640, 480, 30.0), {}, Sender())
@@ -989,8 +1022,8 @@ done()
     not WINDOWS, reason="the product source of phase G is the Media Foundation source"))])
 def test_t_cert_578_the_phase_g_child_loads_before_ready(tmp_path, case):
     """T-CERT-578 (rule 7.2), a fresh interpreter: at `ready` each module of the re-check is loaded, so the limit of the
-    camera holds no import. `factory`: no module loads between `ready` and the call of the source factory. `product`:
-    the Media Foundation source and its modules are loaded too."""
+    camera holds no import: no module loads between `ready` and the call of the source factory, or the open of the
+    product source. `product`: the Media Foundation source and its modules are loaded too."""
     done = subprocess.run([sys.executable, "-c", AT_READY, case], capture_output=True, text=True, timeout=120,
                           cwd=tmp_path)
     assert done.returncode == 0, done.stderr[-3000:]
@@ -1001,8 +1034,7 @@ def test_t_cert_578_the_phase_g_child_loads_before_ready(tmp_path, case):
     if case == "product":
         needed |= {f"{camera}.capture.media_foundation.{name}" for name in ("source", "com", "bounded")}
     assert needed - set(seen["ready"]) == set(), "`ready` came before the loading"
-    if case == "factory":
-        assert sorted(set(seen["factory"]) - set(seen["ready"])) == [], "modules loaded after `ready`"
+    assert sorted(set(seen["factory"]) - set(seen["ready"])) == [], "modules loaded after `ready`"
 
 
 def test_t_cert_578_ready_comes_before_the_media_layer(monkeypatch):
