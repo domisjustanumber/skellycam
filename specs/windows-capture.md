@@ -302,7 +302,7 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 | `driver_error` | bool | `False` [agent 11] [NV] | `False` | as scripted |
 | `source_frame_number` | int | the running count of delivered frames since the open, from 0 [D27] | the count of successful grabs since the open, from 0 [agent 5]: the frames that the loop took, not the frames that the camera delivered (10.6) | as scripted |
 | `discontinuity` | bool | `MFSampleExtension_Discontinuity` is non-zero [proto mf.py] | `False` | as scripted |
-| `sample_source` | str or None | `driver` | None | as scripted. It is the kind of time of `sample_ns` for the recorder ([recorder.md](recorder.md) 6.5) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The V4L2 source gives `ts_kind` ([unix-capture.md](unix-capture.md) 4.3.9). |
+| `sample_source` | str or None | `driver` | None | as scripted. It is the kind of time of `sample_ns` for the recorder ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The V4L2 source gives `ts_kind` ([unix-capture.md](unix-capture.md) 4.3.9). |
 
 A gap in `source_frame_number` between two taken frames shows only the frames that the gate did not
 take, because the count counts delivered samples [D27]. A frame that the camera drops leaves no gap

@@ -59,3 +59,6 @@ colour was not plugged in. The generic camera was refused by the rate check (25.
 
 Each restore passed, and each `usb_alt_left` was 0. The kernel gave one line: a reset of the USB device of the C922.
 No recording shows `driver` on a real camera.
+
+The footer line of this run is gone. Since Q48, the flags of each row hold the kind of time (ADR-D4FK). A reader gives
+`unknown` for these four sidecars. T-UNX-137 did not run again with the flags.

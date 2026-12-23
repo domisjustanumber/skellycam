@@ -45,6 +45,7 @@ These entries are `accepted`.
 | [7KYE](entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) | Q1670 to Q1675: a cancel only in the H.264 rows writes the record; no camera mark after a raise past the restore; the 180 s accepted | accepted |
 | [5F7E](entries/5F7E-decisions-of-the-user-on-the-first-build-of-the-linux-v4l2-source.md) | First build of the Linux V4L2 source: only with `SKELLYCAM_LINUX_CAPTURE=v4l2`; camera time stamps from the metadata node; rules for real cameras | accepted |
 | [37MS](entries/37MS-linux-work-before-the-merge.md) | Linux work before the merge: build order (certify last), tests and review as the merge gate, limits of camera runs, camera time stamps win; supersedes 73SV | accepted |
+| [D4FK](entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | Q48: the flags of each sidecar row tell the kind of time of `sample_ns` (32 camera, 64 driver); no footer line; two kinds in one file are kept | accepted |
 
 ### Proposed
 
@@ -87,7 +88,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
 | [00WR](entries/00WR-pair-the-waiting-frames-by-time.md) | Keep the count gate, and let a late camera skip a frame so that the pairs are near in time (design) | `skellycam.core.camera.capture` | proposed |
 | [8DAM](entries/8DAM-tell-identical-cameras-apart-by-usb-port.md) | Tell identical cameras apart by the USB port when their serial numbers are equal | `skellycam.core.device_detection` | proposed |
-| [D4FK](entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | The kind of time goes with each frame; a file keeps the kind of its first sample time, and an unknown kind gives no `# sample_time` line | `skellycam.core.take_recorder` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
