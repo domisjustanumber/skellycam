@@ -1,7 +1,6 @@
 # 73SV — Decisions of the user on the next work of the Linux V4L2 source
 
-**Status:** accepted, 2026-12-22 (user). Rules 4 and 9 have no absorb document: they are rules for the work of an
-agent. Rules 1 and 11 are complete actions. `specs/unix-capture.md` states the other rules.
+**Status:** superseded by [37MS](37MS-linux-work-before-the-merge.md), 2026-12-23 (user; commit to dom/linux-plan-decisions; was accepted, 2026-12-22 (user)).
 
 ## Decision
 

@@ -2427,6 +2427,7 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
     `not used` is a port that the user cannot reach. A port with no `connect_type` counts.
   - Linux has no state "the system sees the device, but cannot read it": `problem` is false.
   - Not built: the reserved bandwidth of each camera and of each bus in the pop-up (rule 8 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md)).
+    It is the first step of the Linux work ([`unix-capture.md`](unix-capture.md#4151-the-linux-work-before-the-merge-37ms) 4.15.1).
 - **For other hosts.** The pop-up and the chip are in `@skellycam/cameras`. A host gives `usbTree` in its
   `CamerasServer`. A host with no `usbTree` shows the chip with no pop-up.
 

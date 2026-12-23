@@ -31,6 +31,8 @@ stays [NV] for each other system. What changes:
   `exposure_dynamic_framerate` off (A-17), sends no control value outside its range (4.3.5), and frees USB bandwidth
   that a stopped camera keeps (4.3.10).
 - Section 10.2 lists what the first build leaves out. Section 10.3 lists the facts that are not verified.
+- Section 4.15.1 gives the build order, the limits of the camera runs and the merge gate of the Linux branch. The user
+  decided them on 2026-12-23 ([ADR-37MS](../decisions/entries/37MS-linux-work-before-the-merge.md)). The mark is **[37MS n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -1131,7 +1133,7 @@ it could give damaged first frames. A start and a stop of the stream made the dr
 3. A reservation that stays is logged one time and counted in `usb_alt_left` (the alternate setting that stayed, or
    0). It fails neither the close nor the open.
 4. The order of a group by USB reservation (start the camera with the largest reservation last, and stop it first)
-   is not built (10.2).
+   is not built (10.2). It is step 2 of 4.15.1.
 
 ### 4.4 The AVFoundation source (step 7b)
 
@@ -2035,7 +2037,7 @@ that the user did not decide are choices of the agent
 **[Qn]** is decision Qn of ADR-AA4X; **[X n]** is item n of ADR-FR2J; **[S n]** is a source of the research in
 [the evidence of ADR-AA4X](../decisions/evidence/AA4X-exclusive-access-research.md).
 
-The first build of the Linux source does not hold 4.13.1 items 2 to 4 (10.2) [4WZX 14].
+The first build of the Linux source does not hold 4.13.1 items 2 to 4 (10.2) [4WZX 14]. They are step 4 of 4.15.1.
 
 The rule is [W 21.1] and [W 21.2]: skellycam needs exclusive control of each camera (Q771); it holds the strongest
 lock of the OS (Q781); only the processes of the same camera group are own processes (Q796); a camera that it
@@ -2082,6 +2084,11 @@ before a take are those of [W 21.8].
    a control change can happen during a take.
 7. Diagnostics keys [X 15]: `priority_record` (true when `S_PRIORITY` RECORD succeeded), `ctrl_events_other` (the
    count of control events from other handles), `holder_names` (the count of named holders; never the names).
+8. **The camera time stamps come first** [37MS 11]. The RECORD priority belongs to the whole V4L2 device, so it can
+   refuse the calls of the source to its own metadata node (10.2) [NV]. When the two cannot both work, the source
+   keeps the metadata node (4.3.9) and does not hold the RECORD priority. The app then only warns when another program
+   changes a control (item 3). This changes Q781 and Q786 for that case. The agent reads this as: a camera with no
+   RECORD priority for this reason is not `camera-in-use`.
 
 #### 4.13.2 macOS [Q787] (this reverses M-11)
 
@@ -2174,7 +2181,8 @@ mutation runs); each other lane has the short process of the lane rules.
 The first build of Linux [5F7E 1 to 3] changes this order for Linux only. L2 and L6 are built now, on Linux,
 tests first against `FakeV4L2System`, and tried on real cameras. With them comes one part of L9: the setting
 `SKELLYCAM_LINUX_CAPTURE` (4.9). Each other lane keeps its place, and no certify row turns the source on before L4
-and L10. The parts of L2 and L6 that the first build leaves out are in 10.2.
+and L10. The parts of L2 and L6 that the first build leaves out are in 10.2. Section 4.15.1 gives the order of the
+rest of the Linux work.
 
 Order of the lanes:
 
@@ -2208,7 +2216,55 @@ The checks that `catalog.py` marks as not built at the base, and their lane. Eac
 
 All code is complete before the first visit [J83M 12]. The first visit gives the reports; the fixes that they ask
 for land before the second visit [J83M 11]. The stage ends with one full run of the test suite on the merged branch
-and one push, on the word of the user [J83M 2].
+and one push, on the word of the user [J83M 2]. For the Linux branch, 4.15.1 gives the end of the work.
+
+#### 4.15.1 The Linux work before the merge [37MS]
+
+The user decided this order and this gate on 2026-12-23
+([ADR-37MS](../decisions/entries/37MS-linux-work-before-the-merge.md)). They replace the order of the lanes of 4.15
+for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
+
+**The build order** [37MS 2]. Each step is on the branch before the merge:
+
+1. The reserved bandwidth in the "USB connections" pop-up ([req 3.8], 10.2).
+2. The start order of a group by USB reservation (4.3.10 item 4).
+3. The UI texts (lane L8). A text that needs a result of a certify run comes with step 5.
+4. The exclusive access (4.13.1). Item 8 of 4.13.1 gives the limit of the RECORD priority.
+5. The certify work, with the switch that turns Linux capture on after a passed run: the lanes L0, L1, L4 and L10,
+   and the rest of L9. The user: "do the certify tests last, once we've figured out what works and what doesn't and
+   what we want to actually certify." The user decides at the start of this step what certify checks on Linux
+   [37MS 3].
+
+**The camera runs** [37MS 6 to 8]. The reason is the two hard stops of the laptop with no known cause (10.3).
+
+- A run at 30 fps can use any number of cameras.
+- A run at 60 fps or more uses one camera at a time. The agent must ask the user before a run of two or more cameras
+  at 60 fps or more, for example T-UNX-138 with `largest@60`.
+- Only one agent uses the cameras at a time [37MS 12].
+- The Razer Kiyo Pro stays closed. It gets one open, as the last camera and alone, at 1280x720 and 30 fps, when the
+  user says that they are at the laptop.
+- The hub test uses the OV9281 and two AR0234 cameras on the USB 2 hub, at 1280x720 and 30 fps. The generic camera
+  and the Kiyo Pro are not on that hub. If all three cameras fit, the agent must ask before it tries 60 fps.
+
+**The merge gate** [37MS 1, 4, 5]. The user: "keep everything on the v4l2 branch for now. I want this to be fully
+tested and end-to-end reviewed before merging". The branch merges into `dom/native-jpeg-next` only after each item
+of this list, and the user then decides:
+
+1. Each step of the build order is on the branch.
+2. The tests:
+   - The full CI set and the local set of `AGENTS.md` are green.
+   - The hub test and the one open of the Kiyo Pro are done.
+   - A recording of 30 minutes at 1280x720 and 30 fps, with each camera that starts, is done. The agent reads this
+     as: without the Kiyo Pro, because that camera gets one open only.
+   - A replug of a camera during the preview and a replug during a recording are done.
+   - A certify run on the Windows computer of the user is done, because the recorder change is also for Windows.
+   - A real recording opens in the player.
+3. The end-to-end review. Separate read-only reviewers read four parts: the capture and the controls; the detection
+   and USB; the recording; the UI and the app path. A fix of a serious finding gets a new review.
+4. The user tries the app with real cameras. This is the last step before the question about the merge.
+
+The generic camera is not in the list. The user: "the generic camera never hits 30 fps, it's a known issue. It's
+always ~25fps." The app refuses it, as on Windows.
 
 ## 5. Parity with the Windows spec
 
@@ -2752,7 +2808,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
 - **Exclusive access on Linux** (4.13.1 items 2 to 4): the RECORD priority, the control events and the holder
   names. The priority belongs to the whole V4L2 device. Thus it can refuse the calls of the source to its own
-  metadata node (read in the kernel source, [NV]). It needs a design first.
+  metadata node (read in the kernel source, [NV]). It needs a design first. If the two cannot both work, the camera time
+  stamps win (4.13.1 item 8) [37MS 11].
 - **The order of a group by USB reservation** (4.3.10 item 4). Until then, an open can fail with `usb-bandwidth`
   while a camera with a large reservation streams, and the next open tries again.
 - **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
@@ -2769,14 +2826,15 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   reason `no-pts`, the restore passes, and each USB reservation is 0 after the close. It passed with five cameras
   ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). The part for a camera
   with no PTS did not run: the rate check refuses the one model with no PTS. A recording stays outside the
-  repository until the user says to delete it. The branch of the Linux work merges into the product branch only
-  after this proof [73SV 4]. The user accepted the proof with five cameras as enough [73SV 6].
+  repository until the user says to delete it. The proof of the kind `driver` is a recording of the C922 while a test
+  hides its metadata node from the source [37MS 10]. That test is not built. The user accepted the proof with five
+  cameras as enough for the merge [73SV 6]. The merge gate of 4.15.1 replaces that condition [37MS 1].
 - **The reserved bandwidth in the "USB connections" pop-up** [73SV 8]. Linux has the pop-up that Windows has
   ([`camera-requests.md`](camera-requests.md#38-the-usb-controller-and-the-usb-connections) 3.8), from sysfs. The
   pop-up does not give the reserved bandwidth of each camera and of each bus yet. The UI must show that figure only
   when the data has it.
-- **The order after these** [73SV 10]: the certify turn-on rules, then the UI texts, then the exclusive access and
-  the order of a group by USB reservation.
+- **The steps and the merge gate of 4.15.1** [37MS]. No step of the build order and no item of the merge
+  gate is complete.
 - **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
   0 on another, so the "before" gain is no manual value; the second model gives black frames at gain 0 in manual
   exposure. Two models have one USB id and different control ranges, which matters for a match by USB id (4.7.1).
@@ -2823,4 +2881,9 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   after the other, up to 640 fps. The V4L2 source had no camera open at that time. Its later runs of the modes above
   30 fps gave no fault. The laptop stopped a second time at 23:48 on that day, with no kernel message. No camera
   run is known at that time: the last one ended 50 minutes before, and the browser tests of the UI ran. The cause of
-  each stop is not known. Thus the first stop is no proof of a fault of a camera, of `v4l2-ctl` or of a mode.
+  each stop is not known. Thus the first stop is no proof of a fault of a camera, of `v4l2-ctl` or of a mode. The two
+  stops are the reason for the limits of the camera runs (4.15.1) [37MS 6].
+- The pauses of the loop passes under load (4.10) [37MS 9]. The `pace` test
+  `test_the_loop_passes_have_no_pause_above_1_s_under_load` of `test_stall_watch.py` measures them from the process
+  that makes the load. It is not known whether the pauses are real. A measurement from a separate process must tell. The
+  bound of 1 s stays.
