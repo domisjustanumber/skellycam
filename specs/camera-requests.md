@@ -2389,7 +2389,7 @@ Change to section 16.5, row D45: "T-REQ-50 to T-REQ-59 (the USB link label of `c
 
 ### 3.8 The USB controller and the USB connections
 
-This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). It works on Windows only. The code is
+This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md). It works on Windows, and on Linux since 2026-12-22 (rule 8 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md)). The code is
 `skellycam/core/device_detection/usb_tree.py`.
 
 - **The field.** `CameraDeviceInfo.usb_controller` is null, or `{"number": 1, "name": "...", "port": 5}`. `number` starts
@@ -2404,7 +2404,7 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
   Windows gives an external hub one of the first two.
 - **The route** `GET /camera/usb` gives `{"nodes": [...]}`: one tree for each controller, with hubs, devices and free
   ports. One USB 3 socket is two ports, so it counts one time, as `USB 2/3`, and it is free only when its two ports are
-  free. A port that the user cannot reach does not count. On Linux and macOS the list is empty. During a recording the
+  free. A port that the user cannot reach does not count. On macOS the list is empty. During a recording the
   route answers HTTP 409 and sends no request to a hub. An error gives an empty list and never stops a detection.
 - **The chip.** The row shows `Controller <n>` (`usbController`) in the settings line. Its tooltip gives the name of the
   controller and the cameras that share the PC port. A camera with the failure `usb-bandwidth` also has this text in the
@@ -2413,6 +2413,20 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
   highlights the cameras and dims each other device. A hub on a PC port with a camera that failed with `usb-bandwidth`
   shows "Out of bandwidth", and the free ports of that hub are dimmed. The pop-up reads the tree again after each plug
   or unplug of a camera and after each detection. Thus it is live.
+- **Linux** [ADR-S82S](../decisions/entries/S82S-choices-of-the-usb-connections-of-linux.md). The tree comes from sysfs only (`/sys/bus/usb/devices`). The read needs no root, and it sends no
+  request to a hub or to a camera. Thus the detection and the route read the same data.
+  - A controller is the parent device of one or more root hubs. Linux gives an xHCI controller two root hubs, one for
+    its USB 2 ports and one for its USB 3 ports. The tree shows them as one hub. The USB 3 ports count after the USB 2
+    ports, so `port` of the field is one number space for each controller.
+  - The name of a controller comes from the PCI ID list of the system (`/usr/share/hwdata/pci.ids` or
+    `/usr/share/misc/pci.ids`). With no name there, it is `USB controller <vendor>:<device>`. A controller that is no
+    PCI device has the name of its sysfs folder.
+  - A hub is a device with `bDeviceClass` 09. A camera is a device with an interface of class 0e. The camera of a
+    video node `/dev/videoN` is the USB device above `/sys/class/video4linux/videoN/device`.
+  - The file `peer` of a port gives the other half of its socket. A port whose `connect_type` is `hardwired` or
+    `not used` is a port that the user cannot reach. A port with no `connect_type` counts.
+  - Linux has no state "the system sees the device, but cannot read it": `problem` is false.
+  - Not built: the reserved bandwidth of each camera and of each bus in the pop-up (rule 8 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md)).
 - **For other hosts.** The pop-up and the chip are in `@skellycam/cameras`. A host gives `usbTree` in its
   `CamerasServer`. A host with no `usbTree` shows the chip with no pop-up.
 
@@ -2465,8 +2479,9 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
 | T-REQ-253 | fake | 1.8c item 1: the exposure set of a change of the mode fails, in each direction. Then a change to `MANUAL` that reads back another value, and one that reads back auto on. | No set of the gain, and the mode stays. With another value the mode is `MANUAL` at that value and the gain follows. With auto on the mode stays `CAMERA`. |
 | T-REQ-254 | fake | [`preview.md`](preview.md) 6.4: `capture_counts` and `dropped_count` of a camera that opens, that is `ready`, and of no camera. | The rate that the camera must keep comes only when it is `ready` or `too_slow`. |
 | T-REQ-255 | fake | 3.8: the controller and the PC port of each camera, with a hub; a hub with each compatible ID. | The cameras of a hub have the port of the hub. A camera behind an external hub is in the tree. Detection sends no request to a hub. |
-| T-REQ-256 | fake | 3.8: the boxes of the tree; a device that Windows cannot read; free ports and the two halves of a socket; Linux and macOS; an error. | As 3.8. |
+| T-REQ-256 | fake | 3.8: the boxes of the tree; a device that Windows cannot read; free ports and the two halves of a socket; macOS; an error. | As 3.8. |
 | T-REQ-257 | fake | 3.8: `GET /camera/usb`, then in a recording. | 200 with the controllers, then 409 with no request to a hub. |
+| T-REQ-267 | fake | 3.8, Linux: a sysfs tree in a temporary folder with one xHCI controller (a USB 2 root hub with 6 ports and a USB 3 root hub with 4 ports), three cameras with video nodes, a hub with a mouse and a camera, a hardwired webcam, a free socket with two halves and a free USB 2 socket; then a second controller with no name in the PCI ID list and a controller that is no PCI device; `read_ports` False; an error. | The controller and the PC port of each camera, with the USB 3 ports after the USB 2 ports; the boxes in port order, with `USB 2/3` 1 and `USB 2` 1 free on the controller and `USB 2` 2 free on the hub; the three names; no port with `read_ports` False; an empty list after an error. |
 | T-REQ-102 | ui-browser | The harness page `camera-list` of T-REQ-101, at 1280 x 800, with an `add_light` warning on one camera. | In each row, the font size of the name is larger, and the name is brighter (relative luminance), than the number and each chip; the number and each chip have a contrast of at least 4.5:1 against the row background, against the settings strip and against the hover background of the settings button; a hover of the name gives the row no background, and a hover of the settings button gives that button its own background; the message "Add light" is plain text with no border, in the warning colour (3.6) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). |
 | T-REQ-56 | hardware | Windows. The Kiyo Pro in a USB 3 port, then the same Kiyo Pro in a USB 2 port (or behind a USB 2 hub); the C922 and the C930e. Compare with the output of the research script. | `USB 3`, then `USB 2`; `USB 2` for the C922 and the C930e; each value agrees with the speed of the research script. |
 | T-REQ-57 | hardware | Linux and macOS (phase 0, the user): the same cameras and ports as T-REQ-56. Compare with `lsusb -t` (Linux) or `system_profiler SPUSBDataType` (macOS). | Each value agrees with the speed that the system tool gives. |

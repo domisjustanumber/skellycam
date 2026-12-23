@@ -25,11 +25,15 @@ the user gave the scope of the modes.
 5. **The kind of time in a recording.** The recorder writes, for each camera of a take, which time `sample_ns`
    holds: `camera`, `driver` or `none`. A camera has one value for each recording. The agent writes the field as a
    draft in skellyspecs and does not push it. The user reviews that text. SkellyCam builds against the draft.
+   On 2026-12-23 the user accepted the text: the footer line `# sample_time source=<value>` of the video timing
+   sidecar (skellyspecs `ADR-TXK4`, not pushed).
 6. **The recording proof.** One recording of 60 s through the app with the setting on, with each camera that is
    plugged in but the Razer Kiyo Pro, at 1280x720 and 30 fps. If the USB bus refuses a camera, the proof uses the
    largest set that starts. It passes when no frame is lost, each camera that sends a PTS has camera stamps, the
    generic camera has the driver time with the reason `no-pts`, the restore passes, and each USB reservation is 0
    after the close. The recording stays outside the repository until the user says to delete it.
+   On 2026-12-23 the user accepted the proof with five cameras as enough for the merge of rule 4. The merge also
+   brings `dom/live-view-fixes` into the product branch.
 7. **Bandwidth tests.** The user: "you got a bunch of cameras including a hub, so now you can also implement
    bandwidth tests and the USB tree view that windows has." The bandwidth tests are the bus map, the
    reserved-against-needed test and the contention test of the suite with the hub, and one hardware test of the
@@ -51,7 +55,8 @@ the user gave the scope of the modes.
 - A recording through the app is the largest claim that no run has shown. The certify rules and the UI texts
   describe a source that must record first.
 - A take that mixes camera stamps and driver times with no field for it misleads each later synchronisation.
-- The laptop stopped one time during a run of small modes at up to 640 fps. Those modes are not in use.
+- The laptop stopped one time during a run of small modes at up to 640 fps. Those modes are not in use. The cause
+  is not known: the laptop stopped again on the same day with no known camera run.
 
 ## Consequences
 

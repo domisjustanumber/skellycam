@@ -1,6 +1,9 @@
 """The USB tree (specs/camera-requests.md 3.8): the controller of a camera, the boxes of the pop-up and its endpoint:
-T-REQ-255 to T-REQ-257. The trees are made here, so each test runs on each system and reads no hub.
+T-REQ-255 to T-REQ-257, and T-REQ-267 for Linux. The trees are made here, so each test runs on each system and reads
+no hub. The Linux tests read a sysfs tree that they make in a temporary folder.
 """
+
+import os
 
 import pytest
 
@@ -43,10 +46,11 @@ def two_controllers():
     return [controller("Intel", root), controller("AMD", hub("root_hub31", 0, [port(1)]))]
 
 
-def test_t_req_255_the_controller_and_the_pc_port_of_each_camera(monkeypatch):
+def test_t_req_255_the_controller_and_the_pc_port_of_each_camera(monkeypatch, tmp_path):
     """T-REQ-255, 3.8: each camera of a hub has the number of the PC port of that hub, because those cameras share the
     bandwidth of that port. Detection sends no request to a hub. A camera that is not in the tree has no controller."""
     asked = []
+    monkeypatch.setattr(tree, "SYSFS", tmp_path)  # no video node of the system that runs the test
     monkeypatch.setattr(tree, "usb_controllers", lambda read_ports=True: asked.append(read_ports) or two_controllers())
     found = tree.controllers_of({"A": link("a"), "B": link("b"), "C": link("c"), "gone": link("x"), "other": "/dev/video0"})
     assert {camera_id: (c.number, c.name, c.port) for camera_id, c in found.items()} == {
@@ -105,9 +109,8 @@ def test_t_req_256_the_boxes_of_the_tree():
         assert free(port(1, **far), others=[other]) == expected
 
 
-@pytest.mark.parametrize("system", ["Linux", "Darwin"])
-def test_t_req_256_no_tree_on_another_system(monkeypatch, system):
-    monkeypatch.setattr(tree.platform, "system", lambda: system)
+def test_t_req_256_no_tree_on_another_system(monkeypatch):
+    monkeypatch.setattr(tree.platform, "system", lambda: "Darwin")
     assert tree.usb_controllers() == []
 
 
@@ -132,3 +135,144 @@ def test_t_req_257_the_endpoint_of_the_tree(monkeypatch, tmp_path):
         refused = app.client.get("/skellycam/camera/usb")
         assert refused.status_code == 409 and "recording" in refused.text and len(reads) == 1, refused.text
         assert app.record_stop().status_code == 200
+
+
+# ----- Linux (T-REQ-267) -----
+
+PCI = "devices/pci0000:00/0000:00:14.0"
+
+
+def usb_device(root, folder, speed="480", product=None, hub_ports=0, interfaces=("0e",), **files):
+    """One USB device of the fake sysfs: its files, its interfaces and its link in `bus/usb/devices`."""
+    folder = root / folder
+    folder.mkdir(parents=True)
+    name = folder.name
+    values = dict(speed=speed, bDeviceClass="09" if hub_ports else "ef", maxchild=str(hub_ports), idVendor="1234",
+                  idProduct="5678", **files)
+    if product:
+        values["product"] = product
+    for key, value in values.items():
+        (folder / key).write_text(value + "\n")
+    first = f"{name[3:]}-0" if name.startswith("usb") else name
+    for index, kind in enumerate(("09",) if hub_ports else interfaces):
+        (folder / f"{first}:1.{index}").mkdir()
+        (folder / f"{first}:1.{index}" / "bInterfaceClass").write_text(kind + "\n")
+    for number in range(1, hub_ports + 1):
+        (folder / f"{first}:1.0" / f"{name}-port{number}").mkdir()
+    (root / "bus/usb/devices").mkdir(parents=True, exist_ok=True)
+    os.symlink(folder, root / "bus/usb/devices" / name)
+    return folder
+
+
+def usb_port(hub, number, connect_type=None, peer=None):
+    """`connect_type` and the link `peer` of one port of a hub of the fake sysfs."""
+    name = hub.name
+    folder = next(hub.glob(f"*:1.0/{name}-port{number}"))
+    if connect_type:
+        (folder / "connect_type").write_text(connect_type + "\n")
+    if peer:
+        os.symlink(f"../../../{peer[0]}/x/{peer[0]}-port{peer[1]}", folder / "peer")  # only its last part is read
+
+
+def video_node(root, node, interface):
+    (root / "class/video4linux" / node).mkdir(parents=True)
+    os.symlink(interface, root / "class/video4linux" / node / "device")
+
+
+@pytest.fixture
+def laptop(monkeypatch, tmp_path):
+    """A laptop with one xHCI controller: the USB 2 root hub `usb1` with 6 ports and the USB 3 root hub `usb2` with
+    4 ports. The sockets 1 to 4 have two halves. Camera A is on socket 1 (USB 2). Socket 2 is free. Camera C is on
+    socket 3 (USB 3). A hub with 4 ports is on socket 4, with a mouse on its port 2 and camera B on its port 3. Port
+    5 holds the built-in webcam. Port 6 is a free USB 2 socket."""
+    root = tmp_path / "sys"
+    (root / PCI).mkdir(parents=True)
+    (root / PCI / "vendor").write_text("0x8086\n")
+    (root / PCI / "device").write_text("0xa36d\n")
+    usb1 = usb_device(root, f"{PCI}/usb1", product="xHCI Host Controller", hub_ports=6)
+    usb2 = usb_device(root, f"{PCI}/usb2", speed="10000", product="xHCI Host Controller", hub_ports=4)
+    for number in (1, 2, 3, 4):
+        usb_port(usb1, number, "hotplug", peer=("usb2", number))
+        usb_port(usb2, number, "hotplug", peer=("usb1", number))
+    usb_port(usb1, 5, "hardwired")
+    usb_port(usb1, 6, "hotplug")
+    a = usb_device(root, f"{PCI}/usb1/1-1", product="Camera A")
+    usb_device(root, f"{PCI}/usb1/1-4", product="USB Hub", hub_ports=4)
+    usb_device(root, f"{PCI}/usb1/1-4/1-4.2", speed="12", product="Mouse", interfaces=("03",))
+    b = usb_device(root, f"{PCI}/usb1/1-4/1-4.3", product="Camera B", interfaces=("01", "0e"))
+    usb_device(root, f"{PCI}/usb1/1-5", product="Webcam")
+    c = usb_device(root, f"{PCI}/usb2/2-3", speed="5000", product="Camera C")
+    video_node(root, "video0", a / "1-1:1.0")
+    video_node(root, "video2", b / "1-4.3:1.1")
+    video_node(root, "video4", c / "2-3:1.0")
+    names = tmp_path / "pci.ids"
+    names.write_text("# a comment\n8086  Intel Corporation\n\t1234  Another Device\n\ta36d  USB 3.1 xHCI Host Controller\n"
+                     "8087  Another Maker\n")
+    monkeypatch.setattr(tree, "SYSFS", root)
+    monkeypatch.setattr(tree, "PCI_NAMES", (tmp_path / "none", names))
+    monkeypatch.setattr(tree.platform, "system", lambda: "Linux")
+    return root
+
+
+PATHS = {"A": "/dev/video0", "B": "/dev/video2", "C": "/dev/video4", "D": "/dev/video9", "E": None}
+
+
+def test_t_req_267_the_controller_and_the_pc_port_of_each_camera_on_linux(laptop):
+    """3.8: the USB 3 ports of a controller count after its USB 2 ports. A camera behind a hub has the port of the
+    hub. A node that sysfs does not have, and a camera with no path, have no controller."""
+    found = tree.controllers_of(PATHS)
+    name = "Intel Corporation USB 3.1 xHCI Host Controller"
+    assert {camera: (c.number, c.name, c.port) for camera, c in found.items()} == {
+        "A": (1, name, 1), "B": (1, name, 4), "C": (1, name, 9)}
+
+
+def test_t_req_267_the_boxes_of_the_tree_on_linux(laptop):
+    """3.8: one tree for each controller. The two root hubs of a controller are one hub, so a socket with two free
+    halves counts one time, as "USB 2/3". A port that is hardwired or not used does not count."""
+    nodes = tree.usb_tree(tree.usb_controllers(), PATHS)
+    assert [(node.kind, node.number, node.name) for node in nodes] == [
+        ("controller", 1, "Intel Corporation USB 3.1 xHCI Host Controller")]
+    boxes = nodes[0].children
+    assert [(box.kind, box.name, box.link, box.camera, box.camera_id, box.count) for box in boxes] == [
+        ("device", "Camera A", "USB 2", True, "A", None),
+        ("hub", "USB Hub", "USB 2", False, None, None),
+        ("device", "Webcam", "USB 2", True, None, None),
+        ("device", "Camera C", "USB 3", True, "C", None),
+        ("free", None, "USB 2/3", False, None, 1),
+        ("free", None, "USB 2", False, None, 1)]
+    assert [(box.kind, box.name, box.link, box.camera_id, box.count) for box in boxes[1].children] == [
+        ("device", "Mouse", "USB 1", None, None), ("device", "Camera B", "USB 2", "B", None),
+        ("free", None, "USB 2", None, 2)]
+    assert not any(box.problem for box in boxes + boxes[1].children)
+
+
+def test_t_req_267_a_second_controller_and_names_on_linux(laptop, monkeypatch):
+    """A controller with no name in the PCI ID list has its PCI IDs as its name. A controller that is no PCI device
+    has the name of its folder. The controllers are in the order of their folder names."""
+    other = laptop / "devices/pci0000:00/0000:00:0d.0"
+    other.mkdir(parents=True)
+    (other / "vendor").write_text("0x1b21\n")
+    (other / "device").write_text("0x2142\n")
+    usb3 = usb_device(laptop, "devices/pci0000:00/0000:00:0d.0/usb3", product="xHCI Host Controller", hub_ports=2)
+    usb_port(usb3, 1, "hotplug")
+    usb_port(usb3, 2, "not used")
+    usb_device(laptop, "devices/platform/soc/fe980000.usb/usb4", product="DWC OTG Controller", hub_ports=1)
+    nodes = tree.usb_tree(tree.usb_controllers(), {})
+    assert [(node.number, node.name) for node in nodes] == [
+        (1, "USB controller 1b21:2142"), (2, "Intel Corporation USB 3.1 xHCI Host Controller"),
+        (3, "USB controller fe980000.usb")]
+    assert [(box.kind, box.link, box.count) for box in nodes[0].children] == [("free", "USB 2", 1)]
+    # a port with no `connect_type` (no firmware table): the user can reach it
+    assert [(box.kind, box.link, box.count) for box in nodes[2].children] == [("free", "USB 2", 1)]
+    assert tree.controllers_of(PATHS)["A"].number == 2
+
+
+def test_t_req_267_no_ports_for_the_detection_and_no_tree_after_an_error_on_linux(laptop, monkeypatch):
+    """`read_ports` False gives the devices with no port, as on Windows. An error gives an empty list."""
+    hub = tree.usb_controllers(read_ports=False)[0].children[0]
+    assert hub.ports == [] and [child.name for child in hub.children] == ["Camera A", "USB Hub", "Webcam", "Camera C"]
+    assert hub.children[1].ports == []
+    monkeypatch.setattr(tree, "_linux_controllers", lambda read_ports: 1 / 0)
+    assert tree.usb_controllers() == []
+    monkeypatch.setattr(tree, "SYSFS", laptop / "none")
+    assert tree.controllers_of(PATHS) == {}

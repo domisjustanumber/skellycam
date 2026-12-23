@@ -1,6 +1,8 @@
-"""The USB controllers of the PC with their hubs, devices and free ports (Windows; an empty list on each other system).
+"""The USB controllers of the PC with their hubs, devices and free ports (Windows and Linux; an empty list on each
+other system).
 
-It reads the device information of Windows and the port state that each hub reports. It opens no camera.
+On Windows it reads the device information of Windows and the port state that each hub reports. On Linux it reads
+sysfs only: it needs no root, and it sends no request to a hub or to a camera. It opens no camera.
 
 One physical USB 3 socket is two ports: a USB 2 port and its companion, a USB 3 port. The two can be on two controllers
 (a USB-C socket on a Thunderbolt controller): a USB 2 camera in that socket then uses another controller than a USB 3
@@ -8,11 +10,14 @@ camera. So a socket is free only when its two ports are free, and it shows on ea
 """
 import ctypes
 import logging
+import os
 import platform
+import re
 import struct
 import uuid
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -83,19 +88,21 @@ def usb_controllers(read_ports: bool = True) -> list[Device]:
 
     With `read_ports` False it sends no request to a hub, and `Device.ports` of a hub is an empty list. Detection uses
     this form: it holds the lock that each open of a camera needs, and a request to a hub has no time limit."""
-    if platform.system() != "Windows":
+    system = platform.system()
+    if system not in ("Windows", "Linux"):
         return []
     try:
-        return _windows_controllers(read_ports)
+        return _windows_controllers(read_ports) if system == "Windows" else _linux_controllers(read_ports)
     except Exception as error:  # a missing fact must not break detection
         logger.warning(f"The USB connections cannot be read: {type(error).__name__}: {error}")
         return []
 
 
 def camera_instance(path: str | None) -> str | None:
-    """The device instance in the Windows link of a USB camera, as `Device.instances` holds it."""
+    """The device instance of a USB camera, as `Device.instances` holds it: from its Windows link, or from sysfs for
+    a Linux video node."""
     match = WINDOWS_DEVICE_PATH.match(path or "")
-    return match.group("instance").replace("#", "\\").lower() if match else None
+    return match.group("instance").replace("#", "\\").lower() if match else _linux_camera_instance(path)
 
 
 def controllers_of(paths: dict[str, str | None]) -> dict[str, UsbController]:
@@ -313,3 +320,137 @@ def _hub_ports(instance: str) -> list[Port] | None:
         return ports
     finally:
         kernel32.CloseHandle(hub)
+
+
+# ----- Linux -----
+
+SYSFS = Path("/sys")  # a test gives its own tree
+PCI_NAMES = (Path("/usr/share/hwdata/pci.ids"), Path("/usr/share/misc/pci.ids"))
+LINUX_VIDEO_NODE = re.compile(r"^/dev/(video\d+)$")
+LINUX_PORT = re.compile(r"^(?P<hub>.+)-port(?P<number>\d+)$")
+NOT_FOR_THE_USER = ("hardwired", "not used")  # `connect_type` of a port that has no socket for the user
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+
+def _linux_instance(name: str) -> str:
+    """The instance of a sysfs device. The `/` at its end makes `1-4/` no part of `1-4.1/`: `usb_tree` finds the hub
+    of a companion port by a part of its link."""
+    return name.lower() + "/"
+
+
+def _linux_camera_instance(path: str | None) -> str | None:
+    """The instance of the USB device of the video node `/dev/videoN`, from sysfs. It opens no node."""
+    match = LINUX_VIDEO_NODE.match(path or "")
+    if not match:
+        return None
+    try:
+        device = (SYSFS / "class" / "video4linux" / match.group(1) / "device").resolve().parent
+    except OSError:
+        return None
+    return _linux_instance(device.name) if (device / "idVendor").exists() else None
+
+
+def _speed_code(speed: str | None) -> tuple[int, bool]:
+    """(the speed code of `Port.speed`, SuperSpeed or faster) of the sysfs `speed` of a device, in Mbit/s."""
+    try:
+        rate = float(speed or "")
+    except ValueError:
+        return 2, False
+    return (0 if rate < 12 else 1 if rate < 480 else 2 if rate < 5000 else 3), rate >= 5000
+
+
+def _pci_name(controller: Path) -> str:
+    """The name of a controller from the PCI ID list of the system, or its PCI IDs, or the name of its folder."""
+    vendor, device = ((_read(controller / name) or "").removeprefix("0x").lower() for name in ("vendor", "device"))
+    if not vendor or not device:
+        return f"USB controller {controller.name}"
+    for source in PCI_NAMES:
+        try:
+            lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        maker = None
+        for line in lines:
+            if line.startswith(vendor + "  "):
+                maker = line[len(vendor):].strip()
+            elif maker is not None and line.startswith("\t" + device + "  "):
+                return f"{maker} {line.strip()[len(device):].strip()}"
+            elif maker is not None and line[:1] not in ("\t", "#", ""):
+                break  # the next vendor: this device has no name in the list
+    return f"USB controller {vendor}:{device}"
+
+
+def _linux_controllers(read_ports: bool = True) -> list[Device]:
+    """Each USB controller from sysfs, with one root hub that holds the ports of each root hub of the controller.
+
+    Linux gives an xHCI controller two root hubs: one for its USB 2 ports and one for its USB 3 ports. The ports get
+    one number space here, the USB 2 ports first, as Windows numbers them. Thus the two halves of one socket are on one
+    hub, and the socket counts one time. A read of sysfs sends no request to a hub or to a camera."""
+    roots: dict[Path, list[Path]] = {}
+    for link in sorted((SYSFS / "bus" / "usb" / "devices").glob("usb[0-9]*"), key=lambda item: int(item.name[3:])):
+        real = link.resolve()
+        roots.setdefault(real.parent, []).append(real)
+    offsets, home = {}, {}
+    for controller in sorted(roots, key=lambda item: item.name):
+        count = 0
+        for root in sorted(roots[controller], key=lambda item: _speed_code(_read(item / "speed"))[0]):
+            offsets[root.name], home[root.name] = count, controller.name
+            count += int(_read(root / "maxchild") or 0)
+    controllers = []
+    for controller in sorted(roots, key=lambda item: item.name):
+        ports, children = [], []
+        for root in sorted(roots[controller], key=lambda item: offsets[item.name]):
+            hub = _linux_device(root, 0, offsets, home, read_ports)
+            ports += hub.ports or []
+            children += hub.children
+        root_hub = Device(instance=_linux_instance(f"{controller.name} root"), name="Root hub", port=0,
+                          ports=ports if read_ports else [], children=children)
+        controllers.append(Device(instance=_linux_instance(controller.name), name=_pci_name(controller), port=0,
+                                  ports=None, children=[root_hub]))
+    return controllers
+
+
+def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str, str], read_ports: bool,
+                  depth: int = 0) -> Device:
+    name = real.name
+    root = name in offsets
+    offset = offsets.get(name, 0)
+    interfaces = [item for item in real.glob(f"{'[0-9]*' if root else name}:*") if item.is_dir()]
+    label = _read(real / "product") or _read(real / "manufacturer") or (
+        f"USB device {_read(real / 'idVendor') or '?'}:{_read(real / 'idProduct') or '?'}")
+    if _read(real / "bDeviceClass") != "09" or depth >= DEPTH_LIMIT:
+        return Device(instance=_linux_instance(name), name=label, port=port, ports=None, instances=[_linux_instance(name)],
+                      camera=any(_read(item / "bInterfaceClass") == "0e" for item in interfaces))
+    prefix = f"{name[3:]}-" if root else f"{name}."
+    below = {int(item.name[len(prefix):]): item for item in real.iterdir()
+             if item.name.startswith(prefix) and item.name[len(prefix):].isdigit() and item.is_dir()}
+    children = [_linux_device(below[number], number + offset, offsets, home, read_ports, depth + 1)
+                for number in sorted(below)]
+    ports = []
+    superspeed_hub = _speed_code(_read(real / "speed"))[1]
+    for number in range(1, int(_read(real / "maxchild") or 0) + 1 if read_ports else 1):
+        folder = next((item / f"{name}-port{number}" for item in interfaces if (item / f"{name}-port{number}").is_dir()),
+                      None)
+        speed, superspeed = _speed_code(_read(below[number] / "speed")) if number in below else (2, False)
+        companion, companion_hub = 0, ""
+        peer = LINUX_PORT.match(os.path.basename(os.readlink(folder / "peer"))) if folder and (
+            folder / "peer").is_symlink() else None
+        if peer:
+            other = peer.group("hub")
+            companion = int(peer.group("number")) + offsets.get(other, 0)
+            # the root hubs of one controller are one hub here; a root hub of another controller is the root hub of
+            # that controller; each other hub has its own link
+            companion_hub = ("" if root and home.get(other) == home[name] else
+                             _linux_instance(f"{home[other]} root") if other in home else _linux_instance(other))
+        ports.append(Port(number=number + offset, status=DEVICE_CONNECTED if number in below else NO_DEVICE, speed=speed,
+                          protocols=USB_300 if superspeed_hub else USB_200, superspeed=superspeed,
+                          user=(_read(folder / "connect_type") if folder else None) not in NOT_FOR_THE_USER,
+                          companion=companion, companion_hub=companion_hub))
+    return Device(instance=_linux_instance(name), name=label, port=port, ports=ports, children=children,
+                  instances=[_linux_instance(name)])

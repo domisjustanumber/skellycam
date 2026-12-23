@@ -2764,7 +2764,7 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 - **The kind of time in a recording** [73SV 5]. The recorder does not write `ts_kind` into a take. A reader cannot
   tell a camera stamp from a driver time. The recorder must write, for each camera of a take, which time
   `sample_ns` holds: `camera`, `driver` or `none`. A camera has one value for each recording. The field is first a
-  draft in skellyspecs that is not pushed. The user reviews that text, and SkellyCam builds against the draft.
+  draft in skellyspecs that is not pushed. The user accepted that text [73SV 5], and SkellyCam builds against it.
 - **The recording proof for a camera with the kind `driver`** [73SV 6]. The proof is T-UNX-137: one recording of
   60 s through the app with the setting on, with each camera that is plugged in but the Razer Kiyo Pro, at
   1280x720 and 30 fps, with the largest set that starts. It passes when no frame is lost that `replaced_count` does
@@ -2773,12 +2773,11 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). The part for a camera
   with no PTS did not run: the rate check refuses the one model with no PTS. A recording stays outside the
   repository until the user says to delete it. The branch of the Linux work merges into the product branch only
-  after this proof [73SV 4]; the user decides whether the proof with five cameras is enough.
-- **The "USB connections" pop-up on Linux** [73SV 8]. Linux gets the pop-up that Windows has
-  (`specs/camera-requests.md` 3.8 on the branch that holds the pop-up; this branch does not hold it yet). Its data
-  comes from sysfs, with no root and no request to a hub or a camera. It can give the reserved bandwidth of each
-  camera and of each bus, and the UI shows that figure only when the data has it. This replaces the decision that
-  the pop-up is for Windows only.
+  after this proof [73SV 4]. The user accepted the proof with five cameras as enough [73SV 6].
+- **The reserved bandwidth in the "USB connections" pop-up** [73SV 8]. Linux has the pop-up that Windows has
+  ([`camera-requests.md`](camera-requests.md#38-the-usb-controller-and-the-usb-connections) 3.8), from sysfs. The
+  pop-up does not give the reserved bandwidth of each camera and of each bus yet. The UI must show that figure only
+  when the data has it.
 - **The order after these** [73SV 10]: the certify turn-on rules, then the UI texts, then the exclusive access and
   the order of a group by USB reservation.
 - **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
@@ -2824,5 +2823,7 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   no measurement runs a mode with fewer than 720 lines or below 30 fps. Each such mode stays [NV].
 - The laptop of the measurements stopped (a hard lockup, no kernel message) one time on 2026-12-22, during a
   measurement of another program on the OV9281: two `v4l2-ctl` processes, one for each node, in seven modes one
-  after the other, up to 640 fps. The cause is not known. The V4L2 source had no camera open at that time. Its later
-  runs of the modes above 30 fps gave no fault.
+  after the other, up to 640 fps. The V4L2 source had no camera open at that time. Its later runs of the modes above
+  30 fps gave no fault. The laptop stopped a second time at 23:48 on that day, with no kernel message. No camera
+  run is known at that time: the last one ended 50 minutes before, and the browser tests of the UI ran. The cause of
+  each stop is not known. Thus the first stop is no proof of a fault of a camera, of `v4l2-ctl` or of a mode.
