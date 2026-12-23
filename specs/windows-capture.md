@@ -2373,7 +2373,7 @@ and each set forces auto exposure.
   `certify-focus` (the two files of the focus step), `certify`, `capture` (with `skellycam/tests/preview`) and
   `rest`. The shard `rest` takes each test file that no other shard names. Each test file is in exactly one shard
   (`tools/tests/test_workflows.py`). The pace step runs on a pull request into `main` or `development` and by hand.
-  It does not run on a push. The shard `rest` checks out skellyspecs for T-REC-37.
+  It does not run on a push. The shard `rest` and the quick tier get skellyspecs for T-REC-37.
 - The time limits [ADR-9NRJ](../decisions/entries/9NRJ-time-limits-of-the-quick-tests-and-the-ci-jobs.md): `test.yml` sets `SKELLYCAM_QUICK_LIMIT_S` to 30. A test
   with no slow marker that takes longer fails the run (`skellycam/tests/conftest.py`). The slow markers are those
   that the quick set leaves out. Each test job has a time limit of 25 minutes.

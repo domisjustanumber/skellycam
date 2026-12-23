@@ -3317,11 +3317,12 @@ Status: built on `dom/shared-ui-package` by the merge of fork PR 4. The user ans
    camera processes. The windows need skellylogs with `LogWindow`; until the pin of `pyproject.toml` moves, the run
    writes no window.
 10. **The templates** [U Q10]. `certify-templates.toml` is at format `skellycertify.templates/1.0.0-alpha.2` and has
-    an entry for each code of skellycam. The CI job "Certify templates" checks out skellyspecs at a pinned commit
-    and runs its checker. [P] The job is marked to drop when the copy script brings the same job.
+    an entry for each code of skellycam. The suite `certify-reports` of
+    `skellycam/tests/take_recorder/test_skellyspecs.py` runs the checker of skellyspecs at the pinned commit
+    ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
 11. **The time of quick** [P]. The two JPEG encode rows need about 4 s, so the budget of quick is 34 s, not 30 s.
 12. **The copy script** [U, 2026-12-14]. SkellyCam copies the shared certify code from FreeMoCap with a copy script.
-    This branch builds only the checks of skellycam (items 3 to 6). Items 2 and 10 are marked to drop when the copy
+    This branch builds only the checks of skellycam (items 3 to 6). Item 2 is marked to drop when the copy
     runs.
 
 ## 4. Level `quick`
