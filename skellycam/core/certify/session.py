@@ -53,6 +53,18 @@ END_ROWS = 3  # 4.5: a gap in the last three rows is in `end_gaps`
 WEDGED = {"hung": "hung", "process-ended": "crashed", "device-removed": "device-removed"}  # code: reason (10.5)
 
 
+def sample_offsets_ms(rows) -> list[float]:
+    """The sorted offsets of `sample_ns` from `arrival_ns`, of the rows of one kind of time (recorder.md 7.8): the kind of
+    most of the rows with a sample time. The rows of unknown kind count as one more kind."""
+    both = sidecar.CAMERA_TIME | sidecar.DRIVER_TIME
+    by_kind = {}
+    for r in rows:
+        if r.sample_ns is not None and r.arrival_ns is not None:
+            kind = r.flags & both
+            by_kind.setdefault(0 if kind == both else kind, []).append((r.sample_ns - r.arrival_ns) / 1e6)
+    return sorted(max(by_kind.values(), key=len, default=[]))
+
+
 class Stopped(Exception):
     """A cancel or the end of the budget: no new check starts (C 2.4)."""
 
@@ -754,8 +766,7 @@ class Session:
         steps = [b - a - 1 for a, b in zip(sfns, sfns[1:])]
         cut = max(0, len(steps) - END_ROWS)
         gaps, end_gaps = sum(steps[:cut]), sum(steps[cut:])
-        offsets = sorted((r.sample_ns - r.arrival_ns) / 1e6 for r, _ in real if r.sample_ns is not None
-                         and r.arrival_ns is not None and r.sample_ns > 0)
+        offsets = sample_offsets_ms(r for r, _ in real)
         numbers = dict(rows=len(rows), missing=len(rows) - len(real), gaps=gaps, replaced=replaced, end_gaps=end_gaps,
                        sample_minus_arrival_p50_ms=round(offsets[len(offsets) // 2], 3) if offsets else None,
                        sample_minus_arrival_p95_ms=round(offsets[min(len(offsets) - 1, len(offsets) * 95 // 100)], 3)

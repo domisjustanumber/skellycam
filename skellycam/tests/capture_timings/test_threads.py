@@ -108,7 +108,7 @@ def test_t_tim_12_the_steps_of_the_writer_thread(monkeypatch, tmp_path):
     assert module.stats(*windows["mkv_mux"]) == dict(n=3, p50_ms=400.0, p95_ms=400.0, max_ms=400.0)
     assert module.stats(*windows["csv_row"]) == dict(n=3, p50_ms=1.0, p95_ms=1.0, max_ms=1.0)
     assert module.stats(*windows["fsync"]) == dict(n=2, p50_ms=2.0, p95_ms=2.0, max_ms=2.0)  # 1 s, then the end
-    assert module.stats(*windows["mkv_close"]) == dict(n=1, p50_ms=7.0, p95_ms=7.0, max_ms=7.0)  # close + 2 lines
+    assert module.stats(*windows["mkv_close"]) == dict(n=1, p50_ms=6.0, p95_ms=6.0, max_ms=6.0)  # close + end line
     assert set(windows) <= set(module.RECORDER_STEPS)
 
 

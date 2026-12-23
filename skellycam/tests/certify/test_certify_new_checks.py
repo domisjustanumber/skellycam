@@ -255,6 +255,30 @@ def windows_host(monkeypatch, os_key):
     return run._host(None)["os"]
 
 
+MS = 1_000_000
+
+
+@pytest.mark.parametrize(("rows", "expected"), [
+    ([(-24, 32), (-25, 32), (-4, 64)], [-25.0, -24.0]),  # two kinds: the kind of most rows with a time
+    ([(-4, 64), (-24, 32), (-5, 64)], [-5.0, -4.0]),
+    ([(-24, 32), (-26, 33), (-25, 40)], [-26.0, -25.0, -24.0]),  # `gap` and `repeat` are not a kind
+    ([(-4, 0), (-6, 1), (-5, 8)], [-6.0, -5.0, -4.0]),  # a file with no kind: each row, as before
+    ([(-4, 0), (-5, 96), (-24, 32)], [-5.0, -4.0]),  # the two bits together are a time of unknown kind
+    ([(None, 0), (None, 0), (-24, 32)], [-24.0]),  # a row with no time is not counted
+    ([(-100, 32), (-105, 32), (-24, 64)], [-105.0, -100.0]),  # a `sample_ns` of 0 or less is a time
+    ([(None, 0)], []), ([], []),
+])
+def test_t_cert_578_the_sample_offsets_of_one_kind(rows, expected):
+    """T-CERT-578 (recorder.md 7.8): the numbers `sample_minus_arrival_p50_ms` and `_p95_ms` of a take use only the
+    rows of one kind of time. A mix of camera times and driver times has no meaning."""
+    from skellycam.core.certify.session import sample_offsets_ms
+    from skellycam.core.take_recorder.sidecar import Row
+
+    made = [Row(k, k, 100 * MS, None if offset is None else (100 + offset) * MS, flags, 0, 1)
+            for k, (offset, flags) in enumerate(rows)]
+    assert sample_offsets_ms(made) == expected
+
+
 def test_the_windows_label_has_the_feature_release(monkeypatch):
     """Format 3.3: `os.label` is the OS as a person reads it and keeps the feature release (format 3.10), from
     `current_os_key` (certify.md 11.2). A missing helper must not leave the label null in silence."""

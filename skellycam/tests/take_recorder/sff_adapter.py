@@ -155,7 +155,8 @@ class TakeWriter:
         frame = self._module.RecorderFrame(
             payload=data, frame_number=k, arrival_ns=host_ns, sample_ns=NO_SAMPLE_NS if sample_ns is None else sample_ns,
             source_frame_number=k if source_frame_number is None else source_frame_number, flags=int(flags),
-            delivered_len=len(data), rotation_cw_deg=0, sample_source="driver")
+            # None: the pinned format has 0 in the bits 5 and 6 of `flags`. A known gap (specs/recorder.md 12.3).
+            delivered_len=len(data), rotation_cw_deg=0, sample_source=None)
         self._writers[index].give(frame)
         self._rows[index] += 1
 

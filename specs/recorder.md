@@ -185,7 +185,7 @@ slots:
 | `flags` | int | The ring flags of the capture check [ring 4, 5.2]. An error bit makes the row `missing` (7.2) [R3, M1]. |
 | `delivered_len` | int | Not written. The capture check already compared it [ring 5.2]. |
 | `rotation_cw_deg` | int | Not written. The take spec holds the rotation; it does not change in a take [D36]. |
-| `sample_source` | str or None | The kind of time of `sample_ns`: `camera` or `driver`; None: not known. The default is None. It gives the line `# sample_time` (6.5) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). |
+| `sample_source` | str or None | The kind of time of `sample_ns`: `camera` or `driver`; None: not known. The default is None. It gives the bits `camera_time` and `driver_time` of the row (7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). |
 
 ### 4.2 Take level (main process)
 
@@ -251,7 +251,7 @@ error = writer.abandon() -> str | None
   times and source frame number (7.3) [M1, M3] [agent 24]. It waits as `give` does.
 - `end` puts the end marker in the queue, with `frame_count`. The writer thread writes each queued
   item, then a `missing` row with a placeholder for each group frame up to `frame_count` (7.6), then
-  closes the MKV, writes the rows that wait (6.3), writes the `# sample_time` and `# end` lines (6.5), forces both files
+  closes the MKV, writes the rows that wait (6.3), writes the `# end` line (6.5), forces both files
   to disk and closes them (5.6) [agent 11]. `end` waits for the put of the end marker (the queue can
   be full) and for the writer thread while the writer makes progress, however slowly. It returns a
   `CameraTakeResult`. When the writer made no progress for the stall limit (counted from the call or
@@ -395,7 +395,7 @@ holds the frame count [agent 5].
 | A block | One `mux` call with `flush_packets=1` and `cluster_size_limit=1` (6.3). The muxer gives block k to the file when block k+1 comes, or at close [M `RU/results/write_throughput/FINDINGS.md` §2.3: 29 of 30 frames on disk with the writer open]. | With the CSV, once a second [SFF-788] |
 | A row | One `write` call on an unbuffered file, with its LF [SFF-744] [agent 8]. Row k is written after block k is in the file (6.3) [agent 7]. | Once a second [SFF-788] |
 | The fsync | `os.fsync` of the MKV descriptor, then of the CSV descriptor, on the writer thread, after a row write, when 1 s or more passed since the last fsync [agent 9]. Never on the camera loop thread. | — |
-| The end of a camera | `end`: the placeholders to the frame count, close the MKV, write the last rows and the footer lines (6.5), fsync both files, close them. | At `end` |
+| The end of a camera | `end`: the placeholders to the frame count, close the MKV, write the last rows and the `# end` line (6.5), fsync both files, close them. | At `end` |
 | Manifest, capture info | Whole-file write (6.8) [SFF-786]. | Each write |
 
 The research measured a flush per row at +1.9 µs p50, and an fsync of two files every 30 frames
@@ -619,21 +619,21 @@ Rows:
 | `frame` | The position: 0 in the first row, +1 in each row [SFF-754]. |
 | `source_frame_number` | `frame.source_frame_number`; empty in a `missing` row with no camera frame [M3, F-1]. |
 | `arrival_ns` | `frame.arrival_ns − take_start_host_ns` [SFF-755]; empty in a `missing` row with no camera frame [M3, F-1]. |
-| `sample_ns` | `frame.sample_ns − take_start_host_ns`, or empty for `NO_SAMPLE_NS` [SFF-755] and for a time of another kind than that of the file (`# sample_time`); empty in a `missing` row with no camera frame. Thus the Media Foundation sample time of [D28] goes into the CSV. |
-| `flags` | 7.1 and 7.2 [SFF-756, F-1]. |
+| `sample_ns` | `frame.sample_ns − take_start_host_ns`, or empty for `NO_SAMPLE_NS` [SFF-755]. The flags of the row give its kind of time (7.8). It is empty in a `missing` row with no camera frame. Thus the Media Foundation sample time of [D28] goes into the CSV. |
+| `flags` | 7.1, 7.2 and 7.8 [SFF-756, F-1]. |
 | `byte_offset`, `byte_size` | The payload of the block of the row: the frame or the placeholder [SFF-757, M3]. Empty only in a `missing` row after the end of a short file [M5, F-2]. |
 | `crc32` | The CRC-32 of the bytes of the row before the comma that comes before it, 8 lowercase hexadecimal characters [SFF-744, SFF-704]. |
 
 - Integers in the form of SFF-701. No field is quoted, and no field holds a comma or a space
   [SFF-741]. UTF-8 with no byte order mark, LF line ends [SFF-700].
-- Example rows: a normal row, a row after two replaced frames (`gap`), a damaged frame (a
-  placeholder with the frame's times), a dead camera (a placeholder, no times), a short file (no
-  block):
+- Example rows of a camera with camera times (7.8): a normal row, a row after two replaced frames
+  (`gap`), a damaged frame (a placeholder with the frame's times), a dead camera (a placeholder, no
+  times), a short file (no block):
 
   ```
-  0,1000,1203311,1180002,0,4127,61234,5b1e0c2a
-  1,1003,1303311,1280002,1,65438,60911,0c41aa07
-  2,1004,1336644,1313335,16,126426,16353,9e01b2c3
+  0,1000,1203311,1180002,32,4127,61234,5b1e0c2a
+  1,1003,1303311,1280002,33,65438,60911,0c41aa07
+  2,1004,1336644,1313335,48,126426,16353,9e01b2c3
   300,,,,16,9480122,16353,77a0f1d2
   301,,,,16,,,3a9c0d11
   ```
@@ -643,7 +643,6 @@ Rows:
 Footer lines [SFF-745]:
 
 ```
-# sample_time source=<camera|driver|none>                                    (only at a normal end)
 # repair cut_bytes=<n> media_cut_bytes=<m> repair_writer=skellycam 2.0.0    (only after 7.4)
 # end rows=<R> gaps=<G> filled=0 missing=<M> encode_skips=0
 ```
@@ -651,13 +650,8 @@ Footer lines [SFF-745]:
 - `rows`, `gaps`, `filled` and `encode_skips` follow SFF-758. `missing` is the number of rows with
   the flag `missing` [M3, F-1] [R3]. It comes before the last key, as SFF-745 requires for a new key
   [review S10].
-- `# sample_time` tells which time the `sample_ns` fields of the file hold (the draft SFF-907 of skellyspecs) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md).
-  A file has one kind: the `sample_source` of its first row with a sample time. A later frame with another kind gets
-  an empty `sample_ns`, and the writer logs one warning for the file. With no row with a sample time, the value is
-  `none`. When the kind of the file is not known, the writer writes no line and logs one warning, and a reader
-  gives `unknown`.
-  A file that ends with no normal end has no such line: `abandon` writes no footer, and the repair of 7.4 adds none.
-  A `# fit` line of step 5b must come after this line.
+- No footer line tells the kind of time of `sample_ns`. The flags of each row tell it (7.8), so it stays when a take
+  has no normal end.
 - No `# fit` and no `# fit_segment` line in 5a [R1]. SFF-775 requires them at a normal end. Step 5b
   adds them. Until then, a reader gives the player time `arrival_ns` and the file warning
   `missing_fit` [SFF-781]. Section 15.4 lists this as a known gap of 5a.
@@ -778,8 +772,10 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 - bit 1 (2) `filled` and bit 2 (4) `encode_skip`: always 0. Step 5a copies no frame [SFF-756]. The
   encoder of step 3b falls back and loses no frame [cap 13.2, T-CAP-64]. Thus skellycam never skips
   a frame for the encoder;
+- bit 5 (32) `camera_time` or bit 6 (64) `driver_time`: the kind of time of `sample_ns` (7.8);
 - 0 in each other bit. The ring flags `DISCONTINUITY` and `DHT_INSERTED` do not go into the CSV
-  [agent 30]. A frame with `DHT_INSERTED` is stored with the inserted DHT [M6].
+  [agent 30]. `DHT_INSERTED` has the value 0x20 in the ring. That is not the bit `camera_time`. A frame with
+  `DHT_INSERTED` is stored with the inserted DHT [M6].
 
 ### 7.2 A damaged frame [R3, M1]
 
@@ -789,7 +785,7 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 - Its block is the placeholder (6.4) [M1]. The damaged bytes are not kept anywhere [R3].
 - Its row has the flag `missing` (bit 4, 16) [M3, F-1]; `source_frame_number`, `arrival_ns` and
   `sample_ns` of the frame; `byte_offset` and `byte_size` of the placeholder block [M3]. The flags
-  `gap` and `repeat` follow 7.1.
+  `gap` and `repeat` follow 7.1. The bit of the kind of time follows 7.8.
 - The last good image is not repeated: the placeholder is black [R3]. Thus U5 goes.
 - The count is the `missing` value of the `# end` line and of the manifest summary [R3, M3].
 
@@ -872,6 +868,41 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 - The container holds no rotation element [SFF-735]. VLC 3.0.24 honours no rotation flag in MKV
   [M `research/skellycam_recording/docs/spec_v0_revival_tracking_sidecars_20261113.md`].
 - A setting change is refused during a take [D36]. Thus the rotation does not change in a take.
+
+### 7.8 The kind of time of `sample_ns`
+
+`sample_ns` holds a time of the camera clock or a time of the capture driver. The flags of each row tell which one
+([ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md)). A row on the disk thus
+keeps its kind when the app or the camera process ends during the take.
+
+| Bit | Name | The writer sets it when `sample_ns` is not empty and `sample_source` (4.1) is |
+|---|---|---|
+| 5 (32) | `camera_time` | `camera`: the time of the frame on the camera clock, converted to the host clock |
+| 6 (64) | `driver_time` | `driver`: the time that the capture driver gives for the frame |
+
+The writer:
+
+- A row with an empty `sample_ns` has neither bit. A `sample_ns` of 0 or less is a time: it can come before the take
+  start.
+- A damaged frame that keeps its `sample_ns` (7.2) has the bit. A `missing` row with no times (7.3, 7.4) has neither.
+- When a row has a `sample_ns` and `sample_source` is None or another value, the writer keeps the time, sets neither
+  bit, and logs one warning for the file.
+- A file can have the two kinds. The writer empties no time for its kind.
+- No row has both bits. The CRC of the row covers the bits. The counts of the `# end` line and of the manifest do not
+  count them.
+- The completion of 7.4 changes no kept row, so the bits stay.
+
+A reader:
+
+- A row with a `sample_ns` and neither bit has a time of unknown kind. Each recording from before 2026-12-23 is so, and
+  also the four recordings of 2026-12-23 that have the old footer line `# sample_time`. A reader ignores that line. A
+  row with both bits is also of unknown kind. A reader refuses no file for these bits.
+- The kind of a file is `none` when no row has a `sample_ns`; `camera` or `driver` when each time has that kind;
+  `unknown` when no time has a known kind; and else `mixed`.
+- A reader must not use the difference between a camera time and a driver time, or a time of unknown kind, as the time
+  between two frames. A camera time is earlier than the driver time of the same frame.
+- A writer that copies a `sample_ns` into another sidecar must copy its bits too.
+- The certify numbers of the sample times use the rows of one kind ([`certify.md`](certify.md) 4.5).
 
 ## 8. The end of a take
 
@@ -1556,7 +1587,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-06 | unit | Give 1,000 frames to a writer whose thread is held, then release it. Track the queue items and the allocations with `tracemalloc`. | Each queue item holds the same object as the frame given (`is`); no allocation of the payload size in `give` [ring 5.7, R10]. |
 | T-REC-07 | unit | Read each CSV header of a take. | Each key of 6.5 in its order with its value; the take keys are equal in each CSV; `clock` is the value of the OS; `audio_count` 0; UTF-8, no byte order mark, LF; the column line of section 8 of the format [SFF-700, SFF-707, SFF-710, SFF-742, SFF-743, SFF-749, SFF-772, SFF-774]. |
 | T-REC-08 | unit | Give frames with known arrival and sample times, frames with `NO_SAMPLE_NS`, and `give_missing` items. | `frame` is 0, 1, 2 …; the times are relative to `take_start_host_ns`; an empty `sample_ns` for `NO_SAMPLE_NS`; empty times and source number for `give_missing`; each integer in the form of SFF-701; no quote; each CRC is correct [SFF-701, SFF-704, SFF-741, SFF-744, SFF-754, SFF-755, M3]. |
-| T-REC-09 | unit | `source_frame_number` sequences: +1, +3, equal, and frames with `DISCONTINUITY` and `DHT_INSERTED`. | `gap` and `repeat` as in 7.1; 0 in the first row; `filled` and `encode_skip` 0; the two ring flags change no flag [SFF-756]. |
+| T-REC-09 | unit | `source_frame_number` sequences: +1, +3, equal, and frames with `DISCONTINUITY` and `DHT_INSERTED`. | `gap` and `repeat` as in 7.1; both 0 in the first row; `filled` and `encode_skip` 0; the two ring flags change no flag; each row with a frame has the bit of its kind of time (7.8) [SFF-756]. |
 | T-REC-10 | unit | During a take, after each `give`, read the CSV and the MKV that are on disk. After the end, read them again. Cases: 1280x720 frames; 320x240 frames of about 2 kB; 640x480 with placeholders. | Each complete row points at a byte range of the MKV that equals the frame given or the placeholder; the values do not change after the close; the last row also [SFF-757 (DT5), review B1, agent 7]. |
 | T-REC-11 | unit | End a take with one gap, two damaged frames and a dead camera. | Each CSV ends with `# end rows= gaps= filled= missing= encode_skips=` in this order with the right counts; no `# fit` line; the manifest summary has the `missing` of each camera [SFF-745, SFF-758, F-1, R1, M3]. |
 | T-REC-12 | unit | Give frames 0 to 99; frames 20 and 21 have `CAPTURE_ERROR`, frame 50 has `NO_SOI_EOI`; repeat with each bit of 0x0F. | Rows 20, 21 and 50 are `missing` rows with the frame's times and the byte fields of a placeholder block; 100 blocks; the damaged bytes are not in the MKV; `missing=3` [R3, M1, M3]. |
@@ -1609,7 +1640,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-57 | - | Retired: the converter is deleted (6.10) [H606]. | - |
 | T-REC-58 | - | Retired: the converter is deleted (6.10) [H606]. | - |
 | T-REC-59 | unit | Open the MKV writer of 6.3 directly, with no camera process. Mux 12 JPEGs of 320x240 below 4 KiB, so that no cluster ends at a keyframe. Read the file on disk after `start_encoding` and after each `mux`. The writer stays open. | After `start_encoding`, the header is on disk. After the `mux` of block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. Without `cluster_size_limit=1` or with `flush_packets` `"0"`, the test fails. Removing `flush_packets` changes no write with PyAV 19.0.2 and libavformat 63.1.102: the default -1 acts as 1 (measured on Windows only; [NV] on each other OS). Thus T-REC-33, with its source-text check, guards the presence of `flush_packets` [[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5, Q1289; review B1, S5]. |
-| T-REC-60 | unit | The line `# sample_time` (6.5): frames of the kind `camera`; `driver`; frames with no sample time, whose first frames wait for a kind; two kinds in one take; a sample time with no kind; the same with rows that wait for the first good frame (6.4); only `missing` rows; `abandon`; a finished file that is cut after the line and then completed (7.4). | `source=camera`, `driver` and `none`; a frame with no `sample_ns` does not change the value. With two kinds, the first kind stays, each time of the other kind is empty, each other field stays, and one warning comes. No line and one warning when no kind is known. `none` for only `missing` rows; no line after `abandon` and after the completion. The line comes directly before `# end`. |
+| T-REC-60 | unit | The kind of time in the flags (7.8). (1) Frames of the kind `camera`; `driver`; frames with no sample time; two kinds in one take; a sample time with no kind or with a wrong kind; each also with rows that wait for the first good frame (6.4). (2) A `sample_ns` of 0 and of -5. (3) The kind beside `gap`, `repeat` and `missing`, damaged frames with and with no time, and frames with `DHT_INSERTED`. (4) `abandon`, and a file that is cut in a row, then the completion (7.4). (5) A child process that ends in the write of a row, and one that is killed; then the completion. (6) A camera with no layout and only damaged frames, to `end` and to `abandon`. (7) A file with the old line `# sample_time`, with and with no `# end` line, then the completion. (8) The stop statistics (8.2) of a take of the kind `camera` and of one of the kind `driver` (`test_take_rate.py`). | (1) Each time stays. Each row with a time of a known kind has the bit of that kind and not the other; each other row has neither. One warning for a file with a time of unknown kind, else none. No line `# sample_time`. (2) The time and its bit are there. (3) The exact flags; 64, not 96, for `driver` with `DHT_INSERTED`; the CRC covers the bits; the counts of `# end` and of the manifest count only `gap` and `missing`. (4), (5) Each complete row on the disk has its bit before the completion. The completion changes no byte of a kept row, and each row that it adds has the flags 16. (6) Each row has the flags 48; `end` adds a row with 16. (7) With no `# end` line, the completion cuts the old line and changes no row; with one, it changes no byte. (8) The same values by hand for both kinds; the damaged row is left out. |
 
 ### 12.3 Conformance check against skellyspecs
 
@@ -1627,6 +1658,10 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   inserts the standard DHT [F-3, ring 5.2]; `data` None gives a frame with `CAPTURE_ERROR` (7.2);
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
+- **A known gap.** SFF-756 of the pinned commit tells a writer to write 0 to the bits 5 and 6 of `flags`, and
+  `test_sft_771_missing_rows_and_placeholder` checks it. The recorder of the app sets these bits (7.8). Thus the adapter
+  gives `sample_source` None, and the bits stay 0 in this test. T-REC-37 does not check the kind of time: T-REC-60
+  does. This ends when the pin moves to a format commit that allows the bits (15.2 item 8).
 - T-REC-37 checks out skellyspecs at commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd` next to
   the repository (`../skellyspecs`, or the folder in `SKELLYSPECS_DIR`) or in CI, exports
   `pyproject.toml` and `recording-files/tests/conformance/`, and runs only the test functions that
@@ -1701,7 +1736,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | Q1123, Q1124 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)) | T-REC-37, T-REC-52 |
 | 8.4 ([ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md)) | T-REC-50, T-REC-51 |
 | Q1289 ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5) | T-REC-59 |
-| Rule 5 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md) ([ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md)) | T-REC-60 |
+| [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | T-REC-60 |
 
 ### 12.5 Format rules to tests
 
@@ -1836,6 +1871,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
    `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished` (21 s) and on
    T-REC-31 (12 s). The control thread that ends a hung camera process itself has its test: T-CAP-302
    (`skellycam/tests/capture/test_hangs.py`).
+8. The bits `camera_time` and `driver_time` (7.8) are not in the pinned format (12.3): SFF-756 tells a writer to write 0
+   there. The draft of skellyspecs must state them, and the user must approve its push. Then the pin of T-REC-37 moves
+   to that commit, and the adapter gives `sample_source` `driver` again.
 
 ### 15.3 Weak points
 
@@ -1856,6 +1894,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
   [R11, C6DE D2]. The data supports 3 s on one NVMe drive only. Nothing measured chooses 10 s.
 - The research numbers come from one machine with one NVMe drive [M `RU/results/EVIDENCE_INDEX.md`
   §1].
+- No source changes the kind of time in an open. The main process refuses a setting change during a take [D36], but the
+  camera loop does not. Thus no real camera is known to give a file with two kinds (7.8). Only tests with a scripted
+  kind make one.
 
 ### 15.4 Contradictions found
 
