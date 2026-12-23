@@ -2890,6 +2890,10 @@ for word.
   - The raw extension-unit call `UVCIOC_CTRL_QUERY` has no priority check (4.13.1 item 5).
   - A camera process that hangs keeps the lock until the main process ends it.
   - A tool of this repository that sets a control from a second handle gets `EBUSY` while the app has the camera open.
+  - Two SkellyCams that start at the same time: one can own the buffers of the metadata node while the other gets the
+    lock. The camera then runs with the kind `driver`, and `ts_kind_reason` shows it.
+  - A device with one VideoStreaming interface and two capture nodes in one chain: the second node gets `camera-in-use`
+    while the first runs. No measured camera has this form.
 - **The warning with no lock** (4.13.1 item 8) [YJ9T 4]: a change within one step of the exposure scale is not seen. A
   change and its change back within 1 s are not seen. A camera that changes a manual value by itself, for example after a
   slow set, gives a false warning.
