@@ -86,7 +86,7 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         shutdown_task = getattr(app.state, "shutdown_task", None)
         if shutdown_task is not None:
             await shutdown_task
-        # 22.3 item 7: a check that runs ends first, so certify puts back the camera controls before the close
+        # specs/certify.md 22.3 item 7: a check that runs is killed first; its cameras restore by themselves
         await certify_checks.stop(checks_task)
         await close_camera_groups_before_exit()
 

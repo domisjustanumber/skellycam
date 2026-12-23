@@ -4025,7 +4025,7 @@ Ctrl-C (9.3.1 rule 1). The camera processes see the dead server after 10 s, and 
 when no control call is stuck (cap 11.5.4). Certify gives no report.
 
 The caller dies in a window: `_watch_caller` sets the kill flag and ends the session child at once with `os._exit(3)`
-(9.3.2 rule 4, not built: today it closes the group first, at most `CALLER_GONE_CLOSE_S`, 15 s). The camera process
+(9.3.2 rule 4). The camera process
 sees the flag, and its close restores the "before" state, auto focus on, because the step writes only to such a camera.
 A race remains: step 5 can send its live change just before the death. This is harmless: both write auto focus on.
 
@@ -4540,8 +4540,8 @@ Quick: section 4.7. Full: section 16.
     process ends at its heartbeat limit, about 10 s after the crash, and holds the camera until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
 - Ctrl+C in a console reaches each process of the console. 9.3.1 gives the rules (rule 9: a caller with no handler).
 - The session child ends when its caller dies: it sets the kill flag and ends at once, and each camera process
-  restores its camera in its own close (9.3.2 rule 4, not built: today it closes the group first, within 15 s). Each wait of the child for its caller has a time limit. The caller stops the
-  session child also when the progress callable or the cancel object raises an exception that is not an
+  restores its camera in its own close (9.3.2 rule 4). Each wait of the child for its caller has a time
+  limit. The caller stops the session child also when the progress callable or the cancel object raises an exception that is not an
   `Exception`.
 
 #### 9.3.1 Ctrl-C and the child processes of a run [BRH4]
@@ -4707,9 +4707,9 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     15 s. A normal start takes about 2 s. The bound leaves
     out the collect of an ended child (at most 1 s for each stop and each phase G child, about 9 s at 8 cameras) and
     a process that is stuck in a driver call (9.3). A cancel by the person in the running app does not use that
-    constant: `CheckManager.refresh()` polls the end of the job with no limit. By 9.3.2 (not built) an exit of the app and
-    a death of the backend do not wait at all [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. Until that is built, `CheckJob.end` and `_end_orphan` kill the camera
-    processes after that wait, and a camera process that this kill ends gets no restore.
+    constant: `CheckManager.refresh()` polls the end of the job with no limit. An exit of the app and a death
+    of the backend do not wait at all (9.3.2) [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. Only `CheckJob.end()`
+    uses the constant: the end of a job that gave its result.
     Request: the skellyspecs contract 2.4 ("It must kill the child process of that check with its process
     tree", and "the running check ... `not-run` `cancelled`") must allow this wait.
 11. **Linux and macOS.** Rules 1 to 10 apply with `SIGINT` only; the platform has no `SIGBREAK`. `SIGQUIT` (Ctrl-\)
@@ -4798,9 +4798,9 @@ in that thread.
 
 #### 9.3.2 The close of the app during a check [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]
 
-**Status: a design. It is not built.** The rules replace the wait of the app at its exit (9.3.1 rule 10, 22.3 item 7).
+**Status: built on 2026-12-23.** No real camera ran it yet [NV]. The rules replace the wait of the app at its exit.
 Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
-its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-594. The user
+its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597. The user
 decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
 
 1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls the new `CheckJob.kill()`. It makes
@@ -4810,7 +4810,9 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    - In each other part no process holds a camera. It kills the main process and its tree [P].
    - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P].
 2. **The app does not wait for the cameras [U].** The one wait is `KILL_JOIN_SECONDS` (1 s) at most, for the end of the
-   killed main process [P]: a kill takes some milliseconds, and the wait also collects the process. `end_check()` calls only
+   killed main process [P]: a kill takes some milliseconds, and the wait also collects the process. When the OS does not
+   end it in that time, the close logs one line and goes on. It makes no `terminate_gracefully()` (up to 8 s), and
+   `WorkerRegistry.forget()` takes the process out of the wait of `shutdown_all()`. `end_check()` calls only
    `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
    shows no box and adds nothing to its kill timer. The property stays, because FreeMoCap reads it.
    The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [P]. After
@@ -4831,20 +4833,26 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    - **Each camera process ends by itself.** Its loop reads `should_continue`: the flag of the group, the kill flag and the
      heartbeat (10 s). Its close restores the controls. The death of the session child does not change these values. On
      Windows the memory lives while one process maps it. On Linux and macOS each process has its own descriptor of the
-     file [NV: read in CPython 3.13, not run]. The one lock that a camera process shares with the session child has a
-     limit (`FRAME_LOCK_WAIT_S`, 0.5 s).
+     file [NV: read in CPython 3.13, not run]. **No flag of the close has a lock**: a
+     process that ends hard in a read of a flag with a lock keeps the lock for ever, and the next write blocks. This
+     applies to the kill flag of the session child, the two flags of `CheckJob`, the flags of the group and of each
+     camera, and the heartbeat. These locks stay: the last frame of a take (`FRAME_LOCK_WAIT_S`, at most 0.5 s at a
+     close) and the JSON arrays of `CameraStatus` (0.5 s, unix 4.10); `CheckJob.cancel`, an `Event`, which a close does
+     not touch; and on Linux and macOS the write lock of each queue of the group. The feeder thread of a camera process
+     can wait for that lock at its exit, after the restore [NV].
    - **A camera process that is still in its start opens no camera.** The loop reads `should_continue` just before
      `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
      in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
      read before the open must include the heartbeat.
 5. **No other child stays behind [P].** The new `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
-   for the death of the parent process, then `after_s`, then it calls `os._exit(1)`. In a process with no parent
+   for the death of the parent process, then `after_s`, then while an optional `busy()` is true, then it calls
+   `os._exit(1)`. In a process with no parent
    (`multiprocessing.parent_process()` is `None`) it does nothing and starts no thread.
 
    | Child | What ends it when the main process is gone |
    |---|---|
    | Session child | Rule 4, at once |
-   | Camera processes | The kill flag, then their own close. After the close of the camera, the process lives up to 1 s longer (`DIAGNOSTICS_FLUSH_S`): nobody reads its last diagnostics. A hang in a bounded call ends the process (cap 6.6). A hang in a call with no limit (OpenCV) has no end, as after a kill of the server |
+   | Camera processes | The kill flag, then their own close. After the close of the camera, the process lives up to 1 s longer (`DIAGNOSTICS_FLUSH_S`): nobody reads its last diagnostics. A hang in a bounded call ends the process (cap 6.6). A call of OpenCV has no limit, so the camera process of the OpenCV source calls `end_with_caller(OPENCV_HANG_LIMIT_S)` (14 s). That source restores nothing, so a hard end loses no control. A source that restores gets no such limit |
    | Phase G child | It restores its camera and ends by itself; `end_with_caller(RECHECK_CRASH_LIMIT_S)` (20 s) ends a hang |
    | OpenCV probe child | The closed halt pipe halts it (9.3); `end_with_caller(GRACE_S)` (14 s) ends a hang. Its send ignores an `OSError`: a broken pipe must not skip the restore |
    | Each child of `bounded.in_child`: detection, Quick Sync, JPEG rate, H.264 encode, stream and decode | `_child_entry` calls `end_with_caller(CHILD_GRACE_S)` (5 s), so that a mode read can end. The detection child sends a message before each camera, so the broken pipe ends it between two cameras. It changes no control |
@@ -4852,6 +4860,9 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    | Children of the other parts of FreeMoCap | The tree kill of rule 1. They open no camera |
 
    `_child_entry` is also the start of the detection child of the server. That child then ends with the server too.
+   The limit of the OpenCV source also applies after a hard end of the server. There a take can still save. `busy()` is
+   true while the camera process has an open writer that made progress in the last 15 s (`RECORDING_SAVE_LIMIT_S`,
+   recorder 5.3 item 4), so the limit never cuts a take that saves.
 6. **What stays after the kill.**
 
    | Thing | After the kill |
@@ -4866,9 +4877,13 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    | The shared memory of the frame ring | Freed with the last process that maps it (Windows); by the `resource_tracker` [NV] (Linux, macOS) |
    | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7) |
 
-7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon timer. After
-   `WORK_QUIET_S` (60 s) it calls the new `run.delete_old_work_folders()` with the recording folder of the app.
-   - It takes `certify.lock` with no wait. When a run holds the lock, it deletes nothing: that run does it (9.5).
+7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon thread. After
+   `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app.
+   - It takes `certify.lock` with no wait, and only when it has a folder to delete. A run that starts while the pass
+     holds the lock gets `cameras-busy`. When a run holds the lock, the pass deletes nothing.
+   - While a marked folder is left, it makes a new pass each 60 s, at most `WORK_PASSES` (60) passes, so one hour. A
+     folder can be too young, a run can hold the lock, or a file can stay open. When a pass leaves no marked folder,
+     the thread ends.
    - A folder in which a file or a folder changed in the last `WORK_QUIET_S` stays: a camera process of a killed run can
      still end its take there. The limit is longer than the longest open (15 s), the heartbeat limit (10 s) and the
      stall limit of a take (15 s) together. The start of a run uses the same rule.
@@ -5087,15 +5102,14 @@ package:
   child comes before the delete, and it also ends the camera processes that the caller did not see (9.3). Certify
   does not retry the delete [U Q1218].
 - At the start, certify deletes earlier `skellycam-certify-*` folders that hold the marker file
-  `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7, not
-  built).
+  `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7).
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
   skellycam base folder for its whole time. A second run is refused as in 9.7, with `cameras-busy`, and makes no
   work folder. The OS frees the lock when the process ends. Another error of the lock file refuses the run with
   the class name of the error.
 - The work folder can outlive a caller that died. It then holds the take, which is a recording of real frames.
   The next run in the same recording folder deletes it (it has the marker file). The server of the app also deletes
-  it after its next start (9.3.2 rule 7, not built).
+  it after its next start (9.3.2 rule 7).
 - The log files: today the session child gives its camera processes the log folder `logs` in the work folder
   (`SKELLYLOGS_LOG_DIR`), unless the caller set that folder, and the session child itself writes no log file.
   The folder `certify_logs/` of [U Q559] was not built: the log windows of 3.10 item 9 replace it (3.5.11). There
@@ -7075,10 +7089,13 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-588 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_with_caller(1.0)` in a child that hangs; the targets of the phase G child and of the OpenCV probe child; a process with no parent. | The child ends 1 s to 4 s after the kill of its caller. The targets give 20 s and 14 s before they load their work. With no parent no thread starts. |
 | T-CERT-589 | 3 OS, fakes (`alone`) [9.3.2 rules 1, 4 and 6; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md), [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The main process is killed (a) in an open of 9 s, (b) in the take, (c) when the camera process just started. | The session child ends within 3 s. (a), (b): the camera process ends by itself, and its close restored the camera. (c): the camera is not opened, or it is restored. No process of the check is left. |
 | T-CERT-590 | 3 OS, unit [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `_watch_caller` with a dead caller and a manager with an open group. | It sets the kill flag, then it calls `os._exit(3)`. It makes no call of the manager. |
-| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; a file that does not go; `certify_checks.start()` with the wait set to 0. | Only the old marked folder goes, and none while the lock is held. The marker stays when a file stays, and the next pass deletes the folder. The start of the server makes one pass. |
+| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; no folder that is old enough; a file that does not go; `certify_checks.start()` with the wait set to 0 and passes that leave a folder never, two times and always. | Only the old marked folder goes, and none while the lock is held. With nothing to delete the pass does not take the lock. The marker stays when a file stays, and the next pass deletes the folder. The server makes 1, 3 and 60 passes. |
 | T-CERT-592 | 3 OS, unit [9.3.2 rule 5, 10.8; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The OpenCV probe child whose send raises `BrokenPipeError` from a sweep row, a chosen row or a tick `alive` on. | The probe restores the exposure and closes the source one time. |
 | T-CERT-593 | 3 OS, no camera [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The end of the lifespan while a `refresh()` runs a long device list after a crash. | `asyncio.run()` returns in 3 s. |
 | T-CERT-594 | 3 OS, unit [9.3.2 rule 4, cap 9.1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The loop of a camera process before its open: with the kill flag set, and with a heartbeat of 0. | `source.open` is not called. |
+| T-CERT-595 | 3 OS, unit [9.3.2 rule 4, unix 4.10; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The kill flag that `session_in_child` makes, the two flags of `CheckJob.create`, the flags of `CameraStatus` and the heartbeat. | None has a lock (`get_lock`). |
+| T-CERT-596 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` and then `shutdown_all()` with a main process that stays alive after the kill. | Both return within 2 s in total, and the run is cleared. |
+| T-CERT-597 | 3 OS, unit [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The camera process of the OpenCV source, of Media Foundation and of a source factory; a take with no progress and one that saves; `end_with_caller` with `busy()`. | Only the OpenCV source gets the limit of 14 s. `busy()` is true only while the writer makes progress, and the process ends after it. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7241,8 +7258,7 @@ summary item); item 16 (the commit, the tree state and the schema 1.7.0 are writ
    product does not restore it (`camera_loop.py`, `close(restore=not self.failed ...)`). In quick,
    question 4 of ADR-X8XE replaces this rule when it is built (8.3).
 5. The session child keeps its parent handle before it clears the mark. A thread waits on the
-   caller. At the death of the caller, it sets the kill flag and ends (9.3.2 rule 4,
-   not built: today it closes the group first, within 15 s).
+   caller. At the death of the caller, it sets the kill flag and ends (9.3.2 rule 4).
    The wait for an answer has a limit of 1 s in a loop. The caller stops the child in a `finally`,
    also after a `BaseException` from the progress callable (9.3).
 6. A time-out ends the main process of the child, waits up to `GRACE_S`, then kills the rest. The end of the
@@ -7593,8 +7609,7 @@ example `modified-tree` in a source checkout, does not change the code.
    The fix was its own camera-safety lane (`dom/certify-ctrlc`), with a design review and mutation runs. It merged
    before the command [U Q1351].
 5. Another signal, for example `SIGTERM`, keeps its default action. The session child then sees that its caller
-   ended. It sets the kill flag and ends, and each camera process restores its camera (9.3.2 rule 4, not built: today it
-   closes the group first, within 15 s).
+   ended. It sets the kill flag and ends, and each camera process restores its camera (9.3.2 rule 4).
 
 ### 21.6 A server on the same system has the cameras open
 
@@ -7750,15 +7765,14 @@ parts only inside its functions, because each process imports it, also the spawn
 4. `holds()` gives one hold for each open group (`cameras`, or `recording` during a take), the hold `detect` while
    a Detect runs, and each claim of the check manager that is not listed yet.
 5. The lifespan makes the check manager only when the app has a worker registry. It starts the outbox retry of the
-   relay and a refresh loop. The loop calls `refresh()` each 0.5 s, in a daemon thread (9.3.2 rule 2, not built: today
-   in the thread pool of the event loop). When `refresh()` raises, the loop logs the error
+   relay and a refresh loop. The loop calls `refresh()` each 0.5 s, in a daemon thread (9.3.2 rule 2). When `refresh()` raises, the loop logs the error
    and goes on. It does not set the kill flag: a fault of the certify status must not stop the camera app.
 6. The `app_state` message of the websocket holds `certification`: the shared state of the check manager, or `null`
    before the first status read and when the server has no check manager. Each change sends a new snapshot. When the
    read of the state raises, `certification` is `null` and the error is logged one time. The camera state of the same
    message still goes out.
 7. `end_check()` calls `shutdown()` of the check manager, which kills the check (9.3.2) [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. It makes no cancel and
-   does not wait for the cameras (not built: today it cancels and waits `CAMERA_CANCEL_GRACE_SECONDS`). While the kill
+   does not wait for the cameras (9.3.2 rule 2). While the kill
    runs, the admission refuses a camera start. The lifespan end and `/shutdown` call `end_check()` before they close
    the camera groups and before they set the kill flag. `end_check()` never raises: it logs an error of each step, so
    the camera close always runs.

@@ -34,25 +34,19 @@ WINDOW_REASONS = ("crashed", "timed-out", "hung", "bad-output")  # 3.5.11: a `no
 # (up to 10 s), one stall read (2 s) and the restore and close of the Kiyo Pro (up to 1.3 s, measured 2026-12-16)
 GRACE_S = 14.0
 ACK_POLL_S = 1.0  # the session child looks for a dead caller at least this often
-CALLER_GONE_CLOSE_S = 15.0  # the session child closes its group within this time after its caller died
 FOCUS_RESTORE_LIMIT_S = 23.0  # 5.4.1: a stop cause in a window of the auto focus step waits at most this long
 FOCUS_STEP_S = 120.0  # 5.4.1, 9.3: the time limit of the session grows by this for each camera of the step
 # 9.3: the product closes the camera processes one after the other: a join of 3 s, a terminate and 3 s, a kill and 2 s
 CLOSE_BASE_S, CLOSE_PER_CAMERA_S = 5.0, 8.0
 
 
-def _watch_caller(parent, kill, manager, loop_box) -> None:
-    """2.1: the session child must not outlive its caller. On the death of the caller: set the kill flag (each camera
-    loop ends and its close restores the camera), close the group within a limit, and end the child."""
+def _watch_caller(parent, kill) -> None:
+    """9.3.2 rule 4: the session child ends at once when its caller dies. Each camera process sees the kill flag, and its
+    own close restores the camera. No close here: a close terminates a camera process that is still in its open."""
     from multiprocessing.connection import wait
 
     wait([parent.sentinel])
-    logger.warning("certify: the caller of the session ended; the session closes its cameras and ends")
     kill.value = True
-    loop = loop_box.get("loop")
-    if loop is not None and loop.is_running():
-        with contextlib.suppress(Exception):
-            asyncio.run_coroutine_threadsafe(manager.close_all_camera_groups(), loop).result(CALLER_GONE_CLOSE_S)
     os._exit(3)
 
 
@@ -152,14 +146,14 @@ def session_in_child(events, acks, units, work, level, unix, source_factory) -> 
     error = None
     registry = None
     try:
-        kill = multiprocessing.Value("b", False)
+        # No lock: a camera process that ends hard in a read would keep it, and `_watch_caller` could not set the flag
+        kill = multiprocessing.Value("b", False, lock=False)
         registry = WorkerRegistry(global_kill_flag=kill, worker_mode=WorkerMode.PROCESS)
         registry.start_heartbeat()
         manager = CameraGroupManager(global_kill_flag=kill, worker_registry=registry, source_factory=source_factory)
         manager.detected_cameras = {unit.camera_id: unit.device for unit in units}
-        loop_box = {}
         if parent is not None:
-            threading.Thread(target=_watch_caller, args=(parent, kill, manager, loop_box), name="certify caller watch",
+            threading.Thread(target=_watch_caller, args=(parent, kill), name="certify caller watch",
                              daemon=True).start()
 
         def begin(name):
@@ -182,7 +176,6 @@ def session_in_child(events, acks, units, work, level, unix, source_factory) -> 
             events.put(("done", result))
 
         async def main():
-            loop_box["loop"] = asyncio.get_running_loop()
             with window.capture() if window is not None else contextlib.nullcontext():
                 await run_session(manager, units, work, level, unix, begin, done,
                                   lambda kind, value: events.put(("fact", (kind, value))), time.sleep)

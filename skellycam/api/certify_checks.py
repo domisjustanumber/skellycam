@@ -5,19 +5,19 @@ The `CheckManager` is the shared one of `skellycam/certify_app`; this module is 
 import asyncio
 import contextlib
 import logging
+import threading
 import time
 from dataclasses import dataclass
 
 from fastapi import FastAPI
 
-from skellycam.certify_app.quick_check import CAMERA_CANCEL_GRACE_SECONDS, CheckManager
+from skellycam.certify_app.quick_check import CheckManager
 from skellycam.certify_app.state import PipelineHold, to_plain
 from skellycam.core.camera_group.camera_group_manager import CameraGroupManager, get_or_create_camera_group_manager
 
 logger = logging.getLogger(__name__)
 
 REFRESH_SECONDS = 0.5  # as FreeMoCap: the dialog follows the progress of a check at this rate
-END_POLL_SECONDS = 0.2
 HOLD_TEXTS = {"cameras": "the live view (press Close all cameras to turn it off)",  # the labels of the SkellyCam UI
               "recording": "a recording (press Stop Recording first)"}
 
@@ -57,7 +57,21 @@ def start(app: FastAPI) -> SkellyCamCheckManager:
     # With no relay address certify is off, so the pop-up stays off too.
     manager.camera_group_manager.ask_unchecked = reporting_enabled()
     start_outbox_retry()
+    _delete_old_work_folders_later()
     return manager
+
+
+def _delete_old_work_folders_later() -> None:
+    """specs/certify.md 9.3.2 rule 7: a close of the app during a check leaves the work folder with its camera images."""
+    from skellycam.certify_app.app import certify_folder
+
+    def passes():
+        from skellycam.core.certify import run
+        for _ in range(run.WORK_PASSES):
+            time.sleep(run.WORK_QUIET_S)
+            if not run.delete_old_work_folders(certify_folder()):
+                return
+    threading.Thread(target=passes, name="certify work folders", daemon=True).start()
 
 
 def holds() -> tuple[PipelineHold, ...]:
@@ -93,13 +107,35 @@ def certification_state() -> dict | None:
     return plain
 
 
+async def _in_daemon_thread(call) -> None:
+    """`asyncio.to_thread` with a daemon thread: `asyncio.run()` waits for each thread of the pool, and a refresh after a
+    crash can run a device list for 20 s (specs/certify.md 9.3.2 rule 2)."""
+    loop = asyncio.get_running_loop()
+    done = loop.create_future()
+
+    def give(error):
+        if not done.done():
+            done.set_exception(error) if error is not None else done.set_result(None)
+
+    def work():
+        error = None
+        try:
+            call()
+        except Exception as caught:
+            error = caught
+        with contextlib.suppress(RuntimeError):  # the loop ended: nobody waits
+            loop.call_soon_threadsafe(give, error)
+    threading.Thread(target=work, name="certify refresh", daemon=True).start()
+    await done
+
+
 async def refresh_loop(global_kill_flag) -> None:
     """Refresh the check manager until the kill flag is set. A failed pass is logged, and the next pass tries again:
     a fault of the certify status must not stop the camera app (unlike FreeMoCap's loop, which sets the flag)."""
     last_error = None
     while not global_kill_flag.value:
         try:
-            await asyncio.to_thread(check_manager().refresh)
+            await _in_daemon_thread(check_manager().refresh)
             last_error = None
         except Exception as error:
             if repr(error) != last_error:  # one log line for an error that repeats
@@ -109,21 +145,10 @@ async def refresh_loop(global_kill_flag) -> None:
 
 
 async def end_check() -> None:
-    """Cancel a running check, wait until its job ended, then shut the manager down. `shutdown()` alone clears the run
-    before the child ends, so a camera start would pass the admission while the child still holds the cameras."""
+    """Kill a running check (specs/certify.md 9.3.2)."""
     manager = _manager
     if manager is None:
         return
-    try:
-        if manager.running:
-            manager.cancel()
-            deadline = time.monotonic() + CAMERA_CANCEL_GRACE_SECONDS
-            while manager.running and time.monotonic() < deadline:
-                await asyncio.to_thread(manager.refresh)
-                if manager.running:
-                    await asyncio.sleep(END_POLL_SECONDS)
-    except Exception:  # the exit goes on: the shutdown below still ends the job
-        logger.exception("The certify check could not be ended in order")
     try:  # it never raises: the ordered camera close comes after it
         await asyncio.to_thread(manager.shutdown)
     except Exception:

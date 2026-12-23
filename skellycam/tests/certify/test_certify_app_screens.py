@@ -388,7 +388,8 @@ def test_t_cert_345_a_camera_start_is_refused_until_the_check_ended(monkeypatch,
     result = []
     ended = threading.Event()
     job = SimpleNamespace(cancel=threading.Event(), packages={}, cancelled={}, drain_progress=lambda: None,
-                          poll_result=lambda: None, is_alive=True, cameras=True, kill=lambda: ended.wait(10), record={},
+                          poll_result=lambda: None, is_alive=True, cameras=True, record={},
+                          kill=lambda: (ended.wait(10), setattr(job, "is_alive", False)),
                           pair=None, level="quick", progress_received=0, worker=SimpleNamespace(exitcode=None))
     with installed(make_manager(cameras)) as manager, skellycam_app(cameras) as client:
         manager.refresh()  # the first status read: before it each start gets `start-check-required`

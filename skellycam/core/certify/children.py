@@ -30,7 +30,9 @@ def _recheck_child(source_factory, camera_id, index, base, before, sender) -> No
     touched no camera: `not-restored`."""
     _ignore_ctrl_c()
     try:
+        from skellycam.core.camera.capture import bounded
         from skellycam.core.certify import phase_g
+        bounded.end_with_caller(phase_g.RECHECK_CRASH_LIMIT_S)
         work = phase_g.recheck_in_child(source_factory, camera_id, index, base, before)
     except BaseException:
         sender.send("not-restored")
@@ -46,5 +48,7 @@ def _recheck_child(source_factory, camera_id, index, base, before, sender) -> No
 def _opencv_child(factory, camera_id, index, base, kind, backend, sender, halt) -> None:
     """The probe child of one camera of the OpenCV block (10.8). `halt`: the read end of the halt pipe (9.3)."""
     _ignore_ctrl_c()
-    from skellycam.core.certify import opencv_block
+    from skellycam.core.camera.capture import bounded
+    from skellycam.core.certify import opencv_block, session_host
+    bounded.end_with_caller(session_host.GRACE_S)
     opencv_block.opencv_in_child(factory, camera_id, index, base, kind, backend, sender, halt)

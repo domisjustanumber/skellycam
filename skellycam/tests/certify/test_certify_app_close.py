@@ -1,4 +1,4 @@
-"""T-CERT-582 to T-CERT-594: the quick close of the app during a check (specs/certify.md 9.3.2, ADR-DH4A, ADR-T66A).
+"""T-CERT-582 to T-CERT-597: the quick close of the app during a check (specs/certify.md 9.3.2, ADR-DH4A, ADR-T66A).
 
 Fakes only, no real camera. The main process of a check is a real process of `CheckJob`. Its child stands for the
 session child: it sees the death of the main process and then needs a moment to restore the cameras.
@@ -23,7 +23,7 @@ from skellycam.certify_app.quick_check import CheckJob, CheckManager
 from skellycam.certify_app.state import CertificationPair, CertificationRun
 from skellycam.core.camera.capture import bounded
 from skellycam.core.certify import children, opencv_block, opencv_rate, phase_g, run, session_host
-from skellycam.core.ipc.process_management.managed_worker import WorkerMode
+from skellycam.core.ipc.process_management.managed_worker import ManagedWorker, WorkerMode
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 from skellycam.tests.certify.ctrl_c_child import Fakes, RecordingSource
 from skellycam.tests.certify.test_certify import good, paths
@@ -179,7 +179,7 @@ def _calls_in_child(folder):
 
 
 def test_t_cert_587_a_bounded_child_ends_at_the_death_of_its_caller(tmp_path):
-    """T-CERT-587 (rule 4): the caller of `bounded.in_child` is killed. Its child, which sends no message and so never
+    """T-CERT-587 (rule 5): the caller of `bounded.in_child` is killed. Its child, which sends no message and so never
     sees the closed pipe, ends too. It keeps some seconds first, so that a mode read can end."""
     caller = multiprocessing.Process(target=_calls_in_child, args=(str(tmp_path),))
     caller.start()
@@ -206,7 +206,7 @@ def _starts_a_child(folder):
 
 
 def test_t_cert_588_a_child_with_a_camera_gets_a_limit_at_the_death_of_its_caller(monkeypatch, tmp_path):
-    """T-CERT-588 (rule 4): a child that hangs ends the given time after the death of its caller, and not before. The
+    """T-CERT-588 (rule 5): a child that hangs ends the given time after the death of its caller, and not before. The
     phase G child and the OpenCV probe child set that limit before they load their work."""
     caller = multiprocessing.Process(target=_starts_a_child, args=(str(tmp_path),))
     caller.start()
@@ -362,10 +362,19 @@ def test_t_cert_591_old_work_folders_go_after_the_start_of_the_server(monkeypatc
     os.utime(fresh / "take" / "video.mp4")  # a camera process wrote now
     with contextlib.ExitStack() as stack:
         assert run._run_lock(checks, stack) is None
-        run.delete_old_work_folders(recordings, checks)
+        assert run.delete_old_work_folders(recordings, checks) is True, "the pass says that nothing is left"
         assert old.exists(), "a folder went while a run holds the lock"
-    run.delete_old_work_folders(recordings, checks)
+    # `fresh` is left: the next pass takes it when it is old
+    assert run.delete_old_work_folders(recordings, checks) is True
     assert (old.exists(), fresh.exists(), mine.exists()) == (False, True, True)
+    # with no old folder the pass does not take the lock: a check that starts then would get `cameras-busy`
+    with monkeypatch.context() as patch:
+        patch.setattr(run, "_run_lock", lambda *args: pytest.fail("the pass took the lock with nothing to delete"))
+        assert run.delete_old_work_folders(recordings, checks) is True
+    for path in [*fresh.rglob("*"), fresh]:
+        os.utime(path, (0, 0))
+    assert run.delete_old_work_folders(recordings, checks) is False
+    assert (fresh.exists(), mine.exists()) == (False, True)
 
     # a file that does not go: the marker stays, so the next pass finds the folder again
     stuck = _work_folder(recordings, "stuck")
@@ -379,13 +388,15 @@ def test_t_cert_591_old_work_folders_go_after_the_start_of_the_server(monkeypatc
     assert not stuck.exists()
 
 
-def test_t_cert_591_the_start_of_the_server_makes_one_pass(monkeypatch, tmp_path, logging_runtime):
-    """T-CERT-591 (rule 7): `certify_checks.start()` starts the pass on the recording folder of the app."""
+@pytest.mark.parametrize("left, passes", [((False,), 1), ((True, True, False), 3), ((True,) * 99, 60)])
+def test_t_cert_591_the_server_makes_passes_until_no_folder_is_left(monkeypatch, tmp_path, logging_runtime, left, passes):
+    """T-CERT-591 (rule 7): `certify_checks.start()` starts the passes on the recording folder of the app. A folder that
+    is too young, or a run that holds the lock, gets another pass, at most `WORK_PASSES`."""
     from skellycam.api import certify_checks
     values_env(monkeypatch, tmp_path)
-    passes = []
+    folders, answers = [], iter(left)
     monkeypatch.setattr(run, "WORK_QUIET_S", 0.0)
-    monkeypatch.setattr(run, "delete_old_work_folders", lambda folder: passes.append(Path(folder)))
+    monkeypatch.setattr(run, "delete_old_work_folders", lambda folder: folders.append(Path(folder)) or next(answers))
     monkeypatch.setattr(certify_checks, "get_or_create_camera_group_manager", lambda app: stand_in_cameras())
     flag = multiprocessing.Value("b", False, lock=False)
     app = FastAPI()
@@ -393,8 +404,9 @@ def test_t_cert_591_the_start_of_the_server_makes_one_pass(monkeypatch, tmp_path
     app.state.worker_registry = WorkerRegistry(global_kill_flag=flag, worker_mode=WorkerMode.THREAD)
     try:
         certify_checks.start(app)
-        _until(lambda: passes, 10, "pass over the work folders")
-        assert passes == [tmp_path / "certify"]
+        _until(lambda: len(folders) >= passes, 10, "pass over the work folders")
+        time.sleep(0.2)
+        assert folders == [tmp_path / "certify"] * passes
     finally:
         certify_checks.set_check_manager(None)
 
@@ -475,3 +487,102 @@ def test_t_cert_594_a_camera_process_opens_no_camera_after_the_stop(monkeypatch,
     loop.source, loop.started, loop.ring_writer = None, False, None
     loop.run()
     assert opens == []
+
+
+def test_t_cert_595_no_flag_of_the_close_has_a_lock(monkeypatch, tmp_path):
+    """T-CERT-595 (rule 4; unix 4.10): a process that ends hard while it reads a flag with a lock keeps the lock for ever,
+    and the next write of the flag blocks: then no camera process sees the close."""
+    import skellylogs
+
+    from skellycam.core.camera_group.camera_status import CameraStatus
+    from skellycam.core.ipc.process_management import worker_registry
+    registry = WorkerRegistry(global_kill_flag=multiprocessing.Value("b", False, lock=False),
+                              worker_mode=WorkerMode.PROCESS)
+    job = CheckJob.create(pair=None, level="quick", target=_job, options={}, worker_registry=registry,
+                          global_kill_flag=registry._global_kill_flag)
+    status = CameraStatus()
+    flags = dict(self_flag=job.shutdown_self_flag, owner_flag=job.owner_shutdown_flag, should_close=status.should_close,
+                 closing=status.closing, heartbeat=registry.heartbeat_timestamp)
+
+    def made(*, global_kill_flag, worker_mode):
+        flags["kill"] = global_kill_flag
+        raise RuntimeError("the test has the flag")
+    monkeypatch.setattr(worker_registry, "WorkerRegistry", made)
+    monkeypatch.setattr(skellylogs, "configure_logging", lambda *args, **options: None)
+    monkeypatch.setattr(session_host, "_native_capture", lambda factory: None)
+    monkeypatch.setenv("SKELLYLOGS_LOG_DIR", str(tmp_path))
+    ends = []
+    session_host.session_in_child(SimpleNamespace(put=ends.append), None, [], str(tmp_path), "quick", False, None)
+    assert ends == [("end", "RuntimeError")]
+    assert "kill" in flags and [name for name, flag in flags.items() if hasattr(flag, "get_lock")] == []
+
+
+class _DoesNotDie(ManagedWorker):
+    """A main process that the OS does not end at the kill, for example in a driver call."""
+    pid, exitcode = 1, None
+
+    def start(self): ...
+
+    def is_alive(self):
+        return True
+
+    def join(self, timeout=None):
+        time.sleep(timeout)
+
+    def terminate(self): ...
+
+    def kill(self): ...
+
+
+def test_t_cert_596_a_main_process_that_does_not_die_does_not_hold_the_close():
+    """T-CERT-596 (rule 2): the kill does not end the main process at once. The close waits `KILL_JOIN_SECONDS` (1 s),
+    not also the 3 s, 3 s and 2 s of `terminate_gracefully()`, and the end of the server does not wait for it again."""
+    flag = multiprocessing.Value("b", False, lock=False)
+    registry = WorkerRegistry(global_kill_flag=flag, worker_mode=WorkerMode.PROCESS)
+    worker = _DoesNotDie(name="stuck check", shutdown_flag=flag)
+    registry._workers.append(worker)
+    job = CheckJob(shutdown_self_flag=flag, worker=worker, progress_subscription=multiprocessing.Queue(),
+                   result_subscription=multiprocessing.Queue(), cancel=multiprocessing.Event())
+    manager = CheckManager(global_kill_flag=flag, worker_registry=registry, job=job,
+                           run=CertificationRun(level="quick", seconds_estimate=1))
+
+    def closes():
+        manager.shutdown()
+        registry.shutdown_all()
+    closing = threading.Thread(target=closes, daemon=True)
+    closing.start()
+    closing.join(2.0)
+    assert not closing.is_alive(), "the close took longer than 2 s"
+    assert manager.run is None
+
+
+def test_t_cert_597_a_hung_opencv_camera_gets_a_limit_at_the_death_of_its_caller(monkeypatch):
+    """T-CERT-597 (rule 5): the camera process of the OpenCV source, which restores nothing, sets a limit; a source that
+    restores sets none. A take that still saves goes first; a writer with no progress for 15 s is stuck."""
+    from skellycam.core.camera import camera_worker
+    limits = []
+    monkeypatch.setattr(bounded, "end_with_caller", lambda after_s, busy=None: limits.append((after_s, busy)))
+    status = SimpleNamespace(recording_in_progress=SimpleNamespace(value=False),
+                             writer_progress_at=SimpleNamespace(value=0.0))
+    monkeypatch.setattr(camera_worker, "select_capture_source", lambda: "media_foundation")
+    camera_worker._limit_a_hung_opencv_call(None, status)
+    monkeypatch.setattr(camera_worker, "select_capture_source", lambda: "opencv")
+    camera_worker._limit_a_hung_opencv_call(lambda config: None, status)  # a source of the caller, for example a fake
+    assert limits == []
+    camera_worker._limit_a_hung_opencv_call(None, status)
+    (after_s, busy), = limits
+    assert after_s == session_host.GRACE_S and not busy()
+    status.recording_in_progress.value = True
+    assert not busy(), "a writer with no progress is stuck"
+    status.writer_progress_at.value = time.monotonic()
+    assert busy()
+
+
+def test_t_cert_597_the_limit_waits_while_a_take_saves(monkeypatch):
+    """T-CERT-597 (rule 5): `end_with_caller` ends the process only when `busy()` is false."""
+    ended, looks = threading.Event(), iter([True, True, False])
+    seen = []
+    monkeypatch.setattr(multiprocessing, "parent_process", lambda: SimpleNamespace(join=lambda: None))
+    monkeypatch.setattr(bounded.os, "_exit", lambda code: ended.set())
+    bounded.end_with_caller(0.0, lambda: seen.append(1) or next(looks))
+    assert ended.wait(10) and len(seen) == 3
