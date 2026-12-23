@@ -1,8 +1,8 @@
 """The template file `certify-templates.toml` (failure-text.md of skellyspecs) against `skellycam/REASON_CODES.md` and
 `specs/certify-checks.yaml`. No camera, no network, and no import of skellyspecs.
 
-The CI job "Certify templates" of `.github/workflows/doc-checks.yml` runs the checker of skellyspecs on the file. That
-checker checks the form and the text rules. These tests check that the file agrees with the files of this repository.
+The suite `certify-reports` of `skellycam/tests/take_recorder/test_skellyspecs.py` runs the checker of skellyspecs on
+the file. That checker checks the form and the text rules. These tests check that the file agrees with the files of this repository.
 """
 
 import re

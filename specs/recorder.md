@@ -1617,14 +1617,12 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   inserts the standard DHT [F-3, ring 5.2]; `data` None gives a frame with `CAPTURE_ERROR` (7.2);
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
-- T-REC-37 checks out skellyspecs at commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd` next to
-  the repository (`../skellyspecs`, or the folder in `SKELLYSPECS_DIR`) or in CI, exports
-  `pyproject.toml` and `recording-files/tests/conformance/`, and runs only the test functions that
-  use the fixture `writer` and not `reader`. It also checks that each checkout of `test.yml` and `recorder.yml` is
-  `domisjustanumber/skellyspecs` at the same commit. Before 2026-11-21, the commit was
-  `d67679ada704caf55c64c2e279081d317205f354`; from 2026-11-21 to 2026-11-23, it was `c1028ef`; from
-  2026-11-23 to 2026-12-02, it was `24949df6c22093336c30b279c396ef593648de1e` of the repository under
-  its old name `skellyfileformat`.
+- T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the `commit` of
+  that suite in `pyproject.toml`, and only the test functions that use the fixture `writer`
+  and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
+  `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds the rows of
+  the table below that are not a pass.
 - The expected results are written by hand here, each with its reason [review S9]. They are not taken
   from a run. A result that differs is a failure of T-REC-37:
 
@@ -1654,7 +1652,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   | `test_sft_735_capture_info_json` | fail | audio (5b) |
   | `test_sft_766_writer_part` | fail | it records audio (5b) |
 
-- When the pinned format commit changes, this table changes in the same commit as the new pin.
+- When the pinned format commit changes, this table and `sff_expected.toml` change in the same commit as the new pin.
   The limit of a format commit that is only on the machine of the user ended on 2026-11-23 ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 
 ### 12.4 Decision to tests

@@ -277,3 +277,33 @@ runtime-evaluated-decorators = [
     "dataclasses.dataclass",
 ]
 exempt-modules = ["typing", "typing_extensions"]
+
+# The conformance suites of skellyspecs that skellycam runs (implementer-guide.md of skellyspecs). `commit` is the default pin.
+[tool.skellyspecs]
+repository = "https://github.com/domisjustanumber/skellyspecs"
+commit = "1e971bf9a5eb1920d55557f20016cc67285690be"
+
+# T-REC-37 (specs/recorder.md section 12.3): the tests of the writer.
+[[tool.skellyspecs.suite]]
+name = "recording-files"
+path = "recording-files/tests/conformance"
+adapter = "skellycam.tests.take_recorder.sff_adapter"
+expected = "skellycam/tests/take_recorder/sff_expected.toml"
+pytest_args = ["-p", "skellycam.tests.take_recorder.sff_select"]
+commit = "cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd"  # until the writer gives the one version string of skellyspecs ADR-P3HY
+
+[[tool.skellyspecs.suite]]
+name = "certify-reports"
+path = "certify-reports/tests/conformance"
+adapter = "skellycam.tests.certify.skellyspecs_adapter"
+
+# No declaration of recording-files: the writer gives the old fields `format_version` 2.0 and `format_prerelease`.
+[[tool.skellyspecs.format]]
+id = "certify-reports"
+writes = "1.13.0-alpha.3"
+written_in = ["skellycam/core/certify/run.py", "skellycam/certify_app/report_file.py"]
+
+[[tool.skellyspecs.format]]
+id = "certify-templates"
+writes = "1.0.0-alpha.2"
+written_in = ["certify-templates.toml"]
