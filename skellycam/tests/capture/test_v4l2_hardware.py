@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from skellycam.tests.capture.capture_hardware import HardwareApp, record_result
+from skellycam.tests.capture.capture_hardware import HardwareApp, hold_in_each_detection, record_result
 from skellycam.tests.capture.capture_session import CaptureApp, take_files, take_rows, take_warnings
 
 pytestmark = [pytest.mark.camera_hardware,
@@ -44,9 +44,7 @@ def hold_cameras(monkeypatch) -> frozenset:
         return frozenset()
     held = frozenset(camera.camera_id for camera in detect.scan(V4L2System(), probe=False).cameras
                      if any(part in camera.name.lower() for part in HELD))
-    real = detect.detect_v4l2_cameras
-    monkeypatch.setattr(detect, "detect_v4l2_cameras",
-                        lambda **options: real(**{**options, "hold": frozenset(options.get("hold", ())) | held}))
+    hold_in_each_detection(monkeypatch, held)
     return held
 
 

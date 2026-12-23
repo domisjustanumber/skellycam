@@ -67,6 +67,16 @@ def label_of(camera):
     return "generic" if camera.get("vendor_id") is not None and not camera.get("virtual") else None
 
 
+def hold_in_each_detection(monkeypatch, held: frozenset) -> None:
+    """Linux: each detection of this process gets the `camera_id`s of `held` in its `hold`: it opens neither their
+    capture node nor their metadata node."""
+    from skellycam.core.camera.capture.v4l2 import detect
+
+    real = detect.detect_v4l2_cameras
+    monkeypatch.setattr(detect, "detect_v4l2_cameras",
+                        lambda **options: real(**{**options, "hold": frozenset(options.get("hold", ())) | held}))
+
+
 class HardwareApp(CaptureApp):
     """`CaptureApp` with the real source of section 14.2 and the real detection."""
 
