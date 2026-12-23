@@ -1,9 +1,10 @@
 """The USB tree (specs/camera-requests.md 3.8): the controller of a camera, the boxes of the pop-up and its endpoint:
-T-REQ-255 to T-REQ-257, and T-REQ-267 and T-REQ-268 for Linux. The trees are made here, so each test runs on each system and reads
-no hub. The Linux tests read a sysfs tree that they make in a temporary folder.
+T-REQ-255 to T-REQ-257, and T-REQ-267 and T-REQ-268 for Linux. The trees are made here, so each test reads no hub, and
+each test runs on each system but the tests with `MADE_SYSFS`. Those make a sysfs tree in a temporary folder.
 """
 
 import os
+import sys
 
 import pytest
 
@@ -142,6 +143,7 @@ def test_t_req_257_the_endpoint_of_the_tree(monkeypatch, tmp_path):
 # ----- Linux (T-REQ-267) -----
 
 PCI = "devices/pci0000:00/0000:00:14.0"
+MADE_SYSFS = pytest.mark.skipif(sys.platform == "win32", reason="a sysfs name holds a colon, which a Windows path cannot hold")
 
 
 def usb_device(root, folder, speed="480", product=None, hub_ports=0, interfaces=("0e",), **files):
@@ -219,6 +221,7 @@ def laptop(monkeypatch, tmp_path):
 PATHS = {"A": "/dev/video0", "B": "/dev/video2", "C": "/dev/video4", "D": "/dev/video9", "E": None}
 
 
+@MADE_SYSFS
 def test_t_req_267_the_controller_and_the_pc_port_of_each_camera_on_linux(laptop):
     """3.8: the USB 3 ports of a controller count after its USB 2 ports. A camera behind a hub has the port of the
     hub. A node that sysfs does not have, and a camera with no path, have no controller."""
@@ -228,6 +231,7 @@ def test_t_req_267_the_controller_and_the_pc_port_of_each_camera_on_linux(laptop
         "A": (1, name, 1), "B": (1, name, 4), "C": (1, name, 9)}
 
 
+@MADE_SYSFS
 def test_t_req_267_the_boxes_of_the_tree_on_linux(laptop):
     """3.8: one tree for each controller. The two root hubs of a controller are one hub, so a socket with two free
     halves counts one time, as "USB 2/3". A port that is hardwired or not used does not count."""
@@ -248,6 +252,7 @@ def test_t_req_267_the_boxes_of_the_tree_on_linux(laptop):
     assert not any(box.problem for box in boxes + boxes[1].children)
 
 
+@MADE_SYSFS
 def test_t_req_267_a_second_controller_and_names_on_linux(laptop, monkeypatch):
     """A controller with no name in the PCI ID list has its PCI IDs as its name. A controller that is no PCI device
     has the name of its folder. The controllers are in the order of their folder names."""
@@ -269,6 +274,7 @@ def test_t_req_267_a_second_controller_and_names_on_linux(laptop, monkeypatch):
     assert tree.controllers_of(PATHS)["A"].number == 2
 
 
+@MADE_SYSFS
 def test_t_req_267_no_ports_for_the_detection_and_no_tree_after_an_error_on_linux(laptop, monkeypatch):
     """`read_ports` False gives the devices with no port, as on Windows. An error gives an empty list."""
     hub = tree.usb_controllers(read_ports=False)[0].children[0]
@@ -297,6 +303,7 @@ def camera(root, name):
     return next((root / "devices").rglob(name))
 
 
+@MADE_SYSFS
 def test_t_req_268_the_reservation_of_a_camera_from_sysfs(laptop):
     """The present value follows `bAlternateSetting`. The domain is the device on the PC port."""
     folder = camera(laptop, "1-4.3")
@@ -314,6 +321,7 @@ def test_t_req_268_the_reservation_of_a_camera_from_sysfs(laptop):
     assert (device_reservation(folder).now, device_reservation(folder).largest) == (36_864_000, 36_864_000)
 
 
+@MADE_SYSFS
 @pytest.mark.parametrize("damage", [
     lambda folder: (folder / "descriptors").unlink(),
     lambda folder: (folder / "descriptors").write_bytes(b""),
@@ -333,6 +341,7 @@ def test_t_req_268_a_camera_that_cannot_be_read_has_no_figure(laptop, damage):
     assert boxes["Camera A"].bandwidth is not None
 
 
+@MADE_SYSFS
 def test_t_req_268_the_figures_of_the_tree(laptop):
     """The device on a PC port has the limit of its link. A hub there has the sums of its cameras."""
     stream(camera(laptop, "1-1"), USB2, 0)
@@ -363,6 +372,7 @@ def test_t_req_268_the_figures_of_the_tree(laptop):
         "Camera C": (655_360_000, 3_145_728_000, 3_600_000_000)}
 
 
+@MADE_SYSFS
 def test_t_req_268_the_detection_reads_no_descriptors(laptop, monkeypatch):
     monkeypatch.setattr(tree, "device_reservation", lambda folder: 1 / 0)
     assert tree.controllers_of(PATHS)["A"].port == 1
