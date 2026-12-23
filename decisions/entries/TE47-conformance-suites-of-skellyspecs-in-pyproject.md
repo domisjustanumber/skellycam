@@ -31,9 +31,14 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
 
 ## Evidence
 
-The suites ran on the program at `1d2c3c1c2`, Windows, Python 3.13.18. At `cf6dcc23`, the results of the
-recording suite were the table of `specs/recorder.md` 12.3. At `1e971bf9`,
-`test_sft_771_missing_rows_and_placeholder` fails, because of the version fields of item 5.
+One run of each suite on Windows, Python 3.13.18, with `tools/run_conformance.py --project` of skellyspecs. The
+tests came from the working tree of skellyspecs on 2026-12-23: the commit `1e971bf9` and changes with no commit.
+
+- Suite `recording-files`, the recorder at `728f3db30` with the old version fields: one difference from
+  `sff_expected.toml`, `test_sft_771_missing_rows_and_placeholder` fails.
+- Suite `recording-files`, the recorder at `72a3aede6` with the version of item 5: 9 pass, 20 fail and 5 skip, each
+  as `sff_expected.toml` expects.
+- Suite `certify-reports`: 1 pass. The check of the declarations of item 5: no fault.
 
 ## Open work
 
