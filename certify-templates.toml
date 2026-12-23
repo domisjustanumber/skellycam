@@ -604,7 +604,7 @@ results = ["fail"]
 text = "an earlier camera process still holds the camera"
 summary = "An earlier camera process of {package} still holds {item_name} on {os_name}."
 affects.all = "This failure occurs with {item_name} on {os_name}."
-fix.none = "Close FreeMoCap and SkellyCam. Then run the check again. If the failure stays, restart the computer."
+fix.none = "Close FreeMoCap and SkellyCam, then run the check again. If the failure stays, restart the computer."
 
 [codes.start-method-fork]
 meaning = "The start method of the process is `fork`, so skellycam did not start the camera process."
