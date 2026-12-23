@@ -4878,7 +4878,8 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7) |
 
 7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon thread. After
-   `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app.
+   `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app. `api` imports no certify code, so the
+   thread runs `certify_values.sweep_work_folders()`.
    - It takes `certify.lock` with no wait, and only when it has a folder to delete. A run that starts while the pass
      holds the lock gets `cameras-busy`. When a run holds the lock, the pass deletes nothing.
    - While a marked folder is left, it makes a new pass each 60 s, at most `WORK_PASSES` (60) passes, so one hour. A

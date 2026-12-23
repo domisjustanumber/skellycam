@@ -402,6 +402,14 @@ def delete_old_work_folders(recording_folder, checks_path=None) -> bool:
     return bool(_marked(root))
 
 
+def sweep_work_folders(recording_folder) -> None:
+    """9.3.2 rule 7: the passes of the server, until no marked folder is left."""
+    for _ in range(WORK_PASSES):
+        time.sleep(WORK_QUIET_S)
+        if not delete_old_work_folders(recording_folder):
+            return
+
+
 def _checks_path(checks_path) -> Path:
     if checks_path is None:
         from skellycam.system.default_paths import get_default_skellycam_base_folder_path

@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import logging
 import threading
-import time
 from dataclasses import dataclass
 
 from fastapi import FastAPI
@@ -64,14 +63,8 @@ def start(app: FastAPI) -> SkellyCamCheckManager:
 def _delete_old_work_folders_later() -> None:
     """specs/certify.md 9.3.2 rule 7: a close of the app during a check leaves the work folder with its camera images."""
     from skellycam.certify_app.app import certify_folder
-
-    def passes():
-        from skellycam.core.certify import run
-        for _ in range(run.WORK_PASSES):
-            time.sleep(run.WORK_QUIET_S)
-            if not run.delete_old_work_folders(certify_folder()):
-                return
-    threading.Thread(target=passes, name="certify work folders", daemon=True).start()
+    from skellycam.certify_values import sweep_work_folders
+    threading.Thread(target=sweep_work_folders, args=(certify_folder(),), name="certify work folders", daemon=True).start()
 
 
 def holds() -> tuple[PipelineHold, ...]:
