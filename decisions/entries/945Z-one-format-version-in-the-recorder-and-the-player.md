@@ -27,5 +27,6 @@ This entry carries out
 ## Consequences
 
 - The player refuses a take that skellycam recorded before this change. Its media files do not change.
-- FreeMoCap writes `format_version` `2.0` into the sidecar of an annotated video. The player refuses that copy
-  until FreeMoCap writes the new text.
+- FreeMoCap writes `format_version` `2.0` into the sidecar of an annotated video. The player does not open
+  annotated videos yet (`specs/player.md` 4.5). When it does, it refuses that sidecar until FreeMoCap writes the
+  new text.
