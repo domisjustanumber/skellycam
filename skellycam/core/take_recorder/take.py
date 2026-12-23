@@ -21,7 +21,8 @@ from skellycam.core.take_recorder.stop_stats import stop_response_fields
 logger = logging.getLogger(__name__)
 
 CLOCKS = {"win32": "windows_qpc", "linux": "linux_monotonic", "darwin": "macos_uptime_raw"}  # SFF-772
-RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10)),
+                  *(f"{p}{i}" for p in ("COM", "LPT") for i in "¹²³")}  # SFF-715
 
 
 @dataclass(frozen=True, kw_only=True)

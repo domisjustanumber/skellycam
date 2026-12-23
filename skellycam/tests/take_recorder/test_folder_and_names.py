@@ -25,7 +25,7 @@ def test_t_rec_01_exact_files_of_the_take_folder(tmp_path, runs):
 
 
 BAD_NAMES = ["", "a" * 129, ".", "a.b", *[f"a{c}b" for c in '/\\:*?"<>|'], "a\x01b", "a\x7fb", " a",
-             "CON", "con", "com1", "LPT9", "nul", "Aux"]
+             "CON", "con", "com1", "LPT9", "nul", "Aux", "com¹"]
 
 
 @pytest.mark.parametrize("name", BAD_NAMES, ids=lambda n: repr(n)[:20])
