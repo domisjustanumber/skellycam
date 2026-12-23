@@ -87,7 +87,7 @@ def variant_payloads():
 def test_t_rec_05_block_payloads_are_the_bytes_given(tmp_path, runs):
     """T-REC-05 [SFF-734, SFF-737, M6]: the payload of each block is byte-equal to the payload given
     (SHA-256 of each), also with the DHT that the capture check inserted. The `DHT_INSERTED` frame is
-    a normal row (7.1)."""
+    a normal row (7.1): its flags hold only the kind of time, 64 and not 96 (`DHT_INSERTED` is 0x20) (7.8)."""
     frame_flag, _ = ring_flags()
     payloads = variant_payloads()
     assert payloads[-1][1] & frame_flag.DHT_INSERTED
@@ -101,7 +101,7 @@ def test_t_rec_05_block_payloads_are_the_bytes_given(tmp_path, runs):
         stored = ebml.payloads(run.mkv(camera_id))
         assert [hashlib.sha256(p).hexdigest() for p in stored] == [hashlib.sha256(p).hexdigest() for p, _ in payloads]
         rows = sidecar_check.read(run.csv(camera_id)).rows
-        assert [r.flags for r in rows] == [0] * len(payloads)
+        assert [r.flags for r in rows] == [sidecar_check.DRIVER_TIME] * len(payloads)
 
 
 def check_offsets(mkv_bytes, rows, given, placeholder_check):

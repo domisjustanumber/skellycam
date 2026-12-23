@@ -231,6 +231,26 @@ export const PLANS: Record<string, () => TakePlan> = {
         return p;
     },
 
+    // the kind of time of `sample_ns` (specs/recorder.md 7.8): camera 0 has camera times (32), camera 1 driver times
+    // (64), camera 2 both kinds, one row with the two bits (96) and a damaged frame that keeps its times (48), and
+    // camera 3 camera times with one gap (33)
+    time_kind_flags: () => {
+        const p = defaultTake('time_kind_flags');
+        const kinds = [() => FLAG.camera_time, () => FLAG.driver_time,
+            (k: number) => (k % 2 ? FLAG.driver_time : FLAG.camera_time), () => FLAG.camera_time];
+        for (const [i, kind] of kinds.entries()) {
+            camByIndex(p, i).rows.forEach((r, k) => {
+                r.sample = r.arrival! - 24_000_000n;
+                r.flags = kind(k);
+            });
+        }
+        const c2 = camByIndex(p, 2);
+        c2.rows[20].flags = FLAG.camera_time | FLAG.driver_time;
+        markMissing(c2, 40, 40, true);
+        camByIndex(p, 3).rows[30].flags = FLAG.camera_time | FLAG.gap;
+        return p;
+    },
+
     block_offset_wrong: () => {
         const p = defaultTake('block_offset_wrong');
         camByIndex(p, 1).rows[30].offsetDelta = 1;

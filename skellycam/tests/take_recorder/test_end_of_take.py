@@ -57,8 +57,9 @@ def check_short_pair(run, camera_id, frame_count, payload_of):
     for row, block in zip(with_bytes, mkv.blocks, strict=True):
         assert (row.byte_offset, row.byte_size) == (block.payload_offset, block.payload_size)
         assert data[block.payload_offset:block.payload_offset + block.payload_size] == payload_of(row.frame)
+        assert row.sample_ns is not None and row.time_kind == sidecar_check.DRIVER_TIME, "the mark of a kept row (7.8)"
     for row in sidecar.rows[n:]:
-        assert row.missing and row.byte_offset is None and row.byte_size is None
+        assert row.flags == sidecar_check.MISSING and row.byte_offset is None and row.byte_size is None
         assert (row.source_frame_number, row.arrival_ns, row.sample_ns) == (None, None, None)
     assert sidecar.footer_words() == ["repair", "end"]
     repair = sidecar.footer[0][1]
@@ -72,7 +73,7 @@ def check_finished_pair(run, camera_id, frame_count):
     sidecar = sidecar_check.read(run.csv(camera_id))
     mkv = ebml.walk_file(run.mkv(camera_id))
     assert len(sidecar.rows) == frame_count and len(mkv.blocks) == frame_count
-    assert sidecar.footer_words() == ["sample_time", "end"] and mkv.has_cues, "a normal end with its index"
+    assert sidecar.footer_words() == ["end"] and mkv.has_cues, "a normal end with its index"
     assert all(r.byte_offset is not None for r in sidecar.rows)
     return sidecar
 

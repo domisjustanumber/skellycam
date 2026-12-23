@@ -150,7 +150,8 @@ def run_writer(config):
                 arrival = time.perf_counter_ns()
                 frame = module.RecorderFrame(payload=payload, frame_number=k, arrival_ns=arrival,
                                              sample_ns=arrival - 500_000, source_frame_number=1000 + k,
-                                             flags=0, delivered_len=len(payload), rotation_cw_deg=0, sample_source="driver")
+                                             flags=0, delivered_len=len(payload), rotation_cw_deg=0,
+                                             sample_source=command.get("sample_source", "driver"))
                 started = time.monotonic()
                 try:
                     writer.give(frame)

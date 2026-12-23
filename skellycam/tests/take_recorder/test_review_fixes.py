@@ -109,7 +109,7 @@ def test_item_2_one_camera_fault_does_not_stop_the_others(tmp_path, runs):
     assert manifest["state"] == "finished"
     errors = warnings_of(manifest, "take_error")
     assert [w["camera_key"] for w in errors] == [camera_key("0a1b")]
-    assert sidecar_check.read(run.csv("ff00")).footer_words() == ["sample_time", "end"]
+    assert sidecar_check.read(run.csv("ff00")).footer_words() == ["end"]
     assert summary.stop_response["number_of_cameras"] == 2
 
 

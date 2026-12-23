@@ -19,6 +19,8 @@ COLUMNS = ("frame", "source_frame_number", "arrival_ns", "sample_ns", "flags", "
 END_KEYS = ("rows", "gaps", "filled", "missing", "encode_skips")
 
 GAP, FILLED, ENCODE_SKIP, REPEAT, MISSING = 1, 2, 4, 8, 16
+CAMERA_TIME, DRIVER_TIME = 32, 64  # the kind of time of `sample_ns` (7.8)
+TIME_KINDS = {"camera": CAMERA_TIME, "driver": DRIVER_TIME}
 
 INTEGER = re.compile(rb"-?(0|[1-9][0-9]*)")
 CRC = re.compile(rb"[0-9a-f]{8}")
@@ -40,6 +42,11 @@ class Row:
     @property
     def missing(self):
         return bool(self.flags & MISSING)
+
+    @property
+    def time_kind(self):
+        """The bits of the kind of time (7.8): 0, CAMERA_TIME, DRIVER_TIME or both."""
+        return self.flags & (CAMERA_TIME | DRIVER_TIME)
 
 
 @dataclass
@@ -164,9 +171,10 @@ def read(path):
         return parse(handle.read())
 
 
-def expected_flags(previous_sfn, sfn, missing):
-    """The flags of a row from 7.1 and 7.2: gap, repeat and missing."""
-    flags = MISSING if missing else 0
+def expected_flags(previous_sfn, sfn, missing, kind=None):
+    """The flags of a row from 7.1, 7.2 and 7.8: gap, repeat, missing and the kind of time. `kind` is the kind of
+    the `sample_ns` of the row; None for a row with no `sample_ns` or with a time of unknown kind."""
+    flags = (MISSING if missing else 0) | (0 if kind is None else TIME_KINDS[kind])
     if previous_sfn is not None and sfn is not None:
         if sfn == previous_sfn:
             flags |= REPEAT

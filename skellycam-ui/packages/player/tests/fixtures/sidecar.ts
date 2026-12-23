@@ -10,7 +10,7 @@ export const HEADER_KEYS = [
 
 export const COLUMNS = ['frame', 'source_frame_number', 'arrival_ns', 'sample_ns', 'flags', 'byte_offset', 'byte_size', 'crc32'];
 
-export const FLAG = {gap: 1, filled: 2, encode_skip: 4, repeat: 8, missing: 16} as const;
+export const FLAG = {gap: 1, filled: 2, encode_skip: 4, repeat: 8, missing: 16, camera_time: 32, driver_time: 64} as const;
 
 export function crcHex(text: string): string {
     return (crc32(Buffer.from(text, 'utf8')) >>> 0).toString(16).padStart(8, '0');
