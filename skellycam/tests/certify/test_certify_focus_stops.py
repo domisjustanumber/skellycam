@@ -123,7 +123,8 @@ def no_over_budget(report):
 def cancel_bound(cameras, grace=False):
     """9.3: a cancel returns in about 1 s plus 6.5 s (phase G) for each touched camera; a held cause adds at most
     `FOCUS_RESTORE_LIMIT_S` and the close limit; then the exit wait. Only a hold that reaches its limit (`grace`) adds
-    the wait of the camera processes, `GRACE_S`. 5 s of margin for a loaded machine."""
+    the wait of the camera processes, `GRACE_S`. 5 s of margin for a loaded machine. The 15 s start limit of a phase G
+    child (9.3.1 rule 7.4) is not in it: a start takes about 2 s."""
     return (1.0 + 6.5 * cameras + session_host.FOCUS_RESTORE_LIMIT_S + session_host.CLOSE_BASE_S
             + session_host.CLOSE_PER_CAMERA_S * cameras + processes.EXIT_LIMIT_S + 5.0
             + (session_host.GRACE_S if grace else 0.0))
@@ -131,7 +132,7 @@ def cancel_bound(cameras, grace=False):
 
 def crash_bound(cameras):
     """9.3: after a crash or a time-out, the wait of the camera processes, 20 s for each camera in phase G, and two exit
-    waits; 5 s of margin."""
+    waits; 5 s of margin, with no start limit, as in `cancel_bound`."""
     return session_host.GRACE_S + phase_g.RECHECK_CRASH_LIMIT_S * cameras + 2 * processes.EXIT_LIMIT_S + 5.0
 
 
@@ -562,14 +563,14 @@ class _ExitCode:
             _winapi.CloseHandle(self.handle)
 
 
-@pytest.mark.alone  # Q1584: the close limit plus 2 s of real time
+@pytest.mark.alone  # Q1584: the end of the session child within 5 s of real time
 @pytest.mark.parametrize("where", ["step-4", "held-write"])
 def test_t_cert_277_the_caller_dies_in_the_step(tmp_path, where):
     """T-CERT-277: the caller dies 1.5 s after the answer `True` to the `begin` of `control:autofocus` (step 4), or
-    0.5 s into the write that waits 2 s. The session child closes its group and ends within 15 s; the fake log has the
+    0.5 s into the write that waits 2 s. The session child ends within 5 s (9.3.2 rule 4: at once); the fake log has the
     restore set `auto=True` after the death. Held write: the fake logs the write after the death (the hold); the
     session makes no step 5 (the kill flag is set), so the
-    restore of the close of `_watch_caller` is the one `"auto"` set, and the child ends with exit code 3 (Windows
+    restore of the close of the camera process is the one `"auto"` set, and the child ends with exit code 3 (Windows
     only: on POSIX the test process cannot read the exit code of a process that is not its child)."""
     held = dict(live_set_delays=HELD) if where == "held-write" else {}
     factory, logs = fakes(tmp_path, 1, **held)
@@ -595,7 +596,7 @@ def test_t_cert_277_the_caller_dies_in_the_step(tmp_path, where):
         while _same(session) and time.time() < info["died"] + 30:
             time.sleep(0.1)
         ended = time.time() - info["died"]
-        assert ended < session_host.CALLER_GONE_CLOSE_S + 2.0, f"the session child ended {ended:.1f} s after the death"
+        assert ended < 5.0, f"the session child ended {ended:.1f} s after the death"
         code = exit_code.get(5.0)
         deadline = time.monotonic() + 30
         while (left := [k for k in info["kids"] if _same(k)]) and time.monotonic() < deadline:

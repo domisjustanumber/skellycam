@@ -137,6 +137,43 @@ def test_t_cert_451_a_child_that_dies_keeps_the_same_record_as_a_crash_of_the_ap
     manager.shutdown()
 
 
+def certify_ends(level, progress, cancel, **options):
+    progress(RUNNING)
+    return {"checks": [{"name": LABEL, "result": "pass", "reason": None}], "evidence": {"reasons": []}}
+
+
+@pytest.mark.parametrize("certify, crashed", [(certify_crash, True), (certify_ends, False),
+                                              (certify_until_cancelled, False)])
+def test_t_cert_599_a_close_keeps_only_the_record_of_a_true_crash(failures, certify, crashed):
+    """T-CERT-599 (9.3.2 rules 1 and 6): the app closes before the next `refresh()`. The check child crashed: the next
+    start reports it, with the progress that nobody had read. It ended with its result not read, or it still runs: no
+    report of a crash."""
+    manager, before = _manager(), _crashed_reports()
+    manager.certify = certify
+    manager.start(pair=CertificationPair(EP, DEVICE), seconds_estimate=None, holds=lambda: ())
+    job = manager.job
+    deadline = time.monotonic() + 60
+    while (job.is_alive if certify is not certify_until_cancelled else job.progress_subscription.empty()):
+        assert time.monotonic() < deadline, "the check child did not get there"
+        time.sleep(0.05)
+    manager.shutdown()
+    assert manager.run is None and not job.is_alive
+    assert (crash_record.read() is not None) == crashed
+    _manager()  # the next start of the app
+    assert crash_record.read() is None and failures == ([f"{LABEL}:video"] if crashed else [])
+    assert len(_crashed_reports().keys() - before.keys()) == crashed
+
+
+def test_t_cert_599_the_record_of_an_ended_check_goes_before_the_wait_for_its_process(failures, monkeypatch):
+    """T-CERT-599 (9.3.2 rule 2): `refresh()` runs in a daemon thread, so an exit of the app can cut it. It removes the
+    record of a check that ended before it waits for the process: the next start reports no crash."""
+    from skellycam.certify_app.quick_check import CheckJob
+    seen, end = [], CheckJob.end
+    monkeypatch.setattr(CheckJob, "end", lambda job: (seen.append(crash_record.read()), end(job)))
+    _run_until_ended(_manager(), certify_ends)
+    assert seen == [None]
+
+
 def test_t_cert_452_a_record_found_at_launch_is_an_incomplete_report_and_a_failure_of_its_pair_only(failures):
     crash_record.write({"level": "quick", "pair": {"execution_provider": EP, "device_key": DEVICE},
                         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": RUNNING})

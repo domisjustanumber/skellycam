@@ -12,6 +12,7 @@ the result, for example the MTA of Media Foundation (`media_foundation/bounded.p
 import contextlib
 import logging
 import multiprocessing
+import os
 import signal
 import threading
 import time
@@ -20,6 +21,7 @@ from skellycam.core.camera.capture.source import BOUNDED_CALL_LIMIT_S, CaptureFa
 
 logger = logging.getLogger(__name__)
 DEFAULT_LIMIT_S = BOUNDED_CALL_LIMIT_S
+CHILD_GRACE_S = 5.0  # certify.md 9.3.2 rule 5: a mode read of a child can end after the death of the caller
 SLOW_CALL_LIMIT_S = 11.0  # unix-capture.md A-13: a slow camera call, for example S_FMT
 _abandoned = 0
 _lock = threading.Lock()
@@ -96,12 +98,30 @@ def _ignore_ctrl_c() -> None:
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
 
 
+def end_with_caller(after_s: float, busy=None) -> None:
+    """certify.md 9.3.2 rule 5: end this process `after_s` after the death of its parent, and not while `busy()` is true.
+    A kill of the parent does not end its children, and a child that hangs in a driver never sees its closed pipe.
+    Nothing with no parent."""
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def watch():
+        parent.join()
+        time.sleep(after_s)
+        while busy is not None and busy():
+            time.sleep(0.5)
+        os._exit(1)
+    threading.Thread(target=watch, name="end with caller", daemon=True).start()
+
+
 def _child_entry(ignore_ctrl_c: bool, target, *args) -> None:
     """The start of each child of `in_child`. specs/certify.md 9.3.1 rule 2 [U Q1372]: a child of a certify run
     (`ignore_ctrl_c`) ignores a console Ctrl-C or Ctrl-Break, and the caller ends it at its limit or after its answer;
     the detection child of the server keeps the default handlers."""
     if ignore_ctrl_c:
         _ignore_ctrl_c()
+    end_with_caller(CHILD_GRACE_S)
     target(*args)
 
 

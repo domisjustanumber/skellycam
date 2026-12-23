@@ -358,6 +358,7 @@ class CameraLoop:
         # `sees_corrupt`: false for a source that cannot tell a corrupt image; the stop answer reads it (recorder.md 8.2)
         self.status.update_info(source=self.source.name, searches=self.source.searches,
                                 counts_delivered=self.rate_verdict, sees_corrupt=self.source.corrupt_images is not None)
+        self._check_deadline_of_start(deadline)  # certify.md 9.3.2 rule 4: no open after a stop that came in the start
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc))

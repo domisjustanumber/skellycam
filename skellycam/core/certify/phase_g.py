@@ -10,8 +10,9 @@ from skellycam.core.certify import check_rows, children, processes
 from skellycam.core.certify.session import Unit
 
 
-RECHECK_LIMIT_S = 5.0  # 8.3: after a cancel, at most 5 s for each touched camera
-RECHECK_CRASH_LIMIT_S = 20.0  # 8.3: after a crash or a time-out, at most 20 s for each camera
+RECHECK_START_LIMIT_S = 15.0  # 9.3.1 rule 7.4: all the children of a camera together, until a `ready`
+RECHECK_LIMIT_S = 5.0  # 8.3: after a cancel, at most 5 s for each touched camera, from `ready`
+RECHECK_CRASH_LIMIT_S = 20.0  # 8.3: after a crash or a time-out, at most 20 s for each camera, from `ready`
 ANSWER_END_S = 1.0  # 9.3.1 rule 7.4: after its answer a phase G child gets this long to end, then the kill
 
 
@@ -44,18 +45,20 @@ def recheck(source, request, before) -> str:
         source.close(restore=False)
 
 
-def recheck_in_child(source_factory, camera_id, index, base, before) -> str:
-    """The work of the phase G child (`children._recheck_child`), after its `ready`; an open that fails raises."""
+def recheck_in_child(source_factory, camera_id, index, base, before):
+    """Load all that the phase G child (`children._recheck_child`) needs, and return its work, which the child calls
+    after its `ready` (9.3.1 rule 7.2). The work gives the state; an open that fails raises."""
     from skellycam.core.camera.camera_worker import media_foundation_process
 
     config, request = _config_and_request(camera_id, index, base)
-    with media_foundation_process(source_factory is None):
-        if source_factory is None:
-            from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
-            source = MediaFoundationSource()
-        else:
-            source = source_factory(config)
-        return recheck(source, request, before)
+    if source_factory is None:
+        from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
+
+    def work() -> str:
+        with media_foundation_process(source_factory is None):
+            source = MediaFoundationSource() if source_factory is None else source_factory(config)
+            return recheck(source, request, before)
+    return work
 
 
 class _RecheckChild:
@@ -105,34 +108,41 @@ class _RecheckChild:
 
 
 def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
-    """9.3.1 rule 7: `start()` gives a new child. The limit holds for all the children of the camera together. A child
-    that ended with no `ready` (its sentinel shows the end) is started again within the limit. At the limit with no
-    `ready`: `not-restored`; after a `ready` with no answer: `replug`. Rule 9.2: at a `BaseException` the child gets
-    the rest of the limit to end by itself, and only then the kill. After an answer the child gets `ANSWER_END_S` to
-    end, and then the kill."""
-    deadline = clock() + limit_s
+    """9.3.1 rule 7: `start()` gives a new child. `RECHECK_START_LIMIT_S` holds for all the children of the camera
+    together until a `ready`; then the child gets `limit_s`. A child that ended with no `ready` (its sentinel shows the
+    end) is started again within the start limit. At a limit with no answer: `not-restored` with no `ready`, else
+    `replug`. Rule 9.2: at a `BaseException` the child gets the rest of its limits to end by itself, and only then the
+    kill. After an answer the child gets `ANSWER_END_S` to end, and then the kill."""
+    deadline = clock() + RECHECK_START_LIMIT_S
     child, ready = start(), False
     try:
         while True:
             if clock() >= deadline:
                 child.kill()
-                return "replug" if ready else "not-restored"
+                state = "replug" if ready else "not-restored"
+                while (message := child.message()) is not None:  # sent between the last read and the kill
+                    state = "replug" if message == "ready" else message
+                return state
             child.wait(deadline - clock())
+            ended = child.ended()  # before the pipe is read: else a `ready` between the two reads starts a second child
             message = child.message()
             if message == "ready":
+                deadline = clock() + limit_s  # before `ready`: an interrupt between the two never shortens the wait
                 ready = True
             elif message is not None:
                 child.wait_end(ANSWER_END_S)  # not a daemon: the exit of the caller would wait for it with no limit
                 if not child.ended():
                     child.kill()
                 return message
-            elif child.ended() and ready:
+            elif ended and ready:
                 return "replug"  # it touched the camera and gave no answer
-            elif child.ended() and clock() < deadline:
+            elif ended and clock() < deadline:
                 child.close()
                 child = start()
     except BaseException:
-        child.wait_end(deadline - clock())  # a second Ctrl-C ends this wait: the child ignores it and ends by itself
+        # before `ready` the child can still open the camera. A second Ctrl-C ends this wait: the child ignores it and
+        # ends by itself
+        child.wait_end(deadline - clock() + (0.0 if ready else limit_s))
         if not child.ended():
             child.kill()
         raise
@@ -141,8 +151,8 @@ def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
 
 
 def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) -> str:
-    """One camera, at most `limit_s` for all its children (`_recheck_loop`), or in a thread with the source factory
-    of the test manager."""
+    """One camera in its children, at most `limit_s` from `ready` (`_recheck_loop`), or in a thread with the source
+    factory of the test manager."""
     if manager is not None:
         config, request = _config_and_request(unit.camera_id, unit.index, unit.base)
         box = []
@@ -167,7 +177,8 @@ def _phase_g(context, units, facts, stop, judged, clean, source_factory, manager
     - a camera whose `opens` has no result was in the middle of its open, and a camera with a step running at the
       stop can be in a hang that is not yet declared: it is never opened again, and it is `camera-not-restored`;
     - a camera in use by another program, or one with no known "before" values (no control was set), needs nothing;
-    - else a plain open of at most 5 s (20 s after a crash or a time-out) sets each control back.
+    - else a plain open of at most 5 s (20 s after a crash or a time-out), after the start of its child, sets each
+      control back.
     Returns the labels of the first kind (2.4 `wedged_out`).
     """
     states = {label: "replug" if code == "camera-wedged" else "not-restored"

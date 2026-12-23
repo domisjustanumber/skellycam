@@ -17,6 +17,7 @@ of every package's finished checks.
 The app's own parts of the state (freemocap: skellytracker's EP items and its Auto choice) come from `read_status`,
 whose `items` and `auto` this module only passes on, and from the hooks that an app's subclass gives.
 """
+import contextlib
 import logging
 import multiprocessing
 import multiprocessing.queues
@@ -30,7 +31,6 @@ import uuid
 from collections.abc import Callable, Collection
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
-from multiprocessing.sharedctypes import Synchronized
 from queue import Empty
 
 from fastapi import HTTPException
@@ -58,12 +58,14 @@ STATUS_REFRESH_SECONDS = 5.0  # the store can also change outside a check (a CLI
 # While the check's process is alive, `run.heartbeat` counts up this often: a "still running" signal for the dialog's
 # hung line, also while a check sends no progress (owner Q330, ADR-X57J).
 HEARTBEAT_SECONDS = 30.0
+KILL_JOIN_SECONDS = 1.0  # the wait of a close of the app for the killed child (specs/certify.md 9.3.2 rule 2)
 CANCEL_GRACE_SECONDS = 5.0  # a set cancel stops certify()'s own child within about a second, then it writes its report
-# While skellycam's certify() runs, a stop waits for its return: it restores the camera controls in the calling process,
-# and a kill loses that restore. skellycam's bound is 52.5 s + 14.5 s for each checked camera: at most 23 s for the end
-# of the running check, the close (5 s + 8 s for each camera), 14 s before its own kill, and the re-check (6.5 s for
-# each camera); shortcut: sized for 8 cameras, as the camera count is not known here. The kill after it stays as the
-# last resort; the owner decides it (ADR-CK2N).
+# The wait of `CheckJob.end()`; a close of the app does not wait (9.3.2). skellycam's certify() restores the camera controls
+# in the calling process, and a kill loses that restore. Its bound is 52.5 s + 29.5 s for each checked camera: at most
+# 23 s for the end of the running check, the close (5 s + 8 s for each camera), 14 s before its own kill, and the
+# re-check (21.5 s for each camera, of which 15 s is the limit of its start; a normal start takes about 2 s). shortcut:
+# this covers three cameras with each start at its limit, eight with normal starts, as the camera count is not known
+# here. The kill after it stays as the last resort; the owner decides it (ADR-CK2N).
 CAMERA_CANCEL_GRACE_SECONDS = 53 + 14.5 * 8
 # The check child ends its check when the backend's heartbeat is older than this (the backend's own rule for its
 # children; the parent's death is seen at once, `_run`).
@@ -201,9 +203,9 @@ def _backend_beats(heartbeat_timestamp, global_kill_flag: SharedValue) -> bool:
 @dataclass
 class CheckJob:
     """One check in its child process: the job's progress and result queues, its cancel, and what the backend took."""
-    shutdown_self_flag: Synchronized = field(repr=False)
+    shutdown_self_flag: SharedValue = field(repr=False)
     worker: ManagedWorker = field(repr=False)
-    owner_shutdown_flag: Synchronized | None = field(default=None, repr=False)
+    owner_shutdown_flag: SharedValue | None = field(default=None, repr=False)
     pair: CertificationPair | None = None  # None: the start check or the full benchmark of every package
     progress_subscription: multiprocessing.queues.Queue | None = None
     result_subscription: multiprocessing.queues.Queue | None = None
@@ -221,8 +223,9 @@ class CheckJob:
     def create(cls, *, pair: CertificationPair | None, level: str, target: Callable, options: dict,
                worker_registry: WorkerRegistry, global_kill_flag: SharedValue) -> "CheckJob":
         """`target(progress, cancel, wrap, **options)` runs in the child (a module-level function)."""
-        owner_shutdown_flag: Synchronized = multiprocessing.Value("b", False)
-        shutdown_self_flag: Synchronized = multiprocessing.Value("b", False)
+        # no lock: a child that is killed in a read would keep it, and the next write here would block for ever
+        owner_shutdown_flag: SharedValue = multiprocessing.Value("b", False, lock=False)
+        shutdown_self_flag: SharedValue = multiprocessing.Value("b", False, lock=False)
         progress_queue: multiprocessing.queues.Queue = multiprocessing.Queue()
         result_queue: multiprocessing.queues.Queue = multiprocessing.Queue()
         cancel = multiprocessing.Event()
@@ -239,8 +242,8 @@ class CheckJob:
                    level=level)
 
     @staticmethod
-    def _run(*, target: Callable, options: dict, progress_pub, result_pub, cancel, shutdown_self_flag: Synchronized,
-             owner_shutdown_flag: Synchronized, global_kill_flag: SharedValue, heartbeat_timestamp) -> None:
+    def _run(*, target: Callable, options: dict, progress_pub, result_pub, cancel, shutdown_self_flag: SharedValue,
+             owner_shutdown_flag: SharedValue, global_kill_flag: SharedValue, heartbeat_timestamp) -> None:
         # skellycam's camera processes refuse a fork, and a spawn child takes this method from its parent; this child
         # itself forks on Linux (see `create`)
         multiprocessing.set_start_method("spawn", force=True)
@@ -257,11 +260,13 @@ class CheckJob:
             # `set()` block forever (its Condition waits for the dead waiter to wake).
             while True:
                 if abandoned is None and parent is not None and not parent.is_alive():
+                    if cameras.is_set():  # specs/certify.md 9.3.2 rule 3: the camera processes restore by themselves
+                        os._exit(1)
                     abandoned = time.monotonic()
                     abandon.set()
                 # with no certify() running (between packages) it ends at once; a running one gets the cancel's grace
-                grace = CAMERA_CANCEL_GRACE_SECONDS if cameras.is_set() else CANCEL_GRACE_SECONDS
-                if abandoned is not None and (not running.is_set() or time.monotonic() - abandoned > grace):
+                if abandoned is not None and (not running.is_set()
+                                              or time.monotonic() - abandoned > CANCEL_GRACE_SECONDS):
                     _end_orphan()
                 go_on = not global_kill_flag.value and not owner_shutdown_flag.value \
                     and _backend_beats(heartbeat_timestamp, global_kill_flag)
@@ -303,6 +308,9 @@ class CheckJob:
             self.worker.terminate_gracefully()
         else:
             self.worker._reap()
+        self._drop_queues()
+
+    def _drop_queues(self) -> None:
         for item in fields(self):  # an untimed atexit join of a queue of a dead child would hang the exit
             value = getattr(self, item.name, None)
             if hasattr(value, "close") and hasattr(value, "cancel_join_thread"):
@@ -334,6 +342,30 @@ class CheckJob:
         """skellycam's part can run: it runs first, so until another package's progress comes."""
         return self.pair is None and self.package in (None, "skellycam")
 
+    def kill(self) -> None:
+        """A close of the app (specs/certify.md 9.3.2 rule 1): no cancel and no grace. In skellycam's part only this child:
+        its camera processes see its death and restore their cameras; a kill of the tree would cut a restore."""
+        with contextlib.suppress(Exception):  # a damaged message must not skip the kill
+            self.drain_progress()
+        if self.worker.is_alive() and self.worker.pid is not None:
+            self._kill_processes(tree=not self.cameras)
+            self.worker.join(timeout=KILL_JOIN_SECONDS)
+        self._drop_queues()  # not `shutdown()`: its `terminate_gracefully` can wait 8 s more
+
+    def _kill_processes(self, tree: bool) -> None:
+        """The check child, then with `tree` its children: a live check child could start a new one during their kill.
+        The list comes first, because a dead process has no list."""
+        import psutil
+        children = []
+        if tree:
+            with contextlib.suppress(Exception):
+                children = psutil.Process(self.worker.pid).children(recursive=True)
+        self.worker.mark_stopping()
+        self.worker.kill()
+        for child in children:
+            with contextlib.suppress(psutil.Error):  # it ended by itself
+                child.kill()
+
     def end(self) -> None:
         """Cancel, give certify() time to stop its own children and write its report, then end the process tree. skellycam
         runs first, so before another package's progress its part can run, with its longer grace."""
@@ -343,13 +375,7 @@ class CheckJob:
             self.cancel.set()
         self.worker.join(timeout=CAMERA_CANCEL_GRACE_SECONDS if self.cameras else CANCEL_GRACE_SECONDS)
         if self.worker.is_alive() and self.worker.pid is not None:
-            import psutil
-            try:
-                parent = psutil.Process(self.worker.pid)
-                for child in parent.children(recursive=True):
-                    child.kill()
-            except psutil.Error:
-                pass
+            self._kill_processes(tree=True)
         self.shutdown()
 
 
@@ -460,10 +486,8 @@ class CheckManager:
 
     @property
     def camera_close_seconds(self) -> float | None:
-        """How long an exit can wait for skellycam's part of the running check to close the cameras (`end`), or None
-        when that part does not run. Electron waits that much longer before its kill (ADR-D5NG)."""
-        job = self.job
-        return CAMERA_CANCEL_GRACE_SECONDS if job is not None and job.cameras else None
+        """Always None: an exit does not wait for the cameras (specs/certify.md 9.3.2 rule 2). FreeMoCap reads it."""
+        return None
 
     @property
     def start_required(self) -> bool:
@@ -603,7 +627,7 @@ class CheckManager:
         """Take the newest progress, reap an ended check, and re-read the store after a check and every few seconds.
 
         An ended check is reaped in the order of `shutdown()` (ADR-E9BT): under the lock its results are set and
-        `job` cleared (no second reap), then `job.end()`, the crash record and the app's `cameras_checked` run, and
+        `job` cleared (no second reap), then the crash record, `job.end()` and the app's `cameras_checked` run, and
         only then is `run` cleared. While `run` is set each camera apply and each Detect is refused, so the hold of a
         wedged camera is in place before a camera can open again; a raise there still clears `run`."""
         ended = False
@@ -650,10 +674,10 @@ class CheckManager:
                                 else self.describe(job.pair), result, job.progress_received)
         if ended:
             try:
-                job.end()
                 if result[0] == "crashed":  # the child died: the same record as after a crash of the app
                     crash_record.recover(job.record, job.worker.exitcode)
-                crash_record.remove()
+                crash_record.remove()  # before `end()`: an exit of the app in its wait must not leave a false crash
+                job.end()
                 if job.pair is None:  # the start check and the full benchmark have a camera part
                     self._cameras_checked(job.selected_cameras, result)
             finally:
@@ -706,7 +730,18 @@ class CheckManager:
             job, self.job = self.job, None  # refresh() does not reap the job that the exit ends
         if job is not None:
             logger.info("Ending %s for the backend's exit", self._what(job.pair))
-            job.end()
-            crash_record.remove()
+            crashed = False
+            with contextlib.suppress(Exception):  # no error may skip the kill
+                crashed = not job.is_alive and job.poll_result() is None  # `refresh()` did not see it yet
+                message = job.drain_progress() if crashed else None
+                if message is not None:
+                    job.record["message"] = message
+                    crash_record.write(job.record)
+            job.kill()
+            if job.is_alive:  # the OS ends it later: the shutdown of the registry must not wait for it again
+                logger.warning("The process of the check did not end within %g s", KILL_JOIN_SECONDS)
+                self.worker_registry.forget(job.worker)
+            if not crashed:  # the next start reports a true crash (`__post_init__`): the close does not wait for that
+                crash_record.remove()
         with self.lock:  # the run refuses an apply and a Detect until the child, which can hold the cameras, has ended
             self.run = None
