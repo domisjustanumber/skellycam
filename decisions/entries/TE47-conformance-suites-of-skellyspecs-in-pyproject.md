@@ -14,6 +14,8 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
    test that goes from the suite is a failure.
 3. **The template file.** The suite `certify-reports` replaces the workflow `certify-templates.yml`.
    `skellycam/tests/certify/skellyspecs_adapter.py` reads the codes from `REASON_CODES.md`.
+   Its `certify_reports()` gives a quick report and a full report. The real run code makes them with the fake cameras of
+   the certify tests.
 4. **CI.** `test.yml` (the shard `rest` and the quick tier) and `recorder.yml` get the pinned commit with
    `test_skellyspecs.py fetch`. When this step fails, the job fails. Before, T-REC-37 was skipped.
 5. **Declarations.** `[[tool.skellyspecs.format]]` gives the versions of the certify report, of the
