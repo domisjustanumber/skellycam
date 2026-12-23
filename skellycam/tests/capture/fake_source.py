@@ -805,6 +805,8 @@ class FakeSource:
     def priority_record(self):
         return self.script.priority_record
 
+    corrupt_images = None  # windows-capture.md 4.1: this fake does not count them
+
     @property
     def replaced_count(self):
         if self._place is None:

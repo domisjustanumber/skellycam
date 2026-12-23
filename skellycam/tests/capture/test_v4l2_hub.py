@@ -360,7 +360,7 @@ def test_t_unx_142_dry_the_usb_3_camera_alone(monkeypatch, tmp_path):
     rows = {row[1]: row for row in counters["rows"]}
     assert list(rows) == [*range(27, 34), *range(38, 45)], rows  # 3 rows on each side of 30, and of the early buffer 41
     assert [sequence for sequence, row in rows.items() if row[4] < 0] == [30], rows
-    assert rows[41][2] - rows[40][2] == 3_000_000 and all(len(row) == 5 for row in rows.values()), rows
+    assert rows[41][2] - rows[40][2] == 3_000_000 and all(len(row) == 6 for row in rows.values()), rows
     assert hub_run.PARTS["F1"] == 5 and hub_run.HubRun(None, None, [], None, "F1").look_s == 6.0
 
 

@@ -31,7 +31,7 @@ from skellycam.core.camera.capture.v4l2.device import POLLERR, POLLIN
 MJPG, YUYV = abi.fourcc("MJPG"), abi.fourcc("YUYV")
 DISCRETE_30_60 = [(1, 30), (1, 60)]
 STAMP_FLAGS = abi.BUF_FLAG_TIMESTAMP_MONOTONIC | abi.BUF_FLAG_TSTAMP_SRC_SOE
-JPEG = b"\xff\xd8fake jpeg %d\xff\xd9"
+JPEG = b"\xff\xd8\xff\xda\x00\x02fake jpeg %d\xff\xd9"  # the start mark, an empty scan header, the end mark
 USB_ROOT = "/sys/devices/pci0000:00/0000:00:14.0/usb3"
 INTERACTIVE, RECORD = 2, 3  # `enum v4l2_priority`; a new handle has the first
 G_PRIORITY = 0x80045643  # `VIDIOC_G_PRIORITY`: the product does not send it
@@ -61,6 +61,17 @@ class FakeBuffer:
     flags: int = STAMP_FLAGS
     meta: bytes | None = None
     meta_flags: int = STAMP_FLAGS  # with `V4L2_BUF_FLAG_ERROR`: the metadata buffer was full
+
+
+def split(buffer: FakeBuffer, *cuts: int, flagged: tuple = (1,), step_ns: int = 1_000_000) -> list[FakeBuffer]:
+    """The buffers of one split image (unix-capture.md 4.3.3 step 6): `buffer.data` cut at each byte of `cuts`. The
+    pieces have the next sequences and come `step_ns` apart; `flagged`: the pieces with the error flag. Only the first
+    piece has a metadata buffer."""
+    ends = [*cuts, len(buffer.data)]
+    return [FakeBuffer(buffer.data[start:end], buffer.sequence + i, buffer.arrival_ns + i * step_ns,
+                       stamp_ns=None if buffer.stamp_ns is None else buffer.stamp_ns + i * step_ns,
+                       flags=buffer.flags | (abi.BUF_FLAG_ERROR if i in flagged else 0), meta=None if i else buffer.meta)
+            for i, (start, end) in enumerate(zip([0, *cuts], ends))]
 
 
 def meta_block(ns: int, sof: int = 0, pts: int | None = None, scr: tuple[int, int] | None = None, flags: int = 0) -> bytes:

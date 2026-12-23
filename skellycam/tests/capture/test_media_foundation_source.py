@@ -1,4 +1,4 @@
-"""T-UNX-76 and T-UNX-78: `MediaFoundationSource` with the stand-in interfaces of `mf_standins.py` (specs/unix-capture.md
+"""T-UNX-76, T-UNX-78 and T-UNX-150: `MediaFoundationSource` with the stand-in interfaces of `mf_standins.py` (specs/unix-capture.md
 4.2 item 2, 4.6.2, 4.7; windows-capture.md 6.9). Windows only (U18). Each case runs in a fresh process (see
 `mf_standins.py`)."""
 
@@ -74,6 +74,17 @@ def test_t_unx_76_long_intervals_count_with_the_period_of_the_granted_mode():
     machine only makes the gap longer: no `pace` marker."""
     data = run_case("gap")["diagnostics"]
     assert data["long_intervals"] >= 1 and data["clock"] == "unknown"
+
+
+def test_t_unx_150_media_foundation_counts_corrupt_frames_and_joins_none():
+    """T-UNX-150, unix-capture.md 4.6.2: one frame with no end mark and one with no start mark. Both count, each frame
+    keeps its own number, and `corrupt` of a frame stays false on Windows."""
+    result = run_case("corrupt")
+    data = result["diagnostics"]
+    assert (data["corrupt_images"], data["corrupt_pieces"]) == (2, 1)
+    numbers = [number for number, _ in result["numbers"]]
+    assert numbers == sorted(set(numbers)) and data["frames"] > numbers[-1]
+    assert not any(corrupt for _, corrupt in result["numbers"])
 
 
 def restore_sets(result):

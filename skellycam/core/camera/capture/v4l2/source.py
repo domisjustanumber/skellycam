@@ -18,6 +18,7 @@ import time
 from time import perf_counter_ns, sleep
 
 from skellycam.core.camera.capture import bounded, exposure_units
+from skellycam.core.camera.capture.corrupt import CorruptImages, ImageJoin, Part
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.modes import choose_mode, mode_fraction, rates_equal
 from skellycam.core.camera.capture.source import (
@@ -97,6 +98,7 @@ class V4L2Source:
         self._error_flag_frames = self._zero_bytes = self._poll_timeouts = self._first_dropped = 0
         self._long_with_gap = 0
         self._skip_first, self._last_sequence = True, None
+        self._join, self._gap = ImageJoin(), False  # `_gap`: a gap that waits for the next frame
         self._frame_log, self._stamps = FrameLog(), Stamps("no-meta-node")
         self._restore = ControlRestore(request.camera_id if request is not None else "")
         self._ranges: dict = {}
@@ -111,6 +113,10 @@ class V4L2Source:
     @property
     def replaced_count(self) -> int:
         return self._place.replaced
+
+    @property
+    def corrupt_images(self) -> CorruptImages:
+        return self._join.images
 
     # ----- the capture interface [W 4.1] -----
 
@@ -532,15 +538,22 @@ class V4L2Source:
         if last is not None and sequence < last:
             # the driver started the stream again with no `STREAMON` (a resume after a suspend): its first buffer
             # has the faults of a first buffer, and the clock of the camera can have jumped
-            self._last_sequence = None
+            self._last_sequence, self._gap = None, False
             self._first_dropped += 1
             self._stamps.restart()
+            self._join.restart()
             return
         flagged, empty = bool(buffer.flags & abi.BUF_FLAG_ERROR), buffer.bytesused == 0
+        part, corrupt, marks = self._join.add(payload, arrival_ns, flagged)  # 4.3.3 step 6
+        if part is Part.EARLY:  # 4.3.3 step 4: no start mark since the start
+            self._first_dropped += 1
+            self._stamps.drop(sequence)
+            return
         gap = last is not None and sequence != last + 1  # A-10
         if gap:
             self._sequence_gaps += 1
             self._sequence_lost += sequence - last - 1
+            self._gap = True
         self._last_sequence = sequence
         buffer_ns = buffer.timestamp.tv_sec * 1_000_000_000 + buffer.timestamp.tv_usec * 1000
         kept = self._stamps.driver_kept
@@ -552,18 +565,22 @@ class V4L2Source:
                 buffer.flags & abi.BUF_FLAG_TSTAMP_SRC_MASK, "unknown")
         if kept and not self._stamps.driver_kept and abs(buffer_ns - arrival_ns) > CLOCK_NEAR_NS:
             self._clock = "realtime" if abs(buffer_ns - time.time_ns()) < CLOCK_NEAR_NS else "unknown"  # A-9
-        number, self._count = self._count, self._count + 1
-        log = self._frame_log
-        if gap and log.period_ns and log.last_arrival_ns is not None:
-            self._long_with_gap += arrival_ns - log.last_arrival_ns > 1.5 * log.period_ns
-        log.add(number, sequence, buffer_ns, arrival_ns, -len(payload) if flagged else len(payload))
         self._error_flag_frames += flagged
         self._zero_bytes += empty
+        log, size = self._frame_log, -len(payload) if flagged else len(payload)
+        if part is Part.PIECE:
+            log.add(self._count - 1, sequence, buffer_ns, arrival_ns, size, marks, piece=True)
+            return
+        number, self._count = self._count, self._count + 1
+        gap, self._gap = self._gap, False
+        if gap and log.period_ns and log.last_arrival_ns is not None:
+            self._long_with_gap += arrival_ns - log.last_arrival_ns > 1.5 * log.period_ns
+        log.add(number, sequence, buffer_ns, arrival_ns, size, marks)
         self._discontinuities += gap
         self._place.put(CapturedFrame(payload=payload, format="MJPG", arrival_ns=arrival_ns, sample_ns=sample_ns,
                                       delivered_len=buffer.bytesused, driver_error=flagged or empty,
                                       source_frame_number=number, discontinuity=gap,
-                                      sample_source=self._stamps.kind))
+                                      sample_source=self._stamps.kind, corrupt=corrupt))
         self._first.set()
 
     def _read_meta(self, meta) -> None:
@@ -895,7 +912,8 @@ class V4L2Source:
             sample_time_kept=stamps.driver_kept, frames=self._count, sequence_available=True,
             sequence_gaps=self._sequence_gaps, sequence_lost=self._sequence_lost,
             discontinuity_flags=self._discontinuities, error_flag_frames=self._error_flag_frames,
-            zero_bytes=self._zero_bytes, poll_timeouts=self._poll_timeouts,
+            zero_bytes=self._zero_bytes, corrupt_images=self.corrupt_images.count,
+            corrupt_pieces=self.corrupt_images.pieces, poll_timeouts=self._poll_timeouts,
             long_intervals_with_seq_gap=self._long_with_gap, native_domain="errno", failed_calls=self._failed_calls,
             call=self._failed_call, busy_call=self._busy_call, usb_alt=self._usb_alt, usb_alt_left=self._usb_alt_left,
             buffers_requested=self._buffers if self._buffers_granted is not None else None,
