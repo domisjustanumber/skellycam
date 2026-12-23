@@ -55,17 +55,17 @@ The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
 
 [`measure_app_close_during_check.py`](../scripts/measure_app_close_during_check.py) `5`, Windows 11, Python 3.13.18,
 psutil 7.2.2, two fake cameras in real processes, 5 runs of each case, no real camera. Seconds from the close request,
-median / worst. "Design": the built code. "Cancel": the wait at the close of
-today.
+median / worst. "Design": the built code. "Cancel": the wait at the close
+before this change.
 
 | State | Design: wait of the app | Design: cameras released | Design: last process gone | Cancel: wait of the app |
 |---|---|---|---|---|
-| The camera processes load their code | 0.02 / 0.04 | no camera opened | 0.78 / 0.80 | 5.70 / 5.73 |
-| Open of 2 s, 1 s before its end | 0.02 / 0.02 | 0.99 / 1.00 | 1.06 / 1.08 | not measured |
-| Open of 9 s, 8 s before its end | 0.02 / 0.03 | 7.97 / 7.99 | 8.04 / 8.06 | 10.62 / 10.64 |
-| Take | 0.02 / 0.07 | 0.04 / 0.06 | 1.12 / 1.14 | 2.58 / 2.62 |
-| Auto focus step | 0.02 / 0.03 | 0.03 / 0.04 | 1.10 / 1.11 | 8.99 / 9.14 |
-| Phase G (an open takes 2 s) | 0.01 / 0.02 | 1.99 / 2.00 | 2.06 / 2.07 | 2.16 / 2.20 |
+| The camera processes load their code | 0.02 / 0.03 | no camera opened | 0.82 / 0.82 | 5.70 / 5.73 |
+| Open of 2 s, 1 s before its end | 0.02 / 0.02 | 1.02 / 1.13 | 1.10 / 1.20 | not measured |
+| Open of 9 s, 8 s before its end | 0.02 / 0.03 | 8.00 / 8.03 | 8.07 / 8.10 | 10.62 / 10.64 |
+| Take | 0.02 / 0.02 | 0.03 / 0.07 | 1.11 / 1.15 | 2.58 / 2.62 |
+| Auto focus step | 0.02 / 0.03 | 0.02 / 0.04 | 1.11 / 1.14 | 8.99 / 9.14 |
+| Phase G (an open takes 2 s) | 0.01 / 0.06 | 1.99 / 2.00 | 2.07 / 2.08 | 2.16 / 2.20 |
 
 In each run of the design each open camera got its restore, no process was left, and the work folder was left (the next
 start of the server deletes it). In phase G only the camera of the running child is open. A mutation in which the session

@@ -4803,7 +4803,7 @@ Names: the *main process* is the child of the backend that runs `certify()` (`Ch
 its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597. The user
 decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
 
-1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls the new `CheckJob.kill()`. It makes
+1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls `CheckJob.kill()`. It makes
    no cancel and gives no grace.
    - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P]. It never kills the
      tree: a kill of a camera process can come in the middle of a restore.
@@ -4844,7 +4844,7 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
      `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
      in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
      read before the open must include the heartbeat.
-5. **No other child stays behind [P].** The new `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
+5. **No other child stays behind [P].** `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
    for the death of the parent process, then `after_s`, then while an optional `busy()` is true, then it calls
    `os._exit(1)`. In a process with no parent
    (`multiprocessing.parent_process()` is `None`) it does nothing and starts no thread.

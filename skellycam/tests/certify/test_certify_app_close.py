@@ -328,12 +328,14 @@ def test_t_cert_590_the_session_child_only_sets_the_flag_and_ends(monkeypatch):
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
+    started = time.monotonic()
     try:
         with pytest.raises(Ended):
             arguments = (SimpleNamespace(sentinel=reader), kill, SimpleNamespace(close_all_camera_groups=close_all),
                          {"loop": loop})
             watch = session_host._watch_caller  # rule 4 needs only the first two
             watch(*arguments[:len(inspect.signature(watch).parameters)])
+        assert time.monotonic() - started < 1.0, "the child monitor would end the session child first"
     finally:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(5)
