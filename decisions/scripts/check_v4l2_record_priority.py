@@ -7,19 +7,33 @@ Run: `uv run python -B decisions/scripts/check_v4l2_record_priority.py --port 3-
 It opens one camera: the one with this USB id at this USB port. It reads the two in sysfs just before each open of a
 node. It refuses the Razer Kiyo Pro, a camera that streams, and a camera that a program of this user has open. Each stream
 is MJPG 1280x720 at 30 fps. Each step is in the log, on the disk, before it runs. The first answer that is not as
-expected stops the run (exit code 1); the source is then closed, and it puts its controls back.
+expected stops the run (exit code 1). Ctrl+C, SIGTERM and SIGHUP also stop it, at the next step or frame.
+
+Before the first part, the check reads each control and writes it into the log. At the end of the run, also after a stop,
+it ends the camera process if one runs, and waits for the alternate setting 0. Then it reads each control again and puts
+back what differs: the manual values first, and the auto modes last. No signal stops this restore. The value of a control
+in an auto mode can move by itself, so such a difference is only in the log. When a control is not as before, or when the
+alternate setting is not 0, the exit code is 1 and the log has the old values. SIGKILL of the check itself has no restore.
 
 - a: no stream. RECORD on a video handle: `S_FMT` of the metadata node gives `EBUSY`, and passes after the close.
 - b: the source streams for 20 s with one own live set. It has the lock, the metadata node and the camera stamps.
 - c: in that stream, another process: `G_PRIORITY` gives 3, a set of the value that a control has now gives `EBUSY`, and
   `S_PRIORITY` gives `EBUSY`.
 - d: after the close: priority 2, the alternate setting 0, no warning about the metadata node, and the same set passes.
-- e: the source with no lock, 60 s in auto and 60 s in manual: the loop gives no warning about another program. The part of
-  the frames with no PTS in b is not higher than here (+0.01).
-- f: only when it is named. It writes down each control, ends the camera process with SIGKILL, and measures the time until a
-  new handle reads priority 2. The alternate setting must be 0 before the next open. Then a new open, and the values back.
+- e: the source with no lock, 60 s in auto and 60 s in manual: the loop gives no warning about another program. The stamps
+  are also from the camera. The part of the frames with a PTS in b, after the first fit of the camera clock, is not lower
+  than here (-0.01), and that fit is at most 30 frames later.
+- f: only when it is named. It ends the camera process with SIGKILL, and measures the time until a new handle reads
+  priority 2. The alternate setting must be 0 before the next open. Then a new open.
 
-The log has the USB port, the USB id, control values and times. It has no serial and no name of a program.
+Know this when you read a result:
+- The product rounds the manual exposure of b and e to a log2 step, so the camera has another exposure value until the
+  restore.
+- The product sets the control `exposure_dynamic_framerate` to 0 and does not put it back. The restore of this check does.
+- A camera whose gain moves in auto exposure can give a false stop at the own set of b and at the reads of e.
+
+The parts a to e take about 3 minutes, and the part f about 20 s. The log has the USB port, the USB id, control values and
+times. It has no serial and no name of a program.
 """
 
 import argparse
@@ -30,8 +44,10 @@ import logging
 import multiprocessing
 import os
 import re
+import signal
 import sys
 import time
+from multiprocessing import resource_tracker
 from pathlib import Path
 
 from skellycam.core.camera.capture.camera_loop import CONTROL_READ_INTERVAL_S
@@ -52,13 +68,42 @@ NO_VALUE_TYPES = (4, 5, 6, 7)  # a button, a 64-bit value, the title of a class,
 CONTROL_IDS = (*range(abi.CID_BASE, abi.CID_BASE + 48), *range(abi.CID_CAMERA_BASE + 1, abi.CID_CAMERA_BASE + 40))
 AUTO_IDS = (abi.CID_AUTO_WHITE_BALANCE, abi.CID_AUTOGAIN, abi.CID_EXPOSURE_AUTO, abi.CID_EXPOSURE_AUTO_PRIORITY,
             abi.CID_FOCUS_AUTO)
+# a control that an auto mode moves -> (the control of that mode, its value for manual)
+AUTO_OF = {abi.CID_EXPOSURE_ABSOLUTE: (abi.CID_EXPOSURE_AUTO, 1), abi.CID_GAIN: (abi.CID_AUTOGAIN, 0),
+           abi.CID_FOCUS_ABSOLUTE: (abi.CID_FOCUS_AUTO, 0)}
 HARMLESS_IDS = (abi.CID_BASE, abi.CID_BASE + 1, abi.CID_BASE + 2, abi.CID_GAIN)  # brightness, contrast, saturation, gain
 ANSWER_LIMIT_S = 12.0
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 STREAM_S, NO_LOCK_S, NEW_OPEN_S = 20.0, 60.0, 5.0
 
 
 class Stopped(Exception):
     """An answer is not as expected. The run does nothing more with the camera, but for the close of what is open."""
+
+
+class StopSignals:
+    """Ctrl+C, SIGTERM and SIGHUP. A signal is only written down, and `check` raises it at the next step or frame. So it
+    cuts no call of the source, and it does not stop the restore, which calls no `check`."""
+
+    def __init__(self):
+        self.name, self._old = None, {}
+
+    def __enter__(self):
+        for number in STOP_SIGNALS:
+            if signal.getsignal(number) is not signal.SIG_IGN:  # `nohup` ignores SIGHUP: it stays ignored
+                self._old[number] = signal.signal(number, self._asked)
+        return self
+
+    def __exit__(self, *_):
+        for number, old in self._old.items():
+            signal.signal(number, old)
+
+    def _asked(self, number, _frame):
+        self.name = signal.Signals(number).name
+
+    def check(self) -> None:
+        if self.name is not None:
+            raise Stopped(f"the signal {self.name}")
 
 
 def find_camera(system, port: str, usb_id: str):
@@ -149,13 +194,21 @@ def _raw_child(connection, make, port, usb_id):
 
 
 class Child:
-    """A process of this check. An answer that does not come in time stops the run: a call hangs in the driver."""
+    """A process of this check. An answer that does not come in time stops the run: a call hangs in the driver.
+
+    A terminal sends Ctrl+C and SIGHUP to each process of the check. The child gets none of `STOP_SIGNALS`, from its first
+    moment: it inherits the blocked signals. It ends when the check closes the pipe."""
 
     def __init__(self, target, *arguments):
         context = multiprocessing.get_context("spawn")
         self.connection, other = context.Pipe()
         self.process = context.Process(target=target, args=(other, *arguments), daemon=True)
-        self.process.start()
+        resource_tracker.ensure_running()  # its first start, in `start`, would unblock two of the signals
+        earlier = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+        try:
+            self.process.start()
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, earlier)  # a signal of this time comes now
         other.close()
 
     def answer(self, limit_s: float = ANSWER_LIMIT_S):
@@ -169,6 +222,9 @@ class Child:
     def end(self) -> None:
         self.connection.close()  # the process sees it and ends: it closes its source, and the kernel its handles
         self.process.join(ANSWER_LIMIT_S)
+        if self.process.is_alive():
+            self.process.kill()
+            self.process.join(5)
 
 
 class RawChild(Child):
@@ -229,7 +285,8 @@ class Warnings(logging.Handler):
 
     def emit(self, record):
         self.texts.append(record.getMessage())
-        self.files.log(f"warning of the product: {self.texts[-1]}")
+        with contextlib.suppress(Exception):  # this runs in a call of the product: a full disk must not cut it
+            self.files.log(f"warning of the product: {self.texts[-1]}")
 
 
 class Check:
@@ -241,14 +298,25 @@ class Check:
         self.camera = find_camera(self.system, port, usb_id)
         self.streams = _streaming_interfaces(self.system, self.camera.usb_dir)
         self.source, self.children, self.warnings = None, [], Warnings(files)
+        self.signals, self.restoring = StopSignals(), False
+        self.old = None  # id -> (value, flags) of each control before the first part
 
     # ----- the tools of the steps -----
 
+    def say(self, text: str) -> None:
+        """One line of the log. It is also the place where a signal stops the run, but not in the restore."""
+        if self.restoring:
+            with contextlib.suppress(Exception):  # a full disk must not stop the restore
+                self.files.log(text)
+            return
+        self.files.log(text)
+        self.signals.check()
+
     def step(self, what: str, expected, action, *arguments):
         """Log the step, run it, log its answer. `expected`: the answer, or a function that tells if an answer is good."""
-        self.files.log(f"next: {what}")
+        self.say(f"next: {what}")
         got = action(*arguments)
-        self.files.log(f"  got: {got}")
+        self.say(f"  got: {got}")
         if not (expected(got) if callable(expected) else got == expected):
             raise Stopped(f"{what}: the answer is {got}" + ("" if callable(expected) else f", not {expected}"))
         return got
@@ -287,6 +355,7 @@ class Check:
         frames, interval = 0, CONTROL_READ_INTERVAL_S * self.scale
         next_read = time.perf_counter() + interval
         while time.perf_counter() < end:
+            self.signals.check()
             if self.source.read_frame(5.0) is None:
                 raise Stopped("no frame in 5 s")
             frames += 1
@@ -303,10 +372,27 @@ class Check:
         self.step("close the source", dict(restore_ok=True, failed_calls=0, usb_alt_left=0, busy_call=None), closed)
         self.source = None
 
-    def missing(self) -> float:
-        """The part of the frames with no PTS."""
+    def stamps(self, part: str, **expected) -> tuple[float, int]:
+        """Check the kind of the stamps. Gives the part of the frames with a PTS, and the count of the frames before the
+        first fit of the camera clock. These have no stamp in each open, so the part does not count them: b is shorter
+        than e, and they are a larger part of it."""
         data = self.source.diagnostics()
-        return round((data["pts_missing"] or 0) / max(1, data["frames"]), 4)
+        expected = dict(expected, meta_node=True, ts_kind="camera", ts_kind_reason="fit", fail_code=None)
+        self.step(f"{part}: the lock, the metadata node and the kind of the time stamps", expected,
+                  lambda: {key: data[key] for key in expected})
+        after_fit = data["pts_frames"] + data["pts_missing"] + data["pts_out_of_window"]
+        share, before_fit = data["pts_frames"] / max(1, after_fit), data["frames"] - after_fit
+        self.say(f"{part}: frames {data['frames']}, pts_frames {data['pts_frames']}; {before_fit} frames before the first "
+                 f"fit; the part with a PTS after it {share:.4f}")
+        return share, before_fit
+
+    def read_controls(self, raw, what: str) -> dict:
+        self.say(f"next: {what}")
+        got = raw.do("controls")
+        if not isinstance(got, dict):
+            raise Stopped(f"{what}: the answer is {got}")
+        self.say("  got (id=value/flags): " + shown(got))
+        return got
 
     # ----- the parts -----
 
@@ -324,6 +410,12 @@ class Check:
                     found.add(link.parent.parent.name)
         return len(found)
 
+    def write_down(self) -> None:
+        raw = self.raw()
+        self.step("open the video node", "ok", raw.do, "open", "video")
+        self.old = self.read_controls(raw, "write down each control")
+        self.step("close the video node", "ok", raw.do, "close", "video")
+
     def part_a(self) -> None:
         raw = self.raw()
         self.step("a: open the video node", "ok", raw.do, "open", "video")
@@ -335,19 +427,15 @@ class Check:
         self.step("a: S_FMT of the metadata node with no lock", "ok", raw.do, "meta_format")
         self.step("a: close the metadata node", "ok", raw.do, "close", "meta")
 
-    def parts_b_to_d(self) -> float:
+    def parts_b_to_d(self) -> tuple[float, int]:
         source = self.open_source(V4L2Source, "with the lock")
-        self.files.log(f"b: stream for {STREAM_S:g} s, with one own live set in the middle")
+        self.say(f"b: stream for {STREAM_S:g} s, with one own live set in the middle")
         frames = self.stream(STREAM_S / 2)
         self.step("b: an own live set of the value that the control has now",
                   lambda got: got is None or (got[2].value == got[1] and not got[2].auto), own_set, source)
         frames += self.stream(STREAM_S / 2)
-        data, missing = source.diagnostics(), self.missing()
-        self.files.log(f"b: {frames} frames, the part with no PTS {missing}")
-        self.step("b: the lock, the metadata node and the kind of the time stamps",
-                  dict(priority_record=True, meta_node=True, ts_kind="camera", ts_kind_reason="fit", fail_code=None),
-                  lambda: {key: data[key] for key in ("priority_record", "meta_node", "ts_kind", "ts_kind_reason",
-                                                      "fail_code")})
+        self.say(f"b: {frames} frames")
+        stamps = self.stamps("b", priority_record=True)
         other = self.raw()
         self.step("c: another process opens the video node", "ok", other.do, "open", "video")
         self.step("c: G_PRIORITY", RECORD, other.do, "priority")
@@ -372,9 +460,9 @@ class Check:
         self.step(f"d: S_EXT_CTRLS of {ident:#x} to its own value {now}", "ok", other.do, "set", ident, now)
         self.step(f"d: the value of {ident:#x} after it", now, other.do, "get", ident)
         self.step("d: close the handle", "ok", other.do, "close", "video")
-        return missing
+        return stamps
 
-    def part_e(self, missing_with_lock: float) -> None:
+    def part_e(self, with_lock: tuple[float, int]) -> None:
         source = self.open_source(NoLock, "with no lock")
         loop = bare_loop(CameraConfig(camera_id="a1b2"))
         loop.source = source
@@ -383,7 +471,7 @@ class Check:
         def read(changes=None):
             state = source.set_controls(changes or {})
             loop._publish_controls(state)
-            self.files.log("  " + ", ".join(
+            self.say("  " + ", ".join(
                 f"{name} {'auto' if one.auto else 'manual'} {one.value}" for name, one in state.items() if one.present))
             if items := loop.status.warning_items("camera_warnings"):
                 raise Stopped(f"e: a false warning: {[item['text'] for item in items]}")
@@ -393,22 +481,19 @@ class Check:
             changes = {name: ControlSetting(auto=auto, value=None if auto else state[name].value)
                        for name in ("exposure", "gain", "focus")
                        if name in state and state[name].present and (not auto or ranges[name][4])}
-            self.files.log(f"next: e: {NO_LOCK_S:g} s in {'auto' if auto else 'manual'}: {', '.join(changes) or 'no control'}")
+            self.say(f"next: e: {NO_LOCK_S:g} s in {'auto' if auto else 'manual'}: {', '.join(changes) or 'no control'}")
             for name, change in changes.items():
                 loop._own_set(name)
                 read({name: change})
             self.stream(NO_LOCK_S, read)
-        missing = self.missing()
-        self.step(f"e: the part of the frames with no PTS: {missing_with_lock} with the lock, {missing} with no lock", True,
-                  lambda: missing_with_lock <= missing + 0.01)
+        share, before_fit = self.stamps("e", priority_record=False)
+        self.step("e: the part of the frames with a PTS and the frames before the first fit: with the lock "
+                  f"{with_lock[0]:.4f} and {with_lock[1]}, with no lock {share:.4f} and {before_fit}", True,
+                  lambda: with_lock[0] >= share - 0.01 and with_lock[1] <= before_fit + RATE)
         self.close_source()
 
     def part_f(self) -> None:
         raw = self.raw()
-        self.step("f: open the video node", "ok", raw.do, "open", "video")
-        before = self.step("f: write down each control (id: value, flags)", lambda got: isinstance(got, dict),
-                           raw.do, "controls")
-        self.step("f: close the video node", "ok", raw.do, "close", "video")
         self.step("f: a camera process opens the source and streams",
                   dict(priority_record=True, meta_node=True, fail_code=None), lambda: self.camera_process().answer(40))
         camera = self.children[-1].process
@@ -432,65 +517,124 @@ class Check:
         self.step("f: the lock", True, lambda: source.priority_record)
         self.stream(NEW_OPEN_S)
         self.close_source()
-        self.step("f: open the video node", "ok", raw.do, "open", "video")
-        self.put_back(raw, before)
-        self.step("f: close the video node", "ok", raw.do, "close", "video")
 
-    def put_back(self, raw, before: dict) -> None:
-        """The values of before the kill: the manual values first, then the auto modes. A value that an auto mode moves is
-        not set."""
-        def read():
-            return self.step("f: read each control", lambda got: isinstance(got, dict) and got.keys() == before.keys(),
-                             raw.do, "controls")
-        now = read()
-        for ident in sorted(before, key=lambda one: (one in AUTO_IDS, one)):
-            if now[ident][0] != before[ident][0] and before[ident][0] is not None and (
-                    not now[ident][1] & abi.CTRL_FLAG_INACTIVE):
-                self.step(f"f: put {ident:#x} back from {now[ident][0]} to {before[ident][0]}", "ok",
-                          raw.do, "set", ident, before[ident][0])
-        now = read()
-        left = {f"{ident:#x}": (now[ident][0], before[ident][0]) for ident in before if now[ident][0] != before[ident][0]}
-        self.files.log(f"f: (now, before) of each control that is not as before; an auto mode can move a value: {left}")
-        self.step("f: the auto modes that are not as before", [],
-                  lambda: [f"{ident:#x}" for ident in AUTO_IDS if ident in before and now[ident][0] != before[ident][0]])
+    # ----- the restore -----
+
+    def end(self) -> bool:
+        """Close what is open, end each process of the check, and put the controls back. True: they are as before."""
+        source, self.source = self.source, None
+        if source is not None:
+            self.say("next: close the source after the stop; it puts its controls back")
+            try:
+                source.close()  # a source with a hung call gets no other call: this returns at once
+            except Exception as failure:
+                self.say(f"the close failed: {getattr(failure, 'reason', failure)}")
+        self.end_children()
+        if self.old is None:
+            return True  # no part started
+        for _ in range(2):  # the second time for a set that failed one time
+            try:
+                if self.put_back():
+                    return True
+            except Exception as error:
+                self.say(f"the restore: {type(error).__name__}: {error}")
+            finally:
+                self.end_children()
+        self.say(f"NOT each control is as before. The old values (id=value/flags): {shown(self.old)}")
+        return False
+
+    def end_children(self) -> None:
+        while self.children:
+            try:
+                self.children.pop().end()
+            except Exception as error:
+                self.say(f"the end of a process of the check: {type(error).__name__}: {error}")
+
+    def put_back(self) -> bool:
+        """Read each control, and put back what differs from `old`: the manual values first, then the auto modes. A failed
+        set does not stop the others."""
+        self.say("next: the restore waits for the alternate setting 0")
+        alt = self.wait_for(self.alternate_setting, "0", 10.0)
+        self.say(f"  got: {alt}")
+        if alt["got"] != "0":
+            raise Stopped(f"the alternate setting is {alt['got']}, so the restore opens no node")
+        raw, old = self.raw(), self.old
+        if (opened := raw.do("open", "video")) != "ok":
+            raise Stopped(f"the open of the video node gives {opened}")
+
+        def put(ident, value):
+            self.say(f"next: set {ident:#x} to {value}")
+            self.say(f"  got: {raw.do('set', ident, value)}")
+
+        def different(now):
+            return [ident for ident, (value, _) in sorted(old.items())
+                    if value is not None and now.get(ident, (None, 0))[0] != value]
+
+        def in_auto(ident) -> bool:
+            mode, manual = AUTO_OF.get(ident, (None, None))
+            return mode in old and old[mode][0] not in (None, manual)
+        now = self.read_controls(raw, "read each control again")
+        if changed := different(now):
+            values = [ident for ident in changed if ident not in AUTO_IDS]
+            modes = {AUTO_OF[ident][0]: AUTO_OF[ident][1] for ident in values if in_auto(ident)}
+            for mode, manual in modes.items():  # an auto mode holds its value: off for the set, and then as before
+                if now.get(mode, (None, 0))[0] != manual:
+                    put(mode, manual)
+            for ident in values:
+                if in_auto(ident) or not old[ident][1] & abi.CTRL_FLAG_INACTIVE:
+                    put(ident, old[ident][0])
+            for mode in AUTO_IDS:
+                if mode in changed or mode in modes:
+                    put(mode, old[mode][0])
+            changed = different(self.read_controls(raw, "read each control after the restore"))
+        # the auto exposure of a camera can move its gain
+        moves = {ident for ident in changed if in_auto(ident) or old[ident][1] & abi.CTRL_FLAG_INACTIVE
+                 or (ident == abi.CID_GAIN and in_auto(abi.CID_EXPOSURE_ABSOLUTE))}
+        self.say(f"the controls that are not as before: {[f'{ident:#x}' for ident in changed if ident not in moves]}; "
+                 f"that an auto mode can move: {[f'{ident:#x}' for ident in sorted(moves)]}")
+        self.say(f"  close the video node: {raw.do('close', 'video')}")
+        return set(changed) <= moves
 
     # ----- the run -----
 
     def run(self, part: str) -> int:
         product = logging.getLogger("skellycam")
         product.addHandler(self.warnings)
+        passed = back = False
         try:
-            self.files.log(f"START part {part}: the USB id {self.usb_id} at the port {self.port}")
-            self.before()
-            if part == "f":
-                self.part_f()
-            else:
-                self.part_a()
-                self.part_e(self.parts_b_to_d())
-            self.files.log(f"PASSED part {part}")
-            return 0
-        except (Stopped, CaptureFailure, OSError) as error:
-            self.files.log(f"STOPPED: {getattr(error, 'reason', error)}")
-            return 1
-        except BaseException as error:
-            self.files.log(f"STOPPED: {type(error).__name__}: {error}")
-            raise
+            with self.signals:
+                try:
+                    self.say(f"START part {part}: the USB id {self.usb_id} at the port {self.port}")
+                    self.before()
+                    self.write_down()
+                    if part == "f":
+                        self.part_f()
+                    else:
+                        self.part_a()
+                        self.part_e(self.parts_b_to_d())
+                    passed = True
+                except BaseException as error:
+                    self.restoring = True
+                    self.say(f"STOPPED: {getattr(error, 'reason', None) or f'{type(error).__name__}: {error}'}")
+                    if not isinstance(error, (Stopped, CaptureFailure, OSError)):
+                        raise
+                finally:
+                    self.restoring = True
+                    back = self.end()
+                    if self.signals.name is not None:
+                        self.say(f"the signal {self.signals.name} came; the restore ran to its end")
         finally:
-            self.end()
             product.removeHandler(self.warnings)
+        if passed and back:
+            self.say(f"PASSED part {part}")
+            return 0
+        self.say("STOPPED: see the lines above" if back else "STOPPED: a control is not as before")
+        return 1
 
-    def end(self) -> None:
-        """Close what is open. A source with a hung call gets no other call: its `close` returns at once."""
-        source, self.source = self.source, None
-        try:
-            if source is not None:
-                self.files.log("next: close the source after the stop; it puts its controls back")
-                source.close()
-        except CaptureFailure as failure:
-            self.files.log(f"the close failed: {failure.reason}")
-        finally:
-            for child in self.children:
-                child.end()
+
+def shown(controls: dict) -> str:
+    return ", ".join(f"{ident:#x}={'?' if value is None else value}/{flags:#x}"
+                     for ident, (value, flags) in sorted(controls.items()))
 
 
 def main(arguments=None) -> int:
@@ -517,7 +661,8 @@ def main(arguments=None) -> int:
     except Refused as refused:
         print(f"REFUSED: {refused}")
         return 2
-    print(f"{'PASSED' if result == 0 else 'STOPPED'}: see {asked.log}")
+    with contextlib.suppress(OSError):  # the terminal is closed
+        print(f"{'PASSED' if result == 0 else 'STOPPED'}: see {asked.log}")
     return result
 
 
@@ -535,7 +680,7 @@ def dry_system():
     if _dry is None:
         camera = FakeCamera(0, port="3-1", serial="S1").with_controls(focus=True, dynamic_framerate=1)
         _dry = FakeV4L2System(camera)
-        Feeder(_dry, camera)
+        _dry.feeder = Feeder(_dry, camera)
     return _dry
 
 
