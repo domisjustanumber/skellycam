@@ -3034,6 +3034,9 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   flags. These are [NV]: only the first piece has the start mark, and only the last piece has the end mark. A middle
   piece with an end mark gives one image too many. Nothing is measured on a hub above 30 fps. The hub test must save
   the marks.
+- **The rate windows and the warning of corrupt images on a real camera**
+  ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)). T-CAP-350, T-CAP-351 and
+  T-REC-61 use a fake. No run on the hub has shown the warning, the count of the stop answer or an opening above 30 fps [NV].
 - **The RECORD priority on a real camera** [YJ9T]. The rules of the fake come from the kernel source. On one C922 at 1280x720
   and 30 fps, the parts a to f of `decisions/scripts/check_v4l2_record_priority.py` passed in 2 runs: the metadata node
   streams under the lock, another process gets `EBUSY`, the lock ends at the close and at a forced kill, and with no lock no
