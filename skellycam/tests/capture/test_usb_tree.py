@@ -1,5 +1,5 @@
 """The USB tree (specs/camera-requests.md 3.8): the controller of a camera, the boxes of the pop-up and its endpoint:
-T-REQ-255 to T-REQ-257, and T-REQ-267 for Linux. The trees are made here, so each test runs on each system and reads
+T-REQ-255 to T-REQ-257, and T-REQ-267 and T-REQ-268 for Linux. The trees are made here, so each test runs on each system and reads
 no hub. The Linux tests read a sysfs tree that they make in a temporary folder.
 """
 
@@ -8,8 +8,10 @@ import os
 import pytest
 
 from skellycam.core.device_detection import usb_tree as tree
+from skellycam.core.device_detection.usb_bandwidth import UsbReservation, device_reservation
 from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.fake_source import FakeScript
+from skellycam.tests.capture.test_usb_bandwidth import DEVICE, USB2, USB2_RATES, USB3, configuration, endpoint, interface
 
 GUID = "{e5323777-f976-4f5b-9b55-b94699c46e44}"
 
@@ -276,3 +278,100 @@ def test_t_req_267_no_ports_for_the_detection_and_no_tree_after_an_error_on_linu
     assert tree.usb_controllers() == []
     monkeypatch.setattr(tree, "SYSFS", laptop / "none")
     assert tree.controllers_of(PATHS) == {}
+
+
+# ----- The reserved bandwidth (T-REQ-268) -----
+
+def stream(folder, descriptors, *active):
+    """Give the camera `folder` of the fake sysfs its descriptors and its video streaming interfaces from 1 on, each
+    with its present alternate setting."""
+    (folder / "descriptors").write_bytes(descriptors)
+    for number, alternate in enumerate((0, *active)):
+        item = folder / f"{folder.name}:1.{number}"
+        item.mkdir(exist_ok=True)
+        (item / "bInterfaceClass").write_text("0e\n")
+        (item / "bAlternateSetting").write_text(f"{alternate:2d}\n")
+
+
+def camera(root, name):
+    return next((root / "devices").rglob(name))
+
+
+def test_t_req_268_the_reservation_of_a_camera_from_sysfs(laptop):
+    """The present value follows `bAlternateSetting`. The domain is the device on the PC port."""
+    folder = camera(laptop, "1-4.3")
+    stream(folder, USB2, 10)
+    assert device_reservation(folder) == UsbReservation(domain="1-4", now=184_320_000, largest=195_840_000,
+                                                        alternates=USB2_RATES)
+    stream(folder, USB2, 0)
+    assert device_reservation(folder).now == 0
+    assert tree.camera_reservation(PATHS["B"]).domain == "1-4"
+    assert tree.camera_reservation("/dev/video9") is None and tree.camera_reservation(None) is None
+    # two streams of one camera: the sum of the two
+    both = DEVICE + configuration(1, interface(1, 0), interface(1, 1, endpoint(192)), interface(2, 0),
+                                  interface(2, 1, endpoint(384)))
+    stream(folder, both, 1, 1)
+    assert (device_reservation(folder).now, device_reservation(folder).largest) == (36_864_000, 36_864_000)
+
+
+@pytest.mark.parametrize("damage", [
+    lambda folder: (folder / "descriptors").unlink(),
+    lambda folder: (folder / "descriptors").write_bytes(b""),
+    lambda folder: (folder / "descriptors").write_bytes(USB2[:-3]),
+    lambda folder: (folder / "speed").write_text("unknown\n"),
+    lambda folder: (folder / f"{folder.name}:1.1" / "bAlternateSetting").unlink(),
+    lambda folder: (folder / f"{folder.name}:1.1" / "bAlternateSetting").write_text("99\n"),
+], ids=["no descriptors", "empty", "cut", "no speed", "no alternate setting", "an unknown alternate setting"])
+def test_t_req_268_a_camera_that_cannot_be_read_has_no_figure(laptop, damage):
+    """Also its hub has none: a sum with a missing camera shows room that is not there."""
+    for name in ("1-1", "1-4.3"):
+        stream(camera(laptop, name), USB2, 10)
+    damage(camera(laptop, "1-4.3"))
+    assert device_reservation(camera(laptop, "1-4.3")) is None
+    boxes = {box.name: box for box in tree.usb_tree(tree.usb_controllers(), PATHS)[0].children}
+    assert boxes["USB Hub"].bandwidth is None and boxes["USB Hub"].children[1].bandwidth is None
+    assert boxes["Camera A"].bandwidth is not None
+
+
+def test_t_req_268_the_figures_of_the_tree(laptop):
+    """The device on a PC port has the limit of its link. A hub there has the sums of its cameras."""
+    stream(camera(laptop, "1-1"), USB2, 0)
+    stream(camera(laptop, "1-4.3"), USB2, 10)
+    stream(usb_device(laptop, f"{PCI}/usb1/1-4/1-4.4", product="Camera F"), USB2, 7)
+    stream(camera(laptop, "2-3"), USB3, 8)
+    inner = usb_device(laptop, f"{PCI}/usb1/1-6", product="Outer hub", hub_ports=2)
+    usb_device(laptop, f"{PCI}/usb1/1-6/{inner.name}.1", product="Inner hub", hub_ports=2)
+    boxes = {}
+
+    def collect(node):
+        boxes[node.name] = node.bandwidth and tuple(node.bandwidth.model_dump().values())
+        for child in node.children:
+            collect(child)
+
+    collect(tree.usb_tree(tree.usb_controllers(), PATHS)[0])
+    boxes.pop(None)  # the free ports
+    assert boxes == {
+        "Intel Corporation USB 3.1 xHCI Host Controller": None,
+        "Camera A": (0, 195_840_000, 330_000_000),
+        "USB Hub": (266_240_000, 391_680_000, 330_000_000),
+        "Mouse": None,
+        "Camera B": (184_320_000, 195_840_000, None),
+        "Camera F": (81_920_000, 195_840_000, None),
+        "Webcam": None,  # no descriptors in this tree
+        "Outer hub": (0, 0, 330_000_000),
+        "Inner hub": None,
+        "Camera C": (655_360_000, 3_145_728_000, 3_600_000_000)}
+
+
+def test_t_req_268_the_detection_reads_no_descriptors(laptop, monkeypatch):
+    monkeypatch.setattr(tree, "device_reservation", lambda folder: 1 / 0)
+    assert tree.controllers_of(PATHS)["A"].port == 1
+
+
+def test_t_req_268_no_figure_on_windows():
+    """The Windows code gives no reservation and no limit, so no box has a figure."""
+    found = controller("Intel", hub("Root hub", 0, [port(1), port(2)], device("cam", 1, camera=True),
+                                    hub("Hub", 2, [port(1)], device("cam2", 1, camera=True))))
+    boxes = tree.usb_tree([found], {"A": link("cam")})[0].children
+    assert [(box.kind, box.bandwidth) for box in boxes[:2]] == [("device", None), ("hub", None)]
+    assert boxes[1].children[0].bandwidth is None

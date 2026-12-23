@@ -2426,7 +2426,34 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
   - The file `peer` of a port gives the other half of its socket. A port whose `connect_type` is `hardwired` or
     `not used` is a port that the user cannot reach. A port with no `connect_type` counts.
   - Linux has no state "the system sees the device, but cannot read it": `problem` is false.
-  - Not built: the reserved bandwidth of each camera and of each bus in the pop-up (rule 8 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md)).
+- **The reserved bandwidth** [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md) (rule 8 of [ADR-73SV](../decisions/entries/73SV-decisions-of-the-user-on-the-next-work-of-the-linux-v4l2-source.md)). A camera that streams reserves a part of the bandwidth of its PC port. The
+  part is often larger than the data that the camera sends. A camera that no longer fits cannot start. The code is
+  `skellycam/core/device_detection/usb_bandwidth.py`. It reads sysfs only.
+  - **The field.** A node of the route has `bandwidth`: null, or `{"reserved_bps": 184320000, "largest_bps": 195840000,
+    "limit_bps": 330000000}`, in bits for each second. It is null on Windows, for a device that is no camera and no hub on
+    a PC port, and when a value of one of its cameras cannot be read. The UI shows a figure only when the field is there.
+  - **One camera.** `reserved_bps` is the reservation of the present alternate setting (`bAlternateSetting`) of its video
+    streaming interface. It is 0 while the camera does not stream. `largest_bps` is the largest reservation of all
+    alternate settings. The camera asks for one of them at the start of its stream, so the value of a mode is not known
+    before that. A camera with two video streaming interfaces has the sum of the two.
+  - **The reservation of an alternate setting** comes from the file `descriptors` of the USB device. At USB 2 it is the
+    packet size times the packets of each interval (`wMaxPacketSize`). At USB 3 it is `wBytesPerInterval` of the companion
+    descriptor, and at more than 5 Gbit/s `dwBytesPerInterval` when the camera gives it. `bInterval` gives the time between
+    two intervals. An endpoint that is not isochronous reserves nothing.
+  - **The port.** The domain of a camera is the device on the PC port: `1-4` for the camera `1-4.3`. All that is behind
+    that device shares its link. The two halves of a USB 3 hub are two devices, so they are two domains. The node of the
+    device on the PC port has `limit_bps`, and each other node has null there. For a hub, `reserved_bps` and
+    `largest_bps` are the sums of the cameras behind it. A hub that is not on a PC port has no figure.
+  - **The limits are not measured** [NV]: 9 Mbit/s at 12 Mbit/s, 330 at 480 Mbit/s, 3600 at 5 Gbit/s, 8700 at 10 Gbit/s
+    and 17000 at 20 Gbit/s. The UI writes "about". The controller decides, and it can refuse a camera below the limit or
+    accept one above it.
+  - **The texts.** A camera shows "Reserves 184 Mbit/s now, 196 at most", or "Reserves up to 196 Mbit/s when it runs" when
+    it reserves nothing. A camera on a PC port also shows "This PC port has about 330 Mbit/s". A hub on a PC port shows
+    "Cameras here reserve 184 of about 330 Mbit/s", and with no camera behind it the text of the port. When the largest reservations of its cameras are together more than
+    the limit, it also shows "Together they can reserve up to 392 Mbit/s, so they may not all run at once". With one
+    figure or more, the pop-up explains the word "reserves" below its first text.
+  - **When it reads.** With one figure or more, the pop-up reads the tree again when the state of a camera changes. On
+    Windows it does not: each read sends a request to each hub.
 - **For other hosts.** The pop-up and the chip are in `@skellycam/cameras`. A host gives `usbTree` in its
   `CamerasServer`. A host with no `usbTree` shows the chip with no pop-up.
 
@@ -2482,6 +2509,8 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
 | T-REQ-256 | fake | 3.8: the boxes of the tree; a device that Windows cannot read; free ports and the two halves of a socket; macOS; an error. | As 3.8. |
 | T-REQ-257 | fake | 3.8: `GET /camera/usb`, then in a recording. | 200 with the controllers, then 409 with no request to a hub. |
 | T-REQ-267 | fake | 3.8, Linux: a sysfs tree in a temporary folder with one xHCI controller (a USB 2 root hub with 6 ports and a USB 3 root hub with 4 ports), three cameras with video nodes, a hub with a mouse and a camera, a hardwired webcam, a free socket with two halves and a free USB 2 socket; then a second controller with no name in the PCI ID list and a controller that is no PCI device; `read_ports` False; an error. | The controller and the PC port of each camera, with the USB 3 ports after the USB 2 ports; the boxes in port order, with `USB 2/3` 1 and `USB 2` 1 free on the controller and `USB 2` 2 free on the hub; the three names; no port with `read_ports` False; an empty list after an error. |
+| T-REQ-268 | fake | 3.8, the reserved bandwidth: descriptors made in the test for USB 1, USB 2, USB 3 and 10 Gbit/s, with an audio interface, a second configuration, a second video streaming interface and a camera with no isochronous endpoint; then the sysfs tree of T-REQ-267 with descriptors, one camera that streams and a hub with two cameras; a camera whose files cannot be read; the tree of Windows. | The reservation of each alternate setting, the largest and the present one, and the domain; the figures of each camera, of the hub and of each PC port; null for a mouse, for a hub that is not on a PC port, for a camera that cannot be read and for its hub, and for each node on Windows. |
+| T-REQ-269 | ui-browser | 3.8, the texts of the reserved bandwidth: a hub with a camera that streams and one that does not, a camera on a PC port, and nodes with no figure; a change of the state of a camera; then a tree with no figure and a change of the state. | The texts of 3.8 in each box; the tree is read again at the change of the state, and not with no figure. |
 | T-REQ-102 | ui-browser | The harness page `camera-list` of T-REQ-101, at 1280 x 800, with an `add_light` warning on one camera. | In each row, the font size of the name is larger, and the name is brighter (relative luminance), than the number and each chip; the number and each chip have a contrast of at least 4.5:1 against the row background, against the settings strip and against the hover background of the settings button; a hover of the name gives the row no background, and a hover of the settings button gives that button its own background; the message "Add light" is plain text with no border, in the warning colour (3.6) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). |
 | T-REQ-56 | hardware | Windows. The Kiyo Pro in a USB 3 port, then the same Kiyo Pro in a USB 2 port (or behind a USB 2 hub); the C922 and the C930e. Compare with the output of the research script. | `USB 3`, then `USB 2`; `USB 2` for the C922 and the C930e; each value agrees with the speed of the research script. |
 | T-REQ-57 | hardware | Linux and macOS (phase 0, the user): the same cameras and ports as T-REQ-56. Compare with `lsusb -t` (Linux) or `system_profiler SPUSBDataType` (macOS). | Each value agrees with the speed that the system tool gives. |
@@ -2831,6 +2860,18 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
 - The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
   outside a recording stays open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
+
+**The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**
+
+- [NV]: the limit of a PC port (3.8). A test with two or more USB 2 cameras behind one hub gives the real value.
+- Not built: the narrower link of a USB 3 hub behind another USB 3 hub. The pop-up shows only the link of the PC port.
+- Weak point: the limit counts the cameras only. An audio device or another device that reserves bandwidth is not in the
+  figure of the port.
+- Weak point: a controller can have a limit for all its ports. While one USB 3 camera had the largest reservation of
+  USB 3, the controller of the laptop refused USB 2 cameras on other ports (4.3.10 of `unix-capture.md`). The pop-up does
+  not show such a limit.
+- Weak point: a camera that stops can keep its reservation for some seconds (4.3.10 of `unix-capture.md`). The pop-up
+  shows the value of its last read.
 
 **Rates above 30 fps in other repositories (2026-12-18).** The user enables the rates above 30 fps in SkellyCam first.
 Other repositories count some limits in frames, so these limits act faster at a higher rate. Nothing is changed in those
