@@ -2378,8 +2378,8 @@ of this list, and the user then decides:
    and USB; the recording; the UI and the app path. A fix of a serious finding gets a new review.
 4. The pin of the format test (T-REC-37) is at a skellyspecs commit that allows the bits `camera_time` and `driver_time`
    ([recorder.md](recorder.md) 7.8, 12.3 and 15.2 item 8). The agent added this item
-   on 2026-12-23: it is not a decision of the user. The pin can move only after the user approves the push of that
-   commit [37MS 15].
+   on 2026-12-23: it is not a decision of the user [37MS 15]. This item is met: the pin is at commit `08f259e8`, which
+   allows the two bits ([ADR-SR04](../decisions/entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md)).
 5. The user tries the app with real cameras. This is the last step before the question about the merge.
 
 The generic camera is not in the list. The user: "the generic camera never hits 30 fps, it's a known issue. It's
@@ -3035,14 +3035,14 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   piece with an end mark gives one image too many. Nothing is measured on a hub above 30 fps. The hub test must save
   the marks.
 - **The RECORD priority on a real camera** [YJ9T]. The rules of the fake come from the kernel source. On one C922 at 1280x720
-  and 30 fps, the parts a to f of `decisions/scripts/check_v4l2_record_priority.py` passed, 1 run each: the metadata node
+  and 30 fps, the parts a to f of `decisions/scripts/check_v4l2_record_priority.py` passed in 2 runs: the metadata node
   streams under the lock, another process gets `EBUSY`, the lock ends at the close and at a forced kill, and with no lock no
   false warning came in 60 s of auto and 60 s of manual
   ([the evidence](../decisions/evidence/YJ9T-lock-check-on-a-real-camera.md)). [NV]: each other model; what a browser
   (Chromium) shows while the app has the camera (Q54).
 - **The two calls of a focus set** (A-17). The source with the two calls set a manual focus on one C922 while its auto focus
   was on, and the restore gave auto focus back. [NV]: whether each other model refuses a focus value while its auto focus
-  is on; how a camera answers when auto focus goes back after a failed value; the record between the two calls (4.7), which
+  is on; how a camera answers when auto focus goes back after a failed value; a kill between the two calls (4.7), which
   ran on the fake only.
 - **The exposure restore in SHUTTER_PRIORITY** (A-17) is from the kernel source only: [NV] on each
   camera.
