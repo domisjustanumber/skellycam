@@ -1,6 +1,6 @@
 # 4WZX — Choices of the first build of the Linux V4L2 source
 
-**Status:** proposed, 2026-12-22 (agent; the user decides).
+**Status:** absorbed into [`specs/unix-capture.md#21-linux-v4l2-uvcvideo`](../../specs/unix-capture.md#21-linux-v4l2-uvcvideo), [`specs/unix-capture.md#41-package-layout`](../../specs/unix-capture.md#41-package-layout), [`specs/unix-capture.md#431-detection`](../../specs/unix-capture.md#431-detection), [`specs/unix-capture.md#432-open`](../../specs/unix-capture.md#432-open), [`specs/unix-capture.md#433-the-capture-thread`](../../specs/unix-capture.md#433-the-capture-thread), [`specs/unix-capture.md#435-controls`](../../specs/unix-capture.md#435-controls), [`specs/unix-capture.md#437-close`](../../specs/unix-capture.md#437-close), [`specs/unix-capture.md#439-the-time-stamp-of-the-camera-5f7e-4`](../../specs/unix-capture.md#439-the-time-stamp-of-the-camera-5f7e-4), [`specs/unix-capture.md#4310-usb-bandwidth-that-a-stopped-camera-keeps-4wzx-11`](../../specs/unix-capture.md#4310-usb-bandwidth-that-a-stopped-camera-keeps-4wzx-11), [`specs/unix-capture.md#49-source-selection-u`](../../specs/unix-capture.md#49-source-selection-u), [`specs/unix-capture.md#102-not-built`](../../specs/unix-capture.md#102-not-built), 2026-12-22 (commit to dom/linux-v4l2-source; was accepted, 2026-12-22 (user; was proposed, 2026-12-22, agent)).
 
 ## Decision
 

@@ -717,7 +717,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | A-8 | Damaged frames carry `V4L2_BUF_FLAG_ERROR` (nodrop) | high | `<label>:native-jpeg:*` |
 | A-9 | Buffer time is `CLOCK_MONOTONIC`, the base of `perf_counter_ns` | high (grain NV) | `<label>:clock:*` |
 | A-10 | `sequence` gaps show lost frames | high | `<label>:sequence` |
-| A-11 | 4 mmap buffers; push source with the newest frame | high | `<label>:opens` |
+| A-11 | 0.1 s of mmap buffers, from 8 to 32; push source with the newest frame | high | `<label>:opens` |
 | A-12 | `O_NONBLOCK` and `poll`: no unbounded wait for a frame | high | `<label>:cycles` |
 | A-13 | Blocking ioctls bounded (11 s for probe and commit, else 5 s); GIL released | high / med | `self:hang-100ms:gap` and `self:hang-100ms:hard-end` |
 | A-14 | In use is `EBUSY` at `REQBUFS(0)` or after the PROBE of `S_FMT`; the RECORD priority and control events (4.13.1) | high | `<label>:in-use`, `<label>:in-use-mid-take` |
@@ -887,7 +887,8 @@ In a short-lived `spawn` child, each call bounded, as on Windows [W 7.1, A]:
 Each step is a bounded call (A-13). The 15 s ready limit of [W 9.3] applies.
 
 1. The scan of 4.3.1 step 7 in the camera process (no child, sysfs only), and the match by `camera_id` [W 6.2].
-   No match: `not-found`. Two: `open-failed` [W D13]. The open opens no node of another camera: a call on such a
+   No match: `not-found`. Two: `open-failed` [W D13]. The open opens no node of another camera (the one exception is a device with capture nodes at `index` 0
+   and 1, see 10.1): a call on such a
    node can wait for the lock of a camera that starts (up to 11 s, A-13), and it would touch a camera that the user
    must replug.
 2. `open()` the node (`EACCES`: `no-access`; `ENOENT`, `ENODEV`, `ENXIO`: `not-found`). `VIDIOC_QUERYCAP` (a node
@@ -969,7 +970,7 @@ back [W D20, W 6.8].
   outside the range to the nearest end of the range, with a log line: the camera gave that value itself.
 - When the read-back after a set differs from the value that was set, the source reads that control one more time
   after 50 ms, and uses the second value [4WZX 10]. [M]: one model gave the old value just after the set.
-- `exposure_dynamic_framerate` is no control of `set_controls`: the open turns it off (4.3.2 step 11).
+- `exposure_dynamic_framerate` is no control of `set_controls`: the open turns it off (4.3.2 step 12).
 - [M], facts that the source does not act on: an exposure that is set before the stream is ignored on four models
   and still reads back (the source sets each control after the first frame, A-20); the exposure value is not a true
   time on two models; a listed focus control does nothing on four models (10.2).
@@ -1020,6 +1021,9 @@ Each step is bounded; a hung step stops the close and the process ends hard [W 6
 7. The metadata node, when it is open: `STREAMOFF`, `munmap` of each buffer, `REQBUFS` with `count = 0`, `close()`.
    A failure of one of these calls is logged; the close goes on. A hung call is a hang of the close.
 
+A failed call of the close does not replace the `fail_code` and the `fail_stage` of an earlier failure of the open in
+the diagnostics; it adds to `failed_calls` [S48M 9]. The one exception is a hang of the close (10.1).
+
 #### 4.3.8 Removal
 
 A removal makes the camera dead at once [W D38] (table 4.3.6). Without an error, the stall rule of
@@ -1035,7 +1039,8 @@ by the PTS had a jitter under 0.0001 ms on five models, and the arrival time mov
 
 1. **The parts** [4WZX 13]. `meta.py` reads the blocks of one metadata buffer: for each block `ns`, the flags, and
    the PTS and the SCR clock value when the header has them. A buffer that ends inside a block gives the blocks
-   before it. `clock.py` holds the clock model. Both are pure.
+   before it. `clock.py` holds the clock model, and `stamps.py` decides the kind of time and gives the stamp of a
+   frame. The three are pure.
 2. **The stamp of a frame** [4WZX 4] is the PTS of the last block of the frame that has one. [M]: the first packet
    had the PTS of the frame before on three models. Only a later block shows the PTS of the frame, and a stamp that
    is one frame early is inside the window of item 5. Thus a frame gets a stamp only when its metadata buffer has
@@ -2778,9 +2783,16 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   and the Kiyo Pro; the cause of the frames that all cameras lost about 8 s into a burst of full CPU load; whether
   another USB 3 camera at a high rate also keeps the reservations of 4.3.10; whether a try of 4.3.10 that the
   controller refuses disturbs another camera; a stream that the driver starts again after a suspend (4.3.3 step 4).
-- The V4L2 source ran on three real cameras only: the built-in webcam, the AR0234 mono and one OV9281
-  ([the evidence of ADR-4WZX](../decisions/evidence/4WZX-linux-usb-camera-measurements.md)). Each ran alone
-  through the app, and two and three ran together. There the metadata buffer of each frame came before its video buffer
-  (4.3.9 item 2): each frame with `pts_missing` had the error flag. The pair rule of 4.3.9 item 3 was measured
-  on the first two only. The source, that rule and that order are [NV] on each other model, with four or more
-  cameras, at a rate above 30 fps, and in a recording through the app.
+- The V4L2 source ran on six real cameras only: the built-in webcam, the AR0234 mono, the AR0234 colour, one
+  OV9281, the C922 and a generic camera
+  ([the evidence of ADR-4WZX](../decisions/evidence/4WZX-linux-usb-camera-measurements.md)). Each ran alone, and
+  two, three and six ran together. There the metadata buffer of each frame came before its video buffer (4.3.9
+  item 2): each frame with `pts_missing` had the error flag. The generic camera sends no PTS and got the kind
+  `driver`. The pair rule of 4.3.9 item 3 was measured on the five cameras with a PTS. The source, that rule and
+  that order are [NV] on each other model, with seven or more cameras, in a mode that is not 1280x720 at 30 fps
+  or the first mode at 30 fps, and in a recording through the app. No real camera gave a frame with fewer than 2
+  blocks with a PTS in those modes; a small or fast mode is [NV].
+- The laptop of the measurements stopped (a hard lockup, no kernel message) one time on 2026-12-22, during a
+  measurement of another program on the OV9281: two `v4l2-ctl` processes, one for each node, in seven modes one
+  after the other, up to 640 fps. The cause is not known. The V4L2 source had no camera open at that time, and it
+  never ran a mode above 30 fps on a real camera.

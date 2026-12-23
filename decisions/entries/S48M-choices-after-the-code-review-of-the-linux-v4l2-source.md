@@ -1,6 +1,6 @@
 # S48M — Choices after the code review of the Linux V4L2 source
 
-**Status:** proposed, 2026-12-22 (agent; the user decides).
+**Status:** absorbed into [`specs/unix-capture.md#21-linux-v4l2-uvcvideo`](../../specs/unix-capture.md#21-linux-v4l2-uvcvideo), [`specs/unix-capture.md#431-detection`](../../specs/unix-capture.md#431-detection), [`specs/unix-capture.md#432-open`](../../specs/unix-capture.md#432-open), [`specs/unix-capture.md#437-close`](../../specs/unix-capture.md#437-close), [`specs/unix-capture.md#439-the-time-stamp-of-the-camera-5f7e-4`](../../specs/unix-capture.md#439-the-time-stamp-of-the-camera-5f7e-4), [`specs/unix-capture.md#4310-usb-bandwidth-that-a-stopped-camera-keeps-4wzx-11`](../../specs/unix-capture.md#4310-usb-bandwidth-that-a-stopped-camera-keeps-4wzx-11), [`specs/unix-capture.md#47-restore-of-the-controls-at-the-close-u`](../../specs/unix-capture.md#47-restore-of-the-controls-at-the-close-u), 2026-12-22 (commit to dom/linux-v4l2-source; was accepted, 2026-12-22 (user; was proposed, 2026-12-22, agent)).
 
 ## Decision
 
@@ -9,7 +9,8 @@ faults, four more reviews found more, and the first trials on two real cameras f
 `specs/unix-capture.md` (draft 4) states each one.
 
 1. **An open opens no node of another camera.** The camera process finds its node with a scan that reads sysfs
-   only. It then opens that node and its metadata node, and reads the driver name and the modes there. The first
+   only. It then opens that node and its metadata node, and reads the driver name and the modes there. The one
+   exception is a device with two capture nodes and no metadata node: the open asks the second node what it is. The first
    code opened each node of the system at each open. A call on the node of another camera can wait for the lock of
    a camera that starts, and it touches a camera that the user must replug.
 2. **A detection with no modes opens no node.** `detect_available_cameras(modes=False)` lists the cameras from
@@ -33,10 +34,9 @@ faults, four more reviews found more, and the first trials on two real cameras f
 8. **No bandwidth try on a camera that failed.** The close makes no try of item 11 of ADR-4WZX when the loop closes
    with no restore, when the source has an error, when the wait for the first frame did not pass, or when a call of this close
    or a set of the restore failed. An error of a try that is not a bandwidth refusal ends the tries. After a hung call the
-   source sends no other call. It still reads
-   the value. A call of a try that gets `EBUSY` ends the tries, and `usb_alt_left` is null.
+   source sends no other call that changes the state of the camera. The close still reads the value. A call of a try that gets `EBUSY` ends the tries, and `usb_alt_left` is null.
 9. **Small rules.** The metadata node must have `V4L2_CAP_META_CAPTURE`. A failure of the close does not replace
-   the failure of the open in the diagnostics. A value of `exposure_dynamic_framerate` that cannot be read is not
+   the failure of the open in the diagnostics; a hang of the close does. A value of `exposure_dynamic_framerate` that cannot be read is not
    taken as 0.
 
 ## Reason
@@ -54,9 +54,9 @@ that camera frees it.
 
 ## Evidence
 
-[The measurements](../evidence/4WZX-linux-usb-camera-measurements.md), the last five rows: the blocks of one USB
+[The measurements](../evidence/4WZX-linux-usb-camera-measurements.md), the rows from "The blocks of one USB transfer" on: the blocks of one USB
 transfer, the two pair rules on two cameras (`decisions/scripts/measure_v4l2_clock_pairs.py`, 3 runs of 20 s for
-each camera), and the trials of the source after these fixes, with one camera, and with two and three at the same time. Items 1 to 5 and 7 to 9 each have a fake test that
+each camera), and the trials of the source after these fixes, with one camera, and with two, three and six at the same time. Items 1 to 5 and 7 to 9 each have a fake test that
 fails without the fix (T-UNX-09, 128, 129, 131, 133 and 136). No real camera with one block for each frame, and
 no camera that failed, was at the laptop.
 
