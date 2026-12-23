@@ -147,17 +147,17 @@ def test_t_cert_499_backend_shutdown_ends_the_check_and_its_process(manager):
 
 
 def test_t_cert_500_the_run_refuses_new_work_until_the_exit_has_ended_the_check(manager, monkeypatch):
-    """The child can hold the cameras until `job.end()` returns (up to its grace), so the run stays set until then."""
+    """The main process of the check lives until `job.kill()` returns, so the run stays set until then."""
     _start(manager, certify_until_cancelled)
     job, seen = manager.job, []
-    end = job.end
+    kill = job.kill
 
-    def end_and_look():
+    def kill_and_look():
         seen.append(manager.run is not None)
         with pytest.raises(StartRefused):
             manager.refuse_pipeline_start("cameras")
-        end()
-    monkeypatch.setattr(job, "end", end_and_look)
+        kill()
+    monkeypatch.setattr(job, "kill", kill_and_look)
     manager.shutdown()
     assert seen == [True] and manager.run is None
 

@@ -388,16 +388,15 @@ def test_t_cert_345_a_camera_start_is_refused_until_the_check_ended(monkeypatch,
     result = []
     ended = threading.Event()
     job = SimpleNamespace(cancel=threading.Event(), packages={}, cancelled={}, drain_progress=lambda: None,
-                          poll_result=lambda: ("start", ()) if ended.is_set() else None, is_alive=True, cameras=True,
-                          end=lambda: None, record={}, pair=None, level="quick", progress_received=0,
-                          worker=SimpleNamespace(exitcode=None))
+                          poll_result=lambda: None, is_alive=True, cameras=True, kill=lambda: ended.wait(10), record={},
+                          pair=None, level="quick", progress_received=0, worker=SimpleNamespace(exitcode=None))
     with installed(make_manager(cameras)) as manager, skellycam_app(cameras) as client:
         manager.job, manager.run = job, a_running_check()
         waiting = threading.Thread(target=lambda: result.append(asyncio.run(certify_checks.end_check())))
         waiting.start()
         time.sleep(0.5)
         assert waiting.is_alive()
-        assert job.cancel.is_set()
+        assert not job.cancel.is_set()
         refused = apply(client)
         assert refused.status_code == 409 and refused.json()["detail"]["code"] == "quick-check-running"
         ended.set()
