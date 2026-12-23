@@ -5,6 +5,7 @@ import multiprocessing
 import threading
 import time
 
+from skellycam.core.camera.capture import restore_store
 from skellycam.core.camera.capture.source import CaptureRequest, ControlSetting
 from skellycam.core.certify import check_rows, children, processes
 from skellycam.core.certify.session import Unit
@@ -27,25 +28,27 @@ def _config_and_request(camera_id, index, base, **extra) -> tuple:
             CaptureRequest(camera_id=camera_id, width=width, height=height, framerate=rate, **extra))
 
 
-def recheck(source, request, before) -> str:
+def recheck(source, request, before, entry=None) -> str:
     """A plain open; a control that differs from its first "before" value is set back. Returns `healthy`,
-    `restored` or `not-restored`; an open that fails raises."""
+    `restored` or `not-restored`; an open that fails raises. `entry`: the folder and the key of the restore file of the
+    camera, which goes after a good result [ADR-3SRH]."""
     source.open(request)
     try:
         now = source.set_controls({})
         changes = {name: ControlSetting(auto=b["auto"], value=b["value"]) for name, b in before.items()
                    if name in now and now[name].present and (now[name].auto != b["auto"]
                                                              or (not b["auto"] and now[name].value != b["value"]))}
-        if not changes:
-            return "healthy"
-        got = source.set_controls(changes)
-        ok = all(got[name].auto == s.auto and (s.auto or got[name].value == s.value) for name, s in changes.items())
-        return "restored" if ok else "not-restored"
+        got = source.set_controls(changes) if changes else {}
+        if not all(got[name].auto == s.auto and (s.auto or got[name].value == s.value) for name, s in changes.items()):
+            return "not-restored"
+        if entry is not None:  # before the close: while the camera is open here, no other program writes its file
+            restore_store.remove_entry(*entry)
+        return "restored" if changes else "healthy"
     finally:
         source.close(restore=False)
 
 
-def recheck_in_child(source_factory, camera_id, index, base, before):
+def recheck_in_child(source_factory, camera_id, index, base, before, entry=None):
     """Load all that the phase G child (`children._recheck_child`) needs, and return its work, which the child calls
     after its `ready` (9.3.1 rule 7.2). The work gives the state; an open that fails raises."""
     from skellycam.core.camera.camera_worker import media_foundation_process
@@ -57,19 +60,19 @@ def recheck_in_child(source_factory, camera_id, index, base, before):
     def work() -> str:
         with media_foundation_process(source_factory is None):
             source = MediaFoundationSource() if source_factory is None else source_factory(config)
-            return recheck(source, request, before)
+            return recheck(source, request, before, entry)
     return work
 
 
 class _RecheckChild:
     """One phase G child: its pipe and its sentinel (9.3.1 rule 7)."""
 
-    def __init__(self, source_factory, unit: Unit, before: dict):
+    def __init__(self, source_factory, unit: Unit, before: dict, entry=None):
         context = multiprocessing.get_context("spawn")
         self.receiver, sender = context.Pipe(duplex=False)
         self.process = context.Process(target=children._recheck_child, name="skellycam certify recheck",
                                        args=(source_factory, unit.camera_id, unit.index, tuple(unit.base), before,
-                                             sender))
+                                             sender, entry))
         self.eof = False
         try:
             self.process.start()
@@ -150,7 +153,7 @@ def _recheck_loop(start, limit_s: float, clock=time.monotonic) -> str:
         child.close()
 
 
-def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) -> str:
+def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float, entry=None) -> str:
     """One camera in its children, at most `limit_s` from `ready` (`_recheck_loop`), or in a thread with the source
     factory of the test manager."""
     if manager is not None:
@@ -166,10 +169,10 @@ def _recheck(unit: Unit, before: dict, source_factory, manager, limit_s: float) 
         thread.start()
         thread.join(limit_s)
         return box[0] if box else "replug"
-    return _recheck_loop(lambda: _RecheckChild(source_factory, unit, before), limit_s)
+    return _recheck_loop(lambda: _RecheckChild(source_factory, unit, before, entry), limit_s)
 
 
-def _phase_g(context, units, facts, stop, judged, clean, source_factory, manager, cleanup, notices):
+def _phase_g(context, units, facts, stop, judged, clean, source_factory, manager, cleanup, notices, restore_folder=None):
     """8.3: a cleanup row and a notice for each camera that is not healthy after the run.
 
     When the session closed its group itself (`clean`), the close facts decide, as in quick with no stop. Else,
@@ -194,7 +197,9 @@ def _phase_g(context, units, facts, stop, judged, clean, source_factory, manager
                 states[unit.label] = "not-restored"
                 never.add(unit.label)
             elif before:
-                state = _recheck(unit, before, source_factory, manager, limit)
+                ident = restore_store.identity(unit.device, restore_folder)
+                state = _recheck(unit, before, source_factory, manager, limit,
+                                 (restore_folder, ident["key"]) if ident else None)
                 if state in ("replug", "not-restored"):
                     states[unit.label] = state
     names = {c["label"]: c["name"] for c in context.cameras}

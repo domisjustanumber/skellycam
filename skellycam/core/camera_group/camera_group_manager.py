@@ -77,7 +77,7 @@ class CameraGroupManager:
     # camera of a running group clears its entry
     closed_failures: dict = field(default_factory=dict)
     restore_records: dict = field(default_factory=dict)  # unix-capture.md 4.7 [NYT6]: from a group to the next
-    # unix-capture.md 4.7.1 [HQE5]: the folder of the restore files. None (certify, the tests): no file is read or written.
+    # unix-capture.md 4.7.1 [HQE5]: the folder of the restore files. None (the tests): no file is read or written.
     restore_store: object = None
     camera_groups: dict[CameraGroupIdString, CameraGroup] = field(default_factory=dict)
     camera_group_framerate_subscriptions: dict[CameraGroupIdString, TopicSubscriptionQueue] = field(
@@ -929,6 +929,6 @@ def get_or_create_camera_group_manager(app: FastAPI) -> CameraGroupManager:
     _CAMERA_GROUP_MANAGER = CameraGroupManager(
         global_kill_flag=app.state.global_kill_flag,
         worker_registry=app.state.worker_registry,
-        restore_store=restore_files.default_folder(),  # 4.7.1: only the server of the app keeps restore files
+        restore_store=restore_files.default_folder(),  # 4.7.1; a certify run gives its own folder (certify.md 9.5)
     )
     return _CAMERA_GROUP_MANAGER

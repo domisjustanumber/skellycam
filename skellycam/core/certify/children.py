@@ -17,14 +17,14 @@ def _ignore_ctrl_c() -> None:
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
 
 
-def _session_child(events, acks, units, work, level, unix, source_factory) -> None:
+def _session_child(events, acks, units, work, level, unix, source_factory, restore_store=None) -> None:
     """The session child (2.1): `units` is a tuple of plain dicts (`session_host.plain_unit`)."""
     _ignore_ctrl_c()
     from skellycam.core.certify import session_host
-    session_host.session_in_child(events, acks, units, work, level, unix, source_factory)
+    session_host.session_in_child(events, acks, units, work, level, unix, source_factory, restore_store)
 
 
-def _recheck_child(source_factory, camera_id, index, base, before, sender) -> None:
+def _recheck_child(source_factory, camera_id, index, base, before, sender, entry=None) -> None:
     """The phase G child of one camera (8.3): `ready` after the loading and before the first call that can touch a
     camera (rule 7.2), then the state, or `replug` when the open or a control call fails. An error before `ready`
     touched no camera: `not-restored`."""
@@ -33,7 +33,7 @@ def _recheck_child(source_factory, camera_id, index, base, before, sender) -> No
         from skellycam.core.camera.capture import bounded
         from skellycam.core.certify import phase_g
         bounded.end_with_caller(phase_g.RECHECK_CRASH_LIMIT_S)
-        work = phase_g.recheck_in_child(source_factory, camera_id, index, base, before)
+        work = phase_g.recheck_in_child(source_factory, camera_id, index, base, before, entry)
     except BaseException:
         sender.send("not-restored")
         return

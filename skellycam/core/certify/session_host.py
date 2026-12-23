@@ -119,9 +119,10 @@ def write_windows(window, rows, child_lines, data_folder, report_id, devices=())
     return written
 
 
-def session_in_child(events, acks, units, work, level, unix, source_factory) -> None:
+def session_in_child(events, acks, units, work, level, unix, source_factory, restore_store=None) -> None:
     """The work of the session child (`children._session_child`): one `CameraGroupManager` with real camera processes
-    and the native source (2.1). `units` are plain dicts (`plain_unit`)."""
+    and the native source (2.1). `units` are plain dicts (`plain_unit`). `restore_store`: the folder of the restore files
+    (unix-capture.md 4.7.1), so that the next use of a camera repairs what this run could not restore [ADR-3SRH]."""
     from skellycam.core.camera_group.camera_group_manager import CameraGroupManager
     from skellycam.core.ipc.process_management.managed_worker import WorkerMode
     from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
@@ -150,7 +151,8 @@ def session_in_child(events, acks, units, work, level, unix, source_factory) -> 
         kill = multiprocessing.Value("b", False, lock=False)
         registry = WorkerRegistry(global_kill_flag=kill, worker_mode=WorkerMode.PROCESS)
         registry.start_heartbeat()
-        manager = CameraGroupManager(global_kill_flag=kill, worker_registry=registry, source_factory=source_factory)
+        manager = CameraGroupManager(global_kill_flag=kill, worker_registry=registry, source_factory=source_factory,
+                                     restore_store=restore_store)
         manager.detected_cameras = {unit.camera_id: unit.device for unit in units}
         if parent is not None:
             threading.Thread(target=_watch_caller, args=(parent, kill), name="certify caller watch",
@@ -194,12 +196,12 @@ def session_in_child(events, acks, units, work, level, unix, source_factory) -> 
 
 
 class _ChildSession:
-    def __init__(self, units, work, level, unix, source_factory):
+    def __init__(self, units, work, level, unix, source_factory, restore_store=None):
         context = multiprocessing.get_context("spawn")
         self.events, self.acks = context.Queue(), context.Queue()
         self.process = context.Process(target=children._session_child, name="skellycam certify session",
                                        args=(self.events, self.acks, tuple(plain_unit(u) for u in units), str(work),
-                                             level, unix, source_factory))
+                                             level, unix, source_factory, restore_store))
         self.process.start()
         self.tree: dict[int, psutil.Process] = {}  # each process of the tree that the caller has seen
         self.closed = False

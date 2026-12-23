@@ -26,7 +26,7 @@ from pathlib import Path
 
 import psutil
 
-from skellycam.core.camera.capture import camera_checks
+from skellycam.core.camera.capture import camera_checks, restore_store
 from skellycam.core.camera import identity
 from skellycam.core.certify import (catalog, check_rows, disk, opencv_block, opencv_rate, phase_g, processes,
                                    session_host, source_tree)
@@ -1014,9 +1014,11 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     state.ids = {unit.label: unit.camera_id for unit in units} | {u["label"]: u["device"].camera_id
                                                                   for u in opencv_units}
     facts = dict(touched=[], before={}, release={}, prior={}, unclosed=[], take_fps={}, log={})
+    # 9.5 [ADR-3SRH]: beside the record of this run, never `default_folder()`: a run with fakes has its own `checks_path`
+    restore_folder = None if manager is not None else str(checks_path.parent / restore_store.FOLDER_NAME)
     if units and stop is None:
         session = (session_host._ThreadSession(manager, units, work, level, unix, sleep) if manager is not None else
-                   session_host._ChildSession(units, work, level, unix, source_factory))
+                   session_host._ChildSession(units, work, level, unix, source_factory, restore_folder))
         try:
             driven = session_host._drive(session, rows, reporter, stops, deadline, over,
                                          session_host.CLOSE_BASE_S + session_host.CLOSE_PER_CAMERA_S * len(units))
@@ -1067,7 +1069,7 @@ def _run(state, *, level, reporter, stops, cameras, devices, manager, source_fac
     state.summary = check_rows._summary(rows, context, level, unix)
     clean = driven is not None and driven.clean
     state.never |= phase_g._phase_g(context, units, facts, stop, judged - running, clean, source_factory, manager,
-                                    state.cleanup, state.notices)
+                                    state.cleanup, state.notices, restore_folder)
     # 2.4: G770, a stall counts as a wedge
     state.never |= check_rows._stalled(rows, units) | set(facts.get("unclosed", ()))
     # 3.7: after phase G, so that a raise here never skips the restore of a touched camera

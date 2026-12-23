@@ -5,8 +5,9 @@ identity input of the camera with the salt of the folder (`.salt`), so the file 
 number, no camera name and no user name, and its name differs on each machine. The main process makes the salt,
 computes each key (`identity`) and reads the files at a group creation (`read_entries`); it removes each entry that
 it drops. The camera process writes its file at each write of its record (`write_entry`) and removes it when the
-record is empty. A fault of the disk never fails an open or a set: it is logged one time for each file and kind of
-fault in each process.
+record is empty. A phase G child of certify also removes the file of a camera that it restored (certify.md 8.3)
+[ADR-3SRH]. A fault of the disk never fails an open or a set: it is logged one time for each file and kind of fault in
+each process.
 """
 
 import datetime
