@@ -1488,9 +1488,9 @@ class CameraLoop:
 
     def _own_set(self, *names: str) -> None:
         """Before a set of `names` by the app: the next read of these controls is compared with nothing, and their
-        items of `_watch_controls` clear."""
+        items of `_watch_controls` clear. None, and no missing key: the camera has the control, also when a read fails."""
         for name in (*names, "gain") if "exposure" in names else names:  # an exposure set can end the auto exposure of
-            self.watched.pop(name, None)  # a camera, and then its gain moves
+            self.watched[name] = None  # a camera, and then its gain moves
         if self._changed_by_other() & set(names):
             self._replace_warnings((CHANGED_BY_OTHER,), [], names)
 
@@ -1511,7 +1511,7 @@ class CameraLoop:
         warned = self._changed_by_other()
 
         def in_auto(name: str) -> bool:
-            return any(name in read and read[name].auto for read in (before, good))
+            return any(read.get(name) is not None and read[name].auto for read in (before, good))
         for name in ("exposure", *FOCUS_GAIN):
             old, new = before.get(name), good.get(name)
             if old is None or new is None or name in warned:

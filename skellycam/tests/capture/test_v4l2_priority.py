@@ -289,6 +289,11 @@ def test_t_unx_145_a_failed_read_of_an_auto_control_is_marked(rig, name, auto_id
     assert {key for key, one in r.source.set_controls({}).items() if one.present and not one.auto_read} == {name}
     r.system.unreadable.clear()
     assert r.source.set_controls({})[name].auto_read
+    # the query of the auto control fails: the source knows from the open that the camera has it
+    control = r.system.cameras[0].controls.pop(auto_id)
+    assert {key for key, one in r.source.set_controls({}).items() if one.present and not one.auto_read} == {name}
+    r.system.cameras[0].controls[auto_id] = control
+    assert r.source.set_controls({})[name].auto_read
 
 
 @pytest.mark.parametrize("name", ["exposure", "gain", "focus"])
@@ -327,6 +332,40 @@ def test_t_unx_145_an_own_exposure_set_can_move_the_gain():
     assert loop.status.warning_items("camera_warnings") == []
 
 
+def warning_loop(*reads):
+    """The controls with an item of the warning after `reads`. A read is the values that are not as usual; a text is an own
+    set of that control."""
+    usual = dict(exposure=value(-7), gain=value(4), focus=value(30))
+    loop = bare_loop(CameraConfig(camera_id="a1b2"))
+    loop.source = SimpleNamespace(takes_focus_gain=True, control_ranges=dict, priority_record=False)
+    for read in reads:
+        loop._own_set(read) if isinstance(read, str) else loop._publish_controls({**usual, **read})
+    return [item["control"] for item in loop.status.warning_items("camera_warnings")]
+
+
+@pytest.mark.parametrize("failed", [value(None, present=False), value(-6, auto_read=False)])
+def test_t_unx_145_a_failed_exposure_read_after_an_own_exposure_set(failed):
+    """The gain of that read is not kept: the auto exposure of the camera can have ended, and the gain settles after it."""
+    before = dict(exposure=value(-7, auto=True), gain=value(255))
+    assert warning_loop(before, "exposure", dict(exposure=failed, gain=value(12)), dict(gain=value(20))) == []
+    # the next change is found again
+    assert warning_loop(before, "exposure", dict(exposure=failed, gain=value(12)), {}, dict(gain=value(9))) == ["gain"]
+
+
+def test_t_unx_145_the_gain_is_not_compared_in_a_failed_exposure_read():
+    """Another program turned the auto exposure on, and it moved the gain. The first read does not show the auto flag."""
+    moved = dict(gain=value(90))
+    assert warning_loop({}, dict(exposure=value(-7, auto_read=False), **moved)) == []
+    assert warning_loop({}, dict(exposure=value(-7, auto_read=False), **moved),
+                        dict(exposure=value(-7, auto=True), **moved)) == ["exposure"]
+
+
+def test_t_unx_145_an_own_set_keeps_the_items_of_the_other_controls():
+    changed = dict(gain=value(9), focus=value(60))
+    assert sorted(warning_loop({}, changed)) == ["focus", "gain"]
+    assert warning_loop({}, changed, "gain") == ["focus"]
+
+
 def test_t_unx_145_a_value_that_moves_at_each_read_gives_one_line(caplog):
     loop = bare_loop(CameraConfig(camera_id="a1b2"))
     loop.source = SimpleNamespace(takes_focus_gain=True, control_ranges=dict, priority_record=False)
@@ -348,6 +387,9 @@ def test_t_unx_145_a_value_that_moves_at_each_read_gives_one_line(caplog):
     (dict(focus=value(30, auto=True)), dict(focus=value(30)), ["focus"]),  # its auto mode went off
     # the auto exposure of the camera can move the gain
     (dict(exposure=value(-7, auto=True), gain=value(4)), dict(exposure=value(-7, auto=True), gain=value(9)), []),
+    # also when another program turns that auto exposure on or off: the gain that moves with it is no second change
+    (dict(exposure=value(-7, auto=True), gain=value(4)), dict(exposure=value(-7), gain=value(9)), ["exposure"]),
+    (dict(exposure=value(-7), gain=value(4)), dict(exposure=value(-7, auto=True), gain=value(9)), ["exposure"]),
     (dict(gain=value(None, present=False)), dict(gain=value(4)), []),
     # a camera with no exposure control: no auto exposure moves its gain
     (dict(exposure=value(None, present=False)), dict(exposure=value(None, present=False), gain=value(9)), ["gain"]),

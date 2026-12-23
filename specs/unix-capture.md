@@ -2143,7 +2143,7 @@ before a take are those of [W 21.8].
    - A read that failed is not compared: the read of the value, or the read of an auto control that the camera lists. The
      loop keeps the read before it, and compares the next good read with that.
    - A set of the app removes the last read of its control. A set of the exposure also removes the last read of the gain.
-     Thus an own set gives no warning.
+     After it, the loop keeps no gain until a read also has the exposure. Thus an own set gives no warning.
    - The first change of a control gives the warning `control_changed_by_other` ([req 1.5]) and one log line. The later
      changes of that control give nothing more, until the app sets it or the camera opens again. The app does not set the
      value back. There is no take mark (10.2).
