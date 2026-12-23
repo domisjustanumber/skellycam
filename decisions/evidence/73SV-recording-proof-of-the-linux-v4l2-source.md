@@ -43,3 +43,19 @@ The cameras do not run at one rate. The gate of the group takes the frames at th
 (`specs/windows-capture.md` 5.2). Thus a faster camera has replaced frames: the OV9281 is 0.14 fps faster than the
 AR0234 cameras, which is 8 frames in 60 s. The take has one `camera_gap` warning for each camera with a skipped
 frame. The warning names only the first gap.
+
+## The kind of time in the sidecar (2026-12-23)
+
+One run of T-UNX-137 with `SKELLYCAM_HARDWARE_RECORD_S=20`, after the build of
+[ADR-D4FK](../entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The Razer Kiyo Pro was held. The AR0234
+colour was not plugged in. The generic camera was refused by the rate check (25.73 fps of 30).
+
+| Camera | Rows | Rows with no `sample_ns` | Skipped frames | `replaced_count` | Footer line |
+|---|---|---|---|---|---|
+| Built-in webcam | 601 | 0 | 2 | 4 | `# sample_time source=camera` |
+| C922 | 601 | 0 | 0 | 2 | `# sample_time source=camera` |
+| AR0234 mono | 601 | 0 | 0 | 2 | `# sample_time source=camera` |
+| OV9281 | 601 | 0 | 1 | 5 | `# sample_time source=camera` |
+
+Each restore passed, and each `usb_alt_left` was 0. The kernel gave one line: a reset of the USB device of the C922.
+No recording shows `driver` on a real camera.

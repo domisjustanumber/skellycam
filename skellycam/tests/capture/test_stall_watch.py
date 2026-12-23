@@ -8,8 +8,8 @@ in-process rule of W 9.5, which thus decides when frames stop (Q863 [ADR-3RJJ]; 
 ends no healthy camera: a `waiting` camera, the internal pause of a record start, a wait in the recorder, a
 slow close of a reopen, the OpenCV fake (a pull source), and cameras under a load of the main process.
 
-T-UNX-18 and T-UNX-45 (the in-process stall rule of W 9.5 with the V4L2 and AVFoundation fakes) wait for
-steps 7a and 7b; T-CAP-36 checks that rule with the fake source.
+T-UNX-18 (the in-process stall rule of W 9.5 with the V4L2 fake) is in `test_v4l2_shared_loop.py`. T-UNX-45 (with the
+AVFoundation fake) waits for step 7b; T-CAP-36 checks that rule with the fake source.
 
 Each test has the marker `capture_timing`. Most run in real time; T-UNX-109 and F9 run on the virtual clock of
 `capture_session`, with the watch on that clock.

@@ -1,0 +1,218 @@
+"""T-UNX-18, T-UNX-23 (the search), T-UNX-25 and T-UNX-29 (specs/unix-capture.md): the V4L2 source in the shared camera
+loop, through the app, on the V4L2 fake.
+
+The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
+frame to the fake at its time.
+"""
+
+import threading
+import time
+
+import pytest
+
+from skellycam.core.camera.capture.v4l2 import abi
+from skellycam.tests.capture.capture_session import (
+    CaptureApp, RingWatcher, Spies, StateWatcher, capture_logs, digest, product, ready_app_steps, ring_exists, sfn_gaps,
+    stop_line_count, wait_exit)
+from skellycam.tests.capture.fake_source import FakeScript, synthetic_jpeg, with_comment
+from skellycam.tests.capture.fake_v4l2 import FakeCamera, FakeV4L2System
+from skellycam.tests.pace import bound, one_run
+
+pytestmark = pytest.mark.capture_timing
+WIDTH, HEIGHT = 1280, 720
+PERIOD_NS = 33_333_333
+WARM_UP = 20  # `warm_up_frames` of the tests that start cameras in real time [ADR-J0T5]
+FRAME_S = 1 / 30
+EXPOSURE_KEYS = (abi.CID_EXPOSURE_AUTO, abi.CID_EXPOSURE_ABSOLUTE)
+
+
+class Feeder:
+    """Gives frames to one camera of the fake at 30 fps on the clock of the host, while its node streams."""
+
+    def __init__(self, system, camera, *, phase_ns=0, gray=None, payloads=None):
+        self.system, self.camera, self.phase_ns, self.gray = system, camera, phase_ns, gray
+        self.payloads = payloads if payloads is not None else {}  # the frame number of the driver -> the hash
+        self.paused, self.stop, self.last_ns = threading.Event(), threading.Event(), 0
+        threading.Thread(target=self._run, name=f"feeder-{camera.number}", daemon=True).start()
+
+    def _run(self):
+        node = self.system.node(self.camera)
+        while not self.stop.is_set():
+            if not node.streaming:
+                self.stop.wait(0.002)
+                continue
+            start, number = time.perf_counter_ns() + PERIOD_NS + self.phase_ns, 0
+            node.pending.clear()
+            if self.camera.has_meta:
+                self.system.node(self.camera, meta=True).pending.clear()
+            while node.streaming and not self.stop.is_set():
+                buffer = self.system.frames(1, first=number, start_ns=start + number * PERIOD_NS)[0]
+                self.stop.wait(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+                if self.paused.is_set():
+                    self.stop.wait(0.01)
+                    continue
+                gray = None if self.gray is None else self.gray(self.camera)
+                buffer.data = with_comment(synthetic_jpeg(WIDTH, HEIGHT, gray), number)
+                self.payloads[number] = digest(buffer.data)
+                self.last_ns = time.perf_counter_ns()
+                self.system.push(self.camera, buffer)
+                number += 1
+
+
+class V4L2AppFactory:
+    """A `source_factory` (ADR-HP7D) that gives the product `V4L2Source` on the V4L2 fake. Each camera process makes its
+    own fake with its feeder, so the factory can go to a camera process."""
+
+    clock = on_read = None
+    warm_up_frames = WARM_UP
+
+    def __init__(self, count=1, hang_after_s=None, gray=None):
+        self.count, self.hang_after_s, self.gray = count, hang_after_s, gray
+        self.scripts = [FakeScript(modes=((WIDTH, HEIGHT, 30, 1, "MJPG"),)) for _ in range(count)]
+        detect = product("skellycam.core.camera.capture.v4l2.detect")
+        self.infos = [detect.device_info(index, camera)
+                      for index, camera in enumerate(detect.scan(self.system(), probe=True).cameras)]
+        self.camera_ids = [info.camera_id for info in self.infos]
+        self.systems, self.feeders = {}, {}  # of the cameras that this process opened
+
+    def system(self):
+        return FakeV4L2System(*(FakeCamera(2 * index, serial=f"S{index}", port=f"3-{index + 1}").with_controls()
+                                for index in range(self.count)))
+
+    def device_infos(self):
+        return self.infos
+
+    def __call__(self, config):
+        source_module = product("skellycam.core.camera.capture.v4l2.source")
+        rate_check = product("skellycam.core.camera.capture.rate_check")
+        rate_check.WARM_UP_FRAMES = self.warm_up_frames
+        index = self.camera_ids.index(config.camera_id)
+        system = self.system()
+        feeder = Feeder(system, system.cameras[index], phase_ns=index * 7_000_000, gray=self.gray)
+        self.systems[config.camera_id], self.feeders[config.camera_id] = system, feeder
+        if self.hang_after_s is not None and index == 0:
+            hang = threading.Timer(self.hang_after_s, lambda: system.hang("G_EXT_CTRLS", system.cameras[0]))
+            hang.daemon = True
+            hang.start()
+        return source_module.V4L2Source(system=system)
+
+
+class v4l2_app:  # noqa: N801 - a context manager, as `capture_app`
+    def __init__(self, monkeypatch, factory, workers="thread"):
+        rate_check = product("skellycam.core.camera.capture.rate_check")
+        product("skellycam.core.certify.opencv_rate")  # it copies WARM_UP_FRAMES at import
+        monkeypatch.setattr(rate_check, "WARM_UP_FRAMES", WARM_UP)
+        self.app = CaptureApp(monkeypatch, factory, workers=workers)
+
+    def __enter__(self):
+        return self.app
+
+    def __exit__(self, *_):
+        self.app.close()
+        for feeder in self.app.factory.feeders.values():
+            feeder.stop.set()
+
+
+def test_t_unx_18_no_frame_for_2_s(monkeypatch):
+    """T-UNX-18 [W 9.5]: `poll` gives no more frames after the camera was `ready`: `dead` 2.0 to 2.25 s after the last
+    arrival, with the code `stalled`."""
+    with v4l2_app(monkeypatch, V4L2AppFactory()) as app:
+        ready_app_steps(app)
+        camera_id = app.factory.camera_ids[0]
+        watcher = StateWatcher(app, camera_id)
+        try:
+            feeder = app.factory.feeders[camera_id]
+            feeder.paused.set()
+            app.wait_state(camera_id, "dead", timeout=10)
+            app.wait(lambda: "dead" in watcher.first, "the watcher sees the state")
+        finally:
+            watcher.stop()
+        after_s = (watcher.first["dead"] - feeder.last_ns) / 1e9
+        assert app.status(camera_id)["failure"]["code"] == "stalled", app.status(camera_id)["failure"]
+        assert 2.0 <= after_s <= bound(2.0, 2.25), f"dead {after_s:.3f} s after the last frame"
+
+
+def gray_of(camera):
+    """The brightness model: the gray value doubles with each exposure step; 100 at the native value 78 (-7)."""
+    exposure = camera.controls[EXPOSURE_KEYS[1]].value
+    return int(max(2, min(250, round(100 * exposure / 78))))
+
+
+def test_t_unx_23_the_search_through_the_loop(monkeypatch):
+    """T-UNX-23 [req 1.3]: a camera in Auto. Each value of the search is one `S_EXT_CTRLS` with the menu MANUAL first; the
+    menu is never set to 0 or 3 during the open; the restore at the close sets 3 again."""
+    menu, exposure = EXPOSURE_KEYS
+    with v4l2_app(monkeypatch, V4L2AppFactory(gray=gray_of)) as app:
+        app.detect()
+        camera_id = app.factory.camera_ids[0]
+        response = app.apply([app.config(camera_id, exposure_mode="AUTO")])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready", "failed", timeout=40)
+        status, system = app.status(camera_id), app.factory.systems[camera_id]
+        assert status["state"] == "ready", status
+        searched = [pairs for pairs in system.sets if any(ident == exposure for ident, _ in pairs)]
+        assert len(searched) >= 2 and all(pairs[0] == (menu, 1) and pairs[1][0] == exposure for pairs in searched), searched
+        assert not [pairs for pairs in system.sets if (menu, 0) in pairs or (menu, 3) in pairs], system.sets
+        count = len(system.sets)
+        app.client.delete("/skellycam/camera/group/close/all")
+        assert (menu, 3) in [pair for pairs in system.sets[count:] for pair in pairs]
+        assert system.cameras[0].controls[menu].value == 3
+
+
+def _t_unx_25_run():
+    """The run of T-UNX-25 in real camera processes: the facts of the two tests, with no live object."""
+    with pytest.MonkeyPatch.context() as monkeypatch, v4l2_app(
+            monkeypatch, V4L2AppFactory(count=2, hang_after_s=8.0), workers="process") as app:
+        ready_app_steps(app)
+        hung, other = app.factory.camera_ids
+        hung_ring, other_ring, other_pid = app.ring_name(hung), app.ring_name(other), app.worker(other).worker.pid
+        ring, watcher = RingWatcher(other_ring), StateWatcher(app, hung)
+        from_ns = time.perf_counter_ns()
+        try:
+            worker = app.worker(hung)
+            app.wait(lambda: watcher.failure is not None, "the failure arrives", timeout=30)
+            wait_exit(worker)
+            time.sleep(1.0)
+            facts = dict(failure={key: watcher.failure[key] for key in ("stage", "code")}, exitcode=worker.worker.exitcode,
+                         hung_ring=ring_exists(hung_ring), other=(app.worker(other).is_alive(), app.state(other)),
+                         same_other=(app.ring_name(other), app.worker(other).worker.pid) == (other_ring, other_pid))
+        finally:
+            watcher.stop()
+            ring.stop()
+        facts["gap_s"] = ring.largest_gap_s(from_ns)
+    return facts
+
+
+def test_t_unx_25_a_hung_control_call():
+    """T-UNX-25, as T-CAP-82: a control ioctl hangs while two cameras are `ready`: stage `streaming`, code `hung`, a hard
+    end; the other camera streams on in its process, with no gap above 1 s."""
+    facts = one_run("T-UNX-25", _t_unx_25_run)
+    assert facts["failure"] == dict(stage="streaming", code="hung"), facts
+    assert facts["exitcode"] not in (0, None) and not facts["hung_ring"], facts
+    assert facts["same_other"] and facts["other"] == (True, "ready"), facts
+    assert facts["gap_s"] <= 1.0, facts
+
+
+@pytest.mark.pace  # Q669: U16, no gap above 100 ms: strict on a real machine; on CI it warns, it does not block
+def test_t_unx_25_the_other_camera_has_no_gap_above_100_ms():
+    facts = one_run("T-UNX-25", _t_unx_25_run)
+    assert facts["gap_s"] <= bound(FRAME_S, 0.1), f"the other camera had a gap of {facts['gap_s'] * 1000:.0f} ms"
+
+
+def test_t_unx_29_three_cameras_in_one_group(monkeypatch):
+    """T-UNX-29: three cameras at 30 fps in one group for 30 s, with their frames 7 ms apart. The rules of T-CAP-05: the
+    counts of the rings differ by at most one; the gaps of `source_frame_number` are the count of the replaced frames; one
+    log line for each camera. Each payload in a ring is the payload that the fake gave."""
+    with capture_logs() as logs, v4l2_app(monkeypatch, V4L2AppFactory(count=3)) as app:
+        spies = Spies(monkeypatch, app)
+        ready_app_steps(app)
+        ids = app.factory.camera_ids
+        app.wait(lambda: min(len(spies.of("jpeg", cid)) for cid in ids) >= 900, "30 s of frames", timeout=45)
+        app.client.delete("/skellycam/camera/group/close/all")
+        counts = {cid: len(spies.of("jpeg", cid)) for cid in ids}
+        assert max(counts.values()) - min(counts.values()) <= 1, counts
+        for cid in ids:
+            events, given = spies.of("jpeg", cid), app.factory.feeders[cid].payloads
+            assert stop_line_count(logs.messages(), cid) == sfn_gaps([event["sfn"] for event in events]), cid
+            # the source drops the first buffer of a start, so its frame 0 is the frame 1 of the driver
+            assert [event["hash"] for event in events] == [given[event["sfn"] + 1] for event in events], cid
