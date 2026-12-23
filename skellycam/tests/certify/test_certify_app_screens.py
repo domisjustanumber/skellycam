@@ -391,6 +391,7 @@ def test_t_cert_345_a_camera_start_is_refused_until_the_check_ended(monkeypatch,
                           poll_result=lambda: None, is_alive=True, cameras=True, kill=lambda: ended.wait(10), record={},
                           pair=None, level="quick", progress_received=0, worker=SimpleNamespace(exitcode=None))
     with installed(make_manager(cameras)) as manager, skellycam_app(cameras) as client:
+        manager.refresh()  # the first status read: before it each start gets `start-check-required`
         manager.job, manager.run = job, a_running_check()
         waiting = threading.Thread(target=lambda: result.append(asyncio.run(certify_checks.end_check())))
         waiting.start()

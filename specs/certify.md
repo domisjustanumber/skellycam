@@ -3801,8 +3801,8 @@ wait (4.4). Each wait has its own limit.
    [6NQA 7]. Before that step 5, one more scan must find the camera live; when that scan raises, no step 5 comes, and
    the close restore and the notice apply. An error in that step 5 is raised with the first error in its chain, and
    the label stays in `windows` [6NQA 9]. When the kill flag of the manager is set (`manager.global_kill_flag`: the caller
-   died, `_watch_caller` of `session_host.py`), the session makes no step 5, because `_watch_caller` closes the group, and
-   the close restores. Else one live change with `focus: "auto"`: the button "Auto" of the UI, which makes the call
+   died, `_watch_caller` of `session_host.py`), the session makes no step 5, because the close of the camera
+   process restores. Else one live change with `focus: "auto"`: the button "Auto" of the UI, which makes the call
    of the restore in one bounded call (cap 11.5.4;
    [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
    rule 8). The product makes no call when its own read gives `auto: true`. Certify then waits 1.1 s for one
@@ -3890,8 +3890,8 @@ Q1422], so the row keeps them.
   (`session_host.py`, `session_in_child`; the default `None` in `camera_group_manager.py`). Only the app server gives a folder.
   Thus a certify run keeps the restore record of a camera in memory only, and a later open of SkellyCam does not
   repair a focus that a certify run left off ([`windows-capture.md`](windows-capture.md) 11.5.3 item 9). The notice
-  below is enough for now [U Q1468]. A restore record on disk for a certify run is later work, with the record of
-  Q608 (8.3): not built.
+  below is enough for now [U Q1468]. A restore record on disk for a certify run is not built. [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes it
+  and waits for the user (Q1686).
 - **The focus notice [U Q1468; C8GP 13].** The caller gives the notice `camera-focus-off` (a notice code of
   skellycam, C 5.4; section 15) for each label that is in `windows` at the end (below). Nothing else decides it.
   The text: "Camera <name>: auto focus is still off after the run. Open it in SkellyCam and press Auto in the Focus
@@ -4024,12 +4024,10 @@ ends, and the `finally` of `_run` stops the session with `grace` (9.3.1 rule 9.1
 Ctrl-C (9.3.1 rule 1). The camera processes see the dead server after 10 s, and their close restores each control
 when no control call is stuck (cap 11.5.4). Certify gives no report.
 
-The caller dies in a window: `_watch_caller` sets the kill flag at once, closes the group (at most
-`CALLER_GONE_CLOSE_S`, 15 s) and ends the child with `os._exit(3)`. The session sees the dead caller in its next
-wait for an answer, at most 1 s later. Step 5 reads the kill flag first (above). A race remains: the caller can die
-just after that read. Then step 5 and the close run at the same time. This is harmless: both write auto focus on
-(the close restores the "before" state, auto focus on, because the step writes only to such a camera), and
-`os._exit(3)` ends the child.
+The caller dies in a window: `_watch_caller` sets the kill flag and ends the session child at once with `os._exit(3)`
+(9.3.2 rule 4, not built: today it closes the group first, at most `CALLER_GONE_CLOSE_S`, 15 s). The camera process
+sees the flag, and its close restores the "before" state, auto focus on, because the step writes only to such a camera.
+A race remains: step 5 can send its live change just before the death. This is harmless: both write auto focus on.
 
 The window is in tension with C 2.4, "the caller stops the running check at once". The stop waits at most 23 s and
 then the close of the group, for the reason of the close of a group (9.3): a stop in that window leaves a control of
@@ -4541,8 +4539,8 @@ Quick: section 4.7. Full: section 16.
     process ended, a stop makes no lookup there: the pid can belong to another process (2.1.1 rule 7). The camera
     process ends at its heartbeat limit, about 10 s after the crash, and holds the camera until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
 - Ctrl+C in a console reaches each process of the console. 9.3.1 gives the rules (rule 9: a caller with no handler).
-- The session child ends when its caller dies: it sets the kill flag, closes its camera group (the close restores
-  each camera) within 15 s, and ends. Each wait of the child for its caller has a time limit. The caller stops the
+- The session child ends when its caller dies: it sets the kill flag and ends at once, and each camera process
+  restores its camera in its own close (9.3.2 rule 4, not built: today it closes the group first, within 15 s). Each wait of the child for its caller has a time limit. The caller stops the
   session child also when the progress callable or the cancel object raises an exception that is not an
   `Exception`.
 
@@ -4704,7 +4702,9 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     at a cancel and `GRACE_S` to end by itself; only then is it killed (10.8). The command and FreeMoCap behave the
     same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 14.5 * 8`
     (169 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, the copy of FreeMoCap `fdf95892` (FreeMoCap
-    ADR-CK2N). At 8 cameras the bound of 9.3 is 52.5 s + 8 x 14.5 s = 168.5 s: the margin is 0.5 s. The sum leaves
+    ADR-CK2N). The bound of 9.3 is 52.5 s + 29.5 s for each camera since the start limit of the phase G child (rule
+    7.4). Thus the constant covers three cameras (141 s), not four (170.5 s), when each start uses its whole limit of
+    15 s. A normal start takes about 2 s. The bound leaves
     out the collect of an ended child (at most 1 s for each stop and each phase G child, about 9 s at 8 cameras) and
     a process that is stuck in a driver call (9.3). A cancel by the person in the running app does not use that
     constant: `CheckManager.refresh()` polls the end of the job with no limit. By 9.3.2 (not built) an exit of the app and
@@ -4800,54 +4800,84 @@ in that thread.
 
 **Status: a design. It is not built.** The rules replace the wait of the app at its exit (9.3.1 rule 10, 22.3 item 7).
 Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
-its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-589.
+its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-594. The user
+decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
 
 1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls the new `CheckJob.kill()`. It makes
    no cancel and gives no grace.
-   - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]. It never kills
-     the tree: a kill of a camera process can come in the middle of a restore. The session child sees the death of its
-     caller (`_watch_caller`): it sets the kill flag, each camera loop ends, each close restores the controls, and the
-     session child ends within `CALLER_GONE_CLOSE_S` (15 s).
+   - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P]. It never kills the
+     tree: a kill of a camera process can come in the middle of a restore.
    - In each other part no process holds a camera. It kills the main process and its tree [P].
    - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P].
 2. **The app does not wait for the cameras [U].** The one wait is `KILL_JOIN_SECONDS` (1 s) at most, for the end of the
    killed main process [P]: a kill takes some milliseconds, and the wait also collects the process. `end_check()` calls only
    `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
    shows no box and adds nothing to its kill timer. The property stays, because FreeMoCap reads it.
-3. **The death of the backend [U].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
+   The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [P]. After
+   a crash of a check, `refresh()` can run a device list of up to 20 s (`camera_ids_for_labels`, 22.6 item 6), and
+   `asyncio.run()` waits for each thread of that pool.
+3. **The death of the backend [P].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
    main process then ends at once with `os._exit(1)`: it sets no `abandon` for that part, waits for nothing and kills no
-   child [P]. The session child acts as in rule 1. In each other part the grace of 5 s and `_end_orphan` stay [P].
-4. **No child stays behind [P].** The new `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
-   for the death of the parent process, then `after_s`, then it calls `os._exit(1)`.
+   child. In each other part the grace of 5 s and `_end_orphan` stay.
+4. **The session child sets the kill flag and ends at once [P].** `_watch_caller` waits for the death of the caller. Then
+   it makes two steps: `kill.value = True` and `os._exit(3)`. It closes, joins, terminates and deletes nothing, and it
+   writes no log line between them. This replaces the close of the group, and `CALLER_GONE_CLOSE_S` goes.
+   - **No code of the session child can then end a camera process.** Three places end one: `CameraManager.close()` (also
+     in the teardown of a failed start), `WorkerRegistry.shutdown_all()` (the `finally` of the session, `atexit`) and
+     the child monitor. The first two join for 3 s for each camera before a `terminate()`. The monitor ends only a
+     process that is dead already, and at the kill flag it ends the session child. `os._exit()` runs no `finally` and no
+     `atexit`. A session child that lives on does harm: its close ends each camera process that is still in its open
+     after these joins, with no restore. A close that started before the death of the caller had these limits already.
+   - **Each camera process ends by itself.** Its loop reads `should_continue`: the flag of the group, the kill flag and the
+     heartbeat (10 s). Its close restores the controls. The death of the session child does not change these values. On
+     Windows the memory lives while one process maps it. On Linux and macOS each process has its own descriptor of the
+     file [NV: read in CPython 3.13, not run]. The one lock that a camera process shares with the session child has a
+     limit (`FRAME_LOCK_WAIT_S`, 0.5 s).
+   - **A camera process that is still in its start opens no camera.** The loop reads `should_continue` just before
+     `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
+     in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
+     read before the open must include the heartbeat.
+5. **No other child stays behind [P].** The new `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
+   for the death of the parent process, then `after_s`, then it calls `os._exit(1)`. In a process with no parent
+   (`multiprocessing.parent_process()` is `None`) it does nothing and starts no thread.
 
    | Child | What ends it when the main process is gone |
    |---|---|
-   | Session child | `_watch_caller`, at most 15 s |
-   | Camera processes | The kill flag of the session. With no session child: the heartbeat (10 s), then their own close |
+   | Session child | Rule 4, at once |
+   | Camera processes | The kill flag, then their own close. After the close of the camera, the process lives up to 1 s longer (`DIAGNOSTICS_FLUSH_S`): nobody reads its last diagnostics. A hang in a bounded call ends the process (cap 6.6). A hang in a call with no limit (OpenCV) has no end, as after a kill of the server |
    | Phase G child | It restores its camera and ends by itself; `end_with_caller(RECHECK_CRASH_LIMIT_S)` (20 s) ends a hang |
-   | OpenCV probe child | The closed halt pipe halts it (9.3); `end_with_caller(GRACE_S)` (14 s) ends a hang |
-   | Each child of `bounded.in_child`: detection, Quick Sync, JPEG rate, H.264 encode, stream and decode | `_child_entry` calls `end_with_caller(0)`. The detection child reads modes and changes no control |
+   | OpenCV probe child | The closed halt pipe halts it (9.3); `end_with_caller(GRACE_S)` (14 s) ends a hang. Its send ignores an `OSError`: a broken pipe must not skip the restore |
+   | Each child of `bounded.in_child`: detection, Quick Sync, JPEG rate, H.264 encode, stream and decode | `_child_entry` calls `end_with_caller(CHILD_GRACE_S)` (5 s), so that a mode read can end. The detection child sends a message before each camera, so the broken pipe ends it between two cameras. It changes no control |
    | `git` (3.5.16) | It ends by itself. It only reads the repository |
    | Children of the other parts of FreeMoCap | The tree kill of rule 1. They open no camera |
 
    `_child_entry` is also the start of the detection child of the server. That child then ends with the server too.
-5. **What stays after the kill.**
+6. **What stays after the kill.**
 
    | Thing | After the kill |
    |---|---|
    | The report of the run, also of its ended checks | Lost. `shutdown()` removes the crash record, so the next start makes no report of it. After a death of the backend the record stays, and the next start writes the interrupted report (9.8) |
    | The record of checked models | No row, as after a cancel (2.5 [U Q1702]) |
-   | The controls, while the session child lives | Restored by the close of each camera, also in a window of the auto focus step (5.4.1) |
-   | The controls of a camera whose process hangs in a driver call or was killed before | A real loss: phase G does not run, so a control can stay changed, and no notice names the camera. The person sets the control, or replugs the camera |
+   | The controls of an open camera | Restored by the close of its camera process, also in a window of the auto focus step (5.4.1) |
+   | The controls of a camera whose process hangs in a driver call, or was killed before its close | A real loss: phase G does not run, so a control can stay changed, and no notice names the camera. The person sets the control, or replugs the camera. [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a restore record for this |
    | The controls of the cameras that phase G or the OpenCV block did not reach | The same loss, only for a camera that its own process did not restore |
+   | An installer update just after the close | It stops each process under the install folder about 1.3 s after the close. A camera process that is then still in its open or its restore loses the restore: the same loss |
    | `certify.lock` | The OS frees it at the kill |
-   | The shared memory of the frame ring | Freed with the last process that maps it (Windows); by the close of the group, or by the `resource_tracker` [NV] (Linux, macOS) |
-   | The work folder (9.5) | It holds camera images. `_watch_caller` deletes it after the close of the group [P]. When no session child lives, the next run deletes it |
+   | The shared memory of the frame ring | Freed with the last process that maps it (Windows); by the `resource_tracker` [NV] (Linux, macOS) |
+   | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7) |
 
-6. **The next start of the app.** The cameras are free when the camera processes end. A camera that is still in its close
+7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon timer. After
+   `WORK_QUIET_S` (60 s) it calls the new `run.delete_old_work_folders()` with the recording folder of the app.
+   - It takes `certify.lock` with no wait. When a run holds the lock, it deletes nothing: that run does it (9.5).
+   - A folder in which a file or a folder changed in the last `WORK_QUIET_S` stays: a camera process of a killed run can
+     still end its take there. The limit is longer than the longest open (15 s), the heartbeat limit (10 s) and the
+     stall limit of a take (15 s) together. The start of a run uses the same rule.
+   - It deletes the marker file last. When a file does not go (Windows: it is open), the marker stays, and a later pass
+     tries again.
+8. **The next start of the app.** The cameras are free when the camera processes end. A camera that is still in its close
    gives `camera-in-use`, as for each other program that holds it. A child that is left holds no port. The Electron part
    of SkellyCam waits for the event `exit` of the backend, not for its pipes.
-7. **A cancel by the person in the running app does not change** [U]: it waits for the restore (9.3).
+9. **A cancel by the person in the running app does not change** [P]: it waits for the restore (9.3).
 
 ### 9.4 Privacy and camera names [U, A]
 
@@ -5057,14 +5087,15 @@ package:
   child comes before the delete, and it also ends the camera processes that the caller did not see (9.3). Certify
   does not retry the delete [U Q1218].
 - At the start, certify deletes earlier `skellycam-certify-*` folders that hold the marker file
-  `.skellycam-certify`. It deletes nothing else.
+  `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7, not
+  built).
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
   skellycam base folder for its whole time. A second run is refused as in 9.7, with `cameras-busy`, and makes no
   work folder. The OS frees the lock when the process ends. Another error of the lock file refuses the run with
   the class name of the error.
 - The work folder can outlive a caller that died. It then holds the take, which is a recording of real frames.
-  The next run in the same recording folder deletes it (it has the marker file). At a close of the app the session
-  child deletes it (9.3.2 rule 5, not built).
+  The next run in the same recording folder deletes it (it has the marker file). The server of the app also deletes
+  it after its next start (9.3.2 rule 7, not built).
 - The log files: today the session child gives its camera processes the log folder `logs` in the work folder
   (`SKELLYLOGS_LOG_DIR`), unless the caller set that folder, and the session child itself writes no log file.
   The folder `certify_logs/` of [U Q559] was not built: the log windows of 3.10 item 9 replace it (3.5.11). There
@@ -6767,7 +6798,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-274 | 3 OS, fakes [5.4.1 safety; C8GP 25]. `hang_on_control` `"focus"`, armed with `FakeLog.arm_hang()` after the write, so the `"auto"` change of step 5 hangs; `on_arm` `"stall"`, armed with `FakeLog.arm()` after the write, so the camera stalls in step 3 or 4. | Hang: `control:autofocus` `fail` `hung`; no `"on"` (the scan after step 5 finds the camera wedged); `release:<label>` `camera-wedged`, its notice and `camera-focus-off`. Stall: `fail` `stalled`; the camera is in `left`, so step 5 sends no `"auto"` change and no `"on"`; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`. Both: no later call to that camera; the next model `focus-step-stopped`. |
 | T-CERT-275 | 3 OS, fakes [5.4.1 the waits, step 5, the end table; C8GP 8, 24, 25]. (a) `live_set_delays` `((2, 60),)`: the product gives up on the write at 30 s, and the set still waits at the close; (a2) `live_set_delays` `((3, 60),)`: the product gives up on step 5; (b) the apply of the write patched to await the real apply and then wait for ever; (c) the same for the `"auto"` change; (d) a ring with no new frame in step 3 while the camera stays `ready`; (e) `live_set_delay_s` 4.5 (a slow set); (f) as (a), with a patched close dict that gives `t_close_ms`, `restore_ok` true and `focus_auto` true. | (a) `auto-off:af` `fail` `open-failed` after about 30 s, with no `timed-out`; the scan finds the camera in `left`, so there is no step 5 (no `"auto"` change in the fake log before the close) and no `"on"` from step 5, although the status still gives `auto: true`; the camera closes; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`; `<model>:gate:no-hang` `pass`; the next model `focus-step-stopped`. (a2) `control:autofocus` `fail` `open-failed`; the status still gives the `controls` of the periodic read, but no `"on"`; the cleanup row and the notice as in (a). (b) `fail` `timed-out` after 35 s plus 1 s; the apply task is not cancelled (`asyncio.wait`); no step 5 and no further focus call from certify; the close runs while the task runs and restores focus (`auto=True` in the fake log); `close_step` sends `"on"`, so no cleanup row and no `camera-focus-off`; the next model stopped. (c) `control:autofocus` `fail` `timed-out`; the close restores; `camera-focus-off` when `close_step` sends no `"on"`. (d) `not-run` `no-frame` within 5 s plus 1 s, then step 5 runs. (e) both checks judge with no `timed-out`. (f) `close_step` sends `"on"`; no cleanup row and no `camera-focus-off`. |
 | T-CERT-276 | 3 OS, fakes, the child seam [5.4.1, 8.3, 9.3, 9.3.1; U Q1469; C8GP 19, 21 to 23, 25]. A cancel in step 1; a cancel while the write is held (`live_set_delays` `((2, 2),)`); in that held write also an abandon, the Ctrl-C handler of `skellycam certify` (`command.py`, it sets the cancel) and the end of the time limit of the session child (`timed-out`); a cancel in step 4; a cancel in step 6; a cancel in the held write with the close of the group patched to pass the N3 limit; a cancel in step 6 (no refused `begin`) with the same patched close; a second camera that the step did not reach. | Held write: no kill; `out.stop` stays `None` until `closing`; the `begin` of `control:autofocus` gets `False` at once and is not in `pending`; no step 3, 4 or 6; one `"auto"` set in the fake log; the fact `"on"`; the session sends `closing`, and the close of the product runs to its end (`clean`); phase G opens no camera; no cleanup row and no `camera-focus-off`; the run stop is `cancelled` (`control:autofocus` `not-run` `cancelled`), or `timed-out` (`control:autofocus` `not-run` `prior-check-failed`); no row and no reason holds `over-budget`. A cancel in step 1, 4 or 6 (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)): no kill before the end; step 1: the `begin` of the write gets `False`, no focus set; steps 4 and 6: the steps run to the end of `control:autofocus`, which keeps its row, and the next `begin` gets `False`; `closing`, `clean`, `refused` false; phase G opens no camera; no cleanup row and no notice; the run returns within the bound of 9.3. Close past its limit: the stop in the close is `grace`; after a refused `begin` in a window, `refused` and not `clean`, so each touched camera counts as running and phase G makes no `_recheck` call, and `camera-not-restored` and its notice come for each touched camera that the close facts do not cover; after the cancel in step 6 (held to the next `begin` outside a window, `refused` false), phase G re-checks each touched camera that has no step running (a `_recheck` call for each). T-CERT-179 stays green and unchanged. No check starts after the stop; the second camera gets no focus set; the run returns within the bound of 9.3 with the window. |
-| T-CERT-277 | 3 OS, fakes [5.4.1, 8.3 N2, 9.3; C8GP 25]. The caller dies in step 4; the caller dies while the write is held (`live_set_delays` `((2, 2),)`); a time-out of the session child in step 1, in step 4 (in the window, 1.5 s after the answer `True` to the `begin` of `control:autofocus`) and in step 6; each time-out case `alone`. | Caller dies in step 4: the session child closes its group within 15 s, and the fake log has the restore set `auto=True`. Caller dies in the held write: the fake log has the write after the death (the hold); the kill flag is set, the session makes no step 5, the close of `_watch_caller` restores (`auto=True` in the fake log), and the child ends with exit code 3. Time-out in step 1: no focus set, phase G gives the plain open, no cleanup row from the step. Time-out in step 4: steps 4 and 5 run, the `grace` stop applies within 1 s after `"on"` and before `closing`, `control:autofocus` is in `pending`, `fail` `timed-out`; phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Time-out in step 6: the fake log has the `"auto"` set of step 5; `control:autofocus` `fail` `timed-out` (`_blame`); phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Each time-out: a `grace` stop, and no `camera-focus-off`; in steps 1 and 6 with no window. |
+| T-CERT-277 | 3 OS, fakes [5.4.1, 8.3 N2, 9.3; C8GP 25]. The caller dies in step 4; the caller dies while the write is held (`live_set_delays` `((2, 2),)`); a time-out of the session child in step 1, in step 4 (in the window, 1.5 s after the answer `True` to the `begin` of `control:autofocus`) and in step 6; each time-out case `alone`. | Caller dies in step 4: the session child ends at once (9.3.2 rule 4), and the fake log has the restore set `auto=True`. Caller dies in the held write: the fake log has the write after the death (the hold); the kill flag is set, the session makes no step 5, the close of the camera process restores (`auto=True` in the fake log), and the child ends with exit code 3. Time-out in step 1: no focus set, phase G gives the plain open, no cleanup row from the step. Time-out in step 4: steps 4 and 5 run, the `grace` stop applies within 1 s after `"on"` and before `closing`, `control:autofocus` is in `pending`, `fail` `timed-out`; phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Time-out in step 6: the fake log has the `"auto"` set of step 5; `control:autofocus` `fail` `timed-out` (`_blame`); phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Each time-out: a `grace` stop, and no `camera-focus-off`; in steps 1 and 6 with no window. |
 | T-CERT-278 | 3 OS, fakes [5.4.1 place, U Q1423]. Three models with focus auto on, the Kiyo Pro listed first; per-call times in the fake logs. | The focus sets of the Kiyo Pro come after the last set of each other camera; at each time at most one camera has focus `auto: false`; a camera gets no set while the step of another camera runs; no focus set before the take rows end. |
 | T-CERT-279 | 3 OS, fakes [5.4.1, which camera gets a write]. A camera that hung in the take; a camera that stalled in the take; a camera that failed `settings-stick:readback`; a `too_slow` camera (its status gives `too_slow` from the start of the step, a patch of the test: no product path makes such a camera today, 6NQA 4). | Both checks `not-run` `prior-failure`; both `not-run` `prior-check-failed`; the step runs, and both checks `pass`; the step runs, and both checks `pass`. No focus set on the first two cameras. |
 | T-CERT-280 | 3 OS, fakes [5.4.1 place; C8GP 3]. Two models; the second stalls during step 4 of the first. | The stall of the second gives its B1 row on its own `live-at-close`, not on its `auto-off:af`; its focus checks are `not-run` `prior-check-failed` with no focus set; the stop rule does not fire, and the first camera gets its two rows and its restore. |
@@ -7037,12 +7068,17 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-581 | 3 OS, unit [9.3.1 rule 9.2; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The child target with a pipe that raises `BrokenPipeError` at each send. | The child sets the control back and closes the camera. Mutation M32 fails this test. |
 | T-CERT-582 | 3 OS, no camera, spawn children [9.3.2 rules 1 and 2; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` of a check whose part of skellycam ignores a cancel, with a stand-in of the session child. | It returns in 3 s. The main process is dead. The child lives, restores 1.5 s later and ends by itself. |
 | T-CERT-583 | 3 OS, no camera, spawn children [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The same in the part of another package. | It returns in 3 s, and no process of the tree is left. |
-| T-CERT-584 | 3 OS, no camera, spawn children [9.3.2 rule 3; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The backend dies in the part of skellycam. | The main process ends within 3 s, and its child restores. |
+| T-CERT-584 | 3 OS, no camera, spawn children [9.3.2 rule 3; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The backend dies in the part of skellycam. | The main process ends within 3 s, and its child restores. |
 | T-CERT-585 | 3 OS, unit [9.3.2 rule 2, 22.3 item 7; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_check()` with a check that never ends. | One `shutdown()`, no cancel and no `refresh()`. |
 | T-CERT-586 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `camera_close_seconds` in each part of a check. | Always `None`. |
-| T-CERT-587 | 3 OS, no camera, spawn children [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The caller of `bounded.in_child` is killed while its child sleeps. | The child ends within 3 s. |
-| T-CERT-588 | 3 OS, no camera, spawn children [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_with_caller(1.0)` in a child that hangs; the targets of the phase G child and of the OpenCV probe child. | The child ends 1 s to 4 s after the kill of its caller. The targets give 20 s and 14 s before they load their work. |
-| T-CERT-589 | 3 OS, fakes (`alone`) [9.3.2 rules 1 and 5; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The main process dies in the open of a camera, or in the take. | No process of the check is left after `CALLER_GONE_CLOSE_S` + 2 s, and the work folder is gone. |
+| T-CERT-587 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The caller of `bounded.in_child` is killed while its child sleeps. | The child still lives after 2 s, and it ends within `CHILD_GRACE_S` + 3 s. |
+| T-CERT-588 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_with_caller(1.0)` in a child that hangs; the targets of the phase G child and of the OpenCV probe child; a process with no parent. | The child ends 1 s to 4 s after the kill of its caller. The targets give 20 s and 14 s before they load their work. With no parent no thread starts. |
+| T-CERT-589 | 3 OS, fakes (`alone`) [9.3.2 rules 1, 4 and 6; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md), [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The main process is killed (a) in an open of 9 s, (b) in the take, (c) when the camera process just started. | The session child ends within 3 s. (a), (b): the camera process ends by itself, and its close restored the camera. (c): the camera is not opened, or it is restored. No process of the check is left. |
+| T-CERT-590 | 3 OS, unit [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `_watch_caller` with a dead caller and a manager with an open group. | It sets the kill flag, then it calls `os._exit(3)`. It makes no call of the manager. |
+| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; a file that does not go; `certify_checks.start()` with the wait set to 0. | Only the old marked folder goes, and none while the lock is held. The marker stays when a file stays, and the next pass deletes the folder. The start of the server makes one pass. |
+| T-CERT-592 | 3 OS, unit [9.3.2 rule 5, 10.8; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The OpenCV probe child whose send raises `BrokenPipeError` from a sweep row, a chosen row or a tick `alive` on. | The probe restores the exposure and closes the source one time. |
+| T-CERT-593 | 3 OS, no camera [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The end of the lifespan while a `refresh()` runs a long device list after a crash. | `asyncio.run()` returns in 3 s. |
+| T-CERT-594 | 3 OS, unit [9.3.2 rule 4, cap 9.1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The loop of a camera process before its open: with the kill flag set, and with a heartbeat of 0. | `source.open` is not called. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7205,7 +7241,8 @@ summary item); item 16 (the commit, the tree state and the schema 1.7.0 are writ
    product does not restore it (`camera_loop.py`, `close(restore=not self.failed ...)`). In quick,
    question 4 of ADR-X8XE replaces this rule when it is built (8.3).
 5. The session child keeps its parent handle before it clears the mark. A thread waits on the
-   caller. At the death of the caller, it sets the kill flag, closes the group within 15 s and ends.
+   caller. At the death of the caller, it sets the kill flag and ends (9.3.2 rule 4,
+   not built: today it closes the group first, within 15 s).
    The wait for an answer has a limit of 1 s in a loop. The caller stops the child in a `finally`,
    also after a `BaseException` from the progress callable (9.3).
 6. A time-out ends the main process of the child, waits up to `GRACE_S`, then kills the rest. The end of the
@@ -7556,7 +7593,8 @@ example `modified-tree` in a source checkout, does not change the code.
    The fix was its own camera-safety lane (`dom/certify-ctrlc`), with a design review and mutation runs. It merged
    before the command [U Q1351].
 5. Another signal, for example `SIGTERM`, keeps its default action. The session child then sees that its caller
-   ended. It closes its camera group within 15 s, and the close restores each camera (2.1, `_watch_caller`).
+   ended. It sets the kill flag and ends, and each camera process restores its camera (9.3.2 rule 4, not built: today it
+   closes the group first, within 15 s).
 
 ### 21.6 A server on the same system has the cameras open
 
@@ -7712,7 +7750,8 @@ parts only inside its functions, because each process imports it, also the spawn
 4. `holds()` gives one hold for each open group (`cameras`, or `recording` during a take), the hold `detect` while
    a Detect runs, and each claim of the check manager that is not listed yet.
 5. The lifespan makes the check manager only when the app has a worker registry. It starts the outbox retry of the
-   relay and a refresh loop. The loop calls `refresh()` each 0.5 s. When `refresh()` raises, the loop logs the error
+   relay and a refresh loop. The loop calls `refresh()` each 0.5 s, in a daemon thread (9.3.2 rule 2, not built: today
+   in the thread pool of the event loop). When `refresh()` raises, the loop logs the error
    and goes on. It does not set the kill flag: a fault of the certify status must not stop the camera app.
 6. The `app_state` message of the websocket holds `certification`: the shared state of the check manager, or `null`
    before the first status read and when the server has no check manager. Each change sends a new snapshot. When the

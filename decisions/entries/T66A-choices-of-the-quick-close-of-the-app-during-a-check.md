@@ -7,59 +7,76 @@
 
 The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
 
-1. **In the part of skellycam only the main process of the check is killed, never the tree.** The session child then
-   closes the cameras itself, and each close restores the controls. In each other part the tree is killed.
-2. **The wait for the killed main process is at most 1 s** (`KILL_JOIN_SECONDS`).
-3. **A death of the backend:** the main process ends at once in the part of skellycam. In each other part the grace of
+1. **The readings of the words of the user.** They name only a close of the app. A restart needs the cameras free in a few
+   seconds too. A death of the backend follows the same rule as a close. A cancel by the person in the running app
+   does not change: it waits for the restore.
+2. **In the part of skellycam only the main process of the check is killed, never the tree.** In each other part the
+   tree is killed. The wait for the killed process is at most 1 s (`KILL_JOIN_SECONDS`).
+3. **The session child sets the kill flag and ends at once.** It closes no camera. Each camera process restores its
+   camera in its own close, and it reads the stop just before its open.
+4. **A death of the backend:** the main process ends at once in the part of skellycam. In each other part the grace of
    5 s stays, because no camera waits for it.
-4. **`bounded.end_with_caller(after_s)`** ends a child after the death of its caller: at once for each child of
-   `bounded.in_child`, after 20 s for the phase G child and after 14 s for the OpenCV probe child.
-5. **`camera_close_seconds` stays as a property and is always `None`.** `POST /shutdown` of freemocap reads it. With
-   `None` the answer has no such field, so Electron shows no box and kills after its 10 s as for each other close.
-6. **`CAMERA_CANCEL_GRACE_SECONDS` stays.** `CheckJob.end()` uses it after a result, and a test of freemocap imports it.
-7. **`_watch_caller` deletes the work folder** after the close of the group. A close of the app is an ordinary action,
-   and the folder holds camera images. Before, only a crash of the caller left it.
+5. **`bounded.end_with_caller(after_s)`** ends a child after the death of its caller: after 5 s for each child of
+   `bounded.in_child`, 20 s for the phase G child, 14 s for the OpenCV probe child. Nothing with no parent process.
+6. **The send of the OpenCV probe child ignores an `OSError`**, so that a broken pipe does not skip the restore.
+7. **`refresh()` runs in a daemon thread**, so that no exit waits for the device list after a crash.
+8. **The server deletes old work folders 60 s after its start**, under `certify.lock`, and never one that changed in the
+   last 60 s. The start of a run uses the same rule.
+9. **`camera_close_seconds` stays as a property and is always `None`.** `POST /shutdown` of freemocap reads it. With
+   `None` Electron shows no box and kills after its 10 s, as for each other close.
+10. **`CAMERA_CANCEL_GRACE_SECONDS` stays.** `CheckJob.end()` uses it after a result, and a test of freemocap imports it.
 
 ## Reason
 
-- Item 1: `CheckJob.end()` and `_end_orphan()` kill the tree after their wait today. With no wait, that kill would hit
+- Item 2: `CheckJob.end()` and `_end_orphan()` kill the tree after their wait today. With no wait, that kill would hit
   a camera process in its restore.
-- Item 4: `Process.kill()` of the main process does not end its children. A detection child that hangs in a driver
-  raises `BrokenPipeError` at its next message before it reaches its own `os._exit(1)`. The phase G and OpenCV probe
-  children get their kill only from the caller today.
+- Item 3: `CameraManager.close()` joins 3 s for each camera and then terminates. A session child that closes its group thus
+  kills a camera process with an open of 9 s, with no restore. Today the child monitor of the session child ends it within
+  about 1 s after the kill flag, so its close is cut by chance. Since then the work folder stays too.
+- Item 5: `Process.kill()` of the main process does not end its children. A detection child that hangs in a driver
+  never sees its broken pipe. The phase G and OpenCV probe children get their kill only from the caller today.
+- Item 8: a camera process that ends its take after the kill still writes in the folder, and on Linux and macOS an open file
+  does not stop a delete.
 
 ## Consequences
 
-- A close of the app during a check leaves no report of that run, also not of its ended checks.
-- A camera whose process hangs in a driver call at the close can keep a changed control, and nothing tells the person.
+- A close of the app during a check leaves no report of that run.
+- A camera whose process hangs in a driver call at the close, or that an installer update stops in its restore, can
+  keep a changed control, and nothing tells the person.
+  [ADR-3SRH](3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a restore record for this.
 - In freemocap these need a change: the list `waits` in `test_a_stop_waits_for_skellycams_part_with_its_own_grace`
   (`freemocap/tests/test_full_benchmark.py`) fails, and the texts on the stop grace and on the close during the camera
   part in `current-work-plans/02-pipeline/certification.md`, the open-work item on the kill after the constant,
   `freemocap ADR-CK2N` item 2 and `freemocap ADR-D5NG` item 1 become false. The box in `python-server.ts` and the
-  field in `shutdown.py` become dead code. `test_control_routes.py` gives its own value and still passes.
+  field in `shutdown.py` become dead code. Its refresh loop
+  needs item 7, and its server needs the pass of item 8.
 
 ## Evidence
 
 [`measure_app_close_during_check.py`](../scripts/measure_app_close_during_check.py) `5`, Windows 11, Python 3.13.18,
 psutil 7.2.2, two fake cameras in real processes, 5 runs of each case, no real camera. Seconds from the close request,
-median / worst. "Kill" kills only the main process, on the code of today. "Cancel" is the close of today.
+median / worst. "Design": a prototype of 9.3.2 that is not in the repository. "Cancel": the wait at the close of
+today.
 
-| State | Kill: wait of the app | Kill: last camera process gone | Cancel: wait of the app |
-|---|---|---|---|
-| Opens (an open takes 2 s) | 0.02 / 0.02 | 3.05 / 3.07 | 5.68 / 5.71 |
-| Take | 0.02 / 0.02 | 0.13 / 0.18 | 2.56 / 2.56 |
-| Auto focus step | 0.02 / 0.02 | 0.12 / 0.17 | 8.87 / 8.91 |
-| Phase G (an open takes 2 s) | 0.01 / 0.02 | 2.07 / 2.11 | 2.15 / 2.17 |
+| State | Design: wait of the app | Design: cameras released | Design: last process gone | Cancel: wait of the app |
+|---|---|---|---|---|
+| The camera processes load their code | 0.02 / 0.04 | no camera opened | 0.78 / 0.80 | 5.70 / 5.73 |
+| Open of 2 s, 1 s before its end | 0.02 / 0.02 | 0.99 / 1.00 | 1.06 / 1.08 | not measured |
+| Open of 9 s, 8 s before its end | 0.02 / 0.03 | 7.97 / 7.99 | 8.04 / 8.06 | 10.62 / 10.64 |
+| Take | 0.02 / 0.07 | 0.04 / 0.06 | 1.12 / 1.14 | 2.58 / 2.62 |
+| Auto focus step | 0.02 / 0.03 | 0.03 / 0.04 | 1.10 / 1.11 | 8.99 / 9.14 |
+| Phase G (an open takes 2 s) | 0.01 / 0.02 | 1.99 / 2.00 | 2.06 / 2.07 | 2.16 / 2.20 |
 
-In each run of "kill" the open cameras got their restore and no process was left. In phase G only the camera of the
-running child is open. Not measured: a real camera ([NV]; its restore and close take up to 1.3 s, 9.3), a camera that
-hangs (15 s, then its own limits), Linux and macOS.
+In each run of the design each open camera got its restore, no process was left, and the work folder was left (the next
+start of the server deletes it). In phase G only the camera of the running child is open. A mutation in which the session
+child closes its group before it ends fails T-CERT-589 in the open of 9 s: the camera gets no
+restore. Not measured: a real camera ([NV]; its restore and close take up to 1.3 s, 9.3), a camera that hangs, Linux and
+macOS.
 
 ## Alternatives rejected
 
-- **Kill the whole tree at once.** The cameras are free some milliseconds later, but each changed control stays
-  changed.
-- **A short cancel first, for example 2 s.** The restore does not need it: the session child makes the same close at
-  the death of its caller.
-- **`camera_close_seconds` = 1.** The box of FreeMoCap would then say "up to 1 minutes" for a close of some
-  milliseconds.
+- **Kill the whole tree at once.** Each changed control stays changed.
+- **A short cancel first, for example 2 s.** The restore does not need it: each camera process makes its own close.
+- **The session child closes its group and deletes the work folder.** It ends a camera process that is still in its open,
+  and nothing of it is needed for the restore.
+- **`camera_close_seconds` = 1.** The box of FreeMoCap would then say "up to 1 minutes".

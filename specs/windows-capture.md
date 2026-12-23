@@ -1294,7 +1294,8 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
 
 ### 9.1 Order [D20]
 
-1. Open (6.2).
+1. Open (6.2). The loop reads its stop flags and the heartbeat just before the open. After a stop it opens no camera
+   ([`certify.md`](certify.md) 9.3.2 rule 4, not built).
 2. Choose the mode (6.3).
 3. Start the stream (6.4).
 4. Wait for the first frame (6.4).

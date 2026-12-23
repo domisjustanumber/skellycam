@@ -5,11 +5,13 @@ This process stands in for the backend. It starts the main process of a check, w
 fake cameras in real camera processes. In a given state it ends the check in one of two ways:
 `kill`: it kills the main process of the check only (the design). `cancel`: it sets the cancel and waits for the end
 of the main process (the code before the design).
-It prints, from the close request: the end of the wait of the backend, the end of the last process that can hold a
-camera (each child of the session child, and the phase G child), the end of the last process of the check, and the
-count of the cameras of the two whose controls were restored after the request.
+It prints, from the close request: the end of the wait of the backend, the end of the last close of a camera
+("released"; not in phase G, 0 when no camera was open), the end of the last process that can hold a
+camera (each child of the session child, and the phase G child), the end of the last process of the check, the
+count of the cameras of the two whose controls were restored after the request, and the count of the runs whose work
+folder was left.
 
-Run: uv run python decisions/scripts/measure_app_close_during_check.py [runs]
+Run: uv run python decisions/scripts/measure_app_close_during_check.py [runs] [kill|cancel ...]
 """
 import json
 import multiprocessing
@@ -22,8 +24,11 @@ from pathlib import Path
 
 import psutil
 
-STATES = {"opens": ("quick", ":opens", 1.0), "take": ("quick", "group:take:finished", 1.0),
-          "focus window": ("full", ":control:autofocus", 0.7), "phase G": ("quick", None, 0.0)}
+# (level, the end of the name of the step, the wait after it, the time of an open)
+# The first state: the camera processes still load their code. The import takes about 2 s.
+STATES = {"start": ("quick", ":opens", 1.0, 2.0), "opens 2 s": ("quick", ":opens", 3.0, 2.0),
+          "opens 9 s": ("quick", ":opens", 3.0, 9.0), "take": ("quick", "group:take:finished", 1.0, 0.0),
+          "focus window": ("full", ":control:autofocus", 0.7, 0.0), "phase G": ("quick", None, 0.0, 2.0)}
 
 
 def check(folder, state, cancel):
@@ -43,8 +48,7 @@ def check(folder, state, cancel):
     codec_check.va_rule = lambda: (False, False)
     folder = Path(folder)
     level = STATES[state][0]
-    # an open of 2 s: a request 1 s after the start of the opens comes in the middle of them
-    scripts = [focus(folder / f"sets{n}.jsonl", open_delay_s=2.0 if state in ("opens", "phase G") else 0.0)
+    scripts = [focus(folder / f"sets{n}.jsonl", open_delay_s=STATES[state][3])  # the request comes in the opens
                for n in range(2)]
     factory = ctrl_c_child.Fakes(scripts, source_class=ctrl_c_child.RecordingSource, folder=str(folder),
                                  warm_up_frames=20)
@@ -122,11 +126,13 @@ def one(state, how):
         if process.pid in left:
             process.kill()
     holders = [gone.get(p.pid, float("inf")) for p, direct in tree if not direct or state == "phase G"]
-    restored = sum(1 for path in folder.glob("close-*.json")
-                   if (data := json.loads(path.read_text(encoding="utf-8")))["restored"] and data["time"] >= wall)
+    closes = [data for path in folder.glob("close-*.json")
+              if (data := json.loads(path.read_text(encoding="utf-8")))["time"] >= wall]
+    restored = sum(1 for data in closes if data["restored"])
     restored += len(list(folder.glob("phase-g-set-*.json")))  # the phase G child sets each control back itself
-    return dict(wait=wait, cameras=max(holders, default=0.0), all=max(gone.values(), default=0.0), restored=restored,
-                left=len(left))
+    return dict(wait=wait, released=max((data["time"] - wall for data in closes), default=0.0),
+                cameras=max(holders, default=0.0), all=max(gone.values(), default=0.0), restored=restored,
+                left=len(left), folder=len(list((folder / "recordings").glob("skellycam-certify-*"))))
 
 
 if __name__ == "__main__":
@@ -134,9 +140,9 @@ if __name__ == "__main__":
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     print("system", sys.platform, "python", sys.version.split()[0], "psutil", psutil.__version__, "runs", runs)
     for state in STATES:
-        for how in ("kill", "cancel"):
+        for how in sys.argv[2:] or ("kill", "cancel"):
             rows = [one(state, how) for _ in range(runs)]
             cells = [f"{name} median {statistics.median(r[name] for r in rows):.2f} worst {max(r[name] for r in rows):.2f} s"
-                     for name in ("wait", "cameras", "all")]
+                     for name in ("wait", "released", "cameras", "all")]
             print(f"{state:13} {how:7}", "; ".join(cells), "; restored", [r["restored"] for r in rows],
-                  "left", sum(r["left"] for r in rows), flush=True)
+                  "left", sum(r["left"] for r in rows), "work folder", sum(r["folder"] for r in rows), flush=True)
