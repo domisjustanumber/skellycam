@@ -2765,8 +2765,26 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   60 fps mode gave 30 fps. A vendor command turns it off until the next replug. The source does not send it.
 - **A control that a camera lists but does not have.** [M]: four models list a focus control that does nothing.
   The source offers it.
-- **The kind of time in a recording.** The recorder does not write `ts_kind` into a take. A reader cannot tell a
-  camera stamp from a driver time.
+- **The kind of time in a recording** [73SV 5]. The recorder does not write `ts_kind` into a take. A reader cannot
+  tell a camera stamp from a driver time. The recorder must write, for each camera of a take, which time
+  `sample_ns` holds: `camera`, `driver` or `none`. A camera has one value for each recording. The field is first a
+  draft in skellyspecs that is not pushed. The user reviews that text, and SkellyCam builds against the draft.
+- **The recording proof** [73SV 6]. One recording of 60 s through the app with the setting on, with each camera
+  that is plugged in but the Razer Kiyo Pro, at 1280x720 and 30 fps. If the USB bus refuses a camera, the proof
+  uses the largest set that starts. It passes when no frame is lost, each camera that sends a PTS has camera
+  stamps, a camera with no PTS has the driver time with the reason `no-pts`, the restore passes, and each USB
+  reservation is 0 after the close. The recording stays outside the repository until the user says to delete it.
+  The branch of the Linux work merges into the product branch only after this proof [73SV 4].
+- **The bandwidth hardware test** [73SV 7]. Each camera starts at the same time through the source. A camera that
+  the bus refuses gets the code `usb-bandwidth`, and each reservation is 0 after the close. No test forces a
+  smaller reservation: that needs a driver setting change.
+- **The "USB connections" pop-up on Linux** [73SV 8]. Linux gets the pop-up that Windows has
+  (`specs/camera-requests.md` 3.8 on the branch that holds the pop-up; this branch does not hold it yet). Its data
+  comes from sysfs, with no root and no request to a hub or a camera. It can give the reserved bandwidth of each
+  camera and of each bus, and the UI shows that figure only when the data has it. This replaces the decision that
+  the pop-up is for Windows only.
+- **The order after these** [73SV 10]: the certify turn-on rules, then the UI texts, then the exclusive access and
+  the order of a group by USB reservation.
 - **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
   0 on another, so the "before" gain is no manual value; the second model gives black frames at gain 0 in manual
   exposure. Two models have one USB id and different control ranges, which matters for a match by USB id (4.7.1).
@@ -2791,10 +2809,16 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   two, three and six ran together. There the metadata buffer of each frame came before its video buffer (4.3.9
   item 2): each frame with `pts_missing` had the error flag. The generic camera sends no PTS and got the kind
   `driver`. The pair rule of 4.3.9 item 3 was measured on the five cameras with a PTS. The source, that rule and
-  that order are [NV] on each other model, with seven or more cameras, in a mode that is not 1280x720 at 30 fps
-  or the first mode at 30 fps, and in a recording through the app. No real camera gave a frame with fewer than 2
-  blocks with a PTS in those modes; a small or fast mode is [NV].
+  that order are [NV] on each other model, with seven or more cameras, and in a recording through the app. With
+  two or more cameras, each mode that is not 1280x720 at 30 fps is [NV].
+- The modes above 30 fps with 720 lines or more ran on four models, one camera at a time: the C922, the OV9281,
+  the AR0234 colour and the AR0234 mono, 23 modes up to 1920x1200 at 120 fps
+  ([the evidence of ADR-73SV](../decisions/evidence/73SV-fast-modes-of-the-linux-cameras.md)). No frame had fewer
+  than 2 blocks with a PTS: the blocks of a frame follow the frame rate, about 8000 each second. Thus the one-block
+  rule of 4.3.9 had no case there.
+- The user gave the scope of the modes: "we only care about 720p and 30fps and higher modes" [73SV 3]. No test and
+  no measurement runs a mode with fewer than 720 lines or below 30 fps. Each such mode stays [NV].
 - The laptop of the measurements stopped (a hard lockup, no kernel message) one time on 2026-12-22, during a
   measurement of another program on the OV9281: two `v4l2-ctl` processes, one for each node, in seven modes one
-  after the other, up to 640 fps. The cause is not known. The V4L2 source had no camera open at that time, and it
-  never ran a mode above 30 fps on a real camera.
+  after the other, up to 640 fps. The cause is not known. The V4L2 source had no camera open at that time. Its later
+  runs of the modes above 30 fps gave no fault.
