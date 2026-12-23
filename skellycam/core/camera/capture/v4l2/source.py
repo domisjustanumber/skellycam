@@ -610,6 +610,8 @@ class V4L2Source:
             self._set(video, "exposure_dynamic_framerate", [(ident, 0)])
             self._dynamic_off = True
         except CaptureFailure as failure:
+            if failure.hung:  # the worker passed its limit: a hang of the open, not a failed set
+                raise
             self._dynamic_off = False
             self._failed_calls += 1
             logger.warning(f"Camera {self._restore.camera_id}: exposure_dynamic_framerate can still be on "
@@ -743,6 +745,8 @@ class V4L2Source:
                         # a refusal for USB bandwidth at `STREAMON` (for example `ENOSPC`) is what a try is for: its
                         # later steps still run. Each other error ends the tries at that call: the camera is not
                         # in a good state, or (`camera-in-use`) another program has the node
+                        if failure.hung:  # the worker passed its limit: a hang, not an error of the try
+                            raise
                         if failure.code != "usb-bandwidth":
                             return self._read_alt(), failure.code == "camera-in-use" or None
                 return self._read_alt(), False
@@ -822,6 +826,8 @@ class V4L2Source:
                 try:
                     step()
                 except (CaptureFailure, OSError) as error:
+                    if getattr(error, "hung", False):  # the worker passed its limit: no other call on the node
+                        raise
                     logger.warning(f"close: the metadata node: {getattr(error, 'reason', error)}")
         self._quiet("close", "the metadata node", end)
 

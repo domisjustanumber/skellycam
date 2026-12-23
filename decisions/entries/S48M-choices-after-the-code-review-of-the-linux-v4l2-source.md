@@ -34,7 +34,9 @@ faults, four more reviews found more, and the first trials on two real cameras f
 8. **No bandwidth try on a camera that failed.** The close makes no try of item 11 of ADR-4WZX when the loop closes
    with no restore, when the source has an error, when the wait for the first frame did not pass, or when a call of this close
    or a set of the restore failed. An error of a try that is not a bandwidth refusal ends the tries. After a hung call the
-   source sends no other call that changes the state of the camera. The close still reads the value. A call of a try that gets `EBUSY` ends the tries, and `usb_alt_left` is null.
+   source sends no other call that changes the state of the camera: the worker of that call refuses each such
+   call after its limit, and that refusal is a hang, also in a step that only logs a failed call. The close still
+   reads the value. A call of a try that gets `EBUSY` ends the tries, and `usb_alt_left` is null.
 9. **Small rules.** The metadata node must have `V4L2_CAP_META_CAPTURE`. A failure of the close does not replace
    the failure of the open in the diagnostics; a hang of the close does. A value of `exposure_dynamic_framerate` that cannot be read is not
    taken as 0.

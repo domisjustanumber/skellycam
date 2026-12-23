@@ -793,6 +793,53 @@ def test_t_unx_133_no_call_after_a_hang_inside_a_try(rig, monkeypatch, late_s, l
     assert tail[-1] == "REQBUFS(8)" and "STREAMON" not in tail
 
 
+def refuse_after_the_limit(monkeypatch, name: str, skip: int = 0) -> None:
+    """`_io` refuses the call `name` (after `skip` good ones) as it does on a worker whose limit ended."""
+    real, seen = V4L2Source._io, [0]
+
+    def _io(self, handle, call, request, data, stage=None, what=""):
+        if call == name:
+            seen[0] += 1
+            if seen[0] > skip:
+                raise CaptureFailure(stage or "open", "an earlier call did not return", hung=True)
+        return real(self, handle, call, request, data, stage, what)
+    monkeypatch.setattr(V4L2Source, "_io", _io)
+
+
+def test_t_unx_133_a_refused_call_of_a_try_is_a_hang_of_the_close(rig, monkeypatch):
+    """[W 6.6]: a worker that passed its limit refuses its next call. A step that only logs a failure must not take
+    that refusal as an ordinary error: the close would go on with a camera whose call did not return in time."""
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    refuse_after_the_limit(monkeypatch, "streamoff", skip=1)  # the `STREAMOFF` of the first try
+    at = len(r.system.calls)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.close()
+    tail = [one.split(":")[1] for one in r.system.calls[at:] if one.startswith("video0:")]
+    assert raised.value.hung and tail[-1] == "STREAMON"  # no `REQBUFS(0)` and no close of the node after it
+
+
+def test_t_unx_131_a_refused_set_of_the_dynamic_frame_rate_is_a_hang_of_the_open(rig, monkeypatch):
+    r = rig(FakeCamera(0).with_controls(dynamic_framerate=1))
+    refuse_after_the_limit(monkeypatch, "s-ext-ctrls")
+    r.system.push(r.camera, *r.plain(3))
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert raised.value.hung and r.system.sets == []
+
+
+def test_t_unx_136_a_refused_call_on_the_metadata_node_is_a_hang_of_the_close(rig, monkeypatch):
+    r = rig()
+    r.open()
+    refuse_after_the_limit(monkeypatch, "streamoff", skip=1)  # the `STREAMOFF` of the metadata node
+    at = len(r.system.calls)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.close()
+    assert raised.value.hung
+    assert [one for one in r.system.calls[at:] if one.startswith("video1:")] == []  # no call on it after the refusal
+
+
 def test_t_unx_133_another_program_took_the_camera_during_the_tries(rig, caplog):
     r = rig()
     r.open()
