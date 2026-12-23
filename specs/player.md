@@ -22,7 +22,10 @@ Marks:
 - **[En]**: an earlier decision of the user that the decision list of 2026-11-19 cites (section 18.5).
   This spec numbers them for reference only.
 - **[SFF-nnn]**: a requirement of the format spec `../skellyspecs/recording-files/SPEC.md`, draft v2, read
-  at commit cf6dcc2 (`cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`) of that repository. This spec cites
+  at commit cf6dcc2 (`cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`) of that repository. The version
+  rules SFF-707 to SFF-711 and SFF-891 are those of commit 1e971bf9
+  (`1e971bf9a5eb1920d55557f20016cc67285690be`), with one version string
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). This spec cites
   it. It does not repeat it. Before 2026-12-02, this spec read commit 24949df of the same repository
   under its old name `skellyfileformat`
   ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)).
@@ -798,7 +801,8 @@ browser); a drive that is not connected on Linux and macOS.
 - The reader uses `recording_manifest.json` to find the files of the take [SFF-730]. It uses
   `cameras[].video` and `cameras[].timing`. It checks that each path names a file of the snapshot and
   that the two files are a device pair (6.4) [SFF-730].
-- It uses the manifest only for the take whose `take_uuid` it holds [SFF-867].
+- It uses the manifest only for the take whose `take_uuid` it holds [SFF-867], and only when its
+  `format_version` is valid and has the major 2 (6.5) [SFF-708] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
 - It reads the warnings `camera_dead` with `last_frame` [M8] (7.3). It adds the code of each warning
   of the manifest to `take.warnings` of the state, for example `camera_file_short` and `take_error`
   (T-PLAY-71) ([ADR-1ACK](../decisions/entries/1ACK-corrections-and-choices-of-the-6a-player-code.md)).
@@ -811,7 +815,8 @@ browser); a drive that is not connected on Linux and macOS.
 
 ### 6.3 No manifest, or a manifest that the reader cannot use
 
-When the manifest is missing, is not valid JSON, is not a manifest of this format, or holds another
+When the manifest is missing, is not valid JSON, is not a manifest of this format, has a
+`format_version` that is not valid or has another major than 2, or holds another
 `take_uuid`, the reader rebuilds the links by a scan of the media folder [SFF-731, SFF-867]. The take
 member `manifest` is `missing` only when the file does not exist, else `invalid` [SFF-867]. Each
 rebuild gives the take warning `manifest_missing` [SFF-731].
@@ -850,10 +855,16 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
   else `bad_rate` [SFF-750]; `display_rotation` in {0, 90, 180, 270}, else `bad_rotation` [SFF-751];
   the label pattern, else `bad_label` [SFF-753]; a known `clock`, else `bad_metadata` [SFF-772].
 - `group_position` at or above `group_size` is read normally [SFF-748].
-- A `major` other than 2 makes the file `unsupported_version` [SFF-708]. A higher `minor` reads
-  normally: the reader ignores unknown header keys, unknown columns and unknown flag bits [SFF-709].
-- `format_prerelease` above 0 gives the file warning `prerelease`, and the file reads normally
-  [SFF-891].
+- `format_version` is the text of one SemVer version: `major.minor.patch`, with no other tag than
+  `-alpha.N` and with no build metadata. Each number is an integer from 0 to 65,535 [SFF-707]. Each
+  other text is a value in a wrong form, so the file is `invalid` with `bad_metadata` [SFF-748], also
+  the text `2.0` that skellycam wrote before 2026-12-23 ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
+- A `major` other than 2 makes the file `unsupported_version` [SFF-708]. Each `minor`, each `patch`
+  and each `alpha.N` of major 2 reads normally: the reader ignores unknown header keys, unknown columns
+  and unknown flag bits [SFF-709].
+- A `format_version` with a pre-release tag gives the file warning `prerelease`, and the file reads
+  normally [SFF-891]. An `invalid` or `unsupported_version` file with a valid text gets the warning
+  too. The warning is only in the state of 4.4. No part of the player shows it to a person.
 - The reader finds each column by its name. The format has no reader rule for a missing column. When a
   column that the player needs is missing, the player cannot read the file: it gives `invalid` with
   `missing_metadata`, as SFF-748 does for a missing key [agent 15]. Section 14.2 lists it for the
@@ -1388,7 +1399,7 @@ overlay [SFF-737].
     no capture info, and each camera shows `camera_label`. A change of the file after the open changes no
     label.
   - **The file.** The reader uses the file only when it is a JSON object with `skellyspecs`
-    `capture_info`, the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
+    `capture_info`, a valid `format_version` with the major 2 (6.5), the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
     is larger than 16 MiB, whose read fails, that does not parse or that fails this check gives
     `camera_label` on each camera. The reader checks no other member: the checks of SFF-803 belong to the
     full reader result of 6c [L2].
@@ -1640,12 +1651,13 @@ The takes that the builder makes:
 | `trailing_damage` | `normal` with a manifest, no `camera_dead`, and camera 1 `missing` (with times) from row 115 to 119 |
 | `unfinished` | manifest `state` `recording`; no `# end`; usable counts 120, 97, 120 and 110: camera 1 with its last blocks cut in the MKV after row 96, camera 3 with a torn last line after row 109 |
 | `recording_finished` | manifest `state` `recording`; each sidecar finished |
-| `no_manifest` | `normal` with no manifest; `bad_manifest_*`: not JSON, not a manifest, another `take_uuid` |
+| `no_manifest` | `normal` with no manifest; `bad_manifest_*`: not JSON, not a manifest, another `take_uuid`, major 3, the version text `2.0` |
+| `major3` | `normal` with `format_version` `3.0.0` in each sidecar and `3.0.0-alpha.1` in the manifest |
 | `bad_crc` | `normal` with a wrong CRC in row 50 of camera 1 |
 | `rotations` | 4 cameras with `display_rotation` 0, 90, 180 and 270 |
 | `no_fit` | `normal` with no fit lines in camera 2; and a fit that does not hold each position |
 | `fit_negative` | a fit segment in which a source frame number is below that of `pos_first` (a negative d) |
-| `header_*` | one changed sidecar each: leading zero, `+` sign, a `take_uuid` with dashes, row integer 2^53, rate 0/1 and 2^20 + 1, rotation 45, bad label, missing key, missing column, unknown clock, major 3, minor 1 with an unknown key, column and flag bit 7, prerelease 0 and 1, a time of 2^53, a `frame` value that is not the position, a time that decreases |
+| `header_*` | one changed sidecar each: leading zero, `+` sign, a `take_uuid` with dashes, row integer 2^53, rate 0/1 and 2^20 + 1, rotation 45, bad label, missing key, missing column, unknown clock, five version texts with a wrong form (`2.0`, `2.0.0-beta.1`, `2.0.0+5`, `2.00.0`, `2.0.0-alpha.65536`), major 3, minor 1 and patch 1 with an unknown key, column and flag bit 7, the released version `2.0.0`, a time of 2^53, a `frame` value that is not the position, a time that decreases |
 | `block_*` | a payload offset that is wrong by 1; an extra block in the middle; a block with a lacing bit; an extra block after the last row; a 2-byte track number and 8-byte sizes; a Void element and a Cluster start between two payloads |
 | `jpeg_forms` | JPEGs with no DHT, with an inserted DHT, with no APP0, with an EXIF orientation 6, with 1 KiB of bytes after the EOI |
 | `pairs` | a lone MKV, a lone sidecar, a sidecar with no mark, a `.tmp` file, an audio pair, two takes |
@@ -1682,12 +1694,12 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-01 | unit | Build `normal` and `missing`, then parse them back with an independent small parser in the test. | One `V_MJPEG` track; one SimpleBlock per row at the CSV offsets; each row CRC is the zlib CRC-32 of its bytes; each JPEG starts with SOI and ends with EOI; the SOF of each placeholder has the size and the sampling factors of the first frame of its camera; `missing=` equals the count of `missing` rows. |
 | T-PLAY-02 | unit | Open `normal` through the manifest. | 4 cameras in `group_position` order; each pair from `cameras[]`; `manifest` `present`; no warning except `prerelease`. |
 | T-PLAY-03 | unit | Open `no_manifest`. | The same 4 cameras by a scan; `manifest` `missing`; take warning `manifest_missing`. |
-| T-PLAY-04 | unit | Open the three `bad_manifest_*` takes. | `manifest` `invalid`; a rebuild by scan; `manifest_missing`. |
+| T-PLAY-04 | unit | Open the `bad_manifest_*` takes. | `manifest` `invalid`; a rebuild by scan; `manifest_missing`. |
 | T-PLAY-05 | unit | `counts`: a manifest path to a deleted sidecar; 3 of 4 files; 5 files for `group_size` 4; one refused pair of 4. | `incomplete` with `incomplete_take`; `extra_files`; the refused pair counts as present, is not in K, and gets the mark "camera file not readable". |
 | T-PLAY-06 | unit | Open `pairs` with a recording spy on `TakeFiles`. | The lone MKV is not in the take; the lone sidecar is `invalid` with `missing_media` and not counted; a sidecar with no mark is ignored; no read of the `.m4a` file. |
 | T-PLAY-07 | unit | Open `pairs` with two takes and a `.tmp` file. | The first take in `take_uuid` order opens; warnings `multiple_takes` and `stray_tmp`; the `.tmp` file is not read. |
 | T-PLAY-08 | unit | Open each `header_*` form fixture. | `invalid` with the reason of 6.5 for each: `bad_metadata`, `bad_rate`, `bad_rotation`, `bad_label`, `missing_metadata` (also for the missing column); the other cameras open. A `take_uuid` with dashes: the pair is in no take and does not count, so 3 cameras and `incomplete_take` [SFF-865, SFF-869, SFF-889]. |
-| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. | Major 3: `unsupported_version`, reason null; minor 1: reads with the unknown key, column and flag bit; prerelease 1: warning `prerelease`; prerelease 0: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images. |
+| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. | Major 3: `unsupported_version`, reason null, with the warning `prerelease` for `3.0.0-alpha.1`; `major3`: each camera is `unsupported_version`, K = 0; `2.1.1-alpha.65535`: reads with the unknown key, column and flag bit; `2.0.0-alpha.1`: warning `prerelease`; `2.0.0`: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images. |
 | T-PLAY-10 | unit | Times of 2^53 − 1 and of 2^53; `take_start_host_ns` above 2^53. | 2^53 − 1 reads exactly; 2^53 gives `invalid` with `bad_time`; the large take start parses as `BigInt` with no loss. |
 | T-PLAY-11 | unit | Open `bad_crc`. | Camera 1 `damaged`, `crc_mismatch`, `rows` 50, `damagedAt` 50; K = 50; the other cameras have 120 usable rows. |
 | T-PLAY-12 | unit | Camera 3 of `unfinished` (torn last line). | The torn row is not used; `torn_bytes` includes its bytes; state `unfinished`. |
@@ -1762,7 +1774,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-81 | unit | The route with a bridge double that refuses the folder, and with an old folder. | `not_allowed` for the first (`chooseTakePlayer` still gives `video`); `video` for the second, and the files close ([ADR-5FBS](../decisions/entries/5FBS-fixes-of-the-6a-code-review.md)). |
 | T-PLAY-82 | unit | Copies of `dead_short` whose camera 3 has: row 100 with one empty byte field; row 100 with empty byte fields and no flag `missing`; row 78 with empty byte fields and no block, so that row 79 has byte fields after it. Also a copy whose camera 3 has no block. | The first three: camera 3 is `invalid` with `bad_metadata` (SFF-759; skellyspecs ADR-76NN item 10). No block: camera 3 is `repaired` and not refused, 120 rows, `deadFrom` 0, K = 120, the mark "camera lost at frame 0" (SFF-754) ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)). |
 | T-PLAY-83 | unit | `normal` with a capture info `<rec>_info.json` whose members give camera 0 `os_index` 0 and `os_name` "USB Camera"; camera 1 `os_name` null; camera 2 no member; camera 3 `os_index` "3" (a string). A copy whose cameras 2 and 3 get `os_index` 7, `os_name` "Same Cam"; a copy whose camera 1 gets `os_name` "  " and camera 2 `os_index` −1. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Camera 0: `Camera 0 · USB Camera` in the state and `Cam 0 · USB Camera` in the tile label [U Q1368]; each other camera of the first take: its `camera_label`; the copy: cameras 2 and 3 both `Camera 7 · Same Cam` in the state, no added text, no `duplicate_label`; the second copy: cameras 1 and 2 `camera_label`; the camera order, the take warnings and K equal those of the take with no capture info; no `error` event (8.4). |
-| T-PLAY-84 | unit | `normal` with a usable capture info, then copies: the capture info missing; not JSON; another `take_uuid`; `skellyspecs` another value; `camera_configs` not an object; a read of the file that fails; `recording_name` of the manifest with a `/`, and with a `\`; no manifest. A spy records the path and the limit of each whole read. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The usable file: the labels of the capture info, read once with the limit 16 MiB; each copy: `camera_label` on each camera, no `error` event, the take warnings of the take with no capture info, and the take opens; with the capture info missing, with the `/`, with the `\` and with no manifest, no read of a capture info (5.8, 8.4). |
+| T-PLAY-84 | unit | `normal` with a usable capture info, then copies: the capture info missing; not JSON; another `take_uuid`; `skellyspecs` another value; `format_version` `3.0.0` and `2.0`; `camera_configs` not an object; a read of the file that fails; `recording_name` of the manifest with a `/`, and with a `\`; no manifest. A spy records the path and the limit of each whole read. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The usable file: the labels of the capture info, read once with the limit 16 MiB; each copy: `camera_label` on each camera, no `error` event, the take warnings of the take with no capture info, and the take opens; with the capture info missing, with the `/`, with the `\` and with no manifest, no read of a capture info (5.8, 8.4). |
 | T-PLAY-85 | electron | Record a dialog pick of a folder outside the test `recordingsFolder`; open it and a folder below it in the first window; reload that window and open it again; open it in a second window; open it through a link outside every allowed folder that points to it. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Each open gives a token; the pick adds or changes no file below the temporary folder of the test outside the user data folder, and no file there holds the path of the pick (5.3). |
 | T-PLAY-86 | electron | Record a dialog pick of a folder P outside the test `recordingsFolder` and open it; replace P by a link to a folder S outside every allowed folder; open P, S and a folder below S; make a real folder P again with a link inside it to S, and open that link. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The first open gives a token; after the swap P, S and the folder below S are refused with "folder not allowed"; the link inside P to S is refused (5.3). |
 | T-PLAY-87 | unit | The list and the file of 5.10 in `main/recent-folders.ts`: picks of A, B, A again; 6 picks; a pick with another case; a relative and a UNC pick; the text of a list and of an empty list; the read of: no file, a folder in place of the file, a FIFO in its place (not on Windows), a file larger than 1 MiB, not JSON, an array, `version` 2 and "1", `folders` not an array, items that are not strings, empty, too long, with a NUL, relative, UNC, device, repeated, and 7 valid items. | [A], [B, A], [A, B]; 5 entries, the first pick dropped; another case is the same entry on Windows only; the relative and the UNC pick add no entry; the text is `{"version": 1, "folders": [...]}` with a 2-space indent and a final LF, and it reads back the same list; each wrong file gives an empty list; each wrong item is left out; the first 5 of the 7 stay. |
@@ -1828,7 +1840,8 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | E8, SFF-781 | T-PLAY-14, T-PLAY-15, T-PLAY-20 |
 | E9 | Replaced by M1 to M5; tests as M1 to M5 |
 | SFF-701, SFF-703, SFF-742, SFF-748, SFF-750, SFF-753, SFF-772 | T-PLAY-08 |
-| SFF-708, SFF-709, SFF-891 | T-PLAY-09 |
+| SFF-707 | T-PLAY-08 |
+| SFF-708, SFF-709, SFF-891 | T-PLAY-04, T-PLAY-09, T-PLAY-84 |
 | SFF-721 | T-PLAY-57 (a file in another subfolder is not served) |
 | SFF-730 | T-PLAY-02, T-PLAY-05 |
 | SFF-731, SFF-867 | T-PLAY-03, T-PLAY-04 |

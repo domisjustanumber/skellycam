@@ -4,9 +4,8 @@
 # codes of the contract (report-format.md 5.3) have no entry here. skellyspecs keeps them in
 # common-templates.toml. The `text` of each entry is the cell "Text for the person" of
 # REASON_CODES.md. A code with the cell "A note for the team: no row." has `team_note = true`.
-# The CI job "Certify templates" in .github/workflows/certify-templates.yml runs the checker of
-# skellyspecs on this file. skellycam/tests/certify/test_certify_templates.py compares this file
-# with REASON_CODES.md and specs/certify-checks.yaml.
+# The suite `certify-reports` of skellyspecs checks this file with each code (skellycam/tests/take_recorder/test_skellyspecs.py).
+# skellycam/tests/certify/test_certify_templates.py compares this file with REASON_CODES.md and specs/certify-checks.yaml.
 #
 # An error with no code of skellycam has the common code `raised` (common-templates.toml of
 # skellyspecs). Its class name is the fact `error`, never a code (format 1.13.0, ADR-9BCA).

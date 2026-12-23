@@ -39,7 +39,7 @@ def test_t_rec_07_header_keys_and_values(tmp_path, runs):
         header = sidecar.header
         assert data.split(b"\n")[len(sidecar_check.HEADER_KEYS)] == b"frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32"
         assert header["skellyspecs"] == "video_timing"
-        assert (header["format_version"], header["format_prerelease"], header["writer"]) == ("2.0", "1", WRITER)
+        assert (header["format_version"], header["writer"]) == ("2.0.0-alpha.1", WRITER)
         assert re.fullmatch(r"[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", header["take_uuid"])  # uuid4 hex
         assert (header["take_start_host_ns"], header["take_start_utc_ns"]) == (str(T0), str(UTC0))
         assert header["utc_offset_min"] == str(offset)

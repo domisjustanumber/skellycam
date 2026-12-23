@@ -295,7 +295,7 @@ BROKEN = [
     (check_quick_tier, f"pytest {SHARD} -m \"not pace and not capture_local", "pytest skellycam/tests/ -m \"not pace and not capture_local"),
     (check_shards, "skellycam/tests/capture skellycam/tests/preview", "skellycam/tests/capture"),
     (check_shards, " --ignore=skellycam/tests/preview", ""),
-    (check_shards, "if: matrix.shard == 'rest'\n", "if: matrix.shard == 'capture'\n"),
+    (check_shards, "&& matrix.shard == 'rest'\n", "&& matrix.shard == 'capture'\n"),
     (check_shards, f'pytest {SHARD} -m "pace', 'pytest skellycam/tests/ -m "pace'),
     (check_shards, '"certify", "capture", "rest"]', '"certify", "rest"]'),
     (check_quick_tier, f"if: ${{{{ !cancelled() && {QUICK_IF} }}}}", f"if: {QUICK_IF}"),

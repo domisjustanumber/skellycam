@@ -3,7 +3,7 @@
 export const VIDEO_MARK = '# skellyspecs=video_timing';  // only this name marks a sidecar (SFF-864, skellyspecs ADR-6PNN)
 
 const REQUIRED_KEYS = [
-    'skellyspecs', 'format_version', 'format_prerelease', 'writer', 'take_uuid', 'take_start_host_ns',
+    'skellyspecs', 'format_version', 'writer', 'take_uuid', 'take_start_host_ns',
     'take_start_utc_ns', 'utc_offset_min', 'clock', 'clock_hz', 'group_size', 'audio_count', 'group_position',
     'camera_key', 'camera_label', 'nominal_rate', 'display_rotation',
 ];
@@ -56,7 +56,17 @@ export function crc32(bytes: Uint8Array, start = 0, end = bytes.length): number 
 const isInt = (v: string | undefined) => v !== undefined && INT.test(v);
 const nonNegative = (v: string) => isInt(v) && !v.startsWith('-') && BigInt(v) < TWO_53;
 
-/** The reason that the header refuses the file, or null (SFF-748 to SFF-753, SFF-772). */
+export const MAJOR = 2;  // the only format major that the player reads (SFF-708)
+
+/** The major and the pre-release tag of a `format_version`, or null for a text with a wrong form (SFF-707). */
+export function formatVersion(text: unknown): {major: number; prerelease: boolean} | null {
+    const n = '(0|[1-9][0-9]*)';
+    const m = typeof text === 'string' ? new RegExp(`^${n}\\.${n}\\.${n}(?:-alpha\\.${n})?$`).exec(text) : null;
+    if (!m || m.slice(1).some(v => Number(v ?? 0) > 65535)) return null;
+    return {major: Number(m[1]), prerelease: m[4] !== undefined};
+}
+
+/** The reason that the header refuses the file, or null (SFF-707, SFF-748 to SFF-753, SFF-772). */
 function headerFault(h: Record<string, string>): string | null {
     if (REQUIRED_KEYS.some(k => !(k in h))) return 'missing_metadata';
     const rate = /^([0-9]+)\/([0-9]+)$/.exec(h.nominal_rate);
@@ -64,10 +74,10 @@ function headerFault(h: Record<string, string>): string | null {
     if (!rate || !inRate(rate[1]) || !inRate(rate[2])) return 'bad_rate';
     if (!['0', '90', '180', '270'].includes(h.display_rotation)) return 'bad_rotation';
     if (!/^([0-9a-f]{6,8}|cam(0|[1-9][0-9]*))$/.test(h.camera_label)) return 'bad_label';
-    const ok = h.skellyspecs === 'video_timing' && /^[0-9a-f]{32}$/.test(h.take_uuid) && /^([0-9a-f]{16}|0)$/.test(h.camera_key)
+    const ok = h.skellyspecs === 'video_timing' && formatVersion(h.format_version) && /^[0-9a-f]{32}$/.test(h.take_uuid) && /^([0-9a-f]{16}|0)$/.test(h.camera_key)
         && CLOCKS.has(h.clock) && (h.clock_hz === '' || nonNegative(h.clock_hz))
         && ['take_start_host_ns', 'take_start_utc_ns', 'utc_offset_min'].every(k => isInt(h[k]))
-        && ['format_prerelease', 'group_size', 'audio_count', 'group_position'].every(k => nonNegative(h[k]));
+        && ['group_size', 'audio_count', 'group_position'].every(k => nonNegative(h[k]));
     return ok ? null : 'bad_metadata';
 }
 
@@ -103,10 +113,10 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
         if (!m) break;
         out.header[m[1]] = m[2];
     }
-    if (isInt(out.header.format_prerelease) && Number(out.header.format_prerelease) > 0) out.warnings.push('prerelease');
-    const version = /^([0-9]+)\.([0-9]+)$/.exec(out.header.format_version ?? '');
-    if (version && Number(version[1]) !== 2) return refuse('unsupported_version', null);
-    const fault = headerFault(out.header) ?? (version ? null : 'bad_metadata');
+    const version = formatVersion(out.header.format_version);
+    if (version?.prerelease) out.warnings.push('prerelease');
+    if (version && version.major !== MAJOR) return refuse('unsupported_version', null);
+    const fault = headerFault(out.header);
     if (fault) return refuse('invalid', fault);
     if (li >= lines.length) return refuse('invalid', 'missing_metadata');
     const columns = lineText(lines[li++]).split(',');
