@@ -33,6 +33,7 @@ class CapturedFrame:
     driver_error: bool
     source_frame_number: int
     discontinuity: bool
+    sample_source: str | None = None  # the kind of time of `sample_ns`: "camera", "driver"; None: not known
 
 
 @dataclass(frozen=True)

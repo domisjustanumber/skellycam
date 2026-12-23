@@ -366,6 +366,7 @@ def test_t_unx_128_the_time_stamp_of_the_camera(rig):
         # the PTS of the frame before, which is 33 ms earlier, and is not used. The line is late by the 0.1 ms between
         # the packet of the clock pair and the time at which the driver got it: the source cannot know that delay.
         assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000, frame.source_frame_number
+    assert [frame.sample_source for frame in frames] == [None] * ready[0] + ["camera"] * (len(frames) - ready[0])  # T-UNX-139
     assert abs(data["camera_clock_hz"] / 48e6 - 1) < 100e-6
     early = r.frames(3, early_ns={r.next + 1: 600 * MS})  # the window is 200 ms and the 8 buffers of 33 ms each
     lost = r.frames(1)
@@ -412,6 +413,8 @@ def test_t_unx_129_the_kind_driver(rig, case, reason):
     buffer_ns = lambda frame: (frame.arrival_ns - 4 * MS) // 1000 * 1000  # noqa: E731 - the buffer time of the fake
     assert all(frame.sample_ns in (NO_SAMPLE_NS, buffer_ns(frame)) for frame in frames)
     assert frames[-1].sample_ns == buffer_ns(frames[-1])
+    assert [frame.sample_source for frame in frames] == [
+        None if frame.sample_ns == NO_SAMPLE_NS else "driver" for frame in frames]  # T-UNX-139: None before the decision
     if case == "busy":
         assert data["meta_node"] is False and list(r.system.handles.values()) == [r.system.node(r.camera)]
     if case in ("no-node", "busy"):

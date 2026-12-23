@@ -72,7 +72,7 @@ def check_finished_pair(run, camera_id, frame_count):
     sidecar = sidecar_check.read(run.csv(camera_id))
     mkv = ebml.walk_file(run.mkv(camera_id))
     assert len(sidecar.rows) == frame_count and len(mkv.blocks) == frame_count
-    assert sidecar.footer_words() == ["end"] and mkv.has_cues, "a normal end with its index"
+    assert sidecar.footer_words() == ["sample_time", "end"] and mkv.has_cues, "a normal end with its index"
     assert all(r.byte_offset is not None for r in sidecar.rows)
     return sidecar
 

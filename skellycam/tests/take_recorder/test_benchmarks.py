@@ -128,7 +128,7 @@ def stall_pass_parts(out, stall_s, queue_s, limit_s, give_waits=True):
         real = sum(1 for r in sidecar.rows if not r.missing)
         assert real == summary["given"], "no lost frame: each frame given is in the CSV"
         assert len(sidecar.rows) == frame_count, "equal rows"
-        assert sidecar.footer_words() == ["end"], "each file is finished"
+        assert sidecar.footer_words() == ["sample_time", "end"], "each file is finished"
     waits = [s["result"]["give_wait_count"] for s in out["summaries"]]
     if stall_s < queue_s:
         if give_waits:

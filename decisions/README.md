@@ -87,6 +87,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
 | [00WR](entries/00WR-pair-the-waiting-frames-by-time.md) | Keep the count gate, and let a late camera skip a frame so that the pairs are near in time (design) | `skellycam.core.camera.capture` | proposed |
 | [8DAM](entries/8DAM-tell-identical-cameras-apart-by-usb-port.md) | Tell identical cameras apart by the USB port when their serial numbers are equal | `skellycam.core.device_detection` | proposed |
+| [D4FK](entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | The kind of time goes with each frame; a file keeps the kind of its first sample time, and an unknown kind gives no `# sample_time` line | `skellycam.core.take_recorder` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

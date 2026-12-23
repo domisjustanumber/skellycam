@@ -114,14 +114,14 @@ def take_camera(camera_id, *, rate=(30, 1), width=640, height=480, layout="422",
     )
 
 
-def recorder_frame(payload, k, *, arrival_ns, sample_ns=None, sfn=None, flags=0, rotation=0):
+def recorder_frame(payload, k, *, arrival_ns, sample_ns=None, sfn=None, flags=0, rotation=0, sample_source="driver"):
     """A RecorderFrame (4.1). `sample_ns` None gives NO_SAMPLE_NS."""
     _, no_sample = ring_flags()
     return rec().RecorderFrame(
         payload=payload, frame_number=k, arrival_ns=arrival_ns,
         sample_ns=no_sample if sample_ns is None else sample_ns,
         source_frame_number=1000 + k if sfn is None else sfn, flags=int(flags),
-        delivered_len=len(payload), rotation_cw_deg=rotation,
+        delivered_len=len(payload), rotation_cw_deg=rotation, sample_source=sample_source,
     )
 
 
@@ -173,13 +173,15 @@ class Run:
         camera = next(c for c in self.cameras if c.camera_id == camera_id)
         return camera.nominal_rate
 
-    def give(self, camera_id, k, *, payload=None, arrival_ns=None, sample_ns=-1, sfn=None, flags=0):
+    def give(self, camera_id, k, *, payload=None, arrival_ns=None, sample_ns=-1, sfn=None, flags=0,
+             sample_source="driver"):
         """Give frame k. Default times: arrival T0 + k periods + 1 ms; sample 0.5 ms before."""
         num, den = self.rate(camera_id)
         payload = self.frames(k) if payload is None else payload
         arrival = T0 + k * 10**9 * den // num + 1_000_000 if arrival_ns is None else arrival_ns
         sample = arrival - 500_000 if sample_ns == -1 else sample_ns
-        frame = recorder_frame(payload, k, arrival_ns=arrival, sample_ns=sample, sfn=sfn, flags=flags)
+        frame = recorder_frame(payload, k, arrival_ns=arrival, sample_ns=sample, sfn=sfn, flags=flags,
+                               sample_source=sample_source)
         self.given[camera_id].append(("frame", frame))
         self.writers[camera_id].give(frame)
         return frame

@@ -406,7 +406,7 @@ class MediaFoundationSource:
         return CapturedFrame(payload=payload, format=self._format, arrival_ns=arrival_ns,
                              sample_ns=sample_ns if self._sample_time_ok else NO_SAMPLE_NS,
                              delivered_len=delivered_len, driver_error=False, source_frame_number=number,
-                             discontinuity=discontinuity)
+                             discontinuity=discontinuity, sample_source="driver")
 
     def _read_next(self):
         with self._lock:

@@ -521,7 +521,8 @@ class V4L2Source:
         self._discontinuities += gap
         self._place.put(CapturedFrame(payload=payload, format="MJPG", arrival_ns=arrival_ns, sample_ns=sample_ns,
                                       delivered_len=buffer.bytesused, driver_error=flagged or empty,
-                                      source_frame_number=number, discontinuity=gap))
+                                      source_frame_number=number, discontinuity=gap,
+                                      sample_source=self._stamps.kind))
         self._first.set()
 
     def _read_meta(self, meta) -> None:

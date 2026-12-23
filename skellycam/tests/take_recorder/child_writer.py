@@ -150,7 +150,7 @@ def run_writer(config):
                 arrival = time.perf_counter_ns()
                 frame = module.RecorderFrame(payload=payload, frame_number=k, arrival_ns=arrival,
                                              sample_ns=arrival - 500_000, source_frame_number=1000 + k,
-                                             flags=0, delivered_len=len(payload), rotation_cw_deg=0)
+                                             flags=0, delivered_len=len(payload), rotation_cw_deg=0, sample_source="driver")
                 started = time.monotonic()
                 try:
                     writer.give(frame)
@@ -252,7 +252,7 @@ def run_paced(config):
                 given = state["given"]
                 frame = module.RecorderFrame(payload=payload, frame_number=given, arrival_ns=arrival,
                                              sample_ns=arrival, source_frame_number=i, flags=0,
-                                             delivered_len=len(payload), rotation_cw_deg=0)
+                                             delivered_len=len(payload), rotation_cw_deg=0, sample_source="driver")
                 stall = config.get("stall")
                 if stall and disk is not None and given == stall["at_frame"]:
                     disk.stall(".mkv", stall["seconds"])

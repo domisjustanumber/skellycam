@@ -31,7 +31,7 @@ def wait_until(predicate, what, timeout=10.0):
 def recorder_frame(k, arrival_ns):
     from skellycam.core.take_recorder import RecorderFrame
     return RecorderFrame(payload=JPEG, frame_number=k, arrival_ns=arrival_ns, sample_ns=arrival_ns - 1000,
-                         source_frame_number=k, flags=0, delivered_len=len(JPEG), rotation_cw_deg=0)
+                         source_frame_number=k, flags=0, delivered_len=len(JPEG), rotation_cw_deg=0, sample_source="driver")
 
 
 def test_t_tim_11_retired_sets_go_into_the_next_summary(monkeypatch, tmp_path):
@@ -108,7 +108,7 @@ def test_t_tim_12_the_steps_of_the_writer_thread(monkeypatch, tmp_path):
     assert module.stats(*windows["mkv_mux"]) == dict(n=3, p50_ms=400.0, p95_ms=400.0, max_ms=400.0)
     assert module.stats(*windows["csv_row"]) == dict(n=3, p50_ms=1.0, p95_ms=1.0, max_ms=1.0)
     assert module.stats(*windows["fsync"]) == dict(n=2, p50_ms=2.0, p95_ms=2.0, max_ms=2.0)  # 1 s, then the end
-    assert module.stats(*windows["mkv_close"]) == dict(n=1, p50_ms=6.0, p95_ms=6.0, max_ms=6.0)  # close + end line
+    assert module.stats(*windows["mkv_close"]) == dict(n=1, p50_ms=7.0, p95_ms=7.0, max_ms=7.0)  # close + 2 lines
     assert set(windows) <= set(module.RECORDER_STEPS)
 
 

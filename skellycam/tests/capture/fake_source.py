@@ -327,6 +327,7 @@ class FakeScript:
     burst: tuple | None = None  # (first, last): put together at the arrival time of `last`
     cut_off_frames: tuple = ()  # frames whose JPEG has no EOI
     sample_offset_ms: float | None = -4.0  # sample time = arrival + offset; None: no sample time
+    sample_source: str | None = "driver"  # the kind of time of each frame (4.2)
     # focus reads auto off by default: an open with `focus: None` then makes no focus write (16.8 item 9) [8KWZ 31]
     controls: tuple = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30))
     control_ranges: tuple = ()  # (name, min, max, step, default, auto_supported) items of `control_ranges()` (11.5.1)
@@ -1008,7 +1009,8 @@ class FakeSource:
         return types.CapturedFrame(
             payload=payload, format=self._mode.format, arrival_ns=arrival, sample_ns=sample,
             delivered_len=len(payload), driver_error=False, source_frame_number=k,
-            discontinuity=k in self._drops or k in self.script.discontinuity_frames)
+            discontinuity=k in self._drops or k in self.script.discontinuity_frames,
+            sample_source=self.script.sample_source)
 
     def _make_raw_frame(self, k, arrival):
         """A raw frame as one new object (13.2). A short frame is a 1-D uint8 array of the delivered
@@ -1028,7 +1030,8 @@ class FakeSource:
         return types.CapturedFrame(
             payload=payload, format=self._mode.format, arrival_ns=arrival, sample_ns=sample,
             delivered_len=payload.nbytes, driver_error=False, source_frame_number=k,
-            discontinuity=k in self._drops or k in self.script.discontinuity_frames)
+            discontinuity=k in self._drops or k in self.script.discontinuity_frames,
+            sample_source=self.script.sample_source)
 
     def _gray(self):
         if not self.script.brightness:

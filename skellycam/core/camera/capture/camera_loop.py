@@ -882,7 +882,8 @@ class CameraLoop:
             if self.take.give(RecorderFrame(payload=payload, frame_number=number, arrival_ns=frame.arrival_ns,
                                             sample_ns=frame.sample_ns, source_frame_number=frame.source_frame_number,
                                             flags=int(flags), delivered_len=delivered_len,
-                                            rotation_cw_deg=fields["rotation_cw_deg"])):
+                                            rotation_cw_deg=fields["rotation_cw_deg"],
+                                            sample_source=frame.sample_source)):
                 self.last_wait_end = perf_counter_ns()  # the wait in `give` ended (recorder.md 5.2)
             if on:
                 t, t0 = timing.clock(), t

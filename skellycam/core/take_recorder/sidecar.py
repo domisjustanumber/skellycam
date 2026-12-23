@@ -6,6 +6,7 @@ from typing import NamedTuple
 INTEGER = re.compile(rb"-?(0|[1-9][0-9]*)")  # SFF-701
 COLUMN_LINE = b"frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32\n"
 GAP, FILLED, ENCODE_SKIP, REPEAT, MISSING = 1, 2, 4, 8, 16
+SAMPLE_SOURCES = ("camera", "driver", "none")  # the values of the `# sample_time` line
 
 
 class Row(NamedTuple):
@@ -50,6 +51,11 @@ def row_flags(previous_sfn, sfn, missing) -> int:
 def end_line(rows: int, gaps: int, missing: int) -> bytes:
     """The `# end` line of SFF-745 with `missing` before the last key (F-1). 5a never fills or skips."""
     return f"# end rows={rows} gaps={gaps} filled=0 missing={missing} encode_skips=0\n".encode()
+
+
+def sample_time_line(source: str) -> bytes:
+    """The `# sample_time` line (6.5): the kind of time of the `sample_ns` fields of the file."""
+    return f"# sample_time source={source}\n".encode()
 
 
 def counts(rows) -> tuple[int, int]:

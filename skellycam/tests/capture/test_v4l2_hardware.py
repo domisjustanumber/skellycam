@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from skellycam.tests.capture.capture_hardware import HardwareApp, record_result
-from skellycam.tests.capture.capture_session import CaptureApp, take_rows, take_warnings
+from skellycam.tests.capture.capture_session import CaptureApp, take_files, take_rows, take_warnings
 
 pytestmark = [pytest.mark.camera_hardware,
               pytest.mark.skipif(sys.platform != "linux", reason="the V4L2 source runs on Linux")]
@@ -166,7 +166,8 @@ def test_t_unx_137_a_recording_of_each_camera_through_the_app(monkeypatch, tmp_p
             skipped = sum(after - before - 1 for before, after in zip(numbers, numbers[1:]))
             replaced = live[camera_id].get("replaced_count")
             warned = [w for w in take_warnings(folder, "camera_gap") if w["camera_key"].startswith(camera_id)]
-            result = dict(states=sorted(states[camera_id]), rows=len(rows), missing_rows=missing, no_sample_ns=no_sample,
+            footer = take_files(folder)[camera_id][1].read_bytes().splitlines()[-2].decode()
+            result = dict(states=sorted(states[camera_id]), sample_time_line=footer, rows=len(rows), missing_rows=missing, no_sample_ns=no_sample,
                           measured_fps=live[camera_id].get("measured_fps"), skipped_frames=skipped,
                           replaced_count=replaced, camera_gap_warnings=len(warned),
                           **{key: data.get(key) for key in (
@@ -185,6 +186,7 @@ def test_t_unx_137_a_recording_of_each_camera_through_the_app(monkeypatch, tmp_p
                 "camera stamps in each row": data.get("ts_kind") != "camera" or no_sample <= allowed,
                 "a reason and a driver time in each row": data.get("ts_kind") != "driver" or (
                     data.get("ts_kind_reason") in DRIVER_REASONS and no_sample == 0),
+                "the kind of time in the sidecar": footer == f"# sample_time source={data.get('ts_kind')}",
                 "the restore passed": data.get("restore_ok") is True,
                 "no USB reservation after the close": data.get("usb_alt_left") == 0,
             }

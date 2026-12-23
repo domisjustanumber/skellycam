@@ -72,7 +72,7 @@ def test_t_rec_08_row_fields(tmp_path, runs):
     run.finish(len(plan))
     for camera_id in ("0a1b", "ff00"):
         data = run.csv(camera_id).read_bytes()
-        assert b'"' not in data and b" " not in data.split(b"frame,source_frame_number")[1].split(b"# end")[0]
+        assert b'"' not in data and b" " not in data.split(b"frame,source_frame_number")[1].split(b"\n# ")[0]
         sidecar = sidecar_check.read(run.csv(camera_id))
         assert sidecar.bad_row is None and len(sidecar.rows) == len(plan)
         for k, ((kind, arrival, sample), row) in enumerate(zip(plan, sidecar.rows)):
@@ -145,7 +145,7 @@ def test_t_rec_11_end_line_and_no_fit_lines(tmp_path, runs):
         gaps, missing = expected[camera_id]
         assert last == f"# end rows=50 gaps={gaps} filled=0 missing={missing} encode_skips=0"
         sidecar = sidecar_check.read(run.csv(camera_id))
-        assert sidecar.footer_words() == ["end"]
+        assert sidecar.footer_words() == ["sample_time", "end"]
         assert b"# fit" not in data
         assert summary[position]["missing"] == missing and summary[position]["gaps"] == gaps
         assert list(summary[position]).index("missing") == list(summary[position]).index("filled") + 1
@@ -232,3 +232,63 @@ def test_t_rec_13_one_write_for_each_row(tmp_path, runs, disk):
         sidecar = sidecar_check.read(path)
         lines = len(sidecar.header) + 1 + len(sidecar.rows) + len(sidecar.footer)
         assert len(rows) == lines, "one write call for each line"
+
+
+C, D, N = ("camera", True), ("driver", True), (None, False)
+KINDS_60 = {  # name -> (the kind and "has a sample time" of each frame, the rows that keep a time, the `source`)
+    "camera": ([N, N, C, C, C], [2, 3, 4], "camera"),  # no time before the first fit
+    "a camera frame with no time": ([C, ("camera", False), C], [0, 2], "camera"),
+    "driver": ([D, D, D], [0, 1, 2], "driver"),
+    "no sample time": ([N, N, N], [], "none"),
+    "driver with no time": ([("driver", False)] * 3, [], "none"),
+    "two kinds": ([N, C, D, C, D], [1, 3], "camera"),  # one kind for each file: a time of another kind is empty
+    "a time with no kind": ([D, (None, True), D], [0, 2], "driver"),
+    "no known kind": ([(None, True)] * 3, [0, 1, 2], None),
+    "a wrong kind": ([("other", True)] * 2, [0, 1], None),
+}
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["layout", "held rows"])
+@pytest.mark.parametrize("name", KINDS_60)
+def test_t_rec_60_the_source_of_the_sample_time(tmp_path, runs, caplog, name, held):
+    """T-REC-60 [73SV 5], 6.5: a file has one kind of time, that of its first row with a sample time. A time of another
+    kind is not written, with one warning. A kind that is not known gives no line and one warning: the file must not
+    state a false kind. `held rows`: the camera gave no JPEG layout, so the first rows wait for a good frame."""
+    frames, kept, source = KINDS_60[name]
+    run = Run(tmp_path / "take", [take_camera("0a1b", **(dict(layout=None) if held else {}))])
+    runs.append(run)
+    for k, (kind, timed) in enumerate(frames):
+        damaged = dict(payload=DAMAGED_BYTES, flags=ring_flags()[0].CAPTURE_ERROR) if held and k < 1 else {}
+        run.give("0a1b", k, sample_source=kind, **damaged, **({} if timed else dict(sample_ns=None)))
+    run.finish(len(frames) + 1)  # one `missing` row: it has no time and no kind
+    sidecar = sidecar_check.read(run.csv("0a1b"))
+    warned = [record for record in caplog.records if "kind of the sample time" in record.getMessage()]
+    assert [row.frame for row in sidecar.rows if row.sample_ns is not None] == kept
+    assert all(row.arrival_ns is not None for row in sidecar.rows[:-1]) and len(sidecar.rows) == len(frames) + 1
+    assert len(warned) == (source is None or len(kept) < sum(timed for _, timed in frames))
+    if source is None:
+        assert sidecar.footer_words() == ["end"]
+    else:
+        assert sidecar.footer_words() == ["sample_time", "end"] and sidecar.footer[0][1] == {"source": source}
+
+
+def test_t_rec_60_no_line_without_a_normal_end(tmp_path, runs):
+    """T-REC-60, 6.5 and 7.4: `none` for a file with only `missing` rows; no line after `abandon`; the completion of a
+    file that ends after the line removes the line."""
+    run = Run(tmp_path / "take", [take_camera("0a1b"), take_camera("ff00", os_index=1), take_camera("c3d4", os_index=2)])
+    runs.append(run)
+    for k in range(4):
+        run.give("0a1b", k)
+        run.give("ff00", k)
+        run.give_missing("c3d4")
+    run.end(4, ["0a1b", "c3d4"])
+    assert run.writers["ff00"].abandon() is None
+    assert sidecar_check.read(run.csv("c3d4")).footer[0][1] == {"source": "none"}
+    assert sidecar_check.read(run.csv("ff00")).footer_words() == []
+    data = run.csv("0a1b").read_bytes()
+    assert b"\n# sample_time source=driver\n# end " in data
+    run.csv("0a1b").write_bytes(data[:data.index(b"# end ")])  # the process ended between the two lines
+    run.take.finish([run.results["0a1b"], run.results["c3d4"]], frame_count=4)
+    for camera_id in ("0a1b", "ff00"):
+        sidecar = sidecar_check.read(run.csv(camera_id))
+        assert sidecar.footer_words() == ["repair", "end"] and len(sidecar.rows) == 4

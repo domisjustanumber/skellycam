@@ -38,6 +38,7 @@ class StandInFrame:
     driver_error: bool
     source_frame_number: int
     discontinuity: bool
+    sample_source: str | None = None
 
 
 @dataclass(frozen=True)

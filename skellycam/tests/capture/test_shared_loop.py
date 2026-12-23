@@ -150,6 +150,19 @@ def test_t_cap_07_slot_and_csv_times(monkeypatch, tmp_path, sample_offset_ms):
         assert times == sorted(set(times))
 
 
+@pytest.mark.parametrize("kind, offset_ms, source", [("camera", -24.0, b"camera"), ("driver", -4.0, b"driver"),
+                                                     (None, None, b"none")])
+def test_t_unx_139_the_kind_of_time_in_a_recording(monkeypatch, tmp_path, kind, offset_ms, source):
+    """T-UNX-139 [73SV 5], recorder.md 6.5: the kind of time of the frames of a camera goes through the loop into the
+    line `# sample_time` of its sidecar, directly before `# end`."""
+    with capture_app(monkeypatch, [FakeScript(sample_offset_ms=offset_ms, sample_source=kind)]) as app:
+        spies = Spies(monkeypatch, app)
+        ready_app_steps(app)
+        record(app, spies, tmp_path)
+        lines = take_files(tmp_path)[app.factory.camera_ids[0]][1].read_bytes().splitlines()
+        assert lines[-2] == b"# sample_time source=" + source and lines[-1].startswith(b"# end "), lines[-2:]
+
+
 def test_t_cap_08_recorder_then_jpeg_ring_then_bgr(monkeypatch, tmp_path):
     """T-CAP-08, section 5.1 [ring 5.3, D6]: spy on the recorder, the JPEG ring write and the BGR
     hand-over. For each frame: recorder, then JPEG ring, then BGR; a ring write that raises leaves the
