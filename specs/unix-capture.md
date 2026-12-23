@@ -1,7 +1,7 @@
 # Linux and macOS native capture specification (V4L2 and AVFoundation)
 
-Status: draft 3, 2026-12-08 (draft 2 of 2026-11-20 with the changes of the note of 2026-12-08). Spec and test list only: no product code and no test code
-exist for it. The decisions and rulings of the user that bind it are in
+Status: draft 4, 2026-12-22 (draft 3 of 2026-12-08 with the changes of the note of 2026-12-22). The first build of the Linux source
+is in work (the note of 2026-12-22); no macOS code exists. The decisions and rulings of the user that bind it are in
 [ADR-22EJ](../decisions/entries/22EJ-decisions-of-the-user-for-linux-and-macos-native-capture.md).
 The choices of the agent are in
 [ADR-AT04](../decisions/entries/AT04-choices-of-the-linux-and-macos-capture-spec.md). Section 9
@@ -14,6 +14,23 @@ exposure search ends. A cross-spec review then made the camera requests spec the
 search, the 60 fps fall back and the USB link lookup, and the certify spec the owner of the check names
 and of the record of checked models; this spec now points to them and keeps only what is specific to
 V4L2 and AVFoundation. The macOS controls follow the widest working route (4.4.6) [U].
+
+Note of 2026-12-22 (draft 4): the user tested nine camera models on a Linux laptop, and decided the first build of
+the Linux source ([ADR-5F7E](../decisions/entries/5F7E-decisions-of-the-user-on-the-first-build-of-the-linux-v4l2-source.md)).
+The choices of the agent are in [ADR-4WZX](../decisions/entries/4WZX-choices-of-the-first-build-of-the-linux-v4l2-source.md)
+and, after the code review, in [ADR-S48M](../decisions/entries/S48M-choices-after-the-code-review-of-the-linux-v4l2-source.md)
+(both proposed); the Evidence section of each holds the measurements. Marks: **[5F7E n]**, **[4WZX n]** and **[S48M n]**. **[M]** marks a fact
+that those measurements gave: it is a fact of one laptop (Ubuntu 26.04, kernel 7.0, one Intel xHCI controller), and it
+stays [NV] for each other system. What changes:
+
+- The V4L2 frame path and the V4L2 controls are built now, on Linux, and tried on real cameras. The product uses
+  them only with the setting `SKELLYCAM_LINUX_CAPTURE=v4l2` (4.9, 4.15) [5F7E 1 to 3].
+- The source reads the time stamp of the camera from the metadata node (4.3.9) [5F7E 4]. Section 1.3 no longer
+  keeps it out of the product on Linux.
+- The source asks for 0.1 s of buffers, 8 to 32 (A-11), drops the first frame of each start (4.3.3), turns
+  `exposure_dynamic_framerate` off (A-17), sends no control value outside its range (4.3.5), and frees USB bandwidth
+  that a stopped camera keeps (4.3.10).
+- Section 10.2 lists what the first build leaves out. Section 10.3 lists the facts that are not verified.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -147,9 +164,10 @@ path together [YR30 6]. Section 4.15 gives the build order and the code lanes.
 
 - A compiled extension of our own, Rust, libusb or libuvc [U, R xplat §1]. A driver change, a kernel
   module parameter change or a udev rule [R xplat §1].
-- UVC PTS/SCR timestamps and the uvcvideo metadata node in the product: the product stays at tier 0 [R plan §2].
-  One certify probe, `probe:<model>:v4l2-time-sources` [cert 10.9], reads the PTS and the SCR from the metadata
-  node in a full run. It only reads. It changes no driver and no setting [YR30 9].
+- UVC PTS/SCR timestamps on macOS. On Linux, the source reads them from the uvcvideo metadata node (4.3.9)
+  [5F7E 4]; before 2026-12-22 the product stayed at tier 0 [R plan §2]. The certify probe
+  `probe:<model>:v4l2-time-sources` [cert 10.9] also reads the PTS and the SCR from the metadata node in a full
+  run. The source and the probe only read. They change no driver and no setting [YR30 9].
 - Uncompressed modes (YUY2, NV12) on Linux and macOS. They follow step 3b of Windows [W 13].
 - UVC requests on endpoint 0 on macOS in the product [U].
 - Hot-unplug tests [U]. The source still maps a removal to `dead` (4.3.8, 4.4.9).
@@ -195,9 +213,14 @@ of the camera [K10]; its parent is the USB device with `idVendor`, `idProduct`, 
 input is `v4l2:serial:<vid>:<pid>:<serial>:<interface>` when the camera has a serial, else
 `v4l2:port:<busnum>-<devpath>:<interface>` [A, U]. When two detected cameras give the same serial
 input (a firmware fault), both use the port input, and detection logs it; only in that fault case
-does the input of one camera depend on the other cameras [A]. The `/dev/v4l/by-id` names collide for
+does the input of one camera depend on the other cameras [A]. A node with an `index` above 0 in sysfs
+adds `:<index>` to both inputs: each node of one device has the same VideoControl interface. The input of a node
+comes from sysfs only, so that a scan that opens no node gives the same `camera_id` (4.3.1 step 7, 4.3.2 step 1).
+The `/dev/v4l/by-id` names collide for
 identical cameras with no serial [R xplat §2.6 G-ID]; this spec does not use them.
-- Source: sysfs layout [R naming/README.md, unit-tested on a fake tree only] [NV on hardware].
+- Source: sysfs layout [R naming/README.md, unit-tested on a fake tree only]. [M]: two cameras of one model
+  reported the same serial text, and only the port told them apart; the port inputs and the serial input of a third
+  camera stayed the same over a port swap and a restart. The `/dev/videoN` numbers followed the order of plugging in.
   Confidence: medium.
 - If false: no USB IDs (label `nousb-nousb`), or two cameras collide (refused [W D13]).
 - Run-time check: detection refuses two equal `camera_id` values [W 7.1].
@@ -246,13 +269,15 @@ mmap buffer and sets `bytesused` [K8]; it does not decode or re-encode. The sour
 - Diagnostics: `delivered` (`jpeg`), `bytesused_equals_payload`, `sha256_00` to `sha256_29` (D-11).
 - Certify: `<label>:native-jpeg:*`.
 
-**A-8. Damaged frames carry `V4L2_BUF_FLAG_ERROR`.** With `nodrop=1` (the default [K10]), a frame
+**A-8. Damaged frames carry `V4L2_BUF_FLAG_ERROR`.** With `nodrop=1` (the default of the newest driver [K10]; an
+older kernel can have 0 [NV], and the key `nodrop_param` gives the value), a frame
 with the UVC error bit or a lost packet arrives with the error flag [K1, K8, K9]. On a kernel with
 `nodrop=0` the driver drops it, and `sequence` has a gap (A-10). The source sets `driver_error = True`
 for a flagged buffer and for `bytesused = 0`; the shared loop then flags the slot `CAPTURE_ERROR`
 [W 5.1].
 - Confidence: high. The kernel release that changed the default is 6.14 by the research [R xplat
-  §2.6] [NV].
+  §2.6] [NV]. [M]: with `nodrop` 1, 50 of 55 flagged frames had a whole JPEG, with its start and end markers. Only
+  the flag showed them.
 - Diagnostics: `error_flag_frames`, `zero_bytes`, `nodrop_param` (from
   `/sys/module/uvcvideo/parameters/nodrop`, or null).
 - Certify: `<label>:native-jpeg:*` (`error_flag_frames`).
@@ -262,15 +287,20 @@ for a flagged buffer and for `bytesused = 0`; the shared loop then flags the slo
 frame [K8, K10]. Its flags always say `TIMESTAMP_MONOTONIC | TSTAMP_SRC_SOE` [K9]; "SOE" is a label
 only: the time is the arrival of the first payload, not the start of exposure [K8]. CPython 3.13
 `perf_counter_ns` on Linux reads `clock_gettime(CLOCK_MONOTONIC)` [K12]. Thus
-`sample_ns = tv_sec × 10^9 + tv_usec × 1000` is on the base of `arrival_ns`. With `hwtimestamps=1`
-the time comes from the camera clock, mapped to the same base [K8].
-- Confidence: high for the base; [NV] for the grain (URB completions, up to about 4 ms
-  [R xplat §2.6 G-TS]).
+the buffer time `tv_sec × 10^9 + tv_usec × 1000` is on the base of `arrival_ns`. It is the `sample_ns` of a frame
+only in an open of the time kind `driver` (4.3.9); in the kind `camera`, `sample_ns` is the stamp of the camera on
+the same base [4WZX 6]. With `hwtimestamps=1` the buffer time comes from the camera clock, mapped to the same base
+[K8]. The source never sets that option [5F7E 4].
+- Confidence: high for the base. [M]: the buffer time and the arrival move in steps of about 4 ms (the grain of the
+  URB completions [R xplat §2.6 G-TS]), and the buffer time of the first frame of a start is 0.15 to 1.7 s too
+  early.
 - If false: a root user set `clock` to realtime. The flags still say monotonic [K9].
-- Run-time check: the 200 ms rule of [W 4.2] (`NO_SAMPLE_NS` for the rest of the open after a sample
-  time later than its arrival or more than 200 ms earlier). A realtime stamp is decades away from the
-  monotonic clock, so the rule catches it. The source then sets `clock` to `realtime` when the stamp
-  is within 1 s of `time.time_ns()`, else `unknown`.
+- Run-time check, in the kind `driver`: the 200 ms rule of [W 4.2] (`NO_SAMPLE_NS` for the rest of the open after a
+  sample time later than its arrival, or earlier by more than the window). On Linux the window is 200 ms and the
+  time that the buffers of A-11 hold (466 ms with 8 buffers at 30 fps) [4WZX 16]: a capture thread that waits 250 ms
+  loses no frame, and it must not end the sample time of the open. A realtime stamp is decades away from the
+  monotonic clock, so the rule catches it. When a stamp fails the rule and is more than 1 s from its arrival, the
+  source sets `clock` to `realtime` when the stamp is within 1 s of `time.time_ns()`, else `unknown`.
 - Diagnostics: `clock` (`monotonic`, `realtime`, `unknown`), `tstamp_src` (`soe`, `eof`, `unknown`),
   `ts_conversion`, `sample_time_kept`, `sample_minus_arrival_p5_ms`, `_p50_ms`, `_p95_ms`,
   `later_than_arrival`, `clock_param`, `hwtimestamps_param`, `frame_log` (D-2).
@@ -285,8 +315,12 @@ a frame that it drops [K8, K1]. A gap sets `discontinuity = True` on that frame 
   the `sequence` column of `frame_log` (D-3).
 - Certify: `<label>:sequence` (`sequence-unreliable`).
 
-**A-11. Buffers and the newest frame.** `VIDIOC_REQBUFS` with `count = 4` [A]; the driver can grant
-another count [K6]; the source accepts 2 or more. A capture thread dequeues each buffer, copies it,
+**A-11. Buffers and the newest frame.** `VIDIOC_REQBUFS` with a count that holds 0.1 s of frames at the rate of the
+mode, not under 8 and not over 32 (8 up to 80 fps, 12 at 120 fps, 20 at 200 fps) [4WZX 1]; the driver can grant
+another count [K6]; the source accepts 2 or more. The metadata node gets the same count. [M]: a control set takes up
+to 44 ms, and with 4 buffers a camera at 120 fps lost 2 or 3 frames at each set; with 8 or 16 buffers it lost none.
+A control call holds the lock of the video node, so `DQBUF` waits for it (read in the kernel source). The count at
+200 fps is [NV]. A capture thread dequeues each buffer, copies it,
 requeues it and puts the frame into the waiting place of [W 4.3]. Thus the source is a push source,
 with `replaced_count` as on Windows [W D26].
 - Confidence: high. If fewer than 2 are granted: stage `open`, code `open-failed`.
@@ -362,8 +396,12 @@ flags.
   uvcvideo honours the menu value inside one call whatever the order, and returns `EACCES` for an
   absolute value while the menu is in an auto mode [K26]. The source puts the menu
   first and never sends an absolute value alone in an auto mode.
-- `V4L2_CID_EXPOSURE_AUTO_PRIORITY` acts only in the auto modes [K2]. The source reads it and never
-  sets it.
+- `V4L2_CID_EXPOSURE_AUTO_PRIORITY` (`exposure_dynamic_framerate`) acts only in the auto modes [K2]. It lets a
+  camera lower its rate in dim light. After the first frame of each open, the source sets it to 0 when the camera
+  lists it and its value is not 0 [5F7E 6] [4WZX 8]. The close does not set it back (4.7). A value that cannot be
+  read is not taken as 0: `dynamic_framerate_off` is then false, with a log line.
+- The source sends no value outside the range of `VIDIOC_QUERY_EXT_CTRL` (4.3.5) [4WZX 9]. [M]: the driver turned a
+  gain of -5 into the maximum gain and reported no error.
 - White balance and power line frequency: read only [W D43, D44]. Gain and focus: set (4.3.5).
 - Confidence: high.
 - If false: `control-failed` with the errno; the camera keeps its earlier values [W U14].
@@ -408,8 +446,9 @@ camera that does not stream; the restore of 4.7 runs before `STREAMOFF` [A].
 - Certify: `<label>:settings-stick:holds` (`setting-reverted`), `<label>:settings-stick:each-open`
   (`setting-lost-on-reopen`).
 
-**A-21. Close and reopen.** `STREAMOFF`, `munmap` and `close()` release the camera in under 1 s, and a
-reopen at once works [NV]. The Kiyo Pro needs the USB `NO_LPM` quirk of kernel 7.0 and of the stable
+**A-21. Close and reopen.** `STREAMOFF`, `munmap` and `close()` release the camera in under 1 s (the tries of 4.3.10 can add 3 s), and a
+reopen at once works. [M]: 8 of 8 reopens on each of four models, each close in 0.15 s or less, and 50 open and
+close cycles. A stopped camera can keep its USB bandwidth (4.3.10). The Kiyo Pro needs the USB `NO_LPM` quirk of kernel 7.0 and of the stable
 kernels 6.12.81, 6.18.34 and 6.19.12 [R xplat §2.6] [NV].
 - Confidence: low.
 - Diagnostics: `t_close_ms`, `kernel` (`major.minor`).
@@ -736,7 +775,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | `skellycam/core/camera/capture/failure_codes.py` | The failure codes of 4.6.3. Pure. |
 | `skellycam/core/camera/capture/exposure_units.py` | The map of A-18, and the macOS route scales of 4.4.6. Pure. |
 | `skellycam/core/camera/capture/camera_checks.py` | The reader of the record of checked models of [cert 2.5] and of the shipped evidence file, for the main process, and the writer `write_record` of the record, which only certify calls. The pure function `system_state` (4.9) also goes here; it is not built. Pure file I/O. |
-| `skellycam/core/camera/capture/v4l2/` | Linux only at run time. `abi.py` (ctypes structs and ioctl numbers computed for the host (A-23), and constants; ported from linuxlib, whose LP64 reference values become test values); `device.py` (the seam: `V4L2System`, with the real calls `os.open`, `fcntl.ioctl`, `mmap`, `select.poll`, `os.close`, and sysfs reads under a root path); `detect.py`; `controls.py`; `errors.py` (errno to code, pure); `source.py` (`V4L2Source`). |
+| `skellycam/core/camera/capture/v4l2/` | Linux only at run time. `abi.py` (ctypes structs and ioctl numbers computed for the host (A-23), and constants; ported from linuxlib, whose LP64 reference values become test values); `device.py` (the seam: `V4L2System`, with the real calls `os.open`, `fcntl.ioctl`, `mmap`, `select.poll`, `os.close`, and sysfs reads under a root path); `detect.py`; `controls.py`; `errors.py` (errno to code, pure); `meta.py` (the blocks of a metadata buffer, pure), `clock.py` (the clock model of 4.3.9, pure) and `stamps.py` (the kind of time of an open and the stamp of each frame, pure) [4WZX 13]; `source.py` (`V4L2Source`). |
 | `skellycam/core/camera/capture/avfoundation/` | macOS only at run time. `layer.py` (the seam: `AVLayer`, and `PyObjCLayer`, the real calls); `detect.py`; `controls.py` (CoreMediaIO); `errors.py` (AVError name to code, pure); `source.py` (`AVFoundationSource`). |
 | `skellycam/tests/capture/fake_v4l2.py`, `fake_avfoundation.py` | The fake layers of 6.2. |
 
@@ -820,46 +859,85 @@ In a short-lived `spawn` child, each call bounded, as on Windows [W 7.1, A]:
 
 1. Refuse on the x32 ABI (A-23).
 2. List `/dev/video*`. For each node: `open(O_RDWR | O_NONBLOCK | O_CLOEXEC)`, `VIDIOC_QUERYCAP`
-   (A-1). Skip a node with no video capture in `device_caps`.
+   (A-1), `close()`. Skip a node with no video capture or no streaming in `device_caps`.
 3. Read the sysfs data of A-2, and `usb_link` from the lookup of [req 3.4]. A node that cannot be opened (`EACCES`) is listed from sysfs
    with `modes_read: false` (A-16).
-4. List the modes (A-4). Close the node.
+4. Open the capture node again, list the modes (A-4), and close it. Find the metadata node of the camera in sysfs: the node of the same USB
+   interface whose `index` is the `index` of the capture node plus 1, with `V4L2_CAP_META_CAPTURE` in `device_caps`
+   [4WZX 3]. Detection does not open it for more than `QUERYCAP`.
 5. Build `CameraDeviceInfo` with the fields of 4.2 item 8, `name` (the card name of `QUERYCAP`) and
    `path` (`/dev/videoN`, as the OS gives it [W W6]).
 6. Refuse two equal `camera_id` values [W D13].
+7. **A scan that opens no node** [S48M 1 to 3]. With `modes` False (the check after a failed start), and at the open of a camera
+   (4.3.2 step 1), the scan reads sysfs only: each node with an even `index` is a camera (uvcvideo makes the
+   capture node first, then its metadata node), with `modes_read: false` and the name of sysfs. A camera of `hold`
+   is listed in the same way: neither its capture node nor its metadata node is opened. A node with an even
+   `index` that is not a capture node is in this list, and not in the list of a scan that opens the nodes. With
+   `known` (the last result), a camera that the scan did not open keeps its row with its modes, when the row has
+   the same node path, the same USB vendor and product, and the same USB port folder of sysfs [S48M 2]. Each other
+   camera with no modes has `needs_detect` [W 7.6 items 6, 13, 14]. The read of the sysfs data is one bounded call. The open of a camera also finds a
+   capture node with an odd `index` by its `camera_id` (a driver that made no metadata node); the scan with no open
+   does not list such a node.
+8. **The camera of a hang** [W 7.6 item 16] [S48M 4]. Before each call on a node, the child tells the main process the
+   `camera_id` of that node; for a metadata node, the `camera_id` of its capture node. A hang or an end of the child during that call gives a `CaptureFailure` with
+   `hung_camera_id`. The manager then holds that camera, and the next detection does not open it.
 
 #### 4.3.2 Open
 
 Each step is a bounded call (A-13). The 15 s ready limit of [W 9.3] applies.
 
-1. Detection again in the camera process (no child), and the match by `camera_id` [W 6.2]. No match:
-   `not-found`. Two: `open-failed` [W D13].
-2. `open()` the node (`EACCES`: `no-access`; `ENOENT`, `ENODEV`, `ENXIO`: `not-found`).
+1. The scan of 4.3.1 step 7 in the camera process (no child, sysfs only), and the match by `camera_id` [W 6.2].
+   No match: `not-found`. Two: `open-failed` [W D13]. The open opens no node of another camera: a call on such a
+   node can wait for the lock of a camera that starts (up to 11 s, A-13), and it would touch a camera that the user
+   must replug.
+2. `open()` the node (`EACCES`: `no-access`; `ENOENT`, `ENODEV`, `ENXIO`: `not-found`). `VIDIOC_QUERYCAP` (a node
+   with no video capture: `not-found`) and the mode list of A-4, on this handle.
 3. `VIDIOC_REQBUFS` with `count = 0` (A-14).
 4. Choose the mode by [W 7.5]. `S_FMT` with MJPG, then `G_FMT` (A-5).
 5. `S_PARM`, then `G_PARM` (A-6).
-6. `REQBUFS` with `count = 4`, `QUERYBUF` and `mmap` of each buffer, `QBUF` of each (A-11).
-7. `STREAMON` (A-15). Read `usb_alt` (A-22).
-8. Start the capture thread. Wait for the first frame, at most 5 s [W 6.4]: else
-   `first-frame-timeout`, then the close with its bounded steps.
-9. Read each control (the "before" values of 4.7). Return `OpenedMode`.
+6. Free USB bandwidth that the camera still keeps from an earlier stream (4.3.10), for at most 1 s.
+7. Set up the metadata node (4.3.9): `open()`, `VIDIOC_QUERYCAP` (the node must have `V4L2_CAP_META_CAPTURE`: the
+   scan found it by its `index` only), `S_FMT` with `V4L2_BUF_TYPE_META_CAPTURE` and `UVCH`, `REQBUFS` with
+   the count of A-11, `QUERYBUF`, `mmap` and `QBUF` of each buffer, `STREAMON`. A camera with no metadata node skips this
+   step. A failure of this step closes the metadata node and does not fail the open.
+8. `REQBUFS` with the count of A-11, `QUERYBUF` and `mmap` of each buffer, `QBUF` of each.
+9. `STREAMON` (A-15). Read `usb_alt` (A-22).
+10. Start the capture thread. Wait for the first delivered frame, at most 5 s [W 6.4]: else
+    `first-frame-timeout`, then the close with its bounded steps. The capture thread does not deliver the first
+    buffer of the start (4.3.3).
+11. Read each control (the "before" values of 4.7), before any set.
+12. Turn `exposure_dynamic_framerate` off (A-17). A failure of this set is logged and counted; it does not fail the
+    open. Return `OpenedMode`.
 
-A failure at steps 2 to 8 runs the close of 4.3.7 for the steps that ran.
+A failure at steps 2 to 12 runs the close of 4.3.7 for the steps that ran.
 
 #### 4.3.3 The capture thread
 
 One thread for each source, named `v4l2 capture`:
 
-1. `poll` with a timeout of 100 ms (A-12). A timeout: check the stop flag, poll again.
-2. `VIDIOC_DQBUF`; `arrival_ns = perf_counter_ns()` first after it returns [W D28]. `EAGAIN`: poll
+1. `poll` of the video node and the metadata node, with a timeout of 100 ms (A-12). A timeout: check the stop
+   flag, poll again. An error of the metadata node alone never fails the camera: after 200 polls with only an
+   error of that node, the thread stops its poll of it. It also stops when the open has the time kind `driver`
+   (4.3.9). At each wake with a metadata event, the thread reads each metadata buffer that waits, also when the
+   video node has no buffer: a metadata buffer that waits makes each `poll` return at once.
+2. `VIDIOC_DQBUF` of the video node; `arrival_ns = perf_counter_ns()` first after it returns [W D28]. `EAGAIN`: poll
    again. `ENODEV`: the error marker with `device-removed`. `EIO`, or `POLLERR`: the source checks
    whether `/sys/class/video4linux/videoN` still exists. Gone: `device-removed`. Present: count it;
    three in a row give `stream-error` [A].
 3. Copy `bytesused` bytes into one `bytes` object. `QBUF` the buffer at once. `ENODEV` at `QBUF`
    gives `device-removed` [K9].
-4. Build `CapturedFrame`: `payload`, `format` `MJPG`, `arrival_ns`, `sample_ns` (A-9),
+4. Drop the first buffer after each `STREAMON`: it gets no `source_frame_number`, it does not go to the waiting
+   place, and the next buffer starts the sequence check of A-10 [4WZX 2]. [M]: the first frame was damaged in 16 of
+   300 starts of one model, and its time stamps were wrong on each model. A buffer whose `sequence` is lower than
+   that of the buffer before is also the first buffer of a start: the driver starts the stream again after a
+   suspend, and counts from 0 (read in the kernel source). The thread drops it, the clock model of 4.3.9 starts
+   again, and the next buffer starts the sequence check. A dropped buffer counts in `first_frames_dropped` and in
+   no other key: it is not in `frame_log`, the percentiles, the rule of A-9 or the clock model.
+5. Read each metadata buffer that waits (`VIDIOC_DQBUF` until `EAGAIN`, `QBUF` at once), and give its blocks to the
+   time stamps of 4.3.9 by its `sequence`.
+6. Build `CapturedFrame`: `payload`, `format` `MJPG`, `arrival_ns`, `sample_ns` (4.3.9),
    `delivered_len = bytesused`, `driver_error` (A-8), `source_frame_number`, `discontinuity` (A-10).
-5. Put the frame into the waiting place. Update the counters of the diagnostics.
+7. Put the frame into the waiting place. Update the counters of the diagnostics.
 
 The thread does no file I/O, no logging per frame and no decode [W 4.3]. Each pass waits in `poll`.
 The source reads the time through a module name `perf_counter_ns`, so that a test can give it a
@@ -884,6 +962,17 @@ back [W D20, W 6.8].
 
 - A control that `QUERY_EXT_CTRL` does not list is absent (`present: false`) [W D43].
 - A control with the flag `inactive` or `disabled` at a set gives `control-failed` [A].
+- A value outside the range of `QUERY_EXT_CTRL` gives `control-failed`, and the source sends no ioctl for it
+  [4WZX 9]. The shared loop clamps a focus or gain value before the set [W 11.5.4], and the map of A-18 clamps an
+  exposure value, so this rule guards only against a fault of the caller. The source reads the range at each set,
+  before the set and before the restore record gets the ask (4.7). The restore at the close puts a "before" value
+  outside the range to the nearest end of the range, with a log line: the camera gave that value itself.
+- When the read-back after a set differs from the value that was set, the source reads that control one more time
+  after 50 ms, and uses the second value [4WZX 10]. [M]: one model gave the old value just after the set.
+- `exposure_dynamic_framerate` is no control of `set_controls`: the open turns it off (4.3.2 step 11).
+- [M], facts that the source does not act on: an exposure that is set before the stream is ignored on four models
+  and still reads back (the source sets each control after the first frame, A-20); the exposure value is not a true
+  time on two models; a listed focus control does nothing on four models (10.2).
 - Focus and gain follow the rules of [W 11.5] with no change [AP5N 1 to 17]: the camera's own auto gain off at each
   open, and auto focus off only for a focus value of the config (changed on 2026-12-09, [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)); one write rule at each open, also at a reopen (a write only when
   the read differs from the wanted state); a value outside the range clamped, with a log line; a reopen keeps focus
@@ -920,16 +1009,123 @@ back [W D20, W 6.8].
 
 Each step is bounded; a hung step stops the close and the process ends hard [W 6.6]:
 
-1. Set the stop flag; join the capture thread (at most 1 s).
+1. Set the stop flag; join the capture thread (at most 1 s). A thread that still runs then is a hang of the close:
+   the later steps would use the node under it.
 2. The restore of 4.7.
-3. `STREAMOFF`.
-4. `munmap` each buffer; `REQBUFS` with `count = 0`.
-5. `close()` the file.
+3. `STREAMOFF` of the video node.
+4. `munmap` each video buffer; `REQBUFS` with `count = 0`.
+5. Read the USB state, and free USB bandwidth that the camera still keeps (4.3.10), with waits of 3 s in all. Only when the
+   `STREAMON` of this open passed, and not after a removal. 4.3.10 item 2 gives when the close makes no try.
+6. `close()` the video node.
+7. The metadata node, when it is open: `STREAMOFF`, `munmap` of each buffer, `REQBUFS` with `count = 0`, `close()`.
+   A failure of one of these calls is logged; the close goes on. A hung call is a hang of the close.
 
 #### 4.3.8 Removal
 
 A removal makes the camera dead at once [W D38] (table 4.3.6). Without an error, the stall rule of
 2 s applies [W 9.5]. No unplug test runs [U].
+
+#### 4.3.9 The time stamp of the camera [5F7E 4]
+
+A UVC camera can send its own time stamp (the PTS) and pairs of its clock and the USB frame count (the SCR) in the
+header of each packet. uvcvideo gives these headers on the metadata node of the camera, in the format `UVCH`: one
+block for each packet whose header has an SCR that changed (read in the kernel source), with the laptop time (`ns`, on `CLOCK_MONOTONIC`) and the USB frame count at which the
+driver got the packet [K8]. [M]: eight of nine models sent a PTS in each frame after the first; the frame interval
+by the PTS had a jitter under 0.0001 ms on five models, and the arrival time moved in steps of about 4 ms.
+
+1. **The parts** [4WZX 13]. `meta.py` reads the blocks of one metadata buffer: for each block `ns`, the flags, and
+   the PTS and the SCR clock value when the header has them. A buffer that ends inside a block gives the blocks
+   before it. `clock.py` holds the clock model. Both are pure.
+2. **The stamp of a frame** [4WZX 4] is the PTS of the last block of the frame that has one. [M]: the first packet
+   had the PTS of the frame before on three models. Only a later block shows the PTS of the frame, and a stamp that
+   is one frame early is inside the window of item 5. Thus a frame gets a stamp only when its metadata buffer has
+   two or more blocks with a PTS and no error flag [S48M 5]. A PTS that equals the last PTS of the frame before is no stamp
+   either. A metadata buffer holds 465 blocks; the driver then drops the later blocks and sets the error flag of
+   the buffer (each frame of a camera under about 17 fps, and the first buffer of each start). The driver also sets
+   that flag when the video buffer of the frame has an error. `meta_flagged` counts both. A camera whose SCR
+   changes one time for each frame gives one block for each frame: its open gets the kind `driver`, with the reason
+   `pts-one-block` (item 4). The metadata buffer of a frame has the `sequence` of its video
+   buffer. [NV]: uvcvideo completes the metadata buffer of a frame before its video buffer (read in the kernel
+   source); the key `pts_missing` counts each frame that had no metadata buffer when the source built it.
+3. **The clock model** [4WZX 5]. The driver gets the packets in groups (one USB transfer). [M]: on one camera a
+   group had 32 packets, the groups were 3.9 ms apart, and the `ns` values of the blocks of one group were 2 to 5 µs
+   apart, because the driver reads the time for each packet. A group ends at a block whose `ns` is 50 µs or more
+   after the block before [S48M 6] (two transfers are 125 µs or more apart). For each frame, the model takes the pair of the
+   last block of the first group that has an SCR: its `ns`, and its SCR clock value. That block left the camera
+   last before `ns`, so its delay is the least. [M], three runs of 20 s on each of two cameras: the rate of the
+   first fit was 14 to 72 ppm from the rate of the last fit with this pair, and 130 to 664 ppm with the first block
+   of each frame. The model counts the 32-bit camera clock
+   on past its wrap, for each SCR value and for each PTS that it converts. After 5 s with no pair it starts again,
+   because the counter can have wrapped unseen. A pair that is more than 2 ms earlier than the line is not used and
+   is counted (`clock_pairs_rejected`): one clock value that is too high would move each stamp for 10 s. After 30
+   such pairs in a row the model starts again. It keeps the pairs of the last 10 s, at
+   most 2048. One time each second it fits a line from camera clock to laptop time: the rate by least squares, and
+   the offset so that no pair of the window is earlier than the line. A packet cannot arrive before the camera
+   sent it, so the earliest pair is the best one. The model is ready when its pairs span 1 s or more and number 30
+   or more. The source never uses the clock rate that the camera declares. [M]: one model declared 48 MHz and ran
+   at 124.69 MHz.
+4. **One kind of time for each open** [4WZX 6]. The source decides the kind one time:
+   - `camera`: `sample_ns` is the stamp of the frame on the line of item 3, in nanoseconds on the base of
+     `arrival_ns`.
+   - `driver`: `sample_ns` is the buffer time of A-9, with the 200 ms rule of [W 4.2].
+
+   The kind is `driver` when the camera has no metadata node or its set-up failed; when no frame of the first 30
+   delivered frames has a stamp by item 2 and an SCR (`no-pts`; `pts-one-block` when frames had one block with a
+   PTS; `meta-flagged` when their buffers had the error flag); when 5 s after the first delivered frame the model
+   is not ready (`no-fit`), or it is ready and no frame since the fit had a stamp; and
+   when, at the first fit, the PTS has another scale than the SCR. The PTS has the same scale when two things are
+   true: the last PTS of a frame and the SCR clock value of that frame are 1 s or less apart by the measured rate,
+   as a signed 32-bit difference; and since the first frame that had both, the two advanced by the same count
+   within 5 %. The second rule catches a PTS in milliseconds that is near the SCR by chance, at the wrap of the
+   counter. [M]: one model sent no PTS, and one
+   model counted its PTS in milliseconds and its SCR at 30 MHz. Else the kind is `camera`, from the first frame with a stamp and an SCR after the
+   first fit. A frame before the decision has `NO_SAMPLE_NS`. The kind never changes in an open, so one open never mixes the
+   two kinds.
+5. **A stamp outside the window** [4WZX 7]. In the kind `camera`, a frame with no stamp gets `NO_SAMPLE_NS` and
+   counts in `pts_missing`, also a frame after a new start of the model, before its next fit. A frame whose
+   converted stamp is later than its arrival, or earlier by more than the window of A-9, gets `NO_SAMPLE_NS` and
+   counts in `pts_out_of_window`. The model goes on.
+6. **What the stamp is not.** It is not known to be the time of the exposure. [M]: on five models it is within 2.1 ms
+   of the first packet of the frame; on two models it is about one frame earlier. The line can step by a part of a
+   millisecond at a new fit (10.1).
+7. **Diagnostics.** `tstamp_src` is `camera-pts` in the kind `camera`, and `ts_conversion` is `uvc-pts-scr-fit`. The
+   Linux keys of 4.6.2 add `meta_node` (the open used the metadata node), `ts_kind` (`camera`, `driver`, null before
+   the decision), `ts_kind_reason` (`fit`, `no-meta-node`, `meta-setup-failed`, `no-pts`, `pts-one-block`, `meta-flagged`,
+   `no-fit`, `pts-scale`),
+   `pts_frames`, `pts_missing`, `pts_out_of_window`, `clock_pairs_rejected`, `meta_flagged`, `camera_clock_hz` (the
+   measured rate) and `first_frames_dropped`. In both kinds, the column `raw_ts_ns` of `frame_log`,
+   `later_than_arrival`, `sample_time_kept` and the percentiles of D-2 use the buffer time of the driver.
+
+#### 4.3.10 USB bandwidth that a stopped camera keeps [4WZX 11]
+
+[M]: while one USB 3 camera streamed at 200 fps with the largest reservation that USB 3 allows, the controller
+refused the change of each USB 2 camera back to its idle alternate setting ("Not enough bandwidth for altsetting
+0"). `STREAMOFF` reported no error. The stopped camera kept its reservation in 9 of 9 rounds, and a later start of
+it could give damaged first frames. A start and a stop of the stream made the driver try again.
+
+1. The source reads `bAlternateSetting` of the VideoStreaming interface of the camera (A-22) after `STREAMOFF`, and
+   at step 6 of an open. Step 6 is after `REQBUFS(0)`, so the source never makes a try on a camera that another
+   program streams. The source makes a try only when the USB device has exactly one VideoStreaming interface: with
+   two, the value can be that of another stream, and a try can damage its frames. `usb_alt_left` is then null.
+2. When the value is not 0, the source makes a try: `REQBUFS` with the buffer count, `STREAMON`, `STREAMOFF`,
+   `REQBUFS` with `count = 0`. At the close the tries are 0.5 s, 1.5 s and 3 s after `STREAMOFF`; at the open they
+   are at once, and 0.5 s and 1 s later. The tries stop when the value is 0. Each call is bounded; a hang there is
+   a hang of the close or of the open. A refusal for USB bandwidth at the `STREAMON` of a try (the code
+   `usb-bandwidth`, for example `ENOSPC`) does not end the tries. Each other error of a try ends the tries at that
+   call. A try can
+   free the reservation only after the camera with the large reservation stopped, so few tries do the same as
+   many. A try starts the stream of the camera again. Thus the close makes no try on a camera that failed: when
+   the loop closes it with no restore (a wedge), when the source has an error (for example `stream-error`), when
+   the wait for the first frame of this open did not pass, or when a call of this close failed (for example the
+   `STREAMOFF`, or a set of the restore) [S48M 8]. The close still reads the value for `usb_alt_left`. When a call of
+   a try gets the code `camera-in-use` (`EBUSY` at `REQBUFS` or `STREAMON`), another program has the node: that try
+   ends there, the tries stop, and `usb_alt_left` is null. After a hung call the source sends no call that
+   changes the state of the camera, also not from the worker of that call when it returns later [W 6.6]: the
+   worker refuses each such call after the end of its limit.
+3. A reservation that stays is logged one time and counted in `usb_alt_left` (the alternate setting that stayed, or
+   0). It fails neither the close nor the open.
+4. The order of a group by USB reservation (start the camera with the largest reservation last, and stop it first)
+   is not built (10.2).
 
 ### 4.4 The AVFoundation source (step 7b)
 
@@ -1220,7 +1416,7 @@ tests that change.
 |---|---|---|---|---|
 | — | `backend` (`v4l2`, `avfoundation`, `media-foundation`, `opencv`) | yes | yes | yes |
 | D-1 | `requested_fourcc`, `granted_fourcc`, `requested_w`, `requested_h`, `granted_w`, `granted_h`, `requested_fps_num`, `requested_fps_den`, `granted_fps_num`, `granted_fps_den`, `delivered` (`jpeg`, `decoded`, `none`), `video_settings` (`nil`, `empty`, `dmb1`, null), `bytesused_equals_payload` | `G_FMT`, `G_PARM` | active format, durations | read-back type |
-| D-2 | `clock` (`monotonic`, `realtime`, `host`, `device`, `unknown`), `tstamp_src` (`soe`, `eof`, `unknown`), `ts_conversion` (`timeval-to-ns`, `host-to-mach-to-ns`, `sync-to-host-to-mach-to-ns`, `100ns-units`), `sample_time_kept`, `sample_minus_arrival_p5_ms`, `sample_minus_arrival_p50_ms`, `sample_minus_arrival_p95_ms`, `later_than_arrival` (count since the open, counted before the 200 ms rule) | yes | yes | yes (`clock` `unknown`) |
+| D-2 | `clock` (`monotonic`, `realtime`, `host`, `device`, `unknown`), `tstamp_src` (`soe`, `eof`, `camera-pts`, `unknown`), `ts_conversion` (`timeval-to-ns`, `uvc-pts-scr-fit`, `host-to-mach-to-ns`, `sync-to-host-to-mach-to-ns`, `100ns-units`), `sample_time_kept`, `sample_minus_arrival_p5_ms`, `sample_minus_arrival_p50_ms`, `sample_minus_arrival_p95_ms`, `later_than_arrival` (count since the open, counted before the 200 ms rule) | yes | yes | yes (`clock` `unknown`) |
 | D-2, D-3 | `frame_log`: rows `[source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused]`, `bytesused` negative when the error flag is set; certify computes `grain_ms` and `jitter_p95_ms` from it | yes | sequence null when absent | sequence null |
 | D-3 | `frames`, `sequence_available`, `sequence_gaps`, `sequence_lost`, `discontinuity_flags`, `error_flag_frames`, `zero_bytes`, `drops_reported`, `poll_timeouts`, `format_changes`, `long_intervals` (intervals over 1.5 periods of the mode rate since the open), `long_intervals_with_seq_gap` (those with a sequence gap); for the last start-up rate check of the open (not built, [cert 3.5.6]): `rate_window_frames`, `rate_interval_p95_ms`, `rate_interval_max_ms`, `rate_interval_max_end_ns` (`perf_counter_ns`), `rate_long_intervals`, `rate_luma_mean` (the mean grey value of the last frame of the window at 1/8 size) | yes | yes | yes; null: `sequence_gaps`, `sequence_lost`, `long_intervals_with_seq_gap` (no sequence number), `error_flag_frames` (no error flag), `drops_reported` (no drop report; a drop gives `discontinuity_flags`) |
 | D-4 | For each control `c` of `exposure`, `gain`, `focus`, `white_balance`, `power_line`: `c_present`, `c_min`, `c_max`, `c_step`, `c_default`, `c_auto_supported`, `c_native_id`, `c_value` (native), `c_auto`, `c_set_rc`, `c_get_rc`, `c_before`, `c_before_auto`; `c_route_proven`; and `exposure_unit` (`log2-s`, `100us`, `seconds`, `ev`, `native`, `native-data`, `none`), `exposure_native_at_m7`, `control_path` (`v4l2`, `cmio-native`, `cmio-absolute`, `cmio-native-data`, `avf-lock`, `ep0`, `iam`, `ks`, `none`), `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s`, `restore_ok`, `restore_failed` (4.7) | yes | yes | yes; `c_min` to `c_auto_supported` from `GetRange` on the IAM route, null on the KS route; null: `c_set_rc`, `c_get_rc`, `c_route_proven`, `exposure_native_at_m7`, `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s` (step 3c and certify) |
@@ -1231,7 +1427,7 @@ tests that change.
 | D-9 | `usb_alt` (`usb_link` is in the detection result, [req 3.2]) | sysfs (A-22) | null | null |
 | D-10 | `decoded_by_skellycam`, `encoded_by_skellycam` (the shared loop) | yes | yes | yes |
 | D-11 | `sha256_00` to `sha256_29` and `sha256_frame_00` to `sha256_frame_29` (the `source_frame_number` of each hashed frame), `sha256_trigger` (`ready`, `recording`), `dht_inserted`, `dqt_sha256`, `dqt_distinct` (distinct DQT hashes over the 30 frames), `dht_present` (a DHT in the camera's bytes) (the shared loop) | yes | yes | yes |
-| Linux | `kernel`, `driver`, `driver_version` (the `version` field of `VIDIOC_QUERYCAP`) [FS8V 4], `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes` | yes | null | null |
+| Linux | `kernel`, `driver`, `driver_version` (the `version` field of `VIDIOC_QUERYCAP`) [FS8V 4], `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes`; the keys of 4.3.9 item 7 (`meta_node`, `ts_kind`, `ts_kind_reason`, `pts_frames`, `pts_missing`, `pts_out_of_window`, `clock_pairs_rejected`, `meta_flagged`, `camera_clock_hz`, `first_frames_dropped`), `usb_alt_left` (4.3.10) and `dynamic_framerate_off` (true: the open set it to 0; false: the set failed; null: not listed, or it was 0) | yes | null | null |
 | macOS | `macos`, `subtypes`, `notifications_seen`, `sync_clock_is_host`, `modes_listed`, `mjpg_sizes` | null | yes | null |
 
 D-2 on Media Foundation [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md): the source reads only `IMFSample::GetSampleTime` (`sample_ns` = 100 x
@@ -1349,13 +1545,19 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
 - The restore is the one allowed call that may turn the camera's own auto exposure back on, when it
   was on before the open: the camera is then closed, so auto exposure is not a mode [U].
 - The setting `SKELLYCAM_RESTORE_CONTROLS=0` turns it off, for a debug run only [A].
+- One exception on Linux: the close does not set `exposure_dynamic_framerate` back (A-17) [5F7E 6]. It is no
+  control of the restore, and the record of 4.7.1 does not hold it.
+- On Linux the source keeps the "before" exposure also in the units of the camera, with its menu item. The restore
+  writes that value and that item: the log2 value of the record is not exact (a value of 100 would come back as
+  78), and SHUTTER_PRIORITY (2) is a manual mode too [S48M 7]. A "before" value from the record of 4.7.1 is in log2
+  seconds only: the restore of such a value is not exact.
 - A camera that failed, hung or was removed is not opened again to restore it [U]. The restore runs
   only inside the close of an open camera. It is skipped when the failure of the shared loop is a
   wedge: the code `hung`, `stalled` (for example the stall rule of [W 9.5], which sets no error of the
   source) or `device-removed` (the wedge of [cert 10.7] item 5; `WEDGE_CODES` of `failure_codes.py`,
   which also holds `process-ended`, a code that never reaches a close). On Linux and macOS a close after
   `first-frame-timeout` has no "before" value, because the source reads them only after the first frame (4.3.2
-  step 9, 4.4.2 step 6), so it writes no control (4.9).
+  step 11, 4.4.2 step 6), so it writes no control (4.9).
   The loop then calls `close(restore=False)`, so a camera that can be wedged gets no set and no
   read-back [ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md). A restore call that
   hangs ends the close as hung, within the bound of one call [W 6.6].
@@ -1569,7 +1771,20 @@ about Linux and macOS in this section is [NV] until a certify report gives it.
   to each camera process with the config or the `source_factory` of the worker. On Linux and macOS the given source
   is required: `create_capture_source` builds only that source and never makes a choice of its own. A camera process
   never reads `camera_checks.json`. `select_capture_source()` (`camera_worker.py`) keeps only the environment
-  setting. Until lane L9 (4.15) the source of each camera is OpenCV, so no status gives `source` `native`.
+  setting. Until lane L9 (4.15) the source of each camera is OpenCV, so no status gives `source` `native`. The one
+  exception is the setting of the first build of Linux (the next item).
+- **The first build of Linux [5F7E 2, 3] [4WZX 12].** Before lane L9, `select_capture_source()` reads
+  `SKELLYCAM_LINUX_CAPTURE` on Linux, in the main process and in each camera process (a `spawn` child gets the
+  environment of its parent). `v4l2` gives the V4L2 source and the native detection; `opencv`, or no setting, gives
+  OpenCV, as before. A wrong value gives an error that names the allowed values. Nothing else of this section is
+  built: no `system_state`, no `capture_choice.json`, no `native_capture` in the status. Thus a person turns the
+  V4L2 source on by hand, and no certify run has passed for it. Three facts follow. (1) The two detections give a
+  camera two different `camera_id` values (the OpenCV detection has no identity input of A-2), so a change of the
+  setting gives each camera a new ID, and a stored config of the other source does not match. The rule "one
+  time" of 4.2 item 9 holds from lane L9. (2) A certify run with the setting on runs the V4L2 source; no row of
+  such a run turns native capture on, because the certify lanes are not built. (3) `V4L2Source.name`, the status
+  `source` and `device.backend` of a take, is `v4l2_native`: a take of the OpenCV source on Linux already has the
+  name `v4l2`, from the backend name of OpenCV [4WZX 15].
 - **What a camera failure does** on a machine whose source is native, outside certify [YR30 2 to 4, 7, 10]. The camera
   fails with its error. SkellyCam never opens it with OpenCV, and the other cameras go on. No failure of a camera is
   recorded across a replug or a restart [YR30 3]:
@@ -1589,7 +1804,7 @@ about Linux and macOS in this section is [NV] until a certify report gives it.
   Rule 10 of YR30 replaces the fall back to 30 fps of [req 2.4]. Until the 60 fps lane changes [req 2.4],
   that section stays as it is; this spec does not depend on the fall back.
 
-  On Linux and macOS the source reads the "before" values only after the first frame (4.3.2 step 9, 4.4.2). Thus a
+  On Linux and macOS the source reads the "before" values only after the first frame (4.3.2 step 11, 4.4.2). Thus a
   close after `first-frame-timeout` has no "before" value and writes no control.
 - **A model that failed a certify check:** it is in a local row with `turn_on` `fail`, or on the `failing_models`
   list of a shipped row. It gets its try at each open. The UI shows that it failed the camera check (the reading of
@@ -1817,6 +2032,8 @@ that the user did not decide are choices of the agent
 **[Qn]** is decision Qn of ADR-AA4X; **[X n]** is item n of ADR-FR2J; **[S n]** is a source of the research in
 [the evidence of ADR-AA4X](../decisions/evidence/AA4X-exclusive-access-research.md).
 
+The first build of the Linux source does not hold 4.13.1 items 2 to 4 (10.2) [4WZX 14].
+
 The rule is [W 21.1] and [W 21.2]: skellycam needs exclusive control of each camera (Q771); it holds the strongest
 lock of the OS (Q781); only the processes of the same camera group are own processes (Q796); a camera that it
 does not hold so is `camera-in-use` and is not used for a take; a loss during a take keeps the take, warns, and
@@ -1941,7 +2158,7 @@ mutation runs); each other lane has the short process of the lane rules.
 |---|---|---|---|---|
 | L0 sign-off checks | `skellycam/core/certify/` (`<label>:cycles`, `group:cycles`, `group:take-30`, `group:contention`, `group:open`) | the fake sources of the certify tests | the T-CERT rows of [cert 3.6.11] for these checks | yes: the cycles open a camera many times |
 | L1 shared selection | `camera_checks.py` (`system_state`, the passing models), `capture_choice.json` and its reader, `failure_codes.py` (the code `no-manual-exposure`; `WEDGE_CODES` stays as it is), the status fields, the D-5 keys. `capture/bounded.py` is already in place at the base. | fake rows and files; the fake source, marked native through the `source_factory` of the tests | T-UNX-62, 64, 67, 70, 113, 115, 120, 123, 125 | yes: the source of a group decides each open |
-| L2 Linux frame path | `v4l2/abi.py`, `device.py`, `detect.py`, `errors.py`, `source.py`. `V4L2Source` takes the parameters `memory` (`mmap`, the default, or `userptr`) and `buffer_count` (default 4, A-11). Only certify sets them, so that the probes of [cert 10.9] run the code path of the product [C 5.6 item 3]. | `FakeV4L2System` | T-UNX-01 to 03 and 30 first; then 04 to 20, 26, 28, 29, 102, 104 | yes |
+| L2 Linux frame path | `v4l2/abi.py`, `device.py`, `detect.py`, `errors.py`, `source.py`. `V4L2Source` takes the parameters `memory` (`mmap`, the default, or `userptr`) and `buffer_count` (default: the count of A-11). The first build has no such parameter. Only certify sets them, so that the probes of [cert 10.9] run the code path of the product [C 5.6 item 3]. | `FakeV4L2System` | T-UNX-01 to 03 and 30 first; then 04 to 20, 26, 28, 29, 102, 104 | yes |
 | L3 macOS frame path | `avfoundation/layer.py`, `detect.py`, `errors.py`, `source.py`; the pins of 7.2 | `FakeAVLayer` | T-UNX-63 first; then 31 to 39, 41 to 46, 50, 52 to 58, 105 to 107 | yes |
 | L4 certify | `skellycam/core/certify/`: the native detection on Linux and macOS, `turn_on` and `turn_on_utc` in the record, the turn-on lists of [cert 11.3], phase P, the probes of [cert 10.7] and [cert 10.9], `details.native`, `report_utc` in `tools/camera_evidence.py` | the fake layers of L2 and L3 | T-CERT-224 to 235; the items of [ADR-13BB](../decisions/entries/13BB-decisions-of-the-user-on-the-dark-rule-the-light-data-and-the-phase-7-items.md) rule 3 | yes: the endpoint-0 probes and the alternatives |
 | L5 runners and build | the CI markers of 4.11 | none: real runners | T-UNX-80 to 88 | no |
@@ -1950,6 +2167,11 @@ mutation runs); each other lane has the short process of the lane rules.
 | L8 UI texts | `skellycam-ui/`: the texts of 4.9 and the prompts of [cert 11.4], from the status fields of 4.9; the setting "Use OpenCV for all cameras" [YR30 1], with `capture_choice.json` and its route in the server (4.9) | the status fixtures of the UI tests | T-UNX-121 | no |
 | L9 dispatch | `camera_group.py` and `camera_manager.py` (the main process gives the source of the open to each worker, with the config or `source_factory`); `camera_worker.py` (`create_capture_source` builds only the given source, which is required on Linux and macOS; `select_capture_source` keeps only the setting); the detection choice of 4.2 item 7 | the fake layers | T-UNX-61, 66, 73, 117, 122, 124 | yes: it turns the native sources on in the product |
 | L10 full camera block and system checks | `skellycam/core/certify/`: the checks that the turn-on of [cert 11.3] or the fix from a report needs, and that `catalog.py` marks as not built (the table below) | the fake sources of the certify tests | the T-CERT rows of these checks in [cert 17] | yes: the checks set controls and hold a camera |
+
+The first build of Linux [5F7E 1 to 3] changes this order for Linux only. L2 and L6 are built now, on Linux,
+tests first against `FakeV4L2System`, and tried on real cameras. With them comes one part of L9: the setting
+`SKELLYCAM_LINUX_CAPTURE` (4.9). Each other lane keeps its place, and no certify row turns the source on before L4
+and L10. The parts of L2 and L6 that the first build leaves out are in 10.2.
 
 Order of the lanes:
 
@@ -2011,7 +2233,7 @@ States: **same**; **differs** (how); **n/a** (why); **unknown** (certify must sh
 | D20, D21, D22, D23, D24 | same | same |
 | D25 (slow text) | differs: the texts of [req 1.5a] on each source [U] | the same |
 | D26, D27 | same | same |
-| D28 | same; `sample_ns` from A-9 | same; `sample_ns` from M-9 (unknown until certified) |
+| D28 | same; `sample_ns` from 4.3.9 (the stamp of the camera, or the buffer time of A-9) | same; `sample_ns` from M-9 (unknown until certified) |
 | D29, D35 (exposure modes, unit) | differs: [req 1] on each source [U]; unit map A-18 | differs: [req 1]; the chosen CoreMediaIO route and its scale (4.4.6) [U] |
 | D30, D31, D32, D33, D36 | same; `adjusting` added [req 1.3b] | same |
 | D37 | differs: never fires for exposure (no camera auto) | the same |
@@ -2107,9 +2329,9 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 ### 6.2 The seams
 
 - `V4L2System` (`v4l2/device.py`): `open(path, flags)`, `ioctl(handle, request, struct)` (mutates the
-  struct, raises `OSError` with an errno), `mmap(handle, length, offset)`, `poll(handle, timeout_ms)`,
+  struct, raises `OSError` with an errno), `mmap(handle, length, offset)`, `poll(handles, timeout_ms)` (the video node and the metadata node in one call),
   `close(handle)`, `listdir(path)`, `read_text(path)`, `exists(path)`, `realpath(path)`,
-  `abi()` (an ABI description: pointer size, `long` size, 64-bit alignment, and `x32`), `getgroups()`, `geteuid()`, `kernel_release()`. Each real method is one
+  `abi()` (an ABI description: pointer size, `long` size, 64-bit alignment, and `x32`), `getgroups()`, `geteuid()`, `video_group_id()`, `kernel_release()`. Each real method is one
   standard-library call. Paths are under `dev_root` (default `/dev`) and `sys_root` (default `/sys`).
 - `FakeV4L2System` scripts: nodes with `QUERYCAP` data; a sysfs tree with USB devices, VideoControl
   and VideoStreaming interfaces and module parameters; formats, sizes and intervals; `S_FMT` and
@@ -2143,14 +2365,14 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-07 | `camera_id` inputs: a serial camera; a serial-less camera; the same serial-less model on two ports; the serial camera detected alone and with others. | The inputs of A-2; three different IDs; the serial camera has one ID alone and with others; the hash function is that of today. |
 | T-UNX-08 | Two cameras with the same serial; then a forced collision. | Both fall back to the port input, with a log line; the forced collision is refused with an error that names both nodes [W D13]. |
 | T-UNX-09 | Detection where `QUERYCAP` of one node hangs. | The detection child ends; the call returns within 5 s + 2 s with `hung`; the main process runs on. |
-| T-UNX-10 | Open steps against the fake; spy the call order. | `open`, `REQBUFS(0)`, `S_FMT`, `G_FMT`, `S_PARM`, `G_PARM`, `REQBUFS(4)`, `QUERYBUF`, `mmap`, `QBUF` x4, `STREAMON`; the flags hold `O_NONBLOCK` and `O_CLOEXEC`; the controls are read before any set. |
+| T-UNX-10 | Open steps against the fake; spy the call order. | `open`, `REQBUFS(0)`, `S_FMT`, `G_FMT`, `S_PARM`, `G_PARM`, the metadata set-up of 4.3.2 step 7, `REQBUFS(8)`, `QUERYBUF` and `mmap` x8, `QBUF` x8, `STREAMON`; the flags hold `O_NONBLOCK` and `O_CLOEXEC`; the controls are read before any set. |
 | T-UNX-11 | `S_FMT` returns 640x480 for 1280x720; `G_PARM` returns 1/15 for 1/30; `G_PARM` returns 1001/30000 for a chosen 30000/1001; `G_PARM` returns 1/30 for a chosen 30000/1001. | `no-mode` for the first two and the fourth; the third opens; the close runs after each failure; the `granted_*` keys hold the granted values. |
 | T-UNX-12 | Each errno and call of table 4.3.6. | The code, the stage and the reason of the table; `native_code` is the errno, `native_domain` `errno`, `call` the name of 4.6.3. |
 | T-UNX-13 | `EBUSY` at `REQBUFS(0)`; then at `S_FMT`. | `camera-in-use`, "in use by another program"; `busy_call` `reqbufs`, then `s-fmt`; in the first case no `S_FMT` was sent. |
 | T-UNX-14 | `STREAMON` gives `EIO`, `ENOSPC`, `ENOMEM`, `EFBIG`, `EINVAL`. | `usb-bandwidth` for the first four with the errno name in the reason; `open-failed` for `EINVAL`. |
 | T-UNX-15 | 300 frames with `sequence` 0, 1, 2, 4, 5 ...; one with `V4L2_BUF_FLAG_ERROR`; one with `bytesused` 0. | `source_frame_number` has no gap; the frame after the gap has `discontinuity`; `sequence_gaps` 1, `sequence_lost` 1; the flagged and the empty frames have `driver_error`; the shared loop flags their slots `CAPTURE_ERROR`; `error_flag_frames` 1, `zero_bytes` 1. |
-| T-UNX-16 | Timestamps: monotonic flags with times 5 ms before arrival; then one 1 ms after arrival; then one 300 ms before; a second open with stamps near `time.time_ns()`; a third with the type `UNKNOWN`. | `sample_ns = tv_sec × 10^9 + tv_usec × 1000` while valid; `NO_SAMPLE_NS` for the rest of the open after the late frame; `later_than_arrival` 1 and still counted after the rule switched; the percentiles from the raw differences; `clock` `monotonic`, `realtime`, `unknown`. |
-| T-UNX-17 | Frames 0 to 4 arrive before the first `read_frame`. | As T-CAP-02: frame 4, `replaced_count` 4. |
+| T-UNX-16 | A camera with no metadata node. Timestamps: monotonic flags with times 5 ms before arrival; then one 1 ms after arrival; then one earlier than the window of A-9; a second open with stamps near `time.time_ns()`; a third with the type `UNKNOWN`. | `sample_ns = tv_sec × 10^9 + tv_usec × 1000` while valid; `NO_SAMPLE_NS` for the rest of the open after the late frame; `later_than_arrival` 1 and still counted after the rule switched; the percentiles from the raw differences; `clock` `monotonic`, `realtime`, `unknown`. |
+| T-UNX-17 | The first buffer and the frames 0 to 4 arrive before the first `read_frame`. | As T-CAP-02: frame 4, `replaced_count` 4. |
 | T-UNX-18 | `capture_timing`. `poll` times out for 6 s after 10 frames (virtual clock). | `dead` 2.0 to 2.25 s after the last arrival [W 9.5]. (The CPU rule is T-UNX-79, on a real clock.) |
 | T-UNX-19 | Removal: `ENODEV` at `DQBUF`; `ENODEV` at `QBUF`; `EIO` with the sysfs node gone; `EIO` three times with the node present. | `device-removed` (dead at once) for the first three; `stream-error` for the fourth. |
 | T-UNX-20 | `DQBUF` raises `InterruptedError` once at each of 10 frames. | 10 frames delivered; no failure. |
@@ -2160,9 +2382,20 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-24 | Gain, focus, focus auto; a camera with no focus; white balance and power line values; a gain control with the flag `inactive`. | Set and read back; focus absent gives `present: false` and the text of [W 11.5]; white balance and power line get no set call; the inactive control gives `control-failed`. |
 | T-UNX-25 | A control ioctl hangs on the control thread while two fake cameras are `ready`. | As T-CAP-82: stage `streaming`, code `hung`, hard end; the other camera has no gap above 100 ms. |
 | T-UNX-26 | `STREAMOFF` hangs at the close; `S_FMT` takes 8 s (a slow camera); `S_FMT` hangs. | `hung`, stage `close`, hard end within 5 s + 2 s; the slow `S_FMT` passes (limit 11 s); the hung `S_FMT` gives `hung` at 11 s. |
-| T-UNX-27 | The close order; with the restore on (default) and with `SKELLYCAM_RESTORE_CONTROLS=0`; a restore set that fails. | Stop, join (under 1 s), restore (each changed control set back to its "before" value and auto flag, and read back; the exposure menu back to an auto mode when it was so before the open), `STREAMOFF`, `munmap` x4, `REQBUFS(0)`, `close`; with the setting 0 no restore; a failed restore gives `restore_ok` false and `restore_failed` 1, is logged, and the close goes on. |
+| T-UNX-27 | The close order; with the restore on (default) and with `SKELLYCAM_RESTORE_CONTROLS=0`; a restore set that fails. | Stop, join (under 1 s), restore (each changed control set back to its "before" value and auto flag, and read back; the exposure menu back to an auto mode when it was so before the open), `STREAMOFF`, `munmap` x8, `REQBUFS(0)`, `close`, then the metadata node; with the setting 0 no restore; a failed restore gives `restore_ok` false and `restore_failed` 1, is logged, and the close goes on. |
 | T-UNX-28 | `diagnostics()` after 100 frames, with fake groups, euid and module parameters: (1) user in `video`; (2) not in `video`, access works; (3) euid 0; (4) `EACCES`. VideoStreaming sibling with alternate setting 3 after `STREAMON`. | Every key of 4.6.2 is present with its type; `access` `video-group`, `seat-acl`, `root`, `none`; `usb_alt` 3 (from the VideoStreaming interface, not the VideoControl one); `nodrop_param`, `clock_param`, `hwtimestamps_param` from the fake files; `frame_log` 64 rows; no value matches a path, a serial or a name of the fake. |
 | T-UNX-29 | Three `V4L2Source` cameras over the fake through the shared loop, 30 s of virtual time at 30 fps. | Equal ring frame counts; payload bytes equal the fake bytes; the rules of T-CAP-05 on the gaps and `replaced_count`. |
+| T-UNX-126 | `meta.py`: a buffer with blocks that have a PTS and an SCR, a PTS only, neither; three blocks with `ns` values some microseconds apart, then two blocks 4 ms later; a buffer that ends inside a block; an empty buffer. | The values of each block; the clock pair is the last block of the first group; the blocks before the cut; no error. |
+| T-UNX-127 | `clock.py`: pairs of a clock of 48 MHz with a delay of 0 to 4 ms; a wrap of the 32-bit counter; fewer than 30 pairs; a span under 1 s; a new fit each second. | Not ready before 30 pairs and 1 s; the rate within 50 ppm after 10 s; a converted stamp within 0.5 ms of the true time and never later than a pair of the window; the wrap gives no step; at most 2048 pairs; a pair 50 ms before the line is not used and is counted, and 30 such pairs start the model again. |
+| T-UNX-128 | `V4L2Source` over a fake camera with a metadata node: the PTS of the first block is that of the frame before; 120 frames. | The kind `camera`; `NO_SAMPLE_NS` before the first fit; then `sample_ns` from the last PTS of the frame, joined by `sequence`; one frame with a PTS earlier than the window gets `NO_SAMPLE_NS` and `pts_out_of_window` 1, a frame with no metadata buffer gets `pts_missing` 1, and the next frame has a stamp; a clock of 300 MHz, whose counter wraps each 14.3 s, for 600 frames: each frame after the first fit has its stamp; a metadata buffer with the error flag counts in `meta_flagged`, and its frame gets `NO_SAMPLE_NS`; the keys of 4.3.9 item 7. |
+| T-UNX-129 | The kind `driver`: no metadata node; `EBUSY` at the `S_FMT` of the metadata node; no block in the buffers; one block for each frame, with the PTS of the frame before (`pts-one-block`, and no frame gets a camera stamp), also after one good frame; each buffer with the error flag (`meta-flagged`); 5 fps (`no-fit`); a restart of the stream before the decision (the 5 s start again); a PTS in milliseconds with an SCR at 30 MHz; the same with the SCR 0.4 s before its wrap at the first fit. | The camera opens in each case; `ts_kind` `driver` with the reason of 4.3.9; `sample_ns` is the buffer time; no frame has a converted stamp. |
+| T-UNX-130 | The first buffer of each start, with the error flag and a `sequence` of 0; then a close and a second open. | The first buffer of each start is not delivered; `source_frame_number` 0 is the second buffer; no `sequence` gap is counted for it; `first_frames_dropped` 1 in each open. A later buffer with a lower `sequence` is dropped too, the next frame has no `discontinuity`, and the sample time stays. |
+| T-UNX-131 | `exposure_dynamic_framerate`: listed with the value 1; listed with 0; not listed; the set fails. | One set to 0 after the first frame and after the first control read, in the first case only; no set at the close; a failed set does not fail the open, and `dynamic_framerate_off` is false. |
+| T-UNX-132 | A gain of -5 and a gain above the maximum given to `set_controls`; a read-back that gives the old value one time. | `control-failed` and no `S_EXT_CTRLS` for the two values; one more read after 50 ms, and its value is the result; a read-back that agrees gets no second read. |
+| T-UNX-133 | The VideoStreaming interface keeps the alternate setting 11 after `STREAMOFF`: it goes to 0 at the third try; it never goes to 0; it is 11 before an open; a device with two VideoStreaming interfaces. | The tries at the times of 4.3.10 item 2 (virtual clock) with its calls; the close ends in each case; `usb_alt_left` 0, then 11; the open goes on after at most 1 s; no try and `usb_alt_left` null with two interfaces; no try at the close after a `STREAMON` that failed (T-UNX-14), after a close with no restore, after a `stream-error`, on a camera that gave no frame (the value is still read), when a frame came after the first-frame timeout, after a failed `STREAMOFF`, or after a failed restore; an error of a try that is not `usb-bandwidth` ends the tries at that call; a `REQBUFS` of a try that returns after its limit is the last call; `EBUSY` at the first call of a try ends the tries, with `usb_alt_left` null and no warning. |
+| T-UNX-136 | Review cases of the first build. (1) An open while `open` and `QUERYCAP` of another camera hang. (2) A camera in manual exposure 100, then in SHUTTER_PRIORITY; a set of -6; the close. (3) `EBUSY` at `S_FMT` of the open, then `EIO` at the `REQBUFS(0)` of the close. (4) Two capture nodes of one device (`index` 0 and 2; `index` 0 and 1). (5) A scan with no open against a scan with opens, also with a node with no access and a held camera. (6) A record gives the "before" exposure. (7) `EIO` at `STREAMOFF` after a first-frame timeout. (8) The node after the camera has no `V4L2_CAP_META_CAPTURE`. (9) A held camera with and without a row of the last result, and another model on its port. (10) `QUERYCAP` of a metadata node hangs. | (1) The open passes, and no call goes to a node of the other camera. (2) The camera has 100 and its menu item again; `restore_ok` true. (3) `fail_code` `camera-in-use`, `fail_stage` `set mode`, `failed_calls` 2. (4) Two cameras, the second input ends in `:2` or `:1`; the open finds each by its `camera_id`. (5) The same `camera_id`, `id_source` and metadata node; no call. (6) The restore writes the log2 value of the record. (7) `fail_code` `first-frame-timeout`. (8) `open`, `QUERYCAP`, `close` on that node and no other call; `meta-setup-failed`. (9) The row with its modes; else `modes_read` false and `needs_detect`. (10) `hung_camera_id` is the camera of that node. |
+| T-UNX-135 | `camera_hardware`, Linux only. One real camera through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`: the native detection, an apply at the first mode, 3 s of frames. | `backend` `v4l2`; the state `ready` or `too_slow`; the format MJPG with no JPEG encoder; the exposure control present and manual. It records the status. |
+| T-UNX-134 | `select_capture_source()` on Linux: no setting; `opencv`; `v4l2`; another value; the same on Windows. | `opencv`, `opencv`, `v4l2`; an error that names the allowed values; Windows ignores the setting. With `v4l2`, `create_capture_source` builds a `V4L2Source`, and `detect_available_cameras` calls the native detection. |
 | T-UNX-30 | `abi.py` built from the ABI descriptions of 32-bit arm (pointer and `long` 4 bytes, 64-bit alignment 8) and i386 (alignment 4); detection with `abi()` `x32`; ILP32 with `kernel_release()` 5.4 and 5.6. | `v4l2_buffer` 80 and 76 bytes, `VIDIOC_DQBUF` 0xC0505611 and 0xC04C5611, `timestamp` two 64-bit integers; x32 and ILP32 on 5.4: `backend-missing` and the OpenCV source; ILP32 on 5.6: native. |
 
 ### 6.4 macOS fake tests (step 7b)
@@ -2308,7 +2541,8 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 30 (T-UNX-01 to 30) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 40 (T-UNX-01 to 30, 126 to 134, 136) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| camera_hardware | 1 (T-UNX-135) | — | — |
 | windows | — | — | 3 (76 to 78) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
 | runner, vivid | 4 (80 to 83) | 4 (84 to 87) | — |
@@ -2402,13 +2636,14 @@ Whether PyInstaller 6.22.3 collects PyObjC is [NV]; T-UNX-88 finds a gap.
 1. The `camera_id` inputs of A-2 and M-2; the port fallback only for duplicate serials.
 2. Discrete intervals and fixed ranges give exact fractions; a stepwise interval or a rate range gives
    only 29.97, 30 and 60.
-3. Four mmap buffers; two or more accepted.
+3. Four mmap buffers; two or more accepted. (Changed: the count of A-11 [4WZX 1].)
 4. `O_NONBLOCK` with a `poll` timeout of 100 ms; `EIO` or `POLLERR` checks the sysfs node; three `EIO`
    with the node present end the stream.
 5. `REQBUFS(0)` before `S_FMT`.
 6. `EIO`, `ENOSPC`, `ENOMEM` and `EFBIG` at `STREAMON` give `usb-bandwidth`.
 7. A node without access is listed from sysfs with `modes_read: false`; `access` adds `root`.
-8. The menu MANUAL in the same `S_EXT_CTRLS`; `V4L2_CID_EXPOSURE_AUTO_PRIORITY` read, never set.
+8. The menu MANUAL in the same `S_EXT_CTRLS`; `V4L2_CID_EXPOSURE_AUTO_PRIORITY` read, never set. (Changed: the open
+   sets it to 0, A-17 [5F7E 6].)
 9. The exposure map `floor(2^v × 10000 + 0.5)`, clamped; read-back in native units; the macOS route
    scales of 4.4.6 (EV evenly spaced, other native values log-spaced).
 10. A bounded-call limit of 11 s for `S_FMT`, `S_PARM` and `STREAMON`.
@@ -2471,3 +2706,81 @@ for word.
 
 - **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): `stop_after_frame=200`
   tests that wait for `ready` have the risk of T-UNX-95.
+- **The line of the camera clock steps** (4.3.9 item 3): each new fit can move the line by a part of a millisecond,
+  so `sample_ns` can step between two frames. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
+  which the product does not keep. A camera whose first USB transfer of a frame has one block gives a pair
+  with a delay of 0 to 4 ms, so its line is less exact. Which models do this is [NV].
+- **A stamp that is one frame early can still pass** (4.3.9 item 2) when each block of a buffer holds the PTS of
+  the frame before. [NV]: no camera of [M] did this. A camera that gives two or more blocks only for some frames
+  gets the kind `camera` with a stamp only on those frames.
+- **The scan reads `serial` in sysfs for each camera** (A-2), also at the open of one camera. That read takes the
+  lock of the USB device (read in the kernel source). How long a camera that resets holds it is [NV].
+- **With capture nodes at `index` 0 and 1 of one device** (no metadata node), the open of the first sends `open`,
+  `QUERYCAP` and `close` to the second (4.3.2 step 7), which is another camera. [NV]: no camera of [M] has this
+  layout.
+- **A hang in the bandwidth release of the close** replaces an earlier failure in `fail_code` (4.3.10).
+- **After a hung call** (4.3.7) the capture thread still makes `DQBUF` and `QBUF`, and a worker that returns late
+  can still read a control, unmap a buffer and close the metadata node. A `STREAMON` that returns late leaves the
+  stream on until the camera process ends. A second `open()` on the same source object after a hang opens the
+  node and does not close it; the loop makes a new source object for each open.
+- **The tries at the open have no such rule** (4.3.2 step 6): an open after a failed open makes up to three tries
+  before its own `STREAMON`. The open starts the stream of that camera in each case.
+- **A camera that stopped to give frames less than 2 s before the close** has no error yet (4.3.3), so the close can
+  make its tries on it.
+- **`EIO` at the `STREAMON` of a try** has the code `usb-bandwidth` (4.3.6), so the tries go on, also when the cause
+  is a device error.
+- **A camera of `known` that is not held is opened again** by each detection with modes. On Windows a known camera
+  is not activated again [W 7.6 item 13].
+- **A camera with one block for each frame gets no camera stamp** (4.3.9 item 2). Its PTS can be right, but the
+  source cannot tell. Which models do this is [NV]. A list of models whose one block is known to be right needs a
+  measurement and a decision first.
+- **A stop of a stream can damage a frame of another camera.** [M]: when a camera stopped, each running camera had
+  one damaged frame in 7 to 57 % of the stops. The source does nothing against it. A camera that fails in a take
+  closes while the others record, and each try of 4.3.10 is one more start and stop.
+- **The tries of 4.3.10 cost time.** While a camera with a large reservation streams, each close of another camera
+  takes 3 s more, and each open 1 s more.
+- **The second read-back of 4.3.5** adds 50 ms to each set on a camera whose read-back differs, also in the
+  exposure search.
+
+### 10.2 Not built
+
+The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
+
+- **Exclusive access on Linux** (4.13.1 items 2 to 4): the RECORD priority, the control events and the holder
+  names. The priority belongs to the whole V4L2 device. Thus it can refuse the calls of the source to its own
+  metadata node (read in the kernel source, [NV]). It needs a design first.
+- **The order of a group by USB reservation** (4.3.10 item 4). Until then, an open can fail with `usb-bandwidth`
+  while a camera with a large reservation streams, and the next open tries again.
+- **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
+  stopped the frames, with no error; the value 0 brought them back. The source does not read or set this control,
+  so such a camera gives `first-frame-timeout` with no reason.
+- **The HDR mode of the Razer Kiyo Pro.** [M]: with HDR on, a manual exposure did not set the brightness, and the
+  60 fps mode gave 30 fps. A vendor command turns it off until the next replug. The source does not send it.
+- **A control that a camera lists but does not have.** [M]: four models list a focus control that does nothing.
+  The source offers it.
+- **The kind of time in a recording.** The recorder does not write `ts_kind` into a take. A reader cannot tell a
+  camera stamp from a driver time.
+- **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
+  0 on another, so the "before" gain is no manual value; the second model gives black frames at gain 0 in manual
+  exposure. Two models have one USB id and different control ranges, which matters for a match by USB id (4.7.1).
+  On the Razer Kiyo Pro the exposure value 3 acts as a long exposure (A-18 maps -12 to 3), and frames have the
+  error flag after a control change.
+- **The fake tests T-UNX-18, T-UNX-25 and T-UNX-29**, which run the V4L2 source through the shared loop, the search
+  part of T-UNX-23, and the selection part of T-UNX-30 (`backend-missing`).
+- **The lanes L0, L1, L4, L5, L8 and L10, and the rest of L9** (4.15), and each macOS lane.
+- **The 32-bit layouts of A-23 on real hardware**, and the certify probes that set `memory` and `buffer_count`.
+
+### 10.3 Not verified
+
+- Each [M] fact is a fact of one laptop: Ubuntu 26.04, kernel 7.0, one Intel xHCI controller, uvcvideo with
+  `nodrop` 1. It is [NV] on each other system, kernel and USB controller.
+- [NV] also on that laptop: a hub; a long recording with the AR0234 mono, the AR0234 colour, the C922, the C930e
+  and the Kiyo Pro; the cause of the frames that all cameras lost about 8 s into a burst of full CPU load; whether
+  another USB 3 camera at a high rate also keeps the reservations of 4.3.10; whether a try of 4.3.10 that the
+  controller refuses disturbs another camera; a stream that the driver starts again after a suspend (4.3.3 step 4).
+- The V4L2 source ran on three real cameras only: the built-in webcam, the AR0234 mono and one OV9281
+  ([the evidence of ADR-4WZX](../decisions/evidence/4WZX-linux-usb-camera-measurements.md)). Each ran alone
+  through the app, and two and three ran together. There the metadata buffer of each frame came before its video buffer
+  (4.3.9 item 2): each frame with `pts_missing` had the error flag. The pair rule of 4.3.9 item 3 was measured
+  on the first two only. The source, that rule and that order are [NV] on each other model, with four or more
+  cameras, at a rate above 30 fps, and in a recording through the app.

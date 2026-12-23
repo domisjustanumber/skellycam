@@ -43,6 +43,7 @@ These entries are `accepted`.
 | [4H48](entries/4H48-pace-the-mock-camera-by-an-absolute-deadline.md) | Q1632, Q1646: `MockVideoCapture` paces by an absolute deadline (27.02 fps at 30 under load today, 30.00 so); no limit change; the `alone` markers stay | accepted |
 | [8YD2](entries/8YD2-decisions-of-the-user-on-the-shared-packages.md) | SkellyCam owns four UI packages (style, player, cameras, certify) that FreeMoCap imports by path, and the certify server code; Q1648 to Q1651 | accepted |
 | [7KYE](entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) | Q1670 to Q1675: a cancel only in the H.264 rows writes the record; no camera mark after a raise past the restore; the 180 s accepted | accepted |
+| [5F7E](entries/5F7E-decisions-of-the-user-on-the-first-build-of-the-linux-v4l2-source.md) | First build of the Linux V4L2 source: only with `SKELLYCAM_LINUX_CAPTURE=v4l2`; camera time stamps from the metadata node; rules for real cameras | accepted |
 
 ### Proposed
 
@@ -82,6 +83,8 @@ These entries wait for a decision of the user. Section is the section or area of
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
 | [5S2D](entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md) | Q1674: the VA driver rule for the 12 rows `system:quick-sync-rate:...` (not `system:quick-sync`, Windows only), where the wheel has `mjpeg_qsv` | `certify` | proposed |
+| [4WZX](entries/4WZX-choices-of-the-first-build-of-the-linux-v4l2-source.md) | Linux V4L2 source, draft 4 of `specs/unix-capture.md`: 8 buffers, first frame dropped, clock model, one kind of time for each open, USB bandwidth | `skellycam.core.camera.capture` | proposed |
+| [S48M](entries/S48M-choices-after-the-code-review-of-the-linux-v4l2-source.md) | Linux V4L2 source after its code review: an open touches no other camera, a stamp needs two blocks, exact exposure restore | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
