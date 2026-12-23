@@ -1,7 +1,17 @@
 # AF6J — Decisions of the user on Q1680 to Q1685, and the start limit of the phase G child
 
-**Status:** accepted, 2026-12-23 (user: "Yes to all six" to Q1680 to Q1685, asked again on that day; "Build the fix"
-to the proposal of item 7).
+**Status:** absorbed into
+[`specs/certify.md#24-package-options-a`](../../specs/certify.md#24-package-options-a),
+[`specs/certify.md#25-checked-camera-models-and-the-local-record-u-a`](../../specs/certify.md#25-checked-camera-models-and-the-local-record-u-a),
+[`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level),
+[`specs/certify.md#83-phase-g-re-check-u-a`](../../specs/certify.md#83-phase-g-re-check-u-a),
+[`specs/certify.md#93-cancel-and-time-limits-a`](../../specs/certify.md#93-cancel-and-time-limits-a),
+[`specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4`](../../specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4),
+[`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code),
+[`specs/certify.md#226-build-2-the-pop-up-the-gate-and-not-now-u-q1579-q1580-q1628-q1629-q1637-to-q1642-p`](../../specs/certify.md#226-build-2-the-pop-up-the-gate-and-not-now-u-q1579-q1580-q1628-q1629-q1637-to-q1642-p),
+[`specs/certify.md#231-not-built`](../../specs/certify.md#231-not-built),
+2026-12-23 (commit to dom/recheck-ready-after-load; was accepted, 2026-12-23 (user: "Yes to all six" to Q1680 to
+Q1685, asked again on that day; "Build the fix" to the proposal of item 7)).
 
 ## Decision
 
