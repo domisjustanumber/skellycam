@@ -68,3 +68,5 @@ the user gave the scope of the modes.
 - [`evidence/73SV-recording-proof-of-the-linux-v4l2-source.md`](../evidence/73SV-recording-proof-of-the-linux-v4l2-source.md):
   the recording proof of rule 6. It passed with five cameras. The app refused the generic camera, so the part of
   rule 6 for that camera did not run.
+- [`evidence/73SV-bandwidth-test-of-the-linux-v4l2-source.md`](../evidence/73SV-bandwidth-test-of-the-linux-v4l2-source.md):
+  the hardware test of rule 7. The bus refused no camera.
