@@ -89,6 +89,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [8DAM](entries/8DAM-tell-identical-cameras-apart-by-usb-port.md) | Tell identical cameras apart by the USB port when their serial numbers are equal | `skellycam.core.device_detection` | proposed |
 | [K3Q5](entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md) | The USB connections of Linux show the reserved bandwidth of each camera and PC port, now and at most; the limit is about 330 Mbit/s at USB 2, not measured | `skellycam.core.device_detection` | proposed |
 | [GS8Q](entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) | Two bandwidth tries at the close of a V4L2 camera (0.5 s, 1.5 s), so that a healthy camera is not cut; the hub test T-UNX-142 | `skellycam.core.camera.capture` | proposed |
+| [YJ9T](entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md) | The Linux V4L2 source holds the RECORD priority while a camera is open, so no other program can change its settings; with no lock, a warning | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

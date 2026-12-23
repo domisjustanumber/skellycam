@@ -35,6 +35,8 @@ def test_t_unx_21_the_clamp_the_step_and_the_range():
     (errno.EBUSY, "s-fmt", "camera-in-use", "set mode", "in use by another program"),
     (errno.EBUSY, "s-parm", "camera-in-use", "set mode", "in use by another program"),
     (errno.EBUSY, "streamon", "camera-in-use", "start stream", "in use by another program"),
+    (errno.EBUSY, "s-priority", "camera-in-use", "open", "in use by another program"),
+    (errno.ENOTTY, "s-priority", "open-failed", "open", "s-priority: ENOTTY"),
     (errno.EIO, "streamon", "usb-bandwidth", "start stream", "USB bandwidth refused, or a device error (errno EIO)"),
     (errno.ENOSPC, "streamon", "usb-bandwidth", "start stream",
      "USB bandwidth refused, or a device error (errno ENOSPC)"),

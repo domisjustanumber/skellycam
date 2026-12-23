@@ -36,6 +36,10 @@ stays [NV] for each other system. What changes:
 - The close makes two bandwidth tries, not three (4.3.10 item 2), and the hub test T-UNX-142 is written. The choices of
   the agent are in [ADR-GS8Q](../decisions/entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) (proposed).
   The mark is **[GS8Q n]**.
+- The source holds the RECORD priority while a camera is open, also in the preview (4.13.1). Another program can then
+  change no setting of the camera. A person must set a setting that SkellyCam does not offer, for example the white
+  balance, before the camera opens. The answers of the user and the choices of the agent are in
+  [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md) (proposed). The mark is **[YJ9T n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -377,10 +381,11 @@ queue [K25]. `S_FMT` sends a PROBE request to the camera (`uvc_v4l2_try_format`)
 after it [K26]. Thus the source calls `VIDIOC_REQBUFS` with `count = 0` first [A]: it sends no USB
 request and catches a holder that has buffers. A holder that set a format but has no buffers is not
 caught there; `S_FMT` then returns `EBUSY` after its PROBE. `EBUSY` at any open step gives the code
-`camera-in-use` and the reason "in use by another program" [W D13]. From phase 7 the source also holds the
-RECORD priority and watches control events (4.13.1, accepted on 2026-11-25).
+`camera-in-use` and the reason "in use by another program" [W D13]. The source also holds the RECORD priority
+(4.13.1).
 - Confidence: high.
-- Diagnostics: `busy_call` (`reqbufs`, `s-fmt`, `s-parm`, `streamon`, or null).
+- Diagnostics: `busy_call` (`reqbufs`, `s-fmt`, `s-parm`, `streamon`, `s-priority`, `g-fmt`, or null). An `EBUSY` of the close does not
+  replace the call that failed the open.
 - Certify: `<label>:in-use` (`outcome`, `call`); `probe:camera-holders`. The summary item of a model
   whose every unit another program holds is `skipped` with the reason `busy` in the certify format
   1.4.0 [U] [cert 3.4].
@@ -739,7 +744,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | A-11 | 0.1 s of mmap buffers, from 8 to 32; push source with the newest frame | high | `<label>:opens` |
 | A-12 | `O_NONBLOCK` and `poll`: no unbounded wait for a frame | high | `<label>:cycles` |
 | A-13 | Blocking ioctls bounded (11 s for probe and commit, else 5 s); GIL released | high / med | `self:hang-100ms:gap` and `self:hang-100ms:hard-end` |
-| A-14 | In use is `EBUSY` at `REQBUFS(0)` or after the PROBE of `S_FMT`; the RECORD priority and control events (4.13.1) | high | `<label>:in-use`, `<label>:in-use-mid-take` |
+| A-14 | In use is `EBUSY` at `REQBUFS(0)` or after the PROBE of `S_FMT`; the RECORD priority (4.13.1) | high | `<label>:in-use`, `<label>:in-use-mid-take` |
 | A-15 | Bandwidth refusal is `EIO` (or `ENOSPC`, `ENOMEM`, `EFBIG`) at `STREAMON` | med | `group:open` |
 | A-16 | No access is `EACCES`; seat ACL, `video` group or root | high / med | `system:camera-access` |
 | A-17 | Control ids; MANUAL in the same call; no absolute value in auto | high | `<label>:controls`, `<label>:auto-off:*` |
@@ -920,6 +925,10 @@ Each step is a bounded call (A-13). The 15 s ready limit of [W 9.3] applies.
    scan found it by its `index` only), `S_FMT` with `V4L2_BUF_TYPE_META_CAPTURE` and `UVCH`, `REQBUFS` with
    the count of A-11, `QUERYBUF`, `mmap` and `QBUF` of each buffer, `STREAMON`. A camera with no metadata node skips this
    step. A failure of this step closes the metadata node and does not fail the open.
+
+   7a. Take the RECORD priority (4.13.1 item 2). Then read `G_FMT` and `G_PARM` again: another program can change the mode
+   until this step. A changed mode gives `camera-in-use`, stage `set mode`, `busy_call` `g-fmt`, and the reason "another
+   program changed the camera mode during the start".
 8. `REQBUFS` with the count of A-11, `QUERYBUF` and `mmap` of each buffer, `QBUF` of each.
 9. `STREAMON` (A-15). Read `usb_alt` (A-22).
 10. Start the capture thread. Wait for the first delivered frame, at most 5 s [W 6.4]: else
@@ -1453,7 +1462,7 @@ tests that change.
 | D-9 | `usb_alt` (`usb_link` is in the detection result, [req 3.2]) | sysfs (A-22) | null | null |
 | D-10 | `decoded_by_skellycam`, `encoded_by_skellycam` (the shared loop) | yes | yes | yes |
 | D-11 | `sha256_00` to `sha256_29` and `sha256_frame_00` to `sha256_frame_29` (the `source_frame_number` of each hashed frame), `sha256_trigger` (`ready`, `recording`), `dht_inserted`, `dqt_sha256`, `dqt_distinct` (distinct DQT hashes over the 30 frames), `dht_present` (a DHT in the camera's bytes) (the shared loop) | yes | yes | yes |
-| Linux | `kernel`, `driver`, `driver_version` (the `version` field of `VIDIOC_QUERYCAP`) [FS8V 4], `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes`; the keys of 4.3.9 item 7 (`meta_node`, `ts_kind`, `ts_kind_reason`, `pts_frames`, `pts_missing`, `pts_out_of_window`, `clock_pairs_rejected`, `meta_flagged`, `camera_clock_hz`, `first_frames_dropped`), `usb_alt_left` (4.3.10) and `dynamic_framerate_off` (true: the open set it to 0; false: the set failed; null: not listed, or it was 0) | yes | null | null |
+| Linux | `kernel`, `driver`, `driver_version` (the `version` field of `VIDIOC_QUERYCAP`) [FS8V 4], `nodrop_param`, `clock_param`, `hwtimestamps_param`, `buffers_requested`, `buffers_granted`, `interval_types`, `nodes_seen`, `nodes_skipped_meta`, `modes_listed`, `mjpg_sizes`; the keys of 4.3.9 item 7 (`meta_node`, `ts_kind`, `ts_kind_reason`, `pts_frames`, `pts_missing`, `pts_out_of_window`, `clock_pairs_rejected`, `meta_flagged`, `camera_clock_hz`, `first_frames_dropped`), `usb_alt_left` (4.3.10), `dynamic_framerate_off` (true: the open set it to 0; false: the set failed; null: not listed, or it was 0) and `priority_record` (4.13.1 item 7) | yes | null | null |
 | macOS | `macos`, `subtypes`, `notifications_seen`, `sync_clock_is_host`, `modes_listed`, `mjpg_sizes` | null | yes | null |
 
 D-2 on Media Foundation [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md): the source reads only `IMFSample::GetSampleTime` (`sample_ns` = 100 x
@@ -1533,7 +1542,8 @@ The new sources set their own codes (4.3.6, 4.4.8): `not-found`, `no-access`, `n
 Call names (`call`, `busy_call`): the values of [cert 10.2] `open`, `s-fmt`, `reqbufs`, `streamon`,
 `session-start`, `first-frame`, and these that certify must add: `querycap`, `s-parm`, `qbuf`, `dqbuf`,
 `poll`, `streamoff`, `close`, `s-ext-ctrls`, `g-ext-ctrls`, `add-input`, `lock-config`,
-`stop-running`, `cmio-set`, `cmio-get`, `activate`, `set-mode`, `read-sample`, `flush`, `shutdown`.
+`stop-running`, `cmio-set`, `cmio-get`, `activate`, `set-mode`, `read-sample`, `flush`, `shutdown`, and `s-priority` and
+`g-fmt` of 4.3.2 step 7a.
 Not built [cert 3.5.15 P1]: `reader-release` and `control-release` (the release of the source reader
 and of the control interfaces in the close of Media Foundation), and `set-controls` (a control call
 that hangs; a control call that returns an error records no call).
@@ -2057,7 +2067,7 @@ that the user did not decide are choices of the agent
 **[Qn]** is decision Qn of ADR-AA4X; **[X n]** is item n of ADR-FR2J; **[S n]** is a source of the research in
 [the evidence of ADR-AA4X](../decisions/evidence/AA4X-exclusive-access-research.md).
 
-The first build of the Linux source does not hold 4.13.1 items 2 to 4 (10.2) [4WZX 14]. They are step 4 of 4.15.1.
+The Linux source holds 4.13.1 items 1, 2 and 8. Items 3 and 4 are not built (10.2).
 
 The rule is [W 21.1] and [W 21.2]: skellycam needs exclusive control of each camera (Q771); it holds the strongest
 lock of the OS (Q781); only the processes of the same camera group are own processes (Q796); a camera that it
@@ -2069,13 +2079,26 @@ before a take are those of [W 21.8].
 
 1. **Buffer ownership.** It stays as A-14: the first file handle that allocates buffers owns the stream, and each
    other handle gets `EBUSY` at `REQBUFS`, `CREATE_BUFS`, `STREAMON`, `S_FMT` or `S_PARM` [S9, S10].
-2. **The RECORD priority.** Right after `open()` (step 2 of 4.3.2), the source calls `VIDIOC_S_PRIORITY` with
-   `V4L2_PRIORITY_RECORD` (Q786). "Only one file descriptor can have this priority, it blocks any other fd from
-   changing device properties" [S11]. The V4L2 core then returns `EBUSY` to each other handle for `S_CTRL`,
-   `S_EXT_CTRLS`, `S_FMT`, `S_PARM`, `REQBUFS` and `STREAMON` [S12]. An `EBUSY` from `S_PRIORITY` means that
-   another handle holds RECORD: code `camera-in-use`, stage `open`, `busy_call` `s-priority`. The priority goes
-   with the `close()` of the file.
-3. **Control events.** After `STREAMON`, the source subscribes to `V4L2_EVENT_CTRL` for each control that
+2. **The RECORD priority.** At step 7a of 4.3.2, the source calls `VIDIOC_S_PRIORITY` with
+   `V4L2_PRIORITY_RECORD` on the video node. "Only one file descriptor can have this priority, it blocks any other fd
+   from changing device properties" [S11]. The source holds it until the camera closes, also in the preview (Q58)
+   [YJ9T 1].
+   - The V4L2 core then returns `EBUSY` to each other handle for `S_CTRL`, `S_EXT_CTRLS`, `S_FMT`, `S_PARM`, `REQBUFS`,
+     `STREAMON`, `STREAMOFF` and `S_PRIORITY` [S12]
+     ([the check](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/v4l2-core/v4l2-ioctl.c#L3119-L3123)).
+   - uvcvideo keeps the priority for each video chain, and the video node and the metadata node of a camera have
+     [the same chain](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_driver.c#L2051).
+     Thus the call comes after the `STREAMON` of the metadata node, and that node keeps its time stamps. After it, the
+     source sends only `QBUF`, `DQBUF` and `poll` to the metadata node, and the core does not check them. The close of
+     4.3.7 closes the video node, and thus ends the priority, before the `STREAMOFF` of the metadata node.
+   - `EBUSY` means that another handle holds RECORD: code `camera-in-use`, stage `open`, `busy_call` `s-priority`. A hang
+     is a hang of the open. Each other error gives one log line, and the open goes on with no lock [YJ9T 3].
+   - The source does not take it from a driver other than `uvcvideo`, or on a USB device with more than one VideoStreaming
+     interface. There, the lock of one stream would refuse the open of the other stream [YJ9T 2].
+   - The kernel ends the priority at the last release of the file: at the close, at a failed open, and when the camera
+     process ends for any reason. After a hang, the lock stays until the camera process ends.
+3. **Control events** (not built: the user decided on 2026-12-23 to have no control events, Q52 [YJ9T 6]).
+   After `STREAMON`, the source subscribes to `V4L2_EVENT_CTRL` for each control that
    `QUERY_EXT_CTRL` lists, one `VIDIOC_SUBSCRIBE_EVENT` for each control id (Q786) [X 32]. The capture thread also
    waits for `POLLPRI` in its `poll` (4.3.3 step 1) and reads each event with `VIDIOC_DQEVENT`. uvcvideo sends more
    events than the changes of other handles [S14, `uvc_ctrl.c`]: an event that only changes the flags also reaches
@@ -2092,7 +2115,9 @@ before a take are those of [W 21.8].
    gets `EBUSY` at `S_CTRL` and `S_EXT_CTRLS` [S12], so such events are expected to be zero. The ones that remain come
    from the gap of item 5, or from a fact that is not verified [NV]. The source does not set
    `V4L2_EVENT_SUB_FL_ALLOW_FEEDBACK` [S15, NV: the meaning of the flag is cited from memory].
-4. **Names.** At an in-use failure, the source names the holder (Q786, Q768): it reads the links of
+4. **Names** (not built. The user decided on 2026-12-23 that the names are shown only on the screen, and never go into a
+   log, a recording or a report, Q53 [YJ9T 6]).
+   At an in-use failure, the source names the holder (Q786, Q768): it reads the links of
    `/proc/*/fd` that point to the node of the camera, and `/proc/<pid>/comm` of each such process. This works only
    for the processes of the same user: the links of other users need a `PTRACE_MODE_READ_FSCREDS` check [S13].
    With no name, the reason is "in use by another program". The source reads `/proc` only after an in-use failure,
@@ -2102,13 +2127,19 @@ before a take are those of [W 21.8].
    and skellycam does not see it.
 6. **Mid-take.** No other handle can start a second stream while the source owns the queue [S9]. Thus on Linux only
    a control change can happen during a take.
-7. Diagnostics keys [X 15]: `priority_record` (true when `S_PRIORITY` RECORD succeeded), `ctrl_events_other` (the
+7. Diagnostics keys [X 15]: `priority_record` (true when `S_PRIORITY` RECORD succeeded, false when the open goes on with no
+   lock or gets `EBUSY`, null before step 7a). Not built, with items 3 and 4: `ctrl_events_other` (the
    count of control events from other handles), `holder_names` (the count of named holders; never the names).
-8. **The camera time stamps come first** [37MS 11]. The RECORD priority belongs to the whole V4L2 device, so it can
-   refuse the calls of the source to its own metadata node (10.2) [NV]. When the two cannot both work, the source
-   keeps the metadata node (4.3.9) and does not hold the RECORD priority. The app then only warns when another program
-   changes a control (item 3). This changes Q781 and Q786 for that case. The agent reads this as: a camera with no
-   RECORD priority for this reason is not `camera-in-use`.
+8. **The camera time stamps come first** [37MS 11]. When the source has no RECORD priority and the open goes on, the camera
+   is not `camera-in-use`. The app then only warns when another program changes the exposure, the gain or the focus
+   [YJ9T 4]:
+   - The source gives `priority_record` to the loop ([W 4.1]). The loop warns only when it is false.
+   - The loop compares each read of [W 11.4] (one time each second) with the read before it. It compares the auto flag
+     always, and the value only when the control is in manual in the two reads. It compares the gain only when the exposure
+     is also in manual in the two reads, because the auto exposure of a camera can move the gain.
+   - A set of the app removes the last read of its control. Thus an own set gives no warning.
+   - Each change gives the warning `control_changed_by_other` ([req 1.5]) and one log line. The app does not set the value
+     back. There is no take mark (10.2).
 
 #### 4.13.2 macOS [Q787] (this reverses M-11)
 
@@ -2141,7 +2172,7 @@ M-11 allowed sharing: "the source never fails for sharing alone". Q787 reverses 
 
 #### 4.13.3 What changes in the sections above
 
-- A-14 and 4.3.2: the `S_PRIORITY` call is a new step 2a; `s-priority` is a new call name of 4.6.3 [X 15].
+- A-14 and 4.3.2: the `S_PRIORITY` call is step 7a; `s-priority` is a new call name of 4.6.3 [X 15].
 - M-11 is replaced by 4.13.2. Its certify line becomes `<label>:in-use` with `refused` as the only pass [cert 20.2].
 - 4.4.2 step 5 and 4.4.7: the configuration lock is held from the start to the close.
 - Table 4.4.8: `AVErrorDeviceLockedForConfigurationByAnotherProcess` at the open gives `camera-in-use`.
@@ -2157,7 +2188,7 @@ gives only the differences.
 | The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is `v4l2:port:<interface>` (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
 | Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
 | `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | members that each source states ([W 4.1], [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)) | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
-| Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority, the `EBUSY` rules and the control events (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
+| Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority and the `EBUSY` rules (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
 | A hung camera: the mode read of a detection hangs ([W 7.6] items 16 to 19, `hung_camera_ids`) | shared code of the detection | same rule; the hang is in the detection child (A-13, T-UNX-09). The form of the release: the product does not use the device notifications of Linux (udev) and macOS (`AVCaptureDeviceWasDisconnectedNotification`) yet, so a Detect whose listing no longer has the camera (the sysfs node and its USB device are gone) releases it, as the removal notification does on Windows | the same; the listing is the discovery session (M-1) |
 | Device notifications and the automatic rescan ([W 7.6]) | Windows | later: Detect stays the only rescan (Q1059 of [W 7.6]) | later |
 | The capture timings ([`capture-timings.md`](capture-timings.md) 5.4) | the steps of the Media Foundation source | same; `camera_sample_copy` is the copy of 4.3.3 step 3 | same; `camera_sample_copy` is the copy of 4.4.4 step 3 |
@@ -2250,7 +2281,8 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
    ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)).
 2. The start order of a group by USB reservation (4.3.10 item 4).
 3. The UI texts (lane L8). A text that needs a result of a certify run comes with step 5.
-4. The exclusive access (4.13.1). Item 8 of 4.13.1 gives the limit of the RECORD priority.
+4. The exclusive access (4.13.1). The RECORD priority is built on 2026-12-23 ([ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)).
+   The names of the holders on the screen (Q53) and the checks on a real camera (10.3) are not done.
 5. The certify work, with the switch that turns Linux capture on after a passed run: the lanes L0, L1, L4 and L10,
    and the rest of L9. The user: "do the certify tests last, once we've figured out what works and what doesn't and
    what we want to actually certify." The user decides at the start of this step what certify checks on Linux
@@ -2639,7 +2671,7 @@ tests; it does not repeat the certify spec.
 | build | — | 1 (88) | — |
 | certify | 6.7 | 6.7 | — |
 
-The counts do not hold T-UNX-114, 116 and 118 (retired) and T-UNX-102 to 108 (6.9). T-UNX-113, 115, 117, 119 to 125
+The counts do not hold T-UNX-114, 116 and 118 (retired) and T-UNX-102 to 108 and 143 to 146 (6.9). T-UNX-113, 115, 117, 119 to 125
 are not built yet. T-UNX-98 and T-UNX-101 run on each system, but their case of a sysfs tree (98) and their case of
 the POSIX mode bits (101) do not run on Windows
 ([ADR-F6Y6](../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md),
@@ -2651,9 +2683,13 @@ Accepted on 2026-11-25, with 4.13 (Q813). The counts of 6.8 do not hold these te
 
 | ID | Kind | What it does | Pass criterion |
 |---|---|---|---|
-| T-UNX-102 | fake | Linux: `S_PRIORITY` RECORD succeeds; then a fake where it returns `EBUSY`. | The source calls `S_PRIORITY` with RECORD right after `open()` and before `REQBUFS(0)`; `priority_record` true. With `EBUSY`: `camera-in-use`, stage `open`, `busy_call` `s-priority`; no `S_FMT` was sent. |
-| T-UNX-103 | fake | Linux: a take of 10 s. At 4 s the fake gives a value event of `V4L2_CID_EXPOSURE_ABSOLUTE` (manual) as from another handle. Also: a flags-only event of gain after an own set of gain; an own set of `V4L2_CID_EXPOSURE_AUTO`, with the value and flags event on `V4L2_CID_EXPOSURE_ABSOLUTE` 50 ms later; a value event of focus while focus is in auto (a device auto update). | One subscription for each listed control, after `STREAMON`, with no `ALLOW_FEEDBACK` flag; one `control_changed_by_other` warning and one `camera_control_changed` mark at the row after 4 s; the other three events give no warning and no mark; `ctrl_events_other` is 1. |
-| T-UNX-104 | fake | Linux: `EBUSY` at `REQBUFS(0)`, with a fake `/proc`: (1) one process of the same user holds the node, `comm` `obs`; (2) the link cannot be read (another user). | (1) the reason "in use by obs. Quit it and try again"; (2) "in use by another program". In both cases `/proc` is read only after the failure, never before the open. |
+| T-UNX-102 | fake | Linux: an open with and with no metadata node. Another program takes RECORD before the open, or just before step 7a; it has buffers before the open; it changes the size or the rate just before step 7a. `S_PRIORITY` hangs. | One `S_PRIORITY` on the video node, after the `STREAMON` of the metadata node and before `REQBUFS(n)`, then `G_FMT` and `G_PARM`; `priority_record` true; `ts_kind` `camera` with the metadata node. RECORD of another program just before step 7a: `camera-in-use`, stage `open`, `busy_call` `s-priority`, also after the `REQBUFS(0)` of the close gets `EBUSY`. RECORD or buffers of another program before the open: `camera-in-use`, `busy_call` `reqbufs`, and no `S_FMT`. A changed mode: the failure of step 7a. A hang: `hung`. No `STREAMON` of the video node in each failure, and each handle is closed. |
+| T-UNX-143 | fake | Linux: the lock while the camera is open, and its end. Another handle on each node sends each call with a priority check; the source sets its controls. A close with and with no bandwidth tries, a failed open, a hang of the close, and a killed process; then an open again. | Each call of the other handles gets `EBUSY`, also for a control that SkellyCam does not offer, and no value changes. The own sets, the read of each second, the camera stamps, the restore and the tries work. The lock ends at the close, at the failed open and at the end of the process. After a hang it stays until the process ends. The next open passes. |
+| T-UNX-144 | fake | Linux: `S_PRIORITY` gives `ENOTTY` or `EINVAL`; a driver that is not `uvcvideo`; a USB device with two video streams, and an open of the two. | The open passes with no failure and with the metadata node; `priority_record` false; one log line for the error. No `S_PRIORITY` for the other driver and for the two streams, and the two streams run at the same time. |
+| T-UNX-145 | fake | The warning with no lock (4.13.1 item 8), on the loop: changes of the value and of the auto flag; own sets, also one that fails; then through the app, with `priority_record` false, true and null. | One `control_changed_by_other` and one log line for each change by another program. None for a value in auto, for a gain in auto exposure, for an own set, and with `priority_record` true or null. |
+| T-UNX-146 | fake, through the app | Linux: one camera with the lock, and one whose `S_PRIORITY` gives `ENOTTY`. Another handle sets the gain of each. Then a live change of the exposure. | With the lock: `EBUSY`, the gain stays, and no warning. With no lock: the value changes, and the status has one `control_changed_by_other` for the gain. The live change passes in the two cases, and each camera stays `ready`. |
+| T-UNX-103 | fake | Not built (Q52). Linux: a take of 10 s. At 4 s the fake gives a value event of `V4L2_CID_EXPOSURE_ABSOLUTE` (manual) as from another handle. Also: a flags-only event of gain after an own set of gain; an own set of `V4L2_CID_EXPOSURE_AUTO`, with the value and flags event on `V4L2_CID_EXPOSURE_ABSOLUTE` 50 ms later; a value event of focus while focus is in auto (a device auto update). | One subscription for each listed control, after `STREAMON`, with no `ALLOW_FEEDBACK` flag; one `control_changed_by_other` warning and one `camera_control_changed` mark at the row after 4 s; the other three events give no warning and no mark; `ctrl_events_other` is 1. |
+| T-UNX-104 | fake | Not built, and the reason text of (1) does not agree with Q53. Linux: `EBUSY` at `REQBUFS(0)`, with a fake `/proc`: (1) one process of the same user holds the node, `comm` `obs`; (2) the link cannot be read (another user). | (1) the reason "in use by obs. Quit it and try again"; (2) "in use by another program". In both cases `/proc` is read only after the failure, never before the open. |
 | T-UNX-105 | fake | macOS: `isInUseByAnotherApplication` is true before the open. | `camera-in-use`, stage `open`; no `deviceInputWithDevice_error_` call. |
 | T-UNX-106 | fake | macOS: the configuration lock: (1) the source opens, streams 5 s and closes; (2) `lockForConfiguration` fails with -11817. | (1) one `lockForConfiguration` before `startRunning`, no `unlockForConfiguration` until the close, then the unlock after the restore; `config_locked` true while open. (2) `camera-in-use`, `busy_call` `lock-config`. |
 | T-UNX-107 | fake | macOS: a take of 10 s; the in-use flag goes true at 3 s and false at 6 s. | The take records to the stop; one `camera_shared` warning; one `camera_shared` mark with the rows of 3 s to 6 s and `by=another program`; `in_use_flag_changes` is 2. |
@@ -2848,14 +2884,23 @@ for word.
 - **The second read-back of 4.3.5** adds 50 ms to each set on a camera whose read-back differs, also in the
   exposure search.
 
+- **The RECORD priority** (4.13.1) [YJ9T 1]:
+  - Another program can still change a control between the open of the node and step 7a. The source reads the "before"
+    values after step 7a, so it takes such a value as the value of the person.
+  - The raw extension-unit call `UVCIOC_CTRL_QUERY` has no priority check (4.13.1 item 5).
+  - A camera process that hangs keeps the lock until the main process ends it.
+  - A tool of this repository that sets a control from a second handle gets `EBUSY` while the app has the camera open.
+- **The warning with no lock** (4.13.1 item 8) [YJ9T 4]: a change within one step of the exposure scale is not seen. A
+  change and its change back within 1 s are not seen. A camera that changes a manual value by itself, for example after a
+  slow set, gives a false warning.
+
 ### 10.2 Not built
 
 The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
-- **Exclusive access on Linux** (4.13.1 items 2 to 4): the RECORD priority, the control events and the holder
-  names. The priority belongs to the whole V4L2 device. Thus it can refuse the calls of the source to its own
-  metadata node (read in the kernel source, [NV]). It needs a design first. If the two cannot both work, the camera time
-  stamps win (4.13.1 item 8) [37MS 11].
+- **Two parts of the exclusive access on Linux**: the control events (4.13.1 item 3; the user wants none, Q52) and the
+  names of the programs that hold a camera (item 4; only on the screen, Q53) [YJ9T 6].
+- **The take mark `camera_control_changed`** for a change that 4.13.1 item 8 finds during a take. The warning is there.
 - **The order of a group by USB reservation** (4.3.10 item 4). Until then, an open can fail with `usb-bandwidth`
   while a camera with a large reservation streams, and the next open tries again.
 - **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
@@ -2889,6 +2934,10 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
 ### 10.3 Not verified
 
+- **The RECORD priority on a real camera** [YJ9T 6]. All tests of 4.13.1 ran on the fake, whose rules come from the kernel
+  source. The checks on one real camera at 1280x720 and 30 fps, not the Razer Kiyo Pro, come after the code review. The
+  forced kill and Chromium come last (Q54). Until then these are [NV]: the metadata node streams under the lock; another
+  process gets `EBUSY`; the lock ends at a forced kill; what a browser shows while the app has the camera.
 - Each [M] fact is a fact of one laptop: Ubuntu 26.04, kernel 7.0, one Intel xHCI controller, uvcvideo with
   `nodrop` 1. It is [NV] on each other system, kernel and USB controller.
 - [NV] also on that laptop: a hub; a long recording with the AR0234 mono, the AR0234 colour, the C922, the C930e

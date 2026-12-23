@@ -8,6 +8,7 @@ IN_USE_REASON = "in use by another program"
 REMOVED_REASON = "device removed"
 # the stage of each call name of 4.6.3 when the caller gives none
 STAGES = {"open": "open", "querycap": "open", "reqbufs": "open", "querybuf": "open", "mmap": "open",
+          "s-priority": "open",
           "s-fmt": "set mode", "g-fmt": "set mode", "s-parm": "set mode", "g-parm": "set mode",
           "streamon": "start stream", "s-ext-ctrls": "set controls", "g-ext-ctrls": "set controls",
           "query-ext-ctrl": "set controls", "dqbuf": "streaming", "qbuf": "streaming", "poll": "streaming",
@@ -29,7 +30,7 @@ def failure(error: OSError, call: str, stage: str | None = None, what: str = "")
         code, reason = "no-access", "no access to the video device"
     elif call == "open" and number in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
         code, reason = "not-found", "camera not found"
-    elif number == errno.EBUSY and call in ("reqbufs", "s-fmt", "s-parm", "streamon"):
+    elif number == errno.EBUSY and call in ("reqbufs", "s-fmt", "s-parm", "streamon", "s-priority"):
         code, reason = "camera-in-use", IN_USE_REASON
     elif call == "streamon" and number in BANDWIDTH:
         code, reason = "usb-bandwidth", f"USB bandwidth refused, or a device error (errno {name})"

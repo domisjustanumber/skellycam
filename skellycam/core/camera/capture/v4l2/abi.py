@@ -68,6 +68,7 @@ BUF_FLAG_TSTAMP_SRC_MASK, BUF_FLAG_TSTAMP_SRC_EOF, BUF_FLAG_TSTAMP_SRC_SOE = 0x7
 CTRL_FLAG_DISABLED, CTRL_FLAG_INACTIVE = 0x1, 0x10
 CTRL_WHICH_CUR_VAL = 0
 CID_BASE, CID_CAMERA_BASE = 0x00980900, 0x009A0900
+PRIORITY_RECORD = 3  # `V4L2_PRIORITY_RECORD` (4.13.1)
 CID_AUTO_WHITE_BALANCE, CID_AUTOGAIN, CID_GAIN = CID_BASE + 12, CID_BASE + 18, CID_BASE + 19
 CID_POWER_LINE_FREQUENCY, CID_WHITE_BALANCE_TEMPERATURE = CID_BASE + 24, CID_BASE + 26
 CID_EXPOSURE_AUTO, CID_EXPOSURE_ABSOLUTE = CID_CAMERA_BASE + 1, CID_CAMERA_BASE + 2
@@ -177,6 +178,7 @@ def build(description: AbiDescription) -> SimpleNamespace:
         "VIDIOC_ENUM_FRAMESIZES": _ioc(both, 74, v4l2_frmsizeenum),
         "VIDIOC_ENUM_FRAMEINTERVALS": _ioc(both, 75, v4l2_frmivalenum),
         "VIDIOC_QUERY_EXT_CTRL": _ioc(both, 103, v4l2_query_ext_ctrl),
+        "VIDIOC_S_PRIORITY": _ioc(write, 68, ctypes.c_uint32),
     }
     structs = (v4l2_capability, v4l2_fmtdesc, v4l2_frmsizeenum, v4l2_fract, v4l2_frmivalenum, v4l2_pix_format,
                v4l2_meta_format, v4l2_format, v4l2_captureparm, v4l2_streamparm, v4l2_requestbuffers, v4l2_timeval,

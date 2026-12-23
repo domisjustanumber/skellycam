@@ -761,6 +761,8 @@ camera, so they stay [H5]:
 - `control_value_clamped`, control `focus` or `gain` (step 3c, [cap 11.5.4], [AP5N 15]):
   `Camera a1b2: focus 300 is outside the range 0 to 250. SkellyCam set 250.` It has the lifetime of
   `control_change_failed`.
+- `control_changed_by_other`, control `exposure`, `gain` or `focus` ([`unix-capture.md`](unix-capture.md) 4.13.1 item 8,
+  [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)): `Camera a1b2: another program changed the gain.` Only a source that cannot lock the settings gives it.
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
@@ -781,7 +783,8 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
 - The camera process owns `add_light`, `exposure_search_failed` and `no_manual_exposure`. It writes
   them into a new array `CameraStatus.camera_warnings`. (Step 3c, 2026-12-08.) It also owns `gain_search_failed`,
   which has the lifetime of `exposure_search_failed`, and `control_change_failed` and `control_value_clamped` of focus or gain, which clear at
-  the next open and at the next change of that control that succeeds [8KWZ 21]. `add_light` and `exposure_search_failed`
+  the next open and at the next change of that control that succeeds [8KWZ 21]. It also owns `control_changed_by_other`,
+  which clears at the next open and at the next set of that control by the app. `add_light` and `exposure_search_failed`
   clear at the next search or the next exposure change of that camera. `no_manual_exposure` comes
   again at each open.
 - The main process owns `start_failure` and `exposure_clamped`. It writes them into a
@@ -1656,6 +1659,7 @@ or a size below 1280x720 takes the value of this section.
    | `control_value_clamped` | Focus 300 not supported. Focus set to 250. (The same form for gain.) |
    | `control_change_failed`, `gain_search_failed` | Could not set the focus. / Could not set the gain. |
    | `no_manual_exposure` | No manual exposure on this camera. |
+   | `control_changed_by_other` | Another program changed the exposure. (The same form for gain and focus.) |
 
 7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
    slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A

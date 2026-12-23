@@ -1,5 +1,5 @@
-"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140 and T-UNX-141 (specs/unix-capture.md): the V4L2 source in
-the shared camera loop, through the app, on the V4L2 fake.
+"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141 and T-UNX-146 (specs/unix-capture.md): the V4L2
+source in the shared camera loop, through the app, on the V4L2 fake.
 
 The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
 frame to the fake at its time.
@@ -16,7 +16,7 @@ from skellycam.tests.capture.capture_session import (
     CaptureApp, RingWatcher, Spies, StateWatcher, capture_logs, digest, product, ready_app_steps, ring_exists, sfn_gaps,
     stop_line_count, wait_exit)
 from skellycam.tests.capture.fake_source import FakeScript, synthetic_jpeg, with_comment
-from skellycam.tests.capture.fake_v4l2 import FakeCamera, FakeV4L2System
+from skellycam.tests.capture.fake_v4l2 import FakeCamera, FakeV4L2System, OtherProgram
 from skellycam.tests.pace import bound, one_run
 
 pytestmark = pytest.mark.capture_timing
@@ -223,6 +223,38 @@ def test_t_unx_29_three_cameras_in_one_group(monkeypatch):
             assert stop_line_count(logs.messages(), cid) == sfn_gaps([event["sfn"] for event in events]), cid
             # the source drops the first buffer of a start, so its frame 0 is the frame 1 of the driver
             assert [event["hash"] for event in events] == [given[event["sfn"] + 1] for event in events], cid
+
+
+# ----- the RECORD priority (4.13.1) -----
+
+def no_priority_on_the_second(system, camera, opens):
+    if camera.number == 2:
+        system.fail("S_PRIORITY", errno.ENOTTY, camera)
+
+
+def test_t_unx_146_another_program_and_the_app(monkeypatch):
+    """T-UNX-146: another program sets the gain of two cameras that stream. The lock refuses it on the first. The second
+    has no lock, and its row gets one warning. The control thread still sets the exposure of each."""
+    with v4l2_app(monkeypatch, V4L2AppFactory(count=2, prepare=no_priority_on_the_second)) as app:
+        ids = app.factory.camera_ids
+        ready_app_steps(app, [app.config(cid, exposure_mode="MANUAL", exposure=-7) for cid in ids])
+        refused = []
+        for index, cid in enumerate(ids):
+            camera = app.factory.systems[cid].cameras[index]
+            other = OtherProgram(app.factory.systems[cid], camera)
+            before = camera.controls[abi.CID_GAIN].value
+            refused.append((other.set_control(abi.CID_GAIN, 99), camera.controls[abi.CID_GAIN].value == before))
+        assert refused == [(errno.EBUSY, True), (0, False)]
+
+        def changed(cid):
+            return [item["control"] for item in app.status(cid)["warnings"] if item["kind"] == "control_changed_by_other"]
+        app.wait(lambda: changed(ids[1]), "the warning")
+        assert app.apply([app.config(cid, exposure_mode="MANUAL", exposure=-8) for cid in ids]).status_code == 200
+        for cid in ids:
+            app.wait(lambda cid=cid: app.status(cid)["controls"]["exposure"]["value"] == -8, "the live change")
+            app.wait_state(cid, "ready")
+        time.sleep(1.2)  # one more regular read
+        assert [changed(cid) for cid in ids] == [[], ["gain"]]
 
 
 # ----- USB bandwidth (4.3.10) -----

@@ -1418,6 +1418,7 @@ def bare_loop(config, state="ready"):
     loop._failure_lock = threading.Lock()
     loop.changes_sent, loop.control = 0, SimpleNamespace(answered=0)  # 2.4 item 4: no live change waits for its answer
     loop.controls_state = None  # no read of the controls: no gain in the search (1.3d)
+    loop.watched = {}  # no read that a change by another program is compared with (unix-capture.md 4.13.1 item 8)
     loop.recent_frames = deque(maxlen=RECENT_FRAMES)  # the taken frames that a new check gets (ADR-0R76)
     loop.take_log, loop.rate_verdict = deque(maxlen=RECENT_FRAMES), True  # windows-capture.md 10.6, 10.7 (ADR-N5HR)
     loop.gate_total_ns = loop.read_total_ns = 0

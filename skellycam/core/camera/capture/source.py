@@ -101,6 +101,9 @@ class CaptureSource(Protocol):
     counts_delivered_frames: bool  # windows-capture.md 10.6: false for a pull source that counts only taken frames
     timing_steps: tuple[str, ...]  # capture-timings.md 5.4; () for none
     retrieve_ns: tuple[int, int] | None  # the OpenCV retrieve of the last frame (capture-timings.md 3.1); else None
+    # False: another program can change the controls while the camera is open, and the loop warns (unix-capture.md 4.13.1
+    # item 8); None: a source with no such lock, and no warning
+    priority_record: bool | None
     # The loop writes `timing_set` (a `StepSet`) on a source with `timing_steps`, and the source writes its steps into
     # it (capture-timings.md 5.1). A source that also runs with no loop keeps a class default (`OFF_SET`).
 
@@ -207,7 +210,7 @@ SOURCE_KEYS = (
     "interval_types", "nodes_seen", "nodes_skipped_meta", "modes_listed", "mjpg_sizes",  # Linux
     "meta_node", "ts_kind", "ts_kind_reason", "pts_frames", "pts_missing", "pts_out_of_window", "camera_clock_hz",
     "first_frames_dropped", "clock_pairs_rejected", "meta_flagged", "usb_alt_left",
-    "dynamic_framerate_off",  # Linux: unix-capture.md 4.3.9 and 4.3.10
+    "dynamic_framerate_off", "priority_record",  # Linux: unix-capture.md 4.3.9, 4.3.10 and 4.13.1
     "macos", "subtypes", "notifications_seen", "sync_clock_is_host",  # macOS
 )
 DIAGNOSTIC_KEYS = SOURCE_KEYS + LOOP_KEYS

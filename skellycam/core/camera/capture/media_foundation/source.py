@@ -81,6 +81,7 @@ class MediaFoundationSource:
     counts_delivered_frames = True  # windows-capture.md 10.6: a push source
     searches = True  # camera-requests.md 1.3
     takes_focus_gain = True  # windows-capture.md 11.5
+    priority_record = None  # unix-capture.md 4.13.1: only the V4L2 source has this lock
     retrieve_ns = None  # a push source has no retrieve (capture-timings.md 3.1)
     timing_set = OFF_SET  # the loop gives each open source its own set (5.1)
 

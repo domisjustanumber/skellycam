@@ -45,6 +45,7 @@ class OpenCVSource:
     timing_set = OFF_SET  # the loop gives each open source its own set (5.1)
     open_retries = OPEN_RETRIES  # the retries of a failed open or first read; certify.md 10.8 sets 0 on its source
     takes_focus_gain = False  # windows-capture.md 11.5.1, 11.5.7 [8KWZ 24]: no focus or gain write in step 3c
+    priority_record = None  # unix-capture.md 4.13.1: only the V4L2 source has this lock
     retrieve_ns: tuple[int, int] | None = None  # each frame sets it; the loop stamps the retrieve columns (5.4, D41)
 
     def __init__(self, config: CameraConfig):

@@ -22,7 +22,8 @@ from skellycam.tests.capture.fake_v4l2 import DISCRETE_30_60, JPEG, MJPG, FakeBu
 MS = 1_000_000
 EXPOSURE, MENU = abi.CID_EXPOSURE_ABSOLUTE, abi.CID_EXPOSURE_AUTO
 GAIN, AUTOGAIN = abi.CID_GAIN, abi.CID_AUTOGAIN
-OPEN_CALLS = ("open", "REQBUFS", "S_FMT", "G_FMT", "S_PARM", "G_PARM", "QUERYBUF", "mmap", "QBUF", "STREAMON")
+OPEN_CALLS = ("open", "REQBUFS", "S_FMT", "G_FMT", "S_PARM", "G_PARM", "QUERYBUF", "mmap", "QBUF", "STREAMON",
+              "S_PRIORITY")
 
 
 class Rig:
@@ -116,7 +117,8 @@ def test_t_unx_10_the_open_steps_in_order(rig):
     steps = [call for call in calls[start:end + 1] if call.split(":")[1].split("(")[0] in OPEN_CALLS]
     assert steps == (["video0:open", "video0:REQBUFS(0)", "video0:S_FMT", "video0:G_FMT", "video0:S_PARM", "video0:G_PARM",
                       "video1:open", "video1:S_FMT", "video1:REQBUFS(8)"] + ["video1:QUERYBUF", "video1:mmap"] * 8
-                     + ["video1:QBUF"] * 8 + ["video1:STREAMON", "video0:REQBUFS(8)"]
+                     + ["video1:QBUF"] * 8 + ["video1:STREAMON", "video0:S_PRIORITY", "video0:G_FMT", "video0:G_PARM",
+                                                                "video0:REQBUFS(8)"]
                      + ["video0:QUERYBUF", "video0:mmap"] * 8 + ["video0:QBUF"] * 8 + ["video0:STREAMON"])
     assert set(r.system.open_flags) == {detect.OPEN_FLAGS}
     r.source.set_controls({"exposure": ControlSetting(auto=False, value=-7)})

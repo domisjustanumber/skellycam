@@ -5,6 +5,16 @@ It holds nodes with `QUERYCAP` data, a sysfs tree with USB devices and their Vid
 interfaces, formats, sizes and intervals, buffers, controls, a metadata node for each camera, and scripted errors and
 hangs. It checks each ioctl number and struct size that the source sends, and it keeps the order of the calls in
 `calls`. The fake has a virtual clock (`clock()`): a buffer moves it to its arrival time when the source takes it.
+
+It has the priority rules of the kernel (4.13.1). The permalinks pin the tag v7.0.14 of gregkh/linux; `<v4l2-core>` is
+`https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/v4l2-core`:
+- The core refuses a call of `PRIORITY_CHECKED` with `EBUSY` before the driver gets it, when the priority of the handle is
+  below the highest one: `<v4l2-core>/v4l2-ioctl.c#L3119-L3123`, `<v4l2-core>/v4l2-dev.c#L300-L303`.
+- The video node and the metadata node of a camera have one state, that of the UVC video chain:
+  `https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_driver.c#L2051`.
+  The fake gives each node of one USB device the same chain.
+- A new handle has the priority INTERACTIVE, and the last release of the file ends it (also with a buffer still mapped):
+  `<v4l2-core>/v4l2-fh.c#L43-L54`, `<v4l2-core>/v4l2-fh.c#L69-L80`.
 """
 
 import ctypes
@@ -22,6 +32,9 @@ DISCRETE_30_60 = [(1, 30), (1, 60)]
 STAMP_FLAGS = abi.BUF_FLAG_TIMESTAMP_MONOTONIC | abi.BUF_FLAG_TSTAMP_SRC_SOE
 JPEG = b"\xff\xd8fake jpeg %d\xff\xd9"
 USB_ROOT = "/sys/devices/pci0000:00/0000:00:14.0/usb3"
+INTERACTIVE, RECORD = 2, 3  # `enum v4l2_priority`; a new handle has the first
+# the calls of the source with the flag `INFO_FL_PRIO` (`<v4l2-core>/v4l2-ioctl.c#L2920-L2974`)
+PRIORITY_CHECKED = ("S_FMT", "REQBUFS", "STREAMON", "STREAMOFF", "S_PARM", "S_PRIORITY", "S_EXT_CTRLS")
 EPOCH_NS = 1_000_000_000_000  # the virtual clock at the start; the clock of each fake camera counts from here
 
 
@@ -98,8 +111,8 @@ class FakeCamera:
 class _Map:
     """A fake `mmap` of one buffer."""
 
-    def __init__(self, node, index: int, length: int):
-        self.node, self.index, self.data, self.closed = node, index, bytearray(length), False
+    def __init__(self, node, handle: int, index: int, length: int):
+        self.node, self.handle, self.index, self.data, self.closed = node, handle, index, bytearray(length), False
 
     def __getitem__(self, key):
         return bytes(self.data[key])
@@ -108,6 +121,7 @@ class _Map:
         self.closed = True
         self.node.system._log(self.node, "munmap")
         self.node.maps.pop(self.index, None)
+        self.node.system._end_priority(self.handle, self.node)
 
 
 class _Node:
@@ -137,6 +151,9 @@ class FakeV4L2System:
         self.cameras = list(cameras)
         self.nodes: dict[str, _Node] = {}
         self.handles: dict[int, _Node] = {}
+        self.priorities: dict[int, int] = {}  # handle -> its priority, until the last release of its file
+        self.chains: dict[int, object] = {}  # handle -> its chain
+        self.before_call: dict = {}  # a call -> a function that runs one time just before it: another program
         self._next_handle = 40
         self.calls: list[str] = []
         self.sets: list[list] = []  # the (id, value) pairs of each `S_EXT_CTRLS`
@@ -256,6 +273,29 @@ class FakeV4L2System:
                 assert left > 0, f"the source did not take {len(self.node(camera).pending)} frames"
                 self._condition.wait(min(left, 0.05))
 
+    def highest_priority(self, camera: FakeCamera) -> int:
+        """What `VIDIOC_G_PRIORITY` gives to each handle: the highest priority of the chain; 0 with no handle."""
+        chain = self._chain(self.node(camera))
+        return max((value for handle, value in list(self.priorities.items()) if self.chains.get(handle) == chain),
+                   default=0)
+
+    def end_process(self, *handles: int) -> None:
+        """The kernel ends a process (a kill or a hard end): it releases each file and each mapped buffer."""
+        for handle in handles:
+            node = self.handles[handle]
+            for one in list(node.maps.values()):
+                if one.handle == handle:
+                    one.close()
+            self.close(handle)
+
+    def _chain(self, node: _Node):
+        return node.camera.port or node.camera.number
+
+    def _end_priority(self, handle: int, node: _Node) -> None:
+        if handle not in self.handles and not any(one.handle == handle for one in node.maps.values()):
+            self.priorities.pop(handle, None)
+            self.chains.pop(handle, None)
+
     def remove(self, camera: FakeCamera) -> None:
         """The camera is unplugged: its sysfs entries go, and each later call gives `ENODEV`."""
         for offset in range(2 if camera.has_meta else 1):
@@ -319,6 +359,7 @@ class FakeV4L2System:
         self._log(node, "open")
         self._next_handle += 1
         self.handles[self._next_handle] = node
+        self.priorities[self._next_handle], self.chains[self._next_handle] = INTERACTIVE, self._chain(node)
         return self._next_handle
 
     def close(self, handle: int) -> None:
@@ -327,6 +368,7 @@ class FakeV4L2System:
         self._log(node, "close")
         if node.owner == handle:
             node.owner, node.streaming, node.count, node.queued = None, False, 0, []
+        self._end_priority(handle, node)
 
     def mmap(self, handle: int, length: int, offset: int):
         node = self.handles[handle]
@@ -334,7 +376,7 @@ class FakeV4L2System:
         index = offset >> 20
         assert offset == index << 20 and index < node.count and length == self._length(node), (offset, length)
         self._log(node, "mmap")
-        node.maps[index] = _Map(node, index, length)
+        node.maps[index] = _Map(node, handle, index, length)
         return node.maps[index]
 
     def poll(self, handles: tuple, timeout_ms: int) -> list[tuple[int, int]]:
@@ -414,11 +456,20 @@ class FakeV4L2System:
         detail = ""
         if short == "REQBUFS":
             detail = f"({data.count})"
+        if (other_program := self.before_call.pop(short, None)) is not None:
+            other_program()
         self._log(node, short + detail)
         if node.removed:
             raise OSError(errno.ENODEV, "no such device")
+        if short in PRIORITY_CHECKED and self.priorities[handle] < self.highest_priority(node.camera):
+            raise OSError(errno.EBUSY, "another file has a higher priority")
         self._scripted(short, node)
         getattr(self, f"_{short.lower()}")(node, handle, data)
+
+    def _s_priority(self, node, handle, priority) -> None:
+        if priority.value not in (1, INTERACTIVE, RECORD):
+            raise OSError(errno.EINVAL, "no such priority")
+        self.priorities[handle] = priority.value
 
     def _querycap(self, node, handle, cap) -> None:
         caps = (abi.CAP_META_CAPTURE if node.meta and not node.no_meta_capability else abi.CAP_VIDEO_CAPTURE) | abi.CAP_STREAMING
@@ -552,6 +603,7 @@ class FakeV4L2System:
             self._condition.notify_all()
 
     def _query_ext_ctrl(self, node, handle, query) -> None:
+        assert not node.meta, "the metadata node has no control call"
         control = node.camera.controls.get(query.id)
         if control is None:
             raise OSError(errno.EINVAL, "no such control")
@@ -562,6 +614,7 @@ class FakeV4L2System:
         return (self.v.v4l2_ext_control * controls.count).from_address(controls.controls)
 
     def _g_ext_ctrls(self, node, handle, controls) -> None:
+        assert not node.meta, "the metadata node has no control call"
         self.control_log.append(("get", tuple(item.id for item in self._items(controls))))
         for index, item in enumerate(self._items(controls)):
             control = node.camera.controls.get(item.id)
@@ -579,6 +632,7 @@ class FakeV4L2System:
                 item.u.value = control.value
 
     def _s_ext_ctrls(self, node, handle, controls) -> None:
+        assert not node.meta, "the metadata node has no control call"
         camera = node.camera
         asked = [(item.id, item.u.value) for item in self._items(controls)]
         self.sets.append(asked)
@@ -639,3 +693,50 @@ def other_model_system() -> FakeV4L2System:
     """`two_camera_system` after another model took the port and the node of the second camera."""
     return FakeV4L2System(FakeCamera(0, serial="S1", port="3-1"),
                           FakeCamera(2, port="3-2", vendor="2222", product="bbbb", card="Another model"))
+
+
+class OtherProgram:
+    """Another handle on a node of the camera. Each method gives the errno of its call, or 0."""
+
+    def __init__(self, system: FakeV4L2System, camera: FakeCamera, meta: bool = False):
+        self.system, self.v = system, system.v
+        self.kind = abi.BUF_TYPE_META_CAPTURE if meta else abi.BUF_TYPE_VIDEO_CAPTURE
+        self.handle = system.open(f"/dev/{system.node(camera, meta).name}", 0)
+
+    def call(self, name: str, data) -> int:
+        try:
+            self.system.ioctl(self.handle, getattr(self.v, f"VIDIOC_{name}"), data)
+        except OSError as error:
+            return error.errno
+        return 0
+
+    def set_control(self, ident: int, value: int) -> int:
+        item = self.v.v4l2_ext_control(id=ident)
+        item.u.value = value
+        return self.call("S_EXT_CTRLS", self.v.v4l2_ext_controls(which=0, count=1, controls=ctypes.addressof(item)))
+
+    def set_format(self, width: int = 640, height: int = 480) -> int:
+        wanted = self.v.v4l2_format(type=self.kind)
+        if self.kind == abi.BUF_TYPE_META_CAPTURE:
+            wanted.fmt.meta.dataformat = abi.META_FMT_UVC
+        else:
+            wanted.fmt.pix.width, wanted.fmt.pix.height, wanted.fmt.pix.pixelformat = width, height, abi.PIX_FMT_MJPEG
+        return self.call("S_FMT", wanted)
+
+    def set_rate(self, numerator: int, denominator: int) -> int:
+        wanted = self.v.v4l2_streamparm(type=self.kind)
+        wanted.parm.capture.timeperframe.numerator = numerator
+        wanted.parm.capture.timeperframe.denominator = denominator
+        return self.call("S_PARM", wanted)
+
+    def request_buffers(self, count: int = 0) -> int:
+        return self.call("REQBUFS", self.v.v4l2_requestbuffers(count=count, type=self.kind, memory=abi.MEMORY_MMAP))
+
+    def stream_off(self) -> int:
+        return self.call("STREAMOFF", ctypes.c_int(self.kind))
+
+    def take_the_lock(self) -> int:
+        return self.call("S_PRIORITY", ctypes.c_uint32(RECORD))
+
+    def close(self) -> None:
+        self.system.close(self.handle)
