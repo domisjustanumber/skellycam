@@ -279,6 +279,8 @@ Each source states each member that the loop reads ([ADR-8ZPD](../decisions/entr
 [`capture-timings.md`](capture-timings.md) 5.4), `retrieve_ns` (`None` until a frame gives it, 5.4),
 `priority_record` (false when another program can change the controls and the loop must warn; `None` for no warning: a source with no
 such lock, or a device with more than one video stream, [`unix-capture.md`](unix-capture.md) 4.13.1 item 8, [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)),
+`corrupt_images` (the corrupt images since the open and those of the last 10 s; `None`: the source cannot tell, as the
+OpenCV source, [`unix-capture.md`](unix-capture.md) 4.3.3 step 6, [ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md)),
 `exposure_range()`, `control_ranges()` (11.5.1) and `diagnostics()`. The loop reads each with no default.
 `CameraLoop._new_source` checks the members after the factory and before each driver call: a source that lacks one
 fails at the stage `open`, with no open, no control set and no close.
@@ -305,6 +307,7 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 | `source_frame_number` | int | the running count of delivered frames since the open, from 0 [D27] | the count of successful grabs since the open, from 0 [agent 5]: the frames that the loop took, not the frames that the camera delivered (10.6) | as scripted |
 | `discontinuity` | bool | `MFSampleExtension_Discontinuity` is non-zero [proto mf.py] | `False` | as scripted |
 | `sample_source` | str or None | `driver` | None | as scripted. It is the kind of time of `sample_ns` for the recorder ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md). The V4L2 source gives `ts_kind` ([unix-capture.md](unix-capture.md) 4.3.9). |
+| `corrupt` | bool | `False` | `False` | as scripted. Only the V4L2 source sets it ([unix-capture.md](unix-capture.md) 4.3.3 step 7). |
 
 A gap in `source_frame_number` between two taken frames shows only the frames that the gate did not
 take, because the count counts delivered samples [D27]. A frame that the camera drops leaves no gap
@@ -400,8 +403,8 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   Before 2026-12-02, this item said that the frame numbers stay equal under the gate; that was true only while no
   ring was made again. [`host-api.md`](host-api.md) section 5 gives the pairing contract for a host
   ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) items 2 and 4).
-- Frames with the same group frame (before 2026-12-02: "the same number", ADR-7YBD) can be up to about one frame
-  period apart in time, because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
+- Frames with the same group frame (before 2026-12-02: "the same number", ADR-7YBD) can be up to almost two frame
+  periods apart in time ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) corrects "about one"), because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
   ([ADR-WWR1](../decisions/entries/WWR1-decision-of-the-user-on-frames-with-the-same-number.md), Q719). The interim relay sends the newest frame of each camera on its own (5.8) [U13].
 - `source_frame_number` in the ring is the running count of the source (4.2) [D27].
 - The gate count (`frame_count` of the camera status, and the frame number of the old frame record)

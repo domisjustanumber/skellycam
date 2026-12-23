@@ -40,6 +40,9 @@ stays [NV] for each other system. What changes:
   change no V4L2 control of the camera. A person must set a setting that SkellyCam does not offer, for example the white
   balance, before the camera opens. The answers of the user and the choices of the agent are in
   [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md) (proposed). The mark is **[YJ9T n]**.
+- One image of a camera can arrive in several buffers. The source counts them as one image (4.3.3 step 6). The words of
+  the user and the choices of the agent are in [ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) (proposed).
+  The mark is **[D1VF n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -282,13 +285,16 @@ older kernel can have 0 [NV], and the key `nodrop_param` gives the value), a fra
 with the UVC error bit or a lost packet arrives with the error flag [K1, K8, K9]. On a kernel with
 `nodrop=0` the driver drops it, and `sequence` has a gap (A-10). The source sets `driver_error = True`
 for a flagged buffer and for `bytesused = 0`; the shared loop then flags the slot `CAPTURE_ERROR`
-[W 5.1].
+[W 5.1]. The flag alone does not find each corrupt image. [M]: behind one USB hub, about 38 of about 577 images of one
+camera were corrupt, and 21 of these came in three buffers. The sizes of the three add up to one image, and mostly
+only the middle one had the flag. In 6 of 24 split images, no buffer had it. One image came in five buffers. Thus the
+source also reads the start mark and the end mark of each buffer (4.3.3 step 6) [D1VF 1].
 - Confidence: high. The kernel release that changed the default is 6.14 by the research [R xplat
   §2.6] [NV]. [M]: with `nodrop` 1, 50 of 55 flagged frames had a whole JPEG, with its start and end markers. Only
   the flag showed them.
-- Diagnostics: `error_flag_frames`, `zero_bytes`, `nodrop_param` (from
+- Diagnostics: `error_flag_frames`, `zero_bytes`, `corrupt_images`, `corrupt_pieces`, `nodrop_param` (from
   `/sys/module/uvcvideo/parameters/nodrop`, or null).
-- Certify: `<label>:native-jpeg:*` (`error_flag_frames`).
+- Certify: `<label>:native-jpeg:*` (`error_flag_frames`, `corrupt_images`, `corrupt_pieces`).
 
 **A-9. The buffer time is on the clock of `perf_counter_ns`.** uvcvideo stamps each buffer with
 `ktime_get()` when the `clock` parameter is `CLOCK_MONOTONIC`, the default, at the first payload of the
@@ -316,8 +322,9 @@ the same base [4WZX 6]. With `hwtimestamps=1` the buffer time comes from the cam
   (`sample-after-arrival`), `<label>:clock:near-arrival` (`sample-too-early`).
 
 **A-10. `sequence` shows lost frames.** uvcvideo increments `sequence` at each frame start, also for
-a frame that it drops [K8, K1]. A gap sets `discontinuity = True` on that frame [W D34].
-`source_frame_number` stays the count of dequeued buffers since the open [W D27].
+a frame that it drops [K8, K1]. A gap sets `discontinuity = True` on that frame, or on the next delivered frame when the
+buffer after the gap gives no frame (4.3.3 step 6) [W D34].
+`source_frame_number` is the count of images since the open (4.3.3 step 6) [W D27].
 Read in the kernel source, release 7.0: two buffers never have one `sequence`. A buffer starts only
 [when the frame bit of the USB header changes](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1209-L1225), and
 [that change adds 1](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1171-L1179).
@@ -960,13 +967,32 @@ One thread for each source, named `v4l2 capture`:
    300 starts of one model, and its time stamps were wrong on each model. A buffer whose `sequence` is lower than
    that of the buffer before is also the first buffer of a start: the driver starts the stream again after a
    suspend, and counts from 0 (read in the kernel source). The thread drops it, the clock model of 4.3.9 starts
-   again, and the next buffer starts the sequence check. A dropped buffer counts in `first_frames_dropped` and in
+   again, and the next buffer starts the sequence check. After each of these two first buffers, the thread also drops
+   each buffer until one begins with the start mark: the pieces of the first image can come later [D1VF 1]. The buffer
+   with that start mark then starts the sequence check. A dropped buffer counts in `first_frames_dropped` and in
    no other key: it is not in `frame_log`, the percentiles, the rule of A-9 or the clock model.
 5. Read each metadata buffer that waits (`VIDIOC_DQBUF` until `EAGAIN`, `QBUF` at once), and give its blocks to the
    time stamps of 4.3.9 by its `sequence`.
-6. Build `CapturedFrame`: `payload`, `format` `MJPG`, `arrival_ns`, `sample_ns` (4.3.9),
-   `delivered_len = bytesused`, `driver_error` (A-8), `source_frame_number`, `discontinuity` (A-10).
-7. Put the frame into the waiting place. Update the counters of the diagnostics.
+6. **One number for each image** [D1VF 1]. `corrupt.py` tells which buffer begins an image. It is pure: it makes no
+   driver call and it does not wait. It uses no time, no rate and no size. The start mark is `FF D8` in the first two bytes.
+   The end mark is the rule of [ring 5.2] step 2. An image is **open** until a buffer of it has the end mark.
+   - A buffer with the start mark is a new image, also when an image is open.
+   - A buffer with no start mark while an image is open is a **piece** of that image.
+   - A buffer with no start mark while no image is open is an image that lost its start. An empty buffer is one too.
+   - A buffer that has only fill bytes (`00` or `FF`) while no image is open is no image. It counts as a piece.
+
+   An image goes on with its first buffer, at once. It gets a `source_frame_number`. A piece gets no number, no frame,
+   no gate count and no row. Thus a split image is one image at each rate.
+   A **corrupt image** is an image with the error flag, with no bytes, or with a fault of the marks or of the header walk of
+   [ring 5.2]. A split image is one corrupt image. The list of the last 10 s has the error flag of
+   an image when any buffer of it has the flag. `driver_error` of the frame is only the flag of its first buffer.
+   The sequence check of A-10 and the time stamps of 4.3.9 run for each buffer, also for a piece. The `discontinuity`
+   of a gap goes to the next frame that the source delivers. A resume (step 4) drops a gap that waits and closes the open
+   image.
+7. Build `CapturedFrame`: `payload`, `format` `MJPG`, `arrival_ns`, `sample_ns` (4.3.9), `delivered_len = bytesused`,
+   `driver_error` (A-8), `source_frame_number`, `discontinuity` (A-10), `corrupt`. A split image has the payload and the
+   times of its first buffer.
+8. Put the frame into the waiting place. Update the counters of the diagnostics.
 
 The thread does no file I/O, no logging per frame and no decode [W 4.3]. Each pass waits in `poll`.
 The source reads the time through a module name `perf_counter_ns`, so that a test can give it a
@@ -1441,7 +1467,7 @@ tests that change.
   §4 Q2]. Certify reads the full dict through `CameraGroupManager.diagnostics()` in its own process
   (4.2 item 2).
 - Cost [A]: a few integer operations per frame for the counters; `frame_log` is a ring of 64 rows of
-  five integers (under 4 KiB); the 30 hashes cost one SHA-256 per frame for 30 frames after each
+  six integers (under 4 KiB); the 30 hashes cost one SHA-256 per frame for 30 frames after each
   trigger (about 0.2 ms for a 200 kB JPEG at 1 GB/s [NV]); the percentiles use the last 256
   differences and run only when `diagnostics()` is called, one time per second.
 
@@ -1452,8 +1478,8 @@ tests that change.
 | — | `backend` (`v4l2`, `avfoundation`, `media-foundation`, `opencv`) | yes | yes | yes |
 | D-1 | `requested_fourcc`, `granted_fourcc`, `requested_w`, `requested_h`, `granted_w`, `granted_h`, `requested_fps_num`, `requested_fps_den`, `granted_fps_num`, `granted_fps_den`, `delivered` (`jpeg`, `decoded`, `none`), `video_settings` (`nil`, `empty`, `dmb1`, null), `bytesused_equals_payload` | `G_FMT`, `G_PARM` | active format, durations | read-back type |
 | D-2 | `clock` (`monotonic`, `realtime`, `host`, `device`, `unknown`), `tstamp_src` (`soe`, `eof`, `camera-pts`, `unknown`), `ts_conversion` (`timeval-to-ns`, `uvc-pts-scr-fit`, `host-to-mach-to-ns`, `sync-to-host-to-mach-to-ns`, `100ns-units`), `sample_time_kept`, `sample_minus_arrival_p5_ms`, `sample_minus_arrival_p50_ms`, `sample_minus_arrival_p95_ms`, `later_than_arrival` (count since the open, counted before the 200 ms rule) | yes | yes | yes (`clock` `unknown`) |
-| D-2, D-3 | `frame_log`: rows `[source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused]`, `bytesused` negative when the error flag is set; certify computes `grain_ms` and `jitter_p95_ms` from it | yes | sequence null when absent | sequence null |
-| D-3 | `frames`, `sequence_available`, `sequence_gaps`, `sequence_lost`, `discontinuity_flags`, `error_flag_frames`, `zero_bytes`, `drops_reported`, `poll_timeouts`, `format_changes`, `long_intervals` (intervals over 1.5 periods of the mode rate since the open), `long_intervals_with_seq_gap` (those with a sequence gap); for the last start-up rate check of the open (not built, [cert 3.5.6]): `rate_window_frames`, `rate_interval_p95_ms`, `rate_interval_max_ms`, `rate_interval_max_end_ns` (`perf_counter_ns`), `rate_long_intervals`, `rate_luma_mean` (the mean grey value of the last frame of the window at 1/8 size) | yes | yes | yes; null: `sequence_gaps`, `sequence_lost`, `long_intervals_with_seq_gap` (no sequence number), `error_flag_frames` (no error flag), `drops_reported` (no drop report; a drop gives `discontinuity_flags`) |
+| D-2, D-3 | `frame_log`: rows `[source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused, marks]`, `bytesused` negative when the error flag is set; `marks` (Linux; else null) is 1 for the start mark plus 2 for the end mark; a row for each buffer, and a piece has the number of the image before it (4.3.3 step 6) [D1VF 3]; the intervals and the percentiles use no piece; certify computes `grain_ms` and `jitter_p95_ms` from it | yes | sequence null when absent | sequence null |
+| D-3 | `frames`, `sequence_available`, `sequence_gaps`, `sequence_lost`, `discontinuity_flags`, `error_flag_frames`, `zero_bytes` (these two count buffers, also pieces), `corrupt_images`, `corrupt_pieces` (4.3.3 step 6; on Windows the frames that fail [ring 5.2] or have a wrong raw length, and the MJPG frames with no start mark: Windows joins no frames) [D1VF 4], `drops_reported`, `poll_timeouts`, `format_changes`, `long_intervals` (intervals over 1.5 periods of the mode rate since the open), `long_intervals_with_seq_gap` (those with a sequence gap); for the last start-up rate check of the open (not built, [cert 3.5.6]): `rate_window_frames`, `rate_interval_p95_ms`, `rate_interval_max_ms`, `rate_interval_max_end_ns` (`perf_counter_ns`), `rate_long_intervals`, `rate_luma_mean` (the mean grey value of the last frame of the window at 1/8 size) | yes | yes | yes; null: `sequence_gaps`, `sequence_lost`, `long_intervals_with_seq_gap` (no sequence number), `error_flag_frames` (no error flag), `drops_reported` (no drop report; a drop gives `discontinuity_flags`) |
 | D-4 | For each control `c` of `exposure`, `gain`, `focus`, `white_balance`, `power_line`: `c_present`, `c_min`, `c_max`, `c_step`, `c_default`, `c_auto_supported`, `c_native_id`, `c_value` (native), `c_auto`, `c_set_rc`, `c_get_rc`, `c_before`, `c_before_auto`; `c_route_proven`; and `exposure_unit` (`log2-s`, `100us`, `seconds`, `ev`, `native`, `native-data`, `none`), `exposure_native_at_m7`, `control_path` (`v4l2`, `cmio-native`, `cmio-absolute`, `cmio-native-data`, `avf-lock`, `ep0`, `iam`, `ks`, `none`), `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s`, `restore_ok`, `restore_failed` (4.7) | yes | yes | yes; `c_min` to `c_auto_supported` from `GetRange` on the IAM route, null on the KS route; null: `c_set_rc`, `c_get_rc`, `c_route_proven`, `exposure_native_at_m7`, `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s` (step 3c and certify) |
 | D-5 | `fail_code`, `native_code` (a number), `native_domain` (`errno`, `hresult`, `nserror`, `osstatus`, `ioreturn`), `call` (4.6.3), `fail_stage`, `failed_calls`, `busy_call`; `call_ms` (the time of the call that failed), `ioctl_request` and `ioctl_size` (Linux: the request number and the struct size that the source sent in that call, A-23), `native_selector` (macOS: the CoreMediaIO property code of that call, as a number) [FS8V 4]; not built [cert 3.5.3]: `first_fail_code` (the code of the first failure of the open, kept when a later hang gives `hung`; the source also keeps the native code of the first failure that had one), `exit_code` (the main process fills it when the camera process ended, as it fills `fail_code`; null while the process runs) | yes | yes | yes |
 | D-6 | `t_enumerate_ms`, `t_open_ms`, `t_set_mode_ms`, `t_buffers_ms`, `t_stream_on_ms`, `t_first_frame_ms`, `t_controls_ms`, `t_close_ms` | yes | yes | yes |
@@ -2521,6 +2547,11 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-140 | fake, real time, a real camera process. One camera through the app that keeps the alternate setting 11 after each `STREAMOFF`; then the close of the group [GS8Q 1]. | The camera process ends on its own: the main process does not terminate it, its exit code is 0, and the memory of the closed group has no `camera-close-cut`. `usb_alt_left` is 11. |
 | T-UNX-141 | fake, through the app. Three cameras in one group; the first `STREAMON` of one gives `ENOSPC`. Then a retry that names that camera. | The two others are `ready`. The third is `failed` with the code `usb-bandwidth` and the stage `start stream`. It gets exactly one `STREAMON` before the retry. The retry gives `ready`, and the two others keep their camera process. |
 | T-UNX-142 | `camera_hardware`, Linux only. The hub test [37MS 8] [GS8Q 2]: each camera at speed 480 behind one USB hub, at 1280x720 and 30 fps in manual exposure, through the app. The hub is the one with the most such cameras, or the port in `SKELLYCAM_HUB_PORT`. Each part is one test, and one pytest call runs one part: A1 to A6 (one camera alone, 3 times), B1 and B2 (all at once, 5 times each), C1 to C6 (one order each, by joins, 2 times), D1 and D2 (after a refusal, unselect a running camera and retry the refused one, in one request and in two, 2 times), E1 (all at once and the close, 3 times), F1 (the USB 3 camera of the hub alone, 5 times, 6 s each). C and D need three cameras. With `SKELLYCAM_HUB_USB3=1`, B also starts the cameras behind the USB 3 half of the same hub. F1 needs this setting. The app gets a check at each open of a node, in the detection child and in each camera process: only a camera of the test passes. A dry part runs the same code on the fake with a hub that has a budget, with no camera. | It does not start, and it opens no camera, when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` is set; when the call has two parts; when the results or the log are not on a disk or are in a git repository; when another run holds the results file; when an earlier part in the results stopped and no person cleared it; when the hub has fewer than two cameras of the test (F1: no camera at USB 3 speed) or an unknown model; when a held name matches no camera; when a camera at speed 480 behind the hub has an alternate setting that is not 0; or when a program has a camera of the test open. With two cameras, C and D are skipped with the reason. The Razer Kiyo Pro, the generic camera and each camera that is not in the test stay closed, also one that comes later. A refusal of the bus is `usb-bandwidth` with `ENOSPC`. A `rate-high` failure is a problem of the part, and the part goes on. A part stops at a `dead` camera, at each failure that is not such a refusal, `rate-low` or `rate-high`, at a `camera-close-cut`, at a restore that failed or gave no result (also at an unselect, and for a camera that failed its rate check), and at an alternate setting that is not 0 at 5 s after a close. A USB 3 camera of B runs and has no `sequence` gap. It records for each camera the state, the `errno`, the times, the alternate setting and its Mbit/s, the Mbit/s that it sent, the order of the grants (sysfs, each 5 ms), the counters of the running cameras, the rows of `frame_log` around each damaged buffer and around each buffer whose time or arrival is less than half a period after that of the one before it (numbers only; the camera process of the test keeps 256 rows), the tries of the close, the time until the alternate setting is 0, and the kernel lines about USB bandwidth. The log has a line on the disk before each open. A camera has a letter by its USB port and its model: the results hold no serial, no `camera_id` and no host name. No camera process stays after a failure. |
+| T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
+| T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
+| T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. |
+| T-UNX-151 | `capture_timing`, `alone`: two cameras through the app and a recording, at 30 and 120 fps. One camera has a split image, a cut image, two split images, a split and a cut one; then a camera that is behind gets a split image; then an image that the driver dropped (`nodrop=0`); then a camera that is 1 % fast. | One corrupt image is one `missing` row, and the good rows of the two cameras keep their distance in images. A camera that is behind loses at most one good image and is not further behind. A dropped image moves the camera by one row: this is the known behaviour, not a wish. The 1 % fast camera stays within two periods. |
+| T-UNX-152 | `capture_timing`: one camera at 30 fps with 10 % split images, in Manual and in Auto. | The start-up check and the opening check pass: it is not refused as too fast. |
 | T-UNX-139 | fake: the V4L2 source, and a take through the app with a scripted source. The kind of time in a recording ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md): an open with metadata, an open with no metadata node, and a take whose frames have the kind `camera`, `driver`, no sample time, or a sample time with no kind. | Each frame has the `ts_kind` of its time in `sample_source`: None before the decision, then `camera` or `driver`. Each row of the sidecar has the flag 32 for `camera`, 64 for `driver`, and neither for no sample time and for a time with no kind. No line `# sample_time`. |
 | T-UNX-137 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. It does not start when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` is set: only T-UNX-135 opens the Razer Kiyo Pro. The recording proof [73SV 6]: each real camera that is plugged in and not held, in one group through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`, at 1280x720 and 30 fps. A camera that is not `ready` is recorded in the result; the group is then closed and applied again with the cameras that were `ready`. Then a recording of 60 s (`SKELLYCAM_HARDWARE_RECORD_S`) into the folder `SKELLYCAM_HARDWARE_RECORD_DIR`, the stop, and the close of the group. | Each camera of the recording is `recording` to the stop. Its sidecar has no `missing` row, and its diagnostics have no `sequence` gap. The gaps of `source_frame_number` in its sidecar are not more than its `replaced_count` [W 2.1]: the gate of the group takes the frames at the rate of the slowest camera, so a faster camera has replaced frames. With the kind `camera`, each row has a `sample_ns`, but for at most `pts_missing` + `pts_out_of_window` rows. With the kind `driver`, the reason is one of 4.3.9 and each row has a `sample_ns`. Each row with a `sample_ns` has the flag of the `ts_kind` of the camera (32 or 64, [recorder.md](recorder.md) 7.8), and each other row has neither. The restore passed, and `usb_alt_left` is 0. The test records the result of each camera. |
 | T-UNX-135 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. With `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` (its USB id), it opens the Razer Kiyo Pro only, at 1280x720 and 30 fps [37MS 7]. One real camera through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`: the native detection, an apply at the first mode, 3 s of frames. | `backend` `v4l2`; the state `ready` or `too_slow`; the format MJPG with no JPEG encoder; the exposure control present and manual. It records the status. |
@@ -2606,6 +2637,7 @@ facts of macOS only.
 | T-UNX-76 | windows | `MediaFoundationSource.diagnostics()` with the stand-in interfaces of the Windows tests; a second case with one interval of 150 ms at 30 fps. | Every key of 4.6.2; `id_source` `mf-link`; `native_domain` `hresult`; `clock` `unknown`; `t_*_ms` filled; the second case counts at least one `long_intervals` [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-77 | windows | Map the HRESULTs of [W 6.7] and `0x800718CF` to codes. | In-use codes give `camera-in-use`; removal codes give `device-removed`; `0x800718CF` gives `usb-bandwidth`; `0x80004005` gives `open-failed` at open and `stream-error` in streaming. |
 | T-UNX-78 | windows | The restore of the Media Foundation source at the close, with stand-in control interfaces. | Each changed control is set back to its "before" value and flags before the flush, and read back; on by default. |
+| T-UNX-150 | windows | `MediaFoundationSource` with stand-ins that give a frame with no end mark and a frame with no start mark (4.6.2) [D1VF 4]. | `corrupt_images` 2 and `corrupt_pieces` 1. Each frame keeps its number, and `corrupt` of each frame is false. `test_corrupt.py` checks the same counts with no COM on each system. |
 | T-UNX-91 | fake | A fake camera that keeps its controls between opens, auto -6 before the first open; it opens in `MANUAL -7`, and its loop fails (no restore); then "apply again", and in a second case a group close and a new group; in a third case the camera rounds: after a reopen it reads manual -6 (one step from -7). | The camera holds manual -7 after the failure and after the group close; the next open has `exposure_before` auto -6, and its close restores auto -6, `restore_ok` true (4.7) [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md); the camera that rounds also gets auto -6 back; a fourth case: the camera that rounds is slow (25 fps) at that open, which still runs the normal rate check, fails with `rate-low` and restores auto -6 [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-92 | fake | `ControlRestore` with a record: open 1 sets manual -7 and gets no restore; (a) the camera still holds -7; (b) another program set manual -3; (c) a record whose `before` has a control that is not in `names`; (d) the camera reads one step from -7 (-6 or -8) with the step 1, and with no step; (e) it reads two steps from -7. | (a) The close of open 2 restores auto -6; (b) it restores -3; the record is empty after each; (c) that control keeps the value that the camera reads; (d) with the step: auto -6, with no step: the value that the camera reads; (e) the value that the camera reads (4.7) [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-93 | fake | A frame decision with no take (first frame -1) while another thread holds the lock of the last frame. | It returns "no record, no finish" in under 0.2 s and starts no stretch with no lock (4.10). |
@@ -2670,9 +2702,9 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 43 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 48 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151, 152) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 4 (T-UNX-135, 137, 138, 142) | — | — |
-| windows | — | — | 3 (76 to 78) |
+| windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
 | runner, vivid | 4 (80 to 83) | 4 (84 to 87) | — |
 | build | — | 1 (88) | — |
@@ -2907,7 +2939,26 @@ for word.
   change and its change back within 1 s are not seen. A camera that changes a manual value by itself, for example after a
   slow set, gives a false warning.
 
+- **An image that lost its end, and directly after it an image that lost its start** (4.3.3 step 6) [D1VF 2]. The two
+  get one number, because the second looks like a piece of the first. The camera is then one row further ahead of the
+  others, and the count is one too low. The user accepted this for now (Q75). `frame_log` holds the marks,
+  the size, the flag and the `sequence` of each buffer, so a reader can find such a case. How often it comes is
+  [NV]. By a model with a group of about 40 lost packets in 1 % of the images: 42 of 100,000 images at 30 fps, and
+  455 to 615 at 200 fps.
+- **The count of corrupt images can be one too high** (4.3.3 step 6). The kernel sets the error flag before its check of
+  the frame bit
+  ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_video.c#L1194)).
+  Thus the rest of a cut image can mark the buffer of the next image, which is whole. That image is not
+  saved, as before.
+- **A corrupt image can replace a good image that waits** in the waiting place [W 4.3], when the camera is behind. The
+  first piece of a split image comes early, so this is more frequent there. At most one good image is lost.
+
 ### 10.2 Not built
+
+- **Work on corrupt images** [D1VF 5]: a count of the images that the driver dropped in the "too slow" check with `nodrop=0`;
+  a gap in `sequence` or the PTS as a sign for the first weak point of a split image (10.1); a `missing` row for
+  each image that `nodrop=0` drops; the join on Windows (first the counts of the certify report); the first piece held
+  back until the image is complete; a count of corrupt images in the recording files.
 
 The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
@@ -2947,6 +2998,10 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
 ### 10.3 Not verified
 
+- **The marks of the pieces of a split image** (4.3.3 step 6) [D1VF 1]. The runs on the hub saved only the sizes and the
+  flags. These are [NV]: only the first piece has the start mark, and only the last piece has the end mark. A middle
+  piece with an end mark gives one image too many. Nothing is measured on a hub above 30 fps. The hub test must save
+  the marks.
 - **The RECORD priority on a real camera** [YJ9T 6]. All tests of 4.13.1 ran on the fake, whose rules come from the kernel
   source. The checks on one real camera at 1280x720 and 30 fps, not the Razer Kiyo Pro, come after the code review. The
   forced kill and Chromium come last (Q54). Until then these are [NV]: the metadata node streams under the lock; another

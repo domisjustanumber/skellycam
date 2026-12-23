@@ -1112,7 +1112,7 @@ Conflicts between the sources, and how this spec resolves them:
 | N:10 and P:25 (11-17) "JPEG only, no BGR" against N:49-65 (11-18) | 11-18 wins; both texts already say so. |
 | "Proposed layout" (N:160-217) against N:73 and N:59 | Updated as in 3.10. |
 | N:213 "retry once, then lapped" against N:310 "a bit flip gives corrupt" | Retry rule 6.4 [A27]. |
-| N:214 and P:117 use "corrupt" for a flagged frame and for a CRC failure | Split into `FLAGGED` and `CORRUPT` [A26]. |
+| N:214 and P:117 use "corrupt" for a flagged frame and for a CRC failure | Split into `FLAGGED` and `CORRUPT` [A26]. A corrupt image of a camera ([`unix-capture.md`](unix-capture.md) 4.3.3 step 6) gives `FLAGGED`, never `CORRUPT` ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md)). |
 | N:181 `corrupt_count` in the ring header, which readers would write, against one writer | Dropped [A8]. |
 | N:58 and N:73 "payload_len the same in every slot" against N:62 "flagged slot has no pixels" | `payload_len` stays; `payload_crc32 = 0` and the flags mark no payload [A21]. |
 | N:228-230 "the same object goes to the queue and into the slot" against Q78 DHT insertion (N:29-32) | DHT insertion is the one permitted extra copy [A19, A25]. |

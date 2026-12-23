@@ -1748,7 +1748,7 @@ not repeated here. 3.6.10 gives the kind of each check (camera, pipeline or syst
 | `<label>:settings-stick:readback` | `exposure_readback_open`, `exposure_readback`, `exposure_unit`, `control_path` (the set value is `exposure_changed` of `details.limits`) | `readback-differs`; `not-run` `no-manual-exposure` |
 | `<label>:settings-stick:holds` | `exposure_later` | `setting-reverted`; `not-run` `no-manual-exposure`, `prior-check-failed` |
 | `<label>:native-jpeg:format` | `dht_inserted`, `dqt_distinct`, `dqt_sha256`; fail: `format`, `delivered` | `no-native-jpeg` |
-| `<label>:native-jpeg:valid` | `frames_checked`, `frames_damaged` | `jpeg-damaged` |
+| `<label>:native-jpeg:valid` | `frames_checked`, `frames_damaged`, `corrupt_images`, `corrupt_pieces` | `jpeg-damaged` |
 | `<label>:records:rows-complete` | `rows`, `missing`, `take_fps`, `interval_p95_ms`, `interval_max_ms`, `interval_max_at_s`, `long_intervals`, `discontinuity_flags`, the gap keys of 3.5.7 | `rows-differ`, `missing-rows` |
 | `<label>:records:blocks-decode` | `decode_failures` | `frame-not-decodable` |
 | `<label>:records:mkv-opens` [U Q624i] | fail: `mkv_frames`, `frame_count` | `mkv-not-readable`, `mkv-frames-differ` |
@@ -5085,7 +5085,7 @@ number that comes straight from the diagnostics has the name of its diagnostics 
 
 | Check | Assumption of the source | Pass rule | Numbers (how it failed) | Notes and sources | D |
 |---|---|---|---|---|---|
-| `<label>:native-jpeg:*` (W) | Linux: the camera gives its own MJPG bytes through `VIDIOC_DQBUF` on mmap buffers, with no re-encode. macOS: AVFoundation hands over the camera's JPEG in a block buffer (`'dmb1'`), not only decoded pixels. | the six checks of 4.4 | `requested_fourcc`, `granted_fourcc`, `granted_w`, `granted_h`, `delivered` (`jpeg`, `decoded`, `none`), `video_settings` (macOS: `nil`, `empty`, `dmb1`, `null`), `bytesused_equals_payload`, `error_flag_frames`, `zero_bytes`, `dqt_sha256`, the numbers of 4.4 | xplat §2.5 item 1, §2.6 G-MJPEG; L-MJPEG, M-MJPEG. One third-party run on macOS saw MJPEG only as decoded `420v`. On macOS the probes of 10.7 try each other way. | D-1, D-3, D-10, D-11 |
+| `<label>:native-jpeg:*` (W) | Linux: the camera gives its own MJPG bytes through `VIDIOC_DQBUF` on mmap buffers, with no re-encode. macOS: AVFoundation hands over the camera's JPEG in a block buffer (`'dmb1'`), not only decoded pixels. | the six checks of 4.4 | `requested_fourcc`, `granted_fourcc`, `granted_w`, `granted_h`, `delivered` (`jpeg`, `decoded`, `none`), `video_settings` (macOS: `nil`, `empty`, `dmb1`, `null`), `bytesused_equals_payload`, `error_flag_frames`, `zero_bytes`, `corrupt_images` and `corrupt_pieces` (on the row `valid`; since the open, [ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md)), `dqt_sha256`, the numbers of 4.4 | xplat §2.5 item 1, §2.6 G-MJPEG; L-MJPEG, M-MJPEG. One third-party run on macOS saw MJPEG only as decoded `420v`. On macOS the probes of 10.7 try each other way. | D-1, D-3, D-10, D-11 |
 | `<label>:clock:base` (W; not planned on Media Foundation, 3.6.1) | The driver time of a frame is on the clock of `arrival_ns` (Linux `CLOCK_MONOTONIC`, the clock of `perf_counter_ns`; macOS host time). | `clock` is the arrival clock; `not-run` with `clock-unknown` when `clock` is `unknown` (the source cannot tell; Media Foundation), with `not-built` when it is null [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md) | `clock` (`monotonic`, `realtime`, `host`, `device`, `unknown`), `tstamp_src` (`soe`, `eof`, `unknown`), `ts_conversion`, `sample_time_kept` | Apple documents only the `synchronizationClock`. | D-2 |
 | `<label>:clock:before-arrival` (W) | Each sample time is before its arrival. | `later_than_arrival` is 0 | `later_than_arrival` (`sample_minus_arrival_p5_ms` moves to `near-arrival`, 3.6.2) | — | D-2 |
 | `<label>:clock:near-arrival` (W) | Each sample time is near its arrival. | `sample_minus_arrival_p5_ms` is `near_arrival_p5_ms` (-50 ms) or more, not calibrated; `fail` with `sample-too-early` (3.6.6 item 5) [U Q627, MEE1 22]. Before: p95 within 200 ms (cap 4.2), which cannot fail because each value is negative | `sample_minus_arrival_p5_ms`, `sample_minus_arrival_p50_ms`, `jitter_p95_ms` (certify computes it from `frame_log`); `grain_ms` and `sample_minus_arrival_p95_ms` are dropped (Q594, 3.6.2) | Linux: the buffer time is taken at the first payload, in steps of URB completions (up to about 4 ms). Windows: arrival minus sample 0.33 ms (Logitech) and 32 ms (Kiyo Pro) [M hardware_run_3a]. | D-2 |
@@ -5127,7 +5127,7 @@ computes counts and percentiles from it.
 |---|---|
 | D-1 | `native-jpeg`, `modes` |
 | D-2 | `clock`, and the timestamp numbers of `records` and `timestamps` |
-| D-3 | `sequence`, `native-jpeg` (`error_flag_frames`, `zero_bytes`) |
+| D-3 | `sequence`, `native-jpeg` (`error_flag_frames`, `zero_bytes`, `corrupt_images`, `corrupt_pieces`) |
 | D-4 | `controls`, `auto-off`, `settings-stick`, the "before" values and the re-check of phase G (`c_before`, `c_before_auto`) |
 | D-5 | The reason of a failed check (`fail_code`), and the call and native code of the failure |
 | D-6 | `timings`, `cycles` |

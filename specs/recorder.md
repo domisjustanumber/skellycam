@@ -779,6 +779,8 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 
 ### 7.2 A damaged frame [R3, M1]
 
+- A corrupt image ([`unix-capture.md`](unix-capture.md) 4.3.3 step 6) is what this section calls a damaged frame. One
+  corrupt image has one row. The pieces of a split image have no row of their own ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md)).
 - A frame with a bit of the error mask 0x0F of [ring 4] in `flags` is damaged [R3]. By the order of
   [ring 5.3], only `CAPTURE_ERROR` (0x02) and `NO_SOI_EOI` (0x04) can reach the recorder: the ring
   sets `OVERSIZE` and `DECODE_ERROR` after it.
