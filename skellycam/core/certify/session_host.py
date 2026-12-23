@@ -365,7 +365,8 @@ class _Driven:
 
 RESULTS = ("pass", "fail", "not-run", "record-only")  # C 3.4
 _PAIR = lambda item: isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str)  # noqa: E731
-FACTS = {"closing": lambda item: item is None, "touched": lambda item: isinstance(item, list),
+FACTS = {"closing": lambda item: isinstance(item, float),  # the wall time of the send
+         "touched": lambda item: isinstance(item, list),
          "before": _PAIR, "release": _PAIR, "prior": _PAIR,
          "focus": lambda item: _PAIR(item) and item[1] == "on",  # 5.4.1
          "unclosed": lambda item: isinstance(item, str),  # 2.4 `wedged_out`: a camera whose close did not end

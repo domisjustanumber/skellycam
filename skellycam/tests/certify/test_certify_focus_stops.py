@@ -22,6 +22,7 @@ import threading
 import time
 from collections import namedtuple
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -88,7 +89,7 @@ def on(label):
 
 
 def closing(event):
-    return event == ("fact", ("closing", None))
+    return event[0] == "fact" and event[1][0] == "closing"
 
 
 def end(event):
@@ -254,16 +255,34 @@ def assert_held_until_the_end(seen):
 
 def assert_clean_close(seen, label, log):
     """The session sent `"on"` from step 5 and `closing`, and the close ran to its end; one `"auto"` set before the
-    close."""
+    close. The close starts at the time that the session child sent with `closing`: the caller can read the fact after
+    the first restore of the close (a macOS run read it more than 2 ms late) [ADR-P5JT]."""
     assert seen.first(on(label)) is not None and seen.first(closing) is not None
     assert seen.driven.clean and seen.driven.windows == set()
-    closed_wall = seen.first(closing).wall
+    _, (_, closed_wall) = seen.first(closing).event
     assert [values for t, values in focus_sets(log) if t < closed_wall] == [WRITE, AUTO], focus_sets(log)
 
 
 # ---------------------------------------------------------------------------
 # T-CERT-276: the stops in the step
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("sets", "clean"), [([(1.0, WRITE), (2.0, AUTO), (9.002, AUTO)], True),
+                                             ([(1.0, WRITE), (2.0, AUTO), (8.9, AUTO), (9.002, AUTO)], False),
+                                             ([(1.0, WRITE), (9.002, AUTO)], False)],
+                         ids=["the-restore-of-the-close", "a-second-auto-before-the-close", "no-auto-of-step-5"])
+def test_t_cert_276_the_close_starts_when_the_session_sends_closing(tmp_path, sets, clean):
+    """T-CERT-276, the check of the close itself: the session sends `closing` at 9.0 s, the close restores the focus at
+    9.002 s, and the caller reads the fact at 9.05 s. The restore is a set of the close, not a set before it."""
+    log = tmp_path / "sets.jsonl"
+    log.write_text("".join(json.dumps(dict(t=t, changes=dict(focus=value))) + "\n" for t, value in sets), encoding="utf-8")
+    events = [Event(at, at, event, None, [], None, set(), False)
+              for at, event in ((3.0, ("fact", ("focus", ("a", "on")))), (9.05, ("fact", ("closing", 9.0))))]
+    seen = SimpleNamespace(first=lambda condition: next((e for e in events if condition(e.event)), None),
+                           driven=SimpleNamespace(clean=True, windows=set()))
+    with contextlib.nullcontext() if clean else pytest.raises(AssertionError):
+        assert_clean_close(seen, "a", log)
+
 
 @pytest.mark.alone  # Q1584: bounds of 0.5 s to 2.6 s of real time
 @pytest.mark.parametrize("cause", ["cancel", "abandon", "ctrl-c-handler", "timed-out"])
