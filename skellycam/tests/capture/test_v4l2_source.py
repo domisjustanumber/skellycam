@@ -3,12 +3,15 @@ Each system. The fake has a virtual clock; no test opens a camera.
 """
 
 import errno
+import inspect
 import json
+import re
 import time
 
 import pytest
 
-from skellycam.core.camera.capture import bounded
+from skellycam.core.camera.camera_manager import CameraManager
+from skellycam.core.camera.capture import bounded, camera_loop
 from skellycam.core.camera.capture.source import (
     SOURCE_KEYS, CaptureFailure, CaptureRequest, ControlRestore, ControlSetting, ControlValue, missing_members)
 from skellycam.core.camera.capture.v4l2 import abi, detect, source
@@ -651,6 +654,13 @@ def test_t_unx_26_a_slow_mode_set_passes(rig, monkeypatch):
 
 
 # ----- USB bandwidth (4.3.10) -----
+
+def test_t_unx_140_the_last_try_of_the_close_ends_before_the_main_process_stops_to_wait():
+    """The time rule behind T-UNX-140, with no clock: the last try, the last diagnostics and 0.3 s for the calls fit in the
+    first wait of `CameraManager.close` for a camera process."""
+    limit_s = float(re.search(r"\.join\(timeout=([0-9.]+)\)", inspect.getsource(CameraManager.close))[1])
+    assert source.CLOSE_TRIES_S[-1] + camera_loop.DIAGNOSTICS_FLUSH_S + 0.3 <= limit_s
+
 
 def test_t_unx_133_the_camera_keeps_its_usb_bandwidth_after_the_stop(rig):
     r = rig()
