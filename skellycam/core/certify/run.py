@@ -47,6 +47,7 @@ H264_FAILURE_CODES = ("timed-out", "crashed", "wrong-output", "software-fallback
 H264_TOTAL_S = float(catalog.H264_TOTAL_SECONDS)  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
 DRAIN_S = 1.0  # 2.4 [U Q1621]: after the kill of the detection, its pipe gives the last `alive` link (a few ms)
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
+LOCK_WAIT_S = 2.0  # 9.5: a run waits this long for the server, which can delete an old work folder (9.3.2 rule 7)
 PROGRESS_GAP_S = 0.1  # 9.6: at most 10 messages each second
 MARKER = ".skellycam-certify"  # 9.5
 WORK_PASSES = 60  # 9.3.2 rule 7: the server tries for one hour
@@ -366,7 +367,9 @@ def _opencv_devices(backend, devices, seam, stops) -> tuple:
 # ---------------------------------------------------------------------------
 
 def _marked(root: Path) -> list[Path]:
-    return [folder for folder in root.glob("skellycam-certify-*") if (folder / MARKER).exists()]
+    """The marked work folders. A link to another folder is none: a delete would go into its target."""
+    return [folder for folder in root.glob("skellycam-certify-*")
+            if not folder.is_symlink() and not folder.is_junction() and (folder / MARKER).exists()]
 
 
 def _quiet(folder: Path) -> bool:
@@ -385,7 +388,8 @@ def _delete_old(root: Path) -> None:
                 if item.is_dir():
                     shutil.rmtree(item, ignore_errors=True)
                 elif item.name != MARKER:
-                    item.unlink()
+                    with contextlib.suppress(OSError):  # an open file: the others go
+                        item.unlink()
             if [item.name for item in old.iterdir()] == [MARKER]:
                 (old / MARKER).unlink()
                 old.rmdir()
@@ -393,7 +397,7 @@ def _delete_old(root: Path) -> None:
 
 def delete_old_work_folders(recording_folder, checks_path=None) -> bool:
     """9.3.2 rule 7: one pass of the server. True: a marked folder is left. It takes the run lock only when it has a folder to
-    delete: a run that starts at that moment gets `cameras-busy`."""
+    delete: a run that starts at that moment waits (`LOCK_WAIT_S`)."""
     root = Path(recording_folder)
     if any(map(_quiet, _marked(root))):
         with contextlib.ExitStack() as stack:
@@ -428,20 +432,27 @@ def _work_folder(recording_folder) -> Path:
     return work
 
 
-def _run_lock(checks_path: Path, stack: contextlib.ExitStack) -> str | None:
+def _run_lock(checks_path: Path, stack: contextlib.ExitStack, stops: "_Stops | None" = None) -> str | None:
     """9.5: one run at a time. The lock file is beside the record in the base folder; the OS frees it when the
     process ends. None when the run holds the lock; `cameras-busy` when another run holds it; else the class name
-    of the error of the lock file."""
+    of the error of the lock file. With `stops` it waits `LOCK_WAIT_S` for the lock; `cancelled` after a stop in that wait."""
     from skellycam.core.take_recorder import folder_files
 
     path = checks_path.with_name(LOCK_FILE)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)
-        stack.enter_context(folder_files.take_lock(path, 0.0))
-        return None
-    except TimeoutError:
-        return "cameras-busy"
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                stack.enter_context(folder_files.take_lock(path, 0.0))
+                return None
+            except TimeoutError:
+                if stops is None or time.monotonic() >= deadline:
+                    return "cameras-busy"
+            if stops.cause() is not None:
+                return "cancelled"
+            time.sleep(folder_files.LOCK_RETRY_S)
     except OSError as error:
         return type(error).__name__
 
@@ -857,7 +868,7 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
     with contextlib.ExitStack() as stack:
         if window is not None:
             stack.enter_context(window.capture())
-        refused = _run_lock(checks_path, stack)
+        refused = _run_lock(checks_path, stack, stops)
         raised = True
         try:
             if refused is None:

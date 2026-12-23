@@ -1,4 +1,4 @@
-"""T-CERT-582 to T-CERT-597: the quick close of the app during a check (specs/certify.md 9.3.2, ADR-DH4A, ADR-T66A).
+"""T-CERT-582 to T-CERT-597 and T-CERT-600 to T-CERT-603: the quick close of the app during a check (specs/certify.md 9.3.2, ADR-DH4A, ADR-T66A).
 
 Fakes only, no real camera. The main process of a check is a real process of `CheckJob`. Its child stands for the
 session child: it sees the death of the main process and then needs a moment to restore the cameras.
@@ -9,6 +9,8 @@ import inspect
 import json
 import multiprocessing
 import os
+import subprocess
+import sys
 import threading
 import time
 from multiprocessing.connection import wait
@@ -19,14 +21,17 @@ import psutil
 import pytest
 from fastapi import FastAPI
 
+from skellycam.certify_app import start_check
 from skellycam.certify_app.quick_check import CheckJob, CheckManager
 from skellycam.certify_app.state import CertificationPair, CertificationRun
 from skellycam.core.camera.capture import bounded
 from skellycam.core.certify import children, opencv_block, opencv_rate, phase_g, run, session_host
 from skellycam.core.ipc.process_management.managed_worker import ManagedWorker, WorkerMode
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
+from skellycam.tests.capture.capture_session import CaptureApp, capture_app, ready_app_steps, take_files
+from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory
 from skellycam.tests.certify.ctrl_c_child import Fakes, RecordingSource
-from skellycam.tests.certify.test_certify import good, paths
+from skellycam.tests.certify.test_certify import good, paths, run_with
 from skellycam.tests.certify.test_certify_app_screens import installed, make_manager, stand_in_cameras, values_env
 from skellycam.tests.certify.test_certify_focus_stops import _as_the_test_fixtures
 from skellycam.tests.certify.test_certify_opencv_rate import c922_like, one_source
@@ -390,6 +395,41 @@ def test_t_cert_591_old_work_folders_go_after_the_start_of_the_server(monkeypatc
     assert not stuck.exists()
 
 
+def test_t_cert_591_one_open_file_does_not_stop_the_delete_of_the_others(monkeypatch, tmp_path):
+    """T-CERT-591 (rule 7): the camera images go also when one file of the folder is open."""
+    folder = _work_folder(tmp_path / "certify", "open")
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        (folder / name).write_bytes(b"0")
+    then = time.time() - 3600.0
+    os.utime(folder, (then, then))
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        os.utime(folder / name, (then, then))
+    unlink = Path.unlink
+
+    def one_is_open(path, *args, **options):
+        if path.name == "a.jpg":
+            raise PermissionError(13, "open in another program")
+        return unlink(path, *args, **options)
+    monkeypatch.setattr(Path, "unlink", one_is_open)
+    assert run.delete_old_work_folders(tmp_path / "certify", tmp_path / "camera_checks.json") is True
+    assert sorted(path.name for path in folder.iterdir()) == [run.MARKER, "a.jpg"]
+
+
+def test_t_cert_591_a_link_to_another_folder_is_no_work_folder(tmp_path):
+    """T-CERT-591 (rule 7): a junction (Windows) or a symlink with the name of a work folder: its target stays."""
+    target = _work_folder(tmp_path / "other", "target")
+    (tmp_path / "certify").mkdir()
+    link = tmp_path / "certify" / "skellycam-certify-link"
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+    assert (link / run.MARKER).exists()
+    assert run.delete_old_work_folders(tmp_path / "certify", tmp_path / "camera_checks.json") is False
+    assert (target / "take" / "video.mp4").exists() and (target / run.MARKER).exists()
+
+
 @pytest.mark.parametrize("left, passes", [((False,), 1), ((True, True, False), 3), ((True,) * 99, 60)])
 def test_t_cert_591_the_server_makes_passes_until_no_folder_is_left(monkeypatch, tmp_path, logging_runtime, left, passes):
     """T-CERT-591 (rule 7): `certify_checks.start()` starts the passes on the recording folder of the app. A folder that
@@ -588,3 +628,180 @@ def test_t_cert_597_the_limit_waits_while_a_take_saves(monkeypatch):
     monkeypatch.setattr(bounded.os, "_exit", lambda code: ended.set())
     bounded.end_with_caller(0.0, lambda: seen.append(1) or next(looks))
     assert ended.wait(10) and len(seen) == 3
+
+
+def _start_check(app, folder, cancel):
+    """The start check of the app with one fake camera: `(result, reason)`, and its record exists or not."""
+    package = start_check.PackageRun("skellycam", lambda level, progress, cancel, earlier: run_with(
+        app, folder, level, cancel=cancel))
+    (_, result, reason), = start_check.run_start_check(lambda message: None, cancel, [package])[1]
+    return result, reason, start_check.record_path().exists()
+
+
+def test_t_cert_600_a_start_check_waits_for_the_delete_of_an_old_work_folder(monkeypatch, tmp_path):
+    """T-CERT-600 (rule 7; 9.5): the server deletes an old work folder while the start check begins. The check runs: with
+    `cameras-busy` the platform would count as checked, although nothing ran."""
+    values_env(monkeypatch, tmp_path / "data")
+    recordings, checks = tmp_path / "recordings", tmp_path / "camera_checks.json"
+    old = _work_folder(recordings, "old")
+    deletes, delete = threading.Event(), run._delete_old
+
+    def slow_delete(root):
+        if not deletes.is_set():
+            deletes.set()
+            time.sleep(0.7)
+        delete(root)
+    monkeypatch.setattr(run, "_delete_old", slow_delete)
+    with capture_app(monkeypatch, [good()]) as app:
+        server = threading.Thread(target=run.delete_old_work_folders, args=(recordings, checks))
+        server.start()
+        assert deletes.wait(10)
+        result, reason, recorded = _start_check(app, tmp_path, threading.Event())
+        server.join(10)
+    assert reason != "cameras-busy" and result != "not-run", (result, reason)
+    assert recorded and not old.exists()
+
+
+def test_t_cert_600_a_cancel_ends_the_wait_for_the_lock(monkeypatch, tmp_path):
+    """T-CERT-600 (9.5): another run holds the lock, and the person cancels in the wait. The check ends at once as
+    cancelled, so the start check writes no record."""
+    values_env(monkeypatch, tmp_path / "data")
+    monkeypatch.setattr(run, "LOCK_WAIT_S", 60.0, raising=False)
+    cancel = threading.Event()
+    with contextlib.ExitStack() as stack, capture_app(monkeypatch, [good()]) as app:
+        assert run._run_lock(tmp_path / "camera_checks.json", stack) is None
+        threading.Timer(0.5, cancel.set).start()
+        started = time.monotonic()
+        result = _start_check(app, tmp_path, cancel)
+    assert time.monotonic() - started < 10.0
+    assert result == ("not-run", "cancelled", False)
+
+
+class _Records(_DoesNotDie):
+    """A main process that only records its kill."""
+
+    def __init__(self, calls):
+        super().__init__(name="recorded check", shutdown_flag=multiprocessing.Value("b", False, lock=False))
+        self.calls, self.lives = calls, True
+
+    def is_alive(self):
+        return self.lives
+
+    def join(self, timeout=None): ...
+
+    def kill(self):
+        self.calls.append("main")
+        self.lives = False
+
+
+def _recorded_job(calls, package):
+    return CheckJob(shutdown_self_flag=multiprocessing.Value("b", False, lock=False), worker=_Records(calls),
+                    progress_subscription=multiprocessing.Queue(), result_subscription=multiprocessing.Queue(),
+                    cancel=multiprocessing.Event(), package=package)
+
+
+def test_t_cert_601_no_error_skips_the_kill(monkeypatch):
+    """T-CERT-601 (rule 1): a progress message that cannot be read, or a result, or the list of the children raises. The
+    close still kills the main process and clears the run."""
+    def broken(*args, **options):
+        raise ModuleNotFoundError("a damaged message")
+    for package in ("skellycam", "camapp"):
+        calls = []
+        job = _recorded_job(calls, package)
+        monkeypatch.setattr(job.progress_subscription, "get_nowait", broken)
+        monkeypatch.setattr(job.result_subscription, "get_nowait", broken)
+        monkeypatch.setattr(psutil, "Process", broken)
+        flag = multiprocessing.Value("b", False, lock=False)
+        manager = CheckManager(global_kill_flag=flag, job=job, run=CertificationRun(level="quick", seconds_estimate=1),
+                               worker_registry=WorkerRegistry(global_kill_flag=flag, worker_mode=WorkerMode.PROCESS))
+        manager.shutdown()
+        assert calls == ["main"] and manager.run is None, package
+
+
+@pytest.mark.parametrize("way", ["kill", "end"])
+def test_t_cert_601_the_main_process_dies_before_its_children(monkeypatch, way):
+    """T-CERT-601 (rule 1): the main process can start a child in the kill of the others. It is killed after the list of
+    its children and before them. A child that ended by itself does not save the next one."""
+    calls = []
+
+    class Child:
+        def __init__(self, name):
+            self.name = name
+
+        def kill(self):
+            calls.append(self.name)
+            if self.name == "ended":
+                raise psutil.NoSuchProcess(1)
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(
+        children=lambda recursive: calls.append("list") or [Child("ended"), Child("lives")]))
+    getattr(_recorded_job(calls, "camapp"), way)()
+    assert calls == ["list", "main", "ended", "lives"]
+
+
+@pytest.mark.parametrize("error", [SystemExit, RuntimeError])
+def test_t_cert_602_the_refresh_goes_on_after_each_error(monkeypatch, error):
+    """T-CERT-602 (22.3 item 5): `refresh()` raises, also an error that is no `Exception`. The loop makes the next pass."""
+    from skellycam.api import certify_checks
+    monkeypatch.setattr(certify_checks, "REFRESH_SECONDS", 0.01)
+    manager, passes = make_manager(stand_in_cameras()), []
+
+    def refresh():
+        passes.append(1)
+        if len(passes) == 1:
+            raise error("a fault")
+        manager.global_kill_flag.value = True
+    monkeypatch.setattr(manager, "refresh", refresh)
+
+    async def loop():
+        await asyncio.wait_for(certify_checks.refresh_loop(manager.global_kill_flag), 10)
+    with installed(manager):
+        asyncio.run(loop())
+    assert len(passes) == 2
+
+
+class _OpenCVCameras(FakeSourceFactory):
+    """Fake cameras whose processes take themselves for processes of the OpenCV source, with a short limit."""
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        from skellycam.core.camera import camera_worker
+        limit = camera_worker._limit_a_hung_opencv_call
+        camera_worker.select_capture_source = lambda: "opencv"
+        camera_worker.OPENCV_HANG_LIMIT_S = 0.5
+        camera_worker._limit_a_hung_opencv_call = lambda source_factory, status: limit(None, status)
+
+
+def _server_that_dies_in_a_take(folder):
+    folder = Path(folder)
+    _as_the_test_fixtures()
+    app = CaptureApp(pytest.MonkeyPatch(), _OpenCVCameras([FakeScript(), FakeScript()], warm_up_frames=20),
+                     workers="process")
+    ready_app_steps(app)
+    assert app.record_start(folder).status_code == 200
+    time.sleep(1.0)
+    app.registry._heartbeat_stop.set()  # the last beat 8 s ago: the cameras end their take about 2 s from now
+    app.registry._heartbeat_thread.join(5.0)
+    app.registry.heartbeat_timestamp.value = time.perf_counter() - 8.0
+    (folder / "pids.json").write_text(json.dumps([app.worker(cid).worker.pid for cid in app.factory.camera_ids]), encoding="utf-8")
+    os._exit(9)
+
+
+def test_t_cert_603_the_limit_of_opencv_does_not_cut_a_take_of_a_dead_server(tmp_path):
+    """T-CERT-603 (rule 5; recorder 9): the server dies hard in a take of two real camera processes. The limit of the
+    OpenCV source passes before the take ends. Each camera still finishes its files, and then its process ends."""
+    # a program of its own: only a main process can have the camera groups
+    code = f"from {__name__} import _server_that_dies_in_a_take as server; import sys; server(sys.argv[1])"
+    server = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=Path(__file__).parents[3], timeout=120,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert server.returncode == 9, "the take did not start"
+    pids = json.loads((tmp_path / "pids.json").read_text(encoding="utf-8"))
+    try:
+        _until(lambda: not any(psutil.pid_exists(pid) for pid in pids), 30, "end of the camera processes")
+    finally:
+        _kill(*pids)
+    rows = []
+    for _, sidecar in take_files(tmp_path).values():
+        lines = sidecar.read_text(encoding="utf-8").splitlines()
+        assert lines[-1].startswith("# end "), lines[-1]
+        rows.append(sum(line[:1].isdigit() for line in lines))
+    assert len(rows) == 2 and rows[0] == rows[1] > 0, rows

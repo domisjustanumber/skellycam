@@ -4800,24 +4800,33 @@ in that thread.
 
 **Status: built on 2026-12-23.** No real camera ran it yet [NV]. The rules replace the wait of the app at its exit.
 Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
-its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597. The user
+its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597 and T-CERT-599 to T-CERT-603. The user
 decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
 
 1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls `CheckJob.kill()`. It makes
    no cancel and gives no grace.
    - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P]. It never kills the
      tree: a kill of a camera process can come in the middle of a restore.
-   - In each other part no process holds a camera. It kills the main process and its tree [P].
-   - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P].
-2. **The app does not wait for the cameras [U].** The one wait is `KILL_JOIN_SECONDS` (1 s) at most, for the end of the
-   killed main process [P]: a kill takes some milliseconds, and the wait also collects the process. When the OS does not
-   end it in that time, the close logs one line and goes on. It makes no `terminate_gracefully()` (up to 8 s), and
-   `WorkerRegistry.forget()` takes the process out of the wait of `shutdown_all()`. `end_check()` calls only
-   `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
+   - In each other part no process holds a camera. It lists the children, kills the main process, then kills the
+     children [P]: a main process that lives could start a new child in the kill of the others. `CheckJob.end()` uses the
+     same order. A child that starts in the short time between the list and the kill is missed. It holds no camera.
+   - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P]. An error of
+     that read, or of the list, does not skip the kill.
+2. **The app does not wait for the cameras [U].** The close has two short waits [P], about 2 s in the worst case:
+   - `KILL_JOIN_SECONDS` (1 s) at most, for the end of the killed main process. A kill takes some milliseconds, and the
+     wait also collects the process. When the OS does not end it in that time, the close logs one line and goes on.
+   - `crash_record.remove()` tries again for 1 s when another program holds the file open.
+
+   `GET /skellycam/shutdown`, which Electron uses, kills at once. A Ctrl-C in a terminal goes to uvicorn first: it waits up
+   to `SHUTDOWN_CONNECTION_LIMIT_S` (5 s) for open connections, and then the close kills the check.
+
+   The close makes no `terminate_gracefully()` (up to 8 s), and `WorkerRegistry.forget()` takes the process out of the
+   wait of `shutdown_all()`. `end_check()` calls only `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
    shows no box and adds nothing to its kill timer. The property stays, because FreeMoCap reads it.
    The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [P]. After
    a crash of a check, `refresh()` can run a device list of up to 20 s (`camera_ids_for_labels`, 22.6 item 6), and
-   `asyncio.run()` waits for each thread of that pool.
+   `asyncio.run()` waits for each thread of that pool. An exit can thus cut a `refresh()` that reaps a check. So it
+   removes the crash record of a check that ended before it waits for the process of the check.
 3. **The death of the backend [P].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
    main process then ends at once with `os._exit(1)`: it sets no `abandon` for that part, waits for nothing and kills no
    child. In each other part the grace of 5 s and `_end_orphan` stay.
@@ -4867,7 +4876,7 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
 
    | Thing | After the kill |
    |---|---|
-   | The report of the run, also of its ended checks | Lost. `shutdown()` removes the crash record, so the next start makes no report of it. After a death of the backend the record stays, and the next start writes the interrupted report (9.8) |
+   | The report of the run, also of its ended checks | Lost. `shutdown()` removes the crash record, so the next start makes no report of it. A main process that crashed before the close keeps its record, and the next start reports that crash (with no exit code). After a death of the backend the record stays, and the next start writes the interrupted report (9.8) |
    | The record of checked models | No row, as after a cancel (2.5 [U Q1702]) |
    | The controls of an open camera | Restored by the close of its camera process, also in a window of the auto focus step (5.4.1) |
    | The controls of a camera whose process hangs in a driver call, or was killed before its close | A real loss: phase G does not run, so a control can stay changed, and no notice names the camera. The person sets the control, or replugs the camera. [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a restore record for this |
@@ -4881,7 +4890,9 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app. `api` imports no certify code, so the
    thread runs `certify_values.sweep_work_folders()`.
    - It takes `certify.lock` with no wait, and only when it has a folder to delete. A run that starts while the pass
-     holds the lock gets `cameras-busy`. When a run holds the lock, the pass deletes nothing.
+     holds the lock waits for it (9.5). When a run holds the lock, the pass deletes nothing.
+   - An open file stays, and the other files go. A junction or a symlink with the name of a work folder is not a work
+     folder: a delete would go into its target.
    - While a marked folder is left, it makes a new pass each 60 s, at most `WORK_PASSES` (60) passes, so one hour. A
      folder can be too young, a run can hold the lock, or a file can stay open. When a pass leaves no marked folder,
      the thread ends.
@@ -5105,7 +5116,8 @@ package:
 - At the start, certify deletes earlier `skellycam-certify-*` folders that hold the marker file
   `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7).
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
-  skellycam base folder for its whole time. A second run is refused as in 9.7, with `cameras-busy`, and makes no
+  skellycam base folder for its whole time. A run waits up to `LOCK_WAIT_S` (2 s) for the lock, because the server can
+  hold it to delete an old work folder (9.3.2 rule 7) [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]. A stop in that wait gives `not-run` `cancelled`. After it, a second run is refused as in 9.7, with `cameras-busy`, and makes no
   work folder. The OS frees the lock when the process ends. Another error of the lock file refuses the run with
   the class name of the error.
 - The work folder can outlive a caller that died. It then holds the take, which is a recording of real frames.
@@ -7090,13 +7102,18 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-588 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_with_caller(1.0)` in a child that hangs; the targets of the phase G child and of the OpenCV probe child; a process with no parent. | The child ends 1 s to 4 s after the kill of its caller. The targets give 20 s and 14 s before they load their work. With no parent no thread starts. |
 | T-CERT-589 | 3 OS, fakes (`alone`) [9.3.2 rules 1, 4 and 6; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md), [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The main process is killed (a) in an open of 9 s, (b) in the take, (c) when the camera process just started. | The session child ends within 3 s. (a), (b): the camera process ends by itself, and its close restored the camera. (c): the camera is not opened, or it is restored. No process of the check is left. |
 | T-CERT-590 | 3 OS, unit [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `_watch_caller` with a dead caller and a manager with an open group. | It sets the kill flag, then it calls `os._exit(3)`. It makes no call of the manager. |
-| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; no folder that is old enough; a file that does not go; `certify_checks.start()` with the wait set to 0 and passes that leave a folder never, two times and always. | Only the old marked folder goes, and none while the lock is held. With nothing to delete the pass does not take the lock. The marker stays when a file stays, and the next pass deletes the folder. The server makes 1, 3 and 60 passes. |
+| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; no folder that is old enough; a file that does not go; one open file beside others; a junction or a symlink to another folder; `certify_checks.start()` with the wait set to 0 and passes that leave a folder never, two times and always. | Only the old marked folder goes, and none while the lock is held. With nothing to delete the pass does not take the lock. The marker stays when a file stays, and the next pass deletes the folder. The files beside an open file go. The target of the link stays. The server makes 1, 3 and 60 passes. |
 | T-CERT-592 | 3 OS, unit [9.3.2 rule 5, 10.8; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The OpenCV probe child whose send raises `BrokenPipeError` from a sweep row, a chosen row or a tick `alive` on. | The probe restores the exposure and closes the source one time. |
 | T-CERT-593 | 3 OS, no camera [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The end of the lifespan while a `refresh()` runs a long device list after a crash. | `asyncio.run()` returns in 3 s. |
 | T-CERT-594 | 3 OS, unit [9.3.2 rule 4, cap 9.1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The loop of a camera process before its open: with the kill flag set, and with a heartbeat of 0. | `source.open` is not called. |
 | T-CERT-595 | 3 OS, unit [9.3.2 rule 4, unix 4.10; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The kill flag that `session_in_child` makes, the two flags of `CheckJob.create`, the flags of `CameraStatus` and the heartbeat. | None has a lock (`get_lock`). |
 | T-CERT-596 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` and then `shutdown_all()` with a main process that stays alive after the kill. | Both return within 2 s in total, and the run is cleared. |
 | T-CERT-597 | 3 OS, unit [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The camera process of the OpenCV source, of Media Foundation and of a source factory; a take with no progress and one that saves; `end_with_caller` with `busy()`. | Only the OpenCV source gets the limit of 14 s. `busy()` is true only while the writer makes progress, and the process ends after it. |
+| T-CERT-599 | 3 OS, no camera, a spawn child [9.3.2 rules 2 and 6; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The app closes before the next `refresh()`: the check child crashed, ended with its result not read, or still runs. Then a new manager. Also: a `refresh()` that reaps a check that ended. | Only the crash keeps its record, with the last progress, and the new manager makes its report. The other two leave no record and no report. The `refresh()` removes the record before it waits for the process. |
+| T-CERT-600 | 3 OS, fakes [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A start check begins while the server deletes an old work folder. Then a run that holds the lock, and a cancel in the wait. | The start check runs its checks. The cancel ends the wait at once, the check is `not-run` `cancelled`, and the start check writes no record. |
+| T-CERT-601 | 3 OS, unit [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The read of the progress, the read of the result and the list of the children raise. `kill()` and `end()` with a child that ended by itself and one that lives. | The main process is killed and the run is cleared. The order is: the list, the main process, each child. |
+| T-CERT-602 | 3 OS, unit [9.3.2 rule 2, 22.3 item 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `refresh()` raises `SystemExit`, then `RuntimeError`. | The refresh loop makes the next pass. |
+| T-CERT-603 | 3 OS, fakes, real processes [9.3.2 rule 5, recorder 9; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A server dies hard in a take. Its two camera processes have the limit of the OpenCV source, set to 0.5 s, and the last heartbeat is 8 s old. | Each camera finishes its files with the same number of rows and `# end`, and its process ends. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:

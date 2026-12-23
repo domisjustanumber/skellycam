@@ -116,6 +116,8 @@ async def _in_daemon_thread(call) -> None:
             call()
         except Exception as caught:
             error = caught
+        except BaseException as caught:  # raised in the loop it would end the server; not given, the loop waits for ever
+            error = RuntimeError(f"the refresh raised {caught!r}")
         with contextlib.suppress(RuntimeError):  # the loop ended: nobody waits
             loop.call_soon_threadsafe(give, error)
     threading.Thread(target=work, name="certify refresh", daemon=True).start()

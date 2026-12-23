@@ -345,19 +345,25 @@ class CheckJob:
     def kill(self) -> None:
         """A close of the app (specs/certify.md 9.3.2 rule 1): no cancel and no grace. In skellycam's part only this child:
         its camera processes see its death and restore their cameras; a kill of the tree would cut a restore."""
-        self.drain_progress()
+        with contextlib.suppress(Exception):  # a damaged message must not skip the kill
+            self.drain_progress()
         if self.worker.is_alive() and self.worker.pid is not None:
-            if not self.cameras:
-                self._kill_children()
-            self.worker.mark_stopping()
-            self.worker.kill()
+            self._kill_processes(tree=not self.cameras)
             self.worker.join(timeout=KILL_JOIN_SECONDS)
         self._drop_queues()  # not `shutdown()`: its `terminate_gracefully` can wait 8 s more
 
-    def _kill_children(self) -> None:
+    def _kill_processes(self, tree: bool) -> None:
+        """The check child, then with `tree` its children: a live check child could start a new one during their kill.
+        The list comes first, because a dead process has no list."""
         import psutil
-        with contextlib.suppress(psutil.Error):
-            for child in psutil.Process(self.worker.pid).children(recursive=True):
+        children = []
+        if tree:
+            with contextlib.suppress(Exception):
+                children = psutil.Process(self.worker.pid).children(recursive=True)
+        self.worker.mark_stopping()
+        self.worker.kill()
+        for child in children:
+            with contextlib.suppress(psutil.Error):  # it ended by itself
                 child.kill()
 
     def end(self) -> None:
@@ -369,7 +375,7 @@ class CheckJob:
             self.cancel.set()
         self.worker.join(timeout=CAMERA_CANCEL_GRACE_SECONDS if self.cameras else CANCEL_GRACE_SECONDS)
         if self.worker.is_alive() and self.worker.pid is not None:
-            self._kill_children()
+            self._kill_processes(tree=True)
         self.shutdown()
 
 
@@ -621,7 +627,7 @@ class CheckManager:
         """Take the newest progress, reap an ended check, and re-read the store after a check and every few seconds.
 
         An ended check is reaped in the order of `shutdown()` (ADR-E9BT): under the lock its results are set and
-        `job` cleared (no second reap), then `job.end()`, the crash record and the app's `cameras_checked` run, and
+        `job` cleared (no second reap), then the crash record, `job.end()` and the app's `cameras_checked` run, and
         only then is `run` cleared. While `run` is set each camera apply and each Detect is refused, so the hold of a
         wedged camera is in place before a camera can open again; a raise there still clears `run`."""
         ended = False
@@ -668,10 +674,10 @@ class CheckManager:
                                 else self.describe(job.pair), result, job.progress_received)
         if ended:
             try:
-                job.end()
                 if result[0] == "crashed":  # the child died: the same record as after a crash of the app
                     crash_record.recover(job.record, job.worker.exitcode)
-                crash_record.remove()
+                crash_record.remove()  # before `end()`: an exit of the app in its wait must not leave a false crash
+                job.end()
                 if job.pair is None:  # the start check and the full benchmark have a camera part
                     self._cameras_checked(job.selected_cameras, result)
             finally:
@@ -724,10 +730,18 @@ class CheckManager:
             job, self.job = self.job, None  # refresh() does not reap the job that the exit ends
         if job is not None:
             logger.info("Ending %s for the backend's exit", self._what(job.pair))
+            crashed = False
+            with contextlib.suppress(Exception):  # no error may skip the kill
+                crashed = not job.is_alive and job.poll_result() is None  # `refresh()` did not see it yet
+                message = job.drain_progress() if crashed else None
+                if message is not None:
+                    job.record["message"] = message
+                    crash_record.write(job.record)
             job.kill()
             if job.is_alive:  # the OS ends it later: the shutdown of the registry must not wait for it again
                 logger.warning("The process of the check did not end within %g s", KILL_JOIN_SECONDS)
                 self.worker_registry.forget(job.worker)
-            crash_record.remove()
+            if not crashed:  # the next start reports a true crash (`__post_init__`): the close does not wait for that
+                crash_record.remove()
         with self.lock:  # the run refuses an apply and a Detect until the child, which can hold the cameras, has ended
             self.run = None
