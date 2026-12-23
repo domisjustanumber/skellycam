@@ -5,8 +5,8 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
 
 ## Decision
 
-1. **The pins** are in `[tool.skellyspecs]` of `pyproject.toml`: one default pin for
-   the two suites. The pins in `sff_expected.py`, `test.yml`, `recorder.yml` and
+1. **The pins** are in `[tool.skellyspecs]` of `pyproject.toml`: one default pin, and
+   an older pin of its own for the suite `recording-files`. The pins in `sff_expected.py`, `test.yml`, `recorder.yml` and
    `certify-templates.yml` go. This replaces item 1 of [ADR-XCX0](XCX0-choices-of-the-format-sync-to-skellyspecs.md).
    `specs/recorder.md` and `specs/player.md` cite `cf6dcc23` as their source, and `1e971bf9` for the version rules.
 2. **T-REC-37** is the suite `recording-files` of `test_skellyspecs.py`. The adapter and `sff_select.py`
@@ -37,11 +37,12 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
 
 One run of each suite on Windows, Python 3.13.18.
 
-- At the pin `e18a3c1a8acbe77be899f20a7914cda1cb08363d`, `test_skellyspecs.py` passes: 3 tests, 2026-12-23. `fetch`
-  got the commit from GitHub. Suite `recording-files`: 9 pass, 20 fail and 5 skip, each as `sff_expected.toml`
-  expects. Suite `certify-reports`: 1 pass. The check of the declarations of item 5: no fault.
+- At the default pin `5112d65a6c1eafff2fb9f2dc4b4eb25e87d36314` and the pin `e18a3c1a8acbe77be899f20a7914cda1cb08363d` of
+  `recording-files`, `test_skellyspecs.py` passes: 3 tests, 2026-12-23. `fetch` got the two commits from GitHub.
+  Suite `recording-files`: 9 pass, 20 fail and 5 skip, each as `sff_expected.toml` expects. Suite `certify-reports`: 2 pass.
+  The check of the declarations of item 5: no fault.
 
-Before that commit, `tools/run_conformance.py --project` ran with the working tree of skellyspecs: `1e971bf9` and
+Before the commit `e18a3c1a`, `tools/run_conformance.py --project` ran with the working tree of skellyspecs: `1e971bf9` and
 changes with no commit.
 
 - Suite `recording-files`, the recorder at `728f3db30` with the old version fields: one difference from
@@ -50,6 +51,9 @@ changes with no commit.
 
 ## Open work
 
+- The suite `recording-files` stays at its older pin. At `5112d65a`, the 4 tests `test_sft_742_golden_part` of the
+  annotated videos are skipped, because FreeMoCap writes these files and skellycam does not. A move of this pin needs
+  a row with the outcome `skip` in `sff_expected.toml`, or a change of `sff_select.py`.
 - No tracked test opens a take of the real recorder in the real player reader. The planned TypeScript adapter must close it.
 - `template_texts()` reads the template files of other packages and does not check their version. It must refuse
   each major other than 1. Then add `reads = [1]`.

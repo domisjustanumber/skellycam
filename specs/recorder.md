@@ -1619,8 +1619,8 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
 - T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
-  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the default `commit` of
-  `[tool.skellyspecs]` in `pyproject.toml`, and only the test functions that use the fixture `writer`
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the `commit` of that suite in
+  `[tool.skellyspecs]` of `pyproject.toml`, and only the test functions that use the fixture `writer`
   and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
   `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds each row of
   the table below, also each pass. A row that applies to no test is a failure. Thus T-REC-37 finds a passing test
