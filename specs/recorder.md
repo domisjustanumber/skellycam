@@ -1233,7 +1233,8 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
      after it, when the slow stop ended, because uvicorn does not end its lifespan wait on `force_exit`. A second
      Ctrl-Break did nothing in either case (uvicorn takes only a second SIGINT as `force_exit`): 12.3 s.
    - Measured on Windows with this rule: each process ended 0.15 s to 0.27 s after the second signal.
-   - Holds after the exit, checked by the test: no frame ring can be attached, the port binds again at once, the take
+   - Holds after the exit, checked by the test: no frame ring can be attached, the port binds again at once
+     (with `SO_REUSEADDR` on Linux and macOS, as uvicorn binds it: a closed connection in TIME_WAIT is no hold), the take
      folder can be renamed, and its take lock (`folder_files.take_lock`) can be taken. The locks of `CameraStatus`
      live in its shared values: they end with the last process that maps them.
    - The test (`take_recorder/test_second_ctrl_c.py`) runs the real server of `__main__` with two fake camera

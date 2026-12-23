@@ -121,6 +121,8 @@ def _held(port, names, folder):
         held.append(f"ring {name}")
         reader.close()
     with socket.socket() as again:
+        if not WINDOWS:  # as uvicorn binds (asyncio `create_server`): a closed connection in TIME_WAIT is no hold. On
+            again.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # Windows it would share a port that is in use
         try:
             again.bind(("localhost", port))
         except OSError as error:
@@ -231,6 +233,23 @@ def _run(tmp_path, kind, phase, slow_s=SLOW_S, press="two"):
         if server.poll() is None:
             server.kill()
             server.wait()
+
+
+def test_the_port_check_finds_a_listening_server_and_no_closed_connection(tmp_path):
+    """The guard of `_held`: a server that still listens holds the port; a connection that the server closed first
+    (TIME_WAIT) does not, because the real server can bind again."""
+    from skellycam.core.take_recorder.folder_files import LOCK_NAME
+
+    (tmp_path / "take").mkdir()
+    (tmp_path / "take" / LOCK_NAME).touch()
+    with socket.create_server(("localhost", 0)) as server:  # with SO_REUSEADDR on POSIX only, as uvicorn
+        port = server.getsockname()[1]
+        with socket.create_connection(("localhost", port)) as client:
+            server.accept()[0].close()
+            assert client.recv(1) == b""
+        held = _held(port, [], tmp_path / "take")
+        assert len(held) == 1 and held[0].startswith("port "), held
+    assert _held(port, [], tmp_path / "renamed") == []
 
 
 @pytest.mark.alone  # Q1584: shares one run with its `pace` twin
