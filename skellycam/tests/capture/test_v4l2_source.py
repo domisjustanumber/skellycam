@@ -8,11 +8,13 @@ import inspect
 import json
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from skellycam.core.camera.camera_manager import CameraManager
-from skellycam.core.camera.capture import bounded, camera_loop
+from skellycam.core.camera.capture import bounded, camera_loop, source as capture_source
+from skellycam.core.camera.capture.restore_store import valid_record
 from skellycam.core.camera.capture.source import (
     SOURCE_KEYS, CaptureFailure, CaptureRequest, ControlRestore, ControlSetting, ControlValue, missing_members)
 from skellycam.core.camera.capture.v4l2 import abi, detect, source
@@ -545,6 +547,18 @@ def test_t_unx_153_a_focus_value_that_fails_leaves_auto_focus_as_before(rig, aut
     assert r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})["focus"] == ControlValue(True, False, 120)
 
 
+def test_t_unx_153_a_failed_first_call_sends_nothing_more(rig):
+    """Auto focus did not go off, so nothing must go back."""
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    at = len(r.system.calls)
+    r.system.fail("S_EXT_CTRLS", errno.EACCES, r.camera)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+    assert (raised.value.reason, focus_state(r)) == ("focus: EACCES", (1, 30))
+    assert sum(call == "video0:S_EXT_CTRLS" for call in r.system.calls[at:]) == 1
+
+
 def test_t_unx_153_an_unplug_between_the_two_calls_sends_no_third(rig):
     r = rig(FakeCamera(0).with_controls(focus=True))
     r.open()
@@ -555,23 +569,143 @@ def test_t_unx_153_an_unplug_between_the_two_calls_sends_no_third(rig):
     assert r.system.sets == [[(FOCUS_AUTO, 0)]]
 
 
-def test_t_unx_153_a_hang_of_the_second_call_is_a_hang_of_the_set(rig, monkeypatch):
-    """The two calls have the limit of one bounded call together, and no call follows the hang."""
+@pytest.mark.parametrize("hangs", ["the value", "the way back", "the limit ends before the way back"])
+def test_t_unx_153_a_hang_after_the_first_call_is_a_hang_of_the_set(rig, monkeypatch, hangs):
+    """The calls have the limit of one bounded call together, and no call follows the hang."""
     r = rig(FakeCamera(0).with_controls(focus=True))
     r.open()
     monkeypatch.setattr(source, "LIMIT_S", 0.3)
-    real = FakeV4L2System._s_ext_ctrls
+    real, calls = FakeV4L2System._s_ext_ctrls, []
 
     def then_hang(self, node, handle, controls):
+        calls.append(1)
+        if hangs == "the value":
+            self.hang("S_EXT_CTRLS", r.camera)
+        elif len(calls) == 2:  # the value fails
+            if hangs == "the way back":
+                self.hang("S_EXT_CTRLS", r.camera)
+            else:
+                source._worker.deadline = 0.0
+            raise OSError(errno.EACCES, "the camera refuses the value")
         real(self, node, handle, controls)
-        self.hang("S_EXT_CTRLS", r.camera)
     monkeypatch.setattr(FakeV4L2System, "_s_ext_ctrls", then_hang)
     at, t0 = len(r.system.calls), time.monotonic()
     with pytest.raises(CaptureFailure) as raised:
         r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
     assert raised.value.hung and raised.value.code == "hung" and time.monotonic() - t0 < 1.3
     assert r.system.sets == [[(FOCUS_AUTO, 0)]]
-    assert sum(call == "video0:S_EXT_CTRLS" for call in r.system.calls[at:]) == 2
+    assert sum(call == "video0:S_EXT_CTRLS" for call in r.system.calls[at:]) == (3 if hangs == "the way back" else 2)
+
+
+def states_at_each_step(monkeypatch, r, action) -> list:
+    """`action`, with a copy of (the restore record, the controls of the camera) at each step: before and after each set
+    of the camera, and after each write of the record. A kill at that step leaves this state."""
+    copies = []
+
+    def copy():
+        copies.append((json.loads(json.dumps(r.store)), {ident: (one.value, one.flags)
+                                                         for ident, one in r.camera.controls.items()}))
+    real, write = FakeV4L2System._s_ext_ctrls, r.keeper.set_restore_record
+
+    def sets(self, node, handle, controls):
+        copy()
+        try:
+            real(self, node, handle, controls)
+        finally:
+            copy()
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeV4L2System, "_s_ext_ctrls", sets)
+        patch.setattr(r.keeper, "set_restore_record", lambda record: (write(record), copy()))
+        action()
+        copy()
+    return copies
+
+
+def kept_rig(rig, monkeypatch, camera, record=None):
+    """A rig whose restore record stays, as the file of 4.7.1 does."""
+    r = rig(camera)
+    r.store = {"record": record or {}}
+    r.keeper = SimpleNamespace(restore_record=lambda: r.store["record"],
+                               set_restore_record=lambda new: r.store.update(record=new))
+    monkeypatch.setitem(capture_source.RESTORE_RECORDS, r.camera_id, r.keeper)
+    return r
+
+
+@pytest.mark.parametrize("earlier", ["auto on", "manual 50, then auto on by the app"])
+@pytest.mark.parametrize("case", ["passes", "the value fails", "the way back fails", "the auto mode is not readable",
+                                  "auto focus moves the lens", "the restore"])
+def test_t_unx_153_a_kill_at_each_step_of_a_focus_set(rig, monkeypatch, case, earlier):
+    """The camera process is killed at a step of the set. The next open finds its own state in the record, so its close
+    gives the focus of before the first open back."""
+    camera = FakeCamera(0).with_controls(focus=True)
+    if earlier != "auto on":
+        camera.controls[FOCUS_AUTO].value, camera.controls[FOCUS].value, camera.controls[FOCUS].flags = 0, 50, 0
+    r = kept_rig(rig, monkeypatch, camera)
+    r.open()
+    if earlier != "auto on":
+        r.source.set_controls({"focus": ControlSetting(auto=True, value=None)})
+        camera.controls[FOCUS].value = 90  # auto focus at work
+    fails = {"the value fails": 1, "the way back fails": 2, "the auto mode is not readable": 1}.get(case, 0)
+    if fails:
+        r.system.fail("S_EXT_CTRLS", errno.EIO, r.camera, skip=1, times=fails)
+    if case == "the auto mode is not readable":
+        r.system.unreadable.add(FOCUS_AUTO)
+    if case == "auto focus moves the lens":  # after the read of the source, and before auto focus is off
+        changed = r.source._restore.changed
+        monkeypatch.setattr(r.source._restore, "changed", lambda changes: (
+            changed(changes), setattr(camera.controls[FOCUS], "value", 200) if camera.controls[FOCUS_AUTO].value else None))
+
+    def action():
+        if case == "the restore":
+            r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+            r.source.close()
+            return
+        try:
+            r.source.set_controls({"focus": ControlSetting(auto=False, value=120)})
+        except CaptureFailure:
+            assert fails
+    copies = states_at_each_step(monkeypatch, r, action)
+    if case == "auto focus moves the lens":  # one short time stays: auto focus is off, and its value is not read yet
+        copies = [copy for number, copy in enumerate(copies)
+                  if not (copy[1][FOCUS_AUTO][0] == 0 and copy[1][FOCUS][0] == 200
+                          and copy[0]["record"]["set"].get("focus") != [False, 200])]
+        assert any((controls[FOCUS_AUTO][0], controls[FOCUS][0]) == (0, 200) for _, controls in copies)
+    assert len(copies) >= 4 and any(controls[FOCUS_AUTO][0] == 0 for _, controls in copies)
+    if case != "the restore":
+        r.source.close()
+    for number, (store, controls) in enumerate(copies):
+        assert store["record"] == {} or valid_record(store["record"]), (number, store)
+        after = FakeCamera(0).with_controls(focus=True)
+        for ident, (now, flags) in controls.items():
+            after.controls[ident].value, after.controls[ident].flags = now, flags
+        again = kept_rig(rig, monkeypatch, after, store["record"])
+        again.open()
+        again.source.close()
+        auto, focus = focus_state(again)
+        assert (auto, focus if not auto else None) == ((1, None) if earlier == "auto on" else (0, 50)), (number, store, controls)
+        assert again.source.diagnostics()["restore_ok"] in (True, None) and again.store["record"] == {}, (number, store)
+
+
+def test_t_unx_136_a_kill_between_the_two_calls_of_the_exposure_restore(rig, monkeypatch):
+    """SHUTTER_PRIORITY before the open. After a kill between the two calls, the next open takes the value of before from
+    the record. The record has no menu item, so the camera stays in MANUAL (4.7)."""
+    camera = FakeCamera(0, menu_items=(1, 2, 3)).with_controls()
+    camera.controls[MENU].value, camera.controls[EXPOSURE].value, camera.controls[EXPOSURE].flags = 2, 100, 0
+    r = kept_rig(rig, monkeypatch, camera)
+    r.open()
+    r.source.set_controls({"exposure": ControlSetting(auto=False, value=-6)})
+    copies = states_at_each_step(monkeypatch, r, r.source.close)
+    between = [copy for copy in copies if copy[1][MENU][0] == 1 and copy[1][EXPOSURE][0] == 100]
+    assert between
+    for store, controls in between:
+        after = FakeCamera(0, menu_items=(1, 2, 3)).with_controls()
+        for ident, (now, flags) in controls.items():
+            after.controls[ident].value, after.controls[ident].flags = now, flags
+        again = kept_rig(rig, monkeypatch, after, store["record"])
+        again.open()
+        assert again.source._restore.names == {"exposure"}  # the record matched
+        again.source.close()
+        assert (after.controls[MENU].value, after.controls[EXPOSURE].value) == (1, 100)
 
 
 @pytest.mark.parametrize("fails", [False, True])

@@ -21,8 +21,8 @@ from skellycam.core.camera.capture import bounded, exposure_units
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.modes import choose_mode, mode_fraction, rates_equal
 from skellycam.core.camera.capture.source import (
-    FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace, ControlRestore,
-    ControlSetting, ControlState, ControlValue, FrameLog, OpenedMode, empty_diagnostics)
+    AUTO_FOCUS_IS_OFF, FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace,
+    ControlRestore, ControlSetting, ControlState, ControlValue, FrameLog, OpenedMode, empty_diagnostics)
 from skellycam.core.camera.capture.v4l2 import abi, detect, errors
 from skellycam.core.camera.capture.v4l2.device import OPEN_FLAGS, POLLERR, POLLHUP, POLLIN, POLLNVAL, ioctl
 from skellycam.core.camera.capture.v4l2.stamps import Stamps
@@ -701,14 +701,23 @@ class V4L2Source:
                    for name, setting in changes.items()}
         sets = {name: self._calls(name, setting, name in given, found[name][1], clamp)
                 for name, setting in changes.items()}
-        self._restore.changed(changes)
+        # a focus set of two calls: the restore record holds the state after each call before that call, so a kill of the
+        # process between the two leaves a camera that the next open knows (4.7)
+        between = "focus" in sets and len(sets["focus"][0]) == 2 and found["focus"][1]["auto_native"] != 0
+        focus = found["focus"][0].value if between else None
+        self._restore.changed({**changes, "focus": ControlSetting(False, focus)} if between else changes)
         for name, (calls, _) in sets.items():
             for number, pairs in enumerate(calls):
+                if name == "focus" and number and between:
+                    now = self._get(video, abi.CID_FOCUS_ABSOLUTE)  # auto focus can have moved the lens since the read
+                    focus = focus if now is None else now
+                    self._restore.after_set({"focus": ControlValue(True, False, focus)})
+                    self._restore.changed(changes)
                 try:
                     self._set(video, name, pairs)
                 except CaptureFailure as failure:
                     if name == "focus" and number and not clamp:  # the restore: auto focus was off before the open
-                        self._auto_focus_back(video, found[name][1]["auto_native"], failure)
+                        self._auto_focus_back(video, found[name][1]["auto_native"], focus, failure)
                     raise
         read = self._read_all(video)
         for name, (_, sent) in sets.items():
@@ -721,19 +730,20 @@ class V4L2Source:
         self._controls = read
         return state
 
-    def _auto_focus_back(self, video, before: int | None, failure: CaptureFailure) -> None:
+    def _auto_focus_back(self, video, before: int | None, focus: int | None, failure: CaptureFailure) -> None:
         """The focus value failed (`failure`) after auto focus went off: auto focus goes back to `before` (A-17). When it
         cannot, the reason of the failure says it. No call after a hang or an unplug."""
         if failure.hung or getattr(failure, "native_code", None) == errno.ENODEV or before == 0:
             return
         try:
             if before is not None:
+                self._restore.changed({"focus": ControlSetting(True, focus)})  # a kill after this set (4.7)
                 self._set(video, "focus", [(abi.CID_FOCUS_AUTO, before)])
                 return
         except CaptureFailure as second:
             if second.hung:
                 raise
-        failure.reason += "; auto focus is off now"
+        failure.reason += f"; {AUTO_FOCUS_IS_OFF}"
 
     def _calls(self, name: str, setting: ControlSetting, given: bool, facts: dict, clamp: bool = False):
         """(the calls of one change, the native value that they send or None). A call is a list of (id, value) pairs.

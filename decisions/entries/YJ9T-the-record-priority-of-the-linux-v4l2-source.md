@@ -40,7 +40,8 @@ full rules.
 6. **What this entry does not build**: the control events, the names, and a take mark for a change that the warning finds. The lists of the spec hold them
    ([10.2](../../specs/unix-capture.md#102-not-built), [10.3](../../specs/unix-capture.md#103-not-verified)).
 7. **The focus in two calls.** The source turns auto focus off in one call and sets the value in the next. When the value
-   fails, auto focus goes back to its state of before the set (A-17 of the spec).
+   fails, auto focus goes back to its state of before the set (A-17 of the spec). The restore record also holds the state
+   between the two calls, so a kill there does not leave auto focus off (4.7 of the spec).
 
 ## Reason
 
@@ -63,9 +64,9 @@ full rules.
 
 The fake of the tests has the rules of the kernel source (tag v7.0.14). The tests are T-UNX-102, T-UNX-143 to T-UNX-146 and T-UNX-153.
 
-[The check](../scripts/check_v4l2_record_priority.py) ran on one C922. The parts a to d passed. Part e found the fault that
-item 7 fixes. The entry stays `proposed` until the parts e and f pass
-([the results](../evidence/YJ9T-lock-check-on-a-real-camera.md)).
+[The check](../scripts/check_v4l2_record_priority.py) ran on one C922. Its first run found the fault that
+item 7 fixes. With the two calls, the parts a to f passed ([the results](../evidence/YJ9T-lock-check-on-a-real-camera.md)).
+The record of item 7 ran on the fake only. Chromium is not checked. The entry stays `proposed`: the user decides.
 
 ## Alternatives rejected
 

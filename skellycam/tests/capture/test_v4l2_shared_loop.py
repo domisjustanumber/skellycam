@@ -280,6 +280,26 @@ def test_t_unx_153_manual_focus_through_the_app(monkeypatch):
         assert app.status(cid)["warnings"] == [] and app.state(cid) == "ready"
 
 
+def refused_focus(back):
+    def prepare(system, camera, opens):
+        camera.with_controls(focus=True)
+        # the exposure, auto focus off; then the value fails, and also the way back when `back` is false
+        system.fail("S_EXT_CTRLS", errno.EACCES, camera, skip=2, times=1 if back else 2)
+    return prepare
+
+
+@pytest.mark.parametrize("back, end", [(True, "focus: EACCES. Auto focus can still be on."),
+                                       (False, "focus: EACCES; auto focus is off now.")])
+def test_t_unx_153_the_text_of_a_failed_focus_at_the_open(monkeypatch, back, end):
+    """The text says one thing about auto focus, and it is true."""
+    with v4l2_app(monkeypatch, V4L2AppFactory(prepare=refused_focus(back))) as app:
+        cid = app.factory.camera_ids[0]
+        ready_app_steps(app, [app.config(cid, exposure_mode="MANUAL", exposure=-7, focus=60)])
+        texts = [item["text"] for item in app.status(cid)["warnings"] if item["kind"] == "control_change_failed"]
+        assert texts == [f"Camera {cid}: the focus could not be fixed: {end}"]
+        assert app.factory.systems[cid].cameras[0].controls[abi.CID_FOCUS_AUTO].value == int(back)
+
+
 # ----- USB bandwidth (4.3.10) -----
 
 def keep_the_reservation(system, camera, opens):
