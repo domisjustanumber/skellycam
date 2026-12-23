@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from itertools import permutations
+from multiprocessing.connection import wait
 from pathlib import Path
 
 from skellycam.core.camera.capture import source as capture_source
@@ -393,16 +394,22 @@ def closed_at_the_end(app, files):
                 raise Stopped(f"{len(left)} child processes still run after SIGKILL: {', '.join(left)}")
 
 
+def _runs(child) -> bool:
+    """`is_alive()` alone is not enough: on POSIX it stays True for a child whose exit code another call took, for example
+    psutil (ADR-HQE5). The sentinel shows the end also then. Its pid can belong to another process: it must get no signal."""
+    return child.is_alive() and not wait([child.sentinel], 0)
+
+
 def end_children() -> tuple[list, list]:
     """End each child process that still runs. Gives the names of those that it ended, and of those that still run."""
-    children = [child for child in multiprocessing.active_children() if child.is_alive()]
+    children = [child for child in multiprocessing.active_children() if _runs(child)]
     for end in ("terminate", "kill"):
-        running = [child for child in children if child.is_alive()]
+        running = [child for child in children if _runs(child)]
         for child in running:
             getattr(child, end)()
         for child in running:
             child.join(3.0)
-    left = [child.name for child in children if child.is_alive()]
+    left = [child.name for child in children if _runs(child)]
     return [child.name for child in children if child.name not in left], left
 
 
