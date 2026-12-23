@@ -3995,7 +3995,8 @@ today. The session sends `"on"` from step 5 or from `close_step` (the notice, ab
    and then raises `Stopped` again. `close_step` sends `closing` with the wall time of the send
    ([ADR-P5JT](../decisions/entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md)), and
    the close of the product restores each control of each camera (cap 11.5.3); N3 bounds it at 5 s + 8 s for each
-   camera (9.3). When the close ends, `clean` is true
+   camera (9.3). The caller measures each of its limits, also N3, with its own clock only, and never with the sent time.
+   When the close ends, `clean` is true
    (`_drive`: the close ran to its end), and phase G opens no camera (8.3, `_phase_g`): the close facts decide.
 4. A cause in step 3 or 4 is held to the end of step 4, step 5 sends `"on"`, and the stop applies (item 4 (a) of
    the caller). `control:autofocus` is then in `pending`, so phase G does not open the camera, and it gets
@@ -7834,18 +7835,21 @@ Each item is word for word. An item that names another source came from that sou
   read that waits for the late thread. The fake cannot run at 10 fps (Q1657): a 10 fps mode is below the floor of
   30 fps (U11) ([ADR-KK62](../decisions/entries/KK62-choices-of-the-macos-fake-delivery-lane.md)). The probable
   cause is that the runner delays each timer (timer coalescing). A step of `test.yml` turns this off. Whether the test
-  then passes waits for a macOS CI run. T-CERT-552 failed in its first macOS run, probably with the same cause
+  then passes waits for a macOS CI run. When the step has no effect, the question of KK62 item 3 (what to do with
+  T-CERT-256 on macOS) stays open and waits for an answer of the user. T-CERT-552 failed in its first macOS run,
+  probably with the same cause
   ([ADR-P5JT](../decisions/entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md)).
 - The VA driver rule of the Quick Sync rate rows (3.6.2) off Windows. That the Linux x86_64 wheel of PyAV 19.0.2 lists
   `mjpeg_qsv` and that the macOS wheels list no QSV name come from a string search of the wheels, not from a run
   [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md). Whether the
   FFmpeg of the Linux wheel has `CONFIG_VAAPI` is not known. A `full` report of Linux and of macOS gives the rows.
 - The collect of an ended child (2.1.1) on Linux and macOS: the place of the lookup rests on the [NV] sentence of 9.3
-  about the new parent of an orphan. T-CERT-305 to T-CERT-310 pass there in CI
+  about the new parent of an orphan. T-CERT-305 to T-CERT-310 passed there in the CI run 51391789815
   ([ADR-P5JT](../decisions/entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md)).
-- **Linux CI** ([ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)). Not
-  verified until a CI run [NV]: the collect of `specs/certify.md` 2.1.1 (23.2 there), one browser worker, the test
-  fixes of 58a1ecea7.
+- **Linux CI** ([ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)).
+  Verified on Linux: the collect of 2.1.1 and the test fixes of 58a1ecea7 (run 51391789815 of `test.yml`), and one
+  browser worker (run 50957847735 of `player.yml`). [NV]: on macOS, that `join` waits with no limit after the
+  sentinel (X9DC item 3), and the time of the collect when a driver closes slowly (at most `REAP_LIMIT_S`).
 - The platform key of 2.5 (`camera_checks.current_platform`) on Linux and macOS: the `ID` and `VERSION_ID` of
   `/etc/os-release`, the major version of `platform.mac_ver()`, and `platform.machine()` of a Python under Rosetta 2
   or under the x64 emulation of Windows on Arm, until `host.os.key` of a certify report of that system gives it

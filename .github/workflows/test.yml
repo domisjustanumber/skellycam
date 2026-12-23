@@ -96,8 +96,9 @@ jobs:
       # [ADR-P5JT]: a timed wait of 33 ms ends 44 ms late at p50 on the macOS runner (timer coalescing), so the fakes with
       # a real clock are too slow. This step turns the coalescing off, and prints the value before and after. It never
       # fails the job: a switch that does not work gives a warning. The next step (shard `rest`) shows the effect [NV].
+      # `capture.yml` and `recorder.yml` have the same step; `tools/tests/test_workflows.py` holds its exact text.
       - name: Turn the timer coalescing off (macOS)
-        if: matrix.os == 'macos-15'
+        if: runner.os == 'macOS'
         continue-on-error: true
         shell: bash
         run: |

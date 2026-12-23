@@ -27,9 +27,10 @@
   opposite `github.base_ref` condition. Phase 1 has `-n 4`, or `-n auto` on macOS (Q1613). Phase 2 adds
   `!cancelled()` to the condition of its phase 1 and has no worker option. A broken copy of `test.yml` fails each
   check.
-- The timer coalescing on macOS (ADR-P5JT): each tier of `test.yml` has one step that runs only on `macos-15`, before
-  the timer lateness step and each pytest step. It sets `kern.timer.coalescing_enabled` to 0 and prints the value
-  before and after. A switch that does not work gives a warning and never fails the job.
+- The timer coalescing on macOS (ADR-P5JT): `test.yml`, `capture.yml` and `recorder.yml` have one step with the same
+  text, before the timer lateness step and each pytest step. It runs only on macOS. It sets
+  `kern.timer.coalescing_enabled` to 0 and prints the value before and after. A switch that does not work gives a
+  warning and never fails the job. The check compares the exact text.
 - The type check of the UI test code (Q897): the job `frontend-typecheck` of `frontend-typecheck.yml` also runs
   `npx tsc -p tsconfig.tests.json --noEmit`. `skellycam-ui/tsconfig.tests.json` extends the root
   `tsconfig.json`, includes `src` and excludes nothing, so it checks the test folders that the root
@@ -258,20 +259,33 @@ def check_quick_tier(text: str) -> None:
                                (f"${{{{ !cancelled() && {tier} }}}}", paths, expressions[1], None)], tier
 
 
+# The exact step: ADR-P5JT uses its line with `after '0'` as proof, so each part of the text counts.
+TIMER_STEP = '''      - name: Turn the timer coalescing off (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          key=kern.timer.coalescing_enabled
+          before=$(sysctl -n "$key" 2>&1) || true
+          answer=$(sudo -n sysctl -w "$key=0" 2>&1) || true
+          after=$(sysctl -n "$key" 2>&1) || true
+          echo "$key: before '$before', after '$after' (sysctl: $answer)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$after" != "0" ]; then
+            echo "::warning title=Timer coalescing::$key is not 0, so the timed waits of this job stay late [ADR-P5JT]"
+          fi
+'''
+
+
 def check_timer_step(text: str) -> None:
-    steps = text.split("\n  gate:\n", 1)[0].split("\n      - ")[1:]
-    (at,) = [i for i, step in enumerate(steps) if "kern.timer.coalescing_enabled" in step]
-    step = steps[at]
-    assert all("timer_lateness.py" not in s and "uv run pytest" not in s for s in steps[:at]), "before each timed step"
-    assert re.findall(r"^        if: (.*)$", step, re.MULTILINE) == ["matrix.os == 'macos-15'"]
-    assert "\n        continue-on-error: true\n" in step and "exit 1" not in step
-    assert 'answer=$(sudo -n sysctl -w "$key=0" 2>&1) || true\n' in step
-    assert "before '$before', after '$after'" in step
-    assert 'if [ "$after" != "0" ]; then\n            echo "::warning ' in step
+    assert text.count(TIMER_STEP + "\n") == 1, "the exact step, one time"
+    before, after = text.split(TIMER_STEP)
+    assert "timer_lateness.py" not in before and "run: uv run pytest" not in before, "before each timed step"
+    assert "timer.coalescing_enabled" not in before + after, "no other step sets the value"
 
 
-def test_the_timer_coalescing_is_off_before_the_timed_steps_on_macos() -> None:
-    check_timer_step((WORKFLOWS / "test.yml").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("workflow", ["test.yml", "capture.yml", "recorder.yml"])
+def test_the_timer_coalescing_is_off_before_the_timed_steps_on_macos(workflow: str) -> None:
+    check_timer_step((WORKFLOWS / workflow).read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("workflow", ["test.yml", "player.yml"])
@@ -320,11 +334,15 @@ BROKEN = [
     (check_quick_tier, f"if: ${{{{ !cancelled() && {QUICK_IF} }}}}", f"if: {QUICK_IF}"),
     (check_quick_tier, f"if: {FULL_IF}", f"if: {QUICK_IF}"),
     (check_quick_tier, f"if: {QUICK_IF}", "if: always()"),
-    (check_timer_step, "        if: matrix.os == 'macos-15'\n", ""),
-    (check_timer_step, "        if: matrix.os == 'macos-15'\n        continue-on-error: true\n",
-     "        if: matrix.os == 'macos-15'\n"),
+    (check_timer_step, "        if: runner.os == 'macOS'\n", ""),
+    (check_timer_step, "        if: runner.os == 'macOS'\n        continue-on-error: true\n", "        if: runner.os == 'macOS'\n"),
+    (check_timer_step, "key=kern.timer", "key=xkern.timer"),
+    (check_timer_step, 'after=$(sysctl -n "$key" 2>&1) || true', "after=0"),
     (check_timer_step, 'sysctl -w "$key=0" 2>&1) || true', 'sysctl -w "$key=0" 2>&1)'),
     (check_timer_step, "before '$before', after '$after'", "after '$after'"),
+    (check_timer_step, ' (sysctl: $answer)" | tee -a "$GITHUB_STEP_SUMMARY"', ' (sysctl: $answer)"'),
+    (check_timer_step, "stay late [ADR-P5JT]\"\n", "stay late [ADR-P5JT]\"\n            exit 2\n"),
+    (check_timer_step, "      - name: Run linter (ruff)\n", "      - name: An early test\n        run: uv run pytest tools/tests\n\n      - name: Run linter (ruff)\n"),
 ]
 
 
