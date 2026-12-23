@@ -32,12 +32,10 @@ from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.core.camera.capture.v4l2.source import CLOSE_TRIES_S, _streaming_interfaces
 from skellycam.core.device_detection.usb_bandwidth import alternate_reservations
-from skellycam.tests.capture.camera_guard import KIYO_PRO, port_and_id
+from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, held_by_name, port_and_id
 from skellycam.tests.capture.capture_hardware import first_read_ran
 
 TEST = "T-UNX-142"
-MODELS = {"1bcf:2cd1": "OV9281", "1bcf:2d50": "AR0234", "32e4:5234": "AR0234", "046d:085c": "C922", "046d:0843": "C930e"}
-EXCLUDED = {KIYO_PRO: "Kiyo Pro", "4c4a:4a55": "generic"}  # [37MS 7, 8]: this test never opens them
 LEAST, MOST = 2, 6  # cameras of a set; the parts C and D need 3
 WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")
@@ -49,10 +47,6 @@ LOG_ROWS = 256  # of `frame_log`, 8 s at 30 fps; the dict of the diagnostics mus
 AROUND = 3  # the rows on each side of a damaged or early buffer
 FRAME_KEYS = ("frames", "error_flag_frames", "sequence_gaps", "sequence_lost", "first_frames_dropped", "meta_flagged")
 KERNEL_LINE = re.compile(r"not enough (bandwidth|host controller resources)", re.IGNORECASE)
-
-
-class Refused(Exception):
-    """The run does not start: the cameras or the system are not as the test needs them. No camera was opened."""
 
 
 class Stopped(Exception):
@@ -201,22 +195,26 @@ def _hubs_of(port: str) -> list[str]:
     return [".".join(parts[:count]) for count in range(1, len(parts))]
 
 
-def find_set(system, hub: str | None = None, usb3: bool = False, held_names=()) -> HubSet:
+def _other_half(system, hub: str) -> str | None:
+    """The port of the USB 3 half of a hub from its USB 2 half, and the reverse. None: sysfs does not tell it."""
+    half = f"{system.sys_root}/bus/usb/devices/{hub}/port/peer/device"
+    return os.path.basename(system.realpath(half)) if system.exists(half) else None
+
+
+def find_set(system, hub: str | None = None, usb3: bool = False, held_names=(), usb3_alone: bool = False) -> HubSet:
     """The cameras at speed 480 behind one hub: `hub` (its port), or the hub on a port of the computer with the most of
-    them. `usb3` adds the cameras behind the USB 3 half of the same hub. A camera of `EXCLUDED`, and a camera whose name
-    or model has a part of `held_names`, is never in the set. It reads sysfs and opens no node. Raises `Refused`."""
-    found, unmatched = [], set(held_names)  # (port, USB id, at USB 2 speed, at USB 3 speed, held, the camera)
-    for camera in detect.scan(system, probe=False).cameras:
+    them. `usb3` adds the cameras behind the USB 3 half of the same hub. `usb3_alone` too: the run opens only these, so the
+    set can have fewer cameras at speed 480, and the hub is one with a camera at USB 3 speed. A camera of `EXCLUDED`, and a
+    camera that `held_names` holds, is never in the set. It reads sysfs and opens no node. Raises `Refused`."""
+    found, cameras = [], detect.scan(system, probe=False).cameras
+    by_name = held_by_name(cameras, held_names)  # found: (port, USB id, at USB 2 speed, at USB 3 speed, held, the camera)
+    for camera in cameras:
         port, usb_id = port_and_id(camera)
         if not port:
             continue
         speed = system.read_text(f"{camera.usb_dir}/speed") or "0"
-        names = f"{camera.name}\n{MODELS.get(usb_id) or EXCLUDED.get(usb_id, '')}".lower()
-        matched = {part for part in held_names if part in names}
-        unmatched -= matched
-        found.append((port, usb_id, speed == "480", float(speed) >= 5000, bool(matched) or usb_id in EXCLUDED, camera))
-    if unmatched:
-        raise Refused(f"no camera has the held name {', '.join(sorted(unmatched))}: check SKELLYCAM_HARDWARE_HOLD")
+        held = camera.path in by_name or usb_id in EXCLUDED
+        found.append((port, usb_id, speed == "480", float(speed) >= 5000, held, camera))
     found.sort(key=lambda item: [int(number) for number in re.split(r"[-.]", item[0])])
     behind = {}  # hub -> its cameras of the test at USB 2 speed
     for item in found:
@@ -225,20 +223,25 @@ def find_set(system, hub: str | None = None, usb3: bool = False, held_names=()) 
                 behind.setdefault(above, []).append(item)
     if hub is None:
         roots = {above: items for above, items in behind.items() if "." not in above}
+        if usb3_alone:
+            halves = {_other_half(system, _hubs_of(item[0])[0]) for item in found
+                      if item[3] and not item[4] and _hubs_of(item[0])} - {None}
+            if not halves:
+                raise Refused("no camera of the test is behind the USB 3 half of a hub")
+            roots = {half: roots.get(half, []) for half in sorted(halves)}
         hub = max(roots, key=lambda above: len(roots[above]), default=None)
     chosen = list(behind.get(hub, ()))
     neighbours = {item[0]: _alt_paths(system, item[5]) for item in found
                   if item[2] and hub in _hubs_of(item[0]) and item not in chosen}
-    if not LEAST <= len(chosen) <= MOST:
+    if not usb3_alone and not LEAST <= len(chosen) <= MOST:
         seen = ", ".join(f"{MODELS.get(usb_id) or EXCLUDED.get(usb_id, usb_id)} at {port} (USB {2 if slow else 3 if fast else 1}"
                          f"{', held' if held else ''})" for port, usb_id, slow, fast, held, _ in found)
         raise Refused(f"{LEAST} to {MOST} cameras at speed 480 behind one hub are needed; the hub {hub or '(none)'} has "
                       f"{len(chosen)}. Found: {seen or 'no camera'}")
-    if usb3:
-        half = f"{system.sys_root}/bus/usb/devices/{hub}/port/peer/device"
-        if not system.exists(half):
+    if usb3 or usb3_alone:
+        half = _other_half(system, hub)
+        if half is None:
             raise Refused(f"sysfs does not tell the USB 3 half of the hub {hub}")
-        half = os.path.basename(system.realpath(half))
         fast = [item for item in found if item[3] and half in _hubs_of(item[0]) and not item[4]]
         if not fast:
             raise Refused(f"no camera of the test is behind the USB 3 half {half} of the hub {hub}")
@@ -262,7 +265,7 @@ def set_of_part(system, part: str, hub: str | None = None, usb3: bool = False, h
     at USB 2 speed are then neighbours that stay closed."""
     if part[0] == "F" and not usb3:
         raise Refused(f"{part} needs SKELLYCAM_HUB_USB3=1: it opens the camera behind the USB 3 half of the hub")
-    found = find_set(system, hub, usb3 and part[0] in "BF", held_names)
+    found = find_set(system, hub, usb3 and part[0] == "B", held_names, usb3_alone=part[0] == "F")
     if part[0] != "F":
         return found
     slow = {camera.port: [camera.alt_path] for camera in found.cameras if not camera.usb3}
@@ -680,7 +683,9 @@ class HubRun:
         restore that failed or did not run (ADR-JHK0 rule 8) or a reservation that stays ends the run."""
         self.files.log(f"close: part {self.part} round {self.round}")
         held = {label: self.watch.alt(label) for label in sorted(self.used)}
-        ran = {label for label in held if self._state(label) in ("ready", "too_slow")}
+        # a camera that failed its rate check gave frames, so its controls were set: its restore must have a result too
+        ran = {label for label in held if self._state(label) in ("ready", "too_slow")
+               or self._code(label) in ("rate-high", "rate-low")}
         # its dicts are of this round only: a new group starts with none. `manager.diagnostics()` keeps those of earlier groups
         group, mark = self.app.group_or_none(), time.perf_counter_ns()
         response = self.app.client.delete("/skellycam/camera/group/close/all")

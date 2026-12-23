@@ -24,7 +24,7 @@
      close. The stop is in the results file. The next part does not start until a person clears it there.
    - The app opens a camera only after a check of its USB port and its USB id, just before the open. So the Kiyo Pro stays
      closed also when a person plugs it in during a part. The check is in the tests, not in the product. T-UNX-135, 137
-     and 138 have it too. There, a run opens the Kiyo Pro only when a setting holds its USB id.
+     and 138 have it too. A setting lets T-UNX-135 open the Kiyo Pro, and then only that camera.
    - With four cameras or more, the part C runs six rotations of the order, not each order.
    - The change of two cameras to 60 fps is not in the test. The user must agree to it first.
 3. **Two other slow paths stay as they are**: a call of the close that is slow but does not hang, and a close during an

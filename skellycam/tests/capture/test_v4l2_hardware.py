@@ -10,9 +10,14 @@ the temporary folder of the test). Give a folder outside the repository: a recor
 
 `SKELLYCAM_HARDWARE_CAMERA` (a part of the camera name, or the path of its node) selects the camera; the default is
 the first camera that no other program holds. `SKELLYCAM_HARDWARE_HOLD` (parts of camera names, with commas) names
-cameras that this run must not open. The run can open only the cameras that are plugged in at its start and not held: a
-check of the USB port and the USB id comes just before each open (`camera_guard.py`). The Razer Kiyo Pro stays closed,
-except when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` holds its USB id, `1532:0e05`: that is for its one planned open [37MS 7].
+cameras or models, for example `ov9281`, that this run must not open. A part that matches no camera refuses the run. The
+run can open only the cameras that are plugged in at its start and not held: a check of the USB port and the USB id comes
+just before each open (`camera_guard.py`).
+
+The Razer Kiyo Pro stays closed but for its one planned open [37MS 7]. `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO=1532:0e05` (its USB
+id) is for that open, after all other runs. T-UNX-135 then opens that camera only, at 1280x720 and 30 fps. The other tests
+do not start.
+
 The test changes no setting of a driver, and it saves no frame.
 """
 
@@ -32,20 +37,28 @@ pytestmark = [pytest.mark.camera_hardware,
               pytest.mark.skipif(sys.platform != "linux", reason="the V4L2 source runs on Linux")]
 WANTED = os.environ.get("SKELLYCAM_HARDWARE_CAMERA", "")
 HELD = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWARE_HOLD", "").split(",") if part.strip()]
-KIYO_PRO_ID = os.environ.get("SKELLYCAM_HARDWARE_OPEN_KIYO_PRO", "")
+KIYO_PRO_ID = os.environ.get(camera_guard.KIYO_PRO_SETTING, "")
 RECORD_S = float(os.environ.get("SKELLYCAM_HARDWARE_RECORD_S", "60"))
 RECORD_DIR = os.environ.get("SKELLYCAM_HARDWARE_RECORD_DIR", "")
 MODES = os.environ.get("SKELLYCAM_HARDWARE_MODES", "720p30")
 DRIVER_REASONS = ("no-meta-node", "meta-setup-failed", "no-pts", "pts-one-block", "meta-flagged", "no-fit", "pts-scale")
 
 
-def guarded_app(monkeypatch) -> HardwareApp:
-    """The app with the V4L2 source. It can open only the cameras that `not_held` gives now."""
+def guarded_app(monkeypatch, opens_the_kiyo_pro=False) -> HardwareApp:
+    """The app with the V4L2 source. It can open only the cameras that `not_held` gives now. The test fails before each
+    open when the settings are wrong."""
     from skellycam.core.camera.capture.v4l2 import detect
 
+    try:
+        if not opens_the_kiyo_pro:
+            camera_guard.refuse_the_kiyo_pro(KIYO_PRO_ID)
+        elif KIYO_PRO_ID and WANTED:
+            raise camera_guard.Refused(f"SKELLYCAM_HARDWARE_CAMERA and {camera_guard.KIYO_PRO_SETTING} are both set")
+        system = detect.real_system()
+        allowed = camera_guard.not_held(system, HELD, KIYO_PRO_ID)
+    except camera_guard.Refused as reason:
+        pytest.fail(f"the test does not start, and it opened no camera: {reason}")
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
-    system = detect.real_system()
-    allowed = camera_guard.not_held(system, HELD, KIYO_PRO_ID)
     app = HardwareApp(monkeypatch)
     camera_guard.guard(monkeypatch, app, system, allowed, make=detect.real_system)
     app.held_now = lambda: camera_guard.to_hold(system, allowed)
@@ -64,7 +77,7 @@ def test_t_unx_135_a_real_camera_through_the_app(monkeypatch):
     from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.core.camera.config.image_resolution import ImageResolution
 
-    app = guarded_app(monkeypatch)
+    app = guarded_app(monkeypatch, opens_the_kiyo_pro=True)
     try:
         found = detected(app)
         cameras = [camera for camera in found
@@ -75,6 +88,10 @@ def test_t_unx_135_a_real_camera_through_the_app(monkeypatch):
             pytest.skip(f"no camera with a mode at 30 fps and the name part {WANTED!r}")
         for camera in cameras:
             mode = camera["supported_modes"][0]
+            if KIYO_PRO_ID:  # its one open is at 1280x720 and 30 fps, not at its first mode
+                mode = next((mode for mode in camera["supported_modes"] if (mode["width"], mode["height"]) == (1280, 720)
+                             and 30.0 in mode["framerates"]), None)
+                assert mode is not None, camera["supported_modes"]
             rate = 30.0 if 30.0 in mode["framerates"] else mode["framerates"][0]
             config = CameraConfig(camera_id=camera["camera_id"], camera_index=camera["index"],
                                   camera_name=camera["name"], framerate=rate, exposure_mode="MANUAL", exposure=-7,
