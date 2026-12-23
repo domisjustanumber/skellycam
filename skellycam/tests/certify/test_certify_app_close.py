@@ -702,12 +702,13 @@ def _recorded_job(calls, package):
 
 def test_t_cert_601_no_error_skips_the_kill(monkeypatch):
     """T-CERT-601 (rule 1): a progress message that cannot be read, or a result, or the list of the children raises. The
-    close still kills the main process and clears the run."""
+    close still kills the main process, or finds it dead (it then reads the result), and clears the run."""
     def broken(*args, **options):
         raise ModuleNotFoundError("a damaged message")
-    for package in ("skellycam", "camapp"):
+    for package, lives in (("skellycam", True), ("camapp", True), ("camapp", False)):
         calls = []
         job = _recorded_job(calls, package)
+        job.worker.lives = lives
         monkeypatch.setattr(job.progress_subscription, "get_nowait", broken)
         monkeypatch.setattr(job.result_subscription, "get_nowait", broken)
         monkeypatch.setattr(psutil, "Process", broken)
@@ -715,7 +716,7 @@ def test_t_cert_601_no_error_skips_the_kill(monkeypatch):
         manager = CheckManager(global_kill_flag=flag, job=job, run=CertificationRun(level="quick", seconds_estimate=1),
                                worker_registry=WorkerRegistry(global_kill_flag=flag, worker_mode=WorkerMode.PROCESS))
         manager.shutdown()
-        assert calls == ["main"] and manager.run is None, package
+        assert calls == ["main"] * lives and manager.run is None, (package, lives)
 
 
 @pytest.mark.parametrize("way", ["kill", "end"])
