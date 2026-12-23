@@ -742,7 +742,9 @@ class Session:
         self.begin(names[0])
         damaged = sum(1 for payload in frames if not decodes(payload)) + watch.flagged
         self.done(row(names[0], "fail" if damaged else "pass", "jpeg-damaged" if damaged else None, unit.module,
-                      **dict(jpeg, frames_checked=len(frames) + watch.flagged, frames_damaged=damaged)))
+                      **dict(jpeg, frames_checked=len(frames) + watch.flagged, frames_damaged=damaged,
+                             corrupt_images=diagnostics.get("corrupt_images"),
+                             corrupt_pieces=diagnostics.get("corrupt_pieces"))))
         self.begin(names[1])
         sizes = []
         for payload in frames:

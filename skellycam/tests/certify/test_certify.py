@@ -653,8 +653,10 @@ def test_t_cert_13_settings_stick(monkeypatch, tmp_path, level):
 def test_t_cert_14_native_jpeg(monkeypatch, tmp_path, level):
     """T-CERT-14, 4.4: a fake with cut JPEGs gives `native-jpeg:valid` `fail` `jpeg-damaged`, and its other JPEG
     checks keep their own results; a fake with no DHT passes each JPEG check with `dht_inserted` > 0. The
-    `not-reencoded`, `size` and ring cases run at `full`; quick has only `format` and `valid` (Q902)."""
-    scripts = [good(cut_off_frames=tuple(range(0, 3000, 9))), good(no_dht=True)]
+    `not-reencoded`, `size` and ring cases run at `full`; quick has only `format` and `valid` (Q902). `valid` has the
+    counts of the corrupt images of the source (unix-capture.md 4.6.2)."""
+    scripts = [good(cut_off_frames=tuple(range(0, 3000, 9))),
+               good(no_dht=True, diagnostics=dict(SOURCE_FACTS, corrupt_images=4, corrupt_pieces=2))]
     with capture_app(monkeypatch, scripts) as app:
         devices = app.factory.device_infos()
         report = run_with(app, tmp_path, level=level)
@@ -674,6 +676,8 @@ def test_t_cert_14_native_jpeg(monkeypatch, tmp_path, level):
     for name in jpeg:
         assert checks[f"{no_dht}:native-jpeg:{name}"]["result"] == "pass", checks[f"{no_dht}:native-jpeg:{name}"]
     assert checks[f"{no_dht}:native-jpeg:format"]["numbers"]["dht_inserted"] > 0
+    numbers = checks[f"{no_dht}:native-jpeg:valid"]["numbers"]
+    assert (numbers["corrupt_images"], numbers["corrupt_pieces"]) == (4, 2)
 
 
 def test_t_cert_153_the_quick_plan_leaves_out_the_six_full_checks():

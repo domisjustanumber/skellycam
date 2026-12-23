@@ -16,6 +16,7 @@ from comtypes import COMObject
 
 from skellycam.core.camera.capture.media_foundation import bounded, com, detect
 from skellycam.core.camera.capture.media_foundation.errors import E_FAIL, check, failure, hresult_reason
+from skellycam.core.camera.capture.corrupt import CorruptImages
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.encoder import raw_shape
 from skellycam.core.camera.capture.modes import RAW_FORMATS, choose_mode, mode_fraction
@@ -102,12 +103,17 @@ class MediaFoundationSource:
         self._request = self._mode = self._last_failure = None
         self._times, self._controls, self._failed_calls, self._failed_call = {}, {}, 0, None
         self._frame_log, self._discontinuities, self._zero_bytes = FrameLog(), 0, 0
+        self._corrupt_images = CorruptImages()
         self._restore = ControlRestore("")
         self._ranges, self._format_changes = {}, 0
 
     @property
     def replaced_count(self) -> int:
         return self._place.replaced
+
+    @property
+    def corrupt_images(self) -> CorruptImages:
+        return self._corrupt_images  # unix-capture.md 4.6.2: this source only counts them
 
     # ----- the capture interface (4.1) -----
 
@@ -207,6 +213,7 @@ class MediaFoundationSource:
         data.update(clock="unknown", tstamp_src="unknown", ts_conversion="100ns-units",
                     sample_time_kept=self._sample_time_ok, frames=self._count, sequence_available=False,
                     discontinuity_flags=self._discontinuities, zero_bytes=self._zero_bytes, native_domain="hresult",
+                    corrupt_images=self._corrupt_images.count, corrupt_pieces=self._corrupt_images.pieces,
                     failed_calls=self._failed_calls, call=self._failed_call, id_source="mf-link",
                     format_changes=self._format_changes, **self._times)
         for name, values in dict(self._ranges).items():
@@ -269,6 +276,7 @@ class MediaFoundationSource:
         self._format = request.capture_fourcc
         self._request, self._mode, self._last_failure, self._times, self._controls = request, None, None, {}, {}
         self._frame_log, self._discontinuities, self._zero_bytes = FrameLog(), 0, 0
+        self._corrupt_images = CorruptImages()
         self._restore = ControlRestore(request.camera_id)
         self._ranges, self._format_changes = {}, 0
 
@@ -402,8 +410,12 @@ class MediaFoundationSource:
         if self._format in RAW_FORMATS:  # 13.2: one new array; a frame of the wrong length stays 1-D [3WCA 9]
             shape = raw_shape(self._format, self._mode.width, self._mode.height)
             payload = np.frombuffer(payload, np.uint8)
-            if payload.size == np.prod(shape):
+            whole = payload.size == np.prod(shape)
+            if whole:
                 payload = payload.reshape(shape)
+            self._corrupt_images.add_image(arrival_ns, not whole, False)
+        else:
+            self._corrupt_images.add_frame(arrival_ns, payload)
         return CapturedFrame(payload=payload, format=self._format, arrival_ns=arrival_ns,
                              sample_ns=sample_ns if self._sample_time_ok else NO_SAMPLE_NS,
                              delivered_len=delivered_len, driver_error=False, source_frame_number=number,

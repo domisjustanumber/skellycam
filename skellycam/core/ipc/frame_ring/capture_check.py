@@ -25,16 +25,25 @@ STANDARD_DHT = bytes.fromhex(
 )
 
 
+def has_start_mark(payload: bytes) -> bool:
+    """Rule 1."""
+    return payload[:2] == b"\xff\xd8"
+
+
+def has_end_mark(payload: bytes) -> bool:
+    """Rule 2: the last FF D9 is in the final 4,096 bytes, and only fill bytes come after it."""
+    eoi = payload.rfind(b"\xff\xd9", max(0, len(payload) - EOI_WINDOW))
+    return eoi >= 0 and not payload[eoi + 2:].strip(b"\x00\xff")
+
+
 def check_jpeg(payload: bytes, *, delivered_len: int, driver_error: bool) -> tuple[bytes, int]:
     """Validate one frame at capture (rules 1 to 6 of 5.2). Return the payload and its flags.
 
     The payload is the same object, except after a DHT insertion (the one permitted copy, 5.7).
     """
     flags = FrameFlag.CAPTURE_ERROR if driver_error else FrameFlag(0)
-    n = len(payload)
-    walk = _walk_to_sos(payload) if n == delivered_len and payload[:2] == b"\xff\xd8" else None
-    eoi = payload.rfind(b"\xff\xd9", max(0, n - EOI_WINDOW))
-    if walk is None or eoi < 0 or payload[eoi + 2:].strip(b"\x00\xff"):
+    walk = walk_to_sos(payload) if len(payload) == delivered_len and has_start_mark(payload) else None
+    if walk is None or not has_end_mark(payload):
         return payload, flags | FrameFlag.NO_SOI_EOI
     sos, has_dht = walk
     if flags or has_dht:
@@ -43,7 +52,7 @@ def check_jpeg(payload: bytes, *, delivered_len: int, driver_error: bool) -> tup
     return b"".join((view[:sos], STANDARD_DHT, view[sos:])), flags | FrameFlag.DHT_INSERTED
 
 
-def _walk_to_sos(payload: bytes) -> tuple[int, bool] | None:
+def walk_to_sos(payload: bytes) -> tuple[int, bool] | None:
     """Step through the marker segments from SOI to the first SOS (rule 4).
 
     Return the offset of SOS and whether a DHT segment came before it, or None when a segment does

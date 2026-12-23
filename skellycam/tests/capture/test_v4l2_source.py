@@ -1,5 +1,5 @@
-"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28, 128 to 133 and 153.
-Each system. The fake has a virtual clock; no test opens a camera.
+"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28, 128 to 133, 149 and
+153. Each system. The fake has a virtual clock; no test opens a camera.
 """
 
 import ctypes
@@ -21,7 +21,7 @@ from skellycam.core.camera.capture.v4l2 import abi, detect, source
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
 from skellycam.tests.capture.fake_v4l2 import (
-    DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System, OtherProgram)
+    DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System, OtherProgram, split)
 
 MS = 1_000_000
 EXPOSURE, MENU = abi.CID_EXPOSURE_ABSOLUTE, abi.CID_EXPOSURE_AUTO
@@ -357,6 +357,166 @@ def test_a_stream_that_the_driver_started_again(rig):
     assert all(frame.sample_ns != NO_SAMPLE_NS for frame in frames)
     data = r.source.diagnostics()
     assert (data["first_frames_dropped"], data["sequence_gaps"], data["sample_time_kept"]) == (2, 0, True)
+
+
+# ----- one image in several buffers (4.3.3 step 6) -----
+
+def split_image(r, *cuts, **arguments) -> list[FakeBuffer]:
+    """The next image of the camera in `len(cuts) + 1` buffers."""
+    pieces = split(r.plain(1)[0], *cuts, **arguments)
+    r.next += len(pieces) - 1
+    r.at_ns = pieces[-1].arrival_ns
+    return pieces
+
+
+def give(r, buffers):
+    """The one frame that the source makes of `buffers`; no second frame waits after it."""
+    replaced = r.source.replaced_count
+    r.system.push(r.camera, *buffers)
+    r.system.wait_taken(r.camera)
+    frame = r.source.read_frame(1.0)
+    assert r.source.read_frame(0.05) is None and r.source.replaced_count == replaced
+    return frame
+
+
+def test_t_unx_149_a_split_image_is_one_frame(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    first, *pieces = three = split_image(r, 8, 10)
+    frame = give(r, three)
+    assert (frame.source_frame_number, frame.payload, frame.delivered_len) == (1, first.data, 8)
+    assert (frame.arrival_ns, frame.sample_ns) == (first.arrival_ns, first.stamp_ns)  # the times of the first piece
+    assert (frame.corrupt, frame.driver_error, frame.discontinuity) == (True, False, False)
+    whole = r.take(r.plain(1))[0]
+    assert (whole.source_frame_number, whole.corrupt, whole.discontinuity) == (2, False, False)
+    five = split_image(r, 6, 8, 10, 12, flagged=(1, 3))
+    assert give(r, five).source_frame_number == 3
+    flagged = r.plain(1, flags=abi.BUF_FLAG_ERROR)
+    assert r.take(flagged)[0].corrupt is True
+    assert r.take(r.plain(1))[0].source_frame_number == 5
+    data = r.source.diagnostics()
+    assert (data["frames"], data["corrupt_images"], data["corrupt_pieces"]) == (6, 3, 6)
+    assert (data["sequence_gaps"], data["discontinuity_flags"], data["error_flag_frames"]) == (0, 0, 4)
+    assert data["long_intervals"] == 0
+    rows = data["frame_log"]
+    assert [(row[0], row[5]) for row in rows] == [
+        (0, 3), (1, 1), (1, 0), (1, 2), (2, 3), (3, 1), (3, 0), (3, 0), (3, 0), (3, 2), (4, 3), (5, 3)]
+    assert [row[1:5] for row in rows[1:4]] == [
+        [piece.sequence, piece.stamp_ns // 1000 * 1000, piece.arrival_ns, len(piece.data) * (-1 if index == 1 else 1)]
+        for index, piece in enumerate(three)]
+    images = r.source.corrupt_images
+    now = r.system.now_ns
+    assert images.last_10_s(now)[1] == 3 and [flag for _, flag in images.last_10_s(now)[0]] == [True, True, True]
+
+
+def test_t_unx_149_a_piece_makes_no_interval(rig):
+    """The intervals of `frame_log` go from image to image: the time to the last piece is no interval, and the pieces do
+    not hide a long one."""
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    give(r, split_image(r, 8, 10, step_ns=14 * MS))
+    r.at_ns += 24 * MS  # the next image comes 85 ms after the start of the split one, and 57 ms after its last piece
+    r.take(r.plain(1))
+    assert r.source.diagnostics()["long_intervals"] == 1
+    assert len(r.source._frame_log.differences) == 3
+
+
+def test_t_unx_149_a_gap_at_a_piece_goes_to_the_next_frame(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    first, _, last = split_image(r, 8, 10)  # nodrop=0: the driver drops the middle piece
+    assert give(r, [first, last]).discontinuity is False
+    frames = r.take(r.plain(3))
+    assert [frame.discontinuity for frame in frames] == [True, False, False]
+    data = r.source.diagnostics()
+    assert (data["sequence_gaps"], data["sequence_lost"], data["discontinuity_flags"]) == (1, 1, 1)
+    first, _, last = split_image(r, 8, 10)
+    give(r, [first, last])
+    r.next = 0  # a resume: the gap of before it does not go to a frame after it
+    first, *good = r.plain(3)
+    r.system.push(r.camera, first)
+    assert [frame.discontinuity for frame in r.take(good)] == [False, False]
+
+
+@pytest.mark.parametrize("gap", [False, True])
+@pytest.mark.parametrize("start", ["open", "resume"])
+def test_t_unx_149_the_late_pieces_of_the_first_image(rig, start, gap):
+    """The first image of a start in three buffers: the pieces come 1604 ms after the first one. `gap`: the driver
+    dropped a fourth buffer between them, so the pieces have a gap in `sequence`. It counts nowhere."""
+    r = rig(no_meta())
+    if start == "resume":
+        r.open(first=r.plain(2))
+        give(r, split_image(r, 8, 10)[:1])  # an open image: the resume closes it
+        r.next = 0
+    pieces = split_image(r, 8, 10, 12, step_ns=802 * MS) if gap else split_image(r, 8, 10, step_ns=802 * MS)
+    if gap:
+        del pieces[2]
+    buffers = [*pieces, *r.plain(1)]
+    if start == "open":
+        r.open(first=buffers)
+        frame, number, dropped = r.first, 0, 3
+    else:
+        frame, number, dropped = give(r, buffers), 2, 4
+    assert (frame.source_frame_number, frame.payload, frame.corrupt) == (number, buffers[-1].data, False)
+    assert (frame.discontinuity, frame.driver_error) == (False, False) and frame.sample_ns != NO_SAMPLE_NS
+    data = r.source.diagnostics()
+    assert (data["first_frames_dropped"], data["sequence_gaps"], data["corrupt_pieces"]) == (dropped, 0, 0)
+    assert data["corrupt_images"] == (start == "resume") and len(data["frame_log"]) == number + 1
+
+
+def test_t_unx_149_a_camera_with_no_start_mark(rig, monkeypatch):
+    monkeypatch.setattr(source, "FIRST_FRAME_TIMEOUT_S", 0.2)
+    r = rig(no_meta())
+    buffers = r.plain(10)
+    for buffer in buffers:
+        buffer.data = buffer.data[2:]
+    r.system.push(r.camera, *buffers)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert raised.value.code == "first-frame-timeout" and r.source.diagnostics()["first_frames_dropped"] == 10
+
+
+def test_t_unx_149_the_time_stamps_of_the_camera_with_split_images(rig):
+    """The metadata of the first piece gives the stamp of the image, and a piece takes no stamp of the next image."""
+    r = rig()
+    r.open()
+    r.take(r.frames(60))
+    made = r.frames(3)
+    pieces = split(made[0], 8, 10)
+    for later in made[1:]:
+        later.sequence += 2
+    frames = [give(r, pieces), *r.take(made[1:])]
+    assert all(abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000 for frame in frames)
+
+
+def test_t_unx_149_the_counts_of_the_stamps_have_no_piece(rig):
+    """`pts_frames` and `pts_missing` count frames, also when each piece has metadata (4.3.9 item 2)."""
+    r = rig()
+    r.open()
+    r.take(r.frames(60))
+
+    def counts():
+        data = r.source.diagnostics()
+        return data["pts_frames"], data["pts_missing"], data["pts_out_of_window"]
+    with_stamp, missing, outside = counts()
+    for _ in range(20):
+        whole = r.frames(1)[0]
+        pieces = split(whole, 8, 10, metas=(whole.meta,) * 3)
+        r.next, r.at_ns = r.next + 2, pieces[-1].arrival_ns
+        frame = give(r, pieces)
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000
+    assert counts() == (with_stamp + 20, missing, outside)
+    # the first piece has only the block with the PTS of the frame before, so its frame has no stamp; the later pieces
+    # have the PTS of the image, and they are no frames
+    whole, = r.frames(1)
+    first, = r.system.frames(1, first=whole.sequence, start_ns=whole.stamp_ns, one_block=True)
+    assert give(r, split(whole, 8, 10, metas=(first.meta, whole.meta, whole.meta))).sample_ns == NO_SAMPLE_NS
+    assert counts() == (with_stamp + 20, missing + 1, outside)
+    # a piece still tells the last PTS: the next frame with the same PTS gets no stamp, which would be one frame early
+    r.at_ns += 2 * MS
+    later, = r.frames(1)
+    later.sequence, later.meta, r.next = later.sequence + 2, whole.meta, r.next + 2
+    assert r.take([later])[0].sample_ns == NO_SAMPLE_NS
 
 
 # ----- the time stamp of the camera (4.3.9) -----
@@ -1205,7 +1365,7 @@ def test_t_unx_28_the_diagnostics(rig, arguments, access):
     assert (data["buffers_requested"], data["buffers_granted"], data["id_source"], data["has_serial"]) == (8, 8, "serial", True)
     assert (data["nodes_seen"], data["nodes_skipped_meta"], data["modes_listed"], data["mjpg_sizes"]) == (2, 1, 4, 2)
     assert (data["interval_types"], data["delivered"], data["frames"]) == ("discrete", "jpeg", 101)
-    assert len(data["frame_log"]) == 64 and all(len(row) == 5 for row in data["frame_log"])
+    assert len(data["frame_log"]) == 64 and all(len(row) == 6 for row in data["frame_log"])
     times = {key: data[key] for key in SOURCE_KEYS if key.startswith("t_") and key != "t_close_ms"}
     assert all(isinstance(value, float) and value >= 0 for value in times.values()), times
     assert all(data[key] is None for key in ("tcc", "macos", "subtypes", "drops_reported", "format_changes"))

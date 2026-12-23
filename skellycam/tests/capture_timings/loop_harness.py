@@ -86,6 +86,7 @@ class ScriptSource:
     # windows-capture.md 4.1 (ADR-8ZPD): a push source (its `source_frame_number` counts each delivered frame)
     counts_delivered_frames, takes_focus_gain, retrieve_ns, timing_steps = True, True, None, ()
     priority_record = None  # unix-capture.md 4.13.1: only the V4L2 source has a lock
+    corrupt_images = None  # windows-capture.md 4.1: this source does not count them
 
     def __init__(self, clock, *, read_ns=30 * MS, empty=(), copy_ns=None, bgr=False, diagnostics=None,
                  timing_steps=None, on_read=None, raw=False):

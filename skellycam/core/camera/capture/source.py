@@ -15,6 +15,7 @@ from typing import Protocol, get_protocol_members
 
 import numpy as np
 
+from skellycam.core.camera.capture.corrupt import CorruptImages
 from skellycam.core.camera.capture.failure_codes import default_code
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class CapturedFrame:
     source_frame_number: int
     discontinuity: bool
     sample_source: str | None = None  # the kind of time of `sample_ns`: "camera", "driver"; None: not known
+    corrupt: bool = False  # unix-capture.md 4.3.3 step 6; only the V4L2 source sets it
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,7 @@ class CaptureSource(Protocol):
     # False: another program can change the controls while the camera is open, and the loop warns (unix-capture.md 4.13.1
     # item 8); None: no warning (a source with no such lock, or a device whose streams can share their controls)
     priority_record: bool | None
+    corrupt_images: CorruptImages | None  # unix-capture.md 4.3.3 step 6; None: the source cannot tell
     # The loop writes `timing_set` (a `StepSet`) on a source with `timing_steps`, and the source writes its steps into
     # it (capture-timings.md 5.1). A source that also runs with no loop keeps a class default (`OFF_SET`).
 
@@ -200,7 +203,7 @@ SOURCE_KEYS = (
     "sample_minus_arrival_p50_ms", "sample_minus_arrival_p95_ms", "later_than_arrival", "frame_log",  # D-2
     "frames", "sequence_available", "sequence_gaps", "sequence_lost", "discontinuity_flags", "error_flag_frames",
     "zero_bytes", "drops_reported", "poll_timeouts", "format_changes", "long_intervals",
-    "long_intervals_with_seq_gap",  # D-3
+    "long_intervals_with_seq_gap", "corrupt_images", "corrupt_pieces",  # D-3
     *(f"{c}_{f}" for c in CONTROL_NAMES for f in _CONTROL_FIELDS),
     "exposure_unit", "exposure_native_at_m7", "control_path", "ae_off_ok", "af_off_ok", "ae_back_on_after_s",
     "restore_ok", "restore_failed",  # D-4
@@ -413,8 +416,11 @@ class FrameLog:
         self.period_ns, self.last_arrival_ns, self.long_intervals = period_ns, None, 0  # D-3: over 1.5 periods
 
     def add(self, source_frame_number: int, sequence: int | None, raw_ts_ns: int | None, arrival_ns: int,
-            bytesused: int) -> None:
-        self.rows.append([source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused])
+            bytesused: int, marks: int | None = None, piece: bool = False) -> None:
+        """`piece`: a later buffer of an image (unix-capture.md 4.3.3 step 6): only a row, no interval."""
+        self.rows.append([source_frame_number, sequence, raw_ts_ns, arrival_ns, bytesused, marks])
+        if piece:
+            return
         if self.period_ns and self.last_arrival_ns is not None:
             self.long_intervals += arrival_ns - self.last_arrival_ns > 1.5 * self.period_ns
         self.last_arrival_ns = arrival_ns

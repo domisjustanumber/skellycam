@@ -14,7 +14,8 @@ HRESULT in `OnReadSample` before the close); `after-hang` (the `Set` of gain doe
 (the restore `Set` of gain does not return); `loop-failed` (the close of a camera whose loop failed); `timings`
 (the bracket `camera_sample_copy` of the callback, specs/capture-timings.md 3.1, on a clock that adds 1000 ns at
 each read); `focus-gain` and `focus-fails` (T-CAP-286: focus and gain in auto at the open; in `focus-fails` the
-`Set` of focus at the open gives `E_FAIL`; in `focus-moves` each `Get` of focus in auto gives a value 5 higher).
+`Set` of focus at the open gives `E_FAIL`; in `focus-moves` each `Get` of focus in auto gives a value 5 higher);
+`corrupt` (T-UNX-150: the fourth frame has no end mark and the sixth has no start mark; each other frame is whole).
 """
 
 import ctypes
@@ -24,6 +25,7 @@ import threading
 import time
 
 PAYLOAD = b"\xff\xd8\xff\xfe\x00\x06fake\xff\xd9"  # a stand-in payload, not an image
+WHOLE = b"\xff\xd8\xff\xda\x00\x02fake\xff\xd9"  # "corrupt": a stand-in that passes the check of the marks
 E_FAIL = 0x80004005
 
 
@@ -68,11 +70,12 @@ class Control:
 
 
 class Buffer:
-    def __init__(self):
-        self.data = ctypes.create_string_buffer(PAYLOAD, len(PAYLOAD))
+    def __init__(self, payload=PAYLOAD):
+        self.data = ctypes.create_string_buffer(payload, len(payload))
 
     def Lock(self, data, max_length, length):  # noqa: N802
-        data._obj.value, max_length._obj.value, length._obj.value = ctypes.addressof(self.data), len(PAYLOAD), len(PAYLOAD)
+        data._obj.value, max_length._obj.value, length._obj.value = (
+            ctypes.addressof(self.data), len(self.data), len(self.data))
         return 0
 
     def Unlock(self):  # noqa: N802
@@ -147,6 +150,8 @@ def install(case):
                          moves={6: 5} if case == "focus-moves" else None)
         procamp = Control(calls, "procamp", {9: [12, 1]}, ranges={9: (0, 255, 1, 128, 3)}, log_gets=True)
     reader = {}
+    payloads = iter([WHOLE] * 3 + [WHOLE[:-2], WHOLE, WHOLE[2:]] if case == "corrupt" else [])
+    usual = WHOLE if case == "corrupt" else PAYLOAD
 
     def create_reader(media_source, callback, stage):
         reader["reader"] = Reader(calls, callback, gap_at=6 if case == "gap" else None)
@@ -156,7 +161,7 @@ def install(case):
                  activate_source=lambda activate, stage: Shuts(calls, "shutdown"),
                  query=lambda media_source, kind: {com.IAMCameraControl: camera, com.IAMVideoProcAmp: procamp}.get(kind),
                  create_reader=create_reader, ref=lambda pointer, kind: pointer, release=lambda pointer: None,
-                 own=lambda raw, kind: Buffer(), borrow=lambda raw, kind: raw, get_uint32=lambda attributes, key: 0)
+                 own=lambda raw, kind: Buffer(next(payloads, usual)), borrow=lambda raw, kind: raw, get_uint32=lambda attributes, key: 0)
     for name, value in names.items():
         setattr(com, name, value)
     mf._set_mode = lambda reader_, request: NativeMode(1280, 720, 30, 1, "MJPG")
@@ -215,6 +220,7 @@ def run(case):
     if case == "timings":
         samples = source.timing_set.samples["camera_sample_copy"]
         result["copy_samples"] = [samples.values[i] for i in range(samples.total)]
+    result["numbers"] = [[frame.source_frame_number, frame.corrupt] for frame in frames if frame is not None]
     return dict(frames=sum(frame is not None for frame in frames), diagnostics=source.diagnostics(), calls=calls,
                 **result)
 

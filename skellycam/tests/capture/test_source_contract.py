@@ -29,10 +29,18 @@ def test_each_source_states_each_member():
         assert missing_members(source_class) == [], source_class.__qualname__
 
 
+def test_a_source_that_cannot_see_a_corrupt_image_says_none():
+    """unix-capture.md 4.3.3 step 6: the OpenCV source decodes each image, so it cannot tell. None is not "0"."""
+    from skellycam.core.camera.capture.opencv_source import OpenCVSource
+
+    assert OpenCVSource.corrupt_images is None
+
+
 class Full:
     """A source with each member. Each driver call is logged; the open fails, so that a loop that opens ends."""
     name, searches, takes_focus_gain, counts_delivered_frames, timing_steps, retrieve_ns, priority_record = (
         "fake", False, True, True, (), None, None)
+    corrupt_images = None
     replaced_count = 0
 
     def __init__(self):
@@ -64,7 +72,7 @@ class Full:
         return {}
 
 
-@pytest.mark.parametrize("missing", ["retrieve_ns", "control_ranges", "takes_focus_gain", "priority_record"])
+@pytest.mark.parametrize("missing", ["retrieve_ns", "control_ranges", "takes_focus_gain", "priority_record", "corrupt_images"])
 def test_a_source_that_lacks_a_member_fails_before_each_driver_call(monkeypatch, missing):
     """The loop never gives the member a default: the camera is `failed` at the stage `open`, the reason names the
     member, and the source gets no open, no control set and no close."""

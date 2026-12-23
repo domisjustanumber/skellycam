@@ -1,11 +1,12 @@
-"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141 and T-UNX-146 (specs/unix-capture.md): the V4L2
-source in the shared camera loop, through the app, on the V4L2 fake.
+"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141, T-UNX-146, T-UNX-151 and
+T-UNX-152 (specs/unix-capture.md): the V4L2 source in the shared camera loop, through the app, on the V4L2 fake.
 
 The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
 frame to the fake at its time.
 """
 
 import errno
+import re
 import threading
 import time
 
@@ -14,9 +15,9 @@ import pytest
 from skellycam.core.camera.capture.v4l2 import abi
 from skellycam.tests.capture.capture_session import (
     CaptureApp, RingWatcher, Spies, StateWatcher, capture_logs, digest, product, ready_app_steps, ring_exists, sfn_gaps,
-    stop_line_count, wait_exit)
+    stop_line_count, take_files, take_rows, wait_exit)
 from skellycam.tests.capture.fake_source import FakeScript, synthetic_jpeg, with_comment
-from skellycam.tests.capture.fake_v4l2 import FakeCamera, FakeV4L2System, OtherProgram
+from skellycam.tests.capture.fake_v4l2 import MJPG, FakeCamera, FakeV4L2System, OtherProgram, split
 from skellycam.tests.pace import bound, one_run
 
 pytestmark = pytest.mark.capture_timing
@@ -358,3 +359,189 @@ def test_t_unx_141_the_bus_refuses_one_camera_of_a_group(monkeypatch):
         assert [len(app.factory.opened[camera_id]) for camera_id in (*good, refused)] == [1, 1, 2]
         assert all(app.worker(camera_id) is worker and app.state(camera_id) == "ready"
                    for camera_id, worker in workers.items()), "the retry did not touch the running cameras"
+
+
+# ----- corrupt images (4.3.3 step 6) -----
+
+class FaultFeeder(Feeder):
+    """Image `i` is complete at `i * period_ns + phase_ns` on the clock of the host, so the images of two cameras keep
+    their distance. `faults`: what happens to the next images, None for no fault. `every`: each image with this number
+    is split. `split`: three buffers, the first half a period before the image is complete. `cut`: half an image with the
+    error flag. `lost`: the driver dropped the image (`nodrop=0`)."""
+
+    def __init__(self, system, camera, *, period_ns, every=None, **arguments):
+        self.period_ns, self.every, self.faults = period_ns, every, []
+        super().__init__(system, camera, **arguments)
+
+    def _push(self, buffer):
+        self.stop.wait(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+        self.system.push(self.camera, buffer)
+
+    def _run(self):
+        node, period = self.system.node(self.camera), self.period_ns
+        while not self.stop.is_set():
+            if not node.streaming:
+                self.stop.wait(0.002)
+                continue
+            node.pending.clear()
+            self.system.node(self.camera, meta=True).pending.clear()
+            image, sequence = (time.perf_counter_ns() - self.phase_ns) // period + 2, 0
+            while node.streaming and not self.stop.is_set():
+                fault = self.faults.pop(0) if self.faults else None
+                if self.every is not None and image % self.every == 0:
+                    fault = "split"
+                buffer = self.system.frames(1, first=sequence,
+                                            start_ns=image * period + self.phase_ns - 4_000_000)[0]
+                gray = None if self.gray is None else self.gray(self.camera)
+                buffer.data = with_comment(synthetic_jpeg(WIDTH, HEIGHT, gray), image)
+                half, image = len(buffer.data) // 2, image + 1
+                if fault == "split":
+                    pieces = split(buffer, half, half + 40, step_ns=0)
+                    for piece, early_ns in zip(pieces, (period // 2, period * 9 // 20, 0)):
+                        piece.arrival_ns -= early_ns
+                        self._push(piece)
+                    sequence += 3
+                    continue
+                if fault == "cut":
+                    buffer.data, buffer.flags = buffer.data[:half], buffer.flags | abi.BUF_FLAG_ERROR
+                if fault != "lost":
+                    self._push(buffer)
+                sequence += 1
+
+
+class FaultFactory(V4L2AppFactory):
+    """Cameras at `fps` with a `FaultFeeder`. `phases`: the part of a period that each camera is late. `speeds`: how much
+    faster than its mode each camera is."""
+
+    def __init__(self, fps, phases, speeds=(1.0, 1.0), every=None, warm_up_frames=WARM_UP, **arguments):
+        self.fps, self.phases, self.speeds, self.every = fps, phases, speeds, every
+        super().__init__(count=len(phases), **arguments)
+        self.warm_up_frames = warm_up_frames
+        self.scripts = [FakeScript(modes=((WIDTH, HEIGHT, fps, 1, "MJPG"),)) for _ in phases]
+
+    def system(self):
+        system = super().system()
+        for camera in system.cameras:
+            camera.formats = [(MJPG, [(WIDTH, HEIGHT, [(1, self.fps)])])]
+        return system
+
+    def period_ns(self, index):
+        return round(1e9 / self.fps / self.speeds[index])
+
+    def __call__(self, config):
+        source = super().__call__(config)
+        index, system = self.camera_ids.index(config.camera_id), self.systems[config.camera_id]
+        self.feeders[config.camera_id].stop.set()
+        self.feeders[config.camera_id] = FaultFeeder(
+            system, system.cameras[index], period_ns=self.period_ns(index), every=self.every, gray=self.gray,
+            phase_ns=round(self.phases[index] * self.period_ns(index)))
+        return source
+
+
+def rows_of_a_take(monkeypatch, tmp_path, factory, faults, images):
+    """The rows of two cameras in a take of about `images` images, and for each camera the image of each good row, which
+    the recorded JPEG names. `faults`: the faults of each camera, given after the first 15 images of the take."""
+    with v4l2_app(monkeypatch, factory) as app:
+        ready_app_steps(app)
+        assert app.record_start(tmp_path).status_code == 200
+        time.sleep(15 / factory.fps + 0.5)
+        for camera_id, of_camera in zip(factory.camera_ids, faults):
+            factory.feeders[camera_id].faults = list(of_camera)
+        time.sleep(images / factory.fps)
+        assert app.record_stop().status_code == 200
+        rows = [take_rows(tmp_path, camera_id) for camera_id in factory.camera_ids]
+    assert len(rows[0]) == len(rows[1]) > images
+    shown = []
+    for camera_id, camera_rows in zip(factory.camera_ids, rows):
+        data = take_files(tmp_path)[camera_id][0].read_bytes()
+        missing = missing_rows(camera_rows)
+        shown.append({row.frame: int(re.search(rb"fake frame (\d+)", data[row.byte_offset:row.byte_offset + 64])[1])
+                      for row in camera_rows if row not in missing})
+    return rows, shown
+
+
+def missing_rows(rows):
+    from skellycam.core.take_recorder.sidecar import MISSING
+
+    return [row for row in rows if row.flags & MISSING]
+
+
+def replaced_images(rows):
+    """The images that a newer one replaced in the waiting place: their numbers are in no row."""
+    return rows[-1].source_frame_number - rows[0].source_frame_number + 1 - len(rows)
+
+
+def distances(rows, shown, late):
+    """For each row with a good image of each camera: how many images the first camera is ahead of the second. `late`: a
+    busy machine can be a period late (8.3 ms at 120 fps), and then an image is replaced. Its number tells it, so it does
+    not count here. The first 10 rows do not count: at the start of a take a camera can still catch up."""
+    return [shown[0][a.frame] - shown[1][b.frame] - (a.source_frame_number - b.source_frame_number if late else 0)
+            for a, b in list(zip(*rows))[10:] if a.frame in shown[0] and b.frame in shown[1]]
+
+
+WAIT = [None] * 12
+
+
+@pytest.mark.alone  # Q1584: at 30 fps no image may be 33 ms late in real time
+@pytest.mark.parametrize("phase", [0.3, 0.72])
+@pytest.mark.parametrize("fps", [30, 120])
+def test_t_unx_151_a_corrupt_image_is_one_missing_row(monkeypatch, tmp_path, fps, phase):
+    """A split image, a cut one, two split ones, and a split and a cut one: six corrupt images, and the good rows of
+    the two cameras keep their distance."""
+    faults = ["split", *WAIT, "cut", *WAIT, "split", "split", *WAIT, "split", "cut"]
+    factory = FaultFactory(fps, (0, phase))
+    rows, shown = rows_of_a_take(monkeypatch, tmp_path, factory, (faults, ()), 75)
+    found, missing = distances(rows, shown, late=fps == 120), len(missing_rows(rows[0]))
+    replaced = replaced_images(rows[0]) if fps == 120 else 0
+    assert 6 - replaced <= missing <= 6 and not missing_rows(rows[1]), (missing, replaced, found)
+    assert len(set(found)) == 1, found
+
+
+@pytest.mark.alone  # Q1584: as above
+@pytest.mark.parametrize("fps", [30, 120])
+def test_t_unx_151_a_split_image_of_a_camera_that_is_behind(monkeypatch, tmp_path, fps):
+    """The driver dropped an image of the second camera, so the images of the first one wait. Then the first camera has a
+    split image: its first piece can replace one good image that waits (strict at 30 fps)."""
+    factory = FaultFactory(fps, (0, 0.72))
+    rows, shown = rows_of_a_take(monkeypatch, tmp_path, factory, ([*WAIT, "split"], ["lost"]), 45)
+    found, lost = distances(rows, shown, late=fps == 120), replaced_images(rows[0])
+    behind = found[0] - 1  # the second camera is one image further since its dropped image
+    assert set(found) == {found[0], behind}, found
+    assert len(missing_rows(rows[0])) <= 1 and (lost <= 1 or fps == 120), (lost, found)
+
+
+@pytest.mark.alone  # Q1584: as above
+@pytest.mark.parametrize("fps", [30, 120])
+def test_t_unx_151_an_image_that_the_driver_dropped(monkeypatch, tmp_path, fps):
+    """The known behaviour with `nodrop=0`, not a wish: no row tells the dropped image, and the camera is one row further."""
+    factory = FaultFactory(fps, (0, 0.3))
+    found = distances(*rows_of_a_take(monkeypatch, tmp_path, factory, (["lost"], ()), 30), late=fps == 120)
+    at = found.index(found[-1])
+    assert found == [found[0]] * at + [found[0] + 1] * (len(found) - at) and 0 < at, found
+
+
+@pytest.mark.alone  # Q1584: as above
+@pytest.mark.parametrize("fps", [30, 120])
+def test_t_unx_151_a_camera_that_is_1_percent_fast(monkeypatch, tmp_path, fps):
+    """With no fault, two images of one row can be almost two periods apart (windows-capture.md 5.3). The second camera
+    has the right rate, so it loses an image only when the machine is late. The row after that does not count."""
+    factory = FaultFactory(fps, (0, 0.3), speeds=(1.01, 1.0))
+    rows, _ = rows_of_a_take(monkeypatch, tmp_path, factory, ((), ()), 270)
+    late = {row.frame for before, row in zip(rows[1], rows[1][1:])
+            if row.source_frame_number > before.source_frame_number + 1}
+    apart = [abs(a.arrival_ns - b.arrival_ns) / factory.period_ns(1) for a, b in zip(*rows) if b.frame not in late]
+    assert 1.0 < max(apart) < 2.1, max(apart)
+
+
+@pytest.mark.parametrize("mode", ["MANUAL", "AUTO"])
+def test_t_unx_152_split_images_do_not_make_a_camera_too_fast(monkeypatch, mode):
+    """One image of ten is split, with the warm-up of the product: the start-up check and the opening check pass."""
+    factory = FaultFactory(30, (0,), every=10, warm_up_frames=90, gray=gray_of)
+    with v4l2_app(monkeypatch, factory) as app:
+        app.detect()
+        camera_id = factory.camera_ids[0]
+        assert app.apply([app.config(camera_id, exposure_mode=mode, exposure=-7)]).status_code == 200
+        app.wait_state(camera_id, "ready", "failed", timeout=40)
+        time.sleep(2.5)  # the opening check: 60 frames
+        status = app.status(camera_id)
+        assert status["state"] == "ready", status["failure"]
