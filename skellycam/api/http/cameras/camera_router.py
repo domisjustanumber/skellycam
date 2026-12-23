@@ -128,6 +128,11 @@ class StatsSummary(BaseModel):
     max: float
 
 
+class CorruptImageCount(BaseModel):
+    camera_id: CameraIdString
+    count: int | None  # null: the source of the camera cannot tell
+
+
 class StopRecordingResponse(BaseModel):
     recording_name: str
     recording_path: str
@@ -144,6 +149,8 @@ class StopRecordingResponse(BaseModel):
                                                       "cameras of the interval); not the rate of the take")
     frame_duration_stats: StatsSummary
     inter_camera_grab_range_ms_stats: StatsSummary
+    corrupt_images: list[CorruptImageCount] = Field(default_factory=list, description=(
+        "For each camera, the corrupt images in the recording. Each one is a black frame"))
 
 
 @camera_router.post("/detect", summary="Detect available camera devices")

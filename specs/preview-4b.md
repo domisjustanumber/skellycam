@@ -816,8 +816,9 @@ The UI reads the JSON of the server with the types of one generated file
   The zod schema of the stop response stays. T-PRV-76 checks that each of them equals its generated type.
 - A statistic of the stop response with no data is NaN in the server, and JSON gives it as null (`recorder.md` 8.1
   step 5.5, 8.2): `total_duration_sec`, `mean_framerate`, `mean_inter_camera_sync_ms`, and the five values of
-  `framerate_stats`, `frame_duration_stats` and `inter_camera_grab_range_ms_stats`. The other four fields are never
-  null. The router model `StopRecordingResponse` keeps `float`, so `/openapi.json` does not change. The contract
+  `framerate_stats`, `frame_duration_stats` and `inter_camera_grab_range_ms_stats`. The other fields are never
+  null. The `count` of an item of `corrupt_images` can be null (`recorder.md` 8.2). That field is optional in the contract until the zod
+  schema has it [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). The router model `StopRecordingResponse` keeps `float`, so `/openapi.json` does not change. The contract
   has its own closed `StopRecordingResponse` and `StatsSummary` with `float | None` for these fields, and the zod
   schema accepts null for them only. A missing field or a wrong type is still refused. The dialog "Recording
   Complete!" shows a null value blank: an empty cell of the table, and no value and no unit in the summary line. It

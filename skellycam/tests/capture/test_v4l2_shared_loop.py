@@ -533,6 +533,29 @@ def test_t_unx_151_a_camera_that_is_1_percent_fast(monkeypatch, tmp_path, fps):
     assert 1.0 < max(apart) < 2.1, max(apart)
 
 
+def test_t_rec_61_the_warning_and_the_count_of_a_camera_with_split_images(monkeypatch, tmp_path):
+    """T-REC-61, T-CAP-352: two split images 1.2 s apart give the warning. The start is not refused and names it. The
+    stop answer has the count of the rows: one row for each split image, with a number and times."""
+    factory = FaultFactory(30, (0, 0.3))
+    first, second = factory.camera_ids
+    with v4l2_app(monkeypatch, factory) as app:
+        ready_app_steps(app)
+        assert app.status(first)["warnings"] == []
+        factory.feeders[first].faults = ["split", *WAIT, *WAIT, *WAIT, "split"]
+        app.wait(lambda: app.status(first)["warnings"], "the warning comes")
+        started = app.record_start(tmp_path)
+        assert started.status_code == 200, started.text
+        found = [item for item in started.json()["warnings"] if item["kind"] == "corrupt_images"]
+        assert [item["camera_ids"] for item in found] == [[first]], started.text
+        time.sleep(0.5)
+        factory.feeders[first].faults = ["split", *WAIT, "split", *WAIT, "split"]
+        time.sleep(1.5)
+        summary = app.record_stop().json()[0]
+        missing = missing_rows(take_rows(tmp_path, first))
+    assert summary["corrupt_images"] == [{"camera_id": first, "count": len(missing)}, {"camera_id": second, "count": 0}]
+    assert 1 <= len(missing) <= 3 and all(None not in (row.source_frame_number, row.arrival_ns) for row in missing)
+
+
 @pytest.mark.parametrize("mode", ["MANUAL", "AUTO"])
 def test_t_unx_152_split_images_do_not_make_a_camera_too_fast(monkeypatch, mode):
     """One image of ten is split, with the warm-up of the product: the start-up check and the opening check pass."""

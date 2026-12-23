@@ -10,6 +10,7 @@
   count split images as frames".
 - "Wording should say corrupt rather than damaged as damaged implies something is physically broken."
 - Q68, "yes" to: warn from the second corrupt image within 10 s, the two at least 0.5 s apart.
+- Q71, "yes" to: a record start is never refused; the answer has the warning.
 - Q69, "yes" to: a camera with split images opens, and it is refused as too fast only when that is true.
 
 **These are choices of the agent.** The specs have the full rules: [`specs/windows-capture.md`](../../specs/windows-capture.md)
@@ -24,6 +25,13 @@
 4. **The warning stays until 10 s have no corrupt image.** It needs two images to come and only one to stay. Else it goes off
    when the first image leaves the 10 s, and comes back with the next one.
 5. **A failure clears the warning.** The row then shows the failure only.
+6. **The answer of a record start** has the item of each camera that has the warning. The item is not copied into the items of
+   the recording, because the live state then shows it two times.
+7. **The stop answer** has the field `corrupt_images`, with one count for each camera. The count is null for a source that
+   cannot tell. The camera process publishes the fact `sees_corrupt` for this.
+8. **The field is optional in the contract** until the zod schema of the UI has it. The server always sends it.
+9. **The text of `jpeg-damaged`** says "corrupt" in `skellycam/REASON_CODES.md` and in `certify-templates.toml`: a test keeps the two
+   equal. The code keeps its name, because old reports have it.
 
 ## Reason
 
@@ -39,4 +47,4 @@
 
 ## Evidence
 
-- The tests T-CAP-350, T-CAP-351 and T-REQ-270.
+- The tests T-CAP-350 to T-CAP-352, T-REC-61 and T-REQ-270.

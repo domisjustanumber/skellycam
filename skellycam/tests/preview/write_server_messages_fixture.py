@@ -108,7 +108,8 @@ def _stop_response(**changes) -> dict:
     return {"recording_name": "take é", "recording_path": "recordings/take é", "number_of_cameras": 2,
             "number_of_frames": 100, "total_duration_sec": 10.5, "mean_framerate": 29.97,
             "mean_inter_camera_sync_ms": 2.0, "framerate_stats": stats(30.0), "frame_duration_stats": stats(33.3),
-            "inter_camera_grab_range_ms_stats": stats(2.0), **changes}
+            "inter_camera_grab_range_ms_stats": stats(2.0),
+            "corrupt_images": [{"camera_id": "c1", "count": 3}, {"camera_id": "c2", "count": None}], **changes}
 
 
 def _http_cases(state: dict) -> list:

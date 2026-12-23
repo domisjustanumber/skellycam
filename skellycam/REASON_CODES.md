@@ -55,7 +55,7 @@ item 15 of the FreeMoCap plan of commit `e18cc832` (freemocap ADR-3BJ7). The rul
 | `setting-reverted` | A set value changed back to another value later. | changed a setting back by itself |
 | `no-image-effect` | The image did not change as the set value requires. | a setting did not change the image |
 | `no-native-jpeg` | The frames are not the camera's own JPEG frames, or skellycam encoded frames. | A note for the team: no row. |
-| `jpeg-damaged` | A frame is not a complete JPEG, or its bytes differ from the bytes of the same frame in another place. | sends damaged JPEG frames |
+| `jpeg-damaged` | A frame is not a complete JPEG, or its bytes differ from the bytes of the same frame in another place. | sends corrupt JPEG frames |
 | `jpeg-size-differs` | The JPEG size of a frame is not the size of the mode. | sends frames of the wrong size |
 | `mode-not-granted` | The granted format, size or rate is not the requested one. | did not give the video format that was asked for |
 | `take-not-finished` | The take did not start, or its manifest is not `finished`. | the test recording did not finish |

@@ -354,9 +354,10 @@ class CameraLoop:
         config = self.config
         self.source = self._new_source(config)
         self.rate_verdict = self.source.counts_delivered_frames  # 10.6
-        # `searches`: false for the OpenCV source of Linux and macOS (camera-requests.md 1.7); the endpoint reads it
+        # `searches`: false for the OpenCV source of Linux and macOS (camera-requests.md 1.7); the endpoint reads it.
+        # `sees_corrupt`: false for a source that cannot tell a corrupt image; the stop answer reads it (recorder.md 8.2)
         self.status.update_info(source=self.source.name, searches=self.source.searches,
-                                counts_delivered=self.rate_verdict)
+                                counts_delivered=self.rate_verdict, sees_corrupt=self.source.corrupt_images is not None)
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc))

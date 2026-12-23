@@ -1,11 +1,13 @@
-"""T-CAP-351: the warning `corrupt_images` of a camera (specs/camera-requests.md 1.5): when it comes and
-how long it stays. The loop runs on a virtual clock, with the source of `corrupt_camera.py`."""
+"""T-CAP-351 and T-CAP-352: the warning `corrupt_images` of a camera (specs/camera-requests.md 1.5): when it comes, how long
+it stays, and the answer of a record start. The loop runs on a virtual clock, with the source of `corrupt_camera.py`."""
 
 import pytest
 
 from skellycam.core.camera.capture.corrupt import CorruptImages
 from skellycam.core.camera.capture.source import CaptureFailure
+from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.corrupt_camera import corrupt_loop
+from skellycam.tests.capture.fake_source import FakeScript
 
 MS = 1_000_000
 TEXT = ("The USB connection is corrupting this camera's images. Plug it straight into the computer, or try another cable, "
@@ -155,3 +157,20 @@ def test_t_cap_351_a_source_that_cannot_tell_gives_no_warning(monkeypatch):
     source.corrupt_images = None
     run_until(loop, source, 100)
     assert shown(loop) == []
+
+
+# ----- the answer of a record start -----
+
+def test_t_cap_352_a_record_start_is_not_refused_and_names_the_warning(monkeypatch, tmp_path, caplog):
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        first, second = app.factory.camera_ids
+        statuses = app.group.cameras.orchestrator.camera_statuses
+        statuses[second].set_warning_items([dict(OTHER, camera_ids=[second]), item(second)], "camera_warnings")
+        started = app.record_start(tmp_path)
+        assert started.status_code == 200, started.text
+        assert started.json() == {"started": True, "warnings": [item(second)]}
+        assert app.status(second)["warnings"].count(item(second)) == 1, "one item in the live state, not two"
+        assert app.record_stop().status_code == 200
+        assert item(second) in app.status(second)["warnings"], "a stop does not clear it"
+    assert any(f"Camera {second} sends corrupt images" in record.getMessage() for record in caplog.records)

@@ -151,7 +151,8 @@ class GroupTake:
                           text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
                      for name in auto]
             status.set_warning_items(items)
-            warnings += items
+            # camera-requests.md 1.5 [U Q71]: the camera has this warning now. It refuses no start, and it stays with its owner
+            warnings += items + [item for item in status.warning_items("camera_warnings") if item["kind"] == "corrupt_images"]
         # The take order (group_position) is the order of the request's camera_index (camera-requests.md 8.1)
         self.recording_ids = sorted(statuses, key=lambda camera_id: self.group.configs[camera_id].camera_index)
         self.take_error = None
@@ -201,7 +202,8 @@ class GroupTake:
         except (RuntimeError, TimeoutError) as error:  # each writer started: the take runs on
             logger.warning(f"The record start could not unpause each camera in time ({error}); the take runs on")
         for item in warnings:
-            logger.warning(item["text"])
+            logger.warning(item["text"] if item["kind"] != "corrupt_images" else
+                           f"Camera {item['camera_ids'][0]} sends corrupt images at the start of the recording")
         logger.info(f"Started recording for camera group ID: {self.group.id} with recording name: "
                     f"{recording_info.recording_name}")
         return warnings
@@ -255,7 +257,8 @@ class GroupTake:
                            framerate=config.framerate, capture_format=capture_format,
                            # the recording format has no word for CAMERA; `controls` gives the auto flag of the camera
                            exposure_mode="manual" if config.exposure_mode == "MANUAL" else "auto"),
-            controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")})
+            controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")},
+            sees_corrupt=bool(info.get("sees_corrupt")))
 
     async def _await_writers(self) -> None:
         """Wait, paused, until each live camera of the take started its writer: row 0 is then one agreed group
