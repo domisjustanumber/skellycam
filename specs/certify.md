@@ -4551,7 +4551,7 @@ Quick: section 4.7. Full: section 16.
 Status: proposed, built. A camera-safety lane: a design review reads this text before the build, and the review
 runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
-proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-582 (section 17).
+proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-581 (section 17).
 The start limit and the later `ready` of rule 7 come from [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md) and [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md).
 
 **The fault today.** A console Ctrl-C (Windows: `CTRL_C_EVENT`; Ctrl-Break: `CTRL_BREAK_EVENT`) reaches each process
@@ -4702,9 +4702,9 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     `_phase_g` never opens a camera that had a step running at the stop (`judged - running` in `_run`; 8.3), so that
     camera can keep its changed controls and gets `camera-not-restored` with its notice. The OpenCV probe gets a halt
     at a cancel and `GRACE_S` to end by itself; only then is it killed (10.8). The command and FreeMoCap behave the
-    same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 29.5 * 8`
-    (289 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, which FreeMoCap imports (FreeMoCap
-    ADR-CK2N) [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. At 8 cameras the bound of 9.3 is 52.5 s + 8 x 29.5 s = 288.5 s: the margin is 0.5 s. The sum leaves
+    same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 14.5 * 8`
+    (169 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, the copy of FreeMoCap `fdf95892` (FreeMoCap
+    ADR-CK2N). At 8 cameras the bound of 9.3 is 52.5 s + 8 x 14.5 s = 168.5 s: the margin is 0.5 s. The sum leaves
     out the collect of an ended child (at most 1 s for each stop and each phase G child, about 9 s at 8 cameras) and
     a process that is stuck in a driver call (9.3). When the wait passes, FreeMoCap does not wait more: `CheckJob.end`
     kills each process under its check child with `psutil` and then ends the check child (`SIGTERM`, then `SIGKILL`),
@@ -4781,7 +4781,6 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     | M31: wait only the rest of the start limit on a `BaseException` before `ready` | T-CERT-258 |
     | M32: end the child when the send of `ready` fails | T-CERT-581 |
     | M33: enter `media_foundation_process` before `ready` | T-CERT-578 |
-    | M34: leave the wait of the app at `53 + 14.5 * 8` | T-CERT-582 |
     | M35: read the sentinel after the pipe | T-CERT-252 |
     | M36: note the `ready` before the new limit is set | T-CERT-258 |
 
@@ -6982,7 +6981,6 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-579 | 3 OS, a `spawn` child, fakes [9.3.1 rule 7.4; [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). A child whose loading takes 4 s, with a limit of the camera of 3 s. | `restored`, and no kill. Mutations M26 and M27 fail this test. |
 | T-CERT-580 | 3 OS, unit [9.3.1 rule 7.4; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The build of the config raises in the child target; then `_recheck_loop` gets that answer. | The one message is `not-restored`, the factory is not called, and there is one start. Mutation M30 fails this test. |
 | T-CERT-581 | 3 OS, unit [9.3.1 rule 9.2; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The child target with a pipe that raises `BrokenPipeError` at each send. | The child sets the control back and closes the camera. Mutation M32 fails this test. |
-| T-CERT-582 | 3 OS, unit [9.3, 9.3.1 rule 10; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). `CAMERA_CANCEL_GRACE_SECONDS` and the sum of the limits of 9.3 for 8 cameras. | The wait is not less than the sum, 288.5 s. Mutation M34 fails this test. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:

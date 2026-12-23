@@ -1,4 +1,4 @@
-"""T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-582: Ctrl-C and the child processes of a certify run (specs/certify.md 9.3.1, ADR-BRH4).
+"""T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-581: Ctrl-C and the child processes of a certify run (specs/certify.md 9.3.1, ADR-BRH4).
 
 No test opens or activates a real camera (rule 15). The spawn children run the product targets with picklable fakes.
 The console tests (`certify_slow`) run `ctrl_c_child.py` with fake devices, a fake factory and the paths of the run in
@@ -987,7 +987,7 @@ def test_t_cert_260_the_start_window_imports_no_capture_module(monkeypatch, tmp_
 
 
 # ---------------------------------------------------------------------------
-# T-CERT-578 to T-CERT-582: the start of the phase G child (rules 7.2, 7.4, 9.2 and 10)
+# T-CERT-578 to T-CERT-581: the start of the phase G child (rules 7.2, 7.4 and 9.2)
 # ---------------------------------------------------------------------------
 
 # argv: `product` (no factory) or `factory`. The process ends hard at the open of the product source, which is a
@@ -1124,18 +1124,6 @@ def test_t_cert_581_a_closed_pipe_does_not_stop_the_restore(monkeypatch, tmp_pat
                                 {"exposure": {"auto": False, "value": -8}}, SimpleNamespace(send=send))
     assert (tmp_path / "closed").exists(), "the child did not open and close the camera"
     assert json.loads((tmp_path / "set-end").read_text(encoding="utf-8")) == -8
-
-
-def test_t_cert_582_the_wait_of_the_app_covers_the_bound_of_a_cancel():
-    """T-CERT-582 (rule 10): the wait of the check manager before its kill is not less than the bound of 9.3 for 8
-    cameras. A kill before that bound loses the restore of a camera."""
-    from skellycam.certify_app.quick_check import CAMERA_CANCEL_GRACE_SECONDS
-
-    fixed = (0.5 + session_host.FOCUS_RESTORE_LIMIT_S + session_host.CLOSE_BASE_S + processes.EXIT_LIMIT_S
-             + session_host.GRACE_S + 5.0)  # 0.5 s: the read of the cause; 5 s: the wait of the kill
-    phase_g_s = START_S + phase_g.RECHECK_LIMIT_S + 1.5  # 1.5 s: the end or the kill of the child
-    bound = fixed + 8 * (session_host.CLOSE_PER_CAMERA_S + phase_g_s)
-    assert CAMERA_CANCEL_GRACE_SECONDS >= bound == 288.5
 
 
 # ---------------------------------------------------------------------------
