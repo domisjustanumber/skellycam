@@ -161,6 +161,8 @@ def test_t_cert_28_a_locked_file_and_the_files_of_the_person(monkeypatch, tmp_pa
     marked = recordings / "skellycam-certify-left"
     marked.mkdir()
     (marked / ".skellycam-certify").write_text("", encoding="utf-8")
+    for path in (marked / ".skellycam-certify", marked):  # 9.3.2 rule 7: a folder that changed just now stays
+        os.utime(path, (0, 0))
     held = []
 
     def progress(message):

@@ -47,8 +47,11 @@ H264_FAILURE_CODES = ("timed-out", "crashed", "wrong-output", "software-fallback
 H264_TOTAL_S = float(catalog.H264_TOTAL_SECONDS)  # 3.6.2 [ADR-G01A]: the most time of the H.264 rows
 DRAIN_S = 1.0  # 2.4 [U Q1621]: after the kill of the detection, its pipe gives the last `alive` link (a few ms)
 LOCK_FILE = "certify.lock"  # 9.5: one run at a time, beside the record in the base folder
+LOCK_WAIT_S = 2.0  # 9.5: a run waits this long for the server, which can delete an old work folder (9.3.2 rule 7)
 PROGRESS_GAP_S = 0.1  # 9.6: at most 10 messages each second
 MARKER = ".skellycam-certify"  # 9.5
+WORK_PASSES = 60  # 9.3.2 rule 7: the server tries for one hour
+WORK_QUIET_S = 60.0  # 9.3.2 rule 7: a camera process of a killed run can still write in a folder that changed since then
 QUESTIONS = [{"section": None, "id": "lit-as-usual", "text": "Was the room lit as it is when you record?"},
              {"section": None, "id": "all-cameras", "text": "Were all the cameras that you record with attached?"}]
 QUESTION_FULL = {"section": None, "id": "camera-ok-after",
@@ -363,33 +366,93 @@ def _opencv_devices(backend, devices, seam, stops) -> tuple:
 # The run
 # ---------------------------------------------------------------------------
 
+def _marked(root: Path) -> list[Path]:
+    """The marked work folders. A link to another folder is none: a delete would go into its target."""
+    return [folder for folder in root.glob("skellycam-certify-*")
+            if not folder.is_symlink() and not folder.is_junction() and (folder / MARKER).exists()]
+
+
+def _quiet(folder: Path) -> bool:
+    """Nothing in the folder changed for `WORK_QUIET_S`."""
+    with contextlib.suppress(OSError):
+        return time.time() - max(path.stat().st_mtime for path in [folder, *folder.rglob("*")]) >= WORK_QUIET_S
+    return False
+
+
+def _delete_old(root: Path) -> None:
+    """9.5, 9.3.2 rule 7: delete the quiet marked work folders of `root`. The caller holds the run lock. The marker goes
+    last, so that a later pass finds a folder with a file that did not go."""
+    for old in filter(_quiet, _marked(root)):
+        with contextlib.suppress(OSError):
+            for item in old.iterdir():
+                if item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+                elif item.name != MARKER:
+                    with contextlib.suppress(OSError):  # an open file: the others go
+                        item.unlink()
+            if [item.name for item in old.iterdir()] == [MARKER]:
+                (old / MARKER).unlink()
+                old.rmdir()
+
+
+def delete_old_work_folders(recording_folder, checks_path=None) -> bool:
+    """9.3.2 rule 7: one pass of the server. True: a marked folder is left. It takes the run lock only when it has a folder to
+    delete: a run that starts at that moment waits (`LOCK_WAIT_S`)."""
+    root = Path(recording_folder)
+    if any(map(_quiet, _marked(root))):
+        with contextlib.ExitStack() as stack:
+            if _run_lock(_checks_path(checks_path), stack) is None:
+                _delete_old(root)
+    return bool(_marked(root))
+
+
+def sweep_work_folders(recording_folder) -> None:
+    """9.3.2 rule 7: the passes of the server, until no marked folder is left."""
+    for _ in range(WORK_PASSES):
+        time.sleep(WORK_QUIET_S)
+        if not delete_old_work_folders(recording_folder):
+            return
+
+
+def _checks_path(checks_path) -> Path:
+    if checks_path is None:
+        from skellycam.system.default_paths import get_default_skellycam_base_folder_path
+        checks_path = Path(get_default_skellycam_base_folder_path()) / camera_checks.CHECKS_FILE
+    return Path(checks_path)
+
+
 def _work_folder(recording_folder) -> Path:
     """9.5: a new marked work folder; earlier marked folders of certify go first (the run lock makes them old)."""
     root = Path(recording_folder) if recording_folder is not None else Path(tempfile.gettempdir())
     root.mkdir(parents=True, exist_ok=True)
-    for old in root.glob("skellycam-certify-*"):
-        if (old / MARKER).exists():
-            shutil.rmtree(old, ignore_errors=True)
+    _delete_old(root)
     work = root / f"skellycam-certify-{uuid.uuid4()}"
     work.mkdir()
     (work / MARKER).write_text("", encoding="utf-8")
     return work
 
 
-def _run_lock(checks_path: Path, stack: contextlib.ExitStack) -> str | None:
+def _run_lock(checks_path: Path, stack: contextlib.ExitStack, stops: "_Stops | None" = None) -> str | None:
     """9.5: one run at a time. The lock file is beside the record in the base folder; the OS frees it when the
     process ends. None when the run holds the lock; `cameras-busy` when another run holds it; else the class name
-    of the error of the lock file."""
+    of the error of the lock file. With `stops` it waits `LOCK_WAIT_S` for the lock; `cancelled` after a stop in that wait."""
     from skellycam.core.take_recorder import folder_files
 
     path = checks_path.with_name(LOCK_FILE)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)
-        stack.enter_context(folder_files.take_lock(path, 0.0))
-        return None
-    except TimeoutError:
-        return "cameras-busy"
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                stack.enter_context(folder_files.take_lock(path, 0.0))
+                return None
+            except TimeoutError:
+                if stops is None or time.monotonic() >= deadline:
+                    return "cameras-busy"
+            if stops.cause() is not None:
+                return "cancelled"
+            time.sleep(folder_files.LOCK_RETRY_S)
     except OSError as error:
         return type(error).__name__
 
@@ -793,10 +856,7 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
     start = time.monotonic()
     created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     backend = identity.system_backend()
-    if checks_path is None:
-        from skellycam.system.default_paths import get_default_skellycam_base_folder_path
-        checks_path = Path(get_default_skellycam_base_folder_path()) / camera_checks.CHECKS_FILE
-    checks_path = Path(checks_path)
+    checks_path = _checks_path(checks_path)
     reporter = _Progress(progress, level)
     reporter.send("starting", {})
     stops = _Stops(cancel, abandon)
@@ -808,7 +868,7 @@ def run(level, progress=None, cancel=None, *, cameras=None, recording_folder=Non
     with contextlib.ExitStack() as stack:
         if window is not None:
             stack.enter_context(window.capture())
-        refused = _run_lock(checks_path, stack)
+        refused = _run_lock(checks_path, stack, stops)
         raised = True
         try:
             if refused is None:

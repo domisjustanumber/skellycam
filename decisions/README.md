@@ -83,7 +83,9 @@ These entries wait for a decision of the user. Section is the section or area of
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
-| [5S2D](entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md) | Q1674: the VA driver rule for the 12 rows `system:quick-sync-rate:...` (not `system:quick-sync`, Windows only), where the wheel has `mjpeg_qsv` | `certify` | proposed |
+| [3SRH](entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) | A certify run keeps the restore record of its session cameras on disk; it waits for the user (Q1686) and changes Q1468 | `certify` | proposed |
+| [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
+| [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

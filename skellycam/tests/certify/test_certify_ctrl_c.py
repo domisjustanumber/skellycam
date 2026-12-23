@@ -1,4 +1,4 @@
-"""T-CERT-248 to T-CERT-261: Ctrl-C and the child processes of a certify run (specs/certify.md 9.3.1, ADR-BRH4).
+"""T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-581: Ctrl-C and the child processes of a certify run (specs/certify.md 9.3.1, ADR-BRH4).
 
 No test opens or activates a real camera (rule 15). The spawn children run the product targets with picklable fakes.
 The console tests (`certify_slow`) run `ctrl_c_child.py` with fake devices, a fake factory and the paths of the run in
@@ -43,6 +43,7 @@ BOUNDED = "skellycam.core.camera.capture.bounded"
 RULE_1 = ("_session_child", "_recheck_child", "_opencv_child")
 WAIT_S = 60.0  # the wait of a test for a message of a spawn child
 KINDS = ["ctrl-c", "ctrl-break"] if WINDOWS else ["sigint"]
+START_S = 15.0  # rule 7.4: the start limit of the phase G children of one camera, until `ready`
 CONSOLE_LIMIT_S, LIMIT_S = 240.0, 150.0  # the time limit of a console test, and of each other test
 
 
@@ -403,13 +404,15 @@ class Clock:
 
 
 class Child:
-    """A fake phase G child. `script`: what each wait gives: a message, "end" (the sentinel shows the end), or None
-    (the wait times out and the sentinel shows the child alive). Each wait moves the clock by `step_s`. `wait_end`
-    records its timeout; with `ends` the child ends in it."""
+    """A fake phase G child. `script`: what each wait gives: a message, "end" (the sentinel shows the end),
+    KeyboardInterrupt (the wait raises it), or None (the wait times out and the sentinel shows the child alive). Each
+    wait moves the clock by `step_s`. `wait_end` records its timeout; with `ends` the child ends in it. `late`: the
+    messages that are in the pipe after the kill. "between": the child sends `ready` and ends right after the next read
+    of the pipe."""
 
-    def __init__(self, clock, script, step_s, ends=False):
-        self.clock, self.script, self.step_s, self.ends = clock, list(script), step_s, ends
-        self.pending, self.dead, self.killed, self.end_waits = [], False, False, []
+    def __init__(self, clock, script, step_s, ends=False, late=()):
+        self.clock, self.script, self.step_s, self.ends, self.late = clock, list(script), step_s, ends, late
+        self.pending, self.dead, self.killed, self.end_waits, self.between = [], False, False, [], False
 
     def wait(self, timeout):
         self.clock.now += min(self.step_s, timeout)
@@ -417,10 +420,18 @@ class Child:
             item = self.script.pop(0)
             if item == "end":
                 self.dead = True
+            elif item is KeyboardInterrupt:
+                raise item
+            elif item == "between":
+                self.between = True
             elif item is not None:
                 self.pending.append(item)
 
     def message(self):
+        if self.between:
+            self.between, self.dead = False, True
+            self.pending.append("ready")
+            return None
         return self.pending.pop(0) if self.pending else None
 
     def ended(self):
@@ -432,18 +443,19 @@ class Child:
 
     def kill(self):
         self.killed = True
+        self.pending += self.late
 
     def close(self):
         pass
 
 
-def _loop(scripts, limit_s, step_s=0.5, most=50, ends=False):
+def _loop(scripts, limit_s, step_s=0.5, most=50, ends=False, late=()):
     clock, started = Clock(), []
 
     def start():
         assert len(started) < most, "a new child with no end of the limit"
         assert all(child.dead for child in started), "a new child while the sentinel shows the old one alive"
-        started.append(Child(clock, scripts[min(len(started), len(scripts) - 1)], step_s, ends))
+        started.append(Child(clock, scripts[min(len(started), len(scripts) - 1)], step_s, ends, late))
         return started[-1]
     return phase_g._recheck_loop(start, limit_s, clock), started, clock
 
@@ -463,28 +475,43 @@ class FlagFactory:
 
 
 def test_t_cert_252_phase_g_starts_again_only_after_an_end_with_no_ready(monkeypatch, tmp_path):
-    """T-CERT-252 (rule 7): (a) two ends with no `ready`, then `healthy`; (b) ends with no `ready` up to the limit:
-    `not-restored` at 5 s and at 20 s, no start after it; (c) `ready` then an end: `replug`; (d) `ready`, `restored`;
+    """T-CERT-252 (rule 7): (a) two ends with no `ready`, then `healthy`; (b) ends with no `ready` up to the
+    start limit of 15 s: `not-restored`, after a cancel and after a crash, no start after it; (c) `ready` then an end: `replug`; (d) `ready`, `restored`;
     (e) a wait that times out while the child lives: no second start until the end; (f) the child target sends
     `ready` before the call of the source factory, and a real spawn child sends it while that call blocks; (g) after
     an answer the caller waits 1 s for the end of the child, then kills a child that still lives (it is not a daemon:
-    the exit of the caller would wait for it)."""
+    the exit of the caller would wait for it); (h) the messages that are in the pipe after the kill at a limit:
+    only `ready` gives `replug`, and an answer gives that answer; (i) the limit of the camera (5 s, 20 s) starts at
+    `ready`, also when `ready` comes late; (j) `ready` and the end of the child between the read of the pipe and the read
+    of the sentinel: `replug`, and no second child for the touched camera."""
     state, started, _ = _loop([["end"], ["end"], ["ready", "healthy"]], phase_g.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("healthy", 3)
     for limit in (phase_g.RECHECK_LIMIT_S, phase_g.RECHECK_CRASH_LIMIT_S):
         state, started, clock = _loop([["end"]], limit)
         assert state == "not-restored", (limit, state)
-        assert clock.now == pytest.approx(limit) and len(started) == limit / 0.5, (limit, clock.now, len(started))
+        assert clock.now == pytest.approx(START_S) and len(started) == START_S / 0.5, (limit, clock.now, len(started))
     state, started, _ = _loop([["ready", "end"]], phase_g.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("replug", 1)
     state, started, _ = _loop([["ready", "restored"]], phase_g.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("restored", 1)
     state, started, _ = _loop([[None, None, None, "end"], ["ready", "healthy"]], phase_g.RECHECK_LIMIT_S)
     assert (state, len(started)) == ("healthy", 2)
-    state, started, _ = _loop([[None] * 40], phase_g.RECHECK_LIMIT_S)
-    assert (state, len(started), started[0].killed) == ("not-restored", 1, True)
-    state, started, _ = _loop([["ready"] + [None] * 40], phase_g.RECHECK_LIMIT_S)
-    assert (state, len(started), started[0].killed) == ("replug", 1, True)
+    for limit in (phase_g.RECHECK_LIMIT_S, phase_g.RECHECK_CRASH_LIMIT_S):
+        state, started, clock = _loop([[None] * 80], limit)
+        assert (state, len(started), started[0].killed, clock.now) == ("not-restored", 1, True, START_S), limit
+        state, started, clock = _loop([["ready"] + [None] * 80], limit)
+        assert (state, len(started), started[0].killed, clock.now) == ("replug", 1, True, 0.5 + limit), limit
+        # (i) `ready` at 14.5 s, the answer 0.5 s before the limit of the camera
+        state, started, clock = _loop([[None] * 28 + ["ready"] + [None] * int(limit / 0.5 - 2) + ["healthy"]], limit)
+        assert (state, len(started), started[0].killed) == ("healthy", 1, True), (limit, clock.now)
+        assert clock.now == 14.5 + limit - 0.5, (limit, clock.now)
+    # (h) the child sent `ready` between the last read and the kill: it can have touched the camera
+    for first, late, want in (([], ["ready"], "replug"), ([], ["ready", "restored"], "restored"),
+                              ([], ["not-restored"], "not-restored"), (["ready"], ["restored"], "restored")):
+        state, started, _ = _loop([first + [None] * 80], phase_g.RECHECK_LIMIT_S, late=late)
+        assert (state, len(started), started[0].killed) == (want, 1, True), (first, late)
+    state, started, _ = _loop([["between"], ["ready", "healthy"]], phase_g.RECHECK_LIMIT_S)  # (j)
+    assert (state, len(started)) == ("replug", 1)
     # (g) the answer: a child that lives on is killed after 1 s; a child that ends in that 1 s is not
     for ends in (False, True):
         state, started, _ = _loop([["ready", "healthy"]], phase_g.RECHECK_LIMIT_S, ends=ends)
@@ -772,33 +799,40 @@ class BlockingFactory:
 
 
 def test_t_cert_258_the_wait_at_a_keyboard_interrupt_ends_at_the_limit(monkeypatch):
-    """T-CERT-258 (rule 9.2): a `KeyboardInterrupt` at the `ready` of a real child whose factory then blocks: `_recheck`
-    raises it within the limit and a margin, and calls `kill_tree` exactly one time."""
+    """T-CERT-258 (rule 9.2): a `KeyboardInterrupt` right after the `ready` of a real child whose factory then blocks:
+    `_recheck` waits the limit of the camera from `ready`, raises it within a margin, and calls `kill_tree` exactly one
+    time."""
     unit = a_unit(FakeSourceFactory([good()]).device_infos()[0])
     killed = []
     real_kill = processes.kill_tree
     monkeypatch.setattr(processes, "kill_tree", lambda pid: killed.append(pid) or real_kill(pid))
-    real_message = phase_g._RecheckChild.message
+    real_message, real_wait = phase_g._RecheckChild.message, phase_g._RecheckChild.wait
+    limit_s, margin_s, box = 8.0, 5.0, {}
 
     def message(self):
-        if real_message(self) == "ready":
+        got = real_message(self)
+        if got == "ready":
+            box["ready"] = time.monotonic()
+        return got
+
+    def wait(self, timeout):
+        if "ready" in box:
             raise KeyboardInterrupt
-        return None
+        real_wait(self, timeout)
     monkeypatch.setattr(phase_g._RecheckChild, "message", message)
-    limit_s, margin_s, box = 8.0, 5.0, {}
+    monkeypatch.setattr(phase_g._RecheckChild, "wait", wait)
     before = {p.pid for p in psutil.Process().children(recursive=True)}
 
     def call():
-        t0 = time.monotonic()
         try:
             box["state"] = phase_g._recheck(unit, {"exposure": {"auto": False, "value": -8}}, BlockingFactory(), None,
                                             limit_s)
         except BaseException as error:  # noqa: BLE001 - the test reads it
             box["error"] = error
-        box["seconds"] = time.monotonic() - t0
+        box["seconds"] = time.monotonic() - box.get("ready", float("-inf"))
     thread = threading.Thread(target=call, name="certify recheck test", daemon=True)
     thread.start()
-    thread.join(limit_s + margin_s)
+    thread.join(START_S + limit_s + margin_s)
     if thread.is_alive():  # end the child of this test, so that the thread ends
         for process in psutil.Process().children(recursive=True):
             if process.pid not in before:
@@ -807,7 +841,38 @@ def test_t_cert_258_the_wait_at_a_keyboard_interrupt_ends_at_the_limit(monkeypat
         thread.join(10)
     assert "seconds" in box and box["seconds"] <= limit_s + margin_s, f"no raise in {limit_s + margin_s:g} s: {box}"
     assert isinstance(box.get("error"), KeyboardInterrupt), box
+    assert box["seconds"] >= limit_s - 0.5, f"the child did not get the rest of its limit from `ready`: {box}"
     assert len(killed) == 1, killed
+
+
+@pytest.mark.parametrize("script, rest", [([None, KeyboardInterrupt], START_S - 1.0 + 5.0),
+                                          (["ready", KeyboardInterrupt], 5.5 - 1.0)], ids=["before-ready", "after-ready"])
+def test_t_cert_258_the_rest_of_the_limit_at_a_keyboard_interrupt(script, rest):
+    """T-CERT-258 (rule 9.2), a fake clock, an interrupt at 1 s. Before `ready` the child can still get ready and open
+    the camera, so it gets the rest of the start limit and the limit of the camera; after `ready` at 0.5 s it gets the
+    rest of the limit of the camera. A child that ends in that time is not killed."""
+    clock = Clock()
+    child = Child(clock, script, 0.5, ends=True)
+    with pytest.raises(KeyboardInterrupt):
+        phase_g._recheck_loop(lambda: child, phase_g.RECHECK_LIMIT_S, clock)
+    assert (child.end_waits, child.killed) == ([rest], False)
+
+
+def test_t_cert_258_an_interrupt_at_ready_never_shortens_the_wait():
+    """T-CERT-258 (rule 9.2), a fake clock: an interrupt between the read of a late `ready` (14.5 s) and the new
+    deadline. The child can be in its open, so it gets at least the limit of the camera."""
+    class InterruptedClock(Clock):
+        def __call__(self):
+            if child.pending == [] and child.script == [] and not raised:
+                raised.append(True)
+                raise KeyboardInterrupt
+            return self.now
+
+    raised, clock = [], InterruptedClock()
+    child = Child(clock, [None] * 28 + ["ready"], 0.5, ends=True)
+    with pytest.raises(KeyboardInterrupt):
+        phase_g._recheck_loop(lambda: child, phase_g.RECHECK_LIMIT_S, clock)
+    assert (child.end_waits, child.killed) == ([START_S - 14.5 + phase_g.RECHECK_LIMIT_S], False)
 
 
 def test_t_cert_259_the_opencv_probe_stops_at_a_keyboard_interrupt(monkeypatch):
@@ -919,6 +984,146 @@ def test_t_cert_260_the_start_window_imports_no_capture_module(monkeypatch, tmp_
     assert CHILDREN in new, new
     assert [m for m in new if m.split(".")[0] not in sys.stdlib_module_names
             and m not in ("skellycam.core.certify", CHILDREN)] == [], new
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-578 to T-CERT-581: the start of the phase G child (rules 7.2, 7.4 and 9.2)
+# ---------------------------------------------------------------------------
+
+# argv: `product` (no factory) or `factory`. The process ends hard at the open of the product source, which is a
+# stand-in from `ready` on, as is the start of Media Foundation, or at the factory call: it never opens a camera.
+AT_READY = r"""
+import json, os, sys
+from skellycam.core.certify import children
+product, seen = sys.argv[1] == "product", {"messages": []}
+def done():
+    print(json.dumps(seen), flush=True)
+    os._exit(0)
+class Sender:
+    def send(self, message):
+        seen["messages"].append(message)
+        if message == "ready":
+            seen["ready"] = sorted(sys.modules)
+            if product:
+                folder = "skellycam.core.camera.capture.media_foundation."
+                if folder + "source" not in sys.modules or folder + "com" not in sys.modules:
+                    done()
+                sys.modules[folder + "com"].startup = lambda: None
+                sys.modules[folder + "source"].MediaFoundationSource.open = factory
+def factory(*_):
+    seen["factory"] = sorted(sys.modules)
+    done()
+children._recheck_child(None if product else factory, "no-such-camera", 0, (640, 480, 30.0), {}, Sender())
+done()
+"""
+
+
+@pytest.mark.parametrize("case", ["factory", pytest.param("product", marks=pytest.mark.skipif(
+    not WINDOWS, reason="the product source of phase G is the Media Foundation source"))])
+def test_t_cert_578_the_phase_g_child_loads_before_ready(tmp_path, case):
+    """T-CERT-578 (rule 7.2), a fresh interpreter: at `ready` each module of the re-check is loaded, so the limit of the
+    camera holds no import: no module loads between `ready` and the call of the source factory, or the open of the
+    product source. `product`: the Media Foundation source and its modules are loaded too."""
+    done = subprocess.run([sys.executable, "-c", AT_READY, case], capture_output=True, text=True, timeout=120,
+                          cwd=tmp_path)
+    assert done.returncode == 0, done.stderr[-3000:]
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["messages"] == ["ready"], seen["messages"]
+    camera = "skellycam.core.camera"
+    needed = {"skellycam.core.certify.phase_g", f"{camera}.camera_worker", f"{camera}.config.camera_config"}
+    if case == "product":
+        needed |= {f"{camera}.capture.media_foundation.{name}" for name in ("source", "com", "bounded")}
+    assert needed - set(seen["ready"]) == set(), "`ready` came before the loading"
+    assert sorted(set(seen["factory"]) - set(seen["ready"])) == [], "modules loaded after `ready`"
+
+
+def test_t_cert_578_ready_comes_before_the_media_layer(monkeypatch):
+    """T-CERT-578 (rule 7.2): `ready` comes after the config is built, and before `media_foundation_process` and the
+    source factory: a camera that a child can have touched never looks untouched."""
+    from skellycam.core.camera import camera_worker
+
+    events = []
+    inner = FakeSourceFactory([good()])
+    unit = a_unit(inner.device_infos()[0])
+    real_config = phase_g._config_and_request
+
+    def config_and_request(*args, **kwargs):
+        events.append("config")
+        return real_config(*args, **kwargs)
+
+    @contextlib.contextmanager
+    def media(used):
+        events.append("media")
+        yield
+
+    monkeypatch.setattr(phase_g, "_config_and_request", config_and_request)
+    monkeypatch.setattr(camera_worker, "media_foundation_process", media)
+    monkeypatch.setattr(children, "_ignore_ctrl_c", lambda: None)  # it would change the handlers of the test process
+    children._recheck_child(lambda config: events.append("factory") or inner(config), unit.camera_id, unit.index,
+                            tuple(unit.base), {}, SimpleNamespace(send=events.append))
+    assert events == ["config", "ready", "media", "factory", "healthy"]
+
+
+class SlowLoadFactory:
+    """A picklable fake factory: in the child that unpickles it, the loading of the re-check takes `seconds` more."""
+
+    def __init__(self, seconds):
+        self.seconds, self.inner = seconds, FakeSourceFactory([good()])
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        real = phase_g._config_and_request
+
+        def slow(*args, **kwargs):
+            time.sleep(self.seconds)
+            return real(*args, **kwargs)
+        phase_g._config_and_request = slow
+
+    def __call__(self, config):
+        return self.inner(config)
+
+
+def test_t_cert_579_a_slow_start_still_restores_the_camera(monkeypatch):
+    """T-CERT-579 (rule 7.4), a real spawn child whose loading takes longer (4 s) than the limit of the camera (3 s),
+    as on a slow or loaded machine: `restored`, no kill, and no false `replug`."""
+    factory = SlowLoadFactory(4.0)
+    unit = a_unit(factory.inner.device_infos()[0])
+    killed = []
+    real_kill = processes.kill_tree
+    monkeypatch.setattr(processes, "kill_tree", lambda pid: killed.append(pid) or real_kill(pid))
+    before = {"exposure": {"auto": False, "value": -8}}  # the fake reads -6
+    assert (phase_g._recheck(unit, before, factory, None, 3.0), killed) == ("restored", [])
+
+
+def test_t_cert_580_an_error_before_ready_is_not_restored(monkeypatch):
+    """T-CERT-580 (rule 7.4): an error of the loading is before `ready`, so the child touched no camera. The child
+    answers `not-restored`, not `replug`, and the caller starts no second child."""
+    def broken(*args, **kwargs):
+        raise ValueError("the loading failed")
+
+    calls, events = [], []
+    monkeypatch.setattr(phase_g, "_config_and_request", broken)
+    monkeypatch.setattr(children, "_ignore_ctrl_c", lambda: None)  # it would change the handlers of the test process
+    children._recheck_child(calls.append, "x", 0, (640, 480, 30.0), {}, SimpleNamespace(send=events.append))
+    assert (events, calls) == (["not-restored"], [])
+    state, started, _ = _loop([events], phase_g.RECHECK_LIMIT_S)
+    assert (state, len(started)) == ("not-restored", 1)
+
+
+def test_t_cert_581_a_closed_pipe_does_not_stop_the_restore(monkeypatch, tmp_path):
+    """T-CERT-581 (rule 9.2): after a second Ctrl-C the caller closed its end of the pipe while the child was still
+    loading: the send of `ready` fails, and the child still sets the control back and closes the camera."""
+    def send(message):
+        raise BrokenPipeError
+
+    factory = SlowSetFactory(tmp_path)
+    unit = a_unit(factory.inner.device_infos()[0])
+    monkeypatch.setattr(children, "_ignore_ctrl_c", lambda: None)  # it would change the handlers of the test process
+    with contextlib.suppress(OSError):  # the answer has no reader
+        children._recheck_child(factory, unit.camera_id, unit.index, tuple(unit.base),
+                                {"exposure": {"auto": False, "value": -8}}, SimpleNamespace(send=send))
+    assert (tmp_path / "closed").exists(), "the child did not open and close the camera"
+    assert json.loads((tmp_path / "set-end").read_text(encoding="utf-8")) == -8
 
 
 # ---------------------------------------------------------------------------

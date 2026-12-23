@@ -224,6 +224,8 @@ def test_review2_n11_the_next_run_deletes_a_left_work_folder(monkeypatch, tmp_pa
     left = tmp_path / "recordings" / "skellycam-certify-left"
     left.mkdir(parents=True)
     (left / ".skellycam-certify").write_text("", encoding="utf-8")
+    for path in (left / ".skellycam-certify", left):  # 9.3.2 rule 7: a folder that changed just now stays
+        os.utime(path, (0, 0))
     mine = tmp_path / "recordings" / "skellycam-certify-mine"
     mine.mkdir()
     with capture_app(monkeypatch, [good()]) as app:

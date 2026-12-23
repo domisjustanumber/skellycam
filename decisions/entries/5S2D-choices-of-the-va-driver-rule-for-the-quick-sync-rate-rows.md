@@ -1,7 +1,10 @@
 # 5S2D — Choices of the VA driver rule for the Quick Sync rate rows
 
-**Status:** proposed, 2026-12-22 (agent, lane "Quick Sync rate VA rule": the build of item 5 of
-[ADR-7KYE](7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md), Q1674).
+**Status:** absorbed into
+[`specs/certify.md#362-the-check-catalogue-for-each-level`](../../specs/certify.md#362-the-check-catalogue-for-each-level),
+[`specs/certify.md#15-reason-codes-proposed-skellycamreason_codesmd-a`](../../specs/certify.md#15-reason-codes-proposed-skellycamreason_codesmd-a),
+[`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code),
+2026-12-23 (commit to dom/recheck-ready-after-load; was accepted, 2026-12-23 (user, Q1685)).
 
 ## Decision
 

@@ -344,6 +344,7 @@ class CameraLoop:
         self.rate_verdict = self.source.counts_delivered_frames  # 10.6
         # `searches`: false for the OpenCV source of Linux and macOS (camera-requests.md 1.7); the endpoint reads it
         self.status.update_info(source=self.source.name, searches=self.source.searches)
+        self._check_deadline_of_start(deadline)  # certify.md 9.3.2 rule 4: no open after a stop that came in the start
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc))

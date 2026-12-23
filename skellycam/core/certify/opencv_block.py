@@ -48,7 +48,11 @@ def opencv_in_child(factory, camera_id, index, base, kind, backend, sender, halt
         except (OSError, EOFError):  # the caller closed its end or died: an error here is a halt too
             return True
     config, request = phase_g._config_and_request(camera_id, index, base, capture_fourcc="MJPG")
-    opencv_rate.measure(factory(config), request, kind, backend, sender.send, should_stop=halted)
+
+    def send(message):
+        with contextlib.suppress(OSError):  # 9.3.2 rule 5: a dead caller must not skip the restore; `halted` ends the probe
+            sender.send(message)
+    opencv_rate.measure(factory(config), request, kind, backend, send, should_stop=halted)
 
 
 class _ChildProbe:

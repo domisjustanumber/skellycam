@@ -177,3 +177,8 @@ def certify_app() -> CertifyApp:
         wedged_cameras=_wedged_cameras, unchecked_cameras=_unchecked_cameras, cameras_checked=_cameras_checked,
         log_queue=_log_queue, reviewed_rows=(),
         lock_condition=_camera_detected, platform_key=_platform_key)  # 22.5 item 2 [U Q1597]: the default lock
+
+
+def sweep_work_folders(recording_folder) -> None:
+    from skellycam.core.certify.run import sweep_work_folders as sweep
+    sweep(recording_folder)
