@@ -1,0 +1,174 @@
+# The expected results of T-REC-37, written by hand from specs/recorder.md section 12.3 [review S9]. They are not taken
+# from a run. The first row that matches applies. `*` matches any text. A row that applies to no test is a failure: the
+# rows with "pass" thus find a passing test that goes from the suite. A test with no row must pass.
+# When the pin of the suite in pyproject.toml changes, this list changes in the same commit.
+
+[[result]]
+test = "test_sft_705_names_and_layout[file_of_another_take]"
+outcome = "pass"
+reason = "the writer refuses a folder that holds another take, and writes nothing"
+
+[[result]]
+test = "test_sft_711_camera_file[four_rotations]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_711_camera_file[rate_30000_1001]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_711_camera_file[rate_1001_1]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[mjpeg_source]"
+outcome = "pass"
+reason = "5a writes the JPEG bytes of the camera with no change"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[h264_request]"
+outcome = "pass"
+reason = "the writer refuses an H264 request"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[no_dht]"
+outcome = "pass"
+reason = "the capture check adds the standard DHT"
+
+[[result]]
+test = "test_sft_730_lock_form"
+outcome = "pass"
+reason = "5a does not replace the manifest while another process holds the lock"
+
+[[result]]
+test = "test_sft_771_missing_rows_and_placeholder"
+outcome = "pass"
+reason = "5a writes the `missing` rows and the placeholder"
+
+[[result]]
+test = "test_sft_780_kind_of_each_row"
+outcome = "pass"
+reason = "the flags of each row give the kind of `sample_ns`"
+
+[[result]]
+test = "test_sft_700_text_integers_json_ids_crcs"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_705_names_and_layout[plain]"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_705_names_and_layout[labels_of_7]"
+outcome = "fail"
+reason = "remembered keys; 5a makes keys from camera_id [C3] (5d)"
+
+[[result]]
+test = "test_sft_705_names_and_layout[labels_of_8]"
+outcome = "fail"
+reason = "remembered keys; 5a makes keys from camera_id [C3] (5d)"
+
+[[result]]
+test = "test_sft_705_names_and_layout[camera_key_0]"
+outcome = "fail"
+reason = "a conversion writer; skellycam's converter is phase 6"
+
+[[result]]
+test = "test_sft_708_manifest"
+outcome = "fail"
+reason = "it records audio (5b); add_warning has no call in 5a"
+
+[[result]]
+test = "test_sft_711_camera_file[two_cameras]"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[raw_source]"
+outcome = "fail"
+reason = "raw YUYV input; the recorder takes JPEG only (3b encodes in the loop)"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[raw_source_nv12]"
+outcome = "fail"
+reason = "raw NV12 input; the recorder takes JPEG only (3b encodes in the loop)"
+
+[[result]]
+test = "test_sft_715_common_csv_rules[mono_as_g1]"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_715_common_csv_rules[stereo_as_g2]"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_717_filled_bit_provisional"
+outcome = "skip"
+reason = "provisional in the format"
+
+[[result]]
+test = "test_sft_720_*"
+outcome = "fail"
+reason = "audio (5b)"
+
+[[result]]
+test = "test_sft_721_*"
+outcome = "fail"
+reason = "audio (5b)"
+
+[[result]]
+test = "test_sft_722_*"
+outcome = "fail"
+reason = "audio (5b)"
+
+[[result]]
+test = "test_sft_725_linux_macos_provisional"
+outcome = "skip"
+reason = "provisional in the format"
+
+[[result]]
+test = "test_sft_726_fit"
+outcome = "fail"
+reason = "audio and fit lines (5b)"
+
+[[result]]
+test = "test_sft_730_whole_files_and_live_files"
+outcome = "fail"
+reason = "audio (5b) and repair_take (5c)"
+
+[[result]]
+test = "test_sft_730_fsync_provisional"
+outcome = "skip"
+reason = "provisional in the format"
+
+[[result]]
+test = "test_sft_733_camera_file_provisional[*]"
+outcome = "skip"
+reason = "provisional in the format"
+
+[[result]]
+test = "test_sft_735_capture_info_json"
+outcome = "fail"
+reason = "audio (5b)"
+
+[[result]]
+test = "test_sft_766_writer_part"
+outcome = "fail"
+reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_780_repair"
+outcome = "fail"
+reason = "repair_take (5c)"
+
+[[result]]
+test = "test_sft_742_golden_part[*]"
+outcome = "skip"
+reason = "freemocap writes the annotated videos"

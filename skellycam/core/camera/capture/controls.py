@@ -1,7 +1,7 @@
 """The pure rules of focus and gain of the camera loop (specs/windows-capture.md 11.5, ADR-8ZPD). No state."""
 import logging
 
-from skellycam.core.camera.capture.source import ControlSetting
+from skellycam.core.camera.capture.source import AUTO_FOCUS_IS_OFF, ControlSetting
 from skellycam.core.camera.config.camera_config import CameraConfig
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,8 @@ def control_failed_text(camera_id: str, name: str, setting: ControlSetting, reas
     if setting.auto:
         return f"Camera {camera_id}: auto {name} could not be turned on: {reason}."
     if name == "focus":
-        return f"Camera {camera_id}: the focus could not be fixed: {reason}. Auto focus can still be on."
+        still_on = "" if AUTO_FOCUS_IS_OFF in reason else " Auto focus can still be on."
+        return f"Camera {camera_id}: the focus could not be fixed: {reason}.{still_on}"
     return f"Camera {camera_id}: the gain could not be set: {reason}."
 
 

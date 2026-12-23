@@ -20,7 +20,7 @@ if sys.platform == "win32":
 else:
     import fcntl
 
-FORMAT_VERSION, FORMAT_PRERELEASE = "2.0", 1  # SFF-707, SFF-710
+FORMAT_VERSION = "2.0.0-alpha.1"  # SFF-707, SFF-710
 FORMAT_FIELD = "skellyspecs"  # the first member of each JSON file and the first header key of a sidecar (SFF-702, SFF-742)
 LOCK_NAME, MANIFEST_NAME, MEDIA = ".processing.lock", "recording_manifest.json", "synchronized_videos"
 LOCK_RETRY_S = 0.05
@@ -210,8 +210,7 @@ def capture_info(take) -> dict:
             "requested": {k: requested.get(k) for k in REQUESTED},
             "controls": controls, "exposure_step": None,
         }
-    return {FORMAT_FIELD: "capture_info", "format_version": FORMAT_VERSION,
-            "format_prerelease": FORMAT_PRERELEASE, "writer": take.writer, "take_uuid": take.take_uuid,
+    return {FORMAT_FIELD: "capture_info", "format_version": FORMAT_VERSION, "writer": take.writer, "take_uuid": take.take_uuid,
             "camera_configs": configs, "audio": None}
 
 
@@ -263,8 +262,7 @@ def manifest(take, existing, *, state, info_sha, warnings, summary_value) -> dic
     summary_value["processing_runs"] = old_summary.get("processing_runs") or []
     calibration = {c.get("camera_key"): c.get("calibration_camera") for c in existing.get("cameras", [])}
     value = {
-        FORMAT_FIELD: "recording_manifest", "format_version": FORMAT_VERSION,
-        "format_prerelease": FORMAT_PRERELEASE, "writer": take.writer, "take_uuid": take.take_uuid,
+        FORMAT_FIELD: "recording_manifest", "format_version": FORMAT_VERSION, "writer": take.writer, "take_uuid": take.take_uuid,
         "recording_name": take.rec, "purpose": "motion_capture", "state": state,
         "cameras": [{"camera_key": f.key, "camera_label": f.label, "group_position": f.position,
                      "video": f.video, "timing": f.timing, "calibration_camera": calibration.get(f.key)}

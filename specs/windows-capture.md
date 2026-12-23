@@ -1828,7 +1828,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    of `_start_up`). Thus a camera that rounds focus at an open does not show "Focus not set" at each open. A live
    change needs the equal value, as a live exposure change (U14) [AP5N 16]. The camera process writes the item `control_change_failed` with the control `focus` into
    `camera_warnings` ([`camera-requests.md`](camera-requests.md) 1.5): `Camera a1b2: the focus could not be fixed: <reason>. Auto
-   focus can still be on.` The item clears at the next open and at the next focus change that succeeds. A
+   focus can still be on.` The last sentence is not there when the reason says "auto focus is off now" (Linux only,
+   [`unix-capture.md`](unix-capture.md) A-17). The item clears at the next open and at the next focus change that succeeds. A
    record start then gives `auto_control` for focus (11.3, D37). Reason: the camera does not need the focus to
    deliver frames, and D37 already tells a take that a control is in auto. A failure that stops the open would
    close the camera at each open, and each retry adds a stream start on a camera that can wedge (the Kiyo Pro
@@ -2376,7 +2377,7 @@ and each set forces auto exposure.
   `certify-focus` (the two files of the focus step), `certify`, `capture` (with `skellycam/tests/preview`) and
   `rest`. The shard `rest` takes each test file that no other shard names. Each test file is in exactly one shard
   (`tools/tests/test_workflows.py`). The pace step runs on a pull request into `main` or `development` and by hand.
-  It does not run on a push. The shard `rest` checks out skellyspecs for T-REC-37.
+  It does not run on a push. The shard `rest` and the quick tier get skellyspecs for T-REC-37.
 - The time limits [ADR-9NRJ](../decisions/entries/9NRJ-time-limits-of-the-quick-tests-and-the-ci-jobs.md): `test.yml` sets `SKELLYCAM_QUICK_LIMIT_S` to 30. A test
   with no slow marker that takes longer fails the run (`skellycam/tests/conftest.py`). The slow markers are those
   that the quick set leaves out. Each test job has a time limit of 25 minutes.

@@ -22,8 +22,8 @@ from skellycam.core.camera.capture.corrupt import CorruptImages, ImageJoin, Part
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.modes import choose_mode, mode_fraction, rates_equal
 from skellycam.core.camera.capture.source import (
-    FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace, ControlRestore,
-    ControlSetting, ControlState, ControlValue, FrameLog, OpenedMode, empty_diagnostics)
+    AUTO_FOCUS_IS_OFF, FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace,
+    ControlRestore, ControlSetting, ControlState, ControlValue, FrameLog, OpenedMode, empty_diagnostics)
 from skellycam.core.camera.capture.v4l2 import abi, detect, errors
 from skellycam.core.camera.capture.v4l2.device import OPEN_FLAGS, POLLERR, POLLHUP, POLLIN, POLLNVAL, ioctl
 from skellycam.core.camera.capture.v4l2.stamps import Stamps
@@ -136,7 +136,7 @@ class V4L2Source:
         return self._place.take(timeout_s)
 
     def set_controls(self, changes: dict[str, ControlSetting]) -> ControlState:
-        """Set each change, then read every control back, in one bounded call (4.3.5)."""
+        """Set each change, then read every control back, in one bounded call (4.3.5). A change can be two ioctls."""
         if self._hung:
             raise CaptureFailure("set controls", "an earlier call did not return", hung=True)
         with self._lock:
@@ -716,12 +716,26 @@ class V4L2Source:
         given = {name for name, setting in changes.items() if setting.value is not None}
         changes = {name: setting if name in given else ControlSetting(setting.auto, found[name][0].value)
                    for name, setting in changes.items()}
-        sets = {name: self._pairs(name, setting, name in given, found[name][1], clamp)
+        sets = {name: self._calls(name, setting, name in given, found[name][1], clamp)
                 for name, setting in changes.items()}
-        self._restore.changed(changes)
-        for name, (pairs, _) in sets.items():
-            if pairs:
-                self._set(video, name, pairs)
+        # a focus set of two calls: the restore record holds the state after each call before that call, so a kill of the
+        # process between the two leaves a camera that the next open knows (4.7)
+        between = "focus" in sets and len(sets["focus"][0]) == 2 and found["focus"][1]["auto_native"] != 0
+        focus = found["focus"][0].value if between else None
+        self._restore.changed({**changes, "focus": ControlSetting(False, focus)} if between else changes)
+        for name, (calls, _) in sets.items():
+            for number, pairs in enumerate(calls):
+                if name == "focus" and number and between:
+                    now = self._get(video, abi.CID_FOCUS_ABSOLUTE)  # auto focus can have moved the lens since the read
+                    focus = focus if now is None else now
+                    self._restore.after_set({"focus": ControlValue(True, False, focus)})
+                    self._restore.changed(changes)
+                try:
+                    self._set(video, name, pairs)
+                except CaptureFailure as failure:
+                    if name == "focus" and number and not clamp:  # the restore: auto focus was off before the open
+                        self._auto_focus_back(video, found[name][1]["auto_native"], focus, failure)
+                    raise
         read = self._read_all(video)
         for name, (_, sent) in sets.items():
             facts = read[name][1]
@@ -733,16 +747,32 @@ class V4L2Source:
         self._controls = read
         return state
 
-    def _pairs(self, name: str, setting: ControlSetting, given: bool, facts: dict, clamp: bool = False):
-        """(the (id, value) pairs of one change, the native value that it sends or None). No ioctl: a value outside
-        the range raises before any set."""
+    def _auto_focus_back(self, video, before: int | None, focus: int | None, failure: CaptureFailure) -> None:
+        """The focus value failed (`failure`) after auto focus went off: auto focus goes back to `before` (A-17). When it
+        cannot, the reason of the failure says it. No call after a hang or an unplug."""
+        if failure.hung or getattr(failure, "native_code", None) == errno.ENODEV or before == 0:
+            return
+        try:
+            if before is not None:
+                self._restore.changed({"focus": ControlSetting(True, focus)})  # a kill after this set (4.7)
+                self._set(video, "focus", [(abi.CID_FOCUS_AUTO, before)])
+                return
+        except CaptureFailure as second:
+            if second.hung:
+                raise
+        failure.reason += f"; {AUTO_FOCUS_IS_OFF}"
+
+    def _calls(self, name: str, setting: ControlSetting, given: bool, facts: dict, clamp: bool = False):
+        """(the calls of one change, the native value that they send or None). A call is a list of (id, value) pairs.
+        uvcvideo sends the controls of one call in its own order, and it checks a value against its auto control (A-17).
+        No ioctl here: a value outside the range raises before any set."""
         value_id, auto_id = CONTROLS[name]
         query, auto_listed = facts["query"], facts["auto_listed"]
         refused = None
         if setting.auto:
             if not auto_listed:
                 refused = "the camera has no auto control"
-            pairs, sent = [(auto_id, self._menu_auto if name == "exposure" else 1)], None
+            calls, sent = [[(auto_id, self._menu_auto if name == "exposure" else 1)]], None
         elif name == "exposure":
             sent, menu = exposure_units.to_native(setting.value, query.minimum, query.maximum, query.step), abi.EXPOSURE_MANUAL
             before = self._before_exposure if clamp else None
@@ -751,9 +781,11 @@ class V4L2Source:
                 # record of 4.7.1 is in log2 seconds only; when it differs from the value of this open, it is used
                 sent = min(max(before[0], query.minimum), query.maximum)
                 menu = before[1] if before[1] is not None and before[1] not in AUTO_MENU_ITEMS else menu
-            pairs = ([(auto_id, menu)] if auto_listed else []) + [(value_id, sent)]  # the menu first
+            calls = [([(auto_id, abi.EXPOSURE_MANUAL)] if auto_listed else []) + [(value_id, sent)]]  # the menu first
+            if auto_listed and menu != abi.EXPOSURE_MANUAL:
+                calls.append([(auto_id, menu)])  # the driver takes a value only with the menu item MANUAL
         else:
-            pairs, sent = ([(auto_id, 0)] if auto_listed else []), None
+            calls, sent = ([[(auto_id, 0)]] if auto_listed else []), None
             if given:
                 value = setting.value
                 if not query.minimum <= value <= query.maximum:
@@ -763,12 +795,16 @@ class V4L2Source:
                                        f"the open is outside the range of the camera; the restore sets {value}")
                     else:
                         refused = f"{value} is outside the range {query.minimum} to {query.maximum}"
-                pairs, sent = pairs + [(value_id, value)], value
+                sent = value
+                if name == "focus" or not calls:
+                    calls.append([(value_id, value)])  # auto focus off in its own call: the driver sends the value first
+                else:
+                    calls[0].append((value_id, value))
         if sent is not None and query.flags & abi.CTRL_FLAG_INACTIVE and not auto_listed:
             refused = "the control is inactive"
         if refused is not None:
             raise CaptureFailure("set controls", f"{name}: {refused}", code="control-failed")
-        return pairs, sent
+        return calls, sent
 
     # ----- USB bandwidth (4.3.10, A-22) -----
 

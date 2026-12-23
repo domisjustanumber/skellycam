@@ -92,6 +92,9 @@ class CaptureFailure(Exception):
         return partial(CaptureFailure, hung=self.hung, code=self.code, facts=self.facts), (self.stage, self.reason)
 
 
+AUTO_FOCUS_IS_OFF = "auto focus is off now"  # in the reason of a focus set that failed (unix-capture.md A-17)
+
+
 class CaptureSource(Protocol):
     """The four calls of 4.1, `replaced_count`, `diagnostics()` and each member that the camera loop reads. Each source
     states each member: the loop gives none a default, and `missing_members` fails a source that lacks one at its

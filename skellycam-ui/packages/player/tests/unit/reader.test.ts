@@ -47,8 +47,8 @@ test('T-PLAY-03 open no_manifest by a scan', async t => {
     assert.ok(o.player.state.take.warnings.includes('manifest_missing'));
 });
 
-test('T-PLAY-04 open the three bad_manifest takes', async t => {
-    for (const name of ['bad_manifest_not_json', 'bad_manifest_not_manifest', 'bad_manifest_other_uuid']) {
+test('T-PLAY-04 open the bad_manifest takes', async t => {
+    for (const name of ['bad_manifest_not_json', 'bad_manifest_not_manifest', 'bad_manifest_other_uuid', 'bad_manifest_major3', 'bad_manifest_version_text']) {
         const o = await openFixture(t, name);
         assertNormalCameras(o);
         assert.equal(o.player.state.take.manifest, 'invalid', name);
@@ -125,6 +125,11 @@ test('T-PLAY-09 versions, prerelease and the flags gap and encode_skip', async t
     const major = await openFixture(t, 'header_major3');
     assert.equal(major.player.state.cameras[1].state, 'unsupported_version');
     assert.equal(major.player.state.cameras[1].reason, null);
+    assert.ok(major.player.state.cameras[1].warnings.includes('prerelease'), 'SFF-891: also for an unsupported file');
+    const whole = await openFixture(t, 'major3');
+    assert.deepEqual(whole.player.state.cameras.map(c => c.state), Array(4).fill('unsupported_version'));
+    assert.equal(whole.player.state.frameCount, 0);
+    assert.deepEqual(whole.tiles.map(tile => tile.mark), Array(4).fill({kind: 'not_readable', reason: 'unsupported_version'}));
 
     const minor = await openFixture(t, 'header_minor1');
     assert.equal(minor.player.state.cameras[1].state, 'finished');
@@ -132,10 +137,9 @@ test('T-PLAY-09 versions, prerelease and the flags gap and encode_skip', async t
     await seek(minor, 7);
     assert.equal(minor.shown(1).identity?.row, 7, 'the row with flag bit 7 is chosen as other rows');
 
-    const pre1 = await openFixture(t, 'header_prerelease1');
-    assert.ok(pre1.player.state.cameras[1].warnings.includes('prerelease'));
-    const pre0 = await openFixture(t, 'header_prerelease0');
-    assert.ok(!pre0.player.state.cameras[1].warnings.includes('prerelease'));
+    const released = await openFixture(t, 'header_released');
+    assert.equal(released.player.state.cameras[1].state, 'finished');
+    assert.deepEqual(released.player.state.cameras.map(c => c.warnings.includes('prerelease')), [true, false, true, true]);
 
     const flags = await openFixture(t, 'gap_flags');
     const w = flags.player.state.cameras[1].warnings;

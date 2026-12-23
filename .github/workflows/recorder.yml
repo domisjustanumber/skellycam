@@ -18,9 +18,6 @@ permissions:
 env:
   # unix-capture.md 4.11 [ADR-HQE5]: a skipped connection test fails the run (a module skip hid them on Linux).
   SKELLYCAM_NO_SKIP: skellycam/tests/take_recorder/test_connection.py
-  # T-REC-37 exports the conformance tests of this commit (specs/recorder.md section 12.3).
-  SKELLYSPECS_DIR: ${{ github.workspace }}/.skellyspecs
-  SKELLYSPECS_COMMIT: cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd
 
 jobs:
   # Apple Silicon. opencv-contrib-python 5.1.0.95 has macOS wheels for macOS 15 and later only. The
@@ -34,16 +31,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # When this checkout fails, T-REC-37 is skipped with its reason; the other tests still run.
-      - name: Check out skellyspecs for T-REC-37
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: domisjustanumber/skellyspecs
-          ref: ${{ env.SKELLYSPECS_COMMIT }}
-          path: .skellyspecs
-          persist-credentials: false
-
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -55,6 +42,9 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --group dev --python 3.13.18
+
+      - name: Get skellyspecs at the pinned commit (T-REC-37)
+        run: uv run python skellycam/tests/take_recorder/test_skellyspecs.py fetch
 
       # [ADR-P5JT]: the timed waits of the macOS runner end late. The comment of this step in test.yml gives the reason.
       - name: Turn the timer coalescing off (macOS)

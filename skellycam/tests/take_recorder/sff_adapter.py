@@ -135,7 +135,7 @@ class TakeWriter:
         self._stopped = {}  # group_position: the reason of camera_stopped
         _OPEN.add(self)
 
-    def write_frame(self, index, data, host_ns, *, source_frame_number, sample_ns=None):
+    def write_frame(self, index, data, host_ns, *, source_frame_number, sample_ns=None, sample_kind=None):
         if self._formats[index] != "MJPG":
             raise NotImplementedError("raw YUYV input: the recorder takes JPEG only (3b encodes in the loop)")
         from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
@@ -155,8 +155,7 @@ class TakeWriter:
         frame = self._module.RecorderFrame(
             payload=data, frame_number=k, arrival_ns=host_ns, sample_ns=NO_SAMPLE_NS if sample_ns is None else sample_ns,
             source_frame_number=k if source_frame_number is None else source_frame_number, flags=int(flags),
-            # None: the pinned format has 0 in the bits 5 and 6 of `flags`. A known gap (specs/recorder.md 12.3).
-            delivered_len=len(data), rotation_cw_deg=0, sample_source=None)
+            delivered_len=len(data), rotation_cw_deg=0, sample_source=sample_kind)
         self._writers[index].give(frame)
         self._rows[index] += 1
 

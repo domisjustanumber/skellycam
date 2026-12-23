@@ -10,11 +10,11 @@ import zlib
 from dataclasses import dataclass, field
 
 HEADER_KEYS = (
-    "skellyspecs", "format_version", "format_prerelease", "writer", "take_uuid", "take_start_host_ns",
+    "skellyspecs", "format_version", "writer", "take_uuid", "take_start_host_ns",
     "take_start_utc_ns", "utc_offset_min", "clock", "clock_hz", "group_size", "audio_count", "group_position",
     "camera_key", "camera_label", "nominal_rate", "display_rotation",
 )
-TAKE_KEYS = HEADER_KEYS[4:12]  # take_uuid to audio_count (SFF-749)
+TAKE_KEYS = HEADER_KEYS[3:11]  # take_uuid to audio_count (SFF-749)
 COLUMNS = ("frame", "source_frame_number", "arrival_ns", "sample_ns", "flags", "byte_offset", "byte_size", "crc32")
 END_KEYS = ("rows", "gaps", "filled", "missing", "encode_skips")
 

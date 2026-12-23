@@ -28,8 +28,12 @@ Marks:
   M1 to M5 replace the "row with no image" reading of R2, R3 and R4.
 - **[SFF-n]**: requirement n of the skellyspecs recording format specification, draft v2,
   `recording-files/SPEC.md` of the repository `../skellyspecs` (`domisjustanumber/skellyspecs`),
-  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. **[SFT-n]**: test n of
-  `recording-files/conformance.md` of the same commit. An entry of the format is cited as
+  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. The version rules SFF-707 to
+  SFF-711 are those of commit `1e971bf9a5eb1920d55557f20016cc67285690be`, with one version string
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). SFF-755, SFF-756,
+  SFF-907 and SFF-908 are those of commit `08f259e8eccb67a7dff1ff673811e318188dedf5`, with the kind of time of `sample_ns`
+  ([skellyspecs ADR-8G5Y](https://github.com/domisjustanumber/skellyspecs/blob/08f259e8eccb67a7dff1ff673811e318188dedf5/recording-files/decisions/entries/8G5Y-the-kind-of-the-sample-time-in-the-row-flags.md)). **[SFT-n]**: test n of
+  `recording-files/conformance.md` of commit `cf6dcc23`, and SFT-780 of commit `08f259e8`. An entry of the format is cited as
   "skellyspecs ADR-XXXX". Before 2026-12-02, this spec cited commit
   `24949df6c22093336c30b279c396ef593648de1e` of the same repository under its old name
   `skellyfileformat` ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)).
@@ -578,8 +582,7 @@ Header lines, in the order of SFF-742 and section 8 of the format:
 
 ```
 # skellyspecs=video_timing
-# format_version=2.0
-# format_prerelease=1
+# format_version=2.0.0-alpha.1
 # writer=skellycam 2.0.0
 # take_uuid=<32 hex>
 # take_start_host_ns=<int>
@@ -599,7 +602,7 @@ frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32
 
 | Key | 5a value |
 |---|---|
-| `format_version`, `format_prerelease` | `2.0` and 1 [SFF-707, SFF-710]. |
+| `format_version` | `2.0.0-alpha.1`: the text of one SemVer version [SFF-707, SFF-710] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)). The files hold no `format_prerelease`. |
 | `writer` | `skellycam <version>`; the version from `importlib.metadata` [SFF-712]. |
 | `take_uuid` | `uuid.uuid4().hex` [SFF-703]. The same in each file of the take [SFF-749]. |
 | `take_start_host_ns`, `take_start_utc_ns` | `perf_counter_ns()`, then `time_ns()` at once after it, in `start_take`, before the first frame [SFF-774]. The camera processes stamp `arrival_ns` with the same clock [D28]. On Windows (QPC) and Linux (`CLOCK_MONOTONIC`) it is one clock for the whole machine; on macOS this is [NV]. |
@@ -666,7 +669,7 @@ Footer lines [SFF-745]:
 | Member | 5a value |
 |---|---|
 | `skellyspecs` | `"recording_manifest"` |
-| `format_version`, `format_prerelease`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
+| `format_version`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
 | `take_uuid`, `recording_name` | As in 6.5; `<rec>`. |
 | `purpose` | `"motion_capture"` [agent 17]. |
 | `state` | `"recording"` from `start_take`; `"finished"` from `finish` [SFF-724]. |
@@ -693,7 +696,7 @@ manifest, with the same content [SFF-801].
 
 | Member | 5a value | Waits for |
 |---|---|---|
-| `skellyspecs`, versions, `writer`, `take_uuid` | As in 6.6. | — |
+| `skellyspecs`, `format_version`, `writer`, `take_uuid` | `"capture_info"`; the others as in 6.6. | — |
 | `camera_configs` | One member for each camera, the key is `camera_key`, in order of `group_position` [SFF-800]. | — |
 | `audio` | null [R5]. | 5b |
 | config `camera_label` | 6.2. | 5d |
@@ -873,36 +876,32 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 
 ### 7.8 The kind of time of `sample_ns`
 
-`sample_ns` holds a time of the camera clock or a time of the capture driver. The flags of each row tell which one
+The flags of each row tell the kind of time of its `sample_ns`
 ([ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md)). A row on the disk thus
-keeps its kind when the app or the camera process ends during the take.
+keeps its kind when the app or the camera process ends during the take. SFF-907 (writer) and SFF-908 (reader) give the
+two bits and their rules. This section holds only what skellycam adds.
 
-| Bit | Name | The writer sets it when `sample_ns` is not empty and `sample_source` (4.1) is |
-|---|---|---|
-| 5 (32) | `camera_time` | `camera`: the time of the frame on the camera clock, converted to the host clock |
-| 6 (64) | `driver_time` | `driver`: the time that the capture driver gives for the frame |
+| `sample_source` (4.1) | Bit [SFF-907] |
+|---|---|
+| `camera` | 5 (32) `camera_time` |
+| `driver` | 6 (64) `driver_time` |
 
 The writer:
 
-- A row with an empty `sample_ns` has neither bit. A `sample_ns` of 0 or less is a time: it can come before the take
-  start.
-- A damaged frame that keeps its `sample_ns` (7.2) has the bit. A `missing` row with no times (7.3, 7.4) has neither.
-- When a row has a `sample_ns` and `sample_source` is None or another value, the writer keeps the time, sets neither
-  bit, and logs one warning for the file.
-- A file can have the two kinds. The writer empties no time for its kind.
-- No row has both bits. The CRC of the row covers the bits. The counts of the `# end` line and of the manifest do not
-  count them.
-- The completion of 7.4 changes no kept row, so the bits stay.
+- When a row has a `sample_ns` and `sample_source` is None or another value, the kind is unknown. The writer then logs
+  one warning for the file.
+- The writer empties no time for its kind, also when a file has the two kinds.
+- The completion of 7.4 changes no kept row, as SFF-907 asks of a repair.
 
 A reader:
 
-- A row with a `sample_ns` and neither bit has a time of unknown kind. Each recording from before 2026-12-23 is so, and
-  also the four recordings of 2026-12-23 that have the old footer line `# sample_time`. A reader ignores that line. A
-  row with both bits is also of unknown kind. A reader refuses no file for these bits.
+- Each recording from before 2026-12-23 has times of unknown kind, and also the four recordings of 2026-12-23 that have
+  the old footer line `# sample_time`. A reader ignores that line.
+  The player refuses each recording with the `format_version` `2.0`, thus also these older recordings. It refuses them
+  for the version, not for the bits ([`player.md`](player.md) 6.5).
 - The kind of a file is `none` when no row has a `sample_ns`; `camera` or `driver` when each time has that kind;
   `unknown` when no time has a known kind; and else `mixed`.
-- A reader must not use the difference between a camera time and a driver time, or a time of unknown kind, as the time
-  between two frames. A camera time is earlier than the driver time of the same frame.
+- A camera time is earlier than the driver time of the same frame.
 - A writer that copies a `sample_ns` into another sidecar must copy its bits too.
 - The certify numbers of the sample times use the rows of one kind ([`certify.md`](certify.md) 4.5).
 
@@ -1232,7 +1231,8 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
      after it, when the slow stop ended, because uvicorn does not end its lifespan wait on `force_exit`. A second
      Ctrl-Break did nothing in either case (uvicorn takes only a second SIGINT as `force_exit`): 12.3 s.
    - Measured on Windows with this rule: each process ended 0.15 s to 0.27 s after the second signal.
-   - Holds after the exit, checked by the test: no frame ring can be attached, the port binds again at once, the take
+   - Holds after the exit, checked by the test: no frame ring can be attached, the port binds again at once
+     (with `SO_REUSEADDR` on Linux and macOS, as uvicorn binds it: a closed connection in TIME_WAIT is no hold), the take
      folder can be renamed, and its take lock (`folder_files.take_lock`) can be taken. The locks of `CameraStatus`
      live in its shared values: they end with the last process that maps them.
    - The test (`take_recorder/test_second_ctrl_c.py`) runs the real server of `__main__` with two fake camera
@@ -1642,7 +1642,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-57 | - | Retired: the converter is deleted (6.10) [H606]. | - |
 | T-REC-58 | - | Retired: the converter is deleted (6.10) [H606]. | - |
 | T-REC-59 | unit | Open the MKV writer of 6.3 directly, with no camera process. Mux 12 JPEGs of 320x240 below 4 KiB, so that no cluster ends at a keyframe. Read the file on disk after `start_encoding` and after each `mux`. The writer stays open. | After `start_encoding`, the header is on disk. After the `mux` of block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. Without `cluster_size_limit=1` or with `flush_packets` `"0"`, the test fails. Removing `flush_packets` changes no write with PyAV 19.0.2 and libavformat 63.1.102: the default -1 acts as 1 (measured on Windows only; [NV] on each other OS). Thus T-REC-33, with its source-text check, guards the presence of `flush_packets` [[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5, Q1289; review B1, S5]. |
-| T-REC-60 | unit | The kind of time in the flags (7.8). (1) Frames of the kind `camera`; `driver`; frames with no sample time; two kinds in one take; a sample time with no kind or with a wrong kind; each also with rows that wait for the first good frame (6.4). (2) A `sample_ns` of 0 and of -5. (3) The kind beside `gap`, `repeat` and `missing`, damaged frames with and with no time, and frames with `DHT_INSERTED`. (4) `abandon`, and a file that is cut in a row, then the completion (7.4). (5) A child process that ends in the write of a row, and one that is killed; then the completion. (6) A camera with no layout and only damaged frames, to `end` and to `abandon`. (7) A file with the old line `# sample_time`, with and with no `# end` line, then the completion. (8) The stop statistics (8.2) of a take of the kind `camera` and of one of the kind `driver` (`test_take_rate.py`). | (1) Each time stays. Each row with a time of a known kind has the bit of that kind and not the other; each other row has neither. One warning for a file with a time of unknown kind, else none. No line `# sample_time`. (2) The time and its bit are there. (3) The exact flags; 64, not 96, for `driver` with `DHT_INSERTED`; the CRC covers the bits; the counts of `# end` and of the manifest count only `gap` and `missing`. (4), (5) Each complete row on the disk has its bit before the completion. The completion changes no byte of a kept row, and each row that it adds has the flags 16. (6) Each row has the flags 48; `end` adds a row with 16. (7) With no `# end` line, the completion cuts the old line and changes no row; with one, it changes no byte. (8) The same values by hand for both kinds; the damaged row is left out. |
+| T-REC-60 | unit | The kind of time in the flags (7.8) [SFF-907]. (1) Frames of the kind `camera`; `driver`; frames with no sample time; two kinds in one take; a sample time with no kind or with a wrong kind; each also with rows that wait for the first good frame (6.4). (2) A `sample_ns` of 0 and of -5. (3) The kind beside `gap`, `repeat` and `missing`, damaged frames with and with no time, and frames with `DHT_INSERTED`. (4) `abandon`, and a file that is cut in a row, then the completion (7.4). (5) A child process that ends in the write of a row, and one that is killed; then the completion. (6) A camera with no layout and only damaged frames, to `end` and to `abandon`. (7) A file with the old line `# sample_time`, with and with no `# end` line, then the completion. (8) The stop statistics (8.2) of a take of the kind `camera` and of one of the kind `driver` (`test_take_rate.py`). | (1) Each time stays. Each row with a time of a known kind has the bit of that kind and not the other; each other row has neither. One warning for a file with a time of unknown kind, else none. No line `# sample_time`. (2) The time and its bit are there. (3) The exact flags; 64, not 96, for `driver` with `DHT_INSERTED`; the CRC covers the bits; the counts of `# end` and of the manifest count only `gap` and `missing`. (4), (5) Each complete row on the disk has its bit before the completion. The completion changes no byte of a kept row, and each row that it adds has the flags 16. (6) Each row has the flags 48; `end` adds a row with 16. (7) With no `# end` line, the completion cuts the old line and changes no row; with one, it changes no byte. (8) The same values by hand for both kinds; the damaged row is left out. |
 
 ### 12.3 Conformance check against skellyspecs
 
@@ -1660,20 +1660,18 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   inserts the standard DHT [F-3, ring 5.2]; `data` None gives a frame with `CAPTURE_ERROR` (7.2);
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
-- **A known gap.** SFF-756 of the pinned commit tells a writer to write 0 to the bits 5 and 6 of `flags`, and
-  `test_sft_771_missing_rows_and_placeholder` checks it. The recorder of the app sets these bits (7.8). Thus the adapter
-  gives `sample_source` None, and the bits stay 0 in this test. T-REC-37 does not check the kind of time: T-REC-60
-  does. This ends when the pin moves to a format commit that allows the bits (15.2 item 8).
-- T-REC-37 checks out skellyspecs at commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd` next to
-  the repository (`../skellyspecs`, or the folder in `SKELLYSPECS_DIR`) or in CI, exports
-  `pyproject.toml` and `recording-files/tests/conformance/`, and runs only the test functions that
-  use the fixture `writer` and not `reader`. It also checks that each checkout of `test.yml` and `recorder.yml` is
-  `domisjustanumber/skellyspecs` at the same commit. Before 2026-11-21, the commit was
-  `d67679ada704caf55c64c2e279081d317205f354`; from 2026-11-21 to 2026-11-23, it was `c1028ef`; from
-  2026-11-23 to 2026-12-02, it was `24949df6c22093336c30b279c396ef593648de1e` of the repository under
-  its old name `skellyfileformat`.
+- `write_frame` gets the kind of `sample_ns` as `sample_kind`, and the adapter gives it to the recorder as
+  `sample_source` (7.8).
+- T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the default `commit` of
+  `[tool.skellyspecs]` of `pyproject.toml`, and only the test functions that use the fixture `writer`
+  and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
+  `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds each row of
+  the table below, also each pass. A row that applies to no test is a failure. Thus T-REC-37 finds a passing test
+  that goes from the suite.
 - The expected results are written by hand here, each with its reason [review S9]. They are not taken
-  from a run. A result that differs is a failure of T-REC-37:
+  from a run. A result that differs is a failure of T-REC-37. A row that is not a pass goes when
+  its reason goes:
 
   | Test function and case | Expected | Reason |
   |---|---|---|
@@ -1682,6 +1680,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   | `test_sft_712_jpeg_bytes[mjpeg_source]`, `[h264_request]`, `[no_dht]` | pass | |
   | `test_sft_730_lock_form` | pass | |
   | `test_sft_771_missing_rows_and_placeholder` | pass | |
+  | `test_sft_780_kind_of_each_row` | pass | |
   | `test_sft_700_text_integers_json_ids_crcs` | fail | it records audio (5b) |
   | `test_sft_705_names_and_layout[plain]` | fail | it records audio (5b) |
   | `test_sft_705_names_and_layout[labels_of_7]`, `[labels_of_8]` | fail | remembered keys; 5a makes keys from `camera_id` [C3] (5d) |
@@ -1700,8 +1699,10 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   | `test_sft_733_camera_file_provisional[*]` | skip | provisional in the format |
   | `test_sft_735_capture_info_json` | fail | audio (5b) |
   | `test_sft_766_writer_part` | fail | it records audio (5b) |
+  | `test_sft_780_repair` | fail | `repair_take` (5c) |
+  | `test_sft_742_golden_part[*]` | skip | freemocap writes the annotated videos (skellyspecs ADR-7KBV) |
 
-- When the pinned format commit changes, this table changes in the same commit as the new pin.
+- When the pinned format commit changes, this table and `sff_expected.toml` change in the same commit as the new pin.
   The limit of a format commit that is only on the machine of the user ended on 2026-11-23 ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 
 ### 12.4 Decision to tests
@@ -1738,7 +1739,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | Q1123, Q1124 ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)) | T-REC-37, T-REC-52 |
 | 8.4 ([ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md)) | T-REC-50, T-REC-51 |
 | Q1289 ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5) | T-REC-59 |
-| [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | T-REC-60 |
+| [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | T-REC-37, T-REC-60 |
 
 ### 12.5 Format rules to tests
 
@@ -1752,6 +1753,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | SFF-732 to 737 | T-REC-04, 05, 28, 31, 33 | F-3 for SFF-734. |
 | SFF-741 to 745, 749, 750, 751, 754 to 758 | T-REC-07 to 13, 23, 30, 52 | F-1, F-2. SFF-757 is provisional (DT5). |
 | SFF-772, 774 | T-REC-07, 18 | SFF-773 provisional. |
+| SFF-907 | T-REC-09, 37, 60 | |
 | SFF-786, 787, 788, 789 | T-REC-13, 15, 16, 29 | SFF-788 provisional; T-REC-FSYNC. F-7. |
 | SFF-794, 795, 894 (the completion only) | T-REC-21, 22, 24 | F-4. |
 | SFF-800, 801, 802 | T-REC-17 | SFF-802 partly until 5d. |
@@ -1759,7 +1761,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | SFF-884 | No test: the module writes JSON and CSV only. | |
 | SFF-760 to 771, 775 to 779 | None in 5a | Audio and fit: 5b [R1]. |
 | SFF-793, 796 to 798 | None in 5a | Repair: 5c [R1]. |
-| SFF-708, 709, 711, 713, 714, 718, 721, 729 to 731, 738 to 740, 746 to 748, 759, 780 to 785, 790 to 792, 799, 803, 864 to 893, 895 | None in 5a | Reader rules: phase 6. |
+| SFF-708, 709, 711, 713, 714, 718, 721, 729 to 731, 738 to 740, 746 to 748, 759, 780 to 785, 790 to 792, 799, 803, 864 to 893, 895, 908 | None in 5a | Reader rules: phase 6. |
 | SFF-725, 804 to 863 | None | freemocap, Blender addon, skellysync. |
 
 ### 12.6 Counts
@@ -1873,9 +1875,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
    `test_take_end_cancel.py::test_a_signal_during_a_slow_take_stop_ends_with_the_take_finished` (21 s) and on
    T-REC-31 (12 s). The control thread that ends a hung camera process itself has its test: T-CAP-302
    (`skellycam/tests/capture/test_hangs.py`).
-8. The bits `camera_time` and `driver_time` (7.8) are not in the pinned format (12.3): SFF-756 tells a writer to write 0
-   there. The draft of skellyspecs must state them, and the user must approve its push. Then the pin of T-REC-37 moves
-   to that commit, and the adapter gives `sample_source` `driver` again.
+8. The kind of time (7.8) is in the format, and the pin has it
+   ([ADR-SR04](../decisions/entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md)). The test of a repaired take,
+   `test_sft_780_repair`, waits for `repair_take` (5c). T-REC-60 checks the completion of 7.4.
 
 ### 15.3 Weak points
 
