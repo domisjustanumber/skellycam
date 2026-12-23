@@ -540,7 +540,7 @@ test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with 
     });
 });
 
-test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a PC port reserves, and what the port has; it reads again when a camera starts; a tree with no figure keeps its texts and reads only at a plug; no read during a recording', async () => {
+test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a PC port reserves, and what the port has; it reads again when a camera starts; a tree with no figure keeps its texts and reads only at a plug; no read during a recording, and one read at its end; a camera that reserves nothing has no such text', async () => {
     const figures = (reserved_bps: number, largest_bps: number, limit_bps: number | null = null) => ({reserved_bps, largest_bps, limit_bps});
     const MBIT = 1_000_000;
     const tree = (second: number) => [usbNode('controller', {name: 'Intel xHCI', number: 1, children: [
@@ -585,7 +585,14 @@ test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a
         await live('recording');
         await page.waitForTimeout(300);
         expect(await reads(), 'no read during a recording').toBe(2);
+        // its end reads again, also with no change of a state. A camera with no isochronous endpoint reserves nothing
+        await give([usbNode('controller', {name: 'Intel xHCI', number: 1, children: [
+            usbNode('hub', {name: 'Hub', link: 'USB 2', bandwidth: figures(0, 0, 330 * MBIT), children: [{...usbCamera('cam0', 'USB 2'), bandwidth: figures(0, 0)}]}),
+            {...usbCamera('cam2'), bandwidth: figures(0, 0, 3600 * MBIT)}]})]);
         await page.evaluate(() => window['fake-host'].record(false));
+        await expect(nodes).toHaveText(['Controller 1Intel xHCI', 'HubUSB 2.0This PC port has about 330 Mbit/s', 'Cam 0 · Camera 0USB 2.0',
+            'Cam 2 · Camera 2USB 3.0This PC port has about 3600 Mbit/s']);
+        expect(await reads()).toBe(3);
 
         // no figure, as on Windows: each read sends a request to each hub, so a change of a state reads nothing
         await give(noFigure);
@@ -594,6 +601,6 @@ test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a
         await expect(help).toHaveCount(0);
         await live('ready');
         await page.waitForTimeout(300);
-        expect(await reads(), 'no read with no figure').toBe(3);
+        expect(await reads(), 'no read with no figure').toBe(4);
     });
 });

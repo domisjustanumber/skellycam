@@ -19,13 +19,14 @@ T-REQ-268 and T-REQ-269).
    xHCI driver of Linux 7.0 has a software table of the hardware rule
    ([`xhci.h`](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/usb/host/xhci.h#L596-L650)).
    At USB 2 it gives 1607 blocks of 4 bytes for each microframe, and it keeps 20 % free: 1285 x 4 x 8 x 8000 =
-   329 Mbit/s. At USB 3 it gives 3906 blocks of 16 bytes, and it keeps 10 % free: 3600 Mbit/s. The values of 10 and
+   329 Mbit/s. This is an upper bound by the table: the 1285 blocks also pay 26 blocks for each packet, and the
+   figures of the cameras leave them out. At USB 3 it gives 3906 blocks of 16 bytes, and it keeps 10 % free: 3600 Mbit/s. The values of 10 and
    20 Gbit/s are 90 % of the data rate, from arithmetic only.
 4. **No figure is better than a wrong one.** When one camera of a hub cannot be read, the hub has no figure.
 5. **The hub also shows the sum of the largest values** when that sum is more than the limit. Before a start each
    present value is 0, so the sum is the only sign that a hub can be too full.
 6. **The pop-up reads again when the state of a camera changes**, only with one figure or more and not during a
-   recording. On Windows nothing changes.
+   recording. It reads again at the end of a recording. On Windows nothing changes.
 7. **The detection reads no descriptors.** Only the route does.
 8. **One reader for other code.** `camera_reservation(path)` gives the domain, the present value, the largest value and
    the value of each alternate setting of one camera. The start order of a group can use it.
@@ -35,6 +36,9 @@ T-REQ-268 and T-REQ-269).
 - With a limit of 384 Mbit/s, two USB 2 cameras with 184 (368 together) fit. By the table of the driver they do not
   fit, because each packet also costs 26 blocks. The limit of 330 agrees with the table for this pair, for two cameras
   with 196, which do not fit, and for two with 127, which fit.
+- The limit of 330 does not agree with the table for each set. A C922 at the alternate setting 9 (127) with an OV9281 at
+  10 (184) is 311, below 330. By the table it needs 548 + 798 = 1346 blocks, so the table refuses it. Nothing is
+  measured yet.
 - The driver uses this table only for one old Intel controller
   ([`xhci-pci.c`](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/usb/host/xhci-pci.c#L349-L354)).
   Each other controller decides itself. Thus the UI writes "about".

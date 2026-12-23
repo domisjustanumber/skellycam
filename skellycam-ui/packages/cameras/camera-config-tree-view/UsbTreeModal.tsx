@@ -17,7 +17,8 @@ const hasFigure = (node: UsbNode): boolean => Boolean(node.bandwidth) || node.ch
 
 const mbit = (bitsPerSecond: number) => Math.round(bitsPerSecond / 1e6);
 
-/** What a camera, or the cameras in a hub on a PC port, reserve now and at most, and what that port has. */
+/** What a camera, or the cameras in a hub on a PC port, reserve now and at most, and what that port has. A camera with no
+ * isochronous endpoint never reserves bandwidth, so it has no such line. */
 const Reserved: React.FC<{ kind: string; bandwidth: UsbBandwidth }> = ({ kind, bandwidth: { reserved_bps, largest_bps, limit_bps } }) => {
     const { t } = useTranslation('cameras');
     const values = { now: mbit(reserved_bps), most: mbit(largest_bps), limit: mbit(limit_bps ?? 0) };
@@ -26,7 +27,7 @@ const Reserved: React.FC<{ kind: string; bandwidth: UsbBandwidth }> = ({ kind, b
         lines.push(t('usbTreeHubReserves', values));
         if (limit_bps !== null && largest_bps > limit_bps) lines.push(t('usbTreeHubMost', values));
     } else {
-        if (kind !== 'hub') lines.push(t(reserved_bps > 0 ? 'usbTreeReserves' : 'usbTreeReservesIdle', values));
+        if (largest_bps > 0) lines.push(t(reserved_bps > 0 ? 'usbTreeReserves' : 'usbTreeReservesIdle', values));
         if (limit_bps !== null) lines.push(t('usbTreePortLimit', values));
     }
     return lines.map(line => <div key={line} className="usb-tree-detail text-gray">{line}</div>);
@@ -102,9 +103,9 @@ export const UsbTreeModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         read();
         return () => { lastRead.current++; };
     }, [read, deviceChanges, ids]);
-    // Only a change of the states starts this read, and only with a figure: on Windows each read sends a request to each
-    // hub. During a recording the server refuses the read.
-    useEffect(() => { if (figures && !isRecording) read(); }, [read, states]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Only a change of the states or the end of a recording starts this read, and only with a figure: on Windows each read
+    // sends a request to each hub. During a recording the server refuses the read.
+    useEffect(() => { if (figures && !isRecording) read(); }, [read, states, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
         <Modal open onClose={onClose} title={t('usbTreeTitle')} size="xl">
