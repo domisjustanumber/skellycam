@@ -2,9 +2,8 @@
 1280x720 and 30 fps in manual exposure.
 
 `test_v4l2_hub.py` runs each part on the V4L2 fake (the dry part) and, with `SKELLYCAM_HARDWARE=1`, on the real cameras.
-Nothing here opens a camera itself: the app does, after `find_set` took the cameras of the hub from sysfs. `guard` puts
-`OnlyTheSet` before each open of the app, in the detection child and in the camera processes: it lets only the cameras
-of the set pass.
+Nothing here opens a camera itself: the app does, after `find_set` took the cameras of the hub from sysfs. `guard` of
+`camera_guard.py` lets only the cameras of the set pass at each open.
 
 Each line of the results and of the log is on the disk before the run goes on, because the laptop of the measurements
 stopped two times with no message. A camera has a letter and its model, for example `b-OV9281`: no serial and no
@@ -24,20 +23,19 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import partial
 from itertools import permutations
 from pathlib import Path
-from types import SimpleNamespace
 
 from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
 from skellycam.core.camera.capture.v4l2 import detect
-from skellycam.core.camera.capture.v4l2.source import CLOSE_TRIES_S, V4L2Source, _streaming_interfaces
+from skellycam.core.camera.capture.v4l2.source import CLOSE_TRIES_S, _streaming_interfaces
 from skellycam.core.device_detection.usb_bandwidth import alternate_reservations
+from skellycam.tests.capture.camera_guard import KIYO_PRO, port_and_id
 from skellycam.tests.capture.capture_hardware import first_read_ran
 
 TEST = "T-UNX-142"
 MODELS = {"1bcf:2cd1": "OV9281", "1bcf:2d50": "AR0234", "32e4:5234": "AR0234", "046d:085c": "C922", "046d:0843": "C930e"}
-EXCLUDED = {"1532:0e05": "Kiyo Pro", "4c4a:4a55": "generic"}  # [37MS 7, 8]: this test never opens them
+EXCLUDED = {KIYO_PRO: "Kiyo Pro", "4c4a:4a55": "generic"}  # [37MS 7, 8]: this test never opens them
 LEAST, MOST = 2, 6  # cameras of a set; the parts C and D need 3
 WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")
@@ -130,6 +128,20 @@ def files_of_the_run(environ, mounts: str = "/proc/self/mounts") -> "Files":
     return Files(Path(results), Path(log))
 
 
+def only_run(files: "Files"):
+    """A lock on the results file, for the whole part (`with only_run(files):`). `Refused` when another run holds it. The
+    system frees it also when this process ends by force."""
+    import fcntl
+
+    file = files.results.open("ab")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        file.close()
+        raise Refused("another run uses this results file") from None
+    return file
+
+
 def _file_system(place: Path, mounts: str) -> str | None:
     """The type of the file system of a path: the longest mount point above it, and the last mount on that point."""
     best, kind = -1, None
@@ -183,20 +195,13 @@ def _hubs_of(port: str) -> list[str]:
     return [".".join(parts[:count]) for count in range(1, len(parts))]
 
 
-def _port_and_id(camera) -> tuple[str, str]:
-    """(USB port, USB id) of a camera of a scan or of a node; empty texts for a camera that is no USB device."""
-    if camera.usb_dir is None or camera.vendor_id is None or camera.product_id is None:
-        return "", ""
-    return os.path.basename(camera.usb_dir), f"{camera.vendor_id:04x}:{camera.product_id:04x}"
-
-
 def find_set(system, hub: str | None = None, usb3: bool = False, held_names=()) -> HubSet:
     """The cameras at speed 480 behind one hub: `hub` (its port), or the hub on a port of the computer with the most of
     them. `usb3` adds the cameras behind the USB 3 half of the same hub. A camera of `EXCLUDED`, and a camera whose name
     or model has a part of `held_names`, is never in the set. It reads sysfs and opens no node. Raises `Refused`."""
     found, unmatched = [], set(held_names)  # (port, USB id, at USB 2 speed, at USB 3 speed, held, the camera)
     for camera in detect.scan(system, probe=False).cameras:
-        port, usb_id = _port_and_id(camera)
+        port, usb_id = port_and_id(camera)
         if not port:
             continue
         speed = system.read_text(f"{camera.usb_dir}/speed") or "0"
@@ -278,52 +283,6 @@ def refuse_when_in_use(system, found: HubSet, proc: str = "/proc") -> None:
             if camera is not None:
                 program = (link.parent.parent / "comm").read_text().strip()
                 raise Refused(f"the program {program} has {camera.label} at {camera.port} open")
-
-
-# ----- the guard: the app opens only the cameras of the set -----
-
-class OnlyTheSet:
-    """The seam `V4L2System` with a check at each open of a node: only a camera of `allowed` ({port: USB id}) passes. Each
-    other node gives `EACCES`, and its driver gets no call. The check reads sysfs just before the open."""
-
-    def __init__(self, system, allowed: dict):
-        self._system, self._allowed = system, dict(allowed)
-
-    def __getattr__(self, name):
-        return getattr(self._system, name)
-
-    def open(self, path, flags):
-        port, usb_id = _port_and_id(SimpleNamespace(**detect._sysfs_node(self._system, os.path.basename(path))))
-        if usb_id in EXCLUDED or self._allowed.get(port) != usb_id or not port:
-            raise PermissionError(errno.EACCES, "the hub test does not open this camera")
-        return self._system.open(path, flags)
-
-
-def guarded_system(make, allowed):
-    """For the detection child."""
-    return OnlyTheSet(make(), allowed)
-
-
-def guarded_source(make, allowed, config):
-    """The `source_factory` of the camera processes: the source of the product, with the check at its open."""
-    return V4L2Source(system=OnlyTheSet(make(), allowed))
-
-
-def guard(monkeypatch, app, system, found: HubSet, make=detect.real_system) -> None:
-    """Each detection of this process scans sysfs again and holds each camera that is not in the set. Its child, and each
-    camera process, also open through `OnlyTheSet`, so a camera that comes after that scan stays closed too.
-
-    What remains: the time between the sysfs read of `OnlyTheSet.open` and the open, some microseconds. In that time a
-    camera of the set must go and another camera must get the same node number."""
-    allowed, real = found.allowed, detect.detect_v4l2_cameras
-
-    def only_the_set(**options):
-        hold = {camera.camera_id for camera in detect.scan(system, probe=False).cameras
-                if allowed.get(_port_and_id(camera)[0]) != _port_and_id(camera)[1]}
-        return real(**{**options, "hold": frozenset(options.get("hold", ())) | hold,
-                       "factory": partial(guarded_system, make, allowed)})
-    monkeypatch.setattr(detect, "detect_v4l2_cameras", only_the_set)
-    app.manager.source_factory = partial(guarded_source, make, allowed)
 
 
 # ----- the kernel -----
@@ -601,7 +560,7 @@ class HubRun:
             self.configs[label].model_copy(update=dict(use_this_camera=False)) for label in unselect]
         self.used |= set(new)
         before = self._counters([label for label in self.used if label not in (*new, *unselect)])
-        old = {label: self._diagnostics(label) for label in new}
+        old = {label: self._diagnostics(label) for label in (*new, *unselect)}
         self.files.log(f"{'open' if new else 'request'}: part {self.part} round {self.round}, {name}: select "
                        f"{', '.join(labels) or 'none'}; retry {', '.join(retry) or 'none'}; unselect "
                        f"{', '.join(unselect) or 'none'}")
@@ -617,11 +576,26 @@ class HubRun:
         grants = sorted((facts[label]["grant_ms"], label) for label in new if facts[label]["grant_ms"] is not None)
         freed = {label: next((round(ms, 1) for ms, value in self.watch.since(mark, label, "alt") if value == 0), None)
                  for label in unselect}
+        # the product keeps no dict of this camera for the close of the group (its config goes), so it is read here
+        closed = {label: self._closed_dict(label, old[label]) for label in unselect}
         self.files.record(part=self.part, round=self.round, kind="request", name=name, cameras=facts, unselected_free_ms=freed,
+                          unselected={label: _close_facts(data) for label, data in closed.items()},
                           grant_order=[label for _, label in grants], counters_before=before,
                           warnings=[item.get("kind") for item in response.json().get("warnings") or []], **more)
         self._check(new)
+        wrong = [_restore_problem(label, data, ran=True) for label, data in closed.items()]
+        if any(wrong):
+            raise Stopped("; ".join(filter(None, wrong)))
         return facts
+
+    def _closed_dict(self, label, old) -> dict:
+        """The dict that an unselected camera sent at its close, from the group that is still open; `{}` when none comes."""
+        end = time.monotonic() + 3.0
+        while (data := self._diagnostics(label)) is old or data.get("t_close_ms") is None:
+            if time.monotonic() > end:
+                return {}
+            time.sleep(0.02)
+        return data
 
     def _start_facts(self, label, mark, old) -> dict:
         camera = self.by_label[label]
@@ -674,7 +648,8 @@ class HubRun:
         self.files.log(f"close: part {self.part} round {self.round}")
         held = {label: self.watch.alt(label) for label in sorted(self.used)}
         ran = {label for label in held if self._state(label) in ("ready", "too_slow")}
-        mark = time.perf_counter_ns()
+        # its dicts are of this round only: a new group starts with none. `manager.diagnostics()` keeps those of earlier groups
+        group, mark = self.app.group_or_none(), time.perf_counter_ns()
         response = self.app.client.delete("/skellycam/camera/group/close/all")
         close_s = (time.perf_counter_ns() - mark) / 1e9
         if response.status_code != 200:
@@ -684,21 +659,16 @@ class HubRun:
         end = time.monotonic() + self.free_s
         while any(self.watch.alt(label) != 0 for label in held) and time.monotonic() < end:
             time.sleep(Watch.PERIOD_S)
-        diagnostics, facts, wrong = self.app.manager.diagnostics(), {}, []
+        facts, wrong = {}, []
         for label, alt in held.items():
-            data = diagnostics.get(self.by_label[label].camera_id) or {}
+            data = group.diagnostics(self.by_label[label].camera_id) if group is not None else {}
             freed = [round(ms, 1) for ms, value in self.watch.since(mark, label, "alt") if value == 0]
-            t_close, after, restored = data.get("t_close_ms"), self.watch.alt(label), data.get("restore_ok")
+            after = self.watch.alt(label)
             facts[label] = dict(usb_alt_before=alt, usb_alt_at_the_close=at_close[label], usb_alt_after=after,
-                                free_ms=freed[-1] if freed and after == 0 else None,
-                                # with no `t_close_ms`, the diagnostics are from before the close, and so is this value
-                                usb_alt_left=data.get("usb_alt_left") if t_close is not None else None, t_close_ms=t_close,
-                                tries=sum(t_close >= at * 1000 for at in CLOSE_TRIES_S) if t_close is not None else None,
-                                restore_ok=restored, failed_calls=data.get("failed_calls"))
-            if restored is False:
-                wrong.append(f"the restore of the controls of {label} failed")
-            elif restored is None and (label in ran or first_read_ran(data)):
-                wrong.append(f"{label} gave no result of the restore of its controls")
+                                free_ms=freed[-1] if freed and after == 0 else None, **_close_facts(data))
+            problem = _restore_problem(label, data, ran=label in ran)
+            if problem:
+                wrong.append(problem)
             if after != 0:
                 wrong.append(f"{label} has the alternate setting {after} {self.free_s:g} s after the close")
         # `closed_failures` also holds the cameras that the bus refused
@@ -739,6 +709,24 @@ class HubRun:
             code = failure.get("code")
             if state == "dead" or not (code == "rate-low" or self._refused_by_the_bus(label, code)):
                 raise Stopped(f"{label} is {state}: {code} ({failure.get('reason')}; errno {self.errnos.get(label)})")
+
+
+def _close_facts(data: dict) -> dict:
+    """The keys of a close from the diagnostics of a camera."""
+    t_close = data.get("t_close_ms")
+    # with no `t_close_ms`, the diagnostics are from before the close, and so is `usb_alt_left`
+    return dict(usb_alt_left=data.get("usb_alt_left") if t_close is not None else None, t_close_ms=t_close,
+                tries=sum(t_close >= at * 1000 for at in CLOSE_TRIES_S) if t_close is not None else None,
+                restore_ok=data.get("restore_ok"), failed_calls=data.get("failed_calls"))
+
+
+def _restore_problem(label: str, data: dict, ran: bool) -> str | None:
+    """ADR-JHK0 rule 8: the restore failed, or it gave no result for a camera that ran or whose controls were read."""
+    if data.get("restore_ok") is False:
+        return f"the restore of the controls of {label} failed"
+    if data.get("restore_ok") is None and (ran or first_read_ran(data)):
+        return f"{label} gave no result of the restore of its controls"
+    return None
 
 
 def sent_mbit_s(frame_log: list) -> float | None:

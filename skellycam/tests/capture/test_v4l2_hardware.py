@@ -10,8 +10,10 @@ the temporary folder of the test). Give a folder outside the repository: a recor
 
 `SKELLYCAM_HARDWARE_CAMERA` (a part of the camera name, or the path of its node) selects the camera; the default is
 the first camera that no other program holds. `SKELLYCAM_HARDWARE_HOLD` (parts of camera names, with commas) names
-cameras that this run must not open: each detection holds them, so that they get no call. The test changes no
-setting of a driver, and it saves no frame.
+cameras that this run must not open. The run can open only the cameras that are plugged in at its start and not held: a
+check of the USB port and the USB id comes just before each open (`camera_guard.py`). The Razer Kiyo Pro stays closed,
+except when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` holds its USB id, `1532:0e05`: that is for its one planned open [37MS 7].
+The test changes no setting of a driver, and it saves no frame.
 """
 
 import os
@@ -21,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from skellycam.tests.capture import camera_guard
 from skellycam.tests.capture.capture_hardware import HardwareApp, record_result
 from skellycam.tests.capture.capture_session import CaptureApp, take_files, take_rows, take_warnings
 
@@ -28,40 +31,43 @@ pytestmark = [pytest.mark.camera_hardware,
               pytest.mark.skipif(sys.platform != "linux", reason="the V4L2 source runs on Linux")]
 WANTED = os.environ.get("SKELLYCAM_HARDWARE_CAMERA", "")
 HELD = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWARE_HOLD", "").split(",") if part.strip()]
+KIYO_PRO_ID = os.environ.get("SKELLYCAM_HARDWARE_OPEN_KIYO_PRO", "")
 RECORD_S = float(os.environ.get("SKELLYCAM_HARDWARE_RECORD_S", "60"))
 RECORD_DIR = os.environ.get("SKELLYCAM_HARDWARE_RECORD_DIR", "")
 MODES = os.environ.get("SKELLYCAM_HARDWARE_MODES", "720p30")
 DRIVER_REASONS = ("no-meta-node", "meta-setup-failed", "no-pts", "pts-one-block", "meta-flagged", "no-fit", "pts-scale")
 
 
-def hold_cameras(monkeypatch) -> frozenset:
-    """The `camera_id` of each camera of `SKELLYCAM_HARDWARE_HOLD`, from sysfs only. Each detection of this process
-    then gets them in its `hold`: it opens neither their capture node nor their metadata node."""
+def guarded_app(monkeypatch) -> HardwareApp:
+    """The app with the V4L2 source. It can open only the cameras that `not_held` gives now."""
     from skellycam.core.camera.capture.v4l2 import detect
-    from skellycam.core.camera.capture.v4l2.device import V4L2System
 
-    if not HELD:
-        return frozenset()
-    held = frozenset(camera.camera_id for camera in detect.scan(V4L2System(), probe=False).cameras
-                     if any(part in camera.name.lower() for part in HELD))
-    real = detect.detect_v4l2_cameras
-    monkeypatch.setattr(detect, "detect_v4l2_cameras",
-                        lambda **options: real(**{**options, "hold": frozenset(options.get("hold", ())) | held}))
-    return held
+    monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
+    system = detect.real_system()
+    allowed = camera_guard.not_held(system, HELD, KIYO_PRO_ID)
+    app = HardwareApp(monkeypatch)
+    camera_guard.guard(monkeypatch, app, system, allowed, make=detect.real_system)
+    app.held_now = lambda: camera_guard.to_hold(system, allowed)
+    return app
+
+
+def detected(app) -> list:
+    """The cameras of a detection that this run can open. A camera that the run must not open has no mode list."""
+    found = CaptureApp.detect(app)["cameras"]
+    held = app.held_now()
+    assert not [camera for camera in found if camera["camera_id"] in held and camera["modes_read"]], found
+    return [camera for camera in found if camera["modes_read"]]
 
 
 def test_t_unx_135_a_real_camera_through_the_app(monkeypatch):
     from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.core.camera.config.image_resolution import ImageResolution
 
-    monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
-    held = hold_cameras(monkeypatch)
-    app = HardwareApp(monkeypatch)
+    app = guarded_app(monkeypatch)
     try:
-        found = CaptureApp.detect(app)["cameras"]
-        assert not [camera for camera in found if camera["camera_id"] in held and camera["modes_read"]], found
+        found = detected(app)
         cameras = [camera for camera in found
-                   if not camera["virtual"] and camera["supported_modes"] and camera["camera_id"] not in held
+                   if not camera["virtual"] and camera["supported_modes"]
                    and (WANTED == camera["path"] or WANTED.lower() in camera["name"].lower())]
         assert all(camera["backend"] == "v4l2" for camera in cameras), cameras
         if not cameras:
@@ -103,16 +109,13 @@ def test_t_unx_137_a_recording_of_each_camera_through_the_app(monkeypatch, tmp_p
     from skellycam.core.camera.config.image_resolution import ImageResolution
     from skellycam.core.take_recorder.sidecar import MISSING
 
-    monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
-    held = hold_cameras(monkeypatch)
     folder = Path(RECORD_DIR) if RECORD_DIR else tmp_path
     folder.mkdir(parents=True, exist_ok=True)
-    app = HardwareApp(monkeypatch)
+    app = guarded_app(monkeypatch)
     try:
-        found = CaptureApp.detect(app)["cameras"]
-        assert not [camera for camera in found if camera["camera_id"] in held and camera["modes_read"]], found
+        found = detected(app)
         cameras = {camera["camera_id"]: camera for camera in found
-                   if not camera["virtual"] and camera["camera_id"] not in held
+                   if not camera["virtual"]
                    and any((mode["width"], mode["height"]) == (1280, 720) and 30.0 in mode["framerates"]
                            for mode in camera["supported_modes"])}
         if not cameras:
@@ -230,14 +233,11 @@ def test_t_unx_138_each_camera_starts_at_the_same_time(monkeypatch):
     from skellycam.core.camera.config.camera_config import CameraConfig
     from skellycam.core.camera.config.image_resolution import ImageResolution
 
-    monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
-    held = hold_cameras(monkeypatch)
-    app = HardwareApp(monkeypatch)
+    app = guarded_app(monkeypatch)
     try:
-        found = CaptureApp.detect(app)["cameras"]
-        assert not [camera for camera in found if camera["camera_id"] in held and camera["modes_read"]], found
+        found = detected(app)
         cameras = {camera["camera_id"]: camera for camera in found
-                   if not camera["virtual"] and camera["camera_id"] not in held and bandwidth_mode(camera)}
+                   if not camera["virtual"] and bandwidth_mode(camera)}
         if not cameras:
             pytest.skip("no camera with a mode of the scope")
         modes = {camera_id: bandwidth_mode(camera) for camera_id, camera in cameras.items()}

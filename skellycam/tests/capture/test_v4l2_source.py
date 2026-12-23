@@ -658,8 +658,10 @@ def test_t_unx_26_a_slow_mode_set_passes(rig, monkeypatch):
 def test_t_unx_140_the_last_try_of_the_close_ends_before_the_main_process_stops_to_wait():
     """The time rule behind T-UNX-140, with no clock: the last try, the last diagnostics and 0.3 s for the calls fit in the
     first wait of `CameraManager.close` for a camera process."""
-    limit_s = float(re.search(r"\.join\(timeout=([0-9.]+)\)", inspect.getsource(CameraManager.close))[1])
-    assert source.CLOSE_TRIES_S[-1] + camera_loop.DIAGNOSTICS_FLUSH_S + 0.3 <= limit_s
+    first_wait = re.search(r"worker\.join\((.*)\)", inspect.getsource(CameraManager.close))[1]
+    limit = re.fullmatch(r"timeout=([0-9]+\.?[0-9]*)", first_wait)
+    assert limit is not None, f"the first wait is no number any more: {first_wait}"
+    assert max(source.CLOSE_TRIES_S) + camera_loop.DIAGNOSTICS_FLUSH_S + 0.3 <= float(limit[1])
 
 
 def test_t_unx_133_the_camera_keeps_its_usb_bandwidth_after_the_stop(rig):

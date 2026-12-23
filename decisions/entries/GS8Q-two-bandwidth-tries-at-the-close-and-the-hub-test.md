@@ -22,7 +22,8 @@
    - A part also stops at a dead camera, a forced close, a restore that failed, and a reservation that stays 5 s after a
      close. The stop is in the results file. The next part does not start until a person clears it there.
    - The app opens a camera only after a check of its USB port and its USB id, just before the open. So the Kiyo Pro stays
-     closed also when a person plugs it in during a part. The check is in the test, not in the product.
+     closed also when a person plugs it in during a part. The check is in the tests, not in the product. T-UNX-135, 137
+     and 138 have it too. There, a run opens the Kiyo Pro only when a setting holds its USB id.
    - With four cameras or more, the part C runs six rotations of the order, not each order.
    - The change of two cameras to 60 fps is not in the test. The user must agree to it first.
 3. **Two other slow paths stay as they are**: a call of the close that is slow but does not hang, and a close during an
@@ -37,7 +38,7 @@ The start order and the stop order of a group are not decided here.
   passed that limit when its reservation stayed.
 - Measured from its own stop, a camera kept its reservation for 0.62 to 0.65 s when the camera with the large
   reservation was to stop first, and for 2.1 to 3.5 s when it stopped last. That test planned the stops 0.7 s apart.
-- Measured from the last frame of the camera with the large reservation, each one was free after 0.11 to 0.26 s, in both
+- Measured from the last frame of the camera with the large reservation, each one was free after 0.11 to 0.27 s, in both
   cases. So the long times are the wait for that camera to stop.
 - A close of the group stops all cameras at about the same time. The try at 1.5 s is thus enough when they stop within
   about 1.2 s. The time between the stops of a group is not measured.
@@ -47,8 +48,10 @@ The start order and the stop order of a group are not decided here.
 A reservation that is free only after 1.5 s stays until the next open of that camera, which frees it. Until then,
 another camera on the same port can be refused.
 
-When the app ends with a reservation left, nothing in SkellyCam frees it. It stays until a program starts and stops a
-stream of that camera, or until a person replugs it.
+When the app ends with a reservation left, nothing in SkellyCam frees it. A start and a stop of a stream of that camera
+freed it in each try after the large camera had stopped
+([`FINDINGS.md`](../../research/usb_cameras/results/linux/laptop/FINDINGS.md)). That it stays until then, and that a
+replug frees it, is not verified [NV].
 
 ## Evidence
 
@@ -61,14 +64,14 @@ through the app, with a reservation that never goes. Python 3.13.18, one laptop.
 | 0.5, 1.5 and 3 s | 4 | 3.13 to 3.27 s | 3.01 to 3.02 s | SIGTERM and `camera-close-cut` in each run |
 | 0.5 and 1.5 s | 4 | 1.63 s | 1.51 to 1.52 s | No SIGTERM, no entry in the memory, exit code 0 |
 
-The release times are from the run `bandwidth_stops_1` of 2026-12-21, 8 rounds of each case on one laptop
+The release times are from the run `bandwidth_stops_1` of 2026-12-21, 9 rounds of each case on one laptop
 ([`FINDINGS.md`](../../research/usb_cameras/results/linux/laptop/FINDINGS.md)). The script
 [`measure_release_after_the_last_frame.py`](../scripts/measure_release_after_the_last_frame.py) reads its files:
 
 | The large camera stops | Kept reservations | Their last frame, after its last frame | Their release, after its last frame |
 |---|---|---|---|
-| last | 24 | -3.32 to -1.88 s | 0.11 to 0.26 s |
-| first (planned) | 8 | -0.51 to -0.48 s | 0.14 to 0.16 s |
+| last | 27 | -3.32 to -1.87 s | 0.11 to 0.27 s |
+| first (planned) | 9 | -0.51 to -0.48 s | 0.14 to 0.16 s |
 
 In the second case the large camera started late, so it also stopped late. The run tried every 0.25 s, so the real release
 can be earlier. No real camera ran with the two tries.

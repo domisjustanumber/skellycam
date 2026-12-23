@@ -16,7 +16,9 @@ def last_line(path: Path) -> dict:
 
 
 for case in ("last", "first"):
-    stops, releases, rounds = [], [], sorted(Path(sys.argv[1], "runs").glob(f"*_{case}"))
+    # `first_round`: a trial round with the same script, before the 8 rounds of `runs`
+    rounds = [folder for part in ("first_round", "runs") for folder in sorted(Path(sys.argv[1], part).glob(f"*_{case}"))]
+    stops, releases = [], []
     for folder in rounds:
         large_s = last_line(folder / LARGE / "frames.jsonl")["host_ns"] / 1e9
         for camera in folder.iterdir():
