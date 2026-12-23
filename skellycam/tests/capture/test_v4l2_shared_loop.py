@@ -1,10 +1,11 @@
-"""T-UNX-18, T-UNX-23 (the search), T-UNX-25 and T-UNX-29 (specs/unix-capture.md): the V4L2 source in the shared camera
-loop, through the app, on the V4L2 fake.
+"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140 and T-UNX-141 (specs/unix-capture.md): the V4L2 source in
+the shared camera loop, through the app, on the V4L2 fake.
 
 The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
 frame to the fake at its time.
 """
 
+import errno
 import threading
 import time
 
@@ -33,7 +34,8 @@ class Feeder:
         self.system, self.camera, self.phase_ns, self.gray = system, camera, phase_ns, gray
         self.payloads = payloads if payloads is not None else {}  # the frame number of the driver -> the hash
         self.paused, self.stop, self.last_ns = threading.Event(), threading.Event(), 0
-        threading.Thread(target=self._run, name=f"feeder-{camera.number}", daemon=True).start()
+        self.thread = threading.Thread(target=self._run, name=f"feeder-{camera.number}", daemon=True)
+        self.thread.start()
 
     def _run(self):
         node = self.system.node(self.camera)
@@ -61,19 +63,21 @@ class Feeder:
 
 class V4L2AppFactory:
     """A `source_factory` (ADR-HP7D) that gives the product `V4L2Source` on the V4L2 fake. Each camera process makes its
-    own fake with its feeder, so the factory can go to a camera process."""
+    own fake with its feeder, so the factory can go to a camera process. `prepare(system, camera, opens)` changes the fake
+    of one open; `opens` counts the earlier opens of that camera in this process. It is a function of a module."""
 
     clock = on_read = None
     warm_up_frames = WARM_UP
 
-    def __init__(self, count=1, hang_after_s=None, gray=None):
-        self.count, self.hang_after_s, self.gray = count, hang_after_s, gray
+    def __init__(self, count=1, hang_after_s=None, gray=None, prepare=None):
+        self.count, self.hang_after_s, self.gray, self.prepare = count, hang_after_s, gray, prepare
         self.scripts = [FakeScript(modes=((WIDTH, HEIGHT, 30, 1, "MJPG"),)) for _ in range(count)]
         detect = product("skellycam.core.camera.capture.v4l2.detect")
         self.infos = [detect.device_info(index, camera)
                       for index, camera in enumerate(detect.scan(self.system(), probe=True).cameras)]
         self.camera_ids = [info.camera_id for info in self.infos]
-        self.systems, self.feeders = {}, {}  # of the cameras that this process opened
+        self.systems, self.feeders = {}, {}  # of the cameras that this process opened: the newest open
+        self.opened = {camera_id: [] for camera_id in self.camera_ids}  # the fake of each open
 
     def system(self):
         return FakeV4L2System(*(FakeCamera(2 * index, serial=f"S{index}", port=f"3-{index + 1}").with_controls()
@@ -88,6 +92,9 @@ class V4L2AppFactory:
         rate_check.WARM_UP_FRAMES = self.warm_up_frames
         index = self.camera_ids.index(config.camera_id)
         system = self.system()
+        if self.prepare is not None:
+            self.prepare(system, system.cameras[index], len(self.opened[config.camera_id]))
+        self.opened[config.camera_id].append(system)
         feeder = Feeder(system, system.cameras[index], phase_ns=index * 7_000_000, gray=self.gray)
         self.systems[config.camera_id], self.feeders[config.camera_id] = system, feeder
         if self.hang_after_s is not None and index == 0:
@@ -216,3 +223,63 @@ def test_t_unx_29_three_cameras_in_one_group(monkeypatch):
             assert stop_line_count(logs.messages(), cid) == sfn_gaps([event["sfn"] for event in events]), cid
             # the source drops the first buffer of a start, so its frame 0 is the frame 1 of the driver
             assert [event["hash"] for event in events] == [given[event["sfn"] + 1] for event in events], cid
+
+
+# ----- USB bandwidth (4.3.10) -----
+
+def keep_the_reservation(system, camera, opens):
+    camera.alt_after_off = [11] * 20
+
+
+def test_t_unx_140_a_kept_reservation_does_not_cut_the_close(monkeypatch):
+    """T-UNX-140: a healthy camera keeps its USB reservation after each stop of its stream. Its camera process makes each
+    try of 4.3.10 and ends on its own, before the main process ends it by force."""
+    from skellycam.core.ipc.process_management.managed_worker import ManagedProcess
+
+    terminated, terminate = [], ManagedProcess.terminate
+    monkeypatch.setattr(ManagedProcess, "terminate", lambda worker: (terminated.append(worker.name), terminate(worker)))
+    with v4l2_app(monkeypatch, V4L2AppFactory(prepare=keep_the_reservation), workers="process") as app:
+        ready_app_steps(app)
+        camera_id = app.factory.camera_ids[0]
+        worker = app.worker(camera_id).worker
+        start = time.monotonic()
+        response = app.client.delete("/skellycam/camera/group/close/all")
+        close_s = time.monotonic() - start
+        assert response.status_code == 200, response.text
+        data = app.manager.diagnostics()[camera_id]
+        facts = dict(close_s=round(close_s, 2), t_close_ms=data.get("t_close_ms"), usb_alt_left=data.get("usb_alt_left"),
+                     terminated=terminated, exitcode=worker.exitcode, memory=app.manager.closed_failures)
+        print(facts)
+        assert not terminated and app.manager.closed_failures == {} and worker.exitcode == 0, facts
+        assert data["usb_alt_left"] == 11, facts
+
+
+def refuse_the_first_stream(system, camera, opens):
+    if camera.number == 4 and not opens:
+        system.fail("STREAMON", errno.ENOSPC, camera)
+
+
+def test_t_unx_141_the_bus_refuses_one_camera_of_a_group(monkeypatch):
+    """T-UNX-141: `STREAMON` of one of three cameras gives `ENOSPC`. The two others run, there is no second start of the
+    refused camera, and a retry that names it starts it."""
+    with v4l2_app(monkeypatch, V4L2AppFactory(count=3, prepare=refuse_the_first_stream)) as app:
+        app.detect()
+        *good, refused = app.factory.camera_ids
+        configs = [app.config(camera_id) for camera_id in app.factory.camera_ids]
+        assert app.apply(configs).status_code == 200
+        for camera_id in good:
+            app.wait_state(camera_id, "ready")
+        status = app.status(refused)
+        assert (status["state"], status["failure"]["code"], status["failure"]["stage"]) == (
+            "failed", "usb-bandwidth", "start stream"), status
+        workers = {camera_id: app.worker(camera_id) for camera_id in good}
+        time.sleep(1.0)  # no start of its own
+        starts = [system.names(system.cameras[2], only=("STREAMON",)) for system in app.factory.opened[refused]]
+        assert starts == [["STREAMON"]], starts
+        response = app.apply(configs, retry=[refused])
+        assert response.status_code == 200, response.text
+        app.wait_state(refused, "ready", "failed", "dead")
+        assert app.state(refused) == "ready", app.status(refused)
+        assert [len(app.factory.opened[camera_id]) for camera_id in (*good, refused)] == [1, 1, 2]
+        assert all(app.worker(camera_id) is worker and app.state(camera_id) == "ready"
+                   for camera_id, worker in workers.items()), "the retry did not touch the running cameras"

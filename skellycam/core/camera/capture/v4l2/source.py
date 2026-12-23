@@ -38,7 +38,8 @@ SLOW_LIMIT_S = bounded.SLOW_CALL_LIMIT_S  # A-13: `S_FMT`, `S_PARM` and `STREAMO
 EIO_LIMIT = 3  # 4.3.3 step 2
 META_ERROR_POLLS = 200  # 4.3.3 step 1
 READ_AGAIN_S = 0.05  # 4.3.5: the second read-back
-CLOSE_TRIES_S, OPEN_TRIES_S = (0.5, 1.5, 3.0), (0.0, 0.5, 1.0)  # 4.3.10: when a try runs, in seconds
+# 4.3.10: when a try runs, in seconds. The main process waits 3.0 s for a camera process, then ends it by force
+CLOSE_TRIES_S, OPEN_TRIES_S = (0.5, 1.5), (0.0, 0.5, 1.0)
 WINDOW_NS = 200_000_000  # [W 4.2]: a stamp can be this long before its arrival, plus the time that the buffers hold
 CLOCK_NEAR_NS = 1_000_000_000  # A-9
 CAPTURE, META = abi.BUF_TYPE_VIDEO_CAPTURE, abi.BUF_TYPE_META_CAPTURE
