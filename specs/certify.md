@@ -457,7 +457,7 @@ This spec owns the local record. The details [A]:
   run sees it first there when it reads no stop at the end of the camera part (3.6.2) and the H.264 rows then end
   with the stop `cancelled`: `_h264` returns it, or the run reads it after an `Exception` of the rows. At the end of
   the camera part the run reads the stop of the caller one more time. A cancel that it reads there or before is a
-  cancel of the camera part and writes no row: also a cancel during phase G or during `system:disk`, and a cancel
+  cancel of the camera part and writes no row [U Q1680, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]: also a cancel during phase G or during `system:disk`, and a cancel
   that came during a camera check after the last read of the session. This applies to each level, also to quick and
   to a full run with no H.264 row. Reason: Q1702 is for a camera check that the person cut short, and in the H.264
   rows no camera check runs. The report still tells the cancel: each H.264 row that did not end is `not-run`
@@ -1939,7 +1939,7 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   they are `fail`: the product does not use Quick Sync now [U Q1140].
 - **The VA driver rule** [U Q1674, item 5 of
   [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md);
-  P [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)]. Off
+  U Q1685, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md); [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)]. Off
   Windows `mjpeg_qsv` reaches libva as `h264_qsv` does (item 6 of "The VA driver rule" below), and these rows run
   before the cameras. Thus the run asks the rule once, before the first rate child (`quick_sync_va_skipped()` of
   `codec_check.py`, called in `_quick_sync_rate` of `run.py`). When the wheel lists `mjpeg_qsv` and the rule does not
@@ -4300,10 +4300,11 @@ on disk, so a restore survives a kill of the server. This spec does not change t
 for it. The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
 
 The phase also runs after a crash of an earlier phase, with its own limit of 20 s for each camera
-[A]. After a cancel, the session closes its camera group with the restore of the product (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)):
+[A]. The limit of a camera starts at the `ready` of its phase G child. The start of the child has its own limit of
+15 s before it (9.3.1 rule 7.4) [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. After a cancel, the session closes its camera group with the restore of the product (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)):
 the end is clean, so phase G opens no camera, and the close facts give the cleanup rows. Only after a stop that is not
 clean (a `grace` stop at the limit of the hold, or a cancel after the deadline, 9.3) does the rule of the user apply [ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md): phase G re-checks only the cameras that the run touched
-(opened) and that had no step running, with a plain open of at most 5 s for each camera, and it sets a control back when it differs
+(opened) and that had no step running, with a plain open of at most 5 s for each camera (from `ready`), and it sets a control back when it differs
 from its first "before" value. No new check starts after a cancel [C 2.4]: the re-check gives only
 cleanup rows `release:<label>` and their notices.
 
@@ -4445,8 +4446,10 @@ Quick: section 4.7. Full: section 16.
     (1 s plus 5 s for each touched camera). A cancel during the mode reads of the detection, with `wedged_out`, adds
     the kill of 2.4: normally less than 0.1 s, at most 6 s.
   - The worst case: the cause read 0.5 s, the hold 23 s, the close limit 5 s + 8 s for each camera, the grace stop
-    (`EXIT_LIMIT_S` 5 s, `GRACE_S` 14 s, the kill wait 5 s) and phase G (6.5 s for each camera): 52.5 s + 14.5 s for
-    each camera, 96 s for three cameras.
+    (`EXIT_LIMIT_S` 5 s, `GRACE_S` 14 s, the kill wait 5 s) and phase G (21.5 s for each camera: the start limit 15 s,
+    the open 5 s and about 1.5 s for the end or the kill of the child): 52.5 s + 29.5 s for each camera, 141 s for three
+    cameras. Only a machine that needs the whole start limit reaches it: a start takes about 2 s on the development
+    machine [[ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
 - On a time-out of a session child, the caller first ends the main process of the child only. Its
   camera processes notice the dead server after 10 s [U], finish their files and release the
   cameras. The caller waits for them at most `GRACE_S` (14 s), then kills the rest of the tree. Then phase G runs
@@ -4456,8 +4459,8 @@ Quick: section 4.7. Full: section 16.
 - `certify()` returns the finished checks with their results. Each check that did not end is
   `not-run` with `cancelled` [U] [C 2.4].
 - Time limits: detection 20 s; the quick part 30 s (4.1); a camera block of `full` 240 s; a group
-  take its length plus 30 s; a self-check 40 s; `system:disk` 60 s; the benchmark 45 s; phase G 20 s
-  for each camera; a probe child of 10.7: the listing 15 s, a JPEG probe 60 s, a control probe 60 s,
+  take its length plus 30 s; a self-check 40 s; `system:disk` 60 s; the benchmark 45 s; phase G 15 s
+  for the start of its child and then 20 s, for each camera; a probe child of 10.7: the listing 15 s, a JPEG probe 60 s, a control probe 60 s,
   an endpoint-0 probe 90 s, the device-open probes 20 s each; a probe child of 10.8 30 s with no message, 300 s in
   all and 60 s for its start; the auto focus step of 5.4.1 adds 120 s for each camera of the step to the limit of
   the session child [A, not calibrated]: `_drive` adds 120 s to its deadline one time for each label, at its first
@@ -4470,11 +4473,11 @@ Quick: section 4.7. Full: section 16.
   common code `over-budget` [C 5.3].
 - The bound of the call [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). The budget of quick starts at the call, so it holds the detection: the
   detection ends at its limit of 20 s or at the end of the budget, whichever comes first. After the budget, the
-  call can still take phase G (at most 5 s and about 1.5 s to start and end the child, for each touched camera
+  call can still take phase G (at most 15 s to start the child, 5 s and about 1.5 s to end it, for each touched camera
   that is opened again), the wait for the end of the session child (`EXIT_LIMIT_S`, 5 s) and, with `wedged_out`, the
   kill of a detection that still reads modes (2.4): at most 5 s for the kill and `DRAIN_S` (1 s), normally less than
-  0.1 s. Thus `certify("quick")` returns within 30 s + N x 6.5 s + 11 s, which is about 61 s for three cameras. After a crash or a time-out the
-  wait of 14 s of the camera processes and 20 s for each camera in phase G apply: about 114 s for three cameras.
+  0.1 s. Thus `certify("quick")` returns within 30 s + N x 21.5 s + 11 s, which is about 106 s for three cameras. After a crash or a time-out the
+  wait of 14 s of the camera processes and 15 s + 20 s for each camera in phase G apply: about 159 s for three cameras.
   These sums do not include the collect of an ended child (2.1.1 rule 3): at most 1 s more for each stop and for each
   phase G child, only when the exit code does not come.
 - The git read of a source checkout (3.5.16) comes after the run, in `_report`, outside the budget. It adds at most
@@ -4548,7 +4551,8 @@ Quick: section 4.7. Full: section 16.
 Status: proposed, built. A camera-safety lane: a design review reads this text before the build, and the review
 runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
-proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 (section 17).
+proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-582 (section 17).
+The start limit and the later `ready` of rule 7 come from [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md) and [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md).
 
 **The fault today.** A console Ctrl-C (Windows: `CTRL_C_EVENT`; Ctrl-Break: `CTRL_BREAK_EVENT`) reaches each process
 that is attached to the console. On Linux and macOS the terminal sends `SIGINT` to each process of the foreground
@@ -4607,7 +4611,7 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    could close it: on Linux and macOS with an ignored `SIGINT` in the parent while it starts the child, which the
    child keeps [NV]; on Windows with `CREATE_NEW_PROCESS_GROUP`, which `multiprocessing` does not let a caller set,
    and which closes only Ctrl-C: a process of a new group still gets Ctrl-Break. Rule 8 forbids the first. Thus the
-   window stays, and rules 5 and 7 make it short and safe [U Q1366]. With held keys through the whole limit,
+   window stays, and rules 5 and 7 make it short and safe [U Q1366]. With held keys through the whole start limit,
    a camera is `camera-not-restored`, never `camera-wedged` (rule 7.4).
 5. **A child with no message.** When a child of rule 1 or rule 2 ends with no message and the cancel is set, its
    result is `cancelled`: not `crashed`, not `process-ended` and not `camera-wedged`. Each such child sends its first
@@ -4629,19 +4633,30 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
       package `skellycam` and of the main module of the parent. One measurement on the system of the author (Windows,
       Python 3.13.18, one run): `import skellycam` took 0.28 s; with `skellycam.core.certify.run` (and `cv2`) it took
       0.77 s. The test T-CERT-260 checks the imported modules, not a time.
-   2. The phase G child sends `ready` after the ignore and before its first call of the source factory.
+   2. The phase G child sets the ignore. Then it loads each module that it needs: `phase_g.py`, `camera_worker.py`, the
+      config and request classes, and in the product the Media Foundation source with its modules. It builds the
+      `CameraConfig` and the `CaptureRequest`. Then it sends `ready`, immediately before the first call that can touch
+      the media layer or a camera: `media_foundation_process` (COM and `MFStartup`) and the source factory [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)].
+      No module loads between `ready` and that call. Thus the limit of the camera holds no loading, and a camera that a
+      child can have touched never looks untouched.
    3. The caller starts a new child for the camera only when the sentinel of the old child shows its end and no
-      `ready` came from it. It never starts a child again after a time-out of a wait.
-   4. The limit of the camera (5 s after a cancel, 20 s after a crash or a time-out, 8.3) holds for all its children
-      together. At the limit the caller kills a child that still lives. When no child sent `ready`, the result is
-      `not-restored` (`camera-not-restored` with its notice), never `replug`. When a child sent `ready` and gave no
-      answer, the result is `replug`, as today: it touched the camera, and the camera can be wedged. After an
-      answer the caller waits 1 s (`ANSWER_END_S`) for the end of the child, and then kills it when it still lives:
-      the child is not a daemon, so the exit of the caller would wait for it with no limit.
-   5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limit, and a
+      `ready` and no answer came from it. It never starts a child again after a time-out of a wait.
+   4. The limits. A start limit of 15 s (`RECHECK_START_LIMIT_S`) holds for all the children of the camera together,
+      from the start of the first child to a `ready` [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. At `ready` the limit of the camera starts: 5 s after a
+      cancel, 20 s after a crash or a time-out (8.3).
+      - At the start limit the caller kills a child that still lives. The result is `not-restored`
+        (`camera-not-restored` with its notice), never `replug`: no child touched the camera. After that kill the
+        caller reads the pipe one more time. A `ready` that came between the last read and the kill gives `replug` [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      - At the limit of the camera the caller kills the child. The result is `replug`: the child touched the camera,
+        and the camera can be wedged. An end after `ready` with no answer gives `replug` too.
+      - An error before `ready`, for example in an import, touched no camera. The child answers `not-restored`, not
+        `replug`, and the caller starts no new child: the same error would come again [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      - After an answer the caller waits 1 s (`ANSWER_END_S`) for the end of the child, and then kills it when it still
+        lives: the child is not a daemon, so the exit of the caller would wait for it with no limit.
+   5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limits, and a
       Ctrl-C cannot end a phase G child after its `ready`. A person who presses Ctrl-C again and again can keep each
-      new child in the window until the limit ends. That camera then gets `camera-not-restored` and its notice, never
-      a false `camera-wedged`.
+      new child in the window until the start limit ends. That camera then gets `camera-not-restored` and its notice,
+      never a false `camera-wedged`. A slow start of the child gives no false `camera-wedged` either.
 8. **The caller process.** `certify()` and `certify_plan()` never change the signal handling of the process that
    calls them: no `signal.signal` call in the code that runs in that process. They can run in a thread that is not
    the main thread, where `signal.signal` raises `ValueError`. A caller that wants Ctrl-C as a cancel sets its own
@@ -4655,10 +4670,13 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
       that wait; each camera process still ends at its heartbeat limit and restores its camera, because it ignores
       the signal.
    2. Phase G and the re-check of the OpenCV block: on a `BaseException` in its wait, `_recheck` waits for the child
-      up to the rest of the limit of the camera, and only then kills it. Today its `finally` waits 1 s (`join(1.0)`)
+      up to the rest of the limit of the camera, and only then kills it. Before `ready` it waits up to the rest of the
+      start limit and the whole limit of the camera, because the child can still get ready and open the camera [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. Today its `finally` waits 1 s (`join(1.0)`)
       and then calls `kill_tree`, so a child that ignores the signal can die in its set or its read-back of the
       controls. A second Ctrl-C ends that wait. The child is then not killed: it is not a daemon and ignores the
-      signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller.
+      signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller. The caller has then
+      closed its end of the pipe. A `ready` that the child cannot send for that reason does not stop the child: it
+      still sets the controls back and closes the camera [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
    3. The OpenCV block: `_opencv_camera` has a `try`/`finally`. With rule 1 the probe child (not a daemon) would
       sweep on, and the exit of the caller would wait for it with no limit, because `multiprocessing` joins each
       non-daemon child at the exit. At an exception the `finally` sends the halt of 10.8 and waits up to `GRACE_S`
@@ -4679,9 +4697,9 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     `_phase_g` never opens a camera that had a step running at the stop (`judged - running` in `_run`; 8.3), so that
     camera can keep its changed controls and gets `camera-not-restored` with its notice. The OpenCV probe gets a halt
     at a cancel and `GRACE_S` to end by itself; only then is it killed (10.8). The command and FreeMoCap behave the
-    same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 14.5 * 8`
-    (169 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, the copy of FreeMoCap `fdf95892` (FreeMoCap
-    ADR-CK2N). At 8 cameras the bound of 9.3 is 52.5 s + 8 x 14.5 s = 168.5 s: the margin is 0.5 s. The sum leaves
+    same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 29.5 * 8`
+    (289 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, which FreeMoCap imports (FreeMoCap
+    ADR-CK2N) [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. At 8 cameras the bound of 9.3 is 52.5 s + 8 x 29.5 s = 288.5 s: the margin is 0.5 s. The sum leaves
     out the collect of an ended child (at most 1 s for each stop and each phase G child, about 9 s at 8 cameras) and
     a process that is stuck in a driver call (9.3). When the wait passes, FreeMoCap does not wait more: `CheckJob.end`
     kills each process under its check child with `psutil` and then ends the check child (`SIGTERM`, then `SIGKILL`),
@@ -4750,6 +4768,15 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     | M23: no wait and no kill after the answer of a phase G child | T-CERT-252 |
     | M24 (Q1372, the server): the child of `in_child` ignores with no flag, the detection has the default `True`, or the detection of the server gives the flag | T-CERT-248, T-CERT-257 |
     | M25 (Q1372, certify): a call of `run.py` gives no flag, `encoder.py` does not pass on the flag, or `in_child` does not give the flag to `_child_entry` | T-CERT-248, T-CERT-257 |
+    | M26: send `ready` before the loading, or load a module after it | T-CERT-578, T-CERT-579 |
+    | M27: one limit from the start of the first child for the start and the camera | T-CERT-252, T-CERT-579 |
+    | M28: give each new child a new start limit | T-CERT-252 |
+    | M29: no read of the pipe after the kill at the start limit | T-CERT-252 |
+    | M30: give `replug`, or start again, after an error before `ready` | T-CERT-252, T-CERT-580 |
+    | M31: wait only the rest of the start limit on a `BaseException` before `ready` | T-CERT-258 |
+    | M32: end the child when the send of `ready` fails | T-CERT-581 |
+    | M33: enter `media_foundation_process` before `ready` | T-CERT-578 |
+    | M34: leave the wait of the app at `53 + 14.5 * 8` | T-CERT-582 |
 
 **Build plan.** One camera-safety lane on `dom/certify-ctrlc`, after the design review. Its files: `run.py`
 (`_recheck`, `_opencv_camera`, the stop rules of rule 5 and the start of the children), the new
@@ -5527,8 +5554,8 @@ camera (2.4 `wedged_out`); it can stay at a manual exposure until a replug or th
   rows `not-run` `prior-check-failed`.
 - A cancel halts the child, and a child that does not end in `GRACE_S` is killed (Restore above). The running row
   with no result and the rows after it are `not-run` `cancelled`. The worst case of a cancel in the block: the cause
-  seen in 0.2 s, `GRACE_S` (14 s), then the kill (its wait 5 s) or the re-check (at most 6.5 s): about 21 s, less
-  than the bound 52.5 s + 14.5 s for each camera of 9.3.
+  seen in 0.2 s, `GRACE_S` (14 s), then the kill (its wait 5 s) or the re-check (at most 21.5 s): about 36 s, less
+  than the bound 52.5 s + 29.5 s for each camera of 9.3.
 - The cleanup row of a camera is `release:<label>` with the label of the block. When the session also had that
   device, the code goes to phase G instead (8.3), which gives one row and one notice with the label of the session
   and never opens the camera again. `camera-wedged` wins over an earlier `camera-not-restored` of that camera, and
@@ -6655,13 +6682,13 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-249 | 3 OS, unit (rule 5). Fake children that end with no message: a session child before its first `begin`, an OpenCV probe child before `stage` `open`, an `in_child` target before `alive`, the Quick Sync check child (its one message is its answer); each with the cancel set and with no cancel. The Quick Sync rate: case 1 crashes with no cancel, case 2 crashes as the cancel comes. Then each with one first message before its end, with the cancel set. | With no message and the cancel set: `cancelled` rows, no `crashed`, no `process-ended` reason and no `camera-wedged`. With no message and no cancel: the results of today. After a first message: the results of today, also with the cancel set. The rate: the rows of case 1 `crashed`; no rows of case 2. Mutations M13, M14 and M19 fail this test. |
 | T-CERT-250 | Console interrupt, fakes, `certify_slow` (rules 1, 6, 10 and 12; rule 15). A child script runs `run.run(...)` with fake `devices`, the picklable fake source factory of the certify tests, two fake cameras, and `checks_path`, `evidence_path` and `recording_folder` in a temporary folder. It sets its own handler that sets the `cancel` event, and writes the report as JSON. The interrupt comes during the quick take. Windows: the script runs in its own hidden console (`CREATE_NEW_CONSOLE`), and a helper attaches to that console and calls `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`, as `test_second_ctrl_c.py` does; a second case sends `CTRL_BREAK_EVENT` to a script started with `CREATE_NEW_PROCESS_GROUP`. Linux and macOS: the script starts with `start_new_session=True`, and the test calls `os.killpg(pgid, SIGINT)` [NV here]. | `cancelled` in `evidence.reasons`; no row with `crashed`; the take ends and keeps its rows, and the later checks are `not-run` `cancelled`; the session closes its group (rule 10, 9.3 [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)): each fake camera records a close with the restore after the interrupt, and no cleanup row and no notice come; no process of the tree is left after the bound of 9.3. Mutation M1 fails this test (the Ctrl-Break case). |
 | T-CERT-251 | Console interrupt, fakes, `certify_slow` (rule 7). The script of T-CERT-250. The progress callable sets the cancel at the `begin` of the first check after `<label>:opens` of one camera, so that the check does not start and the camera is touched and judged, not running (8.3). The script first moves the clock of `session_host` past the deadline, so the cancel is not held and the stop is `grace` (9.3); a held cancel would close the group, and phase G would open no camera. The fake source of the phase G child of that camera blocks in its open until the test sees its file flag; the test then sends a second interrupt. | The phase G result of that camera is `restored`; no `camera-wedged` and no `camera-not-restored` for it; its control is back to its "before" value. Mutation M2 fails this test. |
-| T-CERT-252 | 3 OS, unit (rule 7), a fake clock. `_recheck` with fake child objects: (a) two children end with no `ready`, the third answers `healthy`; (b) each child ends with no `ready` until the limit; (c) a child sends `ready`, then ends with no answer; (d) a child sends `ready` and answers `restored`; (e) a child whose `ready` wait times out while its sentinel shows it alive; (g) a child that answers, then lives on, and one that ends within 1 s of its answer. Then (f) the child target in the test process, with a sender and a fake factory that record the order of their calls; and a real `spawn` child with a fake factory that blocks until the test sets a flag file. | (a) `healthy` after three starts; (b) `not-restored` at the limit (5 s after a cancel, 20 s after a crash), and no start after it; (c) `replug` after one start; (d) `restored` after one start; (e) no second start until the sentinel shows the end; (f) the order is `ready`, the factory call, the answer; the `ready` message of the real child comes while the factory call blocks; (g) the caller waits 1 s for the end, then kills the child that lives on, and not the other. Mutations M7, M8, M9, M15, M16 and M23 fail this test. |
+| T-CERT-252 | 3 OS, unit (rule 7), a fake clock. `_recheck` with fake child objects: (a) two children end with no `ready`, the third answers `healthy`; (b) each child ends with no `ready` until the start limit; (c) a child sends `ready`, then ends with no answer; (d) a child sends `ready` and answers `restored`; (e) a child whose `ready` wait times out while its sentinel shows it alive; (g) a child that answers, then lives on, and one that ends within 1 s of its answer; (h) a child whose `ready` is in the pipe after the kill at the start limit; (i) a child that sends `ready` at 14.5 s and answers 0.5 s before the limit of the camera. Then (f) the child target in the test process, with a sender and a fake factory that record the order of their calls; and a real `spawn` child with a fake factory that blocks until the test sets a flag file. | (a) `healthy` after three starts; (b) `not-restored` at the start limit of 15 s, after a cancel and after a crash, and no start after it; (c) `replug` after one start; (d) `restored` after one start; (e) no second start until the sentinel shows the end; (f) the order is `ready`, the factory call, the answer; the `ready` message of the real child comes while the factory call blocks; (g) the caller waits 1 s for the end, then kills the child that lives on, and not the other; (h) `replug`; (i) `healthy`: the limit of the camera starts at `ready`. A child with `ready` and no answer gives `replug` at that limit. Mutations M7, M8, M9, M15, M16, M23 and M27 to M29 fail this test. |
 | T-CERT-253 | 3 OS, unit (rule 8). `certify()` and `certify_plan()` with the thread seam and with the child seam, in the main thread and in another thread, with `signal.signal` patched to record. A cancel during the run. | No `signal.signal` call in the test process; `signal.getsignal(SIGINT)` (and `SIGBREAK`) is the same before and after; no `ValueError` in the other thread. Mutation M10 fails this test. |
 | T-CERT-254 | Console interrupt, fakes, `certify_slow` (rule 9.1). The script of T-CERT-250 with no handler. One interrupt during the take; in a second case a second interrupt 2 s later. Ctrl-C only: Ctrl-Break with no handler ends a Python process with no `KeyboardInterrupt`. | `certify()` raises `KeyboardInterrupt` in the script and writes no report; each fake camera process records the restore of its controls. One interrupt: each restore comes before the raise, because the grace stop kills each camera process that is left at `GRACE_S`; no process of the tree is left 10 s after the end of the script. Two interrupts: each camera process restores and ends by itself at its heartbeat limit; no process of the tree is left 60 s after the end of the script. The bounds follow the states of the script, not the time of the interrupt. |
 | T-CERT-255 | Console interrupt, fakes, `certify_slow` (rule 2; rule 15.2). Windows: the script of T-CERT-250 with `devices=None`, `detect.detect_media_foundation_cameras` patched to run a fake target through `bounded.in_child` that waits 2 s and gives fake devices, and `encoder.check_quick_sync` patched to a fake target through `in_child` that waits 2 s; the interrupt comes during each wait; the script has its handler. 3 OS: `bounded.in_child` alone with that fake target, under the interrupt of T-CERT-250. Windows: the same with no handler and Ctrl-Break. 3 OS, unit: `_poll` of `bounded.py` with a fake pipe end whose first `poll` raises `InterruptedError` after 0.4 s of a limit of 1 s. | Windows: the fake children answer and end; `detect` and `system:quick-sync` are `not-run` `cancelled`, not `crashed`. 3 OS: `in_child` returns the answer of the fake target. Ctrl-Break with no handler: the script ends at once with no report; the fake child ends its wait after that, and then ends. The unit case: the second `poll` gets the rest of the limit (at most 0.65 s), not a new limit. Mutations M4 and M21 fail this test. |
 | T-CERT-256 | Console interrupt, fakes, `certify_slow` (rules 1 and 10). The script of T-CERT-250 with `devices=[]` and `opencv_checks=True` at `full` and the fake factory of the block; the interrupt comes during the probe after the fake set its manual exposure. | The running row and the later rows of the block `not-run` `cancelled`; no `camera-wedged`; the probe child gets the halt, closes its camera (the fake records the close in the probe child) and ends: no cleanup row and no notice (10.8, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)); no process is left. Mutation M3 fails this test. |
 | T-CERT-257 | 3 OS, source test (rules 1, 2 and 7.1). An AST walk of `skellycam/core/certify/` and `skellycam/core/camera/capture/bounded.py` finds each `Process(target=...)`. A walk of `encoder.py` and `media_foundation/detect.py` finds each call of `in_child` and each other start of a child. | Each target is in `children.py` and in the list of rule 1, or is the wrapper of rule 2; the first statement of each such target is the ignore (a docstring is not a statement). The entry `_child_entry` starts with `if ignore_ctrl_c: _ignore_ctrl_c()`. `encoder.py` and `detect.py` start no other child, and they call `capture_bounded.in_child` for exactly the stages `detection`, `quick sync` and `quick sync rate`, with no keyword other than `limit_s`, `name`, `times` and `ignore_ctrl_c`; each passes on the flag of its function, whose default is `False`. Each call of the detection and of Quick Sync in `run.py` gives `ignore_ctrl_c=True`; the call in `detect_cameras_devices.py` (the server) gives no flag (Q1372). A new child with no ignore fails this test. Mutations M5, M22, M24 and M25 fail this test. |
-| T-CERT-258 | 3 OS, unit (rule 9.2). `_recheck` with a real `spawn` child and a fake factory whose set of the controls takes 1 s; the receive of the caller patched to raise `KeyboardInterrupt` during that set. A second case: a fake factory that blocks far past a limit of 8 s, and `KeyboardInterrupt` at the `ready` message. | `_recheck` raises `KeyboardInterrupt` after the child ended by itself; the fake records the set and the read-back as complete; `kill_tree` is not called while the limit has time left. The second case: `_recheck` raises `KeyboardInterrupt` within the limit and 5 s, and calls `kill_tree` exactly one time. Mutations M11 and M20 fail this test. |
+| T-CERT-258 | 3 OS, unit (rule 9.2). `_recheck` with a real `spawn` child and a fake factory whose set of the controls takes 1 s; the receive of the caller patched to raise `KeyboardInterrupt` during that set. A second case: a fake factory that blocks far past a limit of 8 s, and `KeyboardInterrupt` right after the `ready` message. A third case with a fake clock: `KeyboardInterrupt` before and after `ready`. | `_recheck` raises `KeyboardInterrupt` after the child ended by itself; the fake records the set and the read-back as complete; `kill_tree` is not called while the limit has time left. The second case: `_recheck` raises `KeyboardInterrupt` after the limit from `ready` and within 5 s more, and calls `kill_tree` exactly one time. The third case: before `ready` the child gets the rest of the start limit and the limit of the camera; after `ready` it gets the rest of the limit of the camera. Mutations M11, M20 and M31 fail this test. |
 | T-CERT-259 | 3 OS, unit (rule 9.3). `_opencv_camera` with a fake probe whose `get` raises `KeyboardInterrupt`. | `probe.halt()` one time, then `probe.finish(GRACE_S)` one time, and no `probe.stop()`; the `KeyboardInterrupt` goes to the caller. Mutation M12 fails this test. |
 | T-CERT-260 | 3 OS, a fresh interpreter (rule 7.1). After `import skellycam`, the test records `sys.modules`, unpickles the argument tuple of each child of rule 1 as the product gives it, with each object of `multiprocessing` left out (a queue or a pipe end pickles only while a child starts), and imports `skellycam.core.certify.children`. | The arguments are plain data, the objects of `multiprocessing` and the source factory; each new module is in `sys.stdlib_module_names`, or is the package `skellycam.core.certify` (a docstring only) or `skellycam.core.certify.children`; `cv2`, `numpy`, `pydantic` and each module of `skellycam.core.camera` are not new. Mutation M17 fails this test. |
 | T-CERT-261 | 3 OS, unit (rule 6). A cancelled run with the child seam and fakes; `os.kill`, `psutil.Process.send_signal` and `multiprocessing.Process.terminate` patched to record. | No `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child, and no child gets `terminate`; each child of the run ends by its own end or by `kill_tree` (`SIGKILL`, or `TerminateProcess` on Windows). On Linux and macOS signal 0 is allowed: it sends nothing, and `psutil` asks with it whether a process exists [U Q1502]. On Windows 0 is `CTRL_C_EVENT`, so it stays forbidden there. Mutation M18 fails this test. |
@@ -6746,7 +6773,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-367 | 3 OS, fakes [U Q1604; host-api.md 6b]. A stored detection with one camera of model M and two of model N, a fresh device list with a second camera of M, a label of a model in neither list, a `nousb` label and a virtual camera. | A label of M gives both cameras of M; a label of N both of N; the absent model each camera of its USB id; `nousb` each camera with no USB id; `None` each camera that is not virtual. |
 | T-CERT-368 | 3 OS, no camera [U Q1604, Q1616; 2.4]. `run()` with a stand-in session: a `camera-wedged` unit, a `stalled` unit, a unit whose close did not end, a unit whose restore failed, a healthy unit; a cancel with one unit in its open and one with a step running; a stop `timed-out`; a raise during the session; an OpenCV probe that a cancel stops: killed, and ended by itself after its halt (10.8). | `wedged_out` holds exactly the cameras that 2.4 names: not the healthy unit and not the unit whose restore failed; after the time-out and after the raise, each camera of each selected model; the killed probe: its camera, with `camera-not-restored`; the probe that ended by itself: no camera and no cleanup row; the raise goes on to the caller; no `camera_id` in the report, the record or a progress message. |
 | T-CERT-369 | 3 OS, fakes [2.5.1 item 2]. `create_and_start_camera_group` with a marked unchecked fake and the switch on. | It raises the 409 of item 4 and makes no group. |
-| T-CERT-370 | 3 OS, no camera [U Q1621; 2.4, 9.3]. `run()` with a stand-in detection child that reads the modes of one camera, or reads none, at a cancel, an abandon or the end of the budget; a child that the kill ends and one that it does not end; the same with `wedged_out` None; a refused run whose device list still runs; a `KeyboardInterrupt` in the kill step after a hang that names a camera; a child still in its start at the cancel; an `alive` link that comes only after the kill; an answer with devices at the kill. | The child is killed once, after `cleaning-up`; `wedged_out` holds only the camera of the read (none with no read), also when the kill does not end the child; the run returns within 5 s; no ID in the report. With `wedged_out` None and in the refused run, no kill and no ID. After the interrupt, `wedged_out` holds the named camera. The child in its start dies there and reads no camera; the late `alive` link is held; the answer at the kill holds nothing. |
+| T-CERT-370 | 3 OS, no camera [U Q1621; 2.4, 9.3]. `run()` with a stand-in detection child that reads the modes of one camera, or reads none, at a cancel, an abandon or the end of the budget (the stop comes when the stand-in reads, so a slow machine does not change the case); a child that the kill ends and one that it does not end; the same with `wedged_out` None; a refused run whose device list still runs; a `KeyboardInterrupt` in the kill step after a hang that names a camera; a child still in its start at the cancel; an `alive` link that comes only after the kill; an answer with devices at the kill. | The child is killed once, after `cleaning-up`; `wedged_out` holds only the camera of the read (none with no read), also when the kill does not end the child; the run returns within 5 s; no ID in the report. With `wedged_out` None and in the refused run, no kill and no ID. After the interrupt, `wedged_out` holds the named camera. The child in its start dies there and reads no camera; the late `alive` link is held; the answer at the kill holds nothing. |
 | T-CERT-371 | 3 OS, no camera [U Q1628; 2.5.1 item 1, 22.6]. A relay address (22.7 item 9). The lifespan of the app with a worker registry; then with no registry. | In the lifespan with a registry, `ask_unchecked` of the manager of the server is `True`; after its end it is `False`. With no registry it stays `False`. |
 | T-CERT-372 | 3 OS, fakes [U Q1628; 2.5.1 items 3 to 5, 22.6]. The SkellyCam app with the real camera group manager, its check manager made by `certify_checks.start`, a marked fake of an unchecked model, and a stand-in for the open. An apply; then the apply with `unchecked` `"not-now"` and the model. | The first apply gets 409 `camera-unchecked` with the camera, and nothing opens. The second passes the gate, and the set holds the model. After `stop`, the switch is `False`. |
 | T-CERT-373 | 3 OS, no camera [U Q1628; 2.4, 22.2 `jobs`]. The quick job and the full job with a stand-in certify that adds a camera to `wedged_out`, and returns or raises. | `camera_end["wedged_ids"]` holds the camera in each case; after the raise, `stopped_badly` is true. Certify and the `PackageRun` get the same set; two jobs get two sets. |
@@ -6944,6 +6971,11 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-575 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; U Q1674; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with no camera, a fake rate call that records its calls and a fake `open_quick_sync_encoder` that records its opens; `quick_sync_va_skipped()` gives true, then false. | True: each of the twelve rate rows is `not-run` `va-driver-not-known` with no `numbers`, no `facts` and no `module`, the report is valid, the rate call has no call and no encoder opens. False: one rate call for each case, and the rows of the on-time answer of T-CERT-176. |
 | T-CERT-576 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput", "The VA driver rule"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). The real `quick_sync_va_skipped()` with a fake system name, a fake `av.codecs_available` and a fake `va_rule()` that records its calls. | Windows with `mjpeg_qsv` and a rule that does not hold: false, no call of the rule. Linux with `mjpeg_qsv`: true for (false, false) and (false, true), false for (true, false). Linux and macOS with no `mjpeg_qsv`: false, no call of the rule. macOS with `mjpeg_qsv` and (false, false): true, as `h264_qsv`. |
 | T-CERT-577 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with one fake camera that passes each check, a fake rate call that records its calls, and a `quick_sync_va_skipped()` that raises `RuntimeError`. | The run gives its report; each of the twelve rate rows is `not-run` `raised` with the fact `error` `RuntimeError`; the rate call has no call; the item of the camera is `pass`. |
+| T-CERT-578 | 3 OS [9.3.1 rule 7.2; [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). A fresh interpreter runs `_recheck_child` and records `sys.modules` at `ready` and at the call of a fake factory. On Windows also with no factory: the process ends at `ready`, so it opens no camera. In the test process: the order of the config, `ready`, a stand-in of `media_foundation_process`, the factory and the answer. | At `ready` each module of the re-check is loaded, on Windows also the Media Foundation source and its modules; no module loads between `ready` and the factory call; the order is the config, `ready`, the media layer, the factory, the answer. Mutations M26 and M33 fail this test. |
+| T-CERT-579 | 3 OS, a `spawn` child, fakes [9.3.1 rule 7.4; [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). A child whose loading takes 4 s, with a limit of the camera of 3 s. | `restored`, and no kill. Mutations M26 and M27 fail this test. |
+| T-CERT-580 | 3 OS, unit [9.3.1 rule 7.4; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The build of the config raises in the child target; then `_recheck_loop` gets that answer. | The one message is `not-restored`, the factory is not called, and there is one start. Mutation M30 fails this test. |
+| T-CERT-581 | 3 OS, unit [9.3.1 rule 9.2; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The child target with a pipe that raises `BrokenPipeError` at each send. | The child sets the control back and closes the camera. Mutation M32 fails this test. |
+| T-CERT-582 | 3 OS, unit [9.3, 9.3.1 rule 10; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). `CAMERA_CANCEL_GRACE_SECONDS` and the sum of the limits of 9.3 for 8 cameras. | The wait is not less than the sum, 288.5 s. Mutation M34 fails this test. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -7442,7 +7474,7 @@ example `modified-tree` in a source checkout, does not change the code.
      `release:<label>` and a notice.
    - Certify deletes the work folder (9.5), does not read git (9.3) and puts `cancelled` in `evidence.reasons`. The
      record of checked models gets a row only by the rule of 2.5.
-   - The call returns in a few seconds and the close of each camera; the worst case is 52.5 s + 14.5 s for each
+   - The call returns in a few seconds and the close of each camera; the worst case is 52.5 s + 29.5 s for each
      camera (9.3).
 3. Each later Ctrl-C only sets the same event again. The command has no forced exit, because a forced exit skips
    phase G and can leave controls changed.
@@ -7776,7 +7808,7 @@ Each item is word for word. An item that names another source came from that sou
 
 - The sign-off checks (3.6.4), when they are built: they must not take a pass from a record row whose run
   reported `cancelled` (a cancel in the H.264 rows writes the record, 2.5 [U Q1670]), unless the user decides
-  otherwise [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md).
+  otherwise. The user leaves this decision until the sign-off is built [U Q1683, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md).
 - Q941 ([ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority:
   measure the wait of quick for the hash set (3.6.1), then remove it.
 - Q776 ([ADR-N6X6](../decisions/entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4):

@@ -122,7 +122,8 @@ def no_over_budget(report):
 def cancel_bound(cameras, grace=False):
     """9.3: a cancel returns in about 1 s plus 6.5 s (phase G) for each touched camera; a held cause adds at most
     `FOCUS_RESTORE_LIMIT_S` and the close limit; then the exit wait. Only a hold that reaches its limit (`grace`) adds
-    the wait of the camera processes, `GRACE_S`. 5 s of margin for a loaded machine."""
+    the wait of the camera processes, `GRACE_S`. 5 s of margin for a loaded machine. The 15 s start limit of a phase G
+    child (9.3.1 rule 7.4) is not in it: a start takes about 2 s."""
     return (1.0 + 6.5 * cameras + session_host.FOCUS_RESTORE_LIMIT_S + session_host.CLOSE_BASE_S
             + session_host.CLOSE_PER_CAMERA_S * cameras + processes.EXIT_LIMIT_S + 5.0
             + (session_host.GRACE_S if grace else 0.0))
@@ -130,7 +131,7 @@ def cancel_bound(cameras, grace=False):
 
 def crash_bound(cameras):
     """9.3: after a crash or a time-out, the wait of the camera processes, 20 s for each camera in phase G, and two exit
-    waits; 5 s of margin."""
+    waits; 5 s of margin, with no start limit, as in `cancel_bound`."""
     return session_host.GRACE_S + phase_g.RECHECK_CRASH_LIMIT_S * cameras + 2 * processes.EXIT_LIMIT_S + 5.0
 
 
