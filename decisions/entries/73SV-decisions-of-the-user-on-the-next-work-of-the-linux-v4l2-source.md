@@ -58,8 +58,13 @@ the user gave the scope of the modes.
 - The one-block rule has no case in the modes of rule 3 on the measured models: the blocks of a frame follow the
   frame rate, about 8000 each second ([the evidence](../evidence/73SV-fast-modes-of-the-linux-cameras.md)).
 - The pop-up of rule 8 needs the merge of the branch that holds it.
+- "No frame is lost" in rule 6 means: no lost frame that `replaced_count` does not explain. The gate of a group
+  takes the frames at the rate of the slowest camera, as on Windows.
 
 ## Evidence
 
-[`evidence/73SV-fast-modes-of-the-linux-cameras.md`](../evidence/73SV-fast-modes-of-the-linux-cameras.md): 23 runs
-of the modes above 30 fps on four models, after rule 3.
+- [`evidence/73SV-fast-modes-of-the-linux-cameras.md`](../evidence/73SV-fast-modes-of-the-linux-cameras.md): 23
+  runs of the modes above 30 fps on four models, after rule 3.
+- [`evidence/73SV-recording-proof-of-the-linux-v4l2-source.md`](../evidence/73SV-recording-proof-of-the-linux-v4l2-source.md):
+  the recording proof of rule 6. It passed with five cameras. The app refused the generic camera, so the part of
+  rule 6 for that camera did not run.
