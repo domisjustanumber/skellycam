@@ -438,15 +438,19 @@ def test_t_unx_149_a_gap_at_a_piece_goes_to_the_next_frame(rig):
     assert [frame.discontinuity for frame in r.take(good)] == [False, False]
 
 
+@pytest.mark.parametrize("gap", [False, True])
 @pytest.mark.parametrize("start", ["open", "resume"])
-def test_t_unx_149_the_late_pieces_of_the_first_image(rig, start):
-    """The first image of a start in three buffers: the pieces come 1604 ms after the first one."""
+def test_t_unx_149_the_late_pieces_of_the_first_image(rig, start, gap):
+    """The first image of a start in three buffers: the pieces come 1604 ms after the first one. `gap`: the driver
+    dropped a fourth buffer between them, so the pieces have a gap in `sequence`. It counts nowhere."""
     r = rig(no_meta())
     if start == "resume":
         r.open(first=r.plain(2))
         give(r, split_image(r, 8, 10)[:1])  # an open image: the resume closes it
         r.next = 0
-    pieces = split_image(r, 8, 10, step_ns=802 * MS)
+    pieces = split_image(r, 8, 10, 12, step_ns=802 * MS) if gap else split_image(r, 8, 10, step_ns=802 * MS)
+    if gap:
+        del pieces[2]
     buffers = [*pieces, *r.plain(1)]
     if start == "open":
         r.open(first=buffers)
@@ -483,6 +487,36 @@ def test_t_unx_149_the_time_stamps_of_the_camera_with_split_images(rig):
         later.sequence += 2
     frames = [give(r, pieces), *r.take(made[1:])]
     assert all(abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000 for frame in frames)
+
+
+def test_t_unx_149_the_counts_of_the_stamps_have_no_piece(rig):
+    """`pts_frames` and `pts_missing` count frames, also when each piece has metadata (4.3.9 item 2)."""
+    r = rig()
+    r.open()
+    r.take(r.frames(60))
+
+    def counts():
+        data = r.source.diagnostics()
+        return data["pts_frames"], data["pts_missing"], data["pts_out_of_window"]
+    with_stamp, missing, outside = counts()
+    for _ in range(20):
+        whole = r.frames(1)[0]
+        pieces = split(whole, 8, 10, metas=(whole.meta,) * 3)
+        r.next, r.at_ns = r.next + 2, pieces[-1].arrival_ns
+        frame = give(r, pieces)
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000
+    assert counts() == (with_stamp + 20, missing, outside)
+    # the first piece has only the block with the PTS of the frame before, so its frame has no stamp; the later pieces
+    # have the PTS of the image, and they are no frames
+    whole, = r.frames(1)
+    first, = r.system.frames(1, first=whole.sequence, start_ns=whole.stamp_ns, one_block=True)
+    assert give(r, split(whole, 8, 10, metas=(first.meta, whole.meta, whole.meta))).sample_ns == NO_SAMPLE_NS
+    assert counts() == (with_stamp + 20, missing + 1, outside)
+    # a piece still tells the last PTS: the next frame with the same PTS gets no stamp, which would be one frame early
+    r.at_ns += 2 * MS
+    later, = r.frames(1)
+    later.sequence, later.meta, r.next = later.sequence + 2, whole.meta, r.next + 2
+    assert r.take([later])[0].sample_ns == NO_SAMPLE_NS
 
 
 # ----- the time stamp of the camera (4.3.9) -----

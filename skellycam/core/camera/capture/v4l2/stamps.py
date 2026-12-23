@@ -55,8 +55,9 @@ class Stamps:
         if self.kind is None:
             self._first_arrival_ns = None
 
-    def frame(self, sequence: int, buffer_ns: int, arrival_ns: int) -> int:
-        """The `sample_ns` of a delivered frame. `buffer_ns`: the buffer time of the driver."""
+    def frame(self, sequence: int, buffer_ns: int, arrival_ns: int, piece: bool = False) -> int:
+        """The `sample_ns` of a delivered frame. `buffer_ns`: the buffer time of the driver. `piece`: a later buffer of
+        an image (4.3.3 step 6). Its metadata feeds the model, and it is in no count of the frames."""
         if not arrival_ns - self.window_ns <= buffer_ns <= arrival_ns:
             self.driver_kept = False
         if self.kind == "driver":
@@ -87,6 +88,8 @@ class Stamps:
         fresh = usable and part.pts != self._last_pts
         if has_pts:
             self._last_pts = part.pts
+        if piece:
+            return NO_SAMPLE_NS
         stamp = self.model.to_ns(part.pts) if fresh else None
         if stamp is None:  # no stamp, or no line after a new start of the model
             self.pts_missing += 1

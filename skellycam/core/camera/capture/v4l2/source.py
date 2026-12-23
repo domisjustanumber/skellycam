@@ -557,7 +557,7 @@ class V4L2Source:
         self._last_sequence = sequence
         buffer_ns = buffer.timestamp.tv_sec * 1_000_000_000 + buffer.timestamp.tv_usec * 1000
         kept = self._stamps.driver_kept
-        sample_ns = self._stamps.frame(sequence, buffer_ns, arrival_ns)
+        sample_ns = self._stamps.frame(sequence, buffer_ns, arrival_ns, piece=part is Part.PIECE)
         if self._clock is None:
             monotonic = buffer.flags & abi.BUF_FLAG_TIMESTAMP_MASK == abi.BUF_FLAG_TIMESTAMP_MONOTONIC
             self._clock = "monotonic" if monotonic else "unknown"

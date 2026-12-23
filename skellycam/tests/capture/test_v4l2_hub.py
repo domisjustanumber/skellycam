@@ -406,7 +406,7 @@ def test_t_unx_142_dry_the_long_frame_log_fits_the_diagnostics(monkeypatch, tmp_
         log = values["diagnostics"].get("frame_log")
         if log:
             fill = capture_source.FRAME_LOG_ROWS - len(log)
-            values["diagnostics"]["frame_log"] = [[10**6, 10**6, 10**15, 10**15 + 1, -10**6] for _ in range(fill)] + log
+            values["diagnostics"]["frame_log"] = [[10**6, 10**6, 10**15, 10**15 + 1, -10**6, 3] for _ in range(fill)] + log
         made = message(**values)
         sizes.append(len(pickle.dumps(made)))
         return made
