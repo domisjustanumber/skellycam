@@ -779,7 +779,8 @@ def _server_that_dies_in_a_take(folder):
     app = CaptureApp(pytest.MonkeyPatch(), _OpenCVCameras([FakeScript(), FakeScript()], warm_up_frames=20),
                      workers="process")
     ready_app_steps(app)
-    assert app.record_start(folder).status_code == 200
+    started = app.record_start(folder)
+    assert started.status_code == 200, started.text
     time.sleep(1.0)
     app.registry._heartbeat_stop.set()  # the last beat 8 s ago: the cameras end their take about 2 s from now
     app.registry._heartbeat_thread.join(5.0)
@@ -793,9 +794,11 @@ def test_t_cert_603_the_limit_of_opencv_does_not_cut_a_take_of_a_dead_server(tmp
     OpenCV source passes before the take ends. Each camera still finishes its files, and then its process ends."""
     # a program of its own: only a main process can have the camera groups
     code = f"from {__name__} import _server_that_dies_in_a_take as server; import sys; server(sys.argv[1])"
-    server = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=Path(__file__).parents[3], timeout=120,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    assert server.returncode == 9, "the take did not start"
+    log = tmp_path / "server.log"  # a file, not a pipe: the camera processes outlive the server and hold a pipe open
+    with log.open("wb") as output:
+        server = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=Path(__file__).parents[3],
+                                timeout=120, stdout=output, stderr=subprocess.STDOUT)
+    assert server.returncode == 9, f"the take did not start:\n{log.read_bytes()[-4000:].decode(errors='replace')}"
     pids = json.loads((tmp_path / "pids.json").read_text(encoding="utf-8"))
     try:
         _until(lambda: not any(psutil.pid_exists(pid) for pid in pids), 30, "end of the camera processes")
