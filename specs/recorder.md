@@ -1697,6 +1697,8 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   | `test_sft_733_camera_file_provisional[*]` | skip | provisional in the format |
   | `test_sft_735_capture_info_json` | fail | audio (5b) |
   | `test_sft_766_writer_part` | fail | it records audio (5b) |
+  | `test_sft_780_repair` | fail | `repair_take` (5c) |
+  | `test_sft_742_golden_part[*]` | skip | freemocap writes the annotated videos (skellyspecs ADR-7KBV) |
 
 - When the pinned format commit changes, this table and `sff_expected.toml` change in the same commit as the new pin.
   The limit of a format commit that is only on the machine of the user ended on 2026-11-23 ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).

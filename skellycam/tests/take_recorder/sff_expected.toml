@@ -162,3 +162,13 @@ reason = "audio (5b)"
 test = "test_sft_766_writer_part"
 outcome = "fail"
 reason = "it records audio (5b)"
+
+[[result]]
+test = "test_sft_780_repair"
+outcome = "fail"
+reason = "repair_take (5c)"
+
+[[result]]
+test = "test_sft_742_golden_part[*]"
+outcome = "skip"
+reason = "freemocap writes the annotated videos"
