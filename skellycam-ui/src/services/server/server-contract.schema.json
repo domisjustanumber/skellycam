@@ -1499,6 +1499,34 @@
       "title": "TimingSummary",
       "type": "object"
     },
+    "UsbBandwidth": {
+      "description": "The reserved bandwidth of a camera, or of all cameras behind a hub on a PC port, in bit/s.",
+      "properties": {
+        "reserved_bps": {
+          "type": "integer"
+        },
+        "largest_bps": {
+          "type": "integer"
+        },
+        "limit_bps": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reserved_bps",
+        "largest_bps",
+        "limit_bps"
+      ],
+      "title": "UsbBandwidth",
+      "type": "object"
+    },
     "UsbController": {
       "properties": {
         "number": {
@@ -1587,6 +1615,17 @@
           ],
           "default": null
         },
+        "bandwidth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsbBandwidth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "children": {
           "default": [],
           "items": {
@@ -1604,6 +1643,7 @@
         "camera_id",
         "problem",
         "count",
+        "bandwidth",
         "children"
       ],
       "title": "UsbNode",

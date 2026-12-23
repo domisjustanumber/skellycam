@@ -18,6 +18,7 @@ Each test has the marker `capture_timing`. Most run in real time; T-UNX-109 and 
 import asyncio
 import functools
 import importlib
+import multiprocessing
 import threading
 import time
 from types import SimpleNamespace
@@ -61,6 +62,49 @@ class AliveWatcher:
     def stop(self):
         self._stop.set()
         self._thread.join(5)
+
+
+def poll_from_outside(counters, link):
+    """The process of `OutsideWatcher`: polls each counter each 2 ms until `link` has a message (or the test process
+    is gone), then sends the longest time with no change of each counter and the longest time between two polls."""
+    counts = {cid: counter.value for cid, counter in counters.items()}
+    start = polled = time.perf_counter()
+    changed, gaps, poll_gap = dict.fromkeys(counters, start), dict.fromkeys(counters, 0.0), 0.0
+    link.send("ready")
+    while True:
+        last = link.poll(0.002)  # the wait of 2 ms between two polls
+        now = time.perf_counter()
+        poll_gap, polled = max(poll_gap, now - polled), now
+        for cid, counter in counters.items():
+            count = counter.value
+            if count != counts[cid] or last:  # the end of the watch ends a pause too
+                gaps[cid] = max(gaps[cid], now - changed[cid])
+                counts[cid], changed[cid] = count, now
+        if last:
+            link.send((gaps, poll_gap))
+            return
+
+
+class OutsideWatcher:
+    """Measures the longest time with no change of `alive_count` of each camera, from a process with no load. A thread
+    of a test process under load cannot measure it: that thread waits for the GIL up to 1.9 s and then calls its own
+    wait a pause of the camera loop [ADR-ETS3]."""
+
+    def __init__(self, app):
+        counters = {cid: status_of(app, cid).alive_count for cid in app.factory.camera_ids}
+        self._link, link = multiprocessing.Pipe()
+        self._process = multiprocessing.Process(target=poll_from_outside, args=(counters, link), daemon=True)
+        self._process.start()
+        link.close()
+        assert self._link.poll(60) and self._link.recv() == "ready", "the outside watcher did not start"
+
+    def stop(self):
+        """({camera_id: longest pause in s}, the longest time between two polls in s)."""
+        self._link.send("stop")
+        assert self._link.poll(30), "no answer of the outside watcher"
+        result = self._link.recv()
+        self._process.join(10)
+        return result
 
 
 def no_camera_ended(watchers):
@@ -201,13 +245,14 @@ def busy(stop):
 def _under_load_run(workers):
     """The run of the risk guard under load: two fake cameras stream for 12 s on the real clock while four threads of
     the main process run Python with no pause. Gives the facts that the blocking test and the `pace` test check. The
-    load and the counts start after `ready`, so the warm-up of 20 frames changes no check [ADR-J0T5]."""
+    load and the counts start after `ready`, so the warm-up of 20 frames changes no check [ADR-J0T5]. A process with
+    no load measures the pauses of the loop passes [ADR-ETS3]."""
     with pytest.MonkeyPatch.context() as monkeypatch, capture_app(monkeypatch, [FakeScript(), FakeScript()], workers=workers,
                                                                   virtual=False, warm_up_frames=WARM_UP) as app:
         ready_app_steps(app)
         watchers = {cid: StateWatcher(app, cid) for cid in app.factory.camera_ids}
         counts = {cid: status_of(app, cid).alive_count.value for cid in app.factory.camera_ids}
-        alive = {cid: AliveWatcher(status_of(app, cid)) for cid in app.factory.camera_ids}
+        outside = OutsideWatcher(app)
         stop = threading.Event()
         load = [threading.Thread(target=busy, args=(stop,), daemon=True) for _ in range(4)]
         for thread in load:
@@ -219,11 +264,12 @@ def _under_load_run(workers):
             for thread in load:
                 thread.join(5)
         time.sleep(0.5)
-        for watcher in [*watchers.values(), *alive.values()]:
+        gaps, poll_gap = outside.stop()
+        for watcher in watchers.values():
             watcher.stop()
         return dict(ended=no_camera_ended(watchers), states={cid: app.state(cid) for cid in counts},
                     passes={cid: status_of(app, cid).alive_count.value - counts[cid] for cid in counts},
-                    gaps={cid: round(watcher.max_gap, 3) for cid, watcher in alive.items()})
+                    gaps={cid: round(gap, 3) for cid, gap in gaps.items()}, poll_gap=round(poll_gap, 3))
 
 
 @pytest.mark.parametrize("workers", ["thread", "process"])
@@ -233,8 +279,9 @@ def test_the_watch_ends_no_healthy_camera_under_load(workers):
     workers, with the camera loops: then a loop makes only about 5 passes each second). No camera ends;
     each camera keeps its loop passes, with no pause near the limit of 2 s. The bound on the pause is in
     `test_the_loop_passes_have_no_pause_above_1_s_under_load`, with THREAD workers (Q672) [ADR-F4N7] and with
-    PROCESS workers (Q721) [ADR-2AQT]. On the CI runners it was 0.78 s to 1.20 s with THREAD workers (CI runs
-    45401541234 and 45412934839), and 1.067 s with PROCESS workers (CI run 45493213866).
+    PROCESS workers (Q721) [ADR-2AQT]. A thread of the loaded test process gave 0.78 s to 1.20 s on the CI
+    runners with THREAD workers (CI runs 45401541234 and 45412934839), and 1.067 s with PROCESS workers (CI run
+    45493213866); a process with no load measures it now [ADR-ETS3].
     With THREAD workers the camera loops share the GIL of the test process: a loop that gets no GIL for 2 s ends by
     the in-process rule (CI run 45933928951). There the check "no camera ended" is the `pace` test
     `test_no_camera_ends_under_load_with_thread_workers` (Q931); this test keeps `ready` and more than 30 passes for
@@ -265,9 +312,11 @@ def test_no_camera_ends_under_load_with_thread_workers():
 def test_the_loop_passes_have_no_pause_above_1_s_under_load(workers):
     """The risk guard, the bound of time: no pause of the loop passes of 1 s or more, with THREAD workers (Q672) and
     with PROCESS workers (Q721) [ADR-2AQT]. The nominal pause is one frame period (1/30 s); the margin multiplies
-    the part past it [ADR-B7YV]."""
+    the part past it [ADR-B7YV]. With PROCESS workers, the mode of the product, the pause is at most 0.05 s on the
+    development machine. With THREAD workers the loops wait for the GIL of the test process: that pause is real, and
+    it can pass 1 s [ADR-ETS3]. `poll_gap` tells whether the watcher itself had to wait."""
     facts = one_run(("under load", workers), lambda: _under_load_run(workers))
-    assert all(gap < bound(1 / 30, 1.0) for gap in facts["gaps"].values()), facts["gaps"]
+    assert all(gap < bound(1 / 30, 1.0) for gap in facts["gaps"].values()), (facts["gaps"], facts["poll_gap"])
 
 
 # ---------------------------------------------------------------------------

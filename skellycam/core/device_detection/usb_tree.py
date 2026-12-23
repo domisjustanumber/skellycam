@@ -21,6 +21,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from skellycam.core.device_detection.usb_bandwidth import UsbReservation, device_reservation, port_limit
 from skellycam.core.device_detection.usb_connection import (
     BUS_REPORTED_DEVICE_DESC, CM_DRP_ADDRESS, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX,
     IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2, OPERATING_AT_SUPERSPEED_OR_HIGHER, USB_HUB_INTERFACE,
@@ -48,6 +49,13 @@ class UsbController(BaseModel):
     port: int  # the port of the PC that the camera is on, also through hubs: the cameras on one port share its bandwidth
 
 
+class UsbBandwidth(BaseModel):
+    """The reserved bandwidth of a camera, or of all cameras behind a hub on a PC port, in bit/s."""
+    reserved_bps: int  # now; 0 while no camera streams
+    largest_bps: int  # the most that the cameras can ask for
+    limit_bps: int | None  # of the PC port that this device is on, about; None for a device behind a hub
+
+
 class UsbNode(BaseModel):
     kind: str  # "controller", "hub", "device" or "free"
     name: str | None = None
@@ -57,6 +65,7 @@ class UsbNode(BaseModel):
     camera_id: str | None = None  # None for a camera that no detection has seen yet
     problem: bool = False  # Windows sees the device, but cannot read it
     count: int | None = None  # free ports
+    bandwidth: UsbBandwidth | None = None  # Linux: a camera or a hub on a PC port; None when a value is not known
     children: list["UsbNode"] = []
 
 
@@ -81,6 +90,8 @@ class Device:
     camera: bool = False
     instances: list[str] = field(default_factory=list)  # the device and its interfaces: one is in the link of a camera
     children: list["Device"] = field(default_factory=list)
+    reservation: UsbReservation | None = None  # a camera on Linux
+    limit_bps: int | None = None  # a device on a PC port on Linux: the bandwidth that the cameras in it can reserve
 
 
 def usb_controllers(read_ports: bool = True) -> list[Device]:
@@ -124,6 +135,21 @@ def controllers_of(paths: dict[str, str | None]) -> dict[str, UsbController]:
     return {camera_id: controller for camera_id, controller in places.items() if controller is not None}
 
 
+def _cameras(device: Device) -> list[Device]:
+    return [device] if device.camera else [camera for child in device.children for camera in _cameras(child)]
+
+
+def _bandwidth(device: Device) -> UsbBandwidth | None:
+    """None for a box with no figure. A hub with a camera that cannot be read has none: its sum would be too small."""
+    if not device.camera and (device.ports is None or device.limit_bps is None):
+        return None
+    reservations = [camera.reservation for camera in _cameras(device)]
+    if None in reservations:
+        return None
+    return UsbBandwidth(reserved_bps=sum(r.now for r in reservations), largest_bps=sum(r.largest for r in reservations),
+                        limit_bps=device.limit_bps)
+
+
 def usb_tree(controllers: list[Device], paths: dict[str, str | None]) -> list[UsbNode]:
     """The boxes of the USB pop-up. `paths` is `{camera_id: path}` of the last detection."""
     ids = {camera_instance(path): camera_id for camera_id, path in paths.items() if camera_instance(path)}
@@ -157,10 +183,11 @@ def usb_tree(controllers: list[Device], paths: dict[str, str | None]) -> list[Us
     def node(device: Device, port: Port | None) -> UsbNode:
         if device.ports is not None:
             link = "USB 3" if any(p.protocols & USB_300 for p in device.ports) else "USB 2"
-            return UsbNode(kind="hub", name=device.name, link=link, children=below(device))
+            return UsbNode(kind="hub", name=device.name, link=link, bandwidth=_bandwidth(device), children=below(device))
         link = None if port is None else "USB 3" if port.superspeed else {0: "USB 1", 1: "USB 1", 2: "USB 2"}.get(port.speed, "USB 3")
         problem = port is not None and port.status not in (NO_DEVICE, DEVICE_CONNECTED)
         return UsbNode(kind="device", name=device.name, link=None if problem else link, camera=device.camera, problem=problem,
+                       bandwidth=_bandwidth(device),
                        camera_id=next((ids[i] for i in device.instances if i in ids), None))
 
     def below(hub: Device) -> list[UsbNode]:
@@ -344,8 +371,8 @@ def _linux_instance(name: str) -> str:
     return name.lower() + "/"
 
 
-def _linux_camera_instance(path: str | None) -> str | None:
-    """The instance of the USB device of the video node `/dev/videoN`, from sysfs. It opens no node."""
+def _linux_camera_folder(path: str | None) -> Path | None:
+    """The sysfs folder of the USB device of the video node `/dev/videoN`. It opens no node."""
     match = LINUX_VIDEO_NODE.match(path or "")
     if not match:
         return None
@@ -353,14 +380,32 @@ def _linux_camera_instance(path: str | None) -> str | None:
         device = (SYSFS / "class" / "video4linux" / match.group(1) / "device").resolve().parent
     except OSError:
         return None
-    return _linux_instance(device.name) if (device / "idVendor").exists() else None
+    return device if (device / "idVendor").exists() else None
 
 
-def _speed_code(speed: str | None) -> tuple[int, bool]:
-    """(the speed code of `Port.speed`, SuperSpeed or faster) of the sysfs `speed` of a device, in Mbit/s."""
+def _linux_camera_instance(path: str | None) -> str | None:
+    device = _linux_camera_folder(path)
+    return _linux_instance(device.name) if device else None
+
+
+def camera_reservation(path: str | None) -> UsbReservation | None:
+    """The reserved bandwidth of the camera of the video node `/dev/videoN`. It opens no node. None: not known."""
+    device = _linux_camera_folder(path)
+    return device_reservation(device) if device else None
+
+
+def _link_rate(device: Path) -> float | None:
+    """The sysfs `speed` of a device, in Mbit/s."""
     try:
-        rate = float(speed or "")
+        return float(_read(device / "speed") or "")
     except ValueError:
+        return None
+
+
+def _speed_code(device: Path) -> tuple[int, bool]:
+    """(the speed code of `Port.speed`, SuperSpeed or faster) of a device."""
+    rate = _link_rate(device)
+    if rate is None:
         return 2, False
     return (0 if rate < 12 else 1 if rate < 480 else 2 if rate < 5000 else 3), rate >= 5000
 
@@ -399,7 +444,7 @@ def _linux_controllers(read_ports: bool = True) -> list[Device]:
     offsets, home = {}, {}
     for controller in sorted(roots, key=lambda item: item.name):
         count = 0
-        for root in sorted(roots[controller], key=lambda item: _speed_code(_read(item / "speed"))[0]):
+        for root in sorted(roots[controller], key=lambda item: _speed_code(item)[0]):
             offsets[root.name], home[root.name] = count, controller.name
             count += int(_read(root / "maxchild") or 0)
     controllers = []
@@ -424,20 +469,24 @@ def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str
     interfaces = [item for item in real.glob(f"{'[0-9]*' if root else name}:*") if item.is_dir()]
     label = _read(real / "product") or _read(real / "manufacturer") or (
         f"USB device {_read(real / 'idVendor') or '?'}:{_read(real / 'idProduct') or '?'}")
+    # the detection needs no bandwidth, and it must stay short (`read_ports` False)
+    limit_bps = port_limit(_link_rate(real)) if read_ports and depth == 1 else None
     if _read(real / "bDeviceClass") != "09" or depth >= DEPTH_LIMIT:
+        camera = any(_read(item / "bInterfaceClass") == "0e" for item in interfaces)
         return Device(instance=_linux_instance(name), name=label, port=port, ports=None, instances=[_linux_instance(name)],
-                      camera=any(_read(item / "bInterfaceClass") == "0e" for item in interfaces))
+                      camera=camera, limit_bps=limit_bps,
+                      reservation=device_reservation(real) if camera and read_ports else None)
     prefix = f"{name[3:]}-" if root else f"{name}."
     below = {int(item.name[len(prefix):]): item for item in real.iterdir()
              if item.name.startswith(prefix) and item.name[len(prefix):].isdigit() and item.is_dir()}
     children = [_linux_device(below[number], number + offset, offsets, home, read_ports, depth + 1)
                 for number in sorted(below)]
     ports = []
-    superspeed_hub = _speed_code(_read(real / "speed"))[1]
+    superspeed_hub = _speed_code(real)[1]
     for number in range(1, int(_read(real / "maxchild") or 0) + 1 if read_ports else 1):
         folder = next((item / f"{name}-port{number}" for item in interfaces if (item / f"{name}-port{number}").is_dir()),
                       None)
-        speed, superspeed = _speed_code(_read(below[number] / "speed")) if number in below else (2, False)
+        speed, superspeed = _speed_code(below[number]) if number in below else (2, False)
         companion, companion_hub = 0, ""
         peer = LINUX_PORT.match(os.path.basename(os.readlink(folder / "peer"))) if folder and (
             folder / "peer").is_symlink() else None
@@ -453,4 +502,4 @@ def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str
                           user=(_read(folder / "connect_type") if folder else None) not in NOT_FOR_THE_USER,
                           companion=companion, companion_hub=companion_hub))
     return Device(instance=_linux_instance(name), name=label, port=port, ports=ports, children=children,
-                  instances=[_linux_instance(name)])
+                  instances=[_linux_instance(name)], limit_bps=limit_bps)
