@@ -20,7 +20,8 @@
    buffer. Only the start mark and the end mark of each buffer tell where an image begins and ends: no time, no rate and no
    size. The first buffer of an image goes on at once, and the later pieces give no frame. After a start and after a resume,
    the source drops each buffer before the first start mark. A gap in `sequence` at a piece goes to the next frame.
-2. **The known limit** of Q75 is in the list of weak points of the spec (10.1).
+2. **The known limit** of Q75 is in the list of weak points of the spec (10.1), also its longer form: after an image that lost
+   its end, each later image with neither mark is a piece. The next look at it is after the hub run.
 3. **`frame_log` gets one more column**, `marks`. It keeps a row for each buffer, also for a piece.
 4. **The counts.** `corrupt_images` and `corrupt_pieces` are in the diagnostics and on the certify row `native-jpeg:valid`.
    Media Foundation only counts, and it joins no frames. The OpenCV source decodes each image, so it gives no count.
@@ -49,9 +50,10 @@ almost two frame periods apart, not about one.
 - The sizes and the flags of the corrupt images of two runs of one camera on a USB hub at 30 fps: 12 and 38
   images. The marks of the pieces were not saved, so the tests set them by hand [NV].
 - The tests T-UNX-147 to T-UNX-152. T-UNX-148 puts faults on USB packets, and a model of the kernel makes the buffers.
-- The check of one buffer takes 5 µs to 6 µs, and 19 µs with 4000 fill bytes after the end mark (Python 3.13.18, one Linux
-  laptop, images of 43 kB to 600 kB, 5 runs of 20,000 calls, spread under 3 %). At 200 fps this is 0.1 % of one core. Thus the
-  capture check of the loop runs again, and the source does not pass its result on. The script is not tracked, and no choice depends on it.
+- The check of one buffer takes 4.5 µs to 5.1 µs, and 17 µs with 4000 fill bytes after the end mark
+  ([the script](../scripts/measure_corrupt_image_check.py), Python 3.13.18, one Linux laptop, images of 43 kB to 600 kB, 5 runs
+  of 20,000 calls; the medians are 4.5 µs to 4.6 µs). At 200 fps this is 0.1 % of one core. Thus the capture check of the
+  loop runs again, and the source does not pass its result on.
 
 ## Alternatives rejected
 
