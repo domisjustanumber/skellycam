@@ -10,7 +10,7 @@ import math
 
 import pytest
 
-from skellycam.tests.take_recorder.rec_api import rec_module
+from skellycam.tests.take_recorder.rec_api import DAMAGED_BYTES, T0, Run, rec_module, ring_flags, take_camera
 from skellycam.tests.take_recorder.test_review_fixes import rows_of, write_sidecar
 
 GRID_NS = 16_000_000  # the arrival times of a generic camera fall on a grid of about 16 ms
@@ -62,3 +62,25 @@ def test_a_long_gap_of_one_camera_lowers_the_take_rate_to_its_frames_over_its_ti
     fields = fields_of(tmp_path, [rows])
     assert fields["mean_framerate"] == pytest.approx(150 / ((5e9 + 150 * period) / 1e9), abs=0.01)
     assert not math.isnan(fields["frame_duration_stats"]["max"])
+
+
+@pytest.mark.parametrize("source", ["camera", "driver"])
+def test_the_kind_of_time_does_not_change_the_statistics(tmp_path, runs, source):
+    """8.2 and 7.8: a row with the bit `camera_time` (32) or `driver_time` (64) is a normal row of the statistics. Two
+    cameras at 30 fps, 5 ms apart, 10 frames. Frame 4 of camera `0a1b` is damaged and keeps its times: it has the bit
+    too, and it is left out as each `missing` row. So 9 frames have a range of 5 ms and one has 0."""
+    run = Run(tmp_path / "take", [take_camera("0a1b"), take_camera("ff00", os_index=1)])
+    runs.append(run)
+    period = 1e9 / 30
+    for k in range(10):
+        damaged = dict(payload=DAMAGED_BYTES, flags=ring_flags()[0].CAPTURE_ERROR) if k == 4 else {}
+        run.give("0a1b", k, arrival_ns=T0 + round(k * period), sample_source=source, **damaged)
+        run.give("ff00", k, arrival_ns=T0 + round(k * period) + 5_000_000, sample_source=source)
+    run.finish(10)
+    rows = rows_of([run.csv("0a1b"), run.csv("ff00")])
+    assert {row.flags & 96 for camera in rows for row in camera} == {{"camera": 32, "driver": 64}[source]}
+    fields = rec_module("stop_stats").stop_response_fields(rows, recording_name="t", recording_path=tmp_path,
+                                                          frame_count=10)
+    assert fields["mean_framerate"] == pytest.approx(30.0, abs=0.01)
+    assert fields["mean_inter_camera_sync_ms"] == pytest.approx(4.5)
+    assert fields["frame_duration_stats"]["median"] == pytest.approx(period / 1e6, abs=1e-5)

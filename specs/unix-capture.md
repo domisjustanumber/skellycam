@@ -2261,7 +2261,11 @@ of this list, and the user then decides:
    - A real recording opens in the player.
 3. The end-to-end review. Separate read-only reviewers read four parts: the capture and the controls; the detection
    and USB; the recording; the UI and the app path. A fix of a serious finding gets a new review.
-4. The user tries the app with real cameras. This is the last step before the question about the merge.
+4. The pin of the format test (T-REC-37) is at a skellyspecs commit that allows the bits `camera_time` and `driver_time`
+   ([recorder.md](recorder.md) 7.8, 12.3 and 15.2 item 8). The agent added this item
+   on 2026-12-23: it is not a decision of the user. The pin can move only after the user approves the push of that
+   commit [37MS 15].
+5. The user tries the app with real cameras. This is the last step before the question about the merge.
 
 The generic camera is not in the list. The user: "the generic camera never hits 30 fps, it's a known issue. It's
 always ~25fps." The app refuses it, as on Windows.

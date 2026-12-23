@@ -265,6 +265,7 @@ MS = 1_000_000
     ([(-4, 0), (-6, 1), (-5, 8)], [-6.0, -5.0, -4.0]),  # a file with no kind: each row, as before
     ([(-4, 0), (-5, 96), (-24, 32)], [-5.0, -4.0]),  # the two bits together are a time of unknown kind
     ([(None, 0), (None, 0), (-24, 32)], [-24.0]),  # a row with no time is not counted
+    ([(-100, 32), (-105, 32), (-24, 64)], [-105.0, -100.0]),  # a `sample_ns` of 0 or less is a time
     ([(None, 0)], []), ([], []),
 ])
 def test_t_cert_578_the_sample_offsets_of_one_kind(rows, expected):

@@ -388,3 +388,45 @@ def test_t_rec_60_the_marks_after_the_end_of_the_writer_process(tmp_path, runs, 
     assert [row.raw for row in after.rows[:rows]] == [row.raw for row in before.rows] and marks(after)[:rows] == expected
     assert [row.flags for row in after.rows[rows:]] == [MISS] * (12 - rows)
     assert after.footer_words() == ["repair", "end"]
+
+
+@pytest.mark.parametrize("close", ["end", "abandon"])
+def test_t_rec_60_a_camera_with_only_damaged_frames(tmp_path, runs, close):
+    """T-REC-60, 6.4 and 7.8: no layout and no good frame, so each row waits until the files close. The rows then get
+    the bit of their kind: at `end`, which adds a `missing` row, and at `abandon`, which adds none."""
+    run = Run(tmp_path / "take", [take_camera("0a1b", layout=None)])
+    runs.append(run)
+    given = [run.give("0a1b", k, payload=DAMAGED_BYTES, flags=ring_flags()[0].CAPTURE_ERROR, sample_source="camera")
+             for k in range(3)]
+    if close == "end":
+        run.finish(4)
+    else:
+        assert run.writers["0a1b"].abandon() is None
+    sidecar = sidecar_check.read(run.csv("0a1b"))
+    assert [row.flags for row in sidecar.rows] == [CAM | MISS] * 3 + ([MISS] if close == "end" else [])
+    assert [row.sample_ns for row in sidecar.rows[:3]] == [frame.sample_ns - T0 for frame in given]
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["no end line", "end line"])
+def test_t_rec_60_a_file_with_the_old_sample_time_line(tmp_path, runs, ended):
+    """T-REC-60, 7.4 and 7.8: a file of 2026-12-23 has the footer line `# sample_time` and no kind in its rows. With no
+    `# end` line, the completion cuts the old line and changes no row. With one, it changes nothing."""
+    run = Run(tmp_path / "take", [take_camera("0a1b")])
+    runs.append(run)
+    for k in range(5):
+        run.give("0a1b", k, sample_source=None)
+    run.end(5)
+    path = run.csv("0a1b")
+    new = sidecar_check.read(path)
+    assert marks(new) == [(True, 0)] * 5
+    end = new.data[new.data.rindex(b"# end"):]
+    old = new.data[:-len(end)] + b"# sample_time source=camera\n" + (end if ended else b"")
+    path.write_bytes(old)
+    run.take.finish([None], frame_count=5 if ended else 7)
+    after = sidecar_check.read(path)
+    if ended:
+        assert after.data == old and after.footer_words() == ["sample_time", "end"]
+    else:
+        assert after.footer_words() == ["repair", "end"]
+        assert [row.raw for row in after.rows[:5]] == [row.raw for row in new.rows]
+        assert [row.flags for row in after.rows[5:]] == [MISS] * 2

@@ -59,7 +59,7 @@ def sample_offsets_ms(rows) -> list[float]:
     both = sidecar.CAMERA_TIME | sidecar.DRIVER_TIME
     by_kind = {}
     for r in rows:
-        if r.sample_ns is not None and r.arrival_ns is not None and r.sample_ns > 0:
+        if r.sample_ns is not None and r.arrival_ns is not None:
             kind = r.flags & both
             by_kind.setdefault(0 if kind == both else kind, []).append((r.sample_ns - r.arrival_ns) / 1e6)
     return sorted(max(by_kind.values(), key=len, default=[]))
