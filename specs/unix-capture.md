@@ -280,7 +280,7 @@ mmap buffer and sets `bytesused` [K8]; it does not decode or re-encode. The sour
 - Diagnostics: `delivered` (`jpeg`), `bytesused_equals_payload`, `sha256_00` to `sha256_29` (D-11).
 - Certify: `<label>:native-jpeg:*`.
 
-**A-8. Damaged frames carry `V4L2_BUF_FLAG_ERROR`.** With `nodrop=1` (the default of the newest driver [K10]; an
+**A-8. Corrupt frames carry `V4L2_BUF_FLAG_ERROR`.** With `nodrop=1` (the default of the newest driver [K10]; an
 older kernel can have 0 [NV], and the key `nodrop_param` gives the value), a frame
 with the UVC error bit or a lost packet arrives with the error flag [K1, K8, K9]. On a kernel with
 `nodrop=0` the driver drops it, and `sequence` has a gap (A-10). The source sets `driver_error = True`
@@ -745,7 +745,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | A-5 | `S_FMT` can grant another size; read back | high | `<label>:modes:granted:*`, `<label>:native-jpeg:*` |
 | A-6 | `S_PARM` sets the rate; read back with tolerance 0.0001 | high | `<label>:rate`, `<label>:modes:granted:*` |
 | A-7 | mmap MJPG buffers are the camera's bytes | high | `<label>:native-jpeg:*` |
-| A-8 | Damaged frames carry `V4L2_BUF_FLAG_ERROR` (nodrop) | high | `<label>:native-jpeg:*` |
+| A-8 | Corrupt frames carry `V4L2_BUF_FLAG_ERROR` (nodrop) | high | `<label>:native-jpeg:*` |
 | A-9 | Buffer time is `CLOCK_MONOTONIC`, the base of `perf_counter_ns` | high (grain NV) | `<label>:clock:*` |
 | A-10 | `sequence` gaps show lost frames | high | `<label>:sequence` |
 | A-11 | 0.1 s of mmap buffers, from 8 to 32; push source with the newest frame | high | `<label>:opens` |
@@ -963,7 +963,7 @@ One thread for each source, named `v4l2 capture`:
 3. Copy `bytesused` bytes into one `bytes` object. `QBUF` the buffer at once. `ENODEV` at `QBUF`
    gives `device-removed` [K9].
 4. Drop the first buffer after each `STREAMON`: it gets no `source_frame_number`, it does not go to the waiting
-   place, and the next buffer starts the sequence check of A-10 [4WZX 2]. [M]: the first frame was damaged in 16 of
+   place, and the next buffer starts the sequence check of A-10 [4WZX 2]. [M]: the first frame was corrupt in 16 of
    300 starts of one model, and its time stamps were wrong on each model. A buffer whose `sequence` is lower than
    that of the buffer before is also the first buffer of a start: the driver starts the stream again after a
    suspend, and counts from 0 (read in the kernel source). The thread drops it, the clock model of 4.3.9 starts
@@ -1160,7 +1160,7 @@ by the PTS had a jitter under 0.0001 ms on five models, and the arrival time mov
 [M]: while one USB 3 camera streamed at 200 fps with the largest reservation that USB 3 allows, the controller
 refused the change of each USB 2 camera back to its idle alternate setting ("Not enough bandwidth for altsetting
 0"). `STREAMOFF` reported no error. The stopped camera kept its reservation in 9 of 9 rounds, and a later start of
-it could give damaged first frames. A start and a stop of the stream made the driver try again.
+it could give corrupt first frames. A start and a stop of the stream made the driver try again.
 
 1. The source reads `bAlternateSetting` of the VideoStreaming interface of the camera (A-22) after `STREAMOFF`, and
    at step 6 of an open. Step 6 is after `REQBUFS(0)`, so the source never makes a try on a camera that another
@@ -2900,7 +2900,7 @@ for word.
   source cannot tell. Which models do this is [NV]. A list of models whose one block is known to be right needs a
   measurement and a decision first.
 - **A stop of a stream can damage a frame of another camera.** [M]: when a camera stopped, each running camera had
-  one damaged frame in 7 to 57 % of the stops. The source does nothing against it. A camera that fails in a take
+  one corrupt frame in 7 to 57 % of the stops. The source does nothing against it. A camera that fails in a take
   closes while the others record, and each try of 4.3.10 is one more start and stop.
 - **The tries of 4.3.10 cost time.** While a camera with a large reservation streams, each close of another camera
   takes 1.5 s more, and each open 1 s more.
@@ -3031,7 +3031,7 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   last round. The parts C to F did not run. Thus these are [NV]: whether the order of the starts changes how many
   cameras run, and whether a retry passes after an unselect.
 - In B2, the AR0234 at USB 3 speed gave more frames than its mode rate in 4 of 5 starts, and one start failed with
-  `rate-high`. It also had damaged frames, and no `sequence` gap in the 4 rounds that were read. The cause is [NV]. Part
+  `rate-high`. It also had corrupt frames, and no `sequence` gap in the 4 rounds that were read. The cause is [NV]. Part
   F1 records the rows of these buffers.
 - The tries of the close at 0.5 s and 1.5 s [GS8Q 1] ran on the fake only: no close of the hub test needed a try.
   T-UNX-138 must run again with them.
