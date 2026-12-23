@@ -1,0 +1,930 @@
+"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28 and 128 to 133.
+Each system. The fake has a virtual clock; no test opens a camera.
+"""
+
+import errno
+import json
+import time
+
+import pytest
+
+from skellycam.core.camera.capture import bounded
+from skellycam.core.camera.capture.source import (
+    SOURCE_KEYS, CaptureFailure, CaptureRequest, ControlRestore, ControlSetting, ControlValue, missing_members)
+from skellycam.core.camera.capture.v4l2 import abi, detect, source
+from skellycam.core.camera.capture.v4l2.source import V4L2Source
+from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
+from skellycam.tests.capture.fake_v4l2 import DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System
+
+MS = 1_000_000
+EXPOSURE, MENU = abi.CID_EXPOSURE_ABSOLUTE, abi.CID_EXPOSURE_AUTO
+GAIN, AUTOGAIN = abi.CID_GAIN, abi.CID_AUTOGAIN
+OPEN_CALLS = ("open", "REQBUFS", "S_FMT", "G_FMT", "S_PARM", "G_PARM", "QUERYBUF", "mmap", "QBUF", "STREAMON")
+
+
+class Rig:
+    """One fake camera, its system and a source on it."""
+
+    def __init__(self, monkeypatch, camera: FakeCamera | None = None, *others: FakeCamera, **system_arguments):
+        self.camera = camera if camera is not None else FakeCamera(0, serial="SER-0042", card="Fake C922").with_controls()
+        self.system = FakeV4L2System(self.camera, *others, **system_arguments)
+        monkeypatch.setattr(source, "perf_counter_ns", self.system.clock)
+        monkeypatch.setattr(source, "sleep", self.system.sleep)
+        self.camera_id = detect.scan(self.system).cameras[0].camera_id
+        self.system.calls.clear()
+        self.source = V4L2Source(self.system)
+        self.next = 0  # the sequence of the next frame
+        self.at_ns = 0  # the time of the last frame that was made
+
+    def frames(self, count: int, **arguments) -> list[FakeBuffer]:
+        start = max(self.system.now_ns, self.at_ns) + 33 * MS
+        made = self.system.frames(count, first=self.next, start_ns=start, **arguments)
+        self.next += count
+        self.at_ns = made[-1].arrival_ns
+        return made
+
+    def open(self, width=1280, height=720, framerate=30.0, first=None, drain=True):
+        """Open the camera. `first`: the frames that wait at the open (default: two; the source drops the first).
+        `drain`: read the frame that waits after the open into `self.first`."""
+        self.system.push(self.camera, *(self.frames(2) if first is None else first))
+        mode = self.source.open(CaptureRequest(self.camera_id, width, height, framerate))
+        self.system.wait_taken(self.camera)
+        self.first = self.source.read_frame(1.0) if drain else None
+        return mode
+
+    def take(self, buffers) -> list:
+        """Give the frames one at a time, and read each."""
+        out = []
+        for buffer in buffers:
+            self.system.push(self.camera, buffer)
+            frame = self.source.read_frame(5.0)
+            assert frame is not None, f"no frame for the sequence {buffer.sequence}"
+            out.append(frame)
+        return out
+
+    def calls(self, only=()) -> list[str]:
+        return self.system.names(self.camera, only)
+
+    def plain(self, count: int, stamp_offset_ns: int = -5 * MS, flags: int | None = None) -> list[FakeBuffer]:
+        """Frames with no metadata, with a buffer time `stamp_offset_ns` from the arrival."""
+        out = []
+        for _ in range(count):
+            arrival = self.at_ns = max(self.system.now_ns, self.at_ns) + 33 * MS
+            out.append(FakeBuffer(JPEG % self.next, self.next, arrival, stamp_ns=arrival + stamp_offset_ns,
+                                  **({} if flags is None else {"flags": flags})))
+            self.next += 1
+        return out
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    made = []
+
+    def make(camera=None, *others, **arguments) -> Rig:
+        made.append(Rig(monkeypatch, camera, *others, **arguments))
+        return made[-1]
+    yield make
+    for one in made:
+        one.system.release_hang.set()
+        if not one.source._hung:
+            one.source.close()
+
+
+def no_meta(**arguments) -> FakeCamera:
+    return FakeCamera(0, has_meta=False, **arguments).with_controls()
+
+
+def test_the_source_has_each_member_of_the_interface():
+    assert missing_members(V4L2Source) == []
+    assert (V4L2Source.name, V4L2Source.searches, V4L2Source.takes_focus_gain, V4L2Source.counts_delivered_frames) == (
+        "v4l2_native", True, True, True)
+
+
+# ----- open -----
+
+def test_t_unx_10_the_open_steps_in_order(rig):
+    r = rig()
+    mode = r.open()
+    assert (mode.width, mode.height, mode.fps_num, mode.fps_den, mode.format, mode.device_path) == (
+        1280, 720, 30, 1, "MJPG", "/dev/video0")
+    calls = r.system.calls
+    start = len(calls) - calls[::-1].index("video0:open") - 1  # the open of step 2, after the detection of step 1
+    end = calls.index("video0:STREAMON")
+    steps = [call for call in calls[start:end + 1] if call.split(":")[1].split("(")[0] in OPEN_CALLS]
+    assert steps == (["video0:open", "video0:REQBUFS(0)", "video0:S_FMT", "video0:G_FMT", "video0:S_PARM", "video0:G_PARM",
+                      "video1:open", "video1:S_FMT", "video1:REQBUFS(8)"] + ["video1:QUERYBUF", "video1:mmap"] * 8
+                     + ["video1:QBUF"] * 8 + ["video1:STREAMON", "video0:REQBUFS(8)"]
+                     + ["video0:QUERYBUF", "video0:mmap"] * 8 + ["video0:QBUF"] * 8 + ["video0:STREAMON"])
+    assert set(r.system.open_flags) == {detect.OPEN_FLAGS}
+    r.source.set_controls({"exposure": ControlSetting(auto=False, value=-7)})
+    names = r.calls()
+    assert names.index("G_EXT_CTRLS") < names.index("S_EXT_CTRLS")  # the controls are read before any set
+
+
+@pytest.mark.parametrize("grant, framerate, opens", [
+    (dict(grant_size=(640, 480)), 30.0, False),
+    (dict(grant_interval=(1, 15)), 30.0, False),
+    (dict(grant_interval=(1001, 30000)), 29.97, True),
+    (dict(grant_interval=(1, 30)), 29.97, False),
+])
+def test_t_unx_11_the_read_back_of_the_mode(rig, grant, framerate, opens):
+    formats = [(MJPG, [(1280, 720, [(1, 30), (1001, 30000)]), (640, 480, DISCRETE_30_60)])]
+    r = rig(FakeCamera(0, formats=formats, **grant))
+    if opens:
+        r.open(framerate=framerate)
+    else:
+        r.system.push(r.camera, *r.frames(2))
+        with pytest.raises(CaptureFailure) as raised:
+            r.source.open(CaptureRequest(r.camera_id, 1280, 720, framerate))
+        assert (raised.value.code, raised.value.stage) == ("no-mode", "set mode")
+        assert r.system.handles == {} and r.calls()[-1] == "close"  # the close ran
+    data = r.source.diagnostics()
+    size = grant.get("grant_size", (1280, 720))
+    assert (data["granted_w"], data["granted_h"], data["granted_fourcc"]) == (*size, "MJPG")
+    assert (data["requested_w"], data["requested_h"], data["requested_fourcc"]) == (1280, 720, "MJPG")
+    if "grant_interval" in grant:
+        assert (data["granted_fps_num"], data["granted_fps_den"]) == grant["grant_interval"][::-1]
+        assert (data["fail_code"], data["call"]) == ((None, None) if opens else ("no-mode", "s-parm"))
+
+
+@pytest.mark.parametrize("call, name, sent", [("REQBUFS", "reqbufs", False), ("S_FMT", "s-fmt", True)])
+def test_t_unx_13_in_use_by_another_program(rig, call, name, sent):
+    r = rig()
+    r.system.fail(call, errno.EBUSY, r.camera)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert (raised.value.code, raised.value.reason) == ("camera-in-use", "in use by another program")
+    data = r.source.diagnostics()
+    assert (data["busy_call"], data["call"], data["native_code"], data["native_domain"]) == (name, name, errno.EBUSY, "errno")
+    assert ("S_FMT" in r.calls()) is sent and r.system.handles == {}
+
+
+@pytest.mark.parametrize("number, code", [(errno.EIO, "usb-bandwidth"), (errno.ENOSPC, "usb-bandwidth"),
+                                          (errno.ENOMEM, "usb-bandwidth"), (errno.EFBIG, "usb-bandwidth"),
+                                          (errno.EINVAL, "open-failed")])
+def test_t_unx_14_a_refused_start_of_the_stream(rig, number, code):
+    r = rig()
+    r.system.fail("STREAMON", number, r.camera)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert (raised.value.code, raised.value.stage) == (code, "start stream")
+    assert (errno.errorcode[number] in raised.value.reason) and r.system.handles == {}
+    # 4.3.10: no USB bandwidth tries at the close of an open whose stream did not start
+    assert r.calls(only=("STREAMON", "STREAMOFF")) == ["STREAMON"]
+    assert r.system.names(only=("video1:munmap",)) == ["video1:munmap"] * 8  # the metadata node was closed too
+
+
+def test_no_access_and_not_found(rig):
+    r = rig(FakeCamera(0, open_errno=errno.EACCES))
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert (raised.value.code, raised.value.stage, r.source.diagnostics()["access"]) == ("no-access", "open", "none")
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest("0000", 1280, 720, 30.0))
+    assert (raised.value.code, raised.value.reason) == ("not-found", "camera not found")
+
+
+def test_no_first_frame(rig, monkeypatch):
+    monkeypatch.setattr(source, "FIRST_FRAME_TIMEOUT_S", 0.2)
+    r = rig()
+    r.system.push(r.camera, *r.frames(1))  # only the buffer that the source drops
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert raised.value.code == "first-frame-timeout" and r.system.handles == {}
+    assert r.source.diagnostics()["first_frames_dropped"] == 1
+
+
+# ----- frames -----
+
+def test_t_unx_15_sequence_gaps_and_damaged_frames(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    buffers = r.plain(300)
+    del buffers[3]  # the sequence that the driver did not deliver
+    buffers[100].flags |= abi.BUF_FLAG_ERROR
+    buffers[200].data = b""
+    frames = r.take(buffers)
+    assert [frame.source_frame_number for frame in frames] == list(range(1, 300))
+    assert [index for index, frame in enumerate(frames) if frame.discontinuity] == [3]
+    assert [index for index, frame in enumerate(frames) if frame.driver_error] == [100, 200]
+    assert frames[5].payload == buffers[5].data and frames[5].delivered_len == len(buffers[5].data)
+    assert (frames[5].format, frames[200].payload, frames[200].delivered_len) == ("MJPG", b"", 0)
+    data = r.source.diagnostics()
+    assert (data["sequence_gaps"], data["sequence_lost"], data["discontinuity_flags"]) == (1, 1, 1)
+    assert (data["error_flag_frames"], data["zero_bytes"], data["frames"], data["sequence_available"]) == (1, 1, 300, True)
+    assert all(row[4] > 0 for row in data["frame_log"])  # the last 64 frames have no error flag
+    assert data["long_intervals"] == data["long_intervals_with_seq_gap"] == 1  # the gap of the lost frame
+
+
+def test_t_unx_16_the_buffer_time_of_the_driver(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    assert r.first.sample_ns != NO_SAMPLE_NS
+    good = r.take(r.plain(5))
+    assert all(frame.sample_ns == frame.arrival_ns - 5 * MS for frame in good)
+    assert good[0].sample_ns % 1000 == 0  # tv_sec x 10^9 + tv_usec x 1000
+    late = r.take(r.plain(1, stamp_offset_ns=1 * MS) + r.plain(3))
+    assert all(frame.sample_ns == NO_SAMPLE_NS for frame in late)  # for the rest of the open
+    r.take(r.plain(1, stamp_offset_ns=1 * MS))
+    data = r.source.diagnostics()
+    assert (data["later_than_arrival"], data["sample_time_kept"], data["clock"]) == (2, False, "monotonic")
+    assert (data["tstamp_src"], data["ts_conversion"], data["ts_kind"], data["ts_kind_reason"]) == (
+        "soe", "timeval-to-ns", "driver", "no-meta-node")
+    assert data["sample_minus_arrival_p50_ms"] == -5.0 and data["sample_minus_arrival_p95_ms"] == 1.0
+
+
+def test_t_unx_16_a_buffer_time_too_long_before_the_arrival(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    inside = r.take(r.plain(1, stamp_offset_ns=-400 * MS))  # 200 ms and the 8 buffers of 33 ms each: 466 ms
+    assert inside[0].sample_ns == inside[0].arrival_ns - 400 * MS
+    early = r.take(r.plain(1, stamp_offset_ns=-500 * MS) + r.plain(1))
+    assert [frame.sample_ns for frame in early] == [NO_SAMPLE_NS] * 2
+    assert r.source.diagnostics()["clock"] == "monotonic"
+
+
+def test_t_unx_16_a_realtime_clock_and_an_unknown_clock(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    offset = time.time_ns() - (r.system.now_ns + 33 * MS)
+    frames = r.take(r.plain(1, stamp_offset_ns=offset))
+    assert frames[0].sample_ns == NO_SAMPLE_NS and r.source.diagnostics()["clock"] == "realtime"
+    r.source.close()
+    r2 = rig(no_meta())
+    r2.open(first=r2.plain(2, flags=0))  # the time stamp type `UNKNOWN`
+    assert (r2.source.diagnostics()["clock"], r2.source.diagnostics()["tstamp_src"]) == ("unknown", "eof")
+
+
+def test_t_unx_17_the_newest_frame_wins(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(6), drain=False)  # the first buffer is dropped; the frames 0 to 4 wait
+    frame = r.source.read_frame(1.0)
+    assert (frame.source_frame_number, r.source.replaced_count) == (4, 4)
+    assert r.source.read_frame(0.01) is None
+
+
+@pytest.mark.parametrize("case", ["dqbuf-enodev", "qbuf-enodev", "eio-node-gone", "poll-node-gone", "eio-three-times"])
+def test_t_unx_19_a_removed_camera(rig, case):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    r.source.set_controls({"gain": ControlSetting(auto=False, value=90)})  # a change that a restore sets back
+    if case == "dqbuf-enodev":
+        r.system.fail("DQBUF", errno.ENODEV, r.camera)
+    elif case == "qbuf-enodev":
+        r.system.fail("QBUF", errno.ENODEV, r.camera)
+    elif case == "eio-node-gone":
+        r.system.fail("DQBUF", errno.EIO, r.camera)
+        del r.system.files["/sys/class/video4linux/video0/index"], r.system.files["/sys/class/video4linux/video0/name"]
+        del r.system.links["/sys/class/video4linux/video0/device"]
+    elif case == "poll-node-gone":
+        r.system.remove(r.camera)
+    else:
+        r.system.fail("DQBUF", errno.EIO, r.camera, times=3)
+    r.system.push(r.camera, *r.plain(1))
+    with pytest.raises(CaptureFailure) as raised:
+        for _ in range(3):
+            r.source.read_frame(2.0)
+    failure = raised.value
+    if case == "eio-three-times":
+        assert (failure.code, failure.stage, failure.reason) == ("stream-error", "streaming", "stream error (EIO)")
+    else:
+        assert (failure.code, failure.stage, failure.reason) == ("device-removed", "streaming", "device removed")
+    names = r.calls()
+    before = len(names)
+    r.source.close()
+    after = r.calls()[before:]
+    assert r.system.handles == {}
+    # no restore after a removal (4.7); a stream error is no wedge, so the restore runs
+    assert ("S_EXT_CTRLS" in after) == (case == "eio-three-times")
+    assert r.camera.controls[AUTOGAIN].value == (1 if case == "eio-three-times" else 0)  # auto gain, as before
+
+
+def test_two_eio_and_then_a_frame_is_no_failure(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    r.system.fail("DQBUF", errno.EIO, r.camera, times=2)
+    assert len(r.take(r.plain(3))) == 3
+
+
+def test_t_unx_20_an_interrupted_call_is_tried_again(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    for buffer in r.plain(10):
+        r.system.fail("DQBUF", 0, r.camera, error=InterruptedError)
+        r.take([buffer])
+    assert r.source.diagnostics()["frames"] == 11 and r.source.diagnostics()["fail_code"] is None
+
+
+def test_t_unx_130_the_first_buffer_of_each_start_is_dropped(rig):
+    r = rig(no_meta())
+    first = r.plain(1, stamp_offset_ns=-900 * MS)  # its buffer time is wrong, and it has the error flag
+    first[0].flags |= abi.BUF_FLAG_ERROR
+    r.next = 7  # the next buffer does not follow the first by one
+    r.open(first=first + r.plain(1))
+    frame = r.first
+    assert (frame.source_frame_number, frame.discontinuity, frame.driver_error) == (0, False, False)
+    assert frame.sample_ns != NO_SAMPLE_NS and frame.payload == JPEG % 7
+    data = r.source.diagnostics()
+    assert (data["first_frames_dropped"], data["sequence_gaps"], data["error_flag_frames"], data["frames"]) == (1, 0, 0, 1)
+    assert len(data["frame_log"]) == 1 and data["later_than_arrival"] == 0
+    r.source.close()
+    r.next = 0
+    r.open(first=r.plain(2))
+    assert r.first.source_frame_number == 0 and r.source.diagnostics()["first_frames_dropped"] == 1
+
+
+def test_a_stream_that_the_driver_started_again(rig):
+    r = rig(no_meta())
+    r.open(first=r.plain(2))
+    r.take(r.plain(3))
+    r.next = 0  # after a resume, the driver counts from 0 again
+    again = r.plain(1, stamp_offset_ns=-900 * MS) + r.plain(2)
+    r.system.push(r.camera, again[0])
+    r.system.wait_taken(r.camera)
+    assert r.source.read_frame(0.05) is None  # the first buffer of the new start is dropped
+    frames = r.take(again[1:])
+    assert [frame.discontinuity for frame in frames] == [False, False]
+    assert all(frame.sample_ns != NO_SAMPLE_NS for frame in frames)
+    data = r.source.diagnostics()
+    assert (data["first_frames_dropped"], data["sequence_gaps"], data["sample_time_kept"]) == (2, 0, True)
+
+
+# ----- the time stamp of the camera (4.3.9) -----
+
+def test_t_unx_128_the_time_stamp_of_the_camera(rig):
+    r = rig()
+    r.open()
+    frames = [r.first] + r.take(r.frames(60))
+    ready = [index for index, frame in enumerate(frames) if frame.sample_ns != NO_SAMPLE_NS]
+    assert ready and ready[0] >= 29 and ready == list(range(ready[0], len(frames)))  # none before the first fit
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"], data["tstamp_src"], data["ts_conversion"]) == (
+        "camera", "fit", "camera-pts", "uvc-pts-scr-fit")
+    assert data["meta_node"] is True and data["clock"] == "monotonic"
+    for frame in frames[ready[0]:]:
+        # the camera took the frame 24 ms before the video buffer arrived (the fake); the first block of the frame has
+        # the PTS of the frame before, which is 33 ms earlier, and is not used. The line is late by the 0.1 ms between
+        # the packet of the clock pair and the time at which the driver got it: the source cannot know that delay.
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000, frame.source_frame_number
+    assert abs(data["camera_clock_hz"] / 48e6 - 1) < 100e-6
+    early = r.frames(3, early_ns={r.next + 1: 600 * MS})  # the window is 200 ms and the 8 buffers of 33 ms each
+    lost = r.frames(1)
+    lost[0].meta = None
+    after = r.take(early + lost + r.frames(2))
+    assert [frame.sample_ns == NO_SAMPLE_NS for frame in after] == [False, True, False, True, False, False]
+    data = r.source.diagnostics()
+    assert (data["pts_out_of_window"], data["pts_missing"], data["sample_time_kept"]) == (1, 1, True)
+    assert data["pts_frames"] == len(frames) - ready[0] + 4 and data["later_than_arrival"] == 0
+    # the column `raw_ts_ns` of the log stays the buffer time of the driver
+    assert all(row[2] == (row[3] - 4 * MS) // 1000 * 1000 for row in data["frame_log"])
+
+
+def test_t_unx_128_the_wrap_of_the_camera_clock(rig):
+    r = rig()
+    r.open(first=r.frames(2, rate_hz=300e6))
+    # the 32-bit counter of a clock of 300 MHz wraps each 14.3 s: the PTS and the SCR of some frames are on the two
+    # sides of the wrap
+    frames = r.take(r.frames(600, rate_hz=300e6))
+    stamped = [frame for frame in frames if frame.sample_ns != NO_SAMPLE_NS]
+    assert len(stamped) > 560 and r.source.diagnostics()["ts_kind"] == "camera"
+    assert all(abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000 for frame in stamped)
+    assert r.source.diagnostics()["pts_out_of_window"] == 0
+
+
+@pytest.mark.parametrize("case, reason", [("no-node", "no-meta-node"), ("busy", "meta-setup-failed"),
+                                          ("no-pts", "no-pts"), ("one-block", "pts-one-block"),
+                                          ("milliseconds", "pts-scale"),
+                                          ("milliseconds-near", "pts-scale")])
+def test_t_unx_129_the_kind_driver(rig, case, reason):
+    r = rig(no_meta() if case == "no-node" else None)
+    if case == "busy":
+        r.system.fail("S_FMT", errno.EBUSY, r.camera, meta=True)
+    arguments = {"no-pts": dict(scr=False), "one-block": dict(one_block=True), "milliseconds": dict(rate_hz=30e6, pts_scale=1000 / 30e6),
+                 # the SCR is 0.4 s before its wrap at the first fit, so the small PTS in milliseconds is near it
+                 "milliseconds-near": dict(rate_hz=30e6, pts_scale=1000 / 30e6,
+                                           clock_offset_ns=round((2 ** 32 / 30e6 - 1.5) * 1e9))}.get(case, {})
+    made = r.frames(70, **arguments)
+    r.open(first=made[:2])
+    frames = [r.first] + r.take(made[2:])
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"]) == ("driver", reason)
+    assert (data["pts_frames"], data["camera_clock_hz"], data["tstamp_src"]) == (0, None, "soe")
+    buffer_ns = lambda frame: (frame.arrival_ns - 4 * MS) // 1000 * 1000  # noqa: E731 - the buffer time of the fake
+    assert all(frame.sample_ns in (NO_SAMPLE_NS, buffer_ns(frame)) for frame in frames)
+    assert frames[-1].sample_ns == buffer_ns(frames[-1])
+    if case == "busy":
+        assert data["meta_node"] is False and list(r.system.handles.values()) == [r.system.node(r.camera)]
+    if case in ("no-node", "busy"):
+        assert all(frame.sample_ns != NO_SAMPLE_NS for frame in frames)  # the kind is known from the open
+
+
+# ----- controls -----
+
+def test_t_unx_21_the_exposure(rig):
+    r = rig()
+    r.open()
+    assert r.source.exposure_range() == (-12, -2, 1)
+    states = [r.source.set_controls({"exposure": ControlSetting(auto=False, value=value)}) for value in (-7, -12, -5)]
+    assert r.system.sets == [[(MENU, 1), (EXPOSURE, 78)], [(MENU, 1), (EXPOSURE, 3)], [(MENU, 1), (EXPOSURE, 313)]]
+    assert [state["exposure"] for state in states] == [ControlValue(True, False, value) for value in (-7, -12, -5)]
+    data = r.source.diagnostics()
+    assert (data["exposure_native_at_m7"], data["exposure_unit"], data["exposure_value"], data["control_path"]) == (
+        78, "100us", 313, "v4l2")
+    assert [data[f"exposure_{key}"] for key in ("min", "max", "step", "default", "auto_supported", "native_id")] == [
+        3, 2047, 1, 250, True, EXPOSURE]
+    assert (data["exposure_before"], data["exposure_before_auto"]) == (-5, True)  # 250 x 100 us is 2^-5.3 s
+    assert r.source.control_ranges() == {"exposure": (-12, -2, 1, -5, True), "gain": (0, 255, 1, 0, True)}
+
+
+def test_t_unx_22_an_absolute_value_alone_in_an_auto_mode(rig):
+    r = rig()
+    r.open()
+    with pytest.raises(CaptureFailure) as raised:
+        r.source._set(r.source._video, "exposure", [(EXPOSURE, 100)])  # the source never sends this
+    assert (raised.value.code, raised.value.stage, raised.value.reason) == ("control-failed", "set controls",
+                                                                           "exposure: EACCES")
+    assert (r.camera.controls[EXPOSURE].value, r.camera.controls[MENU].value) == (250, 3)
+    assert r.source.diagnostics()["fail_code"] is None
+
+
+def test_t_unx_23_the_restore_at_the_close_sets_the_auto_mode_again(rig):
+    r = rig()
+    r.open()
+    for value in (-9, -8, -7):  # the values of a search
+        r.source.set_controls({"exposure": ControlSetting(auto=False, value=value)})
+    assert all(pairs[0] == (MENU, 1) and len(pairs) == 2 for pairs in r.system.sets)  # the menu MANUAL first, each time
+    r.source.close()
+    assert r.system.sets[3:] == [[(MENU, 3)]]
+    assert r.camera.controls[MENU].value == 3
+    data = r.source.diagnostics()
+    assert (data["restore_ok"], data["restore_failed"]) == (True, 0)
+
+
+def test_t_unx_24_gain_and_focus(rig):
+    r = rig(FakeCamera(0).with_controls(focus=True))
+    r.open()
+    state = r.source.set_controls({"gain": ControlSetting(auto=False, value=None)})  # the auto gain off, no value
+    assert r.system.sets == [[(AUTOGAIN, 0)]] and state["gain"] == ControlValue(True, False, 64)
+    state = r.source.set_controls({"gain": ControlSetting(auto=False, value=100),
+                                   "focus": ControlSetting(auto=False, value=120)})
+    assert r.system.sets[1:] == [[(AUTOGAIN, 0), (GAIN, 100)], [(abi.CID_FOCUS_AUTO, 0), (abi.CID_FOCUS_ABSOLUTE, 120)]]
+    assert (state["gain"], state["focus"]) == (ControlValue(True, False, 100), ControlValue(True, False, 120))
+    assert state["exposure"] == ControlValue(True, True, -5)  # the exposure is still in the auto mode of the camera
+    assert set(state) == {"exposure", "gain", "focus"}
+    data = r.source.diagnostics()
+    assert (data["focus_min"], data["focus_max"], data["focus_step"], data["focus_auto_supported"]) == (0, 250, 5, True)
+    assert all(data[f"{name}_{key}"] is None for name in ("white_balance", "power_line") for key in ("present", "value"))
+    r.source.close()  # the order of the restore: focus, gain; each gets its auto control again
+    assert r.system.sets[3:] == [[(abi.CID_FOCUS_AUTO, 1)], [(AUTOGAIN, 1)]]
+
+
+def test_t_unx_24_a_camera_with_no_focus_and_an_inactive_gain(rig):
+    camera = FakeCamera(0).with_controls(autogain=False)
+    camera.controls[GAIN].flags = abi.CTRL_FLAG_INACTIVE
+    r = rig(camera)
+    r.open()
+    state = r.source.set_controls({})
+    assert state["focus"] == ControlValue(False, False, None) and "focus" not in r.source.control_ranges()
+    for name, text in (("focus", "no focus control"), ("gain", "gain: the control is inactive")):
+        with pytest.raises(CaptureFailure) as raised:
+            r.source.set_controls({name: ControlSetting(auto=False, value=10)})
+        assert (raised.value.code, raised.value.reason) == ("control-failed", text)
+    assert r.system.sets == [] and r.source.diagnostics()["fail_code"] is None
+
+
+@pytest.mark.parametrize("listed, expected_sets, flag", [(1, [[(abi.CID_EXPOSURE_AUTO_PRIORITY, 0)]], True),
+                                                         (0, [], None), (None, [], None)])
+def test_t_unx_131_the_dynamic_frame_rate_is_off(rig, listed, expected_sets, flag):
+    r = rig(FakeCamera(0).with_controls(dynamic_framerate=listed))
+    r.open()
+    assert r.system.sets == expected_sets and r.source.diagnostics()["dynamic_framerate_off"] is flag
+    names = r.calls()
+    if listed:
+        # the "before" values of each control of the restore are read before the one set of the open
+        log = r.system.control_log
+        first_set = log.index(("set", (abi.CID_EXPOSURE_AUTO_PRIORITY,)))
+        read = {ident for kind, ids in log[:first_set] if kind == "get" for ident in ids}
+        assert {EXPOSURE, MENU, GAIN, AUTOGAIN} <= read
+        assert "DQBUF" in names[:names.index("S_EXT_CTRLS")]  # after the first frame
+    r.source.close()
+    assert r.system.sets == expected_sets  # the close does not set it back
+
+
+def test_t_unx_131_a_failed_set_does_not_fail_the_open(rig):
+    r = rig(FakeCamera(0).with_controls(dynamic_framerate=1))
+    r.system.fail("S_EXT_CTRLS", errno.EIO, r.camera)
+    r.open()
+    data = r.source.diagnostics()
+    assert (data["dynamic_framerate_off"], data["fail_code"], data["failed_calls"]) == (False, None, 1)
+
+
+def test_t_unx_131_a_failed_read_is_not_taken_as_off(rig, caplog):
+    r = rig(FakeCamera(0).with_controls(dynamic_framerate=1))
+    r.system.unreadable.add(abi.CID_EXPOSURE_AUTO_PRIORITY)
+    r.open()
+    assert r.system.sets == [] and r.source.diagnostics()["dynamic_framerate_off"] is False
+    assert "exposure_dynamic_framerate" in caplog.text
+
+
+@pytest.mark.parametrize("menu", [abi.EXPOSURE_MANUAL, abi.EXPOSURE_SHUTTER_PRIORITY])
+def test_t_unx_136_the_restore_sets_the_exact_value_of_before(rig, menu):
+    """4.7: the "before" value of the exposure is kept in the units of the camera. 100 is between two values of the
+    log2 scale (78 and 156), and the menu item 2 is a manual mode too."""
+    camera = FakeCamera(0, menu_items=(1, 2, 3)).with_controls()
+    camera.controls[MENU].value, camera.controls[EXPOSURE].value, camera.controls[EXPOSURE].flags = menu, 100, 0
+    r = rig(camera)
+    r.open()
+    assert r.source.set_controls({"exposure": ControlSetting(auto=False, value=-6)})["exposure"].value == -6
+    assert (camera.controls[MENU].value, camera.controls[EXPOSURE].value) == (abi.EXPOSURE_MANUAL, 156)
+    r.source.close()
+    assert (camera.controls[MENU].value, camera.controls[EXPOSURE].value) == (menu, 100)
+    assert r.source.diagnostics()["restore_ok"] is True
+
+
+def test_t_unx_132_a_value_outside_the_range_and_a_stale_read_back(rig):
+    r = rig()
+    r.open()
+    for value in (-5, 256):
+        with pytest.raises(CaptureFailure) as raised:
+            r.source.set_controls({"gain": ControlSetting(auto=False, value=value)})
+        assert raised.value.code == "control-failed" and "outside the range 0 to 255" in raised.value.reason
+    assert r.system.sets == [] and r.camera.controls[GAIN].value == 64
+    r.camera.stale_reads[GAIN] = 1  # the next read after a set gives the old value one time
+    r.system.calls.clear()
+    state = r.source.set_controls({"gain": ControlSetting(auto=False, value=90)})
+    assert state["gain"].value == 90 and r.system.calls.count("sleep(0.05)") == 1
+    r.system.calls.clear()
+    assert r.source.set_controls({"gain": ControlSetting(auto=False, value=91)})["gain"].value == 91
+    assert "sleep(0.05)" not in r.system.calls  # a read-back that agrees needs no second read
+
+
+def test_no_control_set_after_the_close(rig):
+    r = rig()
+    r.open()
+    r.source.close()
+    state = r.source.set_controls({"gain": ControlSetting(auto=False, value=10)})
+    assert all(not value.present for value in state.values()) and r.system.sets == []
+
+
+# ----- close -----
+
+def test_t_unx_27_the_close_order(rig, monkeypatch):
+    r = rig()
+    r.open()
+    r.source.set_controls({"exposure": ControlSetting(auto=False, value=-7), "gain": ControlSetting(auto=False, value=9)})
+    at = len(r.system.calls)
+    r.source.close()
+    closing = [call for call in r.system.calls[at:] if "EXT_CTRL" not in call and "DQBUF" not in call
+               and not call.endswith(":QBUF")]
+    assert closing == (["video0:STREAMOFF"] + ["video0:munmap"] * 8 + ["video0:REQBUFS(0)", "video0:close",
+                       "video1:STREAMOFF"] + ["video1:munmap"] * 8 + ["video1:REQBUFS(0)", "video1:close"])
+    last_set = max(index for index, call in enumerate(r.system.calls) if call == "video0:S_EXT_CTRLS")
+    assert last_set < r.system.calls.index("video0:STREAMOFF")  # the restore runs while the camera streams
+    assert r.system.sets[2:] == [[(AUTOGAIN, 1)], [(MENU, 3)]]  # gain, then the exposure
+    data = r.source.diagnostics()
+    assert (data["restore_ok"], data["restore_failed"], data["usb_alt"], data["usb_alt_left"]) == (True, 0, 3, 0)
+    assert data["t_close_ms"] >= 0 and r.system.handles == {}
+    r.source.close()  # a second close does nothing
+
+
+def test_t_unx_27_no_restore_with_the_setting_0_and_a_restore_that_fails(rig, monkeypatch):
+    r = rig()
+    r.open()
+    r.source.set_controls({"gain": ControlSetting(auto=False, value=9)})
+    monkeypatch.setenv("SKELLYCAM_RESTORE_CONTROLS", "0")
+    r.source.close()
+    assert len(r.system.sets) == 1 and r.system.handles == {}
+    monkeypatch.delenv("SKELLYCAM_RESTORE_CONTROLS")
+    r2 = rig()
+    r2.open()
+    r2.source.set_controls({"gain": ControlSetting(auto=False, value=9)})
+    r2.system.fail("S_EXT_CTRLS", errno.EIO, r2.camera)
+    r2.source.close()
+    data = r2.source.diagnostics()
+    assert (data["restore_ok"], data["restore_failed"], data["fail_code"]) == (False, 1, None)
+    assert r2.system.handles == {} and r2.calls()[-1] == "close"  # the close went on
+
+
+def test_t_unx_27_a_before_value_outside_the_range_is_clamped_at_the_restore(rig):
+    camera = FakeCamera(0).with_controls(autogain=False)
+    camera.controls[GAIN].value = 300  # the camera reports a value above its own maximum of 255
+    r = rig(camera)
+    r.open()
+    r.source.set_controls({"gain": ControlSetting(auto=False, value=9)})
+    r.source.close()
+    assert r.system.sets == [[(GAIN, 9)], [(GAIN, 255)]]
+
+
+@pytest.mark.parametrize("call, stage, slow", [("STREAMOFF", "close", False), ("S_FMT", "set mode", True)])
+def test_t_unx_26_a_call_that_hangs(rig, monkeypatch, call, stage, slow):
+    monkeypatch.setattr(source, "LIMIT_S", 0.2)
+    monkeypatch.setattr(source, "SLOW_LIMIT_S", 0.5)
+    r = rig()
+    if call == "STREAMOFF":
+        r.open()
+    r.system.hang(call, r.camera)
+    t0 = time.monotonic()
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.close() if call == "STREAMOFF" else r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    waited = time.monotonic() - t0
+    limit = 0.5 if slow else 0.2
+    assert raised.value.hung and (raised.value.code, raised.value.stage) == ("hung", stage)
+    assert raised.value.reason == f"{call.lower().replace('_', '-')} did not return in {limit:g} s"
+    assert limit <= waited + 0.002 < limit + 1.0
+    data = r.source.diagnostics()
+    assert (data["fail_code"], data["call"]) == ("hung", call.lower().replace("_", "-"))
+    r.source.close()  # after a hang the source does not touch the node again
+    with pytest.raises(CaptureFailure):
+        r.source.set_controls({})
+
+
+def test_t_unx_26_a_slow_mode_set_passes(rig, monkeypatch):
+    monkeypatch.setattr(source, "LIMIT_S", 0.1)
+    monkeypatch.setattr(source, "SLOW_LIMIT_S", 2.0)
+    r = rig()
+    r.system.hang("S_FMT", r.camera, seconds=0.4)  # longer than the limit of a plain call
+    r.open()
+    assert r.source.diagnostics()["t_set_mode_ms"] >= 400
+
+
+# ----- USB bandwidth (4.3.10) -----
+
+def test_t_unx_133_the_camera_keeps_its_usb_bandwidth_after_the_stop(rig):
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11, 11, 11, 0]  # 0 at the third try
+    at = len(r.system.calls)
+    r.source.close()
+    tail = [call for call in r.system.calls[at:] if call.startswith(("sleep", "video0:")) and "munmap" not in call]
+    one_try = ["video0:REQBUFS(8)", "video0:STREAMON", "video0:STREAMOFF", "video0:REQBUFS(0)"]
+    assert tail == (["video0:STREAMOFF", "video0:REQBUFS(0)", "sleep(0.5)"] + one_try + ["sleep(1)"] + one_try
+                    + ["sleep(1.5)"] + one_try + ["video0:close"])
+    assert r.source.diagnostics()["usb_alt_left"] == 0 and r.system.handles == {}
+
+
+def test_t_unx_133_the_bandwidth_never_comes_back(rig, caplog):
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    r.system.fail("STREAMON", errno.ENOSPC, r.camera, times=2)  # an error of a try does not end the tries
+    r.source.close()
+    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * 4 and r.system.handles == {}
+    assert r.source.diagnostics()["usb_alt_left"] == 11
+    assert caplog.text.count("keeps USB bandwidth") == 1
+
+
+def test_t_unx_133_bandwidth_kept_before_an_open(rig):
+    r = rig()
+    r.system.set_alt(r.camera, 11)
+    r.camera.alt_after_off = [11, 0]
+    r.open()
+    names = r.calls(only=("REQBUFS", "STREAMON", "STREAMOFF", "S_PARM"))
+    assert names[names.index("S_PARM") + 1:][:9] == ["REQBUFS(8)", "STREAMON", "STREAMOFF", "REQBUFS(0)",
+                                                    "REQBUFS(8)", "STREAMON", "STREAMOFF", "REQBUFS(0)", "REQBUFS(8)"]
+    assert r.system.calls.count("sleep(0.5)") == 1
+    assert (r.source.diagnostics()["usb_alt_left"], r.source.diagnostics()["usb_alt"]) == (0, 3)
+
+
+@pytest.mark.parametrize("case", ["no-restore", "no-frame", "stream-error", "good"])
+def test_t_unx_133_no_tries_on_a_camera_that_failed(rig, monkeypatch, case):
+    """4.3.10: a try starts the stream again. The close does not do that to a camera that gave no frame, that has
+    an error, or that the loop closes with no restore (a wedge). It still reads the value."""
+    r = rig(no_meta())
+    r.camera.alt_after_off = [11] * 20
+    if case == "no-frame":
+        monkeypatch.setattr(source, "FIRST_FRAME_TIMEOUT_S", 0.2)
+        r.system.push(r.camera, *r.plain(1))  # only the buffer that the source drops
+        with pytest.raises(CaptureFailure):
+            r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    else:
+        r.open(first=r.plain(2))
+        if case == "stream-error":
+            r.system.fail("DQBUF", errno.EIO, r.camera, times=3)
+            r.system.push(r.camera, *r.plain(1))
+            with pytest.raises(CaptureFailure) as raised:
+                for _ in range(3):
+                    r.source.read_frame(2.0)
+            assert raised.value.code == "stream-error"
+        r.source.close(restore=case != "no-restore")
+    # "good" is the control case: the close of a camera with no failure makes the tries
+    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * (4 if case == "good" else 1)
+    assert r.source.diagnostics()["usb_alt_left"] == 11 and r.system.handles == {}
+
+
+def test_t_unx_133_no_tries_after_a_failed_stop_of_the_stream(rig):
+    r = rig()
+    r.open()
+    r.system.fail("STREAMOFF", errno.EIO, r.camera)  # the stream stays (alternate setting 3)
+    r.source.close()
+    assert r.calls(only=("STREAMOFF", "STREAMON")) == ["STREAMON", "STREAMOFF"] and r.system.handles == {}
+
+
+def test_t_unx_133_no_tries_when_a_frame_comes_after_the_first_frame_timeout(rig, monkeypatch):
+    """The capture thread still runs for a short time after the timeout. A frame in that time does not make the
+    camera a good one."""
+    monkeypatch.setattr(source, "FIRST_FRAME_TIMEOUT_S", 0.2)
+    r = rig(no_meta())
+    r.camera.alt_after_off = [11] * 20
+    close = r.source._close
+
+    def late_frame_then_close(restore, keep):
+        r.system.push(r.camera, *r.plain(1))
+        deadline = time.monotonic() + 2
+        while not r.source._count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert r.source._count == 1
+        close(restore, keep)
+    monkeypatch.setattr(r.source, "_close", late_frame_then_close)
+    r.system.push(r.camera, *r.plain(1))  # only the buffer that the source drops
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert raised.value.code == "first-frame-timeout"
+    assert r.calls(only=("STREAMOFF", "STREAMON")) == ["STREAMON", "STREAMOFF"]
+
+
+def test_t_unx_133_no_tries_after_a_failed_restore(rig):
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    r.source.set_controls({"exposure": ControlSetting(auto=False, value=-5)})
+    r.system.fail("S_EXT_CTRLS", errno.EIO, r.camera, times=99)  # the camera does not answer its controls
+    r.source.close()
+    data = r.source.diagnostics()
+    assert data["restore_ok"] is False and data["usb_alt_left"] == 11
+    assert r.calls(only=("STREAMOFF", "STREAMON")) == ["STREAMON", "STREAMOFF"] and r.system.handles == {}
+
+
+@pytest.mark.parametrize("call, number, starts", [
+    ("STREAMON", errno.EPROTO, 1), ("STREAMON", errno.ENODEV, 1), ("STREAMOFF", errno.EIO, 1),
+    ("REQBUFS", errno.EIO, 0), ("STREAMON", errno.ENOSPC, 3)])
+def test_t_unx_133_an_error_of_a_try_that_is_not_a_bandwidth_refusal_ends_the_tries(rig, call, number, starts):
+    """4.3.10 item 2: only a refusal for USB bandwidth at `STREAMON` lets the tries go on."""
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    at = len(r.system.calls)
+    # after the good calls of the close itself: its `STREAMOFF` and its `REQBUFS(0)`
+    r.system.fail(call, number, r.camera, skip=0 if call == "STREAMON" else 1)
+    r.source.close()
+    tail = [one.split(":")[1] for one in r.system.calls[at:] if one.startswith("video0:")]
+    assert tail.count("STREAMON") == starts and r.system.handles == {}
+    if starts < 3:  # the failed call is the last call before the close of the node
+        assert tail[-2].startswith(call) and tail[-1] == "close"
+
+
+@pytest.mark.parametrize("late_s, log_s", [(0.6, 0.0), (0.22, 0.1)])
+def test_t_unx_133_no_call_after_a_hang_inside_a_try(rig, monkeypatch, late_s, log_s):
+    """[W 6.6]: a hung call stops the close. When the call returns later in its worker, the worker sends no other
+    call: the camera is not started again. Second case: the call returns while the caller still writes the log line
+    of the hang."""
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    monkeypatch.setattr(source, "SLOW_LIMIT_S", 0.2)
+    monkeypatch.setattr(bounded.logger, "error", lambda text: time.sleep(log_s))
+    # at the wait before the first try: its `REQBUFS(8)` returns after the limit
+    monkeypatch.setattr(source, "sleep", lambda seconds: r.system.hang("REQBUFS", r.camera, seconds=late_s))
+    at = len(r.system.calls)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.close()
+    assert raised.value.hung
+    time.sleep(1.0)  # the call returned in its worker
+    tail = [one.split(":")[1] for one in r.system.calls[at:] if one.startswith("video0:")]
+    assert tail[-1] == "REQBUFS(8)" and "STREAMON" not in tail
+
+
+def test_t_unx_133_another_program_took_the_camera_during_the_tries(rig, caplog):
+    r = rig()
+    r.open()
+    r.camera.alt_after_off = [11] * 20
+    r.system.fail("REQBUFS", errno.EBUSY, r.camera, times=3, skip=1)  # each try, after the `REQBUFS(0)` of the close
+    at = len(r.system.calls)
+    r.source.close()
+    # one try, and it ends at the first refusal: no start or stop of a stream that is not of this source
+    tail = [call for call in r.system.calls[at:] if call.startswith("video0:")]
+    assert tail[tail.index("video0:REQBUFS(8)"):] == ["video0:REQBUFS(8)", "video0:close"]
+    assert r.source.diagnostics()["usb_alt_left"] is None and "keeps USB bandwidth" not in caplog.text
+    assert r.system.handles == {}
+
+
+def test_t_unx_136_the_restore_from_a_record_does_not_use_the_value_of_this_open(rig, monkeypatch):
+    """4.7.1: when the "before" value comes from the record of a process that ended with no restore, the camera
+    holds a value that the app set. The restore then writes the log2 value of the record."""
+    camera = FakeCamera(0, menu_items=(1, 2, 3)).with_controls()
+    camera.controls[MENU].value, camera.controls[EXPOSURE].value, camera.controls[EXPOSURE].flags = 1, 156, 0
+    r = rig(camera)
+    stored = ControlValue(present=True, auto=False, value=-7)  # the record: the camera had about 78 before
+    original = ControlRestore.read
+
+    def read(self, state, steps, limits):
+        original(self, state, steps, limits)
+        self.before = dict(self.before, exposure=stored)
+    monkeypatch.setattr(ControlRestore, "read", read)
+    r.open()
+    r.source.set_controls({"exposure": ControlSetting(auto=False, value=-5)})
+    r.source.close()
+    assert camera.controls[EXPOSURE].value == 78  # the log2 value of the record, not the 156 of this open
+
+
+def test_t_unx_136_the_first_failure_stays_after_a_first_frame_timeout(rig, monkeypatch):
+    monkeypatch.setattr(source, "FIRST_FRAME_TIMEOUT_S", 0.2)
+    r = rig()
+    r.system.fail("STREAMOFF", errno.EIO, r.camera)
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    data = r.source.diagnostics()
+    assert raised.value.code == "first-frame-timeout"
+    assert (data["fail_code"], data["fail_stage"]) == ("first-frame-timeout", "first frame")
+
+
+def test_t_unx_136_a_node_after_the_camera_that_is_no_metadata_node(rig):
+    """4.3.2 step 7: the open found the next node by its `index`. It is not used, and it gets no other call."""
+    r = rig()
+    r.system.node(r.camera, meta=True).no_meta_capability = True
+    r.open()
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"], data["meta_node"]) == ("driver", "meta-setup-failed", False)
+    assert [call.split(":")[1] for call in r.system.calls if call.startswith("video1:")] == ["open", "QUERYCAP", "close"]
+
+
+def test_t_unx_136_a_failure_of_the_close_does_not_hide_the_failure_of_the_open(rig):
+    r = rig()
+    r.system.fail("S_FMT", errno.EBUSY, r.camera)
+    r.system.fail("REQBUFS", errno.EIO, r.camera, skip=1)  # the `REQBUFS(0)` of the close
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    data = r.source.diagnostics()
+    assert raised.value.code == "camera-in-use"
+    assert (data["fail_code"], data["fail_stage"], data["failed_calls"]) == ("camera-in-use", "set mode", 2)
+
+
+def test_t_unx_136_an_open_touches_no_other_camera(rig):
+    """4.3.2 step 1: the open finds its node in sysfs and opens only that node and its metadata node. A call on the
+    node of another camera can wait for a camera that starts, and it would touch a camera that must be left alone."""
+    other = FakeCamera(2, serial="OTHER", port="3-2")
+    r = rig(FakeCamera(0, serial="MINE"), other)
+    r.system.hang("open", other)
+    r.system.hang("QUERYCAP", other)
+    r.open()
+    r.source.close()
+    assert not [call for call in r.system.calls if call.startswith(("video2:", "video3:"))]
+
+
+def test_t_unx_133_no_tries_on_a_device_with_two_streaming_interfaces(rig):
+    r = rig()
+    usb = r.system.alt_path(r.camera).rsplit("/", 2)[0]
+    r.system.files.update({f"{usb}/3-1:1.3/bInterfaceClass": "0e", f"{usb}/3-1:1.3/bInterfaceSubClass": "02",
+                           f"{usb}/3-1:1.3/bAlternateSetting": " 5"})  # another stream of the device runs
+    r.open()
+    assert r.source.diagnostics()["usb_alt"] is None  # two values that are not 0
+    r.source.close()
+    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] and r.source.diagnostics()["usb_alt_left"] is None
+
+
+# ----- diagnostics -----
+
+@pytest.mark.parametrize("arguments, access", [(dict(groups=(27, 44)), "video-group"), (dict(groups=(27,)), "seat-acl"),
+                                               (dict(euid=0), "root")])
+def test_t_unx_28_the_diagnostics(rig, arguments, access):
+    r = rig(**arguments)
+    r.system.set_parameters(nodrop="0", clock="CLOCK_REALTIME", hwtimestamps="1")
+    r.open()
+    r.take(r.frames(100))
+    data = r.source.diagnostics()
+    assert set(data) == set(SOURCE_KEYS)
+    assert (data["backend"], data["access"], data["usb_alt"], data["kernel"], data["driver"]) == (
+        "v4l2", access, 3, "7.0", "uvcvideo")
+    assert (data["nodrop_param"], data["clock_param"], data["hwtimestamps_param"]) == ("0", "CLOCK_REALTIME", "1")
+    assert (data["buffers_requested"], data["buffers_granted"], data["id_source"], data["has_serial"]) == (8, 8, "serial", True)
+    assert (data["nodes_seen"], data["nodes_skipped_meta"], data["modes_listed"], data["mjpg_sizes"]) == (2, 1, 4, 2)
+    assert (data["interval_types"], data["delivered"], data["frames"]) == ("discrete", "jpeg", 101)
+    assert len(data["frame_log"]) == 64 and all(len(row) == 5 for row in data["frame_log"])
+    times = {key: data[key] for key in SOURCE_KEYS if key.startswith("t_") and key != "t_close_ms"}
+    assert all(isinstance(value, float) and value >= 0 for value in times.values()), times
+    assert all(data[key] is None for key in ("tcc", "macos", "subtypes", "drops_reported", "format_changes"))
+    text = json.dumps(data)
+    assert not any(private in text for private in ("SER-0042", "/dev/video", "Fake C922", "3-1"))
+
+
+def test_the_buffer_count_follows_the_frame_rate(rig):
+    formats = [(MJPG, [(1280, 720, [(1, 120)])])]
+    r = rig(FakeCamera(0, formats=formats))
+    r.open(framerate=120.0)
+    assert "video0:REQBUFS(12)" in r.system.calls and "video1:REQBUFS(12)" in r.system.calls
+    assert r.source.diagnostics()["buffers_granted"] == 12
+
+
+def test_fewer_than_two_buffers(rig):
+    r = rig(FakeCamera(0, grant_buffers=1))
+    with pytest.raises(CaptureFailure) as raised:
+        r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0))
+    assert (raised.value.code, raised.value.stage) == ("open-failed", "open") and r.system.handles == {}
+
+
+def test_a_metadata_buffer_that_was_full_is_counted(rig):
+    r = rig()
+    r.open()
+    frames = r.frames(2)
+    frames[1].meta_flags |= abi.BUF_FLAG_ERROR
+    r.take(frames)
+    assert r.source.diagnostics()["meta_flagged"] == 1

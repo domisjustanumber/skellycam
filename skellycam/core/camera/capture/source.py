@@ -204,6 +204,9 @@ SOURCE_KEYS = (
     "usb_alt",  # D-9
     "kernel", "driver", "nodrop_param", "clock_param", "hwtimestamps_param", "buffers_requested", "buffers_granted",
     "interval_types", "nodes_seen", "nodes_skipped_meta", "modes_listed", "mjpg_sizes",  # Linux
+    "meta_node", "ts_kind", "ts_kind_reason", "pts_frames", "pts_missing", "pts_out_of_window", "camera_clock_hz",
+    "first_frames_dropped", "clock_pairs_rejected", "meta_flagged", "usb_alt_left",
+    "dynamic_framerate_off",  # Linux: unix-capture.md 4.3.9 and 4.3.10
     "macos", "subtypes", "notifications_seen", "sync_clock_is_host",  # macOS
 )
 DIAGNOSTIC_KEYS = SOURCE_KEYS + LOOP_KEYS

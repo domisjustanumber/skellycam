@@ -132,6 +132,14 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
         terms = identity.machine_terms()  # certify.md 3.1 [skellyspecs ADR-ABF7]: the model has the product text
         return mark_devices(_add_usb_links(cameras) if modes else cameras,
                             product=lambda device: identity.model_product(device, terms))
+    if platform.system() == "Linux":
+        from skellycam.core.camera.capture.v4l2 import linux_capture_source
+        if linux_capture_source() == "v4l2":
+            # unix-capture.md 4.3.1 and 4.9 (the first build): the native detection. With `modes` False it opens no
+            # node. A camera of `hold` is not opened.
+            from skellycam.core.camera.capture.v4l2.detect import detect_v4l2_cameras
+            cameras = detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold))
+            return _add_usb_links(cameras) if modes else cameras
     if backend_id is None:
         backend = determine_opencv_camera_backend()
     else:

@@ -38,8 +38,12 @@ def select_capture_source() -> str:
     """The source on Windows while phase 3 is built (14.2, D8): `SKELLYCAM_WINDOWS_CAPTURE`, default
     `media_foundation` (Q1042, ADR-8KZZ); `opencv` is the way back.
 
-    Other systems always use OpenCV (14.1).
+    Linux (unix-capture.md 4.9, the first build): `SKELLYCAM_LINUX_CAPTURE`, `opencv` (the default) or `v4l2`.
+    macOS always uses OpenCV (14.1).
     """
+    if sys.platform == "linux":
+        from skellycam.core.camera.capture.v4l2 import linux_capture_source
+        return linux_capture_source()
     if sys.platform != "win32":
         return "opencv"
     value = os.environ.get("SKELLYCAM_WINDOWS_CAPTURE") or "media_foundation"
@@ -50,10 +54,14 @@ def select_capture_source() -> str:
 
 def create_capture_source(config: CameraConfig):
     """The source of 14.2 when the group has no `source_factory` (ADR-HP7D item 10)."""
-    if select_capture_source() == "media_foundation":
+    selected = select_capture_source()
+    if selected == "media_foundation":
         # Windows only, and it can load comtypes (U18): import it only when it is chosen.
         from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
         return MediaFoundationSource()
+    if selected == "v4l2":
+        from skellycam.core.camera.capture.v4l2.source import V4L2Source
+        return V4L2Source()
     from skellycam.core.camera.capture.opencv_source import OpenCVSource
     return OpenCVSource(config)
 

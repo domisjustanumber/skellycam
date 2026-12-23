@@ -1,0 +1,641 @@
+"""`FakeV4L2System`: a fake of the seam `V4L2System` (specs/unix-capture.md 6.2), for the Linux fake tests on each
+system.
+
+It holds nodes with `QUERYCAP` data, a sysfs tree with USB devices and their VideoControl and VideoStreaming
+interfaces, formats, sizes and intervals, buffers, controls, a metadata node for each camera, and scripted errors and
+hangs. It checks each ioctl number and struct size that the source sends, and it keeps the order of the calls in
+`calls`. The fake has a virtual clock (`clock()`): a buffer moves it to its arrival time when the source takes it.
+"""
+
+import ctypes
+import errno
+import struct
+import threading
+import time
+from dataclasses import dataclass, field
+
+from skellycam.core.camera.capture.v4l2 import abi
+from skellycam.core.camera.capture.v4l2.device import POLLERR, POLLIN
+
+MJPG, YUYV = abi.fourcc("MJPG"), abi.fourcc("YUYV")
+DISCRETE_30_60 = [(1, 30), (1, 60)]
+STAMP_FLAGS = abi.BUF_FLAG_TIMESTAMP_MONOTONIC | abi.BUF_FLAG_TSTAMP_SRC_SOE
+JPEG = b"\xff\xd8fake jpeg %d\xff\xd9"
+USB_ROOT = "/sys/devices/pci0000:00/0000:00:14.0/usb3"
+EPOCH_NS = 1_000_000_000_000  # the virtual clock at the start; the clock of each fake camera counts from here
+
+
+@dataclass
+class FakeControl:
+    minimum: int
+    maximum: int
+    step: int = 1
+    default: int = 0
+    value: int = 0
+    flags: int = 0
+
+
+@dataclass
+class FakeBuffer:
+    """One frame of the script. `stamp_ns`: the buffer time of the driver (default: 5 ms before the arrival).
+    `meta`: the bytes of its metadata buffer, or None for none."""
+    data: bytes
+    sequence: int
+    arrival_ns: int
+    stamp_ns: int | None = None
+    flags: int = STAMP_FLAGS
+    meta: bytes | None = None
+    meta_flags: int = STAMP_FLAGS  # with `V4L2_BUF_FLAG_ERROR`: the metadata buffer was full
+
+
+def meta_block(ns: int, sof: int = 0, pts: int | None = None, scr: tuple[int, int] | None = None, flags: int = 0) -> bytes:
+    flags |= (abi.UVC_STREAM_PTS if pts is not None else 0) | (abi.UVC_STREAM_SCR if scr is not None else 0)
+    body = (struct.pack("<I", pts) if pts is not None else b"") + (struct.pack("<IH", *scr) if scr is not None else b"")
+    return struct.pack("<QHBB", ns, sof, 2 + len(body), flags) + body
+
+
+@dataclass
+class FakeCamera:
+    """One camera: the capture node `video<number>` and, with `has_meta`, the metadata node `video<number + 1>`."""
+    number: int
+    card: str = "Fake Cam"
+    driver: str = "uvcvideo"
+    port: str | None = "3-1"  # the USB port chain; None: no USB device (a loopback node)
+    vendor: str = "046d"
+    product: str = "085c"
+    serial: str | None = None
+    has_meta: bool = True
+    open_errno: int | None = None
+    # (fourcc, [(width, height, intervals)]); intervals: a list of (numerator, denominator), or ("range", low, high)
+    formats: list = field(default_factory=lambda: [(MJPG, [(1280, 720, DISCRETE_30_60), (640, 480, DISCRETE_30_60)])])
+    controls: dict = field(default_factory=dict)
+    menu_items: tuple = (1, 3)  # the items of `V4L2_CID_EXPOSURE_AUTO` that the camera has
+    grant_size: tuple | None = None  # `S_FMT` grants this size
+    grant_interval: tuple | None = None  # `S_PARM` grants this interval
+    grant_buffers: int | None = None
+    alt: int = 3  # the alternate setting of the VideoStreaming interface after `STREAMON`
+    alt_after_off: list = field(default_factory=list)  # the value after each `STREAMOFF`; empty: 0
+    stale_reads: dict = field(default_factory=dict)  # control id -> how many reads give the value before the last set
+    brightness: object = None  # a function (exposure native, gain) -> bytes of the next frames; None: the script
+
+    def with_controls(self, exposure=True, gain=True, autogain=True, focus=False, dynamic_framerate=None):
+        """The usual controls of a UVC camera, in aperture priority (3) with auto gain on."""
+        if exposure:
+            self.controls[abi.CID_EXPOSURE_AUTO] = FakeControl(0, 3, 1, 3, 3)
+            self.controls[abi.CID_EXPOSURE_ABSOLUTE] = FakeControl(3, 2047, 1, 250, 250, abi.CTRL_FLAG_INACTIVE)
+        if gain:
+            self.controls[abi.CID_GAIN] = FakeControl(0, 255, 1, 0, 64)
+        if gain and autogain:
+            self.controls[abi.CID_AUTOGAIN] = FakeControl(0, 1, 1, 1, 1)
+        if focus:
+            self.controls[abi.CID_FOCUS_ABSOLUTE] = FakeControl(0, 250, 5, 0, 30)
+            self.controls[abi.CID_FOCUS_AUTO] = FakeControl(0, 1, 1, 1, 1)
+        if dynamic_framerate is not None:
+            self.controls[abi.CID_EXPOSURE_AUTO_PRIORITY] = FakeControl(0, 1, 1, 0, dynamic_framerate)
+        return self
+
+
+class _Map:
+    """A fake `mmap` of one buffer."""
+
+    def __init__(self, node, index: int, length: int):
+        self.node, self.index, self.data, self.closed = node, index, bytearray(length), False
+
+    def __getitem__(self, key):
+        return bytes(self.data[key])
+
+    def close(self):
+        self.closed = True
+        self.node.system._log(self.node, "munmap")
+        self.node.maps.pop(self.index, None)
+
+
+class _Node:
+    def __init__(self, system, camera: FakeCamera, number: int, meta: bool):
+        self.system, self.camera, self.number, self.meta = system, camera, number, meta
+        self.name = f"video{number}"
+        self.size, self.pixelformat, self.interval = (640, 480), MJPG, (1, 30)
+        self.dataformat = 0
+        self.count, self.maps, self.queued, self.streaming = 0, {}, [], False
+        self.pending: list = []  # video: FakeBuffer; meta: (sequence, bytes, ns, flags)
+        self.owner = None
+        self.poll_error = 0  # this many polls give POLLERR
+        self.removed = False
+        self.no_meta_capability = False  # the node after a capture node is no metadata node
+
+
+class FakeV4L2System:
+    dev_root, sys_root = "/dev", "/sys"
+
+    def __init__(self, *cameras: FakeCamera, description: abi.AbiDescription | None = None, release: str = "7.0.0-1",
+                 groups: tuple = (27, 44), euid: int = 1000, video_gid: int | None = 44):
+        self._description = description or abi.host()
+        self.v = abi.build(abi.host())  # the fake itself runs on the layouts of the host
+        self.release, self.groups, self.euid, self.video_gid = release, list(groups), euid, video_gid
+        self.files: dict[str, str] = {}
+        self.links: dict[str, str] = {}
+        self.cameras = list(cameras)
+        self.nodes: dict[str, _Node] = {}
+        self.handles: dict[int, _Node] = {}
+        self._next_handle = 40
+        self.calls: list[str] = []
+        self.sets: list[list] = []  # the (id, value) pairs of each `S_EXT_CTRLS`
+        self.control_log: list[tuple] = []  # ("get" or "set", the control ids), in the order of the calls
+        self.unreadable: set = set()  # control ids whose `G_EXT_CTRLS` fails with `EIO`
+        self.open_flags: list[int] = []
+        self._fails: list[list] = []
+        self._hangs: dict = {}
+        self.release_hang = threading.Event()
+        self._condition = threading.Condition()
+        self.now_ns = EPOCH_NS
+        self.advance_on_timeout = False
+        self.extra_dev_names = ["null", "video", "videosomething", "media0"]
+        self.set_parameters(nodrop="1", clock="CLOCK_MONOTONIC", hwtimestamps="0")
+        for camera in self.cameras:
+            self._add(camera)
+
+    # ----- the script -----
+
+    def set_parameters(self, **values) -> None:
+        for name, value in values.items():
+            self.files[f"/sys/module/uvcvideo/parameters/{name}"] = value
+
+    def _add(self, camera: FakeCamera) -> None:
+        for offset in range(2 if camera.has_meta else 1):
+            node = _Node(self, camera, camera.number + offset, meta=bool(offset))
+            self.nodes[f"/dev/{node.name}"] = node
+            base = f"/sys/class/video4linux/{node.name}"
+            self.files[f"{base}/index"] = str(offset)
+            self.files[f"{base}/name"] = camera.card
+            if camera.port is not None:
+                self.links[f"{base}/device"] = f"{USB_ROOT}/{camera.port}/{camera.port}:1.0"
+        if camera.port is not None:
+            usb = f"{USB_ROOT}/{camera.port}"
+            self.files.update({f"{usb}/idVendor": camera.vendor, f"{usb}/idProduct": camera.product,
+                               f"{usb}/{camera.port}:1.0/bInterfaceClass": "0e",
+                               f"{usb}/{camera.port}:1.0/bInterfaceSubClass": "01",
+                               f"{usb}/{camera.port}:1.0/bAlternateSetting": " 0",
+                               f"{usb}/{camera.port}:1.1/bInterfaceClass": "0e",
+                               f"{usb}/{camera.port}:1.1/bInterfaceSubClass": "02",
+                               f"{usb}/{camera.port}:1.1/bAlternateSetting": " 0",
+                               f"{usb}/{camera.port}:1.2/bInterfaceClass": "01",  # audio
+                               f"{usb}/{camera.port}:1.2/bInterfaceSubClass": "01",
+                               f"{usb}/{camera.port}:1.2/bAlternateSetting": " 0"})
+            if camera.serial is not None:
+                self.files[f"{usb}/serial"] = camera.serial
+
+    def node(self, camera: FakeCamera, meta: bool = False) -> _Node:
+        return self.nodes[f"/dev/video{camera.number + (1 if meta else 0)}"]
+
+    def alt_path(self, camera: FakeCamera) -> str:
+        return f"{USB_ROOT}/{camera.port}/{camera.port}:1.1/bAlternateSetting"
+
+    def set_alt(self, camera: FakeCamera, value: int) -> None:
+        self.files[self.alt_path(camera)] = f"{value:2d}"
+
+    def fail(self, call: str, number: int, camera: FakeCamera | None = None, times: int = 1, skip: int = 0,
+             meta: bool = False, error=None) -> None:
+        """The call `call` (for example `S_FMT`, `open`, `poll`, `mmap`) raises `OSError(number)` `times` times, after
+        `skip` good calls. `error`: an exception class to raise in its place (for example `InterruptedError`)."""
+        self._fails.append([call, None if camera is None else self.node(camera, meta), skip, times, number, error])
+
+    def hang(self, call: str, camera: FakeCamera | None = None, meta: bool = False, seconds: float | None = None) -> None:
+        """The call `call` does not return until `release_hang` is set, or returns after `seconds`."""
+        self._hangs[call, None if camera is None else self.node(camera, meta)] = seconds
+
+    def push(self, camera: FakeCamera, *buffers: FakeBuffer) -> None:
+        """Give frames to the camera. The metadata buffer of a frame is complete before its video buffer."""
+        with self._condition:
+            for buffer in buffers:
+                if buffer.meta is not None and camera.has_meta:
+                    self.node(camera, meta=True).pending.append(
+                        (buffer.sequence, buffer.meta, buffer.arrival_ns, buffer.meta_flags))
+                self.node(camera).pending.append(buffer)
+            self._condition.notify_all()
+
+    def frames(self, count: int, first: int = 0, period_ns: int = 33_333_333, start_ns: int | None = None,
+               pts: bool = True, scr: bool = True, rate_hz: float = 48_000_000.0, skip: tuple = (),
+               pts_scale: float = 1.0, early_ns: dict | None = None,
+               clock_offset_ns: int = 5_000_000_000, one_block: bool = False) -> list[FakeBuffer]:
+        """`count` frames with the sequences from `first` (those of `skip` left out). Each has a metadata buffer of
+        three blocks, as uvcvideo stores them: each block has an SCR. The driver gets the first two in one USB
+        transfer (their `ns` 3 us apart, 0.1 to 2.1 ms after the first packet) and the third in the next, 4 ms later. The first
+        block has the PTS of the frame before, the others the PTS of the frame. The camera takes a frame 20 ms before
+        it sends the first packet; the video buffer arrives 4 ms after that packet. `pts`, `scr`: False gives blocks
+        with no PTS, or no block at all (the driver stores no block with no SCR). `early_ns`: sequence -> how much
+        earlier the PTS of that frame is. `pts_scale`: the PTS counts in another unit. `clock_offset_ns`: the time
+        of the camera clock at the start of the virtual clock. `one_block`: only the first block (a camera whose SCR
+        changes one time for each frame)."""
+        start = self.now_ns + period_ns if start_ns is None else start_ns
+        ticks = lambda at: round((at - EPOCH_NS + clock_offset_ns) * rate_hz / 1e9)  # noqa: E731
+        out = []
+        for i in range(first, first + count):
+            if i in skip:
+                continue
+            sent = start + (i - first) * period_ns  # the camera sends the first packet
+            got = sent + 100_000 + (i % 3) * 1_000_000  # the end of the first USB transfer
+            taken = sent - 20_000_000 - (early_ns or {}).get(i, 0)
+            stamp = round(ticks(taken) * pts_scale) % (1 << 32) if pts else None
+            before = round(ticks(taken - period_ns) * pts_scale) % (1 << 32) if pts else None
+            scr_of = lambda at: (ticks(at) % (1 << 32), at // 1_000_000 % 2048)  # noqa: E731
+            blocks = b"" if not scr else (
+                meta_block(got, got // 1_000_000 % 2048, before, scr_of(sent))
+                + meta_block(got + 3_000, got // 1_000_000 % 2048, stamp, scr_of(got - 100_000))
+                + meta_block(got + 4_000_000, 0, stamp, scr_of(got + 3_900_000), abi.UVC_STREAM_EOF))
+            if one_block:
+                blocks = meta_block(got, got // 1_000_000 % 2048, before, scr_of(sent))
+            out.append(FakeBuffer(JPEG % i, i, sent + 4_000_000, stamp_ns=sent, meta=blocks))
+        return out
+
+    def wait_taken(self, camera: FakeCamera, limit_s: float = 5.0) -> None:
+        """Wait until the source took each pushed frame of the camera."""
+        end = time.monotonic() + limit_s
+        with self._condition:
+            while self.node(camera).pending:
+                left = end - time.monotonic()
+                assert left > 0, f"the source did not take {len(self.node(camera).pending)} frames"
+                self._condition.wait(min(left, 0.05))
+
+    def remove(self, camera: FakeCamera) -> None:
+        """The camera is unplugged: its sysfs entries go, and each later call gives `ENODEV`."""
+        for offset in range(2 if camera.has_meta else 1):
+            name = f"video{camera.number + offset}"
+            self.nodes[f"/dev/{name}"].removed = True
+            for path in [p for p in self.files if p.startswith(f"/sys/class/video4linux/{name}/")]:
+                del self.files[path]
+            self.links.pop(f"/sys/class/video4linux/{name}/device", None)
+        with self._condition:
+            self._condition.notify_all()
+
+    def clock(self) -> int:
+        return self.now_ns
+
+    def sleep(self, seconds: float) -> None:
+        """A virtual `sleep`: it moves the clock."""
+        self.calls.append(f"sleep({seconds:g})")
+        self.now_ns += round(seconds * 1e9)
+
+    def names(self, camera: FakeCamera | None = None, only: tuple = ()) -> list[str]:
+        """The calls, without the node name when `camera` is given (then only the calls of its capture node)."""
+        calls = self.calls
+        if camera is not None:
+            prefix = f"video{camera.number}:"
+            calls = [call[len(prefix):] for call in calls if call.startswith(prefix)]
+        return [call for call in calls if not only or call.split("(")[0] in only]
+
+    # ----- the seam -----
+
+    def _log(self, node: _Node, text: str) -> None:
+        self.calls.append(f"{node.name}:{text}")
+
+    def _scripted(self, call: str, node: _Node | None) -> None:
+        for key in ((call, node), (call, None)):
+            if key in self._hangs:
+                seconds = self._hangs[key]
+                if seconds is None:
+                    self.release_hang.wait(60)
+                else:
+                    time.sleep(seconds)
+                    del self._hangs[key]
+        for item in self._fails:
+            if item[0] == call and item[1] in (None, node):
+                if item[2] > 0:
+                    item[2] -= 1
+                    continue
+                if item[3] > 0:
+                    item[3] -= 1
+                    if item[5] is not None:
+                        raise item[5]()
+                    raise OSError(item[4], errno.errorcode.get(item[4], "error"))
+
+    def open(self, path: str, flags: int) -> int:
+        node = self.nodes.get(path)
+        self.open_flags.append(flags)
+        if node is None or node.removed:
+            raise OSError(errno.ENOENT, "no such node")
+        self._scripted("open", node)
+        if node.camera.open_errno is not None and not node.meta:
+            raise OSError(node.camera.open_errno, "open refused")
+        self._log(node, "open")
+        self._next_handle += 1
+        self.handles[self._next_handle] = node
+        return self._next_handle
+
+    def close(self, handle: int) -> None:
+        node = self.handles.pop(handle)
+        self._scripted("close", node)
+        self._log(node, "close")
+        if node.owner == handle:
+            node.owner, node.streaming, node.count, node.queued = None, False, 0, []
+
+    def mmap(self, handle: int, length: int, offset: int):
+        node = self.handles[handle]
+        self._scripted("mmap", node)
+        index = offset >> 20
+        assert offset == index << 20 and index < node.count and length == self._length(node), (offset, length)
+        self._log(node, "mmap")
+        node.maps[index] = _Map(node, index, length)
+        return node.maps[index]
+
+    def poll(self, handles: tuple, timeout_ms: int) -> list[tuple[int, int]]:
+        nodes = [self.handles[handle] for handle in handles if handle in self.handles]
+        for node in nodes:
+            self._scripted("poll", node)
+        with self._condition:
+            ready = self._ready(handles)
+            if not ready:
+                self._condition.wait(min(timeout_ms, 5) / 1000)
+                ready = self._ready(handles)
+            if not ready and self.advance_on_timeout:
+                self.now_ns += timeout_ms * 1_000_000
+            return ready
+
+    def _ready(self, handles) -> list[tuple[int, int]]:
+        ready = []
+        for handle in handles:
+            node = self.handles.get(handle)
+            if node is None:
+                continue
+            if node.removed or node.poll_error > 0:
+                node.poll_error -= node.poll_error > 0
+                ready.append((handle, POLLERR))
+            elif node.streaming and node.pending and node.queued:
+                ready.append((handle, POLLIN))
+        return ready
+
+    def listdir(self, path: str) -> list[str]:
+        if path == self.dev_root:
+            return [*self.extra_dev_names, *(name[5:] for name, node in self.nodes.items() if not node.removed)]
+        prefix = path.rstrip("/") + "/"
+        names = {p[len(prefix):].split("/")[0] for p in [*self.files, *self.links] if p.startswith(prefix)}
+        if not names:
+            raise FileNotFoundError(path)
+        return sorted(names)
+
+    def read_text(self, path: str) -> str | None:
+        text = self.files.get(path)
+        return text.strip() if text is not None else None
+
+    def exists(self, path: str) -> bool:
+        prefix = path.rstrip("/") + "/"
+        return path in self.files or path in self.links or any(p.startswith(prefix) for p in [*self.files, *self.links])
+
+    def realpath(self, path: str) -> str:
+        return self.links.get(path, path)
+
+    def abi(self) -> abi.AbiDescription:
+        return self._description
+
+    def getgroups(self) -> list[int]:
+        return self.groups
+
+    def geteuid(self) -> int:
+        return self.euid
+
+    def video_group_id(self) -> int | None:
+        return self.video_gid
+
+    def kernel_release(self) -> str:
+        return self.release
+
+    # ----- the ioctls -----
+
+    def _length(self, node: _Node) -> int:
+        return 10240 if node.meta else node.size[0] * node.size[1] * 2
+
+    def ioctl(self, handle: int, request: int, data) -> None:
+        v = self.v
+        node = self.handles[handle]
+        name = v.ioctl_names.get(request)
+        assert name is not None, f"an ioctl number that the fake does not know: {request:#x}"
+        short = name[len("VIDIOC_"):]
+        size = ctypes.sizeof(data)
+        assert size == request >> 16 & 0x3FFF, f"{name}: a struct of {size} bytes for the number {request:#x}"
+        detail = ""
+        if short == "REQBUFS":
+            detail = f"({data.count})"
+        self._log(node, short + detail)
+        if node.removed:
+            raise OSError(errno.ENODEV, "no such device")
+        self._scripted(short, node)
+        getattr(self, f"_{short.lower()}")(node, handle, data)
+
+    def _querycap(self, node, handle, cap) -> None:
+        caps = (abi.CAP_META_CAPTURE if node.meta and not node.no_meta_capability else abi.CAP_VIDEO_CAPTURE) | abi.CAP_STREAMING
+        cap.driver, cap.card = node.camera.driver.encode(), node.camera.card.encode()
+        cap.version = 7 << 16
+        cap.device_caps = caps
+        cap.capabilities = abi.CAP_VIDEO_CAPTURE | abi.CAP_META_CAPTURE | abi.CAP_STREAMING | abi.CAP_DEVICE_CAPS
+
+    def _enum_fmt(self, node, handle, fmt) -> None:
+        if node.meta or fmt.type != abi.BUF_TYPE_VIDEO_CAPTURE or fmt.index >= len(node.camera.formats):
+            raise OSError(errno.EINVAL, "end of the list")
+        fmt.pixelformat = node.camera.formats[fmt.index][0]
+
+    def _sizes(self, node, pixelformat):
+        return next((sizes for code, sizes in node.camera.formats if code == pixelformat), [])
+
+    def _enum_framesizes(self, node, handle, size) -> None:
+        sizes = self._sizes(node, size.pixel_format)
+        if size.index >= len(sizes):
+            raise OSError(errno.EINVAL, "end of the list")
+        size.type = abi.FRMSIZE_TYPE_DISCRETE
+        size.u.discrete.width, size.u.discrete.height = sizes[size.index][:2]
+
+    def _enum_frameintervals(self, node, handle, item) -> None:
+        intervals = next((entry[2] for entry in self._sizes(node, item.pixel_format)
+                          if entry[:2] == (item.width, item.height)), [])
+        if intervals and intervals[0] == "range":
+            if item.index:
+                raise OSError(errno.EINVAL, "end of the list")
+            item.type = 3  # stepwise
+            (item.u.stepwise.min.numerator, item.u.stepwise.min.denominator) = intervals[1]
+            (item.u.stepwise.max.numerator, item.u.stepwise.max.denominator) = intervals[2]
+            return
+        if item.index >= len(intervals):
+            raise OSError(errno.EINVAL, "end of the list")
+        item.type = abi.FRMIVAL_TYPE_DISCRETE
+        item.u.discrete.numerator, item.u.discrete.denominator = intervals[item.index]
+
+    def _s_fmt(self, node, handle, fmt) -> None:
+        if node.meta:
+            assert fmt.type == abi.BUF_TYPE_META_CAPTURE and fmt.fmt.meta.dataformat == abi.META_FMT_UVC
+            if node.count:
+                raise OSError(errno.EBUSY, "buffers exist")
+            node.dataformat = fmt.fmt.meta.dataformat
+            fmt.fmt.meta.buffersize = self._length(node)
+            return
+        assert fmt.type == abi.BUF_TYPE_VIDEO_CAPTURE
+        if node.count:  # the kernel refuses a format change while buffers exist
+            raise OSError(errno.EBUSY, "buffers exist")
+        node.size = node.camera.grant_size or (fmt.fmt.pix.width, fmt.fmt.pix.height)
+        node.pixelformat = fmt.fmt.pix.pixelformat
+        self._g_fmt(node, handle, fmt)
+
+    def _g_fmt(self, node, handle, fmt) -> None:
+        if node.meta:
+            fmt.fmt.meta.dataformat, fmt.fmt.meta.buffersize = node.dataformat, self._length(node)
+            return
+        fmt.fmt.pix.width, fmt.fmt.pix.height = node.size
+        fmt.fmt.pix.pixelformat, fmt.fmt.pix.sizeimage = node.pixelformat, self._length(node)
+
+    def _s_parm(self, node, handle, parm) -> None:
+        assert parm.type == abi.BUF_TYPE_VIDEO_CAPTURE and not node.meta
+        fraction = parm.parm.capture.timeperframe
+        node.interval = node.camera.grant_interval or (fraction.numerator, fraction.denominator)
+        self._g_parm(node, handle, parm)
+
+    def _g_parm(self, node, handle, parm) -> None:
+        parm.parm.capture.capability = abi.CAP_TIMEPERFRAME
+        parm.parm.capture.timeperframe.numerator, parm.parm.capture.timeperframe.denominator = node.interval
+
+    def _reqbufs(self, node, handle, request) -> None:
+        assert request.memory == abi.MEMORY_MMAP
+        assert request.type == (abi.BUF_TYPE_META_CAPTURE if node.meta else abi.BUF_TYPE_VIDEO_CAPTURE)
+        if node.owner not in (None, handle):
+            raise OSError(errno.EBUSY, "another file owns the queue")
+        if node.maps:
+            raise OSError(errno.EBUSY, "buffers are still mapped")
+        if request.count == 0:
+            node.count, node.queued, node.owner = 0, [], None
+            return
+        node.count = request.count = node.camera.grant_buffers or request.count
+        node.owner, node.queued = handle, []
+
+    def _querybuf(self, node, handle, buffer) -> None:
+        assert buffer.index < node.count
+        buffer.length, buffer.m.offset = self._length(node), buffer.index << 20
+
+    def _owned(self, node, handle) -> None:
+        """The kernel gives `EBUSY` to a file that is not the owner of the queue."""
+        if node.owner not in (None, handle):
+            raise OSError(errno.EBUSY, "another file owns the queue")
+
+    def _qbuf(self, node, handle, buffer) -> None:
+        self._owned(node, handle)
+        assert buffer.index < node.count and buffer.index not in node.queued, "QBUF of a buffer that is queued"
+        with self._condition:
+            node.queued.append(buffer.index)
+            self._condition.notify_all()
+
+    def _streamon(self, node, handle, kind) -> None:
+        self._owned(node, handle)
+        if not node.count:  # the kernel refuses a start with no buffers
+            raise OSError(errno.EINVAL, "no buffers")
+        node.streaming = True
+        if not node.meta and node.camera.port is not None:
+            self.set_alt(node.camera, node.camera.alt)
+
+    def _streamoff(self, node, handle, kind) -> None:
+        self._owned(node, handle)
+        node.streaming, node.queued = False, []
+        if not node.meta and node.camera.port is not None:
+            left = node.camera.alt_after_off
+            self.set_alt(node.camera, left.pop(0) if left else 0)
+
+    def _dqbuf(self, node, handle, buffer) -> None:
+        self._owned(node, handle)
+        with self._condition:
+            if not (node.streaming and node.pending and node.queued):
+                raise BlockingIOError(errno.EAGAIN, "no buffer")
+            index = node.queued.pop(0)
+            item = node.pending.pop(0)
+            if node.meta:
+                sequence, data, stamp, flags = item
+            else:
+                data, sequence, flags = item.data, item.sequence, item.flags
+                self.now_ns = max(self.now_ns, item.arrival_ns)
+                stamp = item.arrival_ns - 5_000_000 if item.stamp_ns is None else item.stamp_ns
+            node.maps[index].data[:len(data)] = data
+            buffer.index, buffer.bytesused, buffer.flags, buffer.sequence = index, len(data), flags, sequence
+            buffer.timestamp.tv_sec, buffer.timestamp.tv_usec = stamp // 1_000_000_000, stamp % 1_000_000_000 // 1000
+            self._condition.notify_all()
+
+    def _query_ext_ctrl(self, node, handle, query) -> None:
+        control = node.camera.controls.get(query.id)
+        if control is None:
+            raise OSError(errno.EINVAL, "no such control")
+        query.minimum, query.maximum, query.step = control.minimum, control.maximum, control.step
+        query.default_value, query.flags = control.default, control.flags
+
+    def _items(self, controls):
+        return (self.v.v4l2_ext_control * controls.count).from_address(controls.controls)
+
+    def _g_ext_ctrls(self, node, handle, controls) -> None:
+        self.control_log.append(("get", tuple(item.id for item in self._items(controls))))
+        for index, item in enumerate(self._items(controls)):
+            control = node.camera.controls.get(item.id)
+            if item.id in self.unreadable:
+                controls.error_idx = index
+                raise OSError(errno.EIO, "the camera does not answer")
+            if control is None:
+                controls.error_idx = index
+                raise OSError(errno.EINVAL, "no such control")
+            stale = node.camera.stale_reads.get(item.id)
+            if isinstance(stale, list) and stale[0] > 0:
+                stale[0] -= 1
+                item.u.value = stale[1]
+            else:
+                item.u.value = control.value
+
+    def _s_ext_ctrls(self, node, handle, controls) -> None:
+        camera = node.camera
+        asked = [(item.id, item.u.value) for item in self._items(controls)]
+        self.sets.append(asked)
+        self.control_log.append(("set", tuple(ident for ident, _ in asked)))
+        new = {}
+        for index, (ident, value) in enumerate(asked):
+            control = camera.controls.get(ident)
+            if control is None:
+                controls.error_idx = index
+                raise OSError(errno.EINVAL, "no such control")
+            if ident == abi.CID_EXPOSURE_AUTO and value not in camera.menu_items:
+                controls.error_idx = index
+                raise OSError(errno.ERANGE, "no such menu item")
+            # uvcvideo sends a value outside the range to the camera as it is; the camera of the measurement turned a
+            # negative gain into its maximum and reported no error
+            new[ident] = control.maximum if value < control.minimum and value < 0 else min(
+                max(value, control.minimum), control.maximum)
+        menu = new.get(abi.CID_EXPOSURE_AUTO, getattr(camera.controls.get(abi.CID_EXPOSURE_AUTO), "value", 1))
+        if abi.CID_EXPOSURE_ABSOLUTE in new and menu not in (abi.EXPOSURE_MANUAL, abi.EXPOSURE_SHUTTER_PRIORITY):
+            raise OSError(errno.EACCES, "the exposure is in an auto mode")  # nothing of the call is applied
+        for ident, value in new.items():
+            control = camera.controls[ident]
+            if ident in camera.stale_reads and not isinstance(camera.stale_reads[ident], list):
+                camera.stale_reads[ident] = [camera.stale_reads[ident], control.value]
+            control.value = value
+        if abi.CID_EXPOSURE_AUTO in new and abi.CID_EXPOSURE_ABSOLUTE in camera.controls:
+            manual = new[abi.CID_EXPOSURE_AUTO] in (abi.EXPOSURE_MANUAL, abi.EXPOSURE_SHUTTER_PRIORITY)
+            camera.controls[abi.CID_EXPOSURE_ABSOLUTE].flags = 0 if manual else abi.CTRL_FLAG_INACTIVE
+
+
+# ----- systems for a detection child (a `spawn` child gets a function of a module) -----
+
+def two_camera_system() -> FakeV4L2System:
+    return FakeV4L2System(FakeCamera(0, serial="S1", port="3-1"), FakeCamera(2, port="3-2"))
+
+
+def hanging_system() -> FakeV4L2System:
+    """`QUERYCAP` of the second camera never returns. The call limit of the child is short."""
+    from skellycam.core.camera.capture.v4l2 import detect
+
+    detect.CALL_LIMIT_S = 0.3
+    system = two_camera_system()
+    system.hang("QUERYCAP", system.cameras[1])
+    return system
+
+
+def hanging_meta_system() -> FakeV4L2System:
+    """`QUERYCAP` of the metadata node of the second camera never returns."""
+    from skellycam.core.camera.capture.v4l2 import detect
+
+    detect.CALL_LIMIT_S = 0.3
+    system = two_camera_system()
+    system.hang("QUERYCAP", system.cameras[1], meta=True)
+    return system
+
+
+def other_model_system() -> FakeV4L2System:
+    """`two_camera_system` after another model took the port and the node of the second camera."""
+    return FakeV4L2System(FakeCamera(0, serial="S1", port="3-1"),
+                          FakeCamera(2, port="3-2", vendor="2222", product="bbbb", card="Another model"))
