@@ -157,10 +157,13 @@ const CHIPS: Record<string, string> = {
     'control_change_failed:gain': 'gainNotSet',
     'control_value_clamped:focus': 'focusClamped',
     'control_value_clamped:gain': 'gainClamped',
+    'control_changed_by_other:exposure': 'exposureChangedByOther',
+    'control_changed_by_other:gain': 'gainChangedByOther',
+    'control_changed_by_other:focus': 'focusChangedByOther',
     gain_search_failed: 'gainNotSet',  // it fails only when the camera refuses, changes or delays the gain, not for light
 };
 
-/** The warning messages of the camera row for focus and gain (camera-requests.md 1.8), each with its text. */
+/** The warning messages of the camera row for exposure, focus and gain (camera-requests.md 1.8), each with its text. */
 export function controlChips(
     warnings: { kind: string; control?: string | null; text?: string; asked?: number; value?: number }[],
 ): { key: string; text: string; values: { asked?: number; value?: number } }[] {
