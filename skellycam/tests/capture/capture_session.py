@@ -117,9 +117,14 @@ def install_loop_clock(monkeypatch, clock):
     The start of a group (`CameraManager.start`) expects each loop thread of the group before it starts the first.
     Else the first loop runs the time alone, through its open and warm-up, until the main thread starts the next
     worker: a main thread that lost the CPU for 2 ms or more between two starts gave a second camera that opened 3 s
-    of virtual time after the first (T-CAP-91 on CI, "1 frames replaced in 100 s") [ADR-R394]."""
+    of virtual time after the first (T-CAP-91 on CI, "1 frames replaced in 100 s") [ADR-R394].
+
+    A reopen is a start too. The close of the fake leaves the clock, and the loop waits on the clock again only in the
+    open. Between these, the stall watch (`watch_on_the_clock`) ran 12 s or more of virtual time in a few ms, and the
+    camera failed with "not ready in 15 s" (T-CAP-311 on CI) [ADR-2DZE]."""
     from skellycam.core.camera.camera_manager import CameraManager
     from skellycam.core.camera.camera_worker import CameraWorker
+    from skellycam.core.camera.capture.camera_loop import CameraLoop
     from skellycam.core.ipc.process_management.managed_worker import ManagedThread
 
     start_group = CameraManager.start
@@ -153,6 +158,13 @@ def install_loop_clock(monkeypatch, clock):
             clock.forget(thread)  # the start returned with no thread (a start that the product refused)
 
     monkeypatch.setattr(CameraWorker, "start", start_on_the_clock)
+    start_up = CameraLoop._start_up
+
+    def start_up_on_the_clock(loop):
+        clock.expect(threading.current_thread())  # before the loop reads the start of its 15 s
+        start_up(loop)
+
+    monkeypatch.setattr(CameraLoop, "_start_up", start_up_on_the_clock)
 
 
 def _ring_head(reader):

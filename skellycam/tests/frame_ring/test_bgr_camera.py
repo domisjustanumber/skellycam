@@ -300,7 +300,8 @@ def test_t_ring_40_both_rings_match(monkeypatch, cleanup):
 @pytest.mark.alone  # Q1625: the start-up rate check (limit 3 %) of the real-time fake camera of fake_session in the child
 def test_t_ring_45_one_opencv_thread():
     """T-RING-45, section 8.2 [D N:60]: in a camera process with a BGR ring request,
-    `cv2.getNumThreads() == 1`.
+    `cv2.getNumThreads() == 1`. On macOS, `cv2.getNumThreads()` gives the number of CPUs, whatever the
+    product sets. There, the product must call `cv2.setNumThreads(1)` one time, and set no other number.
 
     A separate main process runs a session with one fake camera
     (ring_children.opencv_threads_in_session_main). It sets 4 OpenCV threads before the session.
@@ -310,8 +311,11 @@ def test_t_ring_45_one_opencv_thread():
                                " opencv_threads_in_session_main; opencv_threads_in_session_main()"],
         capture_output=True, text=True, timeout=4 * WAIT_TIMEOUT_S)
     assert process.returncode == 0, process.stderr[-3000:]
-    threads = json.loads(process.stdout.strip().splitlines()[-1])["threads"]
-    assert threads == 1, f"cv2.getNumThreads() is {threads} in the camera process"
+    result = json.loads(process.stdout.strip().splitlines()[-1])
+    if sys.platform == "darwin":
+        assert result["product_calls"] == [1], f"calls of cv2.setNumThreads: {result['product_calls']}"
+    else:
+        assert result["threads"] == 1, f"cv2.getNumThreads() is {result['threads']} in the camera process"
 
 
 @pytest.mark.alone  # Q1625: the start-up rate check (limit 3 %) of the real-time fake cameras of fake_session

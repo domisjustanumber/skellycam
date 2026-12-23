@@ -846,7 +846,9 @@ class Session:
         group = self.group()
         if group is None:
             return
-        self.fact("closing", None)  # 9.3: from here the caller does not kill the tree before the close limit
+        # 9.3: from here the caller does not kill the tree before the close limit. The item is the wall time of the send:
+        # the caller can read the fact after the first restore of the close [ADR-P5JT]
+        self.fact("closing", time.time())
         workers = dict(group.cameras.camera_workers)
         not_closed = None
         try:

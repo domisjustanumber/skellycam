@@ -3003,3 +3003,9 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   test `test_the_loop_passes_have_no_pause_above_1_s_under_load` now measures from a process with no load, and its bound
   of 1 s is for PROCESS workers only ([`windows-capture.md`](windows-capture.md) 16.1 and 16.2). That measurement ran on
   Linux only: Windows and macOS are [NV].
+- [NV] on macOS: the timers of the packaged app when App Nap applies to it, for example with its window hidden.
+  macOS then can end a timed wait late, as it does for the processes of the CI runner: about 44 ms late for a wait of
+  33 ms ([ADR-P5JT](../decisions/entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md)). The waits of the
+  camera loop and of the preview would then be late. No code of the product asks macOS for exact timers. The certify
+  check `system:timer` ([`certify.md`](certify.md) 3.6.12) shows it: compare `sleep_1ms_p50_ms` and
+  `sleep_1ms_p99_ms` of a `full` run with the window of the app visible and of one with it hidden.

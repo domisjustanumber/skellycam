@@ -362,6 +362,42 @@ def test_the_cameras_of_a_group_open_at_one_virtual_time_with_a_slow_main_thread
     assert opens[0] == opens[1], [(t - VirtualClock.START_NS) / 1e9 for t in opens]
 
 
+def test_a_reopen_holds_the_time_until_its_open_waits_on_the_clock(monkeypatch):
+    """T-CAP-311 on CI [ADR-2DZE]: the close of the fake leaves the clock. A loop that loses the CPU for 0.1 s of
+    real time after it read the start of its 15 s, before the new open waits on the clock, does not let another
+    participant (here a thread that waits 0.1 s again and again, as the stall watch) run the time on. The time then
+    moves only by forced steps (10 ms for each 50 ms). Without the `expect` of `install_loop_clock` at each start-up,
+    the camera failed with "not ready in 15 s"."""
+    new_source, moved, stop = FakeSourceFactory.__call__, [], threading.Event()
+    with cs.one_camera(monkeypatch, FakeScript(modes=((1280, 720, 30, 1, "MJPG"), (1920, 1080, 30, 1, "MJPG")))) as (
+            app, camera_id, _):
+        def slow_new_source(factory, config):
+            before = app.clock.now_ns()
+            time.sleep(0.1)
+            moved.append((app.clock.now_ns() - before) / 1e9)
+            return new_source(factory, config)
+
+        def other_participant():
+            while not stop.is_set():
+                app.clock.wait_until(app.clock.now_ns() + 10**8)
+            app.clock.leave()
+
+        monkeypatch.setattr(FakeSourceFactory, "__call__", slow_new_source)
+        other = threading.Thread(target=other_participant, daemon=True)
+        other.start()
+        try:
+            response = app.apply([app.config(camera_id, width=1920, height=1080)])
+            assert response.status_code == 200, response.text
+            app.wait_state(camera_id, "ready", "failed")
+            assert app.state(camera_id) == "ready", (app.status(camera_id)["failure"], moved)
+        finally:
+            stop.set()
+            other.join(5)
+    # 1.0 s: the sleep of 0.1 s gives about 0.02 s of forced steps, and 1 s needs a loop that lost the CPU for 5 s.
+    # Without the fix, the time moved about 4500 s.
+    assert len(moved) == 1 and moved[0] <= 1.0, moved
+
+
 def _gate_loop(clock, opened, probed, go):
     """A camera loop at the gate: one probe with the gate shut, then the real work of its pass until `go`, then the
     next probe (the gate is open), then it leaves the clock."""

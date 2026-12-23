@@ -2485,6 +2485,9 @@ and each set forces auto exposure.
   At the start of a group, each camera loop thread of the group holds the clock before the first thread starts.
   While such a thread is not started, the forced steps do not move the clock. The start of the group starts the
   thread or drops it [ADR-R394](../decisions/entries/R394-choices-of-fix-lane-7.md).
+  A reopen is a start too: the close of a fake leaves the clock, so the loop thread holds the clock again from
+  the begin of each start-up, before it reads the start of its ready limit of 9.3
+  [ADR-2DZE](../decisions/entries/2DZE-a-reopen-holds-the-test-clock.md).
   This rule replaces the words "until then only forced steps move the time" of item 8 of ADR-B7YV (item 1 of
   [ADR-2SX2](../decisions/entries/2SX2-acceptance-of-the-choices-of-fix-lane-7-and-its-follow-ups.md)).
   T-CAP-91 stays a blocking test with no change: these two rules fix the cause of its CI failure, and a change of
