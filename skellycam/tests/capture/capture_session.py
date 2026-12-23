@@ -307,10 +307,10 @@ def spy_check_anchors(monkeypatch):
     anchors = []
     feed_check = CameraLoop._feed_check
 
-    def feed(self, sfn, arrival_ns):
+    def feed(self, *frame):
         if self.check is not None and (not anchors or anchors[-1] != self.check["after"]):
             anchors.append(self.check["after"])
-        return feed_check(self, sfn, arrival_ns)
+        return feed_check(self, *frame)
 
     monkeypatch.setattr(CameraLoop, "_feed_check", feed)
     return anchors

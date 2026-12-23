@@ -15,6 +15,12 @@ def measured_rate(s_a: int, t_a: int, s_b: int, t_b: int) -> float:
     return (s_b - s_a) * 1e9 / (t_b - t_a)
 
 
+def window_end(good: tuple[int, int] | None, end: tuple[int, int], corrupt: bool) -> tuple[int, int]:
+    """The (number, arrival) that ends a window [86DB]: of the last good frame after its start (`good`) when the end
+    frame is `corrupt`, because the first piece of a split image comes early. With no good frame, of the end frame."""
+    return good if corrupt and good is not None else end
+
+
 def within_limit(measured: float, mode_rate: float) -> bool:
     return (1 - LIMIT) * mode_rate <= measured <= (1 + LIMIT) * mode_rate
 

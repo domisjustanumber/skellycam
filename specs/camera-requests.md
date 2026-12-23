@@ -206,7 +206,9 @@ with the guard of the frame rate [E2]:
       passed the JPEG check. A frame with error flags, or a frame that does not decode, gives no brightness: the
       next frame measures [ADR-GEH0](../decisions/entries/GEH0-choices-of-code-step-3.md) item 16.
    4. Rate: the formula of [cap 10.1], `(s_b - s_a) / (t_b - t_a)`, from the 10th frame (a) to the
-      40th delivered frame (b) after the set: 30 intervals [Q4].
+      40th delivered frame (b) after the set: 30 intervals [Q4]. When frame b is corrupt, the rate uses the last good frame
+      after frame a, by the rule of [cap 10.1]. Frame a is always good, because it gives the brightness. The longer window
+      of item 7 has the same rule [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md).
    5. The value keeps the rate when the rate is not more than 3 % below the mode rate
       (`rate_check.is_slow` is false) [E7].
    6. Early decision, as [cap 10.2]: the value does not keep the rate as soon as frame `s_a + 30`
@@ -1844,6 +1846,7 @@ the text of a slow camera.
 | T-REQ-09 | fake | Each value at 5 fps (the fake still delivers); press the button. | The search fails at 20 s (±0.25 s) of the virtual clock; the old setting is set again. |
 | T-REQ-77 | fake | The model of T-REQ-01; at -8 the frame `s_a + 30` comes 50 ms late, and the camera keeps 30 fps. Then -8 at 28.1 fps for each frame; then -8 at 25 fps. | No case without a repeat has a `first_fps`. First case: the early decision reads 28.1 fps; -8 is measured again over 60 intervals (30 fps) and kept, so the result is -9, not -7; `first_fps` is 28.1; the search takes about 1.0 s more than with no borderline value. Second case: -8 is measured again and dropped, with a `first_fps`. Third case: -8 is measured one time (25 fps is more than 10 % below 30), dropped, `first_fps` null. Each value is set one time (1.3 item 2.7). |
 | T-REQ-80 | fake | One value, mode 30 fps, 600 runs with seeds; arrival jitter: gaussian with sd 2 ms, and 3 % of the frames 10 to 30 ms late, with the cadence kept. The value at 29.0 fps with and with no repeat; at 30.0 fps with the repeat. | At 29.0 fps the repeat keeps the value at most 1 point more often than no repeat; at 30.0 fps each run keeps it (1.3 item 2.7). |
+| T-REQ-270 | fake | The search function with one value in a mode of 30 fps [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md): 28.8 fps with frame `s_a + 30`, frame `s_a + 60` or both split, and the first piece 0.9 of a period early; 29.5 and 30 fps with frame `s_a + 30`, the last 3 frames, or each frame after frame a split; 28, 28.8, 29.5, 30 and 31 fps with no corrupt image. | 28.8 fps does not keep the rate. 29.5 and 30 fps keep it in the first window. With no corrupt image, the trial is equal to the bit to that of the first and the end frame. |
 | T-REQ-78 | fake | One fake with the brightness of T-REQ-01; apply `MANUAL -2`; press the button; apply `MANUAL -2` again; then apply `MANUAL -7`. | The first response has `warnings` with the item `exposure_clamped` (control `exposure`, the text of 1.5); the config holds -5; the status `warnings` hold the same item; after the button the camera is in `AUTO` and the status has no `exposure_clamped`; the third response and the status have it again; after the last apply the status has no `exposure_clamped` (1.1, 1.5). **Changed on 2026-12-18 (1.8c):** the item `exposure_clamped` also has `asked` -2 and `value` -5. |
 | T-REQ-79 | fake | Two fakes `ready`; one stops delivering and its camera process ends; then the other stops. | `alive` of `GET /camera/group/state` is true at the start and after the first death; false when both are `dead` (1.5) [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md). |
 | T-REQ-10 | fake | Two fakes `ready`, A and B in `MANUAL`; apply B with `AUTO` only. During the search of B: a record start; an apply that changes the size of B. | Only B searches; A gets no set call; the rings of A and B get frames at each gate round during the search; the record start gets 409 that names B and `adjusting`; the apply gets 409. |
@@ -2035,6 +2038,8 @@ no fall back to 30 fps [ADR-2GYZ](../decisions/entries/2GYZ-decisions-of-the-use
 3. **The server never changes the rate of a request.** The warning kind `rate_fallback` does not exist.
 4. **The opening check.** It is the check of [cap 10.2] after the search of an open (1.3b). It judges the camera at more
    than 3 % below or above the mode rate. A camera outside the limit becomes `failed`.
+   - The check counts images. A split image is one image, so its pieces do not make a camera too fast
+     ([unix-capture.md](unix-capture.md) 4.3.3). [cap 10.2] gives the rule for a corrupt image at an end of the window [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md).
    - A live change of exposure or gain stops the check when the change goes to the control thread. The check starts again
      when the change has its answer, also when the camera refused the change. The check is then still the opening check.
    - While such a change has no answer, no check runs. The new check counts only frames that come after the answer. Thus a

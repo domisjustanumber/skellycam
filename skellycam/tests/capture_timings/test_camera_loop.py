@@ -289,7 +289,7 @@ def test_t_tim_23_the_clock_reads_of_each_frame(monkeypatch, tmp_path):
     assert 0 < in_loop <= 10 * 10 + 3, in_loop
     end_take(loop)
 
-    loop.search = SimpleNamespace(wake_ns=None, frame=lambda sfn, arrival, brightness: brightness(),
+    loop.search = SimpleNamespace(wake_ns=None, frame=lambda sfn, arrival, brightness, corrupt: brightness(),
                                   no_frame=lambda now: None)
     monkeypatch.setattr(loop, "_search_step", lambda: None)
     loop._arm_hashes("ready")

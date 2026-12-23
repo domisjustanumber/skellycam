@@ -150,7 +150,7 @@ class CameraLoop:
         self.reference_rate = 0.0
         self.last_arrival = 0
         self.last_number = -1
-        self.recent_frames: deque[tuple[int, int]] = deque(maxlen=RECENT_FRAMES)  # (sfn, arrival) of taken frames
+        self.recent_frames: deque[tuple[int, int, bool]] = deque(maxlen=RECENT_FRAMES)  # (sfn, arrival, corrupt)
         self.last_wait_end = 0  # the end of the last wait of the loop at the gate or in `give` (recorder.md 5.2)
         # 10.7: (sfn, arrival, gate wait total, read wait total) of each taken frame; the totals only grow
         self.take_log: deque[tuple[int, int, int, int]] = deque(maxlen=RECENT_FRAMES)
@@ -393,7 +393,8 @@ class CameraLoop:
         self.last_good_payload = None
         self._publish_config()
         self.stage = "warm-up"
-        window_start = None
+        window_start = good = None
+        start_corrupt = False
         while True:  # 9.2: 90 delivered frames, counted by `source_frame_number`
             frame = self._read_in_start(deadline)
             if frame is None:
@@ -403,14 +404,18 @@ class CameraLoop:
                 count, total = capture_encoder.y_outside(frame.payload, self.raw_format)
                 outside[0] += count
                 outside[1] += total
-            if window_start is None and warm_up_frame >= rate_check.WINDOW_FIRST:
-                window_start = (frame.source_frame_number, frame.arrival_ns)
+            point = (frame.source_frame_number, frame.arrival_ns)
+            if warm_up_frame >= rate_check.WINDOW_FIRST and (window_start is None or (  # 10.1: from the first good frame
+                    start_corrupt and not frame.corrupt and warm_up_frame < rate_check.WARM_UP_FRAMES)):
+                window_start, start_corrupt, good = point, frame.corrupt, None
+            elif not frame.corrupt:
+                good = point
             # an empty window (the first frame seen is frame 90 or later) waits for one more frame
             if warm_up_frame >= rate_check.WARM_UP_FRAMES and frame.source_frame_number > window_start[0]:
                 break
         if not self._searches():  # camera-requests.md 1.3b: a camera in AUTO has no start-up rate check
             self.stage = "rate check"
-            measured = rate_check.measured_rate(*window_start, frame.source_frame_number, frame.arrival_ns)
+            measured = rate_check.measured_rate(*window_start, *rate_check.window_end(good, point, frame.corrupt))
             self.status.update_info(measured_fps=measured)
             if not rate_check.within_limit(measured, self.reference_rate):
                 raise self._rate_failure(measured)
@@ -700,8 +705,8 @@ class CameraLoop:
                     # took before it read this reply count. The loop keeps no image of them: when the 10th frame is one
                     # of them (a reply later than 9 frames), the next frame measures, as after a frame that does not
                     # decode (1.3 item 2.3)
-                    for sfn, arrival_ns in [frame for frame in self.recent_frames if frame[1] > returned_ns]:
-                        search.frame(sfn, arrival_ns, lambda: None)
+                    for sfn, arrival_ns, corrupt in [frame for frame in self.recent_frames if frame[1] > returned_ns]:
+                        search.frame(sfn, arrival_ns, lambda: None, corrupt)
                 continue
             if value != self.search_final:  # a reply of a value tried before the result
                 continue
@@ -799,8 +804,8 @@ class CameraLoop:
         before this call, counts, so the skip of 15 is exact [ADR-53VB, ADR-JWZ1, ADR-0R76]."""
         self.check = dict(after=after_ns, first=None, start=None, deadline=None)
         self._set_gate_state("checking")
-        for sfn, arrival_ns in [frame for frame in self.recent_frames if frame[1] > after_ns]:
-            self._feed_check(sfn, arrival_ns)
+        for frame in [frame for frame in self.recent_frames if frame[1] > after_ns]:
+            self._feed_check(*frame)
 
     def _measured_brightness(self, payload: bytes, image, flags: int) -> float | None:
         """`brightness` in the bracket of `exposure_search_brightness` (capture-timings.md 3.1)."""
@@ -919,33 +924,38 @@ class CameraLoop:
         else:
             self.take_base = None
         self._log_drops(frame, should_record)
-        self.recent_frames.append((frame.source_frame_number, frame.arrival_ns))
+        self.recent_frames.append((frame.source_frame_number, frame.arrival_ns, frame.corrupt))
         self.take_log.append((frame.source_frame_number, frame.arrival_ns, self.gate_total_ns, self.read_total_ns))
-        self._feed_check(frame.source_frame_number, frame.arrival_ns)
+        self._feed_check(frame.source_frame_number, frame.arrival_ns, frame.corrupt)
         if self.search is not None:
             self.search.frame(frame.source_frame_number, frame.arrival_ns,
-                              lambda: self._measured_brightness(payload, image, flags))
+                              lambda: self._measured_brightness(payload, image, flags), frame.corrupt)
         self._feed_recording_rate(frame)  # last: it can stop this camera, and the frame is stored by now
 
-    def _feed_check(self, sfn: int, arrival_ns: int) -> None:
+    def _feed_check(self, sfn: int, arrival_ns: int, corrupt: bool = False) -> None:
         """The check after a live change (10.2): skip 15 delivered frames, then measure over 60. Skipped frame 1
-        is the first frame that arrived after `after` (the start of the set) [ADR-53VB]."""
+        is the first frame that arrived after `after` (the start of the set) [ADR-53VB]. The window starts and ends at a
+        good frame, when it has one [ADR-86DB]."""
         check = self.check
         if check is None or self.search is not None or arrival_ns <= check["after"]:
             return
         if check["first"] is None:
             check["first"] = sfn
-        if check["start"] is None:
+        if check["start"] is None or (check.get("start_corrupt") and not corrupt):
             if sfn >= check["first"] + rate_check.CHECK_SKIP:
-                check["start"] = (sfn, arrival_ns)
-                check["deadline"] = rate_check.early_deadline_ns(arrival_ns, self.reference_rate)
+                check.update(start=(sfn, arrival_ns), start_corrupt=corrupt, good=None,
+                             deadline=rate_check.early_deadline_ns(arrival_ns, self.reference_rate))
             return
-        if sfn < check["start"][0] + rate_check.CHECK_FRAMES - 1:
-            if arrival_ns > check["deadline"]:
-                # 10.2: a later frame came after the deadline, so frame s_a + 59 did not come in time
-                self._too_slow(rate_check.measured_rate(*check["start"], sfn, arrival_ns), check["start"][0])
+        end = check["start"][0] + rate_check.CHECK_FRAMES - 1
+        if sfn <= end and arrival_ns > check["deadline"]:  # 10.2: frame s_a + 59 did not come in time
+            self._too_slow(rate_check.measured_rate(*check["start"], sfn, arrival_ns), check["start"][0])
             return
-        measured = rate_check.measured_rate(*check["start"], sfn, arrival_ns)
+        if not corrupt:
+            check["good"] = (sfn, arrival_ns)
+        if sfn < end:
+            return
+        measured = rate_check.measured_rate(
+            *check["start"], *rate_check.window_end(check.get("good"), (sfn, arrival_ns), corrupt))
         self.check = None
         self.status.update_info(measured_fps=measured)
         within = rate_check.within_limit(measured, self.reference_rate)
