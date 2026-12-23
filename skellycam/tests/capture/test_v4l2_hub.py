@@ -586,20 +586,27 @@ def test_t_unx_142_dry_a_timeout_gives_no_camera_id(monkeypatch, tmp_path):
     assert f"timed out: camera {OV2} in" in text and not [i for i in ids if f"camera {i}" in text], text
 
 
+@pytest.fixture
+def own_children(monkeypatch):
+    """`multiprocessing.active_children()` gives only the children that this test started. A child of an earlier test of the
+    same pytest worker can still be there: the hub test must not end it, and it is no fault of the hub test."""
+    real, earlier = multiprocessing.active_children, set(multiprocessing.active_children())
+    monkeypatch.setattr(multiprocessing, "active_children", lambda: [child for child in real() if child not in earlier])
+
+
 @pytest.mark.capture_timing
-def test_t_unx_142_dry_no_camera_process_stays_after_a_failure(monkeypatch, tmp_path):
+def test_t_unx_142_dry_no_camera_process_stays_after_a_failure(monkeypatch, tmp_path, own_children):
     """With real camera processes: the run fails while they stream."""
-    before = set(multiprocessing.active_children())
     files = Files(tmp_path / "results.jsonl")
     with pytest.raises(RuntimeError, match="the test breaks"):
         with v4l2_app(monkeypatch, V4L2AppFactory(count=2), workers="process") as app:
             with hub_run.closed_at_the_end(app, files):
                 app.detect()
                 assert app.apply_all().status_code == 200
-                running = set(multiprocessing.active_children()) - before
+                running = multiprocessing.active_children()
                 assert len(running) >= 2
                 raise RuntimeError("the test breaks")
-    assert set(multiprocessing.active_children()) <= before and not any(child.is_alive() for child in running)
+    assert not multiprocessing.active_children() and not any(child.is_alive() for child in running)
     assert "ended by force: none; still run: none" in files.log_path.read_text(encoding="utf-8")
 
 
@@ -616,16 +623,35 @@ def _sleep_long():
     time.sleep(60)
 
 
-def test_t_unx_142_a_child_that_does_not_end_is_ended_by_force():
+def test_t_unx_142_a_child_that_does_not_end_is_ended_by_force(own_children):
     child = multiprocessing.get_context("spawn").Process(target=_sleep_long, name="stuck")
     child.start()
-    ended, left = hub_run.end_children()
-    assert "stuck" in ended and left == [] and not child.is_alive()
+    assert hub_run.end_children() == (["stuck"], []) and not child.is_alive()
+    assert child.exitcode in (-signal.SIGTERM, -getattr(signal, "SIGKILL", signal.SIGTERM)), child.exitcode
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no `waitpid`: each caller can read the exit code")
+def test_t_unx_142_a_child_that_another_call_collected_does_not_run(monkeypatch, own_children):
+    """As psutil does: it took the exit code, so `is_alive()` stays True. The child is no fault of the run, and its pid can
+    belong to another process: it gets no signal."""
+    child = multiprocessing.get_context("spawn").Process(target=_sleep_long, name="collected")
+    child.start()
+    try:
+        os.kill(child.pid, signal.SIGKILL)
+        assert os.waitpid(child.pid, 0)[0] == child.pid and child.is_alive()
+        signals = []
+        monkeypatch.setattr(child, "terminate", lambda: signals.append("terminate"))
+        monkeypatch.setattr(child, "kill", lambda: signals.append("kill"))
+        assert (hub_run.end_children(), signals) == (([], []), [])
+    finally:
+        child._popen.returncode = -signal.SIGKILL  # else it stays in `active_children()` of this pytest worker
+        child.join(5)
 
 
 def test_t_unx_142_a_child_that_still_runs_ends_the_run(monkeypatch, tmp_path):
+    sentinel, keeps_open = multiprocessing.Pipe(duplex=False)  # with no data and no end, as the sentinel of a child that runs
     child = SimpleNamespace(name="Camera0-2360-Worker", is_alive=lambda: True, terminate=lambda: None, kill=lambda: None,
-                            join=lambda limit: None)
+                            join=lambda limit: None, sentinel=sentinel)
     monkeypatch.setattr(multiprocessing, "active_children", lambda: [child])
     assert hub_run.end_children() == ([], [child.name])
     files = Files(tmp_path / "r.jsonl")
@@ -833,7 +859,7 @@ def hub_with_frames():
 
 @ON_LINUX
 @pytest.mark.capture_timing
-def test_t_unx_142_dry_the_path_of_the_hardware_run(monkeypatch, tmp_path):
+def test_t_unx_142_dry_the_path_of_the_hardware_run(monkeypatch, tmp_path, own_children):
     """`HardwareApp`, the real detection child and real camera processes, with the guard: only the devices are the fake.
     The watch reads the hub of this process, where no camera streams, so the grants and the budget are not in this run."""
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
