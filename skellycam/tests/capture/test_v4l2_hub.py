@@ -3,7 +3,10 @@
 The dry part runs the code of `hub_run.py` on the V4L2 fake, through the app. It needs no camera.
 
 The hardware part has the marker `camera_hardware`: it runs only with `SKELLYCAM_HARDWARE=1`, on the word of the user, at
-1280x720 and 30 fps only. Run one part at a time (`-k "hub_run and B1"`):
+1280x720 and 30 fps only. One pytest call runs one part; a call with more parts is refused. For example, for B1:
+
+    SKELLYCAM_HARDWARE=1 SKELLYCAM_HARDWARE_RESULTS=<file>.jsonl uv run pytest \\
+        "skellycam/tests/capture/test_v4l2_hub.py::test_t_unx_142_the_hub_run[B1]"
 
 | Part | What it does | About (an estimate from earlier runs, for 3 cameras) |
 |---|---|---|
@@ -11,20 +14,30 @@ The hardware part has the marker `camera_hardware`: it runs only with `SKELLYCAM
 | B1, B2 | All cameras at once, 5 times | 65 s each |
 | C1 to C6 | One order of the cameras by joins, 2 times | 75 s each |
 | D1, D2 | After a refusal: unselect a running camera and retry the refused one, in one request (D1) or two (D2), 2 times | 50 s each |
-| E | All cameras at once, then the close, 3 times | 45 s |
+| E1 | All cameras at once, then the close, 3 times | 45 s |
 
-C and D need three cameras; with two, they are skipped with the reason, and A, B and E run.
+C and D need three cameras; with two, they are skipped with the reason, and A, B and E1 run.
 
-- `SKELLYCAM_HARDWARE_RESULTS`: the file of the results, one JSON object in each line.
-- `SKELLYCAM_HARDWARE_LOG`: the log (default: the results file with `.log` added). It gets a line before each open.
+- `SKELLYCAM_HARDWARE_RESULTS`: the file of the results, one JSON object in each line. It must be set, on a disk (not
+  tmpfs) and outside each git repository. Use one file for all parts of a session: the stop rule reads it.
+- `SKELLYCAM_HARDWARE_LOG`: the log (default: the results file with `.log` added), with the same rules. It gets a line
+  before each open.
 - `SKELLYCAM_HUB_PORT`: the hub, for example `1-2`. The default is the hub with the most cameras at USB 2 speed.
 - `SKELLYCAM_HUB_USB3=1`: B1 and B2 also start the cameras behind the USB 3 half of the same hub. They must run and must
   not lose a frame.
-- `SKELLYCAM_HARDWARE_HOLD`: parts of camera names, with commas: these cameras are not in the test.
+- `SKELLYCAM_HARDWARE_HOLD`: parts of camera names or models (for example `ov9281`), with commas: these cameras are not
+  in the test. A part that matches no camera refuses the run.
 
-Each camera that is not in the test, and always the Razer Kiyo Pro, is held closed. The test does not start when the hub
-has fewer than two cameras of the test, when a camera behind the hub streams, or when another program has a camera of the
-test open. It takes no frame out of the app.
+Each camera that is not in the test, and always the Razer Kiyo Pro and the generic camera, stays closed. The test does
+not start when the hub has fewer than two cameras of the test or an unknown model, when a camera behind the hub streams,
+or when another program has a camera of the test open. It takes no frame out of the app.
+
+**After a stop.** A part stops when a camera is dead, fails for another reason than `ENOSPC` or its rate, is ended by
+force, keeps its USB reservation 5 s after the close, or does not restore its controls. The results then have a line
+`stopped`. After a freeze or a kill, the line `end` of the part is missing. No later part starts with that file. Look at
+the cameras first. Then a person clears the stop with a new line:
+
+    printf '\\n{"kind": "cleared", "reason": "<what was checked>"}\\n' >> <file>.jsonl
 """
 
 import errno
@@ -32,6 +45,7 @@ import json
 import multiprocessing
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -39,11 +53,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
+from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.tests.capture import capture_hardware, hub_run
-from skellycam.tests.capture.capture_hardware import HardwareApp, hold_in_each_detection
+from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.fake_v4l2 import USB_ROOT, FakeCamera, FakeV4L2System
-from skellycam.tests.capture.hub_run import Files, HubRun, Refused, Stopped
-from skellycam.tests.capture.test_v4l2_shared_loop import V4L2AppFactory, v4l2_app
+from skellycam.tests.capture.hub_run import Files, Refused, Stopped
+from skellycam.tests.capture.test_v4l2_shared_loop import Feeder, V4L2AppFactory, v4l2_app
 
 HELD_NAMES = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWARE_HOLD", "").split(",") if part.strip()]
 
@@ -51,12 +67,17 @@ HELD_NAMES = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWAR
 @pytest.mark.camera_hardware
 @pytest.mark.skipif(sys.platform != "linux", reason="the V4L2 source runs on Linux")
 @pytest.mark.parametrize("part", hub_run.PARTS)
-def test_t_unx_142_the_hub_run(monkeypatch, part):
+def test_t_unx_142_the_hub_run(monkeypatch, request, part):
     from skellycam.core.camera.capture.v4l2.device import V4L2System
 
-    files = Files(capture_hardware.RESULTS, os.environ.get("SKELLYCAM_HARDWARE_LOG"))
+    try:
+        hub_run.one_part(request.session.items)
+        files = hub_run.files_of_the_run(os.environ)
+    except Refused as reason:
+        pytest.fail(f"the hub test does not start, and it opened no camera: {reason}")
     system = V4L2System()
     try:
+        hub_run.refuse_after_a_stop(files.results)
         found = hub_run.find_set(system, os.environ.get("SKELLYCAM_HUB_PORT") or None,
                                  part[0] == "B" and os.environ.get("SKELLYCAM_HUB_USB3") == "1", HELD_NAMES)
         reason = hub_run.not_for(part, found.count)
@@ -68,13 +89,11 @@ def test_t_unx_142_the_hub_run(monkeypatch, part):
         files.record(part=part, kind="refused", reason=str(reason))
         pytest.fail(f"the hub test does not start, and it opened no camera: {reason}")
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
-    hold_in_each_detection(monkeypatch, found.others)
+    app = HardwareApp(monkeypatch)
+    hub_run.guard(monkeypatch, app, system, found)
     try:
-        with hub_run.closed_at_the_end(HardwareApp(monkeypatch), files) as app:
-            run = HubRun(app, system, found.cameras, files)
-            run.detect(found.others)
-            problems = run.run(part)
-    except BaseException as error:  # the conftest then skips each later part of this pytest run
+        problems = hub_run.run_part(app, system, found, files, part)
+    except BaseException as error:  # the conftest then skips each later hardware test of this pytest call
         capture_hardware.STOPPED.append(f"T-UNX-142 {part}: {type(error).__name__}: {error}")
         raise
     print(f"T-UNX-142 {part}: results in {files.results}, log in {files.log_path}")
@@ -87,22 +106,25 @@ SETTINGS = {8: 1280, 9: 1984, 10: 2880}  # alternate setting -> bytes in each mi
 
 
 def descriptors(settings=SETTINGS) -> bytes:
-    """A VideoControl interface, then a VideoStreaming interface (number 1) with one isochronous endpoint in each setting."""
+    """Configuration 1: a VideoControl interface, then a VideoStreaming interface (number 1) with one isochronous endpoint
+    in each setting."""
     def interface(number, setting, endpoints):
         return bytes((9, 4, number, setting, endpoints, 0x0E, number + 1, 0, 0))
 
     def endpoint(size):
         more = -(-size // 1024) - 1
         return bytes((7, 5, 0x81, 5, *(size // (more + 1) | more << 11).to_bytes(2, "little"), 1))
-    out = bytes(18 * [0]).replace(b"\0", b"\x12", 1) + interface(0, 0, 0) + interface(1, 0, 0)
+    out = bytes((18, 1, *16 * [0])) + bytes((9, 2, 0, 0, 2, 1, 0, 0, 0)) + interface(0, 0, 0) + interface(1, 0, 0)
     for setting, size in settings.items():
         out += interface(1, setting, 1) + endpoint(size)
     return out
 
 
 AR0234, OV9281, C922, KIYO = (1, "1bcf", "2d50"), (2, "1bcf", "2cd1"), (3, "046d", "085c"), (4, "1532", "0e05")
-CARDS = {AR0234: "DECXIN Camera", OV9281: "DECXIN CAMERA", C922: "C922 Pro Stream Webcam", KIYO: "Razer Kiyo Pro"}
-ALTS = {AR0234: 10, OV9281: 10, C922: 9, KIYO: 10}
+GENERIC, OTHER = (5, "4c4a", "4a55"), (6, "0bda", "5521")
+CARDS = {AR0234: "DECXIN Camera", OV9281: "DECXIN CAMERA", C922: "C922 Pro Stream Webcam", KIYO: "Razer Kiyo Pro",
+         GENERIC: "USB Camera", OTHER: "Laptop Camera"}
+ALTS = {AR0234: 10, OV9281: 10, C922: 9, KIYO: 10, GENERIC: 10, OTHER: 10}
 # the hub of the user: `3-1` is its USB 2 half, and `4-1` its USB 3 half. The two OV9281 have one serial text
 USUAL = {"3-1.1": OV9281, "3-1.2": OV9281, "3-1.3": C922, "4-1.4": AR0234, "3-5": C922, "4-3": KIYO}
 
@@ -159,30 +181,44 @@ class HubFactory(V4L2AppFactory):
         return super().__call__(config)
 
 
-def dry_run(monkeypatch, tmp_path, hub, part, rounds=1, usb3=False, break_run=None):
+def dry_run(monkeypatch, tmp_path, hub, part, usb3=False, break_run=None, kernel=lambda since: [], **options):
     """(the problems, the lines of the results, the factory) of one part on the fake."""
-    monkeypatch.setattr(hub_run, "end_children", lambda: [])  # THREAD workers: no child is of this run
+    monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))  # THREAD workers: no child is of this run
     files = Files(tmp_path / "results.jsonl")
     factory = HubFactory(hub)  # it opens each fake node for the mode lists of the fake detection
     hub.calls.clear()
     found = hub_run.find_set(hub, usb3=usb3)
     assert hub_run.not_for(part, found.count) is None
     hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "no_proc"))
-    factory.infos = [info.model_copy(update=dict(modes_read=False)) if info.camera_id in found.others else info
+    ours = {camera.camera_id for camera in found.cameras}
+    factory.infos = [info if info.camera_id in ours else info.model_copy(update=dict(modes_read=False))
                      for info in factory.infos]
-    with v4l2_app(monkeypatch, factory) as app, hub_run.closed_at_the_end(app, files):
+    with v4l2_app(monkeypatch, factory) as app:
         def close_dict_arrives(loop):  # a camera process flushes its last diagnostics before it ends; a thread does not
             end = time.monotonic() + 2.0
             while app.group.diagnostics(loop.camera_id).get("t_close_ms") is None and time.monotonic() < end:
                 time.sleep(0.005)
         monkeypatch.setattr("skellycam.core.camera.capture.camera_loop.CameraLoop._flush_diagnostics", close_dict_arrives)
-        run = HubRun(app, hub, found.cameras, files, rounds=rounds, look_s=1.2, gap_s=0.0, limit_s=20.0, kernel=lambda since: [])
-        run.detect(found.others)
-        factory.log = files.log_path
-        if break_run is not None:
-            break_run(run, factory)
-        problems = run.run(part)
+
+        def on_run(run):
+            factory.log = files.log_path
+            if break_run is not None:
+                break_run(run, factory)
+        problems = hub_run.run_part(app, hub, found, files, part, on_run, kernel,
+                                    **{**dict(rounds=1, look_s=1.2, gap_s=0.0, limit_s=20.0, free_s=0.5), **options})
     return problems, lines_of(files), factory
+
+
+def stopped_run(monkeypatch, tmp_path, hub, part, match, **options) -> list:
+    """The lines of the results of a part that stops with the text `match`: the line `stopped`, then the line `end`."""
+    with pytest.raises(Stopped, match=match):
+        dry_run(monkeypatch, tmp_path, hub, part, **options)
+    files = Files(tmp_path / "results.jsonl")
+    lines = lines_of(files)
+    assert [line["kind"] for line in lines[-2:]] == ["stopped", "end"] and lines[-1]["problems"][-1] == lines[-2]["reason"]
+    with pytest.raises(Refused, match=f"part {part} stopped"):
+        hub_run.refuse_after_a_stop(files.results)
+    return lines
 
 
 def lines_of(files):
@@ -205,16 +241,17 @@ def test_t_unx_142_dry_a_camera_alone(monkeypatch, tmp_path):
     header, request, look, close, end = lines
     assert list(header["cameras"]) == [OV1, OV2, C9]
     assert header["cameras"][OV2] == dict(usb_id="1bcf:2cd1", port="3-1.2", usb3=False,
-                                          reserved_bytes={"0": 0, "8": 1280, "9": 1984, "10": 2880})
+                                          reserved_mbit_s={"0": 0.0, "8": 81.9, "9": 127.0, "10": 184.3})
     facts = request["cameras"][OV2]
-    assert (facts["state"], facts["code"], facts["usb_alt"], facts["usb_alt_bytes"]) == ("ready", None, 10, 2880), facts
+    assert (facts["state"], facts["code"], facts["usb_alt"], facts["usb_alt_mbit_s"]) == ("ready", None, 10, 184.3), facts
     assert 0 < facts["grant_ms"] < facts["end_state_ms"] and facts["t_first_frame_ms"] > 0, facts
     counters = look["counters"][OV2]
     assert counters["reserved_mbit_s"] == 184.3 and counters["sent_mbit_s"] > 0, counters
     assert (counters["error_flag_frames"], counters["sequence_gaps"]) == (0, 0) and counters["frames"] > 0, counters
     done = close["cameras"][OV2]
     assert (done["usb_alt_before"], done["usb_alt_after"], done["usb_alt_left"], done["tries"]) == (10, 0, 0, 0), done
-    assert done["free_ms"] is not None and close["cut"] == {} and end["problems"] == []
+    assert done["free_ms"] is not None and done["restore_ok"] is True and close["cut"] == {} and end["problems"] == []
+    assert end["usb_alt"] == {OV1: "0", OV2: "0", C9: "0"}
     # the open comes after its line in the log, and no call went to a node of another camera
     (camera, line), = factory.opened_after
     assert camera.port == "3-1.2" and " open: part A2 round 1" in line and OV2 in line, line
@@ -274,14 +311,64 @@ def test_t_unx_142_dry_a_retry_after_a_refusal(monkeypatch, tmp_path, part):
 
 
 @pytest.mark.capture_timing
-def test_t_unx_142_dry_no_refusal_and_a_kept_reservation(monkeypatch, tmp_path):
+def test_t_unx_142_dry_no_refusal_and_a_late_reservation(monkeypatch, tmp_path):
     problems, lines, _ = dry_run(monkeypatch, tmp_path, FakeHub(budget=9000), "D1")
     assert problems == [] and "refused no camera" in kinds(lines, "note")[0]["text"]
-    problems, lines, _ = dry_run(monkeypatch, tmp_path / "kept", FakeHub(budget=9000, kept=("3-1.2",)), "E")
+    # a reservation that goes 0.3 s after the close is a result; one that stays ends the run
+    hub = FakeHub(budget=9000, kept=("3-1.2",))
+    real, freed = type(hub).read_text, []
+
+    def read_text(system, path):
+        text = real(system, path)
+        if path == system.alt_path(system.cameras[1]) and text == "10" and threading.current_thread().name == "hub watch":
+            if not system.node(system.cameras[1]).streaming and not system.handles:
+                freed.append(time.monotonic())
+                return "0" if freed[-1] - freed[0] > 0.3 else text
+        return text
+    monkeypatch.setattr(FakeHub, "read_text", read_text)
+    problems, lines, _ = dry_run(monkeypatch, tmp_path / "late", hub, "E1", free_s=5.0)
     facts = kinds(lines, "close")[0]["cameras"]
-    assert (facts[OV2]["tries"], facts[OV2]["usb_alt_left"], facts[OV2]["free_ms"]) == (2, 10, None), facts
+    assert problems == [] and (facts[OV2]["tries"], facts[OV2]["usb_alt_left"], facts[OV2]["usb_alt_after"]) == (2, 10, 0), facts
+    assert facts[OV2]["usb_alt_at_the_close"] == 10 and facts[OV2]["free_ms"] >= 1800, facts
     assert facts[OV1]["tries"] == 0 and facts[OV1]["free_ms"] is not None
-    assert len(problems) == 1 and OV2 in problems[0] and kinds(lines, "end")[0]["problems"] == problems
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_a_kept_reservation_ends_the_run(monkeypatch, tmp_path):
+    hub = FakeHub(budget=9000, kept=("3-1.2",))
+    lines = stopped_run(monkeypatch, tmp_path, hub, "E1", f"{OV2} has the alternate setting 10 0.5 s after", rounds=3)
+    facts = kinds(lines, "close")[0]["cameras"][OV2]
+    assert len(kinds(lines, "close")) == 1 and (facts["usb_alt_after"], facts["free_ms"]) == (10, None), facts
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("number", [errno.EIO, errno.ENOMEM, errno.EFBIG])
+def test_t_unx_142_dry_only_enospc_is_a_refusal(monkeypatch, tmp_path, number):
+    """The other errnos of the code `usb-bandwidth` stop the run, also in D before the retry. The results keep the errno
+    and the lines of the kernel, which come after the close of the app."""
+    hub, order = FakeHub(budget=9000), []
+    part = "D1" if number == errno.ENOMEM else "A2"
+
+    def fail(run, factory):
+        close = run.app.close
+        run.app.close = lambda: (order.append("close"), close())
+        hub.fail("STREAMON", number, hub.cameras[1], times=99)
+    lines = stopped_run(monkeypatch, tmp_path, hub, part, f"{OV2} is failed: usb-bandwidth .*errno {number}", rounds=3,
+                        break_run=fail, kernel=lambda since: order.append("kernel") or ["a line"])
+    request, = kinds(lines, "request")
+    assert request["cameras"][OV2]["errno"] == number and lines[-1]["kernel_lines"] == ["a line"]
+    assert order[:2] == ["close", "kernel"], order
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("restored, text", [(False, "restore of the controls of b-OV9281 failed"),
+                                            (None, "b-OV9281 gave no result of the restore")])
+def test_t_unx_142_dry_a_restore_that_failed_ends_the_run(monkeypatch, tmp_path, restored, text):
+    def fail(run, factory):
+        real = run.app.manager.diagnostics
+        run.app.manager.diagnostics = lambda: {key: {**data, "restore_ok": restored} for key, data in real().items()}
+    lines = stopped_run(monkeypatch, tmp_path, FakeHub(), "A2", text, rounds=3, break_run=fail)
+    assert kinds(lines, "close")[0]["cameras"][OV2]["restore_ok"] is restored and len(kinds(lines, "close")) == 1
 
 
 @pytest.mark.capture_timing
@@ -295,11 +382,23 @@ def test_t_unx_142_dry_a_dead_camera_ends_the_run(monkeypatch, tmp_path):
             look(name)
         run._look = paused
     hub = FakeHub()
-    with pytest.raises(Stopped, match=f"{OV2} is dead: stalled"):
-        dry_run(monkeypatch, tmp_path, hub, "A2", rounds=3, break_run=stop_the_frames)
-    lines = lines_of(Files(tmp_path / "results.jsonl"))
-    assert len(kinds(lines, "request")) == 1 and "stalled" in kinds(lines, "end")[0]["problems"][-1]
+    lines = stopped_run(monkeypatch, tmp_path, hub, "A2", f"{OV2} is dead: stalled", rounds=3, break_run=stop_the_frames)
+    assert len(kinds(lines, "request")) == 1
     assert not any(node.streaming for node in hub.nodes.values()) and hub.handles == {}, "a node is open"
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_a_timeout_gives_no_camera_id(monkeypatch, tmp_path):
+    ids = []
+
+    def never(run, factory):
+        ids.extend(camera.camera_id for camera in run.cameras)
+        real = run.app.wait_state
+        run.app.wait_state = lambda camera_id, *states, timeout: real(camera_id, "no such state", timeout=0.05)
+    with pytest.raises(AssertionError, match="timed out"):
+        dry_run(monkeypatch, tmp_path, FakeHub(), "A2", break_run=never)
+    text = "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+    assert f"timed out: camera {OV2} in" in text and not [i for i in ids if f"camera {i}" in text], text
 
 
 @pytest.mark.capture_timing
@@ -316,12 +415,12 @@ def test_t_unx_142_dry_no_camera_process_stays_after_a_failure(monkeypatch, tmp_
                 assert len(running) >= 2
                 raise RuntimeError("the test breaks")
     assert set(multiprocessing.active_children()) <= before and not any(child.is_alive() for child in running)
-    assert "ended by force: none" in files.log_path.read_text(encoding="utf-8")
+    assert "ended by force: none; still run: none" in files.log_path.read_text(encoding="utf-8")
 
 
 def test_t_unx_142_sigterm_closes_the_app(tmp_path, monkeypatch):
     closed, old = [], signal.getsignal(signal.SIGTERM)
-    monkeypatch.setattr(hub_run, "end_children", lambda: [])
+    monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
     with pytest.raises(KeyboardInterrupt, match="SIGTERM"):
         with hub_run.closed_at_the_end(SimpleNamespace(close=lambda: closed.append(True)), Files(tmp_path / "r.jsonl")):
             signal.raise_signal(signal.SIGTERM)
@@ -335,7 +434,208 @@ def _sleep_long():
 def test_t_unx_142_a_child_that_does_not_end_is_ended_by_force():
     child = multiprocessing.get_context("spawn").Process(target=_sleep_long, name="stuck")
     child.start()
-    assert "stuck" in hub_run.end_children() and not child.is_alive()
+    ended, left = hub_run.end_children()
+    assert "stuck" in ended and left == [] and not child.is_alive()
+
+
+def test_t_unx_142_a_child_that_still_runs_ends_the_run(monkeypatch, tmp_path):
+    child = SimpleNamespace(name="Camera0-2360-Worker", is_alive=lambda: True, terminate=lambda: None, kill=lambda: None,
+                            join=lambda limit: None)
+    monkeypatch.setattr(multiprocessing, "active_children", lambda: [child])
+    assert hub_run.end_children() == ([], [child.name])
+    files = Files(tmp_path / "r.jsonl")
+    files.names = {"2360": OV2}
+    with pytest.raises(Stopped, match="1 child processes still run"):
+        with hub_run.closed_at_the_end(SimpleNamespace(close=lambda: None), files):
+            pass
+    assert f"still run: Camera0-{OV2}-Worker" in files.log_path.read_text(encoding="utf-8")
+
+
+# ----- the start of a part -----
+
+def items(*parts):
+    return [SimpleNamespace(name=f"test_t_unx_142_the_hub_run[{part}]", originalname="test_t_unx_142_the_hub_run")
+            for part in parts] + [SimpleNamespace(name="other", originalname="other")]
+
+
+def start(monkeypatch, results, *parts):
+    """The hardware test up to the point where it would read the cameras of the system."""
+    class Reached(Exception):
+        pass
+
+    def reached(*_):
+        raise Reached
+    monkeypatch.setattr("skellycam.core.camera.capture.v4l2.device.V4L2System", reached)
+    monkeypatch.delenv("SKELLYCAM_HARDWARE_LOG", raising=False)
+    monkeypatch.delenv("SKELLYCAM_HARDWARE_RESULTS", raising=False)
+    if results is not None:
+        monkeypatch.setenv("SKELLYCAM_HARDWARE_RESULTS", str(results))
+    try:
+        test_t_unx_142_the_hub_run(monkeypatch, SimpleNamespace(session=SimpleNamespace(items=items(*parts))), parts[0])
+    except Reached:
+        return "reached"
+    except pytest.fail.Exception as error:
+        return str(error)
+
+
+def test_t_unx_142_one_pytest_call_runs_one_part(monkeypatch):
+    assert "one pytest call runs one part, and this one has 2" in start(monkeypatch, None, "A1", "A2")
+    # `-k` matches a part of a name with no regard to case: the name of a part is in the item of that part only
+    names = [f"test_v4l2_hub.py test_t_unx_142_the_hub_run[{part}]".lower() for part in hub_run.PARTS]
+    for part in hub_run.PARTS:
+        assert sum(part.lower() in name for name in names) == 1, part
+    done = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-k", "hub_run and E1", __file__],
+                          capture_output=True, text=True, timeout=60)
+    assert done.stdout.count("the_hub_run[") == 1 and "the_hub_run[E1]" in done.stdout, done.stdout
+
+
+def test_t_unx_142_the_results_are_on_a_disk(monkeypatch, tmp_path):
+    assert "SKELLYCAM_HARDWARE_RESULTS is not set" in start(monkeypatch, None, "A1")
+    assert "inside a git repository" in start(monkeypatch, os.path.join(os.path.dirname(__file__), "r.jsonl"), "A1")
+    disk, volatile = tmp_path / "a disk", tmp_path / "a disk" / "volatile"
+    volatile.mkdir(parents=True)
+    mounts = tmp_path / "mounts"
+
+    def place(results, log=None, kind="tmpfs"):
+        name = str(tmp_path).replace(" ", "\\040")
+        mounts.write_text(f"root / tmpfs rw 0 0\nx {name}/a\\040disk ext4 rw 0 0\n"
+                          f"x {name}/a\\040disk/volatile ext4 rw 0 0\nx {name}/a\\040disk/volatile {kind} rw 0 0\n")
+        environ = {"SKELLYCAM_HARDWARE_RESULTS": str(results), **({"SKELLYCAM_HARDWARE_LOG": str(log)} if log else {})}
+        return hub_run.files_of_the_run(environ, str(mounts))
+    assert place(disk / "new" / "r.jsonl").log_path == disk / "new" / "r.jsonl.log"
+    os.symlink(volatile, disk / "link")
+    for kind in ("tmpfs", "ramfs"):
+        for results, log in ((volatile / "r.jsonl", None), (disk / "link" / "r.jsonl", None), (disk / "r.jsonl", volatile / "l")):
+            with pytest.raises(Refused, match=f"would be on the file system {kind}"):
+                place(results, log, kind)
+    with pytest.raises(Refused, match="one file"):
+        place(disk / "r.jsonl", disk / "r.jsonl")
+    with pytest.raises(Refused, match="unknown"):
+        hub_run.files_of_the_run({"SKELLYCAM_HARDWARE_RESULTS": str(disk / "r.jsonl")}, str(tmp_path / "no mounts"))
+
+
+def test_t_unx_142_a_stop_lives_until_a_person_clears_it(tmp_path):
+    files = Files(tmp_path / "r.jsonl")
+
+    def refused():
+        try:
+            hub_run.refuse_after_a_stop(files.results)
+        except Refused as reason:
+            return str(reason)
+    assert refused() is None
+    files.record(part="A1", kind="cameras")
+    assert "part A1 has no end line" in refused()  # a freeze or a kill
+    files.record(part="A1", kind="end", problems=["the USB 3 camera lost a frame"])
+    files.record(part="A2", kind="refused", reason="x")
+    assert refused() is None  # a problem with no stop
+    files.record(part="B1", kind="cameras")
+    files.record(part="B1", kind="stopped", reason="a camera is dead")
+    files.record(part="B1", kind="end", problems=["a camera is dead"])
+    files.record(part="B2", kind="refused", reason="part B1 stopped")
+    assert "part B1 stopped: a camera is dead" in refused()
+    with files.results.open("a") as file:
+        file.write('\n{"kind": "cleared", "reason": "the hub was replugged"}\n')
+    assert refused() is None
+    with files.results.open("a") as file:
+        file.write('{"test": "T-UNX-142", "part": "B2", "ki')  # the computer froze in a write
+    assert "is damaged" in refused()
+    files.record(part="B2", kind="refused", reason="damaged")  # it starts a new line
+    assert json.loads(files.results.read_text().splitlines()[-1])["kind"] == "refused" and "is damaged" in refused()
+
+
+# ----- the guard -----
+
+WITHOUT_KIYO = {port: model for port, model in USUAL.items() if model is not KIYO}
+
+
+def hub_with_a_late_kiyo():
+    """For the detection child."""
+    return FakeHub()
+
+
+def hub_with_the_kiyo_on_a_port_of_the_set():
+    return FakeHub(ports={**WITHOUT_KIYO, "3-1.2": KIYO})
+
+
+@pytest.mark.parametrize("seen_by_the_scan", [True, False])
+def test_t_unx_142_the_guard_keeps_a_late_camera_closed(monkeypatch, seen_by_the_scan):
+    """The Kiyo Pro comes after the choice of the set. The new scan before the detection holds it. When it comes after
+    that scan too, the check at the open in the child stops it."""
+    system, app = FakeHub(ports=WITHOUT_KIYO), SimpleNamespace(manager=SimpleNamespace())
+    found = hub_run.find_set(system)
+    real, holds = detect.detect_v4l2_cameras, []
+    monkeypatch.setattr(detect, "detect_v4l2_cameras", lambda **options: holds.append(options["hold"]) or real(**options))
+    kiyo = next(camera.camera_id for camera in detect.scan(FakeHub(), probe=False).cameras if camera.name == "Razer Kiyo Pro")
+    hub_run.guard(monkeypatch, app, FakeHub() if seen_by_the_scan else system, found, make=hub_with_a_late_kiyo)
+    cameras = {camera.name + camera.path: camera for camera in detect.detect_v4l2_cameras(hold=frozenset({"beef"}))}
+    assert (kiyo in holds[0]) is seen_by_the_scan and "beef" in holds[0]
+    ours = {camera.path for camera in found.cameras}
+    assert {camera.path for camera in cameras.values() if camera.modes_read} == ours and len(cameras) == 6, cameras
+    # it takes the port of a camera of the set, and with no serial also its `camera_id`
+    monkeypatch.setattr(detect, "detect_v4l2_cameras", real)
+    hub_run.guard(monkeypatch, app, system, found, make=hub_with_the_kiyo_on_a_port_of_the_set)
+    assert "3-1.2" not in {os.path.basename(camera.usb_dir) for camera in detect.detect_v4l2_cameras() if camera.modes_read}
+
+
+def test_t_unx_142_the_guard_of_a_camera_process():
+    """The source of the camera process opens a camera of the set, and no other camera on its port."""
+    system = FakeHub()
+    found = hub_run.find_set(system)
+    ov2 = found.cameras[1]
+    guarded = hub_run.OnlyTheSet(system, found.allowed)
+    system.calls.clear()
+    guarded.close(guarded.open(ov2.path, 0))
+    guarded.close(guarded.open(ov2.meta_path, 0))
+    assert [call for call in system.calls if call.endswith(":open")] == ["video2:open", "video3:open"]
+    swapped = hub_with_the_kiyo_on_a_port_of_the_set()
+    app = SimpleNamespace(manager=SimpleNamespace())
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        hub_run.guard(monkeypatch, app, system, found, make=lambda: swapped)
+        source = app.manager.source_factory(None)
+    kiyo = next(camera for camera in detect.scan(swapped, probe=False).cameras if camera.name == "Razer Kiyo Pro")
+    swapped.calls.clear()
+    with pytest.raises(CaptureFailure) as raised:
+        source.open(CaptureRequest(camera_id=kiyo.camera_id, width=1280, height=720, framerate=30.0))
+    assert raised.value.code == "no-access" and swapped.calls == [], swapped.calls
+    for node in ("/dev/video99", "/dev/null"):
+        with pytest.raises(PermissionError):
+            guarded.open(node, 0)
+
+
+def hub_with_frames():
+    """For the detection child and for a camera process: each camera gives frames while it streams."""
+    hub = FakeHub()
+    for camera in hub.cameras:
+        Feeder(hub, camera)
+    return hub
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_the_path_of_the_hardware_run(monkeypatch, tmp_path):
+    """`HardwareApp`, the real detection child and real camera processes, with the guard: only the devices are the fake.
+    The watch reads the hub of this process, where no camera streams, so the grants and the budget are not in this run."""
+    monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
+    hub, files = FakeHub(), Files(tmp_path / "results.jsonl")
+    found = hub_run.find_set(hub)
+    app = HardwareApp(monkeypatch)
+    hub_run.guard(monkeypatch, app, hub, found, make=hub_with_frames)
+    assert hub_run.run_part(app, hub, found, files, "E1", kernel=lambda since: [], rounds=1, look_s=1.0) == []
+    lines = lines_of(files)
+    assert [line["kind"] for line in lines] == ["cameras", "request", "look", "close", "end"]
+    states = {label: (facts["state"], facts["usb_alt"]) for label, facts in lines[1]["cameras"].items()}
+    assert states == {OV1: ("ready", 10), OV2: ("ready", 10), C9: ("ready", 9)}, states
+    closes = lines[3]["cameras"]
+    assert all(facts["restore_ok"] is True and facts["tries"] == 0 for facts in closes.values()), closes
+    assert not multiprocessing.active_children() and hub_run.refuse_after_a_stop(files.results) is None
+
+
+@pytest.mark.capture_timing
+def test_t_unx_142_dry_the_detection_opened_another_camera(monkeypatch, tmp_path):
+    def open_all(run, factory):
+        factory.infos = [info.model_copy(update=dict(modes_read=True)) for info in factory.infos]
+    lines = stopped_run(monkeypatch, tmp_path, FakeHub(), "A2", "opened cameras that are not in the test: .*Razer Kiyo Pro",
+                        break_run=open_all)
+    assert kinds(lines, "request") == []
 
 
 def ports_of(found):
@@ -347,7 +647,7 @@ def test_t_unx_142_the_set_comes_from_the_hub():
     hub = FakeHub()
     found = hub_run.find_set(hub)
     assert (found.hub, found.count, ports_of(found)) == ("3-1", 3, [(OV1, "3-1.1"), (OV2, "3-1.2"), (C9, "3-1.3")])
-    assert len({camera.camera_id for camera in found.cameras}) == 3 and len(found.others) == 3
+    assert len({camera.camera_id for camera in found.cameras}) == 3
     assert ports_of(hub_run.find_set(hub, usb3=True))[3:] == [(AR, "4-1.4")]
     # the hub with the most cameras, or the one that is named, also a hub behind a hub
     two = {"3-1.1": OV9281, "3-1.2": C922, "3-2.1": AR0234, "3-2.3.10": OV9281, "3-2.3.2": C922}
@@ -355,11 +655,22 @@ def test_t_unx_142_the_set_comes_from_the_hub():
         ("a-AR0234", "3-2.1"), ("b-C922", "3-2.3.2"), ("c-OV9281", "3-2.3.10")]
     assert [port for _, port in ports_of(hub_run.find_set(FakeHub(ports=two), "3-1"))] == ["3-1.1", "3-1.2"]
     assert [port for _, port in ports_of(hub_run.find_set(FakeHub(ports=two), "3-2.3"))] == ["3-2.3.2", "3-2.3.10"]
-    # the Kiyo Pro and a camera of SKELLYCAM_HARDWARE_HOLD are never in the set, also behind the hub
-    ports = {"3-1.1": KIYO, "3-1.2": OV9281, "3-1.3": C922, "3-1.4": AR0234}
-    found = hub_run.find_set(FakeHub(ports=ports), held_names=["c922"])
-    assert ports_of(found) == [("a-OV9281", "3-1.2"), ("b-AR0234", "3-1.4")] and list(found.neighbours) == ["3-1.1", "3-1.3"]
-    assert len(found.others) == 2
+    # the Kiyo Pro, the generic camera and a camera of SKELLYCAM_HARDWARE_HOLD are never in the set, also behind the hub
+    ports = {"3-1.1": KIYO, "3-1.2": OV9281, "3-1.3": C922, "3-1.4": AR0234, "3-1.5": GENERIC, "3-1.6": OTHER}
+    found = hub_run.find_set(FakeHub(ports=ports), held_names=["c922", "laptop"])
+    assert ports_of(found) == [("a-OV9281", "3-1.2"), ("b-AR0234", "3-1.4")]
+    assert list(found.neighbours) == ["3-1.1", "3-1.3", "3-1.5", "3-1.6"]
+    # the label holds too: the name of this camera has no `ar0234`
+    assert [port for _, port in ports_of(hub_run.find_set(FakeHub(ports=ports), held_names=["ar0234", "laptop"]))] == [
+        "3-1.2", "3-1.3"]
+    with pytest.raises(Refused, match="no camera has the held name c930, ov92811"):
+        hub_run.find_set(FakeHub(ports=ports), held_names=["ov92811", "laptop", "c930"])
+    with pytest.raises(Refused, match="0bda:5521 at 3-1.6 is not a known model"):
+        hub_run.find_set(FakeHub(ports=ports))
+    broken = FakeHub()
+    broken.read_bytes = lambda path: descriptors()[:-3]
+    with pytest.raises(Refused, match="the USB descriptors of a-OV9281 at 3-1.1 cannot be read"):
+        hub_run.find_set(broken)
 
 
 def test_t_unx_142_the_run_refuses_a_hub_with_too_few_cameras():
@@ -367,7 +678,7 @@ def test_t_unx_142_the_run_refuses_a_hub_with_too_few_cameras():
     hub = FakeHub(ports={"3-1.2": C922, "3-3": OV9281, "4-1.1": AR0234, "4-1.3": AR0234, "4-3": KIYO})
     hub.calls.clear()
     with pytest.raises(Refused, match=r"the hub 3-1 has 1\. Found: C922 at 3-1\.2 \(USB 2\), OV9281 at 3-3 \(USB 2\), AR0234 at "
-                                      r"4-1\.1 \(USB 3\), .*2.*0e05 at 4-3 \(USB 3, held\)"):
+                                      r"4-1\.1 \(USB 3\), .*Kiyo Pro at 4-3 \(USB 3, held\)"):
         hub_run.find_set(hub)
     with pytest.raises(Refused, match="the hub 3-7 has 0"):
         hub_run.find_set(FakeHub(), "3-7")
@@ -385,9 +696,9 @@ def test_t_unx_142_the_run_refuses_a_hub_with_too_few_cameras():
 def test_t_unx_142_the_parts_for_a_count_of_cameras():
     def run(count):
         return [part for part in hub_run.PARTS if hub_run.not_for(part, count) is None]
-    assert run(2) == ["A1", "A2", "B1", "B2", "E"]
-    assert "only A, B and E run" in hub_run.not_for("C1", 2)
-    assert run(3) == ["A1", "A2", "A3", "B1", "B2", "C1", "C2", "C3", "C4", "C5", "C6", "D1", "D2", "E"]
+    assert run(2) == ["A1", "A2", "B1", "B2", "E1"]
+    assert "only A, B and E1 run" in hub_run.not_for("C1", 2)
+    assert run(3) == ["A1", "A2", "A3", "B1", "B2", "C1", "C2", "C3", "C4", "C5", "C6", "D1", "D2", "E1"]
     assert len(set(hub_run.orders(3))) == 6
     for count in (4, 5, 6):
         found = hub_run.orders(count)
@@ -413,17 +724,15 @@ def test_t_unx_142_a_camera_in_use_refuses_the_run(tmp_path):
         hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "none"))
 
 
-def test_t_unx_142_the_bytes_and_the_kernel_lines():
-    assert hub_run.reserved_bytes(descriptors({1: 192, 7: 1024, 11: 3060}), 1) == {0: 0, 1: 192, 7: 1024, 11: 3060}
-    assert hub_run.reserved_bytes(b"\x00\x04", 1) == {}
-    # USB 3: the endpoint has packets of 1024 bytes, and its companion has the bytes of an interval of 2 microframes
-    fast = bytes((9, 4, 1, 1, 1, 0x0E, 2, 0, 0, 7, 5, 0x81, 5, 0, 4, 2, 6, 0x30, 3, 0, 0, 16))
-    assert hub_run.reserved_bytes(fast, 1) == {1: 2048}
+def test_t_unx_142_the_kernel_lines_and_the_sent_bytes():
     entry = dict(__REALTIME_TIMESTAMP="1000000", _HOSTNAME="secret-host")
     text = "\n".join(json.dumps({**entry, "MESSAGE": message}) for message in (
         "usb 1-4.2: Not enough bandwidth for altsetting 9", "usb 1-4.2: SerialNumber: 123", [1, 2]))
     assert hub_run.parse_kernel_lines(text) == [
         ["1970-01-01T00:00:01.000+00:00", "usb 1-4.2: Not enough bandwidth for altsetting 9"]]
-    # 60 frames of 100 kB in 2 s
-    assert hub_run.sent_mbit_s([[i, i, 0, i * 33_333_333, 100_000] for i in range(61)]) == 24.0
+    damaged = text + '\n{"MESSAGE": "Not enough bandwidth"}\n{"MESS\n[]'
+    assert hub_run.parse_kernel_lines(damaged)[0][1].startswith("usb 1-4.2: Not enough")
+    assert hub_run.parse_kernel_lines(damaged)[1:] == ["3 lines of the journal cannot be read"]
+    # 60 frames of 100 kB in 2 s; a frame with the error flag has a negative size
+    assert hub_run.sent_mbit_s([[i, i, 0, i * 33_333_333, -100_000 if i % 3 else 100_000] for i in range(61)]) == 24.0
     assert hub_run.sent_mbit_s([]) is None
