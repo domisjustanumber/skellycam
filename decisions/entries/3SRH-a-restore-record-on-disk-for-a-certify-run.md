@@ -16,7 +16,7 @@
    its own `checks_path`, so it never writes into the real data. The next open of the camera in SkellyCam or FreeMoCap
    then restores the controls.
 2. **Phase G removes the file of a camera that it found good or restored.** Its child does this while it has the camera
-   open. After a failed restore the file stays.
+   open. After a failed restore, or when it cannot read a control, the file stays.
 3. **The notices stay as they are.** The camera keeps the changed control until its next use.
 
 This changes the answer of the user to Q1468

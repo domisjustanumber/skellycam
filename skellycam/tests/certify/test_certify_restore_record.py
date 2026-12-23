@@ -156,3 +156,12 @@ def test_t_cert_605_the_record_stays_when_phase_g_did_not_restore(tmp_path, now,
         return
     assert phase_g.recheck(source, None, BEFORE, pair) == state
     assert at_close == [state == "not-restored"] and path.exists() == at_close[0]
+
+
+def test_t_cert_605_the_record_stays_when_a_control_cannot_be_read(tmp_path):
+    """T-CERT-605: phase G cannot read the exposure, so it does not know that the camera has the "before" value. The
+    result stays `healthy` as before, but the entry stays: it is the only copy of the value of the person."""
+    path, pair = _entry(tmp_path, _fakes(tmp_path))
+    source = SimpleNamespace(open=lambda request: None, close=lambda restore: None,
+                             set_controls=lambda changes: {"exposure": ControlValue(False, False, None)})
+    assert phase_g.recheck(source, None, BEFORE, pair) == "healthy" and path.exists()
