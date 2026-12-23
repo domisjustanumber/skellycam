@@ -25,7 +25,9 @@ Marks:
   at commit cf6dcc2 (`cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`) of that repository. The version
   rules SFF-707 to SFF-711 and SFF-891 are those of commit 1e971bf9
   (`1e971bf9a5eb1920d55557f20016cc67285690be`), with one version string
-  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). This spec cites
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). SFF-756, SFF-907 and
+  SFF-908 are those of commit 08f259e8 (`08f259e8eccb67a7dff1ff673811e318188dedf5`,
+  [skellyspecs ADR-8G5Y](https://github.com/domisjustanumber/skellyspecs/blob/08f259e8eccb67a7dff1ff673811e318188dedf5/recording-files/decisions/entries/8G5Y-the-kind-of-the-sample-time-in-the-row-flags.md)). This spec cites
   it. It does not repeat it. Before 2026-12-02, this spec read commit 24949df of the same repository
   under its old name `skellyfileformat`
   ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)).
@@ -896,7 +898,7 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
   (6.13, L2). The full result of 6c makes it ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 - The flags: bit 0 `gap`, bit 1 `filled`, bit 2 `encode_skip`, bit 3 `repeat` and the flag
   `missing`, bit 4 (16) [SFF-756, M3]. Bit 5 `camera_time` (32) and bit 6 `driver_time` (64) give the kind of time of
-  `sample_ns` ([`recorder.md`](recorder.md) 7.8): the player does not use `sample_ns`, so it ignores them. A
+  `sample_ns` ([`recorder.md`](recorder.md) 7.8) [SFF-907]: the player does not use `sample_ns`, so it ignores them [SFF-908]. A
   usable row with `gap` gives the file warning `gap`; with `encode_skip`, the file warning
   `encode_skip` [SFF-887]. The player shows the frames with `gap`, `filled`, `encode_skip` or
   `repeat` as all other frames.
@@ -1871,6 +1873,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | SFF-869, SFF-870, SFF-871 | T-PLAY-05, T-PLAY-36 |
 | SFF-729, SFF-872, SFF-883, SFF-885, SFF-892 (the full result) | No test in 6a: the player does not compute them (6.13, L2). The player never reads `summary` (6.2). |
 | SFF-890 | T-PLAY-02 |
+| SFF-908 | T-PLAY-09 |
 | F1 to F21 | T-PLAY-31, T-PLAY-37, T-PLAY-44, T-PLAY-50 to T-PLAY-53, T-PLAY-109 (F1, F2) |
 
 Counts: 65 unit, 19 component, 18 electron, 7 benchmark: 109 tests.

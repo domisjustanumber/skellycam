@@ -54,6 +54,7 @@ changes with no commit.
 - The suite `recording-files` stays at its older pin. At `5112d65a`, the 4 tests `test_sft_742_golden_part` of the
   annotated videos are skipped, because FreeMoCap writes these files and skellycam does not. A move of this pin needs
   a row with the outcome `skip` in `sff_expected.toml`, or a change of `sff_select.py`.
+  [ADR-SR04](SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) answers this item.
 - No tracked test opens a take of the real recorder in the real player reader. The planned TypeScript adapter must close it.
 - `template_texts()` reads the template files of other packages and does not check their version. It must refuse
   each major other than 1. Then add `reads = [1]`.
