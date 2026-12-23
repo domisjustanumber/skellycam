@@ -92,6 +92,7 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
         out.reason = reason;
         out.sfn = out.arrival = out.flags = out.offset = out.size = [];
         out.fit = null;
+        out.damagedAt = null;
         return out;
     };
     // lines as byte ranges, so that the CRC and torn_bytes count bytes
@@ -125,6 +126,7 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
 
     const footer: string[] = [];
     let sawEmpty = false;
+    let badTime = false;  // refused after the loop: `bad_metadata` of a later row comes first (SFF-887)
     for (; li < lines.length; li++) {
         const [a, b] = lines[li];
         if (bytes[a] === 0x23) break;
@@ -150,7 +152,7 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
         for (const name of ['arrival_ns', 'sample_ns']) {
             const v = f(name);
             if (v === '' ? !(missing || name === 'sample_ns') : !isInt(v)) return refuse('invalid', 'bad_metadata');
-            if (v !== '' && (BigInt(v) >= TWO_53 || BigInt(v) <= -TWO_53)) return refuse('invalid', 'bad_time');
+            if (v !== '' && (BigInt(v) >= TWO_53 || BigInt(v) <= -TWO_53)) badTime = true;
         }
         // SFF-759: byte fields both empty or both set; no row with byte fields after a row with empty ones
         if ((f('byte_offset') === '') !== (f('byte_size') === '')) return refuse('invalid', 'bad_metadata');
@@ -162,6 +164,7 @@ export function readSidecar(bytes: Uint8Array): Sidecar {
         out.offset.push(f('byte_offset') === '' ? null : Number(f('byte_offset')));
         out.size.push(f('byte_size') === '' ? null : Number(f('byte_size')));
     }
+    if (badTime) return refuse('invalid', 'bad_time');  // also for a damaged file: `invalid` comes first (SFF-886)
     if (out.state !== 'damaged') {
         for (; li < lines.length; li++) footer.push(lineText(lines[li]));
         out.tornBytes = torn;

@@ -8,7 +8,7 @@ import type {CameraState} from '../../index.ts';
 import {camByIndex, defaultTake, referenceTimes} from '../fixtures/take.ts';
 import type {TakePlan} from '../fixtures/take.ts';
 import {HEADER_VARIANTS, planOf} from '../fixtures/takes.ts';
-import {openFixture, seek} from './helpers.ts';
+import {openFixture, product, seek} from './helpers.ts';
 import type {Opened} from './helpers.ts';
 
 const byLabel = (o: Opened, label: string): CameraState => {
@@ -159,6 +159,21 @@ test('T-PLAY-10 times of 2^53 - 1 and 2^53; a take start above 2^53', async t =>
     assert.equal(o.player.state.cameras[0].state, 'finished', 'the large take start parses');
     await seek(o, 119);
     assert.equal(o.tiles[1].label?.timeNs, 2 ** 53 - 1, '2^53 - 1 is exact');
+});
+
+test('T-PLAY-10 bad_metadata of any row comes before bad_time of an earlier row', async () => {
+    const {crc32, readSidecar} = await product<typeof import('../../reader/sidecar.ts')>('reader/sidecar.ts');
+    const header = ['skellyspecs=video_timing', 'format_version=2.0.0', 'writer=t', `take_uuid=${'0'.repeat(32)}`,
+        'take_start_host_ns=0', 'take_start_utc_ns=0', 'utc_offset_min=0', 'clock=synthetic', 'clock_hz=', 'group_size=1',
+        'audio_count=0', 'group_position=0', 'camera_key=0', 'camera_label=cam0', 'nominal_rate=30/1', 'display_rotation=0'];
+    const row = (s: string) => `${s},${crc32(new TextEncoder().encode(s)).toString(16).padStart(8, '0')}`;
+    const read = (...rows: string[]) => readSidecar(new TextEncoder().encode([...header.map(h => `# ${h}`),
+        'frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32', ...rows, ''].join('\n')));
+    const late = row(`0,0,${2n ** 53n},,0,0,1`);
+    assert.equal(read(late, row('1,1,1,,x,1,1')).reason, 'bad_metadata');
+    // a row after the first bad CRC does not count, and `invalid` comes before `damaged`
+    const cut = read(late, '1,1,1,,0,1,1,00000000', row('2,2,2,,x,2,1'));
+    assert.deepEqual([cut.state, cut.reason, cut.damagedAt], ['invalid', 'bad_time', null]);
 });
 
 test('T-PLAY-11 bad_crc: camera 1 damaged at row 50', async t => {
