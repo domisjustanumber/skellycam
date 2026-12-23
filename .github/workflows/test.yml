@@ -93,6 +93,24 @@ jobs:
       - name: Run linter (ruff)
         run: uv run ruff check skellycam/
 
+      # [ADR-P5JT]: a timed wait of 33 ms ends 44 ms late at p50 on the macOS runner (timer coalescing), so the fakes with
+      # a real clock are too slow. This step turns the coalescing off, and prints the value before and after. It never
+      # fails the job: a switch that does not work gives a warning. The next step (shard `rest`) shows the effect [NV].
+      # `capture.yml` and `recorder.yml` have the same step; `tools/tests/test_workflows.py` holds its exact text.
+      - name: Turn the timer coalescing off (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          key=kern.timer.coalescing_enabled
+          before=$(sysctl -n "$key" 2>&1) || true
+          answer=$(sudo -n sysctl -w "$key=0" 2>&1) || true
+          after=$(sysctl -n "$key" 2>&1) || true
+          echo "$key: before '$before', after '$after' (sysctl: $answer)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$after" != "0" ]; then
+            echo "::warning title=Timer coalescing::$key is not 0, so the timed waits of this job stay late [ADR-P5JT]"
+          fi
+
       # Q1660 [ADR-KK62]: how late a timed wait of one frame period returns on this runner, in the job summary. The
       # numbers serve three tests that wait in real time. One leg for each OS, about 33 s; the step never fails the job.
       - name: Measure the timer lateness

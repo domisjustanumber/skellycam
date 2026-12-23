@@ -715,6 +715,8 @@ def test_t_cert_288_the_fact_is_well_formed():
     assert SESSION_HOST._well_formed(("fact", ("focus", ("cam0", "on"))), rows)
     for item in (("cam0", "written"), ("cam0", "other"), "cam0"):
         assert not SESSION_HOST._well_formed(("fact", ("focus", item)), rows)
+    assert SESSION_HOST._well_formed(("fact", ("closing", 1.0)), rows)
+    assert not SESSION_HOST._well_formed(("fact", ("closing", None)), rows), "`closing` has the time of its send"
 
 
 def test_t_cert_288_the_window_opens_before_the_answer_and_closes_at_on():
@@ -777,7 +779,7 @@ def test_t_cert_288_a_refused_begin_in_a_window_waits_for_closing():
     cancel = Flag()
     session, out = drive([("begin", "c:auto-off:af"), done("c:auto-off:af"), ("until", lambda: cancel.on),
                           ("wait", 0.5), ("begin", "c:control:autofocus"), ("wait", 0.3),
-                          ("fact", ("focus", ("c", "on"))), ("wait", 1.0), ("fact", ("closing", None)),
+                          ("fact", ("focus", ("c", "on"))), ("wait", 1.0), ("fact", ("closing", 0.0)),
                           ("wait", 0.3), ("end", None)], cause=_SetAfter(cancel, 0.1))
     assert session.acked == [True, False]
     assert out.refused and out.current == "c:auto-off:af" and out.pending == []
@@ -824,7 +826,7 @@ def _outside(cause, flag, delay=None, progress=None, script=None, rows=("c:opens
     `begin`, `closing` and a clean `end`. The cause is a cancel or an abandon: `flag`, which turns on `delay` seconds
     after the first read when `delay` is given."""
     session = Scripted(script or [("begin", "c:opens"), done("c:opens"), ("until", lambda: flag.on), ("wait", 0.5),
-                                  ("begin", "c:rate"), ("wait", 0.3), ("fact", ("closing", None)), ("wait", 0.3),
+                                  ("begin", "c:rate"), ("wait", 0.3), ("fact", ("closing", 0.0)), ("wait", 0.3),
                                   ("end", None)])
     session.alive()
     trigger = flag if delay is None else _SetAfter(flag, delay)
@@ -858,7 +860,7 @@ def test_t_cert_406_a_cancel_in_the_progress_call_of_a_begin():
             flag.on = True
     session, out = _outside("cancel", flag, progress=progress,
                             script=[("begin", "c:opens"), done("c:opens"), ("begin", "c:rate"), ("wait", 0.5),
-                                    ("fact", ("closing", None)), ("wait", 0.3), ("end", None)])
+                                    ("fact", ("closing", 0.0)), ("wait", 0.3), ("end", None)])
     assert session.acked == [True, False] and session.stops == []
     assert out.refused is False and out.current == "c:opens" and out.pending == []
     assert out.stop == "cancelled" and out.clean
@@ -901,7 +903,7 @@ def test_t_cert_394_a_quick_budget_that_ends_in_the_close_waits_then_kills():
     """T-CERT-394, 9.3 (the close of the group is never cut): the budget of quick ends after `closing`: the caller
     kills nothing before the close limit, it kills at the limit (a quick stop is never `grace`), and the stop stays
     `over-budget`."""
-    session = Scripted([("fact", ("closing", None)), ("wait", 4.0), ("end", None)])
+    session = Scripted([("fact", ("closing", 0.0)), ("wait", 4.0), ("end", None)])
     session.alive()
     out = SESSION_HOST._drive(session, {"c:live-at-close": None}, RUN._Progress(None, "quick"), RUN._Stops(None, None),
                               time.monotonic() + 0.5, "over-budget", close_limit_s=1.5)
@@ -917,7 +919,7 @@ def test_t_cert_395_a_crash_wins_over_a_held_stop(hold):
     """T-CERT-395, 9.3 and 5.4.1 the caller item 6: the session ends with an error while the caller holds a cancel
     (in a window of the auto focus step, or after `closing`): the stop is `crashed` with the class name of the error,
     not the held cancel, and the caller sent no kill."""
-    start = ("begin", "c:auto-off:af") if hold == "window" else ("fact", ("closing", None))
+    start = ("begin", "c:auto-off:af") if hold == "window" else ("fact", ("closing", 0.0))
     cancel = Flag()
     session, out = drive([start, ("until", lambda: cancel.on), ("wait", 0.5), ("end", "RuntimeError")],
                          cause=_SetAfter(cancel, 0.1))

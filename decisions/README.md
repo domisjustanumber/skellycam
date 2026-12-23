@@ -90,6 +90,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [K3Q5](entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md) | The USB connections of Linux show the reserved bandwidth of each camera and PC port, now and at most; the limit is about 330 Mbit/s at USB 2, not measured | `skellycam.core.device_detection` | proposed |
 | [GS8Q](entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) | Two bandwidth tries at the close of a V4L2 camera (0.5 s, 1.5 s), so that a healthy camera is not cut; the hub test T-UNX-142 | `skellycam.core.camera.capture` | proposed |
 | [2DZE](entries/2DZE-a-reopen-holds-the-test-clock.md) | A reopen holds the virtual test clock from the begin of its start-up, as the first start does (T-CAP-311) | `skellycam.core.camera.capture` | proposed |
+| [P5JT](entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md) | macOS CI: a step turns the timer coalescing off (timed waits end 44 ms late); certify sends the time with `closing` | `ci` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).
