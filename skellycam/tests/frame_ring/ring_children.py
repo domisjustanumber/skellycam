@@ -4,6 +4,7 @@ Each target imports the ring package itself. Each loop has a stop event or a tim
 """
 
 import random
+import sys
 import time
 import zlib
 
@@ -316,7 +317,6 @@ def libjpeg_limit_twice_main():
     import json
     import logging
     import os
-    import sys
     import threading
 
     from skellycam.core.camera.capture.warning_pipe import limit_libjpeg_warnings
@@ -342,11 +342,13 @@ def libjpeg_limit_twice_main():
 
 def opencv_threads_in_session_main():
     """T-RING-45: a camera session with fake cameras and a BGR ring request, in its own main
-    process. Print `cv2.getNumThreads()` after the first frame, as one JSON line on descriptor 1.
+    process. Print `cv2.getNumThreads()` after the first frame and the calls of `cv2.setNumThreads` that the product
+    made, as one JSON line on descriptor 1.
 
     The test starts it with `subprocess`: `CameraGroup` refuses to start in a `multiprocessing`
     child. The workers run in this process (`WorkerMode.THREAD`), so this process is the camera
     process. It sets 4 OpenCV threads first. Thus the result does not depend on the core count.
+    The record starts after that call, so it holds no call of the test. Each recorded call also runs.
     """
     import asyncio
     import json
@@ -367,5 +369,13 @@ def opencv_threads_in_session_main():
                 return cv2.getNumThreads()
 
     cv2.setNumThreads(4)
+    set_num_threads, product_calls = cv2.setNumThreads, []
+
+    def record(threads):
+        if not sys._getframe(1).f_globals["__name__"].startswith("skellycam.tests."):
+            product_calls.append(threads)
+        set_num_threads(threads)
+
+    cv2.setNumThreads = record
     threads = asyncio.run(main())
-    print(json.dumps(dict(threads=threads)), flush=True)
+    print(json.dumps(dict(threads=threads, product_calls=product_calls)), flush=True)

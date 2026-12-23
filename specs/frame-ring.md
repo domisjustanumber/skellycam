@@ -742,7 +742,8 @@ although no real camera uses it before phase 3 (item 64, item 42).
 - The decode stage is one function, in its own thread in the camera process [D N:60].
 - It runs after the frame has gone to the recorder queue and the JPEG ring [D N:60, N:77].
 - The camera process calls `cv2.setNumThreads(1)` one time [D N:60]. Each camera process makes this call
-  at its start, with or without a BGR ring (ADR-467Z item 3).
+  at its start, with or without a BGR ring (ADR-467Z item 3). The value stays 1 until a measurement and a
+  decision of the user (13.1) ([ADR-9MA0](../decisions/entries/9MA0-decisions-of-the-user-on-the-opencv-threads-of-a-camera-process.md)).
 - It is the only writer of the BGR ring.
 - At `DecodeStage.stop()`, the decode stage logs one line at level INFO for its BGR ring: the name of
   the ring, the frames committed, the frames skipped and the decode errors. It is not a largest-frame
@@ -1047,7 +1048,7 @@ are written.
 | T-RING-42 | 2b | BGR writer one-copy | `tracemalloc` over the write step (decode excluded). The writes run in a spawn child with one thread (`ring_children.traced_writes`), and the test asserts the one thread. After the child ends, the test reads frame 1009, the last write of the child, back [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md)]. | No allocation of 1 KiB or more. |
 | T-RING-43 | 2b | BGR read type | Read a BGR frame. | Writable `ndarray`, `(h, w, 3)`, uint8; `np.shares_memory` with the block is false. |
 | T-RING-44 | 2b | No spinning, under load | Time a reference decode in the decode thread while the capture stub runs, against the same decode alone [D N:88]. One run (`one_run`), two tests: the decode thread and the call count (marker `ring_slow`); the ratio of the medians (markers `ring_slow` and `pace`; the 0.3 grows by the margin) [[ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)]. | At most 1.3 times the isolated time. |
-| T-RING-45 | 2b | One OpenCV thread | Query in the camera process. | `cv2.getNumThreads() == 1`. |
+| T-RING-45 | 2b | One OpenCV thread | Linux and Windows: query in the camera process. macOS: record each call of `cv2.setNumThreads` that the product makes in the camera process. There, [`cv2.getNumThreads()` of OpenCV 5.1.0 gives the number of CPUs](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/core/src/parallel.cpp#L683-L685), not the number that the product sets. | Linux and Windows: `cv2.getNumThreads() == 1`. macOS: the calls are `[1]` ([ADR-9MA0](../decisions/entries/9MA0-decisions-of-the-user-on-the-opencv-threads-of-a-camera-process.md)) [NV]. |
 | T-RING-46 | 2b | Log flooding | Decode 1,000 JPEGs with extra bytes before EOI. | At most one log line per distinct message per minute, with a count. |
 | T-RING-47 | 2b | Uncompressed path | Synthetic YUY2 and NV12 frames; BGR ring requested; both hand-over cases of 8.7. | BGR matches a reference conversion; ring array never shares memory with the recorder buffer; BGR skips leave the encoder path untouched. |
 | T-RING-48 | 2b | BGR on ARM | T-RING-36 on Apple Silicon and on arm64 CI. | All pass. The arm64 CI job runs it with the marker `ring_portable` [A68]. It has not run yet. |
@@ -1126,6 +1127,22 @@ The items of phase 2 ([ADR-50G8](../decisions/entries/50G8-phase-2-frame-ring-sp
 - Fact, 2026-11-18: the four-camera timing of step 2a
   ([evidence](../decisions/evidence/four-camera-timing-of-step-2a-20261118.md)).
 - M4 and M8 of 11.3 come before a performance number is fixed. Open questions: section 13.
+- **More than one OpenCV thread in a camera process** ([ADR-9MA0](../decisions/entries/9MA0-decisions-of-the-user-on-the-opencv-threads-of-a-camera-process.md)): not measured, not built.
+  - The idea of the user, 2026-12-23: "use up to x% of the cores, with a max of y". x and y are not decided. The value
+    stays 1 (8.2) until a measurement and a decision of the user. Do not add a setting before that.
+  - No measurement exists. The reason for 1 thread (the threads of many camera processes compete for the cores,
+    ADR-467Z item 3) is an argument only.
+  - First find which calls use more than one thread. A call that does not gains nothing. In the source of OpenCV 5.1.0,
+    `cv2.cvtColor` from [YUY2](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/imgproc/src/color_yuv.simd.hpp#L1825-L1836) and
+    [NV12](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/imgproc/src/color_yuv.simd.hpp#L1427-L1438) has a parallel loop for images of 320x240 and more. The
+    files of `cv2.imencode` and `cv2.imdecode` for JPEG ([`loadsave.cpp`](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/imgcodecs/src/loadsave.cpp),
+    [`grfmt_jpeg.cpp`](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/imgcodecs/src/grfmt_jpeg.cpp)) have none. A run must confirm this [NV].
+  - Then measure 1, 2, 4 and the default number of threads, with one camera and with several cameras, on an idle and on
+    a fully loaded processor, at 1280x720 and larger and at 30 fps and more. Give the time of each call (conversion,
+    JPEG encode, JPEG decode), the lost frames, the late frames and the total CPU use.
+  - The number is a limit of each process. Thus the rule must divide the cores by the number of cameras.
+  - macOS: a number above 1 possibly only
+    [switches the parallel loops on](https://github.com/opencv/opencv/blob/e4f78fbcf1a773fbed69e14500e8b734963eb585/modules/core/src/parallel.cpp#L566-L569) and does not limit the threads [NV].
 
 ## 14. Accepted decisions
 
