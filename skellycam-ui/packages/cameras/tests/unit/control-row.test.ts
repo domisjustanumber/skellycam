@@ -235,6 +235,10 @@ test('T-REQ-176: the warning messages of focus and gain, each with its text', ()
         { key: 'focusChangedByOther', text: items[7].text, values: none },
     ]);
     assert.deepEqual(controlChips([]), []);
+    // the row shows the first message: a change by another program must not hide a problem that comes later
+    const mixed = [items[5], items[6], items[1], items[7], items[3]];
+    assert.deepEqual(controlChips(mixed).map(({ key }) => key),
+        ['gainNotSet', 'focusClamped', 'exposureChangedByOther', 'gainChangedByOther', 'focusChangedByOther']);
     assert.equal(en.focusNotSet, 'Could not set the focus.');
     assert.equal(en.gainNotSet, 'Could not set the gain.');
     assert.equal(en.exposureChangedByOther, 'Another program changed the exposure.');

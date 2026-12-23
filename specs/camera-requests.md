@@ -762,7 +762,8 @@ camera, so they stay [H5]:
   `Camera a1b2: focus 300 is outside the range 0 to 250. SkellyCam set 250.` It has the lifetime of
   `control_change_failed`.
 - `control_changed_by_other`, control `exposure`, `gain` or `focus` ([`unix-capture.md`](unix-capture.md) 4.13.1 item 8,
-  [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)): `Camera a1b2: another program changed the gain.` Only a source that cannot lock the settings gives it.
+  [ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)): `Camera a1b2: another program changed the gain.` Only a source that cannot lock the settings gives it. The row of
+  the camera shows it after each other message of focus and gain.
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
