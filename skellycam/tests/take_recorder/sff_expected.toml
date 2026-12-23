@@ -1,6 +1,52 @@
-# The expected results of T-REC-37 that are not a pass, written by hand from specs/recorder.md section 12.3 [review S9].
-# They are not taken from a run. A test with no row must pass. The first row that matches applies. `*` matches any text.
+# The expected results of T-REC-37, written by hand from specs/recorder.md section 12.3 [review S9]. They are not taken
+# from a run. The first row that matches applies. `*` matches any text. A row that applies to no test is a failure: the
+# rows with "pass" thus find a passing test that goes from the suite. A test with no row must pass.
 # When the pin of the suite in pyproject.toml changes, this list changes in the same commit.
+
+[[result]]
+test = "test_sft_705_names_and_layout[file_of_another_take]"
+outcome = "pass"
+reason = "the writer refuses a folder that holds another take, and writes nothing"
+
+[[result]]
+test = "test_sft_711_camera_file[four_rotations]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_711_camera_file[rate_30000_1001]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_711_camera_file[rate_1001_1]"
+outcome = "pass"
+reason = "video only: 5a writes the camera file"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[mjpeg_source]"
+outcome = "pass"
+reason = "5a writes the JPEG bytes of the camera with no change"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[h264_request]"
+outcome = "pass"
+reason = "the writer refuses an H264 request"
+
+[[result]]
+test = "test_sft_712_jpeg_bytes[no_dht]"
+outcome = "pass"
+reason = "the capture check adds the standard DHT"
+
+[[result]]
+test = "test_sft_730_lock_form"
+outcome = "pass"
+reason = "5a does not replace the manifest while another process holds the lock"
+
+[[result]]
+test = "test_sft_771_missing_rows_and_placeholder"
+outcome = "pass"
+reason = "5a writes the `missing` rows and the placeholder"
 
 [[result]]
 test = "test_sft_700_text_integers_json_ids_crcs"

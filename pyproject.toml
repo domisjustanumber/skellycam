@@ -305,8 +305,10 @@ written_in = ["skellycam/core/take_recorder/folder_files.py"]
 [[tool.skellyspecs.format]]
 id = "certify-reports"
 writes = "1.13.0-alpha.3"
+reads = [1]  # SCHEMA_PREFIX of skellycam/certify_app/report_store.py
 written_in = ["skellycam/core/certify/run.py", "skellycam/certify_app/report_file.py"]
 
+# No `reads`: template_texts() of skellycam/certify_app/report_file.py does not look at the version of a template file.
 [[tool.skellyspecs.format]]
 id = "certify-templates"
 writes = "1.0.0-alpha.2"

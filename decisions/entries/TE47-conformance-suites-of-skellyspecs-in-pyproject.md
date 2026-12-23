@@ -10,14 +10,16 @@ carries out skellyspecs ADR-GWF3, which is also proposed.
    `certify-templates.yml` go. This replaces item 1 of [ADR-XCX0](XCX0-choices-of-the-format-sync-to-skellyspecs.md).
    `specs/recorder.md` and `specs/player.md` cite `cf6dcc23` as their source, and `1e971bf9` for the version rules.
 2. **T-REC-37** is the suite `recording-files` of `test_skellyspecs.py`. The adapter and `sff_select.py`
-   stay. `sff_expected.toml` replaces `sff_expected.py`.
+   stay. `sff_expected.toml` replaces `sff_expected.py`. It also has a row for each test that passes, so a passing
+   test that goes from the suite is a failure.
 3. **The template file.** The suite `certify-reports` replaces the workflow `certify-templates.yml`.
    `skellycam/tests/certify/skellyspecs_adapter.py` reads the codes from `REASON_CODES.md`.
 4. **CI.** `test.yml` (the shard `rest` and the quick tier) and `recorder.yml` get the pinned commit with
    `test_skellyspecs.py fetch`. When this step fails, the job fails. Before, T-REC-37 was skipped.
 5. **Declarations.** `[[tool.skellyspecs.format]]` gives the versions of the certify report, of the
    template file and of the recording files. The recording files have `writes` `2.0.0-alpha.1` and `reads` `[2]`
-   ([ADR-945Z](945Z-one-format-version-in-the-recorder-and-the-player.md)).
+   ([ADR-945Z](945Z-one-format-version-in-the-recorder-and-the-player.md)). The certify report has `reads` `[1]`: the
+   report store takes each version of major 1 and refuses each other major. The template file has no `reads`.
 
 ## Reason
 
@@ -44,4 +46,6 @@ tests came from the working tree of skellyspecs on 2026-12-23: the commit `1e971
 
 - Move the default pin to the commit of skellyspecs that holds `tools/run_conformance.py`. At `1e971bf9`,
   `test_skellyspecs.py` cannot pass.
-- The reader of the player (TypeScript) has no adapter.
+- No tracked test opens a take of the real recorder in the real player reader. The planned TypeScript adapter must close it.
+- `template_texts()` reads the template files of other packages and does not check their version. It must refuse
+  each major other than 1. Then add `reads = [1]`.

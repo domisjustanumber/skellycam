@@ -1622,8 +1622,9 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the default `commit` of
   `[tool.skellyspecs]` in `pyproject.toml`, and only the test functions that use the fixture `writer`
   and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
-  `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds the rows of
-  the table below that are not a pass.
+  `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds each row of
+  the table below, also each pass. A row that applies to no test is a failure. Thus T-REC-37 finds a passing test
+  that goes from the suite.
 - The expected results are written by hand here, each with its reason [review S9]. They are not taken
   from a run. A result that differs is a failure of T-REC-37:
 
