@@ -655,13 +655,13 @@ def test_t_unx_26_a_slow_mode_set_passes(rig, monkeypatch):
 def test_t_unx_133_the_camera_keeps_its_usb_bandwidth_after_the_stop(rig):
     r = rig()
     r.open()
-    r.camera.alt_after_off = [11, 11, 11, 0]  # 0 at the third try
+    r.camera.alt_after_off = [11, 11, 0]  # 0 at the second try
     at = len(r.system.calls)
     r.source.close()
     tail = [call for call in r.system.calls[at:] if call.startswith(("sleep", "video0:")) and "munmap" not in call]
     one_try = ["video0:REQBUFS(8)", "video0:STREAMON", "video0:STREAMOFF", "video0:REQBUFS(0)"]
     assert tail == (["video0:STREAMOFF", "video0:REQBUFS(0)", "sleep(0.5)"] + one_try + ["sleep(1)"] + one_try
-                    + ["sleep(1.5)"] + one_try + ["video0:close"])
+                    + ["video0:close"])
     assert r.source.diagnostics()["usb_alt_left"] == 0 and r.system.handles == {}
 
 
@@ -669,9 +669,9 @@ def test_t_unx_133_the_bandwidth_never_comes_back(rig, caplog):
     r = rig()
     r.open()
     r.camera.alt_after_off = [11] * 20
-    r.system.fail("STREAMON", errno.ENOSPC, r.camera, times=2)  # an error of a try does not end the tries
+    r.system.fail("STREAMON", errno.ENOSPC, r.camera)  # an error of a try does not end the tries
     r.source.close()
-    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * 4 and r.system.handles == {}
+    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * 3 and r.system.handles == {}  # no third try
     assert r.source.diagnostics()["usb_alt_left"] == 11
     assert caplog.text.count("keeps USB bandwidth") == 1
 
@@ -710,7 +710,7 @@ def test_t_unx_133_no_tries_on_a_camera_that_failed(rig, monkeypatch, case):
             assert raised.value.code == "stream-error"
         r.source.close(restore=case != "no-restore")
     # "good" is the control case: the close of a camera with no failure makes the tries
-    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * (4 if case == "good" else 1)
+    assert r.calls(only=("STREAMOFF",)) == ["STREAMOFF"] * (3 if case == "good" else 1)
     assert r.source.diagnostics()["usb_alt_left"] == 11 and r.system.handles == {}
 
 
@@ -759,7 +759,7 @@ def test_t_unx_133_no_tries_after_a_failed_restore(rig):
 
 @pytest.mark.parametrize("call, number, starts", [
     ("STREAMON", errno.EPROTO, 1), ("STREAMON", errno.ENODEV, 1), ("STREAMOFF", errno.EIO, 1),
-    ("REQBUFS", errno.EIO, 0), ("STREAMON", errno.ENOSPC, 3)])
+    ("REQBUFS", errno.EIO, 0), ("STREAMON", errno.ENOSPC, 2)])
 def test_t_unx_133_an_error_of_a_try_that_is_not_a_bandwidth_refusal_ends_the_tries(rig, call, number, starts):
     """4.3.10 item 2: only a refusal for USB bandwidth at `STREAMON` lets the tries go on."""
     r = rig()
@@ -771,7 +771,7 @@ def test_t_unx_133_an_error_of_a_try_that_is_not_a_bandwidth_refusal_ends_the_tr
     r.source.close()
     tail = [one.split(":")[1] for one in r.system.calls[at:] if one.startswith("video0:")]
     assert tail.count("STREAMON") == starts and r.system.handles == {}
-    if starts < 3:  # the failed call is the last call before the close of the node
+    if starts < 2:  # the failed call is the last call before the close of the node
         assert tail[-2].startswith(call) and tail[-1] == "close"
 
 

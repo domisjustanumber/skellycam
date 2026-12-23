@@ -33,6 +33,9 @@ stays [NV] for each other system. What changes:
 - Section 10.2 lists what the first build leaves out. Section 10.3 lists the facts that are not verified.
 - Section 4.15.1 gives the build order, the limits of the camera runs and the merge gate of the Linux branch. The user
   decided them on 2026-12-23 ([ADR-37MS](../decisions/entries/37MS-linux-work-before-the-merge.md)). The mark is **[37MS n]**.
+- The close makes two bandwidth tries, not three (4.3.10 item 2), and the hub test T-UNX-142 is written. The choices of
+  the agent are in [ADR-GS8Q](../decisions/entries/GS8Q-two-bandwidth-tries-at-the-close-and-the-hub-test.md) (proposed).
+  The mark is **[GS8Q n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -447,7 +450,7 @@ camera that does not stream; the restore of 4.7 runs before `STREAMOFF` [A].
 - Certify: `<label>:settings-stick:holds` (`setting-reverted`), `<label>:settings-stick:each-open`
   (`setting-lost-on-reopen`).
 
-**A-21. Close and reopen.** `STREAMOFF`, `munmap` and `close()` release the camera in under 1 s (the tries of 4.3.10 can add 3 s), and a
+**A-21. Close and reopen.** `STREAMOFF`, `munmap` and `close()` release the camera in under 1 s (the tries of 4.3.10 can add 1.5 s), and a
 reopen at once works. [M]: 8 of 8 reopens on each of four models, each close in 0.15 s or less, and 50 open and
 close cycles. A stopped camera can keep its USB bandwidth (4.3.10). The Kiyo Pro needs the USB `NO_LPM` quirk of kernel 7.0 and of the stable
 kernels 6.12.81, 6.18.34 and 6.19.12 [R xplat §2.6] [NV].
@@ -1016,7 +1019,7 @@ Each step is bounded; a hung step stops the close and the process ends hard [W 6
 2. The restore of 4.7.
 3. `STREAMOFF` of the video node.
 4. `munmap` each video buffer; `REQBUFS` with `count = 0`.
-5. Read the USB state, and free USB bandwidth that the camera still keeps (4.3.10), with waits of 3 s in all. Only when the
+5. Read the USB state, and free USB bandwidth that the camera still keeps (4.3.10), with waits of 1.5 s in all. Only when the
    `STREAMON` of this open passed, and not after a removal. 4.3.10 item 2 gives when the close makes no try.
 6. `close()` the video node.
 7. The metadata node, when it is open: `STREAMOFF`, `munmap` of each buffer, `REQBUFS` with `count = 0`, `close()`.
@@ -1114,8 +1117,10 @@ it could give damaged first frames. A start and a stop of the stream made the dr
    program streams. The source makes a try only when the USB device has exactly one VideoStreaming interface: with
    two, the value can be that of another stream, and a try can damage its frames. `usb_alt_left` is then null.
 2. When the value is not 0, the source makes a try: `REQBUFS` with the buffer count, `STREAMON`, `STREAMOFF`,
-   `REQBUFS` with `count = 0`. At the close the tries are 0.5 s, 1.5 s and 3 s after `STREAMOFF`; at the open they
-   are at once, and 0.5 s and 1 s later. The tries stop when the value is 0. Each call is bounded; a hang there is
+   `REQBUFS` with `count = 0`. At the close the tries are 0.5 s and 1.5 s after `STREAMOFF` [GS8Q 1]; at the open they
+   are at once, and 0.5 s and 1 s later. The main process waits 3.0 s for a camera process after the stop, and then
+   ends it by force with the code `camera-close-cut`, which keeps the camera closed on the automatic paths
+   ([W 11.3]). Thus no try of the close can start 3 s after `STREAMOFF`: a healthy camera would get that code. The tries stop when the value is 0. Each call is bounded; a hang there is
    a hang of the close or of the open. A refusal for USB bandwidth at the `STREAMON` of a try (the code
    `usb-bandwidth`, for example `ENOSPC`) does not end the tries. Each other error of a try ends the tries at that
    call. A try can
@@ -2243,8 +2248,10 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 - Only one agent uses the cameras at a time [37MS 12].
 - The Razer Kiyo Pro stays closed. It gets one open, as the last camera and alone, at 1280x720 and 30 fps, when the
   user says that they are at the laptop.
-- The hub test uses the OV9281 and two AR0234 cameras on the USB 2 hub, at 1280x720 and 30 fps. The generic camera
-  and the Kiyo Pro are not on that hub. If all three cameras fit, the agent must ask before it tries 60 fps.
+- The hub test (T-UNX-142) uses the cameras at USB 2 speed behind one hub, at 1280x720 and 30 fps. The rule named the
+  OV9281 and two AR0234 cameras. The user then plugged in another hub, a USB 3 hub, so the test takes the cameras that
+  it finds [GS8Q 2]. A camera at USB 3 speed on that hub uses none of its USB 2 bandwidth. The generic camera and the
+  Kiyo Pro are not in the test. If all cameras fit, the agent must ask before it tries 60 fps.
 
 **The merge gate** [37MS 1, 4, 5]. The user: "keep everything on the v4l2 branch for now. I want this to be fully
 tested and end-to-end reviewed before merging". The branch merges into `dom/native-jpeg-next` only after each item
@@ -2449,9 +2456,12 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-130 | The first buffer of each start, with the error flag and a `sequence` of 0; then a close and a second open. | The first buffer of each start is not delivered; `source_frame_number` 0 is the second buffer; no `sequence` gap is counted for it; `first_frames_dropped` 1 in each open. A later buffer with a lower `sequence` is dropped too, the next frame has no `discontinuity`, and the sample time stays. |
 | T-UNX-131 | `exposure_dynamic_framerate`: listed with the value 1; listed with 0; not listed; the set fails. | One set to 0 after the first frame and after the first control read, in the first case only; no set at the close; a failed set does not fail the open, and `dynamic_framerate_off` is false. |
 | T-UNX-132 | A gain of -5 and a gain above the maximum given to `set_controls`; a read-back that gives the old value one time. | `control-failed` and no `S_EXT_CTRLS` for the two values; one more read after 50 ms, and its value is the result; a read-back that agrees gets no second read. |
-| T-UNX-133 | The VideoStreaming interface keeps the alternate setting 11 after `STREAMOFF`: it goes to 0 at the third try; it never goes to 0; it is 11 before an open; a device with two VideoStreaming interfaces. | The tries at the times of 4.3.10 item 2 (virtual clock) with its calls; the close ends in each case; `usb_alt_left` 0, then 11; the open goes on after at most 1 s; no try and `usb_alt_left` null with two interfaces; no try at the close after a `STREAMON` that failed (T-UNX-14), after a close with no restore, after a `stream-error`, on a camera that gave no frame (the value is still read), when a frame came after the first-frame timeout, after a failed `STREAMOFF`, or after a failed restore; an error of a try that is not `usb-bandwidth` ends the tries at that call; a `REQBUFS` of a try that returns after its limit is the last call, and a call that the worker refuses after its limit is a hang, also for the set of the dynamic frame rate and for the metadata node at the close; `EBUSY` at the first call of a try ends the tries, with `usb_alt_left` null and no warning. |
+| T-UNX-133 | The VideoStreaming interface keeps the alternate setting 11 after `STREAMOFF`: it goes to 0 at the second try; it never goes to 0; it is 11 before an open; a device with two VideoStreaming interfaces. | The tries at the times of 4.3.10 item 2 (virtual clock) with its calls; the close ends in each case; `usb_alt_left` 0, then 11; the open goes on after at most 1 s; no try and `usb_alt_left` null with two interfaces; no try at the close after a `STREAMON` that failed (T-UNX-14), after a close with no restore, after a `stream-error`, on a camera that gave no frame (the value is still read), when a frame came after the first-frame timeout, after a failed `STREAMOFF`, or after a failed restore; an error of a try that is not `usb-bandwidth` ends the tries at that call; a `REQBUFS` of a try that returns after its limit is the last call, and a call that the worker refuses after its limit is a hang, also for the set of the dynamic frame rate and for the metadata node at the close; `EBUSY` at the first call of a try ends the tries, with `usb_alt_left` null and no warning. |
 | T-UNX-136 | Review cases of the first build. (1) An open while `open` and `QUERYCAP` of another camera hang. (2) A camera in manual exposure 100, then in SHUTTER_PRIORITY; a set of -6; the close. (3) `EBUSY` at `S_FMT` of the open, then `EIO` at the `REQBUFS(0)` of the close. (4) Two capture nodes of one device (`index` 0 and 2; `index` 0 and 1). (5) A scan with no open against a scan with opens, also with a node with no access and a held camera. (6) A record gives the "before" exposure. (7) `EIO` at `STREAMOFF` after a first-frame timeout. (8) The node after the camera has no `V4L2_CAP_META_CAPTURE`. (9) A held camera with and without a row of the last result, and another model on its port. (10) `QUERYCAP` of a metadata node hangs. | (1) The open passes, and no call goes to a node of the other camera. (2) The camera has 100 and its menu item again; `restore_ok` true. (3) `fail_code` `camera-in-use`, `fail_stage` `set mode`, `failed_calls` 2. (4) Two cameras, the second input ends in `:2` or `:1`; the open finds each by its `camera_id`. (5) The same `camera_id`, `id_source` and metadata node; no call. (6) The restore writes the log2 value of the record. (7) `fail_code` `first-frame-timeout`. (8) `open`, `QUERYCAP`, `close` on that node and no other call; `meta-setup-failed`. (9) The row with its modes; else `modes_read` false and `needs_detect`. (10) `hung_camera_id` is the camera of that node. |
 | T-UNX-138 | `camera_hardware`, Linux only. The bandwidth test [73SV 7]: each real camera that is plugged in and not held starts in one group through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`, 10 s of frames, then the close of the group. `SKELLYCAM_HARDWARE_MODES` gives the modes: `720p30` (the default) or `largest@<fps>`, the largest size of each camera at that frame rate, with 720 lines or more and a width of 1280 or more. A camera with no such mode is not in the group: a group has one frame rate. | Each camera is `ready` or `too_slow`, or it is `failed` with the code `usb-bandwidth` or `rate-low`. No camera is `dead`. After the close, `usb_alt_left` is 0 for each camera that gives it, and the alternate setting of each camera in sysfs is 0. The test records the state, the code, the measured rate and `usb_alt` of each camera. |
+| T-UNX-140 | fake, real time, a real camera process. One camera through the app that keeps the alternate setting 11 after each `STREAMOFF`; then the close of the group [GS8Q 1]. | The camera process ends on its own: the main process does not terminate it, its exit code is 0, and the memory of the closed group has no `camera-close-cut`. `usb_alt_left` is 11. |
+| T-UNX-141 | fake, through the app. Three cameras in one group; the first `STREAMON` of one gives `ENOSPC`. Then a retry that names that camera. | The two others are `ready`. The third is `failed` with the code `usb-bandwidth` and the stage `start stream`. It gets exactly one `STREAMON` before the retry. The retry gives `ready`, and the two others keep their camera process. |
+| T-UNX-142 | `camera_hardware`, Linux only. The hub test [37MS 8] [GS8Q 2]: each camera at speed 480 behind one USB hub, at 1280x720 and 30 fps in manual exposure, through the app. The hub is the one with the most such cameras, or the port in `SKELLYCAM_HUB_PORT`. Each part is one test: A1 to A6 (one camera alone, 3 times), B1 and B2 (all at once, 5 times each), C1 to C6 (one order each, by joins, 2 times), D1 and D2 (after a refusal, unselect a running camera and retry the refused one, in one request and in two, 2 times), E (all at once and the close, 3 times). C and D need three cameras. With `SKELLYCAM_HUB_USB3=1`, B also starts the cameras behind the USB 3 half of the same hub. The Razer Kiyo Pro and each camera that is not in the test are held closed. A dry part runs the same code on the fake with a hub that has a budget, with no camera. | It does not start, and it opens no camera, when the hub has fewer than two cameras of the test, when a camera at speed 480 behind the hub has an alternate setting that is not 0, or when a program has a camera of the test open. With two cameras, C and D are skipped with the reason. No camera is `dead`, and a camera fails only with `usb-bandwidth` or `rate-low`; another failure or a `camera-close-cut` ends the run. A USB 3 camera of B runs and has no `sequence` gap. After each close each alternate setting is 0. It records for each camera the state, the `errno`, the times, the alternate setting and its bytes, the bytes that it sent, the order of the grants (sysfs, each 5 ms), the counters of the running cameras, the tries of the close, and the kernel lines about USB bandwidth. The log has a line on the disk before each open. A camera has a letter by its USB port and its model: the results hold no serial and no host name. No camera process stays after a failure. |
 | T-UNX-139 | fake: the V4L2 source, and a take through the app with a scripted source. The kind of time in a recording [73SV 5]: an open with metadata, an open with no metadata node, and a take whose frames have the kind `camera`, `driver` or no sample time. | Each frame has the `ts_kind` of its time in `sample_source`: None before the decision, then `camera` or `driver`. The sidecar of the take has `# sample_time source=` with `camera`, `driver` or `none`. |
 | T-UNX-137 | `camera_hardware`, Linux only. The recording proof [73SV 6]: each real camera that is plugged in and not held, in one group through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`, at 1280x720 and 30 fps. A camera that is not `ready` is recorded in the result; the group is then closed and applied again with the cameras that were `ready`. Then a recording of 60 s (`SKELLYCAM_HARDWARE_RECORD_S`) into the folder `SKELLYCAM_HARDWARE_RECORD_DIR`, the stop, and the close of the group. | Each camera of the recording is `recording` to the stop. Its sidecar has no `missing` row, and its diagnostics have no `sequence` gap. The gaps of `source_frame_number` in its sidecar are not more than its `replaced_count` [W 2.1]: the gate of the group takes the frames at the rate of the slowest camera, so a faster camera has replaced frames. With the kind `camera`, each row has a `sample_ns`, but for at most `pts_missing` + `pts_out_of_window` rows. With the kind `driver`, the reason is one of 4.3.9 and each row has a `sample_ns`. The line `# sample_time` of the sidecar has the `ts_kind` of the camera. The restore passed, and `usb_alt_left` is 0. The test records the result of each camera. |
 | T-UNX-135 | `camera_hardware`, Linux only. One real camera through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`: the native detection, an apply at the first mode, 3 s of frames. | `backend` `v4l2`; the state `ready` or `too_slow`; the format MJPG with no JPEG encoder; the exposure control present and manual. It records the status. |
@@ -2601,8 +2611,8 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 40 (T-UNX-01 to 30, 126 to 134, 136) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
-| camera_hardware | 1 (T-UNX-135) | — | — |
+| fake | 43 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| camera_hardware | 4 (T-UNX-135, 137, 138, 142) | — | — |
 | windows | — | — | 3 (76 to 78) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
 | runner, vivid | 4 (80 to 83) | 4 (84 to 87) | — |
@@ -2798,7 +2808,18 @@ for word.
   one damaged frame in 7 to 57 % of the stops. The source does nothing against it. A camera that fails in a take
   closes while the others record, and each try of 4.3.10 is one more start and stop.
 - **The tries of 4.3.10 cost time.** While a camera with a large reservation streams, each close of another camera
-  takes 3 s more, and each open 1 s more.
+  takes 1.5 s more, and each open 1 s more.
+- **A reservation that is free only later than 1.5 s after the `STREAMOFF`** stays until the next open of that camera
+  frees it (4.3.2 step 6) [GS8Q 1]. Until then another camera on the same USB port can get `usb-bandwidth`. [M]: with
+  the camera with the large reservation stopped first, the next camera was free after 0.62 to 0.65 s.
+- **A slow close of a healthy camera can still pass the 3.0 s of the main process** (4.3.7) [GS8Q 3]. The waits of the
+  close are about 2.8 s at most: 0.1 s for the capture thread, 0.05 s for the second read-back of each restored control,
+  1.5 s for the tries and 1 s for the last diagnostics. The usual sum with the tries is 1.6 s. But one call of the close
+  can take up to its limit of 5 s, or 11 s for a try, and it is no hang before that. The process is then ended by force
+  after 3.0 s.
+- **A close during an open** (4.3.2) [GS8Q 3]: the source does not read the stop in `open()`. The process first ends the
+  open: up to 1 s for its tries and up to 5 s for the first frame. The close comes after that. A healthy camera with
+  a slow first frame can then get `camera-close-cut`.
 - **The second read-back of 4.3.5** adds 50 ms to each set on a camera whose read-back differs, also in the
   exposure search.
 
@@ -2866,6 +2887,10 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   fps with two of them at 1920x1200
   ([the evidence](../decisions/evidence/73SV-bandwidth-test-of-the-linux-v4l2-source.md)). Thus the code
   `usb-bandwidth` is [NV] on a real camera.
+- The hub test T-UNX-142 did not run on real cameras. Its code ran on the fake only. Thus these are [NV]: which cameras
+  fit on one USB 2 hub, whether the order of the starts changes how many run, and whether a refused start disturbs a
+  running camera.
+- The tries of the close at 0.5 s and 1.5 s [GS8Q 1] ran on the fake only. T-UNX-138 must run again with them.
 - A recording through the app (T-UNX-137) ran with five cameras for 60 s, two times
   ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). [NV]: a recording of a
   camera with the kind `driver`, a recording longer than 60 s, and a recording in another mode.
