@@ -43,7 +43,6 @@ These entries are `accepted`.
 | [4H48](entries/4H48-pace-the-mock-camera-by-an-absolute-deadline.md) | Q1632, Q1646: `MockVideoCapture` paces by an absolute deadline (27.02 fps at 30 under load today, 30.00 so); no limit change; the `alone` markers stay | accepted |
 | [8YD2](entries/8YD2-decisions-of-the-user-on-the-shared-packages.md) | SkellyCam owns four UI packages (style, player, cameras, certify) that FreeMoCap imports by path, and the certify server code; Q1648 to Q1651 | accepted |
 | [7KYE](entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) | Q1670 to Q1675: a cancel only in the H.264 rows writes the record; no camera mark after a raise past the restore; the 180 s accepted | accepted |
-| [DH4A](entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md) | A close of the app during a check kills it at once, with no wait for the cameras | accepted |
 
 ### Proposed
 

@@ -11,28 +11,28 @@ The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
    seconds too. A death of the backend follows the same rule as a close. A cancel by the person in the running app
    does not change: it waits for the restore.
 2. **In the part of skellycam only the main process of the check is killed, never the tree.** In each other part the
-   tree is killed. The wait for the killed process is at most 1 s (`KILL_JOIN_SECONDS`).
+   tree is killed. The wait for the killed process is at most 1 s (`KILL_JOIN_SECONDS`), also when it does not die.
 3. **The session child sets the kill flag and ends at once.** It closes no camera. Each camera process restores its
-   camera in its own close, and it reads the stop just before its open.
+   camera in its own close, and it reads the stop just before its open. No flag of the close has a lock.
 4. **A death of the backend:** the main process ends at once in the part of skellycam. In each other part the grace of
    5 s stays, because no camera waits for it.
 5. **`bounded.end_with_caller(after_s)`** ends a child after the death of its caller: after 5 s for each child of
-   `bounded.in_child`, 20 s for the phase G child, 14 s for the OpenCV probe child. Nothing with no parent process.
+   `bounded.in_child`, 20 s for the phase G child, 14 s for the OpenCV probe child and for a camera
+   process of the OpenCV source, which restores nothing. The last one lets a take that saves end first.
 6. **The send of the OpenCV probe child ignores an `OSError`**, so that a broken pipe does not skip the restore.
 7. **`refresh()` runs in a daemon thread**, so that no exit waits for the device list after a crash.
-8. **The server deletes old work folders 60 s after its start**, under `certify.lock`, and never one that changed in the
-   last 60 s. The start of a run uses the same rule.
+8. **The server deletes old work folders 60 s after its start**, and each 60 s while one is left, at most one hour. It
+   takes `certify.lock` only to delete, and never deletes a folder that changed in the last 60 s.
 9. **`camera_close_seconds` stays as a property and is always `None`.** `POST /shutdown` of freemocap reads it. With
    `None` Electron shows no box and kills after its 10 s, as for each other close.
 10. **`CAMERA_CANCEL_GRACE_SECONDS` stays.** `CheckJob.end()` uses it after a result, and a test of freemocap imports it.
 
 ## Reason
 
-- Item 2: `CheckJob.end()` and `_end_orphan()` kill the tree after their wait today. With no wait, that kill would hit
-  a camera process in its restore.
+- Item 2: a kill of the tree with no wait would hit a camera process in its restore.
 - Item 3: `CameraManager.close()` joins 3 s for each camera and then terminates. A session child that closes its group thus
-  kills a camera process with an open of 9 s, with no restore. Today the child monitor of the session child ends it within
-  about 1 s after the kill flag, so its close is cut by chance. Since then the work folder stays too.
+  kills a camera process with an open of 9 s, with no restore. A process that ends hard in a read of a flag with a lock
+  keeps the lock, and then the write of the flag blocks.
 - Item 5: `Process.kill()` of the main process does not end its children. A detection child that hangs in a driver
   never sees its broken pipe. The phase G and OpenCV probe children get their kill only from the caller today.
 - Item 8: a camera process that ends its take after the kill still writes in the folder, and on Linux and macOS an open file
@@ -55,7 +55,7 @@ The rules are in `specs/certify.md` 9.3.2. These are the choices of the agent:
 
 [`measure_app_close_during_check.py`](../scripts/measure_app_close_during_check.py) `5`, Windows 11, Python 3.13.18,
 psutil 7.2.2, two fake cameras in real processes, 5 runs of each case, no real camera. Seconds from the close request,
-median / worst. "Design": a prototype of 9.3.2 that is not in the repository. "Cancel": the wait at the close of
+median / worst. "Design": the built code. "Cancel": the wait at the close of
 today.
 
 | State | Design: wait of the app | Design: cameras released | Design: last process gone | Cancel: wait of the app |

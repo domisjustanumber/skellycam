@@ -23,4 +23,6 @@ control, and nothing repairs it.
 
 - Phase G restores a camera outside the record. The entry on disk stays, and the next open drops it, because the values of
   the camera do not match it (4.7).
+- Its test, not written: T-CERT-598. A test kills a camera process of a run with fakes after a control change, before its
+  close. An open of the same camera by the manager of the app then restores the control, and the file of the record goes.
 - The probe child of the OpenCV block does not write the record: its cameras keep the loss.

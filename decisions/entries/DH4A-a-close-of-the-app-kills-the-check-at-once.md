@@ -1,7 +1,10 @@
 # DH4A — A close of the app kills the check at once
 
-**Status:** accepted, 2026-12-23 (user: the words below). Not absorbed: [`specs/certify.md`](../../specs/certify.md) 9.3.2
-states the rules as a design that is not built.
+**Status:** absorbed into
+[`specs/certify.md#932-the-close-of-the-app-during-a-check-u-adr-dh4a`](../../specs/certify.md#932-the-close-of-the-app-during-a-check-u-adr-dh4a),
+[`specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4`](../../specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4),
+[`specs/certify.md#223-the-server-p`](../../specs/certify.md#223-the-server-p),
+2026-12-23 (commit to dom/recheck-ready-after-load; was accepted, 2026-12-23 (user: the words below)).
 
 ## Decision
 
