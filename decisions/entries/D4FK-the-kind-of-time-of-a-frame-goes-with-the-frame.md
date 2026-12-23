@@ -1,6 +1,6 @@
 # D4FK — The kind of time of a frame goes with the frame
 
-**Status:** accepted, 2026-12-23 (user, Q48).
+**Status:** absorbed into [`specs/recorder.md#78-the-kind-of-time-of-sample_ns`](../../specs/recorder.md#78-the-kind-of-time-of-sample_ns), [`specs/recorder.md#65-the-timing-sidecar-csv`](../../specs/recorder.md#65-the-timing-sidecar-csv), [`specs/recorder.md#41-recorderframe-r10`](../../specs/recorder.md#41-recorderframe-r10), [`specs/recorder.md#123-conformance-check-against-skellyspecs`](../../specs/recorder.md#123-conformance-check-against-skellyspecs), [`specs/windows-capture.md#42-what-read_frame-returns-per-frame`](../../specs/windows-capture.md#42-what-read_frame-returns-per-frame), [`specs/certify.md#45-the-take-and-its-files`](../../specs/certify.md#45-the-take-and-its-files), 2026-12-23 (commit to dom/time-kind-in-flags; was accepted, 2026-12-23 (user, Q48)).
 
 ## Decision
 
@@ -35,8 +35,8 @@ This entry replaces the form of rule 5 of
 - A footer comes only at a normal end. After a crash, the file had no kind, and no reader could find it again.
 - A row that is on the disk is complete, with its CRC. Thus the kind has the same safety as the time that it names.
 - With the kind on the frame, a wrong value needs a wrong frame. The first design asked the source at the end of the
-  take. The camera loop does not refuse a change of resolution during a take, so a file could get the kind of another
-  open.
+  take. The main process refuses a change of resolution during a take, but the camera loop does not. A direct call
+  could thus give a file the kind of another open.
 
 ## Consequences
 

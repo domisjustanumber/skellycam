@@ -1893,8 +1893,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
   [R11, C6DE D2]. The data supports 3 s on one NVMe drive only. Nothing measured chooses 10 s.
 - The research numbers come from one machine with one NVMe drive [M `RU/results/EVIDENCE_INDEX.md`
   §1].
-- No source changes the kind of time in an open, and a setting change is refused during a take [D36]. Thus no real
-  camera is known to give a file with two kinds (7.8). Only tests with a scripted kind make one.
+- No source changes the kind of time in an open. The main process refuses a setting change during a take [D36], but the
+  camera loop does not. Thus no real camera is known to give a file with two kinds (7.8). Only tests with a scripted
+  kind make one.
 
 ### 15.4 Contradictions found
 

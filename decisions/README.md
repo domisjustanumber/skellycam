@@ -45,7 +45,6 @@ These entries are `accepted`.
 | [7KYE](entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md) | Q1670 to Q1675: a cancel only in the H.264 rows writes the record; no camera mark after a raise past the restore; the 180 s accepted | accepted |
 | [5F7E](entries/5F7E-decisions-of-the-user-on-the-first-build-of-the-linux-v4l2-source.md) | First build of the Linux V4L2 source: only with `SKELLYCAM_LINUX_CAPTURE=v4l2`; camera time stamps from the metadata node; rules for real cameras | accepted |
 | [37MS](entries/37MS-linux-work-before-the-merge.md) | Linux work before the merge: build order (certify last), tests and review as the merge gate, limits of camera runs, camera time stamps win; supersedes 73SV | accepted |
-| [D4FK](entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | Q48: the flags of each sidecar row tell the kind of time of `sample_ns` (32 camera, 64 driver); no footer line; two kinds in one file are kept | accepted |
 
 ### Proposed
 
