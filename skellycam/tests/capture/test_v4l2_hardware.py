@@ -1,8 +1,10 @@
 """T-UNX-135: a real camera of a Linux system through the app with the V4L2 source (specs/unix-capture.md 4.9, the
 first build). The marker `camera_hardware`: it runs only with `SKELLYCAM_HARDWARE=1`, on the word of the user.
 
-`SKELLYCAM_HARDWARE_CAMERA` (a part of the camera name) selects the camera; the default is the first camera that no
-other program holds. The test changes no setting of a driver, and it saves no frame.
+`SKELLYCAM_HARDWARE_CAMERA` (a part of the camera name, or the path of its node) selects the camera; the default is
+the first camera that no other program holds. `SKELLYCAM_HARDWARE_HOLD` (parts of camera names, with commas) names
+cameras that this run must not open: each detection holds them, so that they get no call. The test changes no
+setting of a driver, and it saves no frame.
 """
 
 import os
@@ -17,6 +19,23 @@ from skellycam.tests.capture.capture_session import CaptureApp
 pytestmark = [pytest.mark.camera_hardware,
               pytest.mark.skipif(sys.platform != "linux", reason="the V4L2 source runs on Linux")]
 WANTED = os.environ.get("SKELLYCAM_HARDWARE_CAMERA", "")
+HELD = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWARE_HOLD", "").split(",") if part.strip()]
+
+
+def hold_cameras(monkeypatch) -> frozenset:
+    """The `camera_id` of each camera of `SKELLYCAM_HARDWARE_HOLD`, from sysfs only. Each detection of this process
+    then gets them in its `hold`: it opens neither their capture node nor their metadata node."""
+    from skellycam.core.camera.capture.v4l2 import detect
+    from skellycam.core.camera.capture.v4l2.device import V4L2System
+
+    if not HELD:
+        return frozenset()
+    held = frozenset(camera.camera_id for camera in detect.scan(V4L2System(), probe=False).cameras
+                     if any(part in camera.name.lower() for part in HELD))
+    real = detect.detect_v4l2_cameras
+    monkeypatch.setattr(detect, "detect_v4l2_cameras",
+                        lambda **options: real(**{**options, "hold": frozenset(options.get("hold", ())) | held}))
+    return held
 
 
 def test_t_unx_135_a_real_camera_through_the_app(monkeypatch):
@@ -24,10 +43,14 @@ def test_t_unx_135_a_real_camera_through_the_app(monkeypatch):
     from skellycam.core.camera.config.image_resolution import ImageResolution
 
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
+    held = hold_cameras(monkeypatch)
     app = HardwareApp(monkeypatch)
     try:
-        cameras = [camera for camera in CaptureApp.detect(app)["cameras"]
-                   if not camera["virtual"] and camera["supported_modes"] and WANTED.lower() in camera["name"].lower()]
+        found = CaptureApp.detect(app)["cameras"]
+        assert not [camera for camera in found if camera["camera_id"] in held and camera["modes_read"]], found
+        cameras = [camera for camera in found
+                   if not camera["virtual"] and camera["supported_modes"] and camera["camera_id"] not in held
+                   and (WANTED == camera["path"] or WANTED.lower() in camera["name"].lower())]
         assert all(camera["backend"] == "v4l2" for camera in cameras), cameras
         if not cameras:
             pytest.skip(f"no camera with a mode at 30 fps and the name part {WANTED!r}")
