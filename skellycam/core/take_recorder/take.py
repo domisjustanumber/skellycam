@@ -150,8 +150,7 @@ class Take:
         num, den = camera.nominal_rate
         header = (
             (folder_files.FORMAT_FIELD, "video_timing"), ("format_version", folder_files.FORMAT_VERSION),
-            ("format_prerelease", folder_files.FORMAT_PRERELEASE), ("writer", self.writer),
-            ("take_uuid", self.take_uuid), ("take_start_host_ns", self.take_start_host_ns),
+            ("writer", self.writer), ("take_uuid", self.take_uuid), ("take_start_host_ns", self.take_start_host_ns),
             ("take_start_utc_ns", self.take_start_utc_ns), ("utc_offset_min", self.utc_offset_min),
             ("clock", CLOCKS[sys.platform]), ("clock_hz", ""), ("group_size", len(self.camera_files)),
             ("audio_count", 0),

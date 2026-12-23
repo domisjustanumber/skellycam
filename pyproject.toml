@@ -290,14 +290,18 @@ path = "recording-files/tests/conformance"
 adapter = "skellycam.tests.take_recorder.sff_adapter"
 expected = "skellycam/tests/take_recorder/sff_expected.toml"
 pytest_args = ["-p", "skellycam.tests.take_recorder.sff_select"]
-commit = "cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd"  # until the writer gives the one version string of skellyspecs ADR-P3HY
 
 [[tool.skellyspecs.suite]]
 name = "certify-reports"
 path = "certify-reports/tests/conformance"
 adapter = "skellycam.tests.certify.skellyspecs_adapter"
 
-# No declaration of recording-files: the writer gives the old fields `format_version` 2.0 and `format_prerelease`.
+[[tool.skellyspecs.format]]
+id = "recording-files"
+writes = "2.0.0-alpha.1"
+reads = [2]  # MAJOR of skellycam-ui/packages/player/reader/sidecar.ts
+written_in = ["skellycam/core/take_recorder/folder_files.py"]
+
 [[tool.skellyspecs.format]]
 id = "certify-reports"
 writes = "1.13.0-alpha.3"
