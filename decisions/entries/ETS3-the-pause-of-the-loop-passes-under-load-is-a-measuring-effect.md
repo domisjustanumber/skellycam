@@ -1,6 +1,8 @@
 # ETS3 — The pause of the loop passes under load is a measuring effect: the test measures from a process with no load
 
-**Status:** accepted, 2026-12-23 (user; the coordinator asked the questions and relayed the answers; commit to dom/pause-test-answers).
+**Status:** absorbed into [`specs/windows-capture.md#161-kinds`](../../specs/windows-capture.md#161-kinds),
+[`specs/windows-capture.md#162-test-list`](../../specs/windows-capture.md#162-test-list),
+2026-12-23 (commit to dom/pause-test-answers; was accepted, 2026-12-23 (user; the coordinator asked the questions and relayed the answers)).
 
 ## Decision
 
