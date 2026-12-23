@@ -1,4 +1,4 @@
-// T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-12 and the screen part of T-PKG-11 of specs/shared-packages.md 9 (and T-PRV-80, T-REQ-214, T-REQ-222, T-REQ-243 to T-REQ-245): the screens of @skellycam/cameras in
+// T-PKG-6, T-PKG-8, T-PKG-9, T-PKG-12 and the screen part of T-PKG-11 of specs/shared-packages.md 9 (and T-PRV-80, T-REQ-214, T-REQ-222, T-REQ-243 to T-REQ-245, T-REQ-269): the screens of @skellycam/cameras in
 // a host of the FreeMoCap form, the harness page `fake-host` (packages/cameras/tests/harness/fake-host/page.tsx).
 import {expect, test} from '@playwright/test';
 import type {ElectronApplication, Page} from '@playwright/test';
@@ -474,7 +474,7 @@ test('T-REQ-244 the chip "Controller N": its tooltip names only the cameras on t
 });
 
 const usbNode = (kind: string, fields: Partial<UsbNode> = {}): UsbNode =>
-    ({kind, name: null, number: null, link: null, camera: false, camera_id: null, problem: false, count: null, children: [], ...fields});
+    ({kind, name: null, number: null, link: null, camera: false, camera_id: null, problem: false, count: null, bandwidth: null, children: [], ...fields});
 const usbCamera = (id: string, link = 'USB 3') => usbNode('device', {name: `the device ${id}`, link, camera: true, camera_id: id});
 
 test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with a camera out of bandwidth is marked and its free ports are gray; it reads again at a plug; a failed request shows its text', async () => {
@@ -537,5 +537,70 @@ test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with 
         await live(3, 2);
         await expect(nodes, 'the next read is good').toHaveCount(14);
         await expect(dialog.getByRole('alert')).toHaveCount(0);
+    });
+});
+
+test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a PC port reserves, and what the port has; it reads again when a camera starts; a tree with no figure keeps its texts and reads only at a plug; no read during a recording, and one read at its end; a camera that reserves nothing has no such text', async () => {
+    const figures = (reserved_bps: number, largest_bps: number, limit_bps: number | null = null) => ({reserved_bps, largest_bps, limit_bps});
+    const MBIT = 1_000_000;
+    const tree = (second: number) => [usbNode('controller', {name: 'Intel xHCI', number: 1, children: [
+        usbNode('hub', {name: 'Full hub', link: 'USB 2', bandwidth: figures(184.32 * MBIT + second, 391.68 * MBIT, 330 * MBIT), children: [
+            {...usbCamera('cam0', 'USB 2'), bandwidth: figures(184.32 * MBIT, 195.84 * MBIT)},
+            {...usbCamera('cam1', 'USB 2'), bandwidth: figures(second, 195.84 * MBIT)}, usbNode('free', {count: 2})]}),
+        usbNode('hub', {name: 'Empty hub', link: 'USB 3', bandwidth: figures(0, 0, 3600 * MBIT)}),
+        {...usbCamera('cam2'), bandwidth: figures(655.36 * MBIT, 3145.728 * MBIT, 3600 * MBIT)},
+        usbNode('device', {name: 'Keyboard', link: 'USB 1'})]})];
+    const noFigure = [usbNode('controller', {name: 'Intel xHCI', number: 1, children: [usbCamera('cam0'), usbCamera('cam1'), usbCamera('cam2')]})];
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 3, usb: USB, usbTree: true}, async page => {
+        const live = (second: string) => page.evaluate(state => window['fake-host'].liveState(['cam0', 'cam1', 'cam2'], {device_changes: 0, detected_changes: 0}, {cam1: state}), second);
+        const reads = () => page.evaluate(() => window['fake-host'].calls.filter(call => call.route === 'usb').length);
+        const give = (nodes: UsbNode[]) => page.evaluate(all => window['fake-host'].usbNodes(all), nodes);
+        await give(tree(0));
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+        await live('starting');
+        await page.getByRole('button', {name: 'Controller 1'}).first().click();
+        const dialog = page.getByRole('dialog', {name: 'USB connections'});
+        const nodes = dialog.locator('.usb-tree-node');
+        const help = dialog.getByText('A camera reserves bandwidth while it runs, often more than it uses. When a PC port has too little left, the next camera cannot start.');
+        const texts = (hub: string, second: string) => [
+            'Controller 1Intel xHCI',
+            `Full hubUSB 2.0Cameras here reserve ${hub} of about 330 Mbit/sTogether they can reserve up to 392 Mbit/s, so they may not all run at once`,
+            'Cam 0 · Camera 0USB 2.0Reserves 184 Mbit/s now, 196 at most', `Cam 1 · Camera 1USB 2.0${second}`, '2 free ports',
+            'Empty hubUSB 3.0This PC port has about 3600 Mbit/s',
+            'Cam 2 · Camera 2USB 3.0Reserves 655 Mbit/s now, 3146 at mostThis PC port has about 3600 Mbit/s',
+            'KeyboardUSB 1.0'];
+        await expect(nodes).toHaveText(texts('184', 'Reserves up to 196 Mbit/s when it runs'));
+        await expect(help).toBeVisible();
+        expect(await reads()).toBe(1);
+
+        // the second camera starts: the pop-up reads again with no plug
+        await give(tree(81.92 * MBIT));
+        await live('ready');
+        await expect(nodes).toHaveText(texts('266', 'Reserves 82 Mbit/s now, 196 at most'));
+        expect(await reads()).toBe(2);
+
+        // during a recording the server refuses the read
+        await page.evaluate(() => window['fake-host'].record(true));
+        await live('recording');
+        await page.waitForTimeout(300);
+        expect(await reads(), 'no read during a recording').toBe(2);
+        // its end reads again, also with no change of a state. A camera with no isochronous endpoint reserves nothing
+        await give([usbNode('controller', {name: 'Intel xHCI', number: 1, children: [
+            usbNode('hub', {name: 'Hub', link: 'USB 2', bandwidth: figures(0, 0, 330 * MBIT), children: [{...usbCamera('cam0', 'USB 2'), bandwidth: figures(0, 0)}]}),
+            {...usbCamera('cam2'), bandwidth: figures(0, 0, 3600 * MBIT)}]})]);
+        await page.evaluate(() => window['fake-host'].record(false));
+        await expect(nodes).toHaveText(['Controller 1Intel xHCI', 'HubUSB 2.0This PC port has about 330 Mbit/s', 'Cam 0 · Camera 0USB 2.0',
+            'Cam 2 · Camera 2USB 3.0This PC port has about 3600 Mbit/s']);
+        expect(await reads()).toBe(3);
+
+        // no figure, as on Windows: each read sends a request to each hub, so a change of a state reads nothing
+        await give(noFigure);
+        await live('starting');
+        await expect(nodes).toHaveText(['Controller 1Intel xHCI', 'Cam 0 · Camera 0USB 3.0', 'Cam 1 · Camera 1USB 3.0', 'Cam 2 · Camera 2USB 3.0']);
+        await expect(help).toHaveCount(0);
+        await live('ready');
+        await page.waitForTimeout(300);
+        expect(await reads(), 'no read with no figure').toBe(4);
     });
 });

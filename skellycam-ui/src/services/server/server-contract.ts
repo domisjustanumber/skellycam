@@ -470,7 +470,19 @@ export interface UsbNode {
   camera_id: string | null;
   problem: boolean;
   count: number | null;
+  bandwidth: UsbBandwidth | null;
   children: UsbNode[];
+}
+/**
+ * The reserved bandwidth of a camera, or of all cameras behind a hub on a PC port, in bit/s.
+ *
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "UsbBandwidth".
+ */
+export interface UsbBandwidth {
+  reserved_bps: number;
+  largest_bps: number;
+  limit_bps: number | null;
 }
 /**
  * `POST /camera/group/apply` (`CreateCameraGroupResponse` of the router, with typed items).
