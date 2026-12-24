@@ -793,9 +793,7 @@ def test_t_cert_603_the_limit_of_opencv_does_not_cut_a_take_of_a_dead_server(tmp
     """T-CERT-603 (rule 5; recorder 9): the server dies hard in a take of two real camera processes. The limit of the
     OpenCV source passes before the take ends. Each camera still finishes its files, and then its process ends."""
     # a program of its own: only a main process can have the camera groups
-    # it asks for `spawn`, as skellycam/__main__.py: a camera process refuses the default `fork` of Linux (unix 4.12)
-    code = ("import multiprocessing, sys; multiprocessing.set_start_method('spawn'); "
-            f"from {__name__} import _server_that_dies_in_a_take as server; server(sys.argv[1])")
+    code = f"from {__name__} import _server_that_dies_in_a_take as server; import sys; server(sys.argv[1])"
     server = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=Path(__file__).parents[3], timeout=120,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert server.returncode == 9, "the take did not start"
