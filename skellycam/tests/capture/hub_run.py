@@ -37,7 +37,7 @@ from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, held
 from skellycam.tests.capture.capture_hardware import first_read_ran
 
 TEST = "T-UNX-142"
-HARDWARE_TESTS = ("test_t_unx_142_the_hub_run", "test_t_unx_160_the_corrupt_run")
+HARDWARE_TESTS = ("test_t_unx_142_the_hub_run", "test_t_unx_160_the_corrupt_run", "test_t_unx_170_the_night")
 LEAST, MOST = 2, 6  # cameras of a set; the parts C and D need 3
 WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")
@@ -539,16 +539,20 @@ class HubRun:
                   and ours.get(camera_id) != f"{camera['vendor_id'] or 0:04x}:{camera['product_id'] or 0:04x}"]
         if opened:
             raise Stopped(f"the detection opened cameras that are not in the test: {opened}")
-        for camera in self.cameras:
+        for camera in list(self.cameras):
             info = found.get(camera.camera_id)
             if info is None or not any((mode["width"], mode["height"]) == (WIDTH, HEIGHT) and RATE in mode["framerates"]
                                        for mode in info["supported_modes"]):
-                raise Stopped(f"{camera.label} has no mode {WIDTH}x{HEIGHT} at {RATE:g} fps")
+                self._no_mode(camera)
+                continue
             self.rates[camera.label] = sorted({rate for mode in info["supported_modes"] for rate in mode["framerates"]
                                                if (mode["width"], mode["height"]) == (WIDTH, HEIGHT)})
             self.configs[camera.label] = CameraConfig(
                 camera_id=camera.camera_id, camera_index=info["index"], camera_name=info["name"], framerate=RATE,
                 exposure_mode="MANUAL", exposure=-7, resolution=ImageResolution(width=WIDTH, height=HEIGHT))
+
+    def _no_mode(self, camera) -> None:
+        raise Stopped(f"{camera.label} has no mode {WIDTH}x{HEIGHT} at {RATE:g} fps")
 
     def run(self) -> None:
         self.files.log(f"part {self.part}: {self.rounds} rounds")

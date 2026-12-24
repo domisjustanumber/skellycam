@@ -511,6 +511,10 @@ class CorruptRun(HubRun):
                 self.watch.stop()
                 signal.signal(signal.SIGINT, old)
             raise EndedByPerson("a person ended the step") from None
+        self._after()
+
+    def _after(self) -> None:
+        """After the last close: is the record of the buffers complete?"""
         ended = {(line["start"], line["camera"]) for line in lines_of(self.buffers)
                  if line["run"] == self.utc and line.get("final")}
         lost = {(start, label) for start in self.streamed for label in self.by_label} - ended
