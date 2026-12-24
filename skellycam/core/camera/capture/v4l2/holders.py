@@ -27,6 +27,7 @@ NAME_LIMIT = 40
 SERVICES = ("pipewire", "wireplumber")  # they give a camera to other programs, and a person does not close them
 # the whole name of a program, or of the module or script that Python runs
 OUR_APPS = {"skellycam": "SkellyCam", "skellycam_server": "SkellyCam", "freemocap": "FreeMoCap"}
+CLOSING = object()  # in place of a name: an older camera process of this server
 PARENTS = 6  # a camera process is a few steps below its app
 _look = threading.Lock()  # one look at a time; a look that hangs keeps it, so that no second look hangs too
 
@@ -36,22 +37,23 @@ def refused_as_busy(failure: dict | None) -> bool:
     return bool(failure) and failure.get("code") == "camera-in-use" and failure.get("reason") == IN_USE_REASON
 
 
-def programs_of(camera_ids: list) -> dict:
-    """`camera_id` -> the name of the program that uses the camera. No entry: not known. It never raises."""
+def programs_of(camera_ids: list, closing: frozenset = frozenset()) -> dict:
+    """`camera_id` -> the name of the program that uses the camera, or None for a process of `closing` (the older camera processes
+    of this server). No entry: not known. It never raises."""
     if not camera_ids or sys.platform != "linux":
         return {}
     try:
-        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids), limit_s=LOOK_LIMIT_S,
-                            counted=False)
+        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids, closing),
+                            limit_s=LOOK_LIMIT_S, counted=False)
     except CaptureFailure:
         return {}
 
 
-def _guarded(camera_ids: list) -> dict:
+def _guarded(camera_ids: list, closing: frozenset) -> dict:
     if not _look.acquire(timeout=SCAN_LIMIT_S):  # the look before this one hangs
         return {}
     try:
-        return _look_up(camera_ids)
+        return _look_up(camera_ids, closing)
     except Exception as error:  # the text of an error can hold a name: only its type goes to the log
         logger.warning(f"The look for the program that uses a camera failed: {type(error).__name__}")
         return {}
@@ -59,8 +61,8 @@ def _guarded(camera_ids: list) -> dict:
         _look.release()
 
 
-def _look_up(camera_ids: list) -> dict:
-    return program_names(_nodes(camera_ids), proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
+def _look_up(camera_ids: list, closing: frozenset) -> dict:
+    return program_names(_nodes(camera_ids), closing, proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
 
 
 def _nodes(camera_ids: list) -> dict:
@@ -72,10 +74,11 @@ def _nodes(camera_ids: list) -> dict:
     return {camera_id: camera.path for camera_id, camera in found.items() if camera is not None}
 
 
-def program_names(paths: dict, *, proc: str = PROC, dev: str = DEV, limit_s: float = SCAN_LIMIT_S, clock=time.monotonic) -> dict:
+def program_names(paths: dict, closing: frozenset = frozenset(), *, proc: str = PROC, dev: str = DEV, limit_s: float = SCAN_LIMIT_S,
+                  clock=time.monotonic) -> dict:
     """The name for each `camera_id` of `paths` (`camera_id` -> node). A program has a name here only when it holds the node open
     AND maps it: a stream maps its buffers, and a program that only holds the node open does not use the camera. At `limit_s` the
-    pass ends with what it found: a node has one stream, so a program that was found is the right one."""
+    pass ends with what it found: a node has one stream, so a program that was found is the right one. None: `closing`."""
     wanted = {}
     for camera_id, path in paths.items():
         try:
@@ -93,13 +96,17 @@ def program_names(paths: dict, *, proc: str = PROC, dev: str = DEV, limit_s: flo
             break
         try:
             for camera_id in _streams(f"{proc}/{pid}", dev, wanted, is_late):
-                name, file = _program(proc, pid)
-                if name not in SERVICES:
+                name, file = (CLOSING, None) if int(pid) in closing else _program(proc, pid)
+                if name is not None and name not in SERVICES:
                     found[camera_id][name] = file
         except OSError:  # it ended, or it is of another user
             continue
-    shown = {camera_id: _shown(*names.popitem(), is_late) for camera_id, names in found.items() if len(names) == 1}
-    return {camera_id: name for camera_id, name in shown.items() if name}
+    shown = {}
+    for camera_id, names in found.items():
+        if len(names) == 1:
+            name, file = names.popitem()
+            shown[camera_id] = None if name is CLOSING else _shown(name, file, is_late)
+    return {camera_id: name for camera_id, name in shown.items() if name != ""}
 
 
 def _identity(at) -> tuple:
@@ -157,10 +164,10 @@ def _program(proc: str, pid: str) -> tuple:
     return (file if len(name.encode()) >= COMM_CUT and file.startswith(name) else name), file
 
 
-def _shown(name: str | None, file: str | None, is_late) -> str | None:
+def _shown(name: str, file: str | None, is_late) -> str:
     """The name for the screen: of the desktop entry, else of the system. The file finds a helper process with a name of its own."""
-    proper = proper_name((name, file), is_late) if name and file is not None else None
-    return _clean(proper or "") or _clean(name or "")
+    proper = proper_name((name, file), is_late) if file is not None else None
+    return _clean(proper or "") or _clean(name)
 
 
 def _clean(name: str) -> str:

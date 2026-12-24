@@ -496,7 +496,7 @@ export interface UsbBandwidth {
  */
 export interface CameraHoldersResponse {
   programs: {
-    [k: string]: string;
+    [k: string]: string | null;
   };
 }
 /**

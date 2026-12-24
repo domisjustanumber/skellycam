@@ -19,7 +19,7 @@ export function useCamerasHost(): CamerasHost {
     return host;
 }
 
-/** Camera ID -> the program that uses the camera, for `failureMessage`. No entry: not known. */
+/** Camera ID -> the program that uses the camera, for `failureMessage`. null: an older process of this server. No entry: not known. */
 export const useCameraPrograms = () => useContext(CameraProgramsContext);
 
 export const useCamerasDispatch = useDispatch.withTypes<CamerasDispatch>();
@@ -35,7 +35,7 @@ const CameraPrograms: React.FC<{ children: React.ReactNode }> = ({ children }) =
     // one line for each failure: the end of the last apply request, then the camera ID
     const failures = useCamerasSelector(({ cameras }) => cameras.cameras.filter(camera => camera.failure?.code === 'camera-in-use')
         .map(camera => `${cameras.applyEnds[camera.id] ?? 0} ${camera.id}`).join('\n'));
-    const [names, setNames] = useState<Record<string, string>>({});  // the line of a failure -> the program
+    const [names, setNames] = useState<Programs>({});  // the line of a failure -> the program
 
     useEffect(() => {
         const lines = failures.split('\n');
@@ -46,14 +46,14 @@ const CameraPrograms: React.FC<{ children: React.ReactNode }> = ({ children }) =
             const response = await latest.current.cameraHolders?.();
             if (!response?.ok) return;
             const { programs } = await response.json() as CameraHoldersResponse;
-            if (current) setNames(Object.fromEntries(lines.map(line => [line, programs[cameraOf(line)]]).filter(([, name]) => name)));
+            if (current) setNames(Object.fromEntries(lines.map(line => [line, programs[cameraOf(line)]]).filter(([, name]) => name !== undefined)));
         };
         load().catch(() => undefined);  // the text with no name stays
         return () => { current = false; };
     }, [failures]);
 
     // only the lines of now: a name of the failure before is not shown
-    const programs = useMemo<Programs>(() => Object.fromEntries(failures.split('\n').filter(line => names[line])
+    const programs = useMemo<Programs>(() => Object.fromEntries(failures.split('\n').filter(line => line in names)
         .map(line => [cameraOf(line), names[line]])), [failures, names]);
     return <CameraProgramsContext.Provider value={programs}>{children}</CameraProgramsContext.Provider>;
 };

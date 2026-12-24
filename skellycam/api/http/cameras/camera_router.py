@@ -132,7 +132,8 @@ class UsbTreeResponse(BaseModel):
 
 class CameraHoldersResponse(BaseModel):
     """Private (unix-capture.md 4.13.1 item 4, Q53): for the screen only. Do not log it or write it to a file."""
-    programs: dict[CameraIdString, str]  # the program that uses the camera; no entry: not known
+    # the program that uses the camera; null: an older camera process of this server; no entry: not known
+    programs: dict[CameraIdString, str | None]
 
 
 class DetectedMicrophonesResponse(BaseModel):
@@ -229,7 +230,7 @@ async def camera_holders_endpoint(request: Request, response: Response) -> Camer
     response.headers["Cache-Control"] = "no-store"  # else the browser part of the app can keep the answer in a file
     manager = get_or_create_camera_group_manager(app=request.app)
     busy = manager.cameras_refused_as_busy() if _for_our_screen(request) and not manager.recording() else []
-    return CameraHoldersResponse(programs=await run_in_threadpool(programs_of, busy))
+    return CameraHoldersResponse(programs=await run_in_threadpool(programs_of, busy, manager.closing_camera_pids()))
 
 
 @camera_router.get("/microphone/detect", summary="Detect available microphone devices")

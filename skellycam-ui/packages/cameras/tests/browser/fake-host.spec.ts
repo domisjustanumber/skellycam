@@ -656,10 +656,16 @@ test('T-REQ-281 a camera in use by a program: the screen asks one time for each 
         await expect(row(page, 1)).toContainText('In use by zoom.');
         expect(await asked(page)).toBe(4);
 
+        // an older process of the server itself still has the camera
+        await page.evaluate(() => window['fake-host'].programs({cam1: null}));
+        await page.evaluate(f => window['fake-host'].retry(['cam1'], f as never), {cam1: busy});
+        await expect(row(page, 1)).toContainText('Still closing from before. Wait a moment, then retry.');
+        expect(await asked(page)).toBe(5);
+
         await page.evaluate(() => window['fake-host'].programs(null));  // the request fails
         await show(page, {cam1: 'starting'}, {});
         await show(page, {cam1: 'failed'}, {cam1: busy});
-        await expect.poll(() => asked(page)).toBe(5);
+        await expect.poll(() => asked(page)).toBe(6);
         await expect(row(page, 1)).toContainText(UNNAMED);
     });
     await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2}, async page => {

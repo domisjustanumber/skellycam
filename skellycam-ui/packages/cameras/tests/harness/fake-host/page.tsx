@@ -73,7 +73,7 @@ let detected: {camera_id: string; index: number; name: string; virtual: boolean;
 const rates: Record<string, TileRate> = {};
 const tileRate = (cameraId: string) => rates[cameraId] ?? null;
 let usbNodes: UsbNode[] | null = [];
-let programs: Record<string, string> | null = {};
+let programs: Record<string, string | null> | null = {};
 let applyFailures: Record<string, CameraFailure> | null = null;  // of retry()
 let rerender = () => {};
 
@@ -237,7 +237,7 @@ const fakeHost = {
     /** The answer of the USB route from now on (with `usbTree`); null: it answers 500. */
     usbNodes: (nodes: UsbNode[] | null) => { usbNodes = nodes; },
     /** The answer of the holders route from now on (with `holders`); null: it answers 500. */
-    programs: (names: Record<string, string> | null) => { programs = names; },
+    programs: (names: Record<string, string | null> | null) => { programs = names; },
     store: () => state(),
     record: (on: boolean) => { store!.dispatch(recordingSet(on)); },
     toggleFilter: () => { dispatch(filterVirtualCamerasToggled()); },

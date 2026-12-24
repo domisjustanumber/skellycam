@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-24 (the lane `dom/linux-ui-texts`). The user decided the rule of item 1 (Q53, 2026-12-23, and Q85,
 2026-12-24) and the text of item 3 (Q97, 2026-12-24: "Q97 yes. It would be nice to capitalize the process name correctly, but if we
-only get the lowercase name from the os, ok"). The supervisor relayed the answers. The rest is the choice of the agent.
+only get the lowercase name from the os, ok"), and the text of item 11 (Q99, 2026-12-24). The supervisor relayed the answers. The rest is the choice of the agent.
 
 ## Decision
 
@@ -27,6 +27,9 @@ only get the lowercase name from the os, ok"). The supervisor relayed the answer
    is 40 characters.
 10. **Only our own screen and a local program get an answer.** The CORS rule of the server lets each web page read it. The route checks
     `Origin` and `Host`. The origin `null` gets no name, because a sandboxed web page has it.
+11. **An older camera process of this server** gives the text "Still closing from before. Wait a moment, then retry." The server knows
+    such a process by its own list of process IDs, not by a name. Another SkellyCam keeps "In use by SkellyCam. Close that program, then
+    retry." A process that an ended server left gives the name of its program.
 
 The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 4.13.1 item 4.
 
