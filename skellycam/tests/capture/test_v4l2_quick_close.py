@@ -27,7 +27,9 @@ from skellycam.tests.capture_timings.loop_harness import VClock, make_loop
 from skellycam.utilities.check_main_processs_heartbeat import HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_TIMEOUT_SECONDS
 
 STATE_LIMIT_S = 120.0  # the start of three processes on a slow test machine
-HOLD_LIMIT_S = 4.0  # from the kill, under the 5 s of a bounded call (A-13): a hold is no hang
+# From the kill. The holds "in the open" and "in the control sets" are in a bounded call (A-13), whose 5 s start at the
+# hold and not at the kill: the test must kill at once
+HOLD_LIMIT_S = 4.0
 HEADERS_OF_A_VIDEO = 10_000  # bytes; a larger file has images: the take runs
 SESSION_END_S = 3.0  # as `QUICK_S` of test_certify_app_close.py
 # The last beat came at most one interval before the kill. An end before this time comes from the kill flag
