@@ -1511,7 +1511,10 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   no file: the camera loop reads the controls only after a good open. What is left [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]:
   - A write that failed leaves an older file, and that file wins over the newer record in memory. When the camera process
     also ends with no restore and with no later good write, the value rule can drop the entry, and the "before" value is lost.
-  - A retry of a failed camera in a group that runs uses the record of that group and reads no file.
+  - A retry of a failed camera in a group that runs uses the record of that group and reads no file. When another server
+    or a separate certify run changed the camera in the meantime and ended with no restore, the older record does not
+    match the camera. The retry then drops the record and also removes the newer file, so the "before" value is lost. This
+    needs a second process: a check in the app is refused while a group is open. Read in the code, not measured [NV].
   - A certify run or another server restored the camera and removed the file. The older record stays in the memory of the
     server. It applies only when the person sets the value of that record by hand.
 - **Privacy.** The file holds the key (an HMAC with a salt of this machine), the USB IDs, the time and

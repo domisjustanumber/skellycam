@@ -4723,7 +4723,9 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
 13. **Not covered [NV].** Closing the console window (`CTRL_CLOSE_EVENT`), a logoff and, on Linux and macOS, `SIGHUP`
     and `SIGTERM` to the process group are not covered: each process gets its default exit, with no restore and no
     notice. The server has the same gap. The restore record of the camera settings on disk [U Q608, Q1686] is built for both (9.5): the
-    next use of the camera restores it [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md). This lane does not cover these cases [U Q1367].
+    next use of the camera restores it [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md).
+    This is true only for a source that keeps the record. Today that is only Media Foundation, on Windows. The OpenCV
+    source keeps no record. Linux and macOS use only that source, so nothing restores the camera there. This lane does not cover these cases [U Q1367].
 14. **The server, not in scope.** `skellycam/__main__.py` takes Ctrl-C in its main process (recorder.md 9.1), and its
     camera processes ignore it. Its one child of `bounded.in_child` is the detection; the server never calls the
     Quick Sync check or the Quick Sync rate. A Ctrl-C during a detection of the server ends that child, as before
