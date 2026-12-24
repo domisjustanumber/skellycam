@@ -792,7 +792,7 @@ camera, so they stay [H5]:
       `abandoned()`, because it uses no camera and no Media Foundation.
     - The read sends no request to a hub or to a camera. A source that cannot tell a corrupt image makes no read.
     - The condition, the counts and the recording do not change.
-  - **Several cameras at the same moment** [U Q104, Q105, Q106, Q109]. When all cameras have a corrupt image at the same moment, the
+  - **Several cameras at the same moment** [U Q104, Q105, Q106, Q109] [ADR-V8VS](../decisions/entries/V8VS-one-text-for-a-fault-of-all-cameras-at-one-moment.md). When all cameras have a corrupt image at the same moment, the
     computer is the likely cause. When all cameras of one USB hub have it, and not the others, the hub is the likely cause. The
     item then has the key `cause` with the value `computer` or `hub`, and no key `behind_hub`. In each other case, it has no key
     `cause`. The UI takes the words from `cause` (1.8d). The `text` of such an item is a short line for the log, and the UI does not
@@ -837,7 +837,7 @@ camera, so they stay [H5]:
       Thus with two or more cameras a text comes about 1 s later than with one, and 3 s later at most.
     - The pure rule is in `corrupt.py`. The stop answer uses the same rule ([`recorder.md`](recorder.md) 8.2).
   - 1.8d gives what the UI shows for it.
-- `skipped_images`, with no `control` [U Q110]: all cameras skipped images at the same moment, and no image was corrupt. The `text` is a short
+- `skipped_images`, with no `control` [U Q110] [ADR-V8VS](../decisions/entries/V8VS-one-text-for-a-fault-of-all-cameras-at-one-moment.md): all cameras skipped images at the same moment, and no image was corrupt. The `text` is a short
   line for the log. A person can turn the screen off, or the computer can have too much work.
   - **A skip.** The number of an image that the loop takes is not the next one. The loop compares two images in `_process`, in the preview
     too. It does not compare across a pause of the loop, for example at the start of a recording, and not while a camera of
@@ -3108,6 +3108,7 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   controller is not a hub of the computer, so its cameras count as straight.
 - Weak point (1.5): when all cameras of a hub reach the threshold at any time of a take, the report does not blame the computer for another
   moment of that take. It then counts such a moment for the hub.
+- Weak point (1.5): with very many corrupt images, the stop answer is slower: 1.1 s for 20 minutes of four cameras at 120 fps with 30 % corrupt.
 - Weak point (`skipped_images`, 1.5): one late camera and a computer that is slow for one camera look the same, and no text comes. The moments of the
   last 1 to 2 s of a take do not count, because no look comes after them.
 - Weak point (1.5): the live text and the report can differ. A corrupt image that a newer image replaced in the waiting place ([cap 4.3])
