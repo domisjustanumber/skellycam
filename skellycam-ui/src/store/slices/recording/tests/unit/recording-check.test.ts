@@ -14,6 +14,18 @@ test('T-APP-11: a recording that starts in the second of a stop counts as well',
     assert.deepEqual([check(false, true), check(false, true), check(false, true)], [false, false, true]);
 });
 
+test('T-APP-11: the count starts again after a correction', () => {
+    const check = createRecordingCheck();
+    const differ = () => check(true, false);
+    assert.deepEqual([differ(), differ(), differ(), differ(), differ(), differ()], [false, false, true, false, false, true]);
+});
+
+test('T-APP-11: the count starts again when the difference turns to the other direction', () => {
+    const check = createRecordingCheck();
+    assert.deepEqual([check(true, false), check(true, false), check(false, true), check(false, true), check(false, true)],
+        [false, false, false, false, true]);
+});
+
 test('T-APP-11: an answer that comes before the state of the server changes nothing', () => {
     const check = createRecordingCheck();
     assert.deepEqual([check(true, false), check(true, false), check(true, true), check(true, false), check(true, false)], Array(5).fill(false));

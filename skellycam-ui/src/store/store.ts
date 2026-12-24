@@ -1,7 +1,7 @@
 import {configureStore} from "@reduxjs/toolkit";
 import {createCamerasReducer, startCameraListeners} from "@skellycam/cameras";
 import type {CamerasDispatch, CamerasMatchers, CamerasRoot} from "@skellycam/cameras";
-import {recordingSlice} from "./slices/recording/recording-slice";
+import {recordingReducer} from "./slices/recording/recording-slice";
 import {connectionSlice, serverDisconnected, serverStateReceived} from "./slices/connection/connection-slice";
 import {stopRecording} from "./slices/recording/recording-thunks";
 import {sendRecordingToScreen} from "./slices/recording/keep-screen-on";
@@ -21,7 +21,7 @@ const camerasMatchers: CamerasMatchers = {
 export const store = configureStore({
     reducer: {
         cameras: createCamerasReducer(camerasMatchers, camerasHost.storageKeys),
-        recording: recordingSlice.reducer,
+        recording: recordingReducer,
         connection: connectionSlice.reducer,
         theme: themeSlice.reducer,
         videos: videosSlice.reducer,

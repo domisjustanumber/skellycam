@@ -10,9 +10,9 @@ choice of the agent.
    person apply again (Q102).
 2. **The Electron app does it**, with `powerSaveBlocker` and the type `prevent-display-sleep`. The Python server does not.
 3. **The live state of the server starts and ends the block**, not only the record button.
-4. **A crash of the page, a close of the window and a lost connection end the block.** A dropped connection ends it only when the
-   first try to reconnect fails, after about 1 s. A later connect starts it again. When the store and the last live state differ for
-   about 3 s, the store takes the value of the live state.
+4. **A crash of the page, a close of the window and a lost connection end the block.** A dropped connection ends it at the
+   first retry that fails. A later connect starts it again. When the store and the last live state differ for about 3 s,
+   the store takes the value of the live state.
 5. **The function is in `@skellycam/cameras/main`**, so that FreeMoCap can import it. It takes the blocker as a parameter.
 6. **The app shows no text**: no warning for a lock by the person, a closed lid, a screen that is off at the start, or a
    preview.
@@ -42,6 +42,13 @@ The rules in full are in [`specs/recorder.md`](../../specs/recorder.md) 9.5.
   moment only in the time with the screen off. In one recording there were 96 such moments in 14 minutes with the screen off, and none
   in the 7 minutes after it came on. In another there were none in 3 minutes with the screen on, and 10 in the 9.5 minutes after it
   went off. The numbers and the script are in [the evidence of Y9XC](../evidence/Y9XC-long-runs.md#the-screen-of-the-laptop).
+- **Measured, the real block** on 2026-12-24, on the same laptop (Ubuntu, GNOME on Wayland; the screen goes off after 900 s without
+  input, and the computer then locks at once), at the commit `82b767a7`. One run of 18 min: four cameras at 720p30, the recording
+  started through the API, the window of the app connected. `IsInhibited(8)` of the session manager was false before the start, true
+  2 s after the start, and false 1 s after the stop. The screen stayed on, at the same brightness and unlocked, with up to 1211 s
+  without input. After the recording, with no input, the computer locked at 911 s and the screen went off at 916 s of idle time.
+  The scripts are [`watch_screen_in_recording.sh`](../scripts/watch_screen_in_recording.sh) and
+  [`screen_check_api.py`](../scripts/screen_check_api.py).
 - **Supposed, not measured:** the computer saves more power while the screen is off.
 - **GNOME, code reading.** Chromium 156.0.8078.100, which Electron 45.3.4 uses, asks the session manager of GNOME for
   ["the session is not idle"](https://github.com/chromium/chromium/blob/46876a0c2df3492ed67a8846950ba6d37170b58c/services/device/wake_lock/power_save_blocker/power_save_blocker_linux.cc#L94-L101).
@@ -53,7 +60,7 @@ The rules in full are in [`specs/recorder.md`](../../specs/recorder.md) 9.5.
 - **macOS:** the block
   ["prevents the display from dimming automatically"](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMLib.h#L295-L314).
   A closed lid still turns it off.
-- `[NV]`: a run on GNOME with the real block. Windows and macOS. Other Linux desktops.
+- `[NV]`: Windows and macOS. Other Linux desktops.
 - T-APP-07 to T-APP-11, with fake blockers.
 
 ## Alternatives rejected
