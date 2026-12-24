@@ -70,7 +70,7 @@ def served(monkeypatch):
             return function()
         return "ok", detect.scan(ns.system, args[0], call, *args[2:])
 
-    monkeypatch.setattr(detect, "capture_bounded", types.SimpleNamespace(in_child=in_child, call=bounded.call))
+    monkeypatch.setattr(detect, "capture_bounded", types.SimpleNamespace(in_child=in_child, call=bounded.call, read_each=bounded.read_each))
     # without the memory of equal cameras (T-UNX-238), so that the ID changes each time that the equal camera comes or goes
     monkeypatch.setattr(ns.router, "detect_available_cameras", lambda *, known, hold, modes=True, **_:
                         detect.detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold)))
@@ -188,7 +188,7 @@ async def test_t_unx_233_a_row_that_stays_has_the_usb_device_of_the_last_scan(se
     served.manager.closed_failures = {alone: ("dead", {"stage": "streaming", "reason": "test"})}
     served.system.plug(served.system.cameras[0], FIRST, devnum="6")
     row, = (await listed(served, new_only=True)).values()
-    assert row.modes_read and row.usb_unit.split("#")[1:] == ["6", "0"]
+    assert row.modes_read and row.usb_unit.split("#")[1:] == ["6", "1", "0"]
     both = served.system = Tree((FIRST, EQUAL), (SECOND, EQUAL))
     both.plug(both.cameras[0], FIRST, devnum="6")
     await listed(served, new_only=True)

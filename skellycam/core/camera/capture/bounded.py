@@ -93,6 +93,26 @@ def call(stage: str, what: str, function, on_late=None, *, limit_s: float = DEFA
     return value
 
 
+def read_each(calls: dict, limit_s: float) -> dict:
+    """`{key: result}` of the `{key: function}` that returned in `limit_s`, which is one limit for all. Each function runs on
+    a daemon thread of its own: one that waits for a lock costs only its own result, and it does not stop the end of the
+    process. A function that raised is left out too. Only for reads that use no camera: nothing counts in `abandoned()`."""
+    out = {}
+
+    def run(key, function):
+        try:
+            out[key] = function()
+        except Exception as error:  # noqa: BLE001 - its result is missing
+            logger.debug(f"a read failed: {type(error).__name__}")
+    threads = [threading.Thread(target=run, args=item, name="read", daemon=True) for item in calls.items()]
+    deadline = time.monotonic() + limit_s
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return dict(out)  # a thread that ends later does not change it
+
+
 def _ignore_ctrl_c() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl-Break reaches each process of the group too

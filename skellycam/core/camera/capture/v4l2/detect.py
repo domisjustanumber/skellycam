@@ -12,10 +12,9 @@ import json
 import logging
 import os
 import re
-import threading
-import time
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import partial
 
 from pydantic import Field, computed_field
 
@@ -219,21 +218,15 @@ def _read_texts(system, folders: dict, texts: dict | None) -> dict:
     is not read again. A read waits for the lock of the USB device, so each device has its own thread, and all of them
     have one limit: a device that keeps its lock costs only itself. Such a wait ends with the process (4.3.1 step 10)."""
     known = {unit.rpartition("#")[0]: value for unit, value in (texts or {}).items()}
-    out = {device: known[device] for device in folders if device in known}
 
-    def read(device, folder):
+    def read(folder):
         there = [system.exists(f"{folder}/{key}") for key in TEXT_KEYS]
         found = tuple(system.read_text(f"{folder}/{key}") if one else None for key, one in zip(TEXT_KEYS, there))
-        if not any(one and text is None for one, text in zip(there, found)):  # else a read failed: not "no text"
-            out[device] = found
-    threads = [threading.Thread(target=read, args=item, name="USB texts", daemon=True)
-               for item in folders.items() if item[0] not in known]
-    deadline = time.monotonic() + TEXT_LIMIT_S
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(max(0.0, deadline - time.monotonic()))
-    return dict(out)  # a thread that ends later does not change it
+        return None if any(one and text is None for one, text in zip(there, found)) else found  # None: a read failed
+    new = capture_bounded.read_each({device: partial(read, folder) for device, folder in folders.items()
+                                     if device not in known}, TEXT_LIMIT_S)
+    return {**{device: known[device] for device in folders if device in known},
+            **{device: found for device, found in new.items() if found is not None}}
 
 
 def _node_before(node: dict, nodes: list) -> dict | None:
@@ -277,7 +270,7 @@ def _sysfs_node(system, name: str) -> dict:
                 vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), texts=(None,) * 3, serial=None,
                 descriptors=usb_dir and system.read_bytes(f"{usb_dir}/descriptors") or b"", unit_serial=None, model=None, no_names=False, port_text=None, no_place=None, usb_unit=None)
     if usb_dir is not None:
-        node["usb_unit"] = f"{usb_dir}#{usb('devnum')}#{node['index']}"  # each plug-in gives a new `devnum`
+        node["usb_unit"] = f"{usb_dir}#{usb('devnum')}#{system.inode(usb_dir)}#{node['index']}"  # 4.3.1 step 9
         place, node["no_place"] = _usb_place(system, device)
         model = ":".join("none" if usb_id is None else f"{usb_id:04x}" for usb_id in (node["vendor_id"], node["product_id"]))
         node["port_text"] = f"v4l2:port:{model}:{_with_index(node, place or os.path.basename(device))}"

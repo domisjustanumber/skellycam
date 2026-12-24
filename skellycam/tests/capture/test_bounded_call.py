@@ -169,3 +169,16 @@ def test_the_media_foundation_wrapper_joins_the_mta_and_takes_a_limit():
     assert "APTTYPE 1" in process.stdout, process.stdout
     assert "HUNG hung a hang did not return in 0.2 s" in process.stdout, process.stdout
     assert "ABANDONED 1" in process.stdout, process.stdout
+
+
+def test_t_unx_231_one_read_of_several_that_waits_costs_only_itself():
+    """T-UNX-231: `read_each` gives each result that came in the limit. A call that waits, or that raises, is left out."""
+    from skellycam.core.camera.capture import bounded
+    free = threading.Event()
+    t0 = time.monotonic()
+    try:
+        found = bounded.read_each({"a": lambda: 1, "b": lambda: free.wait(20), "c": lambda: 1 / 0, "d": lambda: None}, 0.2)
+        assert found == {"a": 1, "d": None} and time.monotonic() - t0 < 5
+        assert bounded.read_each({}, 0.2) == {}
+    finally:
+        free.set()

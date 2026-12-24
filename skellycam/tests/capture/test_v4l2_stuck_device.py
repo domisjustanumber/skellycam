@@ -10,7 +10,6 @@ import time
 import pytest
 
 from skellycam.core.camera.capture.v4l2 import detect
-from skellycam.core.device_detection import usb_tree
 from skellycam.tests.capture.test_v4l2_hold import FIRST, SECOND, listed, opened, served  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_identity import Tree
 from skellycam.tests.capture.test_v4l2_model import C930E, COLOUR, THIRD, remembered, try_open  # noqa: F401 - a fixture
@@ -154,14 +153,21 @@ def test_t_unx_231_the_real_child_answers_with_the_other_cameras(caplog):
         camera.usb_unit: camera.usb_texts for camera in detect.scan(Tree(*PLACES)).cameras}})) == 3
 
 
-def test_t_unx_231_the_usb_tree_of_a_detection_reads_no_name(tmp_path, monkeypatch):
-    """T-UNX-231: the detection takes only the controller and the port from the tree. The USB tree of the page has names."""
-    device = tmp_path / "3-1"
-    device.mkdir()
-    for name, text in (("product", "Camera"), ("idVendor", "046d"), ("idProduct", "0843"), ("bDeviceClass", "ef")):
-        (device / name).write_text(text)
-    read, seen = usb_tree._read, []
-    monkeypatch.setattr(usb_tree, "_read", lambda path: seen.append(path.name) or read(path))
-    assert usb_tree._linux_device(device, 1, {}, {}, False, 1).name == "USB device 046d:0843"
-    assert not {"product", "manufacturer", "serial"} & set(seen)
-    assert usb_tree._linux_device(device, 1, {}, {}, True, 1).name == "Camera"
+async def test_t_unx_231_another_camera_with_the_same_devnum_is_read_again(remembered):  # noqa: F811
+    """T-UNX-231: a dock with its own controller comes back, and its bus and the device numbers start again. Another C922
+    is in the socket: the folder and the `devnum` are the same, the inode number of the folder is not. It has its own
+    serial and its own ID, and the hold of the first one does not stop its read."""
+    remembered.system = Tree((FIRST, C922))
+    first, = await listed(remembered)
+    remembered.manager.hold_hung({first})
+    remembered.system = Tree((FIRST, dict(C922, serial="B5678EFG")))
+    remembered.system.plug(remembered.system.cameras[0], FIRST, inode=2)
+    second, = await listed(remembered)
+    assert second != first and "video0" in opened(remembered.system)
+
+
+def test_t_unx_231_the_inode_number_of_a_folder(tmp_path):
+    """T-UNX-231: the real system gives the number of the folder, and None for a folder that is gone."""
+    from skellycam.core.camera.capture.v4l2.device import V4L2System
+    inode = V4L2System.inode
+    assert inode(None, str(tmp_path)) == tmp_path.stat().st_ino and inode(None, str(tmp_path / "gone")) is None

@@ -193,6 +193,7 @@ class FakeV4L2System:
         self.files: dict[str, str] = {}
         self.links: dict[str, str] = {}
         self.blobs: dict[str, bytes] = {}  # the binary files of sysfs
+        self.inodes: dict[str, int] = {}  # sysfs folder -> its inode number, other than 1
         self.cameras = list(cameras)
         self.nodes: dict[str, _Node] = {}
         self.handles: dict[int, _Node] = {}
@@ -475,6 +476,9 @@ class FakeV4L2System:
     def read_text(self, path: str) -> str | None:
         text = self.files.get(path)
         return text.strip() if text is not None else None
+
+    def inode(self, path: str) -> int | None:
+        return self.inodes.get(path, 1)
 
     def read_bytes(self, path: str) -> bytes | None:
         return self.blobs.get(path)

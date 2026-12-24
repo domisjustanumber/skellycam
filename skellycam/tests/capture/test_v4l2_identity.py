@@ -28,13 +28,14 @@ class Tree(FakeV4L2System):
         for camera, (folder, _) in zip(cameras, places):
             self.plug(camera, folder)
 
-    def plug(self, camera, folder, devnum="5"):
+    def plug(self, camera, folder, devnum="5", inode=1):
         device = f"/sys/devices/{folder}"
         usb_dir, _, _ = device.rpartition("/")
         for number in (camera.number, camera.number + 1):
             self.links[f"/sys/class/video4linux/video{number}/device"] = device
         self.files.update({f"{usb_dir}/idVendor": camera.vendor, f"{usb_dir}/idProduct": camera.product,
                            f"{usb_dir}/devnum": devnum})
+        self.inodes[usb_dir] = inode
         self.add_texts(camera, usb_dir)
         parts = device.split("/")
         root = next((n for n, part in enumerate(parts) if part.startswith("usb")), None)
