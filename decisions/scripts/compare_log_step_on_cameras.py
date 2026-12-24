@@ -26,10 +26,7 @@ PASS = np.dtype([("n", "<u4"), ("end", "<i8"), *((step, "<i4") for step in STEPS
 def log_steps_ms(path: Path) -> np.ndarray:
     data = path.read_bytes()
     passes = np.frombuffer(data[:len(data) // PASS.itemsize * PASS.itemsize], PASS)
-    if not len(passes):
-        return np.zeros(1)
-    per_ms = 1e6 if np.median(passes["total"]) > 1e5 else 1e3  # ns or us: a slow pass takes 10 ms or more
-    return passes["log"] / per_ms
+    return passes["log"] / 1e3 if len(passes) else np.zeros(1)  # `PASS_ROW` of fast_run.py: microseconds
 
 
 def main(folders: list[str]) -> None:

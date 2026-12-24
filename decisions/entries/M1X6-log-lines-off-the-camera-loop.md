@@ -40,7 +40,8 @@ The rules in full are in [`specs/windows-capture.md`](../../specs/windows-captur
 ## Evidence
 
 **Measured with real cameras, the cause** (Linux, four cameras at 1080p and 120 fps, 2026-12-24, with the code before this change). The tool is
-`skellycam/tests/capture/fast_run.py` of the branch `dom/hub-corrupt-run`; this branch does not have it.
+[`fast_run.py`](../../skellycam/tests/capture/fast_run.py) of
+[ADR-Y9XC](Y9XC-the-long-fast-runs.md).
 
 - In one take, the step `log` of the loop took 92.5 ms and 52.8 ms in one camera, and 22.7 ms in another. Each camera skipped 13
   images in that take. The standard output went to a file on the disk that also took the video. The log files were in memory.
