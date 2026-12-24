@@ -27,7 +27,11 @@ The rules in full are in [`specs/windows-capture.md`](../../specs/windows-captur
 
 ## Consequences
 
-- Lines can be lost: at a native crash or a kill, and when the 1.0 s runs out. On a busy disk that can be seconds of lines.
+- Lines can be lost: at a native crash or a kill, and when the 1.0 s runs out. On a busy disk that can be seconds of lines. No line
+  tells of the loss. The main process logs the exit code only when it is not 0 and no close of the camera runs.
+- One stuck handler stops all three. A console that stopped for good loses each line after the one that it holds, also in the log
+  file and in the log panel. A log thread of its own for the console is a later step
+  ([`specs/windows-capture.md`](../../specs/windows-capture.md) 23.3).
 - In the log panel, `msg` is the finished text and a traceback is only in `exc_text`. A log call with arguments that do not fit
   gives a normal line, not an error on stderr.
 - The end uses the private call `multiprocessing.util._exit_function()`. Check it at each change of the Python version.

@@ -371,11 +371,13 @@ more for one line, and a console can stop for good (a full pipe, or a person who
 6. After item 5d, a line of any thread goes nowhere and does not wait. The handlers never go back to the other threads.
 7. At a hang (6.6), the process waits at most 1.0 s for the log thread, then ends hard. A second thread that also ends the
    process waits for the same end.
-8. Lines that wait are lost in two cases. The main process logs the exit code in each case.
+8. Lines that wait are lost in two cases. No line tells of the loss (23.3). The main process logs the exit code only when it
+   is not 0 and no close of the camera runs.
    - The process ends with no Python code: a native crash, or a kill. That is a few milliseconds of lines, and seconds of
      lines on a busy disk.
    - The deadline of item 5 or the 1.0 s of item 7 runs out. A close of a V4L2 camera writes 11 or 12 lines. At 100 ms for
-     each line, the last ones can be lost.
+     each line, the last ones can be lost. A console that stopped for good loses each line after the one that it holds, also
+     in the log file and in the log panel (23.3).
 
 ## 5. The shared loop
 
@@ -606,7 +608,7 @@ The camera is never opened by its index [D12].
   ends itself with `os._exit` and a non-zero exit code [D10, proto bounded.py] [agent 16]. It does not
   call `MFShutdown` or `CoUninitialize`. It does not run the finalisation of the interpreter. Between the report and the
   end, it waits at most 1.0 s for its log lines (4.5 item 7) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md).
-- On a hang during a recording, the camera process reports, then ends at once. The main process
+- On a hang during a recording, the camera process reports, then ends as above. The main process
   completes its files after the process has ended ([`recorder.md`](recorder.md) 7.4) [R4, M5]. (Changed on 2026-11-20: the
   interim rule U12 is removed.)
 - After the start-up, each control call runs on the control thread (4.3) [U16]. While it hangs, the
@@ -1206,7 +1208,7 @@ records its diagnostics, is marked, and is never revived (Kiyo Pro wedge rule) [
 The camera process of a camera that fails at start reports the failure, closes the camera and ends.
 The process of a camera that dies while no recording runs reports, closes the source with the bounded
 steps of 6.9 and ends. During a recording, it first writes placeholders to the end of the recording
-and ends its camera writer ([`recorder.md`](recorder.md) 7.3) [D38, M1]. After a hang, the process ends at once [R4]. "Apply again" starts a new camera process [agent 22].
+and ends its camera writer ([`recorder.md`](recorder.md) 7.3) [D38, M1]. After a hang, the process ends with no close, at most 1.0 s after its report (4.5 item 7) [R4]. "Apply again" starts a new camera process [agent 22].
 
 A camera that dies while no recording runs is treated as a `failed` camera [U6].
 
@@ -4885,5 +4887,11 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
   simulation gave 8 changes in 60 s, and the log gets one line for each "on".
 - **A healthy camera at 30 fps can stop** (10.3) [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md): one lost frame in each of three windows in a row is enough.
   The estimate is one false stop in some thousands of hours of one camera.
+- **One stuck log handler stops all three** (4.5) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). The log thread writes the log file, the log queue of
+  the app and the console one after the other. While a console is stuck, for example because a person selects text in it, no
+  later line gets to the log file or the log panel, also no error. When the console is still stuck at the end of the process,
+  these lines are lost. A log thread of its own for the console removes this. It is a later step.
+- **Lost log lines at the end of a camera process leave no sign** (4.5 item 8) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). The count of the lines
+  left out covers only a full queue. The main process does not know how many lines waited when the 1.0 s ran out.
 - **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera
   on the bus can become slow too.

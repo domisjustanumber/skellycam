@@ -885,8 +885,8 @@ fake-layer tests run on Windows, Linux and macOS, as the parity ruling asks [U].
      process reads it from `CameraGroupIPC.diagnostics_subscription` by `CameraGroup._take_diagnostics`
      in the watch thread (`_watch_workers`). Thus no diagnostics message goes into `finished`
      [ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md). The main process reads this topic also during the close of
-     the group, and a camera process waits at most 1 s for its close dict to reach the pipe; then it exits
-     anyway. A closed group keeps its last dicts in `CameraGroupManager.diagnostics()`. A failure that
+     the group, and a camera process waits at most 0.8 s for its close dict to reach the pipe. Then its log lines get the
+     rest of the 1.0 s ([W 4.5] item 5) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md), and it exits anyway. A closed group keeps its last dicts in `CameraGroupManager.diagnostics()`. A failure that
      the main process sets (the stall watch, `_mark_ended`, a disk stall, `_give_up`) also sets
      `fail_code` in the dict that it keeps. "Apply again" clears the counter subset of the status.
    - The pickled message is at most 32 KiB. The largest dict (about 150 keys, 64 `frame_log` rows and
