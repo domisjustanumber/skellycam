@@ -1,6 +1,11 @@
 # V39H — The start text of a camera that the USB bus refused follows its code
 
-**Status:** accepted, 2026-12-24 (user, Q86: "Q83-86 yes"; the supervisor asked the question and relayed the answer).
+**Status:** absorbed into [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api),
+[`specs/camera-requests.md#18c-the-live-view-of-2026-12-18`](../../specs/camera-requests.md#18c-the-live-view-of-2026-12-18),
+[`specs/camera-requests.md#91-not-built`](../../specs/camera-requests.md#91-not-built),
+[`specs/unix-capture.md#432-open`](../../specs/unix-capture.md#432-open),
+[`specs/unix-capture.md#4131-linux-q786`](../../specs/unix-capture.md#4131-linux-q786),
+2026-12-24 (commit to dom/linux-ui-texts; was accepted, 2026-12-24 (user, Q86: "Q83-86 yes"; the supervisor asked the question and relayed the answer)).
 
 ## Decision
 
