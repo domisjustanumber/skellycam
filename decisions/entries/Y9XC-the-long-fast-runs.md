@@ -32,6 +32,9 @@
 12. In each run the test times the steps of the camera loop in the camera process, also with no clock data. The log line about dropped
     images is a step of its own. Each image that took too long gets one row. The product does not change.
 13. The runs have no preview consumer, as the 30 minutes of T-UNX-170 (N4). So they say nothing about the cost of a preview.
+14. When the checks of a long run fail after its line `take`, the call `judge` of `fast_run.py` does them again from the files and
+   the lines of the run. Each line of this result names the facts that are not from the live run. The recording goes only with a
+   second call, `delete`.
 
 ## Reason
 

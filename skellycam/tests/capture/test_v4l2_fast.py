@@ -161,7 +161,7 @@ def write(path, *entries):
 
 
 def trial(step="T1", **changes):
-    return dict(kind="trial", part=step, **{**dict(mb_s=20.0, cameras=[GLOBAL, MAIN, SECOND, OV], lost=0, clock=True, disk_mb_s=900), **changes})
+    return dict(kind="trial", part=step, **{**dict(mb_s=20.0, cameras=[GLOBAL, MAIN, SECOND, OV], lost=0, clock=True, disk_mb_s=917.6), **changes})
 
 
 def test_t_unx_222_the_cameras_of_each_step(tmp_path):
@@ -207,6 +207,8 @@ def test_t_unx_222_when_a_step_does_not_start(monkeypatch, tmp_path):
     assert checked(tmp_path, "F1")[1]["parts"] == 1
     facts = checked(tmp_path, "F1", free=84e9)[1]
     assert (facts["parts"], facts["seconds"]) == (2, round(59e9 / 69e6)), "under 15 min, the run has two parts, each with its delete"
+    assert {key: type(facts[key]) for key in ("seconds", "parts", "mb_s", "disk_mb_s")} == dict(
+        seconds=float, parts=int, mb_s=float, disk_mb_s=float), "F1 of 2026-12-24 had an int, and its checks refused it"
     refused("F1", "only 2 x 7 minutes. Ask the user", free=54e9)
     refused("F2", "the disk writes 100 MB/s")
     monkeypatch.setattr(fast_run, "package_temperature", lambda: None)
@@ -557,9 +559,10 @@ def test_t_unx_223_the_speed_of_the_disk_leaves_no_file(tmp_path):
 
 # ----- T-UNX-224: the steps through the app, on the fake -----
 
-def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="process", name="r.jsonl", **options):
+def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="process", name="r.jsonl", seconds=2.0, parts=1, **options):
     """(the problems, the lines of the results, the factory) of one step on the fake. `workers="thread"` only for a test that reaches
-    into the fake: four fake cameras in one process keep no steady rate, and the product then refuses some of them at their start."""
+    into the fake: four fake cameras in one process keep no steady rate, and the product then refuses some of them at their start.
+    `seconds` and `parts` set the limits of `check_step`, so the run takes each value as the check makes it."""
     if workers == "thread":
         monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
     monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)
@@ -567,7 +570,10 @@ def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="pr
     factory, results = factory or FastFactory(), tmp_path / name
     files = Files(results, paths_of_step(results, step)[0], TEST)
     factory.hub.calls.clear()
-    found, facts = checked(tmp_path, step, factory.hub, name=name)
+    with monkeypatch.context() as short:
+        for limit, value in (("TRIAL_S", seconds), ("LONG_S", seconds), ("LEAST_S", seconds + parts - 1)):
+            short.setattr(fast_run, limit, value)
+        found, facts = checked(tmp_path, step, factory.hub, name=name)
     ours = {camera.camera_id for camera in found.cameras}
     factory.infos = [info.model_copy(update=dict(modes_read=info.camera_id in ours)) for info in factory.infos]
     with v4l2_app(monkeypatch, factory, workers=workers) as app:
@@ -583,8 +589,8 @@ def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="pr
             if on_run is not None:
                 on_run(run)
         problems = fast_run.run_step(app, factory.hub, found, facts, files, step, on_run=started, kernel=lambda since: [], **{**dict(
-            seconds=2.0, settle_s=0.5, sample_s=0.3, tick_s=0.1, gap_s=0.0, limit_s=20.0, free_s=0.5, free=lambda folder: 112e9,
-            temperature=lambda: 50.0, zones=lambda: [], disk=lambda folder: 900), **options})
+            settle_s=0.5, sample_s=0.3, tick_s=0.1, gap_s=0.0, limit_s=20.0, free_s=0.5, free=lambda folder: 112e9,
+            temperature=lambda: 50.0, zones=lambda: [], disk=lambda folder: 900.0), **options})
     assert not any(node.streaming for node in factory.hub.nodes.values()) and factory.hub.handles == {}, "a node is open"
     return problems, read(results), factory
 
@@ -843,9 +849,14 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path, last):
             threading.Timer(1.0, lambda: write(others, dict(part="F5A", kind=last))).start()
             return real(folder)
         run.app.record_start = start
-        answer(mine, "ready", others, dict(part="F5A", kind="recording", number=1, parts=1, seconds=25.0))
-    write(others, trial("T5A"), dict(part="F5A", kind="ready", number=1))
+        answer(mine, "ready", others, dict(part="F5A", kind="recording", number=1, parts=facts["parts"], seconds=facts["seconds"]))
+    write(others, trial("T5A"))
     write(mine, trial("T5B", cameras=[GLOBAL]))
+    with monkeypatch.context() as short:
+        short.setattr(fast_run, "LONG_S", 25.0)
+        short.setattr(fast_run, "LEAST_S", 25.0)
+        facts = checked(tmp_path, "F5A")[1]  # the values of its line, as its own check makes them
+    write(others, dict(part="F5A", kind="ready", number=1))
     _, lines, _ = dry_fast(monkeypatch, tmp_path, "F5B", workers="thread", on_run=other_app, name=mine.name, seconds=60.0)
     fast, = kinds(lines, "fast take")
     assert fast["seconds"] < 10 and any("the other app ended first" in text for text in fast["reasons"]), fast
@@ -987,10 +998,89 @@ def test_t_unx_224_a_black_image_stays_and_the_recording_goes(monkeypatch, tmp_p
     assert [night_run.is_black(path.read_bytes()) for path in kept] == [True] * count + [False] * 2 * count
 
 
+def broken_checks(monkeypatch, calls):
+    """The checks of the run fail as those of F1 did, after the line `take`. `calls`: what each call of `reasons_of` got."""
+    def reasons(*arguments):
+        calls.append(arguments)
+        raise TypeError("asked_s is an int")
+    monkeypatch.setattr(fast_run, "reasons_of", reasons)
+
+
+@pytest.mark.capture_timing
+def test_t_unx_224_a_long_run_goes_through_its_checks(monkeypatch, tmp_path):
+    """With the length that `check_step` gives: F1 of 2026-12-24 recorded for 30 min, and then its checks failed on this value."""
+    write(tmp_path / "r.jsonl", trial("T2"))
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
+    assert not any("the checks failed" in text for text in problems), problems
+    fast, = kinds(lines, "fast take")
+    whole, = kinds(lines, "long run")
+    assert (whole["parts"], whole["of"], whole["ran_s"]) == (1, 1, [fast["seconds"]]) and whole["reliable"] is fast["reliable"], whole
+    assert kinds(lines, "deleted") and folders(tmp_path) == [] and "judged" not in fast
+
+
+@pytest.mark.capture_timing
+def test_t_unx_224_a_recording_is_judged_later(monkeypatch, tmp_path):
+    results, live, later, real = tmp_path / "r.jsonl", [], [], fast_run.reasons_of
+    write(results, trial("T2"))
+    with monkeypatch.context() as broken:
+        broken_checks(broken, live)
+        problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
+    assert any("the checks failed" in text for text in problems) and not kinds(lines, "fast take"), problems
+    folder, = folders(tmp_path)
+    before = {path: path.stat().st_mtime_ns for path in (tmp_path / folder).rglob("*")}
+    with pytest.raises(Refused, match="is not judged"):
+        fast_run.delete(results, folder)
+    monkeypatch.setattr(fast_run, "reasons_of", lambda *arguments: later.append(arguments) or real(*arguments))
+    fast_run.judge(results, folder)
+    assert {path: path.stat().st_mtime_ns for path in (tmp_path / folder).rglob("*")} == before, "the judging changed the recording"
+    # the same facts as in the run, and so the same verdict. Only the memory and the heat come from the log lines
+    (facts, steps, asked, ran, _, *more), = live
+    (facts_, steps_, asked_, ran_, _, *more_), = later
+    assert (facts_, steps_, asked_, more_) == (facts, steps, asked, more) and ran_ == pytest.approx(ran, abs=0.06)
+    new = read(results)[len(lines):]
+    assert [line["kind"] for line in new] == ["take", "fast take", "long run", "judged"] and all(line["judged"] for line in new), new
+    take, = kinds(lines, "take")
+    assert new[0]["cameras"] == take["cameras"] and new[0]["player"] == take["player"]
+    assert new[1]["heat_c"] == [50.0, 50.0, 50.0] and new[1]["cpu"] and new[1]["core"] and new[1]["reliable"] is not bool(new[1]["reasons"])
+    assert (new[2]["parts"], new[2]["of"], new[2]["reliable"]) == (1, 1, new[1]["reliable"])
+    assert "judged later" in fast_run.markdown(results)
+    assert checked(tmp_path, "F2"), "the lines of the judging lock the next step"
+    (tmp_path / "F2-1-other").mkdir()
+    fast_run.delete(results, folder)
+    assert folders(tmp_path) == ["F2-1-other"] and kinds(read(results), "deleted")[0]["folder"] == folder
+    assert list((tmp_path / "kept" / folder).rglob("*.csv")), "the timing files stay"
+
+
+@pytest.mark.capture_timing
+def test_t_unx_224_what_cannot_be_judged(monkeypatch, tmp_path):
+    results = tmp_path / "r.jsonl"
+    write(results, trial("T2"))
+    with monkeypatch.context() as broken:
+        broken_checks(broken, [])
+        _, lines, _ = dry_fast(monkeypatch, tmp_path, "F2")
+    folder, = folders(tmp_path)
+    for name in ("F2-1-other", f"../{tmp_path.name}/{folder}"):
+        with pytest.raises(Refused, match="is no recording of a long run"):
+            fast_run.judge(results, name)
+    for kind, text in (("take", "has no line 'take'"), ("end", "has no line 'end'")):
+        cut = tmp_path / f"no-{kind}.jsonl"
+        cut.write_text("".join(json.dumps(line) + "\n" for line in lines if line["kind"] != kind))
+        with pytest.raises(Refused, match=text):
+            fast_run.judge(cut, folder)
+    with hub_run.only_run(Files(results, test=TEST)), pytest.raises(Refused, match="another run"):
+        fast_run.judge(results, folder)
+    # a fault that a person must see: the second call deletes nothing
+    monkeypatch.setattr(night_run, "player_reads", lambda place: dict(error="broken"))
+    fast_run.judge(results, folder)
+    with pytest.raises(Refused, match="a person must look"):
+        fast_run.delete(results, folder)
+    assert folders(tmp_path) == [folder] and len(list((tmp_path / folder).rglob("*.mkv"))) == 4
+
+
 @pytest.mark.capture_timing
 def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatch, tmp_path):
     write(tmp_path / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0, parts=2)
     assert [take["number"] for take in kinds(lines, "fast take")] == [1, 2] and len(kinds(lines, "deleted")) == 2, problems
     order = [line["kind"] for line in lines if line["kind"] in ("recording", "deleted")]
     assert order == ["recording", "deleted", "recording", "deleted"], "the first part must go before the second one"
@@ -1000,7 +1090,7 @@ def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatc
     monkeypatch.setattr(night_run, "player_reads", lambda folder: dict(error="broken"))
     (tmp_path / "two").mkdir()
     write(tmp_path / "two" / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", seconds=1.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", seconds=1.0, parts=2)
     assert len(kinds(lines, "recording")) == 1 and "part 2 did not start, because part 1 did not end well" in problems, problems
     whole, = kinds(lines, "long run")
     assert whole["reliable"] is False and (whole["parts"], whole["of"]) == (1, 2)
@@ -1022,7 +1112,7 @@ def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_pat
         with monkeypatch.context() as pressed:
             pressed.setattr(night_run, "player_reads", press)
             with pytest.raises(EndedByPerson):
-                dry_fast(monkeypatch, folder, "F2")
+                dry_fast(monkeypatch, folder, "F2", parts=2)
         lines = read(folder / "r.jsonl")
         assert kinds(lines, "ended by a person") and not kinds(lines, "stopped") and len(folders(folder)) == 1, lines
         assert len(kinds(lines, "deleted")) == part - 1 and checked(folder, "T3"), "a person who ends the checks does not lock the session"

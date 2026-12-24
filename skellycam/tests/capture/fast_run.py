@@ -50,13 +50,15 @@ deleted, but not when a check failed that is not in `RESULTS`: then a person mus
 
     uv run python -m skellycam.tests.capture.fast_run <results>.jsonl
 
-prints the summary as Markdown.
+prints the summary as Markdown. When the checks of a long run failed after its line `take`, `judge <folder>` behind this command does
+the checks again from the files and the lines of the run, and deletes nothing. `delete <folder>` then deletes a recording that can go.
 """
 
 import filecmp
 import json
 import os
 import queue
+import re
 import shutil
 import statistics
 import struct
@@ -67,6 +69,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 from skellycam.core.camera.capture.camera_loop import CameraLoop
 from skellycam.core.camera.capture.modes import same_rate_class
@@ -74,8 +77,8 @@ from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.tests.capture.camera_guard import Refused, port_and_id
 from skellycam.tests.capture.hub_corrupt_run import MAIN, name_of, paths_of_step
 from skellycam.tests.capture.hub_run import (
-    EndedByPerson, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _reserved_mbit_s, _utc, refuse_after_a_stop, refuse_when_in_use,
-    run_part)
+    EndedByPerson, Files, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _reserved_mbit_s, _utc, only_run, refuse_after_a_stop,
+    refuse_when_in_use, run_part)
 from skellycam.tests.capture.night_run import (
     GB, KEEP_GB, MB, MEMORY_LIMIT_MB, SECOND, NightRun, Step, StepEnds, entries_of, memory_change, memory_mb, out_of_the_night,
     package_temperature, zones_near_a_trip)
@@ -204,7 +207,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
             raise Refused(f"step {step} needs a good trial of the other app, in {peer.name}")
         mb_s = trial["mb_s"] + (beside["mb_s"] if beside else 0)
         labels = [label for label in labels if label in trial["cameras"]]
-        facts |= dict(seconds=round(length_of(mb_s, free_gb)), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
+        facts |= dict(seconds=float(round(length_of(mb_s, free_gb))), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if facts["seconds"] < LEAST_S:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
@@ -939,7 +942,7 @@ class FastRun(NightRun):
         live = {label: self.app.status(self.by_label[label].camera_id) for label in names}
         after = self._lost(names, new_counts=True)
         self.take = dict(names=names, states=states, warned=warned, samples=samples, seconds=seconds, answer=response.json()[0], live=live,
-                         cpu=cpu, heat=heat, start=self.start, asked=self.seconds, ended_by=ended_by,
+                         cpu=[(statistics.mean(cores), max(cores)) for cores in cpu], heat=heat, start=self.start, asked=self.seconds, ended_by=ended_by,
                          lost={label: None if None in (lost[label], after[label]) else after[label] - lost[label] for label in names})
         self.files.record(part=self.part, kind="recorded")
         if self.peer is not None:
@@ -1022,12 +1025,15 @@ class FastRun(NightRun):
                           losses={label: {key: one[key] for key in (
                               "lost", "rate", "not_in_a_row", "explained", "unexplained", "stalls", "images")}
                                   for label, one in facts.items()}, clock=clock, heat_c=spread(take["heat"]),
-                          cpu=spread([statistics.mean(cores) for cores in take["cpu"]]), core=spread([max(cores) for cores in take["cpu"]]),
+                          cpu=spread([mean for mean, _ in take["cpu"]]), core=spread([most for _, most in take["cpu"]]),
                           image_kb={label: round(sizes[label] / 1000 / one["rows"], 1) for label, one in facts.items() if one["rows"]})
         unexpected = [text for text in self.problems[before:] if not any(known in text for known in RESULTS)]
         if unexpected:
             self.files.log(f"the recording {self.folder.name} stays, because of: {'; '.join(unexpected)}")
-            return
+        else:
+            self._copy_and_delete()
+
+    def _copy_and_delete(self) -> None:
         names = keep_the_timing(self.folder, self._place())
         sync_all(self._place())  # also the clock data, which is there only
         self.files.log(f"the copies of {len(names)} files are equal; delete the recording {self.folder.name}")
@@ -1042,6 +1048,117 @@ def run_step(app, system, found: HubSet, facts: dict, files, step: str, **option
     return run_part(app, system, found, files, step, make=partial(
         FastRun, buffers=buffers, facts=facts, folder=files.results.parent / step, kept=files.results.parent / "kept",
         peer=peer_of(files.results, step)), **options)
+
+
+# ----- the same checks later, for a long recording that stayed because its checks failed -----
+
+# the state lines are `_state_line`
+NOT_LIVE = ("the heat and the CPU are of the log lines of each 10 s, the CPU in whole %",
+            "the memory is the sum of all processes in whole MB, from the same lines",
+            "the images that the driver lost are counted from the first of these lines to the close",
+            "the states, the warnings, the counts of the stop answer, the controls and the USB reservation are those of the line `take` of the run")
+STATE = re.compile(r"(\S+) recording: (\d+) s, (\S+) C, CPU (\d+) % \(most (\d+)\), (\d+) MB, [^;]*; (.*)")
+LIVE_PROBLEMS = ("the recording ended after", "the other app")  # these are not found again in the files
+
+
+class JudgedFiles(Files):
+    """Each line has the facts that are not from the live run."""
+
+    def record(self, **data) -> None:
+        super().record(**data, judged=NOT_LIVE)
+
+
+class JudgedRun(FastRun):
+    """The run of one long recording, from its files and its lines. It has no app, opens no node and deletes nothing."""
+
+    def __init__(self, results: Path, name: str):
+        entries, folder = entries_of(results), Path(results).parent / name
+        at = next((number for number, entry in enumerate(entries) if entry.get("kind") == "recording" and entry["folder"] == name
+                   and entry["part"][0] == "F"), None)
+        if at is None or folder.is_symlink() or not folder.is_dir():
+            raise Refused(f"{name} is no recording of a long run in {Path(results).name}")
+        recording, part = entries[at], entries[at]["part"]
+
+        def line(kind, among):
+            found = next((entry for entry in among if entry.get("kind") == kind and entry["part"] == part), None)
+            if found is None:
+                raise Refused(f"the run of {name} has no line {kind!r}: it cannot be judged")
+            return found
+        after, before = entries[at + 1:], entries[at::-1]
+        end, take, step, asked = line("end", after), line("take", after), line("step", before), line("request", before)
+        if take["folder"] != name:
+            raise Refused(f"the run of {name} has no line 'take' for it: it cannot be judged")
+        cameras, configs = self._cameras_of(folder, recording["cameras"])
+        files = JudgedFiles(results, paths_of_step(results, part)[0], TEST)
+        files.names = {camera.camera_id: camera.label for camera in cameras}
+        super().__init__(SimpleNamespace(manager=SimpleNamespace(source_factory=None)), None, cameras, files, part,
+                         buffers=paths_of_step(results, part)[1], folder=folder, kept=Path(results).parent / "kept",
+                         facts=dict(seconds=float(recording["seconds"]), parts=recording["parts"], clock=step["clock"]))
+        self.configs, self.wanted = configs, list(line("cameras", before)["cameras"])
+        self.made, self.number, self.start, self.mark, self.clean = [folder], recording["number"], asked["start"], 0, False
+        self.problems = [text for text in end["problems"] if text.startswith(LIVE_PROBLEMS)]
+        self.takes = [(entry["seconds"], entry["reliable"]) for entry in entries[entries.index(step):at] if entry.get("kind") == "fast take"]
+        facts, states = take["cameras"], self._states(recording["utc"], take["utc"])
+        ids = {camera.camera_id: camera.label for camera in cameras}
+        self.closing = SimpleNamespace(diagnostics=lambda camera_id: facts[ids[camera_id]]), set()
+        self.take = dict(
+            names=recording["cameras"], states={label: set(one["states"]) for label, one in facts.items()},
+            warned={label for label, one in facts.items() if one["warning"]},
+            samples=[(state["s"], {"all": state["mb"]}) for state in states], seconds=take["seconds"], start=self.start, asked=self.seconds,
+            answer=dict(corrupt_images=[dict(camera_id=camera_id, count=facts[label]["corrupt_in_the_answer"]) for camera_id, label in ids.items()]),
+            live={label: dict(replaced_count=one["replaced"], measured_fps=one["fps"]) for label, one in facts.items()},
+            cpu=[state["cpu"] for state in states], heat=[state["heat"] for state in states],
+            ended_by=next((text for text in self.problems if text.startswith(LIVE_PROBLEMS[0])), None),
+            lost={label: one["sequence_lost"] - states[0]["lost"][label] for label, one in facts.items()})
+
+    @staticmethod
+    def _cameras_of(folder: Path, labels: list) -> tuple[list, dict]:
+        """(the cameras, their configs) from the file `take_info.json` of the recording."""
+        found = json.loads((folder / "take" / "take_info.json").read_text(encoding="utf-8"))["camera_configs"]
+        cameras, configs = [], {}
+        for label in labels:
+            usb_id, name, port, speed = PLACES[label]
+            (key, one), = [(key, one) for key, one in found.items() if usb_id == f"{one['device']['vendor_id']}:{one['device']['product_id']}"
+                           and name in (None, one["device"]["os_name"].split(":")[0].strip())]
+            asked = one["requested"]
+            cameras.append(SimpleNamespace(label=label, camera_id=key[:4], usb_id=usb_id, port=port, usb3=speed >= 5000))
+            configs[label] = SimpleNamespace(camera_index=one["device"]["os_index"], framerate=float(asked["framerate"]),
+                                             resolution=SimpleNamespace(width=asked["width"], height=asked["height"]))
+        return cameras, configs
+
+    def _states(self, since: str, until: str) -> list[dict]:
+        """The state lines of this recording."""
+        found = [match for match in map(STATE.fullmatch, self.files.log_path.read_text(encoding="utf-8").splitlines())
+                 if match and since <= match[1] <= until]
+        if not found:
+            raise Refused("the log has no state line of this recording: it cannot be judged")
+        return [dict(s=float(match[2]), heat=None if match[3] == "None" else float(match[3]), cpu=(float(match[4]), float(match[5])),
+                     mb=float(match[6]), lost={text.split(" ")[0]: int(re.search(r"lost (\d+)", text)[1]) for text in match[7].split("; ")})
+                for match in found]
+
+    def _copy_and_delete(self) -> None:
+        self.clean = True
+        self.files.log(f"the recording {self.folder.name} stays until the call `delete`")
+
+
+def judge(results: Path, name: str) -> None:
+    """Write the lines `take`, `fast take` and `long run` of the recording `name`, and the line `judged`."""
+    with only_run(Files(results, test=TEST)):
+        run = JudgedRun(results, name)
+        run.files.log(f"judge {name} from its files")
+        run._after()
+        run.files.record(part=run.part, kind="judged", folder=name, problems=run.problems, can_go=run.clean)
+
+
+def delete(results: Path, name: str) -> None:
+    """Keep the timing files of a recording that `judge` found good to go, as after a run, and delete it."""
+    with only_run(Files(results, test=TEST)):
+        last = next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "judged" and entry["folder"] == name), None)
+        if last is None:
+            raise Refused(f"{name} is not judged")
+        if not last["can_go"]:
+            raise Refused(f"{name} stays: a person must look at it first: {last['problems']}")
+        FastRun._copy_and_delete(JudgedRun(results, name))
 
 
 # ----- the summary -----
@@ -1072,6 +1189,8 @@ def markdown(results: Path) -> str:
             out.append(f"- {part}{of}: {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE: ' + '; '.join(entry['reasons'])}. "
                        f"{entry['seconds']:.0f} s, {entry['mb_s']} MB/s; [least, mean, most] heat {entry['heat_c']} C, CPU {entry['cpu']} %, "
                        f"busiest core {entry['core']} %")
+            if "judged" in entry:
+                out.append(f"  - judged later from its files, so: {'; '.join(entry['judged'])}")
             if "passes" not in entry:  # the trials of 2026-12-24, in the same file as the long runs
                 continue
             out.append("  - the longest time between two images, [s, ms], and the limit in ms: " + ", ".join(
@@ -1089,10 +1208,16 @@ def markdown(results: Path) -> str:
             out.append(f"- {part}, not started: {entry['cameras']}; left out: {entry.get('for_good')}")
         elif kind in ("stopped", "refused", "ended by a person"):
             out.append(f"- {part} {kind}: {entry['reason']}")
+        elif kind == "judged":
+            out.append(f"- {part}, {entry['folder']} judged later: it {'can go' if entry['can_go'] else 'stays'}. "
+                       f"Problems: {'; '.join(entry['problems']) or 'none'}")
         elif kind == "end":
             out.append(f"- {part}: ended after {entry['seconds']:.0f} s. Problems: {'; '.join(entry['problems']) or 'none'}")
     return "\n".join(out)
 
 
 if __name__ == "__main__":
-    print(markdown(Path(sys.argv[1])))
+    results_, *call = sys.argv[1:]
+    if call:
+        {"judge": judge, "delete": delete}[call[0]](Path(results_), call[1])
+    print(markdown(Path(results_)))
