@@ -1,4 +1,4 @@
-"""T-UNX-154 and T-UNX-155 (specs/unix-capture.md): the V4L2 source at a quick close of the app during a camera check
+"""T-UNX-155 and T-UNX-156 (specs/unix-capture.md): the V4L2 source at a quick close of the app during a camera check
 (specs/certify.md 9.3.2 rule 4). On the V4L2 fake: no test opens a real camera.
 """
 
@@ -39,8 +39,8 @@ class _Ipc(SimpleNamespace):
 
 
 @pytest.mark.parametrize("stop", ["kill flag", "group flag", "camera flag", "no heartbeat"])
-def test_t_unx_154_a_stop_in_the_start_opens_no_node(monkeypatch, stop):
-    """T-UNX-154 (certify.md 9.3.2 rule 4): the stop comes while the loop makes its source. The source then sends no call
+def test_t_unx_156_a_stop_in_the_start_opens_no_node(monkeypatch, stop):
+    """T-UNX-156 (certify.md 9.3.2 rule 4): the stop comes while the loop makes its source. The source then sends no call
     to a node, also not in its close."""
     factory = V4L2AppFactory()
     system = factory.system()
