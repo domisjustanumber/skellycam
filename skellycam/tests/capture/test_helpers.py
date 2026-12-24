@@ -144,6 +144,7 @@ def virtual_source(script=None, **kwargs):
 # Clocks
 # ---------------------------------------------------------------------------
 
+@pytest.mark.alone  # Q1584: a bound of 1 s of real time
 def test_virtual_clock_moves_at_once_for_one_waiting_thread():
     clock = VirtualClock()
     start = time.monotonic()
@@ -181,6 +182,7 @@ def test_virtual_clock_waits_for_each_participant_and_counts_the_gate_as_waiting
     assert ("b", VirtualClock.START_NS + 120 * 10**6) in order
 
 
+@pytest.mark.alone  # Q1584: a bound of 2 s of real time
 def test_virtual_clock_fallback_moves_when_a_participant_does_other_work():
     clock = VirtualClock(fallback_s=0.05)
     busy = threading.Event()
@@ -202,6 +204,7 @@ def test_virtual_clock_fallback_moves_when_a_participant_does_other_work():
     thread.join(5)
 
 
+@pytest.mark.alone  # Q1584: the forced steps in 0.5 s of real time
 def test_virtual_clock_fallback_does_not_jump_to_a_far_wake_time():
     """A participant that is busy (a slow loop) moves the time by one forced step for each `fallback_s`,
     not to the far wake time of another thread (CI run of 6d496aa24, macOS, T-CAP-108)."""
@@ -464,6 +467,7 @@ def test_virtual_clock_moves_by_forced_steps_past_a_loop_that_does_not_come_back
     assert now_ns >= VirtualClock.START_NS + 5 * 10**7
 
 
+@pytest.mark.alone  # Q1584: a bound of 0.5 s of real time
 def test_real_clock_waits_real_time():
     clock = RealClock()
     t0 = time.perf_counter()
@@ -700,6 +704,7 @@ def test_fake_slow_period_at_the_next_set_starts_at_the_next_live_set():
 # The fake source with real time, the factory and a camera process
 # ---------------------------------------------------------------------------
 
+@pytest.mark.alone  # Q1584: a bound of 0.5 s of real time
 def test_fake_real_time_delivery_thread():
     source = FakeSource(FakeScript(rate=50.0), clock=RealClock(), types=STAND_INS)
     source.open(request())
@@ -722,6 +727,74 @@ def test_fake_real_time_delivery_thread():
     assert 0.18 <= time.perf_counter() - t0 < 0.5
     source.close()
     assert source.log.closes.value == 1
+
+
+class LateThreadSource(FakeSource):
+    """A delivery thread that wakes only each 70 ms, as on the macOS runner, where it woke each 65 to 80 ms in place of
+    each 33 ms (Q1657)."""
+
+    def _deliver_loop(self):
+        while True:
+            self._deliver_until(time.perf_counter_ns())
+            if self._stop.wait(0.07):
+                return
+
+
+def test_fake_reader_delivers_the_due_frames_of_a_late_delivery_thread():
+    """Q1657: on the real clock, `read_frame` first delivers each frame that is due, also when its take gives None. A
+    late delivery thread then does not look like a slow camera: each read that waits up to the arrival time of the next
+    frame gets a frame, with its scheduled arrival time, and the reader and the thread deliver each frame once and in
+    order."""
+    period = round(1e9 / 30)
+    source = LateThreadSource(FakeScript(rate=30.0), clock=RealClock(), types=STAND_INS)
+    source.open(request())
+    frames = [source.read_frame(1.0)]
+    while frames[-1] is not None and frames[-1].source_frame_number < 30:
+        due = frames[0].arrival_ns + (frames[-1].source_frame_number + 1) * period
+        frames.append(source.read_frame(max(due + 5_000_000 - time.perf_counter_ns(), 0) / 1e9))
+    source.close()
+    assert all(f is not None for f in frames), [f and f.source_frame_number for f in frames]
+    numbers = [f.source_frame_number for f in frames]
+    assert numbers == sorted(set(numbers)), numbers
+    assert all(f.arrival_ns == frames[0].arrival_ns + f.source_frame_number * period for f in frames)
+    assert sorted(source.log.frames) == list(range(len(source.log.frames))), "a frame was skipped in the schedule"
+    assert source.log.taken == numbers
+    # after the close no frame comes; the frames put after the last take replace each other, except the first
+    after_last = max(source.log.frames) - numbers[-1]
+    expected = sum(b - a - 1 for a, b in zip(numbers, numbers[1:])) + max(after_last - 1, 0)
+    assert source.replaced_count == expected, "a frame was put twice"
+
+
+def test_fake_reader_delivers_no_frame_after_close():
+    """KK62 item 1: once `close` returned, the real-clock reader delivers no frame, also when its delivery started
+    before the close: the close waits for that delivery."""
+    source = FakeSource(FakeScript(rate=30.0), clock=RealClock(), types=STAND_INS)
+    source.open(request())
+    deliver, entered, go, at_close = source._deliver_until, threading.Event(), threading.Event(), []
+
+    def paused(t_ns):
+        if threading.current_thread() is reader:  # only the reader waits; the delivery thread goes on
+            entered.set()
+            go.wait(5.0)
+            t_ns = time.perf_counter_ns()
+        deliver(t_ns)
+
+    def close():
+        source.close()
+        at_close.append(len(source.log.frames))
+
+    source._deliver_until = paused
+    reader = threading.Thread(target=source.read_frame, args=(0.0,))
+    reader.start()
+    assert entered.wait(5.0)
+    closer = threading.Thread(target=close)
+    closer.start()
+    time.sleep(0.2)  # a few frames become due while the reader waits
+    go.set()
+    reader.join(5.0)
+    closer.join(5.0)
+    source.read_frame(0.05)
+    assert at_close and len(source.log.frames) == at_close[0], "the reader put a frame after the close returned"
 
 
 def test_factory_ids_links_and_device_infos_follow_the_spec_hash():

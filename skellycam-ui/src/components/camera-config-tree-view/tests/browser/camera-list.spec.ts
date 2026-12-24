@@ -1,6 +1,6 @@
 // ui-browser tests of the camera list: T-REQ-101 (the 30/60 fps selector, specs/camera-requests.md 2.8), T-REQ-160
-// (60 fps disabled since 2026-12-08, 2.5) and
-// T-REQ-102 (the classes of the row, 3.6). The harness page `camera-list` mounts the real CameraConfigSidebarPanel
+// (60 fps disabled since 2026-12-08, 2.5), T-REQ-102 (the classes of the row, 3.6) and the camera texts of the
+// package (specs/shared-packages.md 8.1). The harness page `camera-list` mounts the real CameraConfigSidebarPanel
 // in the sidebar of the app with fake cameras in the store, and no server. Each window size is set with
 // setViewportSize, so the test does not depend on the size of the screen.
 import {expect, test} from '@playwright/test';
@@ -8,7 +8,7 @@ import type {ElectronApplication, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {launch, runLogged} from '../../../../player/tests/browser/harness.ts';
+import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 import type {StartOptions} from '../harness/camera-list/page.tsx';
 
 async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
@@ -146,6 +146,7 @@ const rowStyles = (page: Page) => page.evaluate(() => {
             number, name,
             chips: [...row.querySelectorAll('.camera-config-chip')].map(style),
             background: getComputedStyle(row).backgroundColor,
+            strip: getComputedStyle(row.querySelector('.camera-settings-row')!).backgroundColor,
         };
     });
     return {rows, warning};
@@ -157,21 +158,27 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
         await page.setViewportSize({width: 1280, height: 800});
         await start(page, {cameras: 4, can60: false});
         await page.evaluate(() => window['camera-list'].addLight('cam1'));
-        await expect(page.locator('.camera-config-chip', {hasText: 'Add light'})).toHaveCount(1);
+        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);   // plain text in the message slot (ADR-8Y9N)
         await page.mouse.move(1270, 790);   // no row is hovered
         const {rows, warning} = await rowStyles(page);
         expect(rows.length, 'four rows').toBe(4);
 
-        // the hover background of a row: the button of the row under the mouse
-        await page.locator('.camera-item-row .camera-settings-button').first().hover();
+        // Dom, 2026-12-17 (ADR-8Y9N): a hover highlights only the button under the pointer, not the whole row
+        const group = page.locator('.camera-item-row .camera-settings-button').first();
+        await group.locator('.camera-row-name').hover();
         await page.waitForTimeout(400);   // the background transition (--speed-1)
-        const hover = await page.locator('.camera-item-row .camera-settings-button').first().evaluate(e => getComputedStyle(e).backgroundColor);
-        expect(hover, 'the hover background is opaque').toMatch(/^rgb\(/);
+        expect(await group.evaluate(e => getComputedStyle(e).backgroundColor), 'no highlight of the row').toBe('rgba(0, 0, 0, 0)');
+        const gear = page.locator('.camera-item-row .camera-row-gear').first();
+        await gear.hover();
+        await page.waitForTimeout(400);
+        const hover = await gear.evaluate(e => getComputedStyle(e).backgroundColor);
+        expect(hover, 'the gear under the pointer has its own opaque highlight').toMatch(/^rgb\(/);
+        expect(await group.evaluate(e => getComputedStyle(e).backgroundColor), 'still no highlight of the row').toBe('rgba(0, 0, 0, 0)');
 
         const faults: string[] = [];
         for (const row of rows) {
             const at = `row "${row.number.text} ${row.name.text}"`;
-            const quiet = [row.number, ...row.chips.filter(c => c.text !== 'Add light')];
+            const quiet = [row.number, ...row.chips];
             expect(row.chips.length, `${at}: the row has chips`).toBeGreaterThan(2);
             for (const t of quiet) {   // the warning chips do not change (Q1038)
                 if (!(row.name.size > t.size)) faults.push(`${at}: the name (${row.name.size} px) is not larger than "${t.text}" (${t.size} px)`);
@@ -180,15 +187,86 @@ test('T-REQ-102 the camera name is the most prominent text of the row; the numbe
                 if (!(luminance(row.name.color) > luminance(t.color))) faults.push(`${at}: the name (${row.name.color}) is not brighter than "${t.text}" (${t.color})`);
             }
             for (const t of quiet) {
-                for (const [bg, where] of [[row.background, 'the row'], [hover, 'the hover background']]) {
+                for (const [bg, where] of [[row.background, 'the row'], [hover, 'the hover background'], [row.strip, 'the settings strip']]) {
                     const ratio = contrast(t.color, bg);
                     if (ratio < 4.5) faults.push(`${at}: "${t.text}" has a contrast of ${ratio.toFixed(2)}:1 against ${where}`);
                 }
             }
-            for (const t of row.chips.filter(c => c.text === 'Add light')) {
-                if (t.color !== warning) faults.push(`${at}: the warning chip has ${t.color}, not the warning colour ${warning}`);
-            }
         }
         expect(faults, 'the faults of the row styles').toEqual([]);
+        // A problem message is plain text in the warning colour, not in a box (ADR-8Y9N, Dom 2026-12-17).
+        const message = await page.locator('.camera-message', {hasText: 'Add light'}).evaluate(e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderTopWidth}));
+        expect(message.color, 'a problem is orange').toBe(warning);
+        expect(message.border, 'the message has no box').toBe('0px');
+    });
+});
+
+test('T-REQ-234 (ADR-8Y9N): a message of a camera or of the list comes and goes and no row moves; a thin line is between two rows; the settings are a shaded strip of plain values and the link chip keeps its box', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await page.setViewportSize({width: 1280, height: 800});
+        await start(page, {cameras: 2, can60: false});
+        const rows = page.locator('.camera-item-row');
+        // the top and the bottom of each row, and the top of each checkbox
+        const places = () => rows.evaluateAll(all => all.flatMap(row => {
+            const b = row.getBoundingClientRect();
+            return [b.top, b.bottom, row.querySelector('input[type="checkbox"]')!.getBoundingClientRect().top];
+        }));
+        await page.evaluate(() => window['camera-list'].liveStatus({}));
+        const before = await places();
+        await page.evaluate(() => window['camera-list'].addLight('cam1'));
+        await expect(page.locator('.camera-message', {hasText: 'Add light'})).toHaveCount(1);
+        expect(await places(), 'a message of a camera moves no row').toEqual(before);
+        // a focus warning and a tick and untick share the one line (Dom, 2026-12-17: rows bounced at a tick)
+        await page.evaluate(() => window['camera-list'].liveStatus({cam0: {warnings: [{kind: 'control_change_failed', control: 'focus', camera_ids: ['cam0'], text: 'x'}]}}));
+        await expect(rows.nth(0).locator('.camera-message', {hasText: 'Focus not set'})).toHaveCount(1);
+        expect(await places(), 'a focus warning moves no row').toEqual(before);
+        await page.evaluate(() => window['camera-list'].liveStatus({}));
+        await page.evaluate(() => window['camera-list'].holdApplies());   // the ticks wait, so "Opening…" and "Closing…" show
+        for (const i of [1, 1, 0, 0]) {
+            await rows.nth(i).locator('input[type="checkbox"]').click();
+            await page.waitForTimeout(100);
+            expect(await places(), 'a tick or an untick moves no row').toEqual(before);
+        }
+        await page.evaluate(() => window['camera-list'].addLight('cam1'));
+        // a search: the list shows "Setting exposure…" at its top and in the row, both in the same gray
+        await page.evaluate(() => window['camera-list'].liveStatus({cam0: {state: 'adjusting'}}));
+        const texts = page.locator('.camera-list-message p, p.camera-message', {hasText: 'Setting exposure…'});
+        await expect(texts).toHaveCount(2);
+        expect(await places(), 'a message of the list moves no row').toEqual(before);
+        const colors = await texts.evaluateAll(all => all.map(p => getComputedStyle(p).color));
+        expect(colors[0], 'the two texts have one colour').toBe(colors[1]);
+        expect(colors[0], 'no text is orange').not.toBe((await rowStyles(page)).warning);
+
+        const style = (e: Element) => { const c = getComputedStyle(e); return {border: c.borderTopWidth, background: c.backgroundColor}; };
+        expect((await rows.nth(0).evaluate(style)).border, 'no line above the first row').toBe('0px');
+        expect((await rows.nth(1).evaluate(style)).border, 'a thin line between two rows').toBe('1px');
+        const row = await rows.nth(0).evaluate(style), strip = await rows.nth(0).locator('.camera-settings-row').evaluate(style);
+        expect(strip.background, 'the settings strip has its own shade').not.toBe(row.background);
+        expect((await rows.nth(0).locator('.camera-config-chip').first().evaluate(style)).border, 'a setting has no box').toBe('0px');
+        expect((await rows.nth(0).locator('.info-chip').evaluate(style)).border, 'the link chip keeps its box').toBe('1px');
+
+        // a failed camera: its failure is the one message, in the line of the message, directly below the settings
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1'], {failed: ['cam0']}));
+        await expect(rows.nth(0).locator('.camera-message [role="alert"]')).toHaveCount(1);
+        const gap = await rows.nth(0).evaluate(r => r.querySelector('[role="alert"]')!.getBoundingClientRect().top - r.querySelector('.camera-settings-row')!.getBoundingClientRect().bottom);
+        expect(gap, 'the failure line is directly below the settings').toBeLessThan(8);
+    });
+});
+
+test('the camera texts come from the namespace cameras: a language shows its own texts and English for the others, and the app reads settingExposure there (shared-packages.md 8.1)', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await start(page, {cameras: 0, can60: false});
+        await page.evaluate(() => window['camera-list'].language('es'));
+        await expect(page.getByText('No se detectaron cámaras'), 'a text that es translates').toBeVisible();
+        await expect(page.getByText('0 Cameras'), 'a text that es does not translate').toBeVisible();
+        await expect(page.getByRole('button', {name: 'Connect Cameras'})).toBeVisible();
+    });
+    await withPage(async page => {
+        await start(page, {cameras: 2, can60: false});
+        await page.evaluate(() => window['camera-list'].collapsedToolbar());
+        await page.evaluate(() => window['camera-list'].liveStatus({cam1: {state: 'adjusting'}}));
+        await expect(page.locator('#collapsed-toolbar').getByText('Setting exposure…'), 'LeftSidePanelContent.tsx').toBeAttached();
     });
 });

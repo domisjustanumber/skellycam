@@ -9,9 +9,10 @@ import { PreviewTiles } from "@/services/server/preview/preview-tiles";
 import type { OverlayValues } from "@/services/server/preview/preview-tiles";
 import { appStateValues, isCaptureTimings, isFramerateUpdate, rateTexts } from "@/services/server/preview/server-messages";
 import type { AppStateLike, CameraOverlay } from "@/services/server/preview/server-messages";
-import { TileTimings } from '@/player/index.ts';
-import type { Tile } from '@/player/index.ts';
+import { TileTimings } from '@skellycam/player';
+import type { Tile } from '@skellycam/player';
 import { store } from "@/store/store";
+import { selectCameras } from "@skellycam/cameras";
 import { serverStateReceived, wsConnectionChanged, serverDisconnected } from "@/store/slices/connection/connection-slice";
 import type { AppStateMessage } from "@/store/slices/connection/connection-types";
 
@@ -30,7 +31,7 @@ interface ServerContextValue {
     getTileTimings: () => TileTimings;
     /** Give the tile of a camera to the preview, or remove it with null (specs/preview-4b.md 5.4). */
     setTile: (cameraId: string, tile: TileLike | null) => void;
-    /** The cameras that stream: `checking`, `too_slow`, `ready` or `recording` (5.5) [Q7, Q10]. */
+    /** The cameras that stream: `checking`, `too_slow`, `ready`, `recording` or `adjusting` (5.5) [Q7, Q10, CR14]. */
     connectedCameraIds: string[];
     /** One tile for each camera of `app_state`, in the order of the camera list (5.5) [Q5, Q7]. */
     gridCameraIds: string[];
@@ -116,7 +117,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
         const applyAppState = (): void => {
             const message = lastAppStateRef.current;
             if (!message) return;
-            const values = appStateValues(message, store.getState().cameras.cameras);
+            const values = appStateValues(message, selectCameras(store.getState()));
             const labels: Record<string, string> = {};
             for (const [id, overlay] of Object.entries(values.overlays) as [string, CameraOverlay][]) {
                 setOverlay(id, {label: overlay.label, cameraState: overlay.cameraState});
@@ -128,9 +129,9 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
         };
 
         // a new camera list (a detection) changes the labels and the order with no new app_state
-        let cameraList = store.getState().cameras.cameras;
+        let cameraList = selectCameras(store.getState());
         const unsubscribe = store.subscribe(() => {
-            const next = store.getState().cameras.cameras;
+            const next = selectCameras(store.getState());
             if (next !== cameraList) {
                 cameraList = next;
                 applyAppState();
@@ -178,8 +179,8 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
                     framerateStoreRef.current.recordFramerateUpdate(jsonData as never);
                 } else if (isAppState(jsonData)) {
                     store.dispatch(serverStateReceived(jsonData));
-                    lastAppStateRef.current = jsonData as AppStateLike;
-                    framerateStoreRef.current.recordAppState(jsonData as AppStateLike);
+                    lastAppStateRef.current = jsonData;
+                    framerateStoreRef.current.recordAppState(jsonData);
                     applyAppState();
                 } else if (isCaptureTimings(jsonData)) {
                     tileTimingsRef.current.on = jsonData.log_capture_times;   // capture-timings.md 7: the switch

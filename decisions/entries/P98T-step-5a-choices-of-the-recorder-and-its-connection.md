@@ -36,7 +36,7 @@ Accepted through the review sheets, by link:
 - QEQ8 12: [T-REC-35](../../skellycam/tests/take_recorder/test_queue_and_writer.py),
   [benchmarks](../../skellycam/tests/take_recorder/test_benchmarks.py),
   [600 kB](../../skellycam/tests/take_recorder/jpeg_tools.py),
-  [T-REC-37](../../skellycam/tests/take_recorder/test_conformance.py). QEQ8 13: item 28, [adapter](../../skellycam/tests/take_recorder/sff_adapter.py). QEQ8 10:
+  [T-REC-37](../../skellycam/tests/take_recorder/test_skellyspecs.py). QEQ8 13: item 28, [adapter](../../skellycam/tests/take_recorder/sff_adapter.py). QEQ8 10:
   [fake disk](../../skellycam/tests/take_recorder/fake_disk.py).
 - P5VE 18: [`check_private_data.py`](../../tools/check_private_data.py) (`ALLOWED_LINES`).
 
@@ -91,3 +91,5 @@ The rulings of the user. The old entries hold the reasons.
 ## Open work
 
 See [open-work.md](../open-work.md).
+
+_Edited 2026-12-23 (this PR): link repair._

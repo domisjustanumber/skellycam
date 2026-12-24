@@ -4,7 +4,7 @@
 
   IMPORT BOTH
   import {FloatingOnboarding} from "@/hooks/floatingOnboarding";
-  import PromptTooltip from "@/components/ui-components/promptTooltip";
+  import {PromptTooltip} from '@skellycam/style';
   ADD [data-onboarding="XXXXXX"] TO THE REFERENCE DOM DELEMENT TO ANCHOR TO
 
 
@@ -70,16 +70,9 @@ className,
     offsetTop = 0,
     offsetLeft = 0,
   }: FloatingOnboardingProps) {
-    // =========================================================
-    // REFS
-    // =========================================================
 
     const tooltipRef =
       useRef<HTMLDivElement | null>(null);
-
-    // =========================================================
-    // STATE
-    // =========================================================
 
     const [mounted, setMounted] =
       useState(false);
@@ -93,10 +86,6 @@ className,
         left: 0,
       });
 
-
-    // =========================================================
-// CHILD VISIBILITY DETECTION
-// =========================================================
 
 const childShouldRender =
   isValidElement(children)
@@ -113,24 +102,11 @@ const childShouldRender =
   }
 }, [childShouldRender]);
 
-    // =========================================================
-    // CONFIG AREA
-    // =========================================================
-
     const VIEWPORT_PADDING = 12;
 
-    // const OFFSET_X = 0;
 
-    // const OFFSET_Y = 0;
 
-    const Z_INDEX = 99;
-
-    const POSITION_TRANSITION =
-      "top 0.01s linear, left 0.01s linear";
-
-          // =========================================================
-      // FIND / TRACK TARGET ELEMENT
-      // =========================================================
+    // the layer (99, under the welcome dialog), the transition and the pointer rules: .floating-onboarding of App.css
 
       useEffect(() => {
         let observer: MutationObserver | null =
@@ -141,18 +117,10 @@ const childShouldRender =
             target
           ) as HTMLElement | null;
 
-          // -----------------------------------
-          // target missing
-          // -----------------------------------
-
           if (!el || !document.body.contains(el)) {
             setTargetElement(null);
             return;
           }
-
-          // -----------------------------------
-          // hidden element
-          // -----------------------------------
 
           const rect = el.getBoundingClientRect();
 
@@ -170,10 +138,6 @@ const childShouldRender =
             setTargetElement(null);
             return;
           }
-
-          // -----------------------------------
-          // visible + valid
-          // -----------------------------------
 
           setTargetElement(el);
         };
@@ -225,17 +189,9 @@ const childShouldRender =
         };
       }, [target]);
 
-    // =========================================================
-    // MOUNTED STATE
-    // =========================================================
-
     useEffect(() => {
       setMounted(true);
     }, []);
-
-    // =========================================================
-    // POSITION ENGINE
-    // =========================================================
 
     const updatePosition = () => {
       if (!targetElement) return;
@@ -248,16 +204,8 @@ const childShouldRender =
 
       if (!tooltipRef.current) return;
 
-      // =====================================================
-      // GET TARGET POSITION
-      // =====================================================
-
       const targetRect =
         targetElement.getBoundingClientRect();
-
-      // =====================================================
-      // MATCH TARGET SIZE
-      // =====================================================
 
       const targetWidth = targetRect.width;
       const targetHeight = targetRect.height;
@@ -274,16 +222,8 @@ const childShouldRender =
       tooltipRef.current.style.minHeight =
         `${targetHeight}px`;
 
-      // =====================================================
-      // GET TOOLTIP SIZE
-      // =====================================================
-
       const tooltipRect =
         tooltipRef.current.getBoundingClientRect();
-
-      // =====================================================
-      // CENTER ALIGNMENT
-      // =====================================================
 
       let left =
         targetRect.left +
@@ -295,16 +235,8 @@ const childShouldRender =
         targetRect.height / 2 -
         tooltipRect.height / 2;
 
-      // =====================================================
-      // OPTIONAL CUSTOM OFFSETS
-      // =====================================================
-
     left += offsetLeft;
       top += offsetTop;
-
-      // =====================================================
-      // EDGE DETECTION
-      // =====================================================
 
       // if (left < VIEWPORT_PADDING) {
       //   left = VIEWPORT_PADDING;
@@ -335,27 +267,15 @@ const childShouldRender =
       //     VIEWPORT_PADDING;
       // }
 
-      // =====================================================
-      // APPLY POSITION
-      // =====================================================
-
       setPosition({
         top,
         left,
       });
     };
 
-    // =========================================================
-    // INITIAL POSITION
-    // =========================================================
-
     useLayoutEffect(() => {
       updatePosition();
     }, [targetElement]);
-
-    // =========================================================
-    // AUTO UPDATE ENGINE
-    // =========================================================
 
     useEffect(() => {
       if (!targetElement) return;
@@ -366,28 +286,16 @@ const childShouldRender =
         updatePosition();
       };
 
-      // =====================================================
-      // SCROLL LISTENER
-      // =====================================================
-
       window.addEventListener(
         "scroll",
         handleUpdate,
         true
       );
 
-      // =====================================================
-      // WINDOW RESIZE
-      // =====================================================
-
       window.addEventListener(
         "resize",
         handleUpdate
       );
-
-      // =====================================================
-      // RESIZE OBSERVER
-      // =====================================================
 
       const resizeObserver =
         new ResizeObserver(() => {
@@ -402,10 +310,6 @@ const childShouldRender =
         );
       }
 
-      // =====================================================
-      // RAF LOOP
-      // =====================================================
-
       let frame = 0;
 
       const loop = () => {
@@ -415,10 +319,6 @@ const childShouldRender =
       };
 
       frame = requestAnimationFrame(loop);
-
-      // =====================================================
-      // CLEANUP
-      // =====================================================
 
       return () => {
         window.removeEventListener(
@@ -440,10 +340,6 @@ const childShouldRender =
 
 
 
-    // =========================================================
-    // AUTO-INJECT UNMOUNT CALLBACK
-    // =========================================================
-
     let content = children;
 
     if (isValidElement(children)) {
@@ -458,10 +354,6 @@ const childShouldRender =
       );
     }
 
-    // =========================================================
-    // RENDER GUARDS
-    // =========================================================
-
     if (!mounted) return null;
 
    if (!show || !childShouldRender)
@@ -473,36 +365,11 @@ const childShouldRender =
     // Auto-remove container
     if (!isActive) return null;
 
-    // =========================================================
-    // PORTAL RENDER
-    // =========================================================
-
     return createPortal(
       <div
-        className={`prompt-tooltip-reference-container${className ? ` ${className}` : ''}`}
+        className={`prompt-tooltip-reference-container floating-onboarding${className ? ` ${className}` : ''}`}
         ref={tooltipRef}
-        style={{
-          position: "fixed",
-
-          top: position.top,
-          left: position.left,
-
-          zIndex: Z_INDEX,
-
-          boxSizing: "border-box",
-
-          transition:
-            POSITION_TRANSITION,
-
-          pointerEvents: "none",
-
-          userSelect: "none",
-          WebkitUserSelect: "none",
-
-          touchAction: "none",
-
-          WebkitTouchCallout: "none",
-        }}
+        style={{"--onboarding-top": `${position.top}px`, "--onboarding-left": `${position.left}px`} as React.CSSProperties}  // the place of the target, measured at run time
       >
         {content}
       </div>,

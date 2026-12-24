@@ -12,6 +12,7 @@ the result, for example the MTA of Media Foundation (`media_foundation/bounded.p
 import contextlib
 import logging
 import multiprocessing
+import os
 import signal
 import threading
 import time
@@ -20,9 +21,22 @@ from skellycam.core.camera.capture.source import BOUNDED_CALL_LIMIT_S, CaptureFa
 
 logger = logging.getLogger(__name__)
 DEFAULT_LIMIT_S = BOUNDED_CALL_LIMIT_S
+CHILD_GRACE_S = 5.0  # certify.md 9.3.2 rule 5: a mode read of a child can end after the death of the caller
 SLOW_CALL_LIMIT_S = 11.0  # unix-capture.md A-13: a slow camera call, for example S_FMT
 _abandoned = 0
 _lock = threading.Lock()
+_quiet = threading.local()  # the caller thread logs, so a flag of that thread marks its calls
+
+
+@contextlib.contextmanager
+def quiet_below(ms: float):
+    """A call that returns in less than `ms` in this block writes no line (windows-capture.md 6.6 [U Q1707]): the
+    control read of each second gave half of the log lines."""
+    _quiet.ms = ms
+    try:
+        yield
+    finally:
+        _quiet.ms = 0.0
 
 
 def abandoned() -> int:
@@ -73,7 +87,8 @@ def call(stage: str, what: str, function, on_late=None, *, limit_s: float = DEFA
         # section 12: the diagnostics of each step (its native code in the reason, and its time) go to the log
         logger.warning(f"{stage}: {what}: {getattr(value, 'reason', None) or repr(value)} after {ms:.1f} ms")
         raise value
-    logger.debug(f"{stage}: {what}: ok in {ms:.1f} ms")
+    if ms >= getattr(_quiet, "ms", 0.0):
+        logger.debug(f"{stage}: {what}: ok in {ms:.1f} ms")
     return value
 
 
@@ -83,12 +98,30 @@ def _ignore_ctrl_c() -> None:
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
 
 
+def end_with_caller(after_s: float, busy=None) -> None:
+    """certify.md 9.3.2 rule 5: end this process `after_s` after the death of its parent, and not while `busy()` is true.
+    A kill of the parent does not end its children, and a child that hangs in a driver never sees its closed pipe.
+    Nothing with no parent."""
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def watch():
+        parent.join()
+        time.sleep(after_s)
+        while busy is not None and busy():
+            time.sleep(0.5)
+        os._exit(1)
+    threading.Thread(target=watch, name="end with caller", daemon=True).start()
+
+
 def _child_entry(ignore_ctrl_c: bool, target, *args) -> None:
     """The start of each child of `in_child`. specs/certify.md 9.3.1 rule 2 [U Q1372]: a child of a certify run
     (`ignore_ctrl_c`) ignores a console Ctrl-C or Ctrl-Break, and the caller ends it at its limit or after its answer;
     the detection child of the server keeps the default handlers."""
     if ignore_ctrl_c:
         _ignore_ctrl_c()
+    end_with_caller(CHILD_GRACE_S)
     target(*args)
 
 
@@ -113,6 +146,8 @@ def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: st
     exit code in `exit_code`, and `silent` True when no message at all came (certify.md 9.3.1 rule 5). With
     `ignore_ctrl_c` (only a certify run) the child ignores Ctrl-C (`_child_entry`). The call joins the child at its end, and kills a child that is still alive.
     `times["answer"]` gets the `time.perf_counter()` of the answer, the kill or the end, before that join (22.7 item 2).
+    `times["child"]` gets the started child, so that a certify run can kill it at its end; a `times["kill"]` that the
+    caller set before that kills the child at its start (certify.md 2.4 [U Q1621]).
     """
     times = {} if times is None else times
     context = multiprocessing.get_context("spawn")
@@ -124,6 +159,9 @@ def in_child(stage: str, what: str, target, args=(), *, limit_s: float, name: st
             child.start()
         finally:
             sender.close()
+        times["child"] = child
+        if times.get("kill"):  # the caller ended the run while this child started
+            child.kill()
         while True:
             if not _poll(receiver, limit_s):
                 times["answer"] = time.perf_counter()

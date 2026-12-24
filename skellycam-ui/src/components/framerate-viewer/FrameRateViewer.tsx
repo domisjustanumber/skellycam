@@ -2,14 +2,16 @@
 // The frame rate viewer (specs/preview-4b.md 5.8): two series for each camera, "Captured" and "Displayed", with
 // one colour for each camera in the order of the camera list; the Captured line is solid, the Displayed line dashed.
 import {useEffect, useRef, useState} from "react"
+import type {CSSProperties} from "react"
 import clsx from "clsx"
 import FramerateTimeseriesView from "./FramerateTimeseriesView"
 import FramerateHistogramView from "./FramerateHistogramView"
 import FramerateStatisticsView from "./FramerateStatisticsView"
 import { useTranslation } from "react-i18next"
 import { useServer } from "@/services/server/ServerContextProvider"
-import { DISPLAYED_DASH, SERIES, SERIES_KEY, useViewerCameras } from "./viewer-cameras"
+import { SERIES, SERIES_KEY, useViewerCameras } from "./viewer-cameras"
 import type { ViewerCamera } from "./viewer-cameras"
+import {ButtonSm} from '@skellycam/style';
 
 const COLLAPSED_POLL_MS = 500;
 const fpsText = (fps: number | null | undefined) => (fps != null ? fps.toFixed(1) : "--")
@@ -39,7 +41,7 @@ const FramerateCollapsedView = () => {
         <div className="framerate-collapsed-summary flex items-center h-full gap-2">
             <p className="text bg text-gray">{t("cameraPerformanceMetrics")}</p>
             {cameras.map(camera => (
-                <p key={camera.id} className="text sm text-gray" style={{color: camera.colour}}>
+                <p key={camera.id} className="text sm camera-series-text" style={{"--camera-colour": camera.colour} as CSSProperties}>
                     {camera.label}: {t("capturedFramerate")} <span ref={el => { refs.current[`${camera.id}-captured`] = el }}>--</span> fps,{" "}
                     {t("displayedFramerate")} <span ref={el => { refs.current[`${camera.id}-displayed`] = el }}>--</span> fps
                 </p>
@@ -51,17 +53,13 @@ const FramerateCollapsedView = () => {
 /** The legend of the timeline and the histogram: one colour for each camera, and the line of each series. */
 const FramerateLegend = ({cameras}: {cameras: ViewerCamera[]}) => {
     const { t } = useTranslation()
-    const line = (colour: string, dash: string | undefined) => (
-        <svg width="18" height="6" aria-hidden="true">
-            <line x1="0" y1="3" x2="18" y2="3" stroke={colour} strokeWidth="2" strokeDasharray={dash}/>
-        </svg>
-    )
+    const line = (dashed: boolean) => <span aria-hidden="true" className={clsx("framerate-legend-line", dashed && "dashed")}/>
     return (
         <div className="framerate-legend flex flex-row gap-2 text sm text-gray">
             {cameras.map(camera => (
-                <span key={camera.id} className="flex items-center gap-1">
-                    {line(camera.colour, undefined)}{camera.label}: {t("capturedFramerate")}
-                    {line(camera.colour, DISPLAYED_DASH)}{t("displayedFramerate")}
+                <span key={camera.id} className="flex items-center gap-1" style={{"--camera-colour": camera.colour} as CSSProperties}>
+                    {line(false)}{camera.label}: {t("capturedFramerate")}
+                    {line(true)}{t("displayedFramerate")}
                 </span>
             ))}
         </div>
@@ -83,27 +81,30 @@ export const FramerateViewerPanel = ({ isCollapsed = false }: { isCollapsed?: bo
             <div className="framerate-viewer-header">
                 <p className="text bg text-gray">{t('cameraPerformanceMetrics')}</p>
                 <div className="flex gap-1">
-                    <button
-                        className={clsx("button sm br-1", showStats && "activated")}
+                    <ButtonSm
+                        text="Stats"
+                        textColor=""
+                        textClass="sm"
+                        className={clsx(showStats && "activated")}
                         onClick={() => setShowStats(v => !v)}
                         title={t("statisticsView")}
-                    >
-                        <p className="text sm">Stats</p>
-                    </button>
-                    <button
-                        className={clsx("button sm br-1", showTimeseries && "activated")}
+                    />
+                    <ButtonSm
+                        text="Timeline"
+                        textColor=""
+                        textClass="sm"
+                        className={clsx(showTimeseries && "activated")}
                         onClick={() => setShowTimeseries(v => !v)}
                         title={t("timelineView")}
-                    >
-                        <p className="text sm">Timeline</p>
-                    </button>
-                    <button
-                        className={clsx("button sm br-1", showHistogram && "activated")}
+                    />
+                    <ButtonSm
+                        text="Distribution"
+                        textColor=""
+                        textClass="sm"
+                        className={clsx(showHistogram && "activated")}
                         onClick={() => setShowHistogram(v => !v)}
                         title={t("distributionView")}
-                    >
-                        <p className="text sm">Distribution</p>
-                    </button>
+                    />
                 </div>
             </div>
 

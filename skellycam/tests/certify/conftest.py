@@ -3,7 +3,7 @@
 works, and the rows `system:quick-sync-rate:...` of full the values of an encoder that keeps up; T-CERT-152 and
 T-CERT-175 to T-CERT-178 replace the fakes. No certify test reads the firmware text of a real device (9.4 rule 4): the
 firmware text of a fake is its detection name, as for the two Logitech cameras of 9.4; T-CERT-94 and T-CERT-216 give
-other texts. No certify test reads the login name or the host name of the machine (9.4 filter step 10): the default
+other texts. The product text of a model is `null` (3.1); T-CERT-300 to T-CERT-304 give it. No certify test reads the login name or the host name of the machine (9.4 filter step 10): the default
 terms are none, and a test that needs terms gives `private_terms` itself. No certify test waits the gap of 9.6 between two progress
 messages, except T-CERT-17."""
 
@@ -51,6 +51,16 @@ def fake_quick_sync_rate(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def quick_sync_va_rule_holds(monkeypatch):
+    """The VA driver rule of the rows `system:quick-sync-rate:...` (3.6.2, ADR-5S2D) holds, so that the rows run on each
+    system as on Windows. Returns the real call: T-CERT-575 and T-CERT-576 replace the fake."""
+    codec = importlib.import_module("skellycam.core.camera.capture.codec_check")
+    real = getattr(codec, "quick_sync_va_skipped", None)
+    monkeypatch.setattr(codec, "quick_sync_va_skipped", lambda: False, raising=False)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def installed_with_no_build_file(monkeypatch, tmp_path_factory):
     """3.5.16 "The tests": no certify test reads git in the real work tree. Each test gets an installed package
     with no build file (no `.git` beside the package folder): `null` values and `build-file`. A test asks for git
@@ -71,8 +81,17 @@ def fake_camera_links(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fake_firmware_text(monkeypatch):
-    catalog = importlib.import_module("skellycam.core.certify.catalog")
-    monkeypatch.setattr(catalog, "firmware_text", lambda device: device.name)  # a renamed product call fails each test
+    identity = importlib.import_module("skellycam.core.camera.identity")
+    monkeypatch.setattr(identity, "firmware_text", lambda device: device.name)  # a renamed product call fails each test
+
+
+@pytest.fixture(autouse=True)
+def no_product_text_of_the_model(monkeypatch):
+    """3.1 [skellyspecs ADR-ABF7]: the product text of a model is `null` in each test, so a label is
+    `cam.<backend>.<vid>-<pid>.<n>` and the units of `same_model` are one model. T-CERT-300 to T-CERT-304 and T-CERT-320 to T-CERT-322
+    give product texts."""
+    identity = importlib.import_module("skellycam.core.camera.identity")
+    monkeypatch.setattr(identity, "model_product", lambda device, private_terms=(): None)
 
 
 @pytest.fixture(autouse=True)
@@ -89,3 +108,82 @@ def no_progress_gap(monkeypatch):
     real = run.PROGRESS_GAP_S
     monkeypatch.setattr(run, "PROGRESS_GAP_S", 0.0)
     return real
+
+
+@pytest.fixture(autouse=True)
+def fake_jpeg_encode_rate(monkeypatch):
+    """The rows `system:jpeg-encode-rate:...` (3.6.2 [new checks Q6]) of a CPU encoder that keeps up. The answer has
+    only the rows of `keys` (quick asks for "30" only)."""
+    encoder = importlib.import_module("skellycam.core.camera.capture.encoder")
+    calls = []
+
+    def check(*args, keys=None, **kwargs):
+        calls.append((args, keys))
+        answer = rate_answer()
+        answer["rows"] = {k: v for k, v in answer["rows"].items() if keys is None or k in keys}
+        return answer
+
+    monkeypatch.setattr(encoder, "check_jpeg_encode_rate", check)  # a renamed or removed product call fails each test
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def fake_disk_check(monkeypatch, request):
+    """The row `system:disk` of full (3.6.11 [new checks Q2]) writes no test recording in a certify test: the fake
+    gives a pass row of a fast SSD at once. `test_certify_disk.py` keeps the real call."""
+    disk = importlib.import_module("skellycam.core.certify.disk")
+    calls = []
+    if request.module.__name__.endswith("test_certify_disk"):
+        return calls
+
+    def check(folder, loads, **kwargs):
+        calls.append(list(loads))
+        return (dict(name="system:disk", result="pass", reason=None,
+                     numbers=dict(file_system=None, cameras=len(loads), need_mb_per_s=10.0, write_mb_per_s=400.0,
+                                  fsync_ms_max=2.0, give_waits=0, give_wait_ms_max=0.0, queue_high_water_s=0.0,
+                                  cameras_supported=2 * len(loads))),
+                dict(kind="ssd", write_mib_s=380))
+
+    monkeypatch.setattr(disk, "disk_row", check)
+    monkeypatch.setattr(disk, "disk_kind", lambda folder: "ssd")
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def no_usb_place_of_the_machine(monkeypatch):
+    """No certify test reads the USB tree of the machine: the place of each camera is unknown. A test gives places
+    itself."""
+    usb = importlib.import_module("skellycam.core.device_detection.usb_connection")
+    monkeypatch.setattr(usb, "usb_place", lambda path: usb.UsbPlace())
+    return usb
+
+
+@pytest.fixture
+def camapp(tmp_path, monkeypatch):
+    """The fake second app "CamApp" of `camapp_values.py` (specs/certify.md 22.1 item 4), in this process and in each
+    spawn child (`SKELLYCAM_CERTIFY_VALUES`). Its data folder is `tmp_path`. `replace(**changes)` changes a value in
+    this process only."""
+    import dataclasses
+    from skellycam.certify_app import app as shared
+    from skellycam.tests.certify import camapp_values
+    cameras = {"detected": True}
+    manager = camapp_values.stand_in_manager()
+    monkeypatch.setenv("SKELLYCAM_CERTIFY_VALUES", camapp_values.__name__)
+    monkeypatch.setenv("CAMAPP_DATA_FOLDER", str(tmp_path))
+    # A relay address: with none, certify is off and nothing locks.
+    monkeypatch.setenv("CAMAPP_CERTIFY_RELAY_URL", "https://relay.example.test/certify")
+    monkeypatch.setattr(shared, "_app", camapp_values.certify_app(lambda: tmp_path, manager, cameras))
+    return SimpleNamespace(values=shared._app, cameras=cameras, manager=manager, folder=tmp_path,
+                           replace=lambda **changes: monkeypatch.setattr(shared, "_app",
+                                                                         dataclasses.replace(shared._app, **changes)))
+
+
+@pytest.fixture(autouse=True)
+def no_h264_candidates(monkeypatch):
+    """The H.264 rows of full (3.6.2, ADR-G01A): no certify test asks the PyAV wheel of the machine for its encoders
+    and decode routes, so a run plans no H.264 row. `test_certify_h264.py` gives fake lists and fake product calls."""
+    codec = importlib.import_module("skellycam.core.camera.capture.codec_check")
+    monkeypatch.setattr(codec, "h264_encoders", lambda rule=None: [])  # a renamed or removed product call fails each test
+    monkeypatch.setattr(codec, "h264_decode_routes", lambda rule=None: [])
+    monkeypatch.setattr(codec, "h264_va_skipped", lambda rule=None: ((), ()))
+    monkeypatch.setattr(codec, "va_rule", lambda: (False, False))

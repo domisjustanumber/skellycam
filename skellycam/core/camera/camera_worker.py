@@ -3,6 +3,7 @@ import logging
 import multiprocessing
 import os
 import sys
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from collections.abc import Callable
@@ -10,20 +11,21 @@ from collections.abc import Callable
 import cv2
 from pydantic import BaseModel
 
-from skellycam.core.camera.capture import restore_store as restore_store_module, source, warning_pipe
+from skellycam.core.camera.capture import bounded, restore_store as restore_store_module, source, warning_pipe
 from skellycam.core.camera.capture.camera_loop import camera_loop
+from skellycam.core.camera.capture.warning_pipe import limit_libjpeg_warnings
 from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
-from skellycam.core.ipc.frame_ring import limit_libjpeg_warnings
 from skellycam.core.ipc.pubsub.pubsub_manager import TopicTypes
-from skellycam.core.ipc.process_management.managed_worker import ManagedProcess, ManagedWorker
+from skellycam.core.ipc.process_management.managed_worker import RECORDING_SAVE_LIMIT_S, ManagedProcess, ManagedWorker
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
 from skellycam.core.types.type_overloads import CameraIdString, TopicSubscriptionQueue
 
 logger = logging.getLogger(__name__)
 
 CAPTURE_SOURCES = ("opencv", "media_foundation")
+OPENCV_HANG_LIMIT_S = 14.0  # certify.md 9.3.2 rule 5: the grace of 9.3
 # unix-capture.md 4.12 [HQE5]: the reason of the code `start-method-fork`.
 START_METHOD_REASON = ("the host program must call multiprocessing.set_start_method('spawn') before it creates a "
                        "multiprocessing object")
@@ -79,6 +81,18 @@ def media_foundation_process(used: bool):
             com.shutdown()
 
 
+def _limit_a_hung_opencv_call(source_factory: Callable | None, status) -> None:
+    """certify.md 9.3.2 rule 5: a call of OpenCV has no time limit, so a hung one outlives the main process. End this
+    process some time after it. Only for the OpenCV source: it restores nothing, so a hard end loses no control."""
+    if source_factory is not None or select_capture_source() != "opencv":
+        return
+
+    def saving() -> bool:  # a take of a server that died: the writer goes on while it makes progress (recorder.md 5.3)
+        return bool(status.recording_in_progress.value
+                    and time.monotonic() - status.writer_progress_at.value < RECORDING_SAVE_LIMIT_S)
+    bounded.end_with_caller(OPENCV_HANG_LIMIT_S, saving)
+
+
 def camera_worker_method(
     camera_id: CameraIdString,
     config: CameraConfig,
@@ -96,6 +110,7 @@ def camera_worker_method(
     cv2.setNumThreads(1)  # ring 8.2, with or without a BGR ring (ADR-467Z item 3)
     limit_libjpeg_warnings()  # ring 8.9; on Windows the main process gives the pipe (5.6)
     status = orchestrator.camera_statuses[camera_id]
+    _limit_a_hung_opencv_call(source_factory, status)
     # unix-capture.md 4.7 [NYT6]: the restore record lives in the status, so it survives this process
     # 4.7.1 [HQE5]: each write of the record also writes the restore file of the camera (an empty record removes it)
 

@@ -37,3 +37,277 @@
   note = {Read the tIOUSBHostConnectionSpeed enum and the USBSpeed and locationID property keys in a mirror of the macOS SDK headers. That USBSpeed carries this enum, and that AVFoundation's unique ID for a USB camera begins with its location ID, are assumptions not confirmed here; the macOS path is untested on hardware and reports unknown for any other ID form.},
   claim = {IOUSBHost devices expose USBSpeed and locationID properties; connection speeds are 1 full, 2 low, 3 high, 4 SuperSpeed, 5 SuperSpeed+ and 6 SuperSpeed+ x2.}
 }
+
+@misc{mdnPopoverAPI,
+  title = {Popover API},
+  author = {{MDN contributors}},
+  url = {https://developer.mozilla.org/en-US/docs/Web/API/Popover_API},
+  urldate = {2026-10-14},
+  review = {excerpt},
+  claim = {Manual popovers render in the browser top layer without making the page modal.},
+  note = {Reviewed concepts and showPopover/hidePopover behavior for shared tooltip surfaces. Taken from the references.bib of freemocap with the shared TooltipSurface.tsx.}
+}
+
+@misc{githubActionsWorkflowSyntax,
+  author = {{GitHub}},
+  title = {Workflow syntax for GitHub Actions},
+  url = {https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions},
+  urldate = {2026-12-14},
+  review = {excerpt},
+  note = {Read the notes under on.<push|pull_request|pull_request_target>.<paths|paths-ignore> and under on.schedule.},
+  claim = {If a workflow is skipped due to path filtering, branch filtering or a commit message, its checks remain in a Pending state, and a pull request that requires them is blocked; scheduled workflows run on the latest commit on the default branch.}
+}
+
+@misc{githubActionsJobConditions,
+  author = {{GitHub}},
+  title = {Using conditions to control job execution},
+  url = {https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/using-conditions-to-control-job-execution},
+  urldate = {2026-12-14},
+  review = {excerpt},
+  note = {Read the note on skipped jobs.},
+  claim = {A job that is skipped reports its status as Success, and it does not prevent a pull request from merging, even if it is a required check.}
+}
+
+@misc{githubActionsContexts,
+  author = {{GitHub}},
+  title = {Contexts reference},
+  url = {https://docs.github.com/en/actions/reference/workflows-and-actions/contexts},
+  urldate = {2026-12-16},
+  review = {excerpt},
+  note = {Read the table of the contexts that each workflow key can use, and the description of needs.<job_id>.result.},
+  claim = {The possible values of needs.<job_id>.result are success, failure, cancelled and skipped; jobs.<job_id>.if can use the contexts github, needs, vars and inputs, not matrix; the page does not say how the legs of a matrix job give one result.}
+}
+
+@misc{githubHostedRunners,
+  author = {{GitHub}},
+  title = {GitHub-hosted runners reference},
+  url = {https://docs.github.com/en/actions/reference/runners/github-hosted-runners},
+  urldate = {2026-12-15},
+  review = {excerpt},
+  note = {Read the tables of the standard runners for public and for private repositories.},
+  claim = {A standard runner for a public repository has 4 CPUs for ubuntu-24.04, windows-2025 and ubuntu-24.04-arm, and 3 CPUs (M1) for macos-15; for a private repository it has 2 CPUs for ubuntu-24.04, windows-2025 and ubuntu-24.04-arm, and 3 CPUs (M1) for macos-15.}
+}
+
+@misc{githubActionsEvents,
+  author = {{GitHub}},
+  title = {Events that trigger workflows},
+  url = {https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows},
+  urldate = {2026-12-14},
+  review = {excerpt},
+  note = {Read the sections on the schedule event and the pull_request event.},
+  claim = {Scheduled workflows run only on the default branch; for a pull_request event GITHUB_REF is refs/pull/PULL_REQUEST_NUMBER/merge and GITHUB_SHA is the last merge commit of the pull request merge branch; by default a pull_request workflow runs only for the activity types opened, synchronize and reopened.}
+}
+
+@techreport{rfc2606,
+  author = {Eastlake 3rd, D. and Panitz, A.},
+  title = {Reserved Top Level DNS Names},
+  type = {RFC},
+  number = {2606},
+  institution = {IETF},
+  year = {1999},
+  url = {https://www.rfc-editor.org/rfc/rfc2606},
+  urldate = {2026-12-16},
+  review = {excerpt},
+  note = {Read the title, the authors, the date and section 2 on the name ".invalid".},
+  claim = {The top level DNS name ".invalid" is reserved for domain names that are sure to be invalid, so such a name never resolves.}
+}
+
+@misc{ffmpegV4l2M2m,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/v4l2_m2m.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/v4l2_m2m.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read ff_v4l2_m2m_codec_init, v4l2_probe_driver and v4l2_prepare_contexts.},
+  claim = {The open of a v4l2m2m codec reads /dev, opens each video* node with O_RDWR and O_NONBLOCK and calls VIDIOC_QUERYCAP on it until a node passes the probe.}
+}
+
+@misc{ffmpegHwcontextVaapi,
+  author = {{FFmpeg developers}},
+  title = {libavutil/hwcontext_vaapi.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavutil/hwcontext_vaapi.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read vaapi_device_create.},
+  claim = {With no device string, the VAAPI device create opens the DRM render nodes /dev/dri/renderD128 to renderD135, or an X11 display, and never a /dev/video node.}
+}
+
+@misc{ffmpegH264dec,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/h264dec.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/h264dec.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read the hw_configs list of ff_h264_decoder.},
+  claim = {The hardware configurations of the H.264 decoder are DXVA2, D3D11VA, D3D12VA, NVDEC, VAAPI, VDPAU, VideoToolbox and Vulkan; none is DRM or V4L2 request.}
+}
+
+@misc{libvaV4l2Request,
+  author = {{Bootlin}},
+  title = {libva-v4l2-request: src/request.c},
+  url = {https://github.com/bootlin/libva-v4l2-request/blob/a3c2476de19e6635458273ceeaeceff124fabd63/src/request.c},
+  urldate = {2026-12-21},
+  review = {excerpt},
+  note = {Read VA_DRIVER_INIT_FUNC.},
+  claim = {The init of this VA driver opens LIBVA_V4L2_REQUEST_VIDEO_PATH, else /dev/video0, and LIBVA_V4L2_REQUEST_MEDIA_PATH, else /dev/media0, with O_RDWR and O_NONBLOCK.}
+}
+
+@misc{libvaVaC,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/va.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/va.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read va_parseConfig, va_openDriver and va_new_opendriver; also va.c of the tags 2.0.0, 2.10.0 and 2.17.0.},
+  claim = {The driver name comes from vaSetDriverName, else from LIBVA_DRIVER_NAME when the effective user is the real user, else from the display back end. libva.conf is read only for LIBVA_MESSAGING_LEVEL. LIBVA_DRIVERS_PATH gives only the folder of the driver file.}
+}
+
+@misc{libvaDrmUtils,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/drm/va_drm_utils.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/drm/va_drm_utils.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read VA_DRM_GetDriverNames.},
+  claim = {The DRM back end maps the kernel drivers xe, i915, pvrsrvkm, radeon, amdgpu, WSL and nvidia-drm to iHD, i965, pvr, r600, radeonsi, d3d12 and nvidia, and uses the kernel driver name itself for a kernel driver that is not in the map.}
+}
+
+@misc{libvaInternal,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/va_internal.h},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/va_internal.h},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read the secure_getenv fallback.},
+  claim = {Where the build has no secure_getenv, libva gives an environment value only when getuid equals geteuid and getgid equals getegid; on Windows it uses getenv.}
+}
+
+@misc{ffmpegQsv,
+  author = {{FFmpeg developers}},
+  title = {libavcodec/qsv.c},
+  url = {https://github.com/FFmpeg/FFmpeg/blob/e33b59575e3da3b128f48198b67694e168a951d1/libavcodec/qsv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read ff_qsv_set_display_handle and ff_qsv_init_internal_session; qsv_internal.h turns the handle on for a VAAPI build that is not Windows.},
+  claim = {After the MFX session, the internal session of a QSV codec on Linux makes a VAAPI device with the options vendor_id 0x8086 and driver iHD.}
+}
+
+@misc{linuxSysfsDev,
+  author = {{The Linux kernel developers}},
+  title = {Documentation/ABI/testing/sysfs-dev},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/Documentation/ABI/testing/sysfs-dev},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read the whole entry.},
+  claim = {/sys/dev/char holds links named major:minor that point to the sysfs path of the device that stat gives.}
+}
+
+@misc{libvaDrm,
+  author = {{Intel and the libva developers}},
+  title = {libva: va/drm/va_drm.c},
+  url = {https://github.com/intel/libva/blob/ef55beca983c7a6b0fa43ca6ae45a5a8e27a5a42/va/drm/va_drm.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read vaGetDisplayDRM.},
+  claim = {vaGetDisplayDRM gives NULL for a negative file descriptor, before any driver is loaded.}
+}
+
+@misc{linuxDrmIoctl,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/drm_ioctl.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/drm_ioctl.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read drm_version.},
+  claim = {The version ioctl, which drmGetVersion calls, gives the name of the struct drm_driver of the device.}
+}
+
+@misc{linuxPciDriver,
+  author = {{The Linux kernel developers}},
+  title = {drivers/pci/pci-driver.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/pci/pci-driver.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read __pci_register_driver.},
+  claim = {The name of the driver core driver is the name of the struct pci_driver.}
+}
+
+@misc{linuxBus,
+  author = {{The Linux kernel developers}},
+  title = {drivers/base/bus.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/base/bus.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read bus_add_driver.},
+  claim = {The sysfs object of a driver has the name of the driver.}
+}
+
+@misc{linuxDd,
+  author = {{The Linux kernel developers}},
+  title = {drivers/base/dd.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/base/dd.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read driver_sysfs_add.},
+  claim = {The link driver of a bound device points to the sysfs object of its driver.}
+}
+
+@misc{linuxI915Driver,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/i915/i915_driver.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/i915/i915_driver.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read i915_drm_driver; DRIVER_NAME is in i915_driver.h.},
+  claim = {The struct drm_driver of i915 has the name DRIVER_NAME, which is i915.}
+}
+
+@misc{linuxI915Pci,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/i915/i915_pci.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/i915/i915_pci.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read i915_pci_driver.},
+  claim = {The struct pci_driver of i915 has the name DRIVER_NAME of i915_driver.h, which is i915.}
+}
+
+@misc{linuxXeDevice,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/xe/xe_device.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/xe/xe_device.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read regular_driver and admin_only_driver; DRIVER_NAME is in xe_drv.h.},
+  claim = {Both struct drm_driver of xe have the name DRIVER_NAME, which is xe.}
+}
+
+@misc{linuxXePci,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/xe/xe_pci.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/xe/xe_pci.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read xe_pci_driver.},
+  claim = {The struct pci_driver of xe has the name DRIVER_NAME of xe_drv.h, which is xe.}
+}
+
+@misc{linuxAmdgpuDrv,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read amdgpu_kms_driver, amdgpu_partition_driver and amdgpu_kms_pci_driver; DRIVER_NAME is in amdgpu_drv.h.},
+  claim = {The struct drm_driver and the struct pci_driver of amdgpu have the name DRIVER_NAME, which is amdgpu.}
+}
+
+@misc{linuxRadeonDrv,
+  author = {{The Linux kernel developers}},
+  title = {drivers/gpu/drm/radeon/radeon_drv.c},
+  url = {https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/gpu/drm/radeon/radeon_drv.c},
+  urldate = {2026-12-22},
+  review = {excerpt},
+  note = {Read kms_driver and radeon_kms_pci_driver; DRIVER_NAME is in radeon_drv.h.},
+  claim = {The struct drm_driver and the struct pci_driver of radeon have the name DRIVER_NAME, which is radeon.}
+}

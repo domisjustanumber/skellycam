@@ -9,8 +9,9 @@ import 'react-resizable/css/styles.css';
 import { useTranslation } from 'react-i18next';
 import { PlaybackControls } from './PlaybackControls';
 import type { PlaybackSettings } from './SyncedVideoPlayer';
-import { electronTakeFiles, openTake, Tile } from '@/player/index.ts';
-import type { PlayerState, TakePlayer, TileUpdate } from '@/player/index.ts';
+import { electronTakeFiles, openTake, Tile } from '@skellycam/player';
+import type { PlayerState, TakePlayer, TileUpdate } from '@skellycam/player';
+import { autoLayout as tileLayout, computeTiling, dropTile, GRID_COLS, rowHeightFor } from '@skellycam/cameras';
 
 interface CanvasTakePlayerProps {
     folderPath: string;
@@ -22,26 +23,7 @@ interface CanvasTakePlayerProps {
     onFrameChange?: (frame: number) => void;
 }
 
-const GRID_COLS = 12;
 const GRID_MARGIN: [number, number] = [2, 2];
-
-/** F1: the column count with the largest tile area, with a smallest tile of 80 × 60 pixels. */
-function computeTiling(n: number, w: number, h: number) {
-    if (n <= 1) return { cols: 1, rows: 1 };
-    let bestCols = 1;
-    let bestArea = 0;
-    for (let cols = 1; cols <= n; cols++) {
-        const rows = Math.ceil(n / cols);
-        const cellW = (w - GRID_MARGIN[0] * (cols - 1)) / cols;
-        const cellH = (h - GRID_MARGIN[1] * (rows - 1)) / rows;
-        if (cellW < 80 || cellH < 60) continue;
-        if (n * cellW * cellH > bestArea) {
-            bestArea = n * cellW * cellH;
-            bestCols = cols;
-        }
-    }
-    return { cols: bestCols, rows: Math.ceil(n / bestCols) };
-}
 
 export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, manualColumns, resetKey, initialFrame, onFrameChange }) => {
     const { t } = useTranslation();
@@ -89,14 +71,8 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
     useEffect(() => {
         if (!player) return;
         const tiles = [...canvases.current].map(([i, canvas]) => {
-            const tile = new Tile(canvas);
-            const update = tile.update.bind(tile);
-            tile.update = async (u: TileUpdate) => {
-                const r = await update(u);
-                // ready: a first image, or a mark or black where the camera has no image to show
-                if (r === 'drawn' && (u.jpeg || u.mark || u.blank)) setDrawn(d => (d.has(i) ? d : new Set(d).add(i)));
-                return r;
-            };
+            // ready: a first image, or a mark or black where the camera has no image to show
+            const tile = new Tile(canvas, { onDrawn: () => setDrawn(d => (d.has(i) ? d : new Set(d).add(i))) });
             return { tile, detach: player.attachTile(i, tile) };
         });
         return () => tiles.forEach(({ tile, detach }) => {
@@ -127,16 +103,11 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
     }, [cameras.length > 0]);
 
     const n = cameras.length;
-    const tiling = useMemo(() => {
-        if (manualColumns === null) return computeTiling(n, gridWidth, gridHeight);
-        const cols = Math.max(1, Math.min(manualColumns, n || 1));
-        return { cols, rows: Math.ceil((n || 1) / cols) };
-    }, [n, gridWidth, gridHeight, manualColumns]);
+    const tiling = useMemo(() => computeTiling(n, gridWidth, gridHeight, GRID_MARGIN, manualColumns), [n, gridWidth, gridHeight, manualColumns]);
 
     // the auto layout; a drag or a resize changes it until the cameras, the columns or the reset key change
     const autoLayout = useMemo((): LayoutItem[] => {
-        const colSpan = Math.floor(GRID_COLS / tiling.cols);
-        return cameras.map((c, i) => ({ i: c.name, x: (i % tiling.cols) * colSpan, y: Math.floor(i / tiling.cols), w: colSpan, h: 1, minW: 1, minH: 1 }));
+        return tileLayout(cameras.map(c => c.name), tiling);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cameraKey, tiling.cols, resetKey]);
     const [moved, setMoved] = useState<{ base: LayoutItem[]; layout: LayoutItem[] } | null>(null);
@@ -147,22 +118,12 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
     const handleDragStart = useCallback(() => {
         beforeDrag.current = gridLayout;
     }, [gridLayout]);
-    // F2: a drop onto another tile swaps the two; else the tile moves
     const handleDragStop = useCallback((_l: Layout, _old: LayoutItem | null, item: LayoutItem | null) => {
-        if (!item) return;
-        const pre = beforeDrag.current;
-        const dragged = pre.find(l => l.i === item.i);
-        if (!dragged) return;
-        const target = pre.find(l => l.i !== item.i && item.x < l.x + l.w && item.x + item.w > l.x && item.y < l.y + l.h && item.y + item.h > l.y);
-        setGridLayout(pre.map(l => {
-            if (target && l.i === item.i) return { ...l, x: target.x, y: target.y };
-            if (target && l.i === target.i) return { ...l, x: dragged.x, y: dragged.y };
-            if (!target && l.i === item.i) return { ...l, x: Math.max(0, Math.min(item.x, GRID_COLS - item.w)), y: Math.max(0, Math.min(item.y, tiling.rows - item.h)) };
-            return l;
-        }));
+        const dropped = item && dropTile(beforeDrag.current, item, tiling.rows);
+        if (dropped) setGridLayout(dropped);
     }, [tiling.rows, setGridLayout]);
     const handleResizeStop = useCallback((l: Layout) => setGridLayout([...l]), [setGridLayout]);
-    const rowHeight = Math.max(30, (gridHeight - (tiling.rows - 1) * GRID_MARGIN[1]) / tiling.rows);
+    const rowHeight = rowHeightFor(gridHeight, tiling.rows, GRID_MARGIN);
 
     // ---- commands (F9 to F14) ----
     const playPause = useCallback(() => {
@@ -221,7 +182,7 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
 
     return (
         <div className="flex flex-col h-full w-full gap-1">
-            <div ref={gridContainerRef} data-testid="take-grid" className="flex-1 pos-rel overflow-hidden" style={{ backgroundColor: '#0a0a0a', minHeight: 0 }}>
+            <div ref={gridContainerRef} data-testid="take-grid" className="take-grid flex-1 pos-rel overflow-hidden">
                 {gridWidth > 0 && <ReactGridLayout
                     width={gridWidth}
                     layout={gridLayout}
@@ -234,14 +195,14 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
                     onResizeStop={handleResizeStop}
                 >
                     {cameras.map((c, i) => (
-                        <div key={c.name} style={{ position: 'relative', overflow: 'hidden', backgroundColor: '#000', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.15)' }}>
+                        <div key={c.name} className="take-tile">
                             <canvas
                                 data-camera-label={c.label}
                                 ref={el => {
                                     if (el) canvases.current.set(i, el);
                                     else canvases.current.delete(i);
                                 }}
-                                style={{ width: '100%', height: '100%', display: 'block' }}
+                                className="take-tile-canvas"
                             />
                         </div>
                     ))}
@@ -249,7 +210,7 @@ export const CanvasTakePlayer: React.FC<CanvasTakePlayerProps> = ({ folderPath, 
             </div>
 
             {drawn.size < n && (
-                <div className="text-center p-1" style={{ backgroundColor: 'var(--color-warning)', color: '#fff' }}>
+                <div className="text-center p-1 bg-warning text-white">
                     <p className="text sm" title={t('loadingVideos', { ready: drawn.size, total: n })}>{drawn.size} / {n}</p>
                 </div>
             )}

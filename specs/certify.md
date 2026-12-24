@@ -3,7 +3,8 @@
 Status: draft 3 for the user, 2026-11-20; the first code step on 2026-11-21. The code is in
 `skellycam/core/certify/`, the tests are in `skellycam/tests/certify/`, and section 19 states the choices of the code
 ([ADR-VG5F](../decisions/entries/VG5F-choices-of-the-first-certify-code.md) and [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md)). The code builds these checks: `detect`; on Windows `system:quick-sync` (3.6.2, Q879) and `system:camera-links` (3.6.2); in `full` the rows
-`system:quick-sync-rate:...` (3.6.2, Q1146); for each camera `<label>:detect`,
+`system:quick-sync-rate:...` (3.6.2, Q1146) and the H.264 rows `system:h264-...` (3.6.2,
+[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)); for each camera `<label>:detect`,
 `:detect:mjpg-mode`, `:opens`, `:rate`, `:modes:granted:<base>`, `:native-jpeg:format`, `:native-jpeg:not-reencoded`,
 `:native-jpeg:valid`, `:native-jpeg:size`, `:native-jpeg:ring-equals-mkv`, `:native-jpeg:source-equals-ring`,
 `:settings-stick:readback`, `:settings-stick:holds`, `:settings-stick:image-effect`, `:records:rows-complete`,
@@ -39,7 +40,7 @@ On 2026-11-23 the user decided the report shape of quick and full (Q591 to Q599,
 [ADR-H2A0](../decisions/entries/H2A0-decisions-of-the-user-on-the-certify-report-shape.md); Q608 to Q618,
 [ADR-BW5M](../decisions/entries/BW5M-decisions-of-the-user-on-the-two-verdicts-and-the-certify-test-set.md)). Section 3.6 states
 it, with the choices of the agent ([ADR-MEE1](../decisions/entries/MEE1-choices-of-the-certify-report-shape.md)).
-Steps 1 to 4 of its build order (3.6.7) are built, and the code writes the schema 1.11.0 (3.7) [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md). The other steps are
+Steps 1 to 4 of its build order (3.6.7) are built, and the code writes the schema 1.12.0 (3.8) [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md). The other steps are
 not built. The list of built checks above tells what the code gives today. Where an older section and 3.6
 differ, 3.6 is the rule.
 
@@ -98,6 +99,10 @@ the overlaps with freemocap as settled. Where section 20 and an older section di
   which change is built [U Q1413]. Where 3.7 and an older text of this spec differ, 3.7 is the rule.
   Section 3.8 moves the pin to commit `bb8f5f7` of `main`, format 1.12.0 (skellycertify ADR-MC3T). It is built
   [U Q1512]. Where 3.8 and an older text of this spec differ, 3.8 is the rule.
+  Section 3.9 moves the pin to commit `70ddcf6eb0db375acc5301889cc5d6c7d3140243` of the repository `skellyspecs`,
+  which now holds the contract (`certify-reports/report-format.md`), and the schema to
+  `skellycertify.report/1.13.0-alpha.1` (skellyspecs ADR-ABF7, accepted on 2026-12-14): the camera model is the USB id
+  and the product text. Where 3.9 and an older text of this spec differ, 3.9 is the rule.
 - **[cap x.y]** is a section of [`windows-capture.md`](windows-capture.md). **[rec x.y]** is a section
   of [`recorder.md`](recorder.md). **[P §n]** is section n of `research/NATIVE_JPEG_CAPTURE_PLAN.md`.
 - **[ux x.y]** is section x.y of [`unix-capture.md`](unix-capture.md). It owns the diagnostics keys
@@ -143,7 +148,8 @@ feature that the camera does not have [A].
 Scope:
 
 - skellycam gives the two Python functions `skellycam.certify(level, progress=None, cancel=None, *,
-  cameras=None, recording_folder=None, test_media_dir=None, abandon=None, opencv_checks=False, setups=None)` and
+  cameras=None, recording_folder=None, test_media_dir=None, abandon=None, opencv_checks=False, setups=None,
+  wedged_out=None)` (`wedged_out`: 2.4 [U Q1604]) and
   `skellycam.certify_plan(level, *, cameras=None, recording_folder=None, test_media_dir=None,
   opencv_checks=False, setups=None)` [C 2.1, C 2.8; `opencv_checks`: U Q1224, ADR-V87Y, 2.4; `setups`: C 2.2,
   C 2.6, 3.7]. The HTTP routes that start a run in the app stay in freemocap [U].
@@ -185,12 +191,51 @@ folder. It opens no camera for this.
   `entry_point()` does ([`recorder.md`](recorder.md) 9.1 item 1). Nothing reads that queue in the child, so its
   pipe can fill. Thus the exit of the child does not wait for the feeder thread, and a clean child gets no
   `session:exit` row (T-CERT-103) [U Q1200, [ADR-6DNK](../decisions/entries/6DNK-decision-of-the-user-on-the-session-exit-q1200.md)].
-- The thread session of the tests (`_ThreadSession` of `run.py`) sets the native source with `_native_capture`, as
+- The thread session of the tests (`_ThreadSession` of `session_host.py`) sets the native source with `_native_capture`, as
   the session child does. It puts the old value of `SKELLYCAM_WINDOWS_CAPTURE` back at its stop and at its end
   [A, [ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md) item 9].
 - A test that needs a fault in the session child plants it with a picklable fake factory: the factory changes the
   child when the child unpickles it (`ChildFault` of `test_certify_cases.py`). The product has no test hook for it
   [A, ZRA6 item 12].
+
+#### 2.1.1 The collect of an ended child [U Q1500; P [ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)]
+
+Status: proposed, built. The tests are T-CERT-305 to T-CERT-310 (section 17).
+
+On Linux and macOS a child that ended stays in the process table (a zombie) until its parent takes its exit code. A
+zombie runs no code and has no open file, so it holds no camera. The next start of a `multiprocessing` process in the
+caller takes the exit codes of all ended children, and so does the exit of the caller. Windows has no zombie.
+
+1. **The rule.** The caller collects each child of a run that it started, when the sentinel of the child shows its
+   end. To collect is to read `exitcode` of the `multiprocessing.Process`. That read asks the system one time, with no
+   wait.
+2. **The children.** The session child and the phase G child need the new code: `_ChildSession.stop()` and
+   `_RecheckChild.close()`. Each other child has its collect already: the OpenCV probe child in
+   `_ChildProbe.finish()`, the children of `bounded.in_child` in its `finally`, and `git` in `source_tree.py`. The
+   camera processes are children of the session child, so the caller cannot collect them. The `resource_tracker` of
+   `multiprocessing` runs until the caller exits.
+3. **The limit.** The sentinel can show the end a moment before the exit code is there. Then the caller asks again each
+   10 ms, at most `REAP_LIMIT_S` (1 s). After that limit it goes on, and the next process start or the exit of the
+   caller collects the child. This collect never calls `join` with a timeout above 0: on POSIX that is a `waitpid` with
+   no limit when the sentinel shows the end. The older calls of `join` stay (23.3).
+4. **A child that did not end.** The caller does not wait for it here and does not collect it. The kill, the waits and
+   the results of 9.3 and 9.3.1 rule 7 do not change.
+5. **A child that `psutil` collected.** `kill_tree` waits with `psutil.wait_procs`, and on POSIX that takes the exit
+   code. `exitcode` is then `None` for ever. The caller sees that the pid is gone and does not wait.
+6. **Ctrl-C.** At a `KeyboardInterrupt`, `stop("grace")` is the only call for the session child: no `finish()` follows
+   (9.3.1 rule 9.1). Thus `stop()` collects the child, before its wait of `GRACE_S`. A second Ctrl-C in that wait
+   leaves no zombie. Each stop asks the sentinel again, with no mark of an earlier stop. Thus, when a Ctrl-C ended the
+   first wait or the collect of a stop, the next stop collects the child if the child has ended by then. The rest
+   case: the Ctrl-C ended the first wait while the child still lived. The next stop does not wait again (9.3: one wait
+   for each session). When the child still lives at the collect of that stop too, that stop does not collect it. When no
+   stop follows, one zombie stays after the end of the child, and it holds no camera. The next process start or the
+   exit of the caller collects it. For a phase G child, `close()` runs in the `finally` of `_recheck_loop`. When a
+   second Ctrl-C ended the wait for the child, rule 4 applies.
+7. **The pid after the end.** On Linux and macOS the system can give the pid of a collected child to another process. Then
+   a stop could kill the children of another program. Thus a stop makes the lookup of 9.3 there only while the session
+   child still lives. Windows needs no such guard: the caller holds the handle of the child, so no other process gets
+   its pid, and each stop makes the lookup. On each system the lookup runs before the collect, and `remember()` does
+   nothing when the session child ended.
 
 ### 2.2 The product path [A]
 
@@ -233,7 +278,7 @@ break a camera last [U]. The product restores the "before" values of each camera
 | D. Long sweeps | full | One camera at a time: the exposure sweep at `<base>`, SkellyCam Auto, the control sets of 5.4, `<label>:auto-off:ae` and `<label>:auto-off:ae-stays` (10.2). |
 | E. Group, system, self-checks | full; quick: `self:hang-100ms` only, when the budget allows (4.1) [U] | Section 6: the group take at 30 fps, the contention, the disk check, the disk benchmark, the system facts. Section 7: the self-checks. They use fake cameras and do not touch a real camera. |
 | F. Risky checks | full | Section 8, in order of rising risk: the in-use check, the 60 fps modes, the sweeps and the Auto search at 60, the group take at 60 fps, the open and close cycles. Then the auto focus step of 5.4.1 (`<label>:auto-off:af`, `<label>:control:autofocus`): the last step that writes to a camera through a product session. It adds no open. |
-| G. Re-check | both | Section 8.3. Quick: the state of each camera comes from the restore of its last close. Full: a plain open of each camera that did not hang. The phase runs also after a crash of an earlier phase. After a cancel it re-checks only the cameras that the run touched, at most 5 s each, and it gives only cleanup rows (8.3). |
+| G. Re-check | both | Section 8.3. Quick: the state of each camera comes from the restore of its last close. Full: a plain open of each camera that did not hang. The phase runs also after a crash of an earlier phase. After a cancel the session closes its group with the restore (9.3), so the phase opens no camera and gives only cleanup rows; only after a stop that is not clean (a `grace` stop at the limit of the hold, or a cancel after the deadline) does it re-check the touched cameras with no step running, at most 5 s each (8.3). |
 | G2. USB 3 trial | full, macOS and Linux | `<label>:usb3-trial` of 3.6.13: each method, the request to the camera last, then a new listing [U Q629]. |
 | P. Alternatives | full, Linux and macOS | The probes of the other routes (10.9): on Linux the buffer methods and the time sources; on macOS the probes of 10.7 (the safe steps 1 to 6, a short take through each frame route that works, then the endpoint-0 and device-open steps 7 to 9 last). One camera at a time; the Kiyo Pro last. Phase P runs after all the gate checks (the cycles of phase F included), after G2 and after the OpenCV block of 10.8, before phases R and H. Thus a wedge in an experimental probe cannot remove a camera from them or leave a control changed for them [C 5.6] [J83M 10] [YR30 5]. A probe that hangs, wedges or crashes a camera gives only a fact of the report (`probe_failed` in `details.native`); the model keeps its result [YR30 5]. Phase R flags the wedged camera. |
 | R. Re-check after the probes | full, Linux and macOS | The re-check of 8.3 for each camera that phase G2 or P touched and that did not hang: a plain open of the product source, the controls read again and compared with the first "before" values, a value set back when it differs. A camera that hung, wedged or whose open fails gets `camera-wedged` with its notice; a value that is not back gives `camera-not-restored`. Thus each change of G2 and P is fixed or flagged [U]. |
@@ -255,6 +300,7 @@ gives it the state `replug` (8.3).
 | `long_take` | `False` | `full` only: add the take of 5 minutes of 3.6.11 [U Q618]. |
 | `opencv_checks` | `False` | `full` only: add the block of the OpenCV source of 10.8, on Windows, Linux and macOS. The words of the user: "opencv checks must be opt-in, off by default. So opencv_checks=True" [U Q1224, ADR-V87Y]. No environment variable requests the block [U Q1224, ADR-V87Y]. In `quick` the option has no effect, as `long_take` is `full` only: no check of the block runs, none is in the plan, and no error is raised [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The option adds checks to `full`; the check set of `full` does not include them, and a `full` run without them is complete, not `partial-run` (10.8) [U Q1224, ADR-V87Y; C 2.2]. Only the rows of the block and `details.opencv` show the request in the report; there is no report field for the option [U Q1224, ADR-V87Y; C 2.2]. |
 | `setups` | `None` | The `id` of each setup that the person accepted [C 2.6, "Setups"]. skellycam has no setup check, so both functions accept the option and change nothing for it, and the plan has `"setups": []` (3.7). |
+| `wedged_out` | `None` | `certify()` only. A set of the caller [U Q1604, Q1616] [ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md). certify adds the `camera_id` of each camera that it never opens again: each camera whose mode read hung in the detection of the run (a hang that names no camera came in the device list, which activates no camera). When that detection reads modes and still runs at the end of the run (after a cancel, an abandon, the end of the budget, the 20 s limit or a raise), certify sends `cleaning-up` and then kills the child of the detection at once, with its tree (9.3). It adds only the camera that the child read at the kill (its last `alive` link, mapped as in windows-capture.md 7.6 item 16). When the child read no camera, certify adds nothing [U Q1621]. This replaces the wait and the fallback of Q1619. A detection with no modes (a refused run) is not killed and adds nothing. Further: each camera with a cleanup row `release:<label>` `camera-wedged` (also of the OpenCV block); each camera of the session with a row `fail` `stalled`; each camera whose close did not end; after a stop that is not clean (also a cancel at the limit of its hold, 9.3), each touched camera that was in its open or had a step running at the stop (8.3); and each camera of the OpenCV block whose probe was killed at a cancel because it did not end in `GRACE_S` (10.8). When an exception leaves the run, or the stop is `crashed`, `timed-out`, `bad-output` or `abandoned`, certify also adds each camera of each selected model of its own detection, and each camera of the OpenCV block. This applies also to an abandon in the H.264 rows, for example when the backend dies [U Q1681, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. One exception [U Q1672, [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md); P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)]: an exception that leaves the run after the end of the camera part (3.6.2 "The end of the camera part", for example a `KeyboardInterrupt` of the progress callable in the H.264 rows) adds only the cameras that a run with no exception adds, when these three conditions are true: the run reached the end of the camera part (the flag `restored` of the run state); the stop of the run at that point is none, `cancelled` or `over-budget`; and `abandon` is not set when certify adds the IDs. Else the exception adds each camera, as above. One function gives the IDs for a run with and with no exception: `run()` calls `_held_ids(state, raised and not exempt)` at each of the two adds, where `exempt` is the first and the third condition, read again at each add, and `_held_ids` reads the stop that the run stored at the end of the camera part (`state.stop`). Thus the second condition is the rule of `_held_ids` for a stop, with no second copy of the rule. Reason: phase G re-checked and restored each camera before that point, so the state of each camera is known; a camera that phase G or the session found wedged, stalled or not closed stays added. certify adds the IDs in a `finally`, before the kill step and again after it, so that an interrupt in that step loses no ID. A camera whose restore failed (`camera-not-restored` only) is not added. An ID is never in the report, the record or a progress message. The host holds each ID (host-api.md 6b). |
 | `recording_folder` | `None` (the temporary folder of the system) | The folder where the person records. The app passes its data folder. The quick take, the disk check and the disk benchmark write in a new work folder inside it, and certify deletes it (9.5). No path is in the report. |
 
 The record of checked models (2.5) does not change which cameras `certify()` checks. Without the
@@ -266,16 +312,25 @@ checked [A].
 The user decided [U]:
 
 - A camera counts as checked one time for each model on this system. The model is the USB vendor id
-  and product id. A second camera of the same model, or a camera that is unplugged and plugged in
-  again, is not checked again.
+  and product id, and the product text of 3.9 [P, 3.9]. A second camera of the same model, or a camera that is
+  unplugged and plugged in again, is not checked again.
 - The app checks an unchecked model when the person first asks the app to open it. freemocap then
-  shows a pop-up and runs the check (about 30 s). Plugging in a camera alone starts nothing.
+  shows a pop-up and runs the check (about 30 s). Plugging in a camera alone starts nothing. The server side of this
+  rule is 2.5.1. The SkellyCam app gets the same flow when it runs alone (22.6).
+- A camera check that the person cancels does not count as checked, so the pop-up of an unchecked model comes
+  again for that model [U Q1702, [ADR-F915](../decisions/entries/F915-decisions-of-the-user-on-a-cancelled-check-the-skellyspecs-pin-and-t-cert-86.md)]. A cancel during the H.264 rows of full, after each camera check, is an exception [U Q1670]. The rule of the record is "When a model counts as checked" below.
 - With no camera detected, the camera rows read "not checked", and nothing fails.
 - skellycam keeps the record of checked models with its other local certify records.
   `certify_plan("quick")` returns, for the detected cameras, the models that are still unchecked.
   freemocap keeps no record.
-- A new OS version makes each model unchecked again [U]
-  ([ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)).
+- A new platform makes each model unchecked again [U Q1566]
+  ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)). The platform is the
+  OS, its main version and the processor type, as for the start lock of freemocap [U Q1560]: for example Windows 11,
+  macOS 15 or Ubuntu 24.04, on `x86_64` or `arm64`. A regular system update, for example Windows 11 25H2 to 26H2, and
+  a new Linux kernel keep each model checked [U Q1566]. If such an update breaks a camera, the app does not ask by
+  itself; the person can run the check at any time. This changes the first answer of item 4 of
+  [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md) ("A new OS version makes
+  each model unchecked again").
 - Changed on 2026-12-08 [J83M 6]: on Linux and macOS, native capture turns on for a system, not for a camera
   model (11.3). The record of checked models stays: it stops the next pop-up, and it holds the turn-on result of
   each model and of the system (the `pipeline` row) on this machine.
@@ -287,20 +342,47 @@ This spec owns the local record. The details [A]:
   11.3. The local certify reports are in the same folder. The contract allows a package to record its
   own results in its own store [C 2.5]. This file is not in the work folder, and certify never
   deletes it.
-- **The key of a row.** The USB id `vvvv:pppp`, the backend (3.1), the ABI (`lp64`, `ilp32`) and the
-  OS key of 11.2, and the level. A camera with no USB ids has `device` `nousb:<raw name>`, with the raw OS
+- **The key of a row.** The USB id `vvvv:pppp`, the product text of 3.9 (`product`), the backend (3.1), the ABI
+  (`lp64`, `ilp32`) and the OS key of 11.2, and the level. A row has `product` only when the text is known. A row
+  with no `product`, also each row from before 3.9, has the product `null`. So a model with a product text shows as
+  not checked one time after the change [P, 3.9]. A camera with no USB ids has `device` `nousb:<raw name>`, with the raw OS
   display name [U Q627, DBF8 15, review]. The local record never leaves the system and is never in a report, so the raw name
   can stand there; the fixed `Camera (no USB id)` would put each such model in one row.
   A newer row for the same key replaces the older one. A `quick` row marks the model as checked. On Linux and macOS
   each row also gives the turn-on result of 11.3 (`turn_on`); the local pass of 11.3 is for the system. A row with
   `turn_on` `not-run` keeps the judged `turn_on` and `turn_on_utc` of the row that it replaces (11.3).
+- **The platform of a row** [P] ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)).
+  - Each new row also has `platform`. This is the OS key of the certify contract (`host.os.key`, report-format 3.10).
+    Examples: `windows-11-x86_64`, `macos-15-arm64`, `ubuntu-24.04-x86_64`.
+  - The processor type is `platform.machine()`, as in the writer of skellytracker. On Windows, CPython 3.13 reads the
+    processor of the system (WMI). So an x64 Python on Windows on Arm gives `arm64` [NV]. On macOS, a Python under
+    Rosetta 2 gives `x86_64` [NV].
+  - When the contract gives `null` for this system, the row has no `platform`. An example is a 32-bit Arm Linux. The
+    rule of a row with no `platform` (below) then applies [P].
+  - A model counts as checked when a row of its model, backend and ABI has the `platform` of this system. The
+    `os_key` of that row can be different.
+  - A row with no `platform` (for example, each row from before this rule) counts in these conditions. On Windows,
+    the release of its `os_key` (`11` of `11 26H2`) must be the release of this system. On macOS, its major version
+    must be the major version of this system. On Linux (backend `v4l2`), the row always counts, because a new kernel
+    does not make a model unchecked [U Q1566].
+  - An old row has no processor type. It counts for the processor type of this system.
+  - Thus no model becomes unchecked because of this change. The risk: an old Linux row also counts after an upgrade
+    of the distribution, so the person does not get the pop-up for that model one time.
+  - `platform` is only for "checked". The local pass of 11.3 keeps the OS key of 11.2 [J83M 6] [U Q1595]. The choice of a
+    route from `controls` also keeps it [P].
+  - A run and a plan use the real platform of this system (`camera_checks.current_platform()`). `plan()` and `run()`
+    get no new argument for it. A test replaces `current_platform` [P]
+    ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)).
+  - The report gives the same key in `host.os.key`. So each certify report shows the platform of its system. The key
+    on Linux and macOS is [NV] (23.2).
 - **The container** [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The file is one JSON object `{"format": 1, "rows": [ ... ]}`, with
   one object of the form below for each row. A missing file or a file that cannot be read means "no
   rows". The reader logs that one time; it never raises for the file.
 - **A row.**
 
   ```json
-  {"device": "046d:085c", "backend": "v4l2", "os_key": "7.0", "abi": "lp64", "level": "full",
+  {"device": "046d:085c", "backend": "v4l2", "os_key": "7.0", "platform": "ubuntu-26.04-x86_64", "abi": "lp64",
+   "level": "full",
    "item": "partial", "skellycam": "2.0.0a6", "date": "2026-11-20",
    "written_utc": "2026-11-20T14:03:11Z", "turn_on": "pass", "turn_on_utc": "2026-11-20T14:03:11Z",
    "gate": {"opens": "pass", "mode": "pass", "rate": "pass", "native-jpeg": "pass",
@@ -350,13 +432,40 @@ This spec owns the local record. The details [A]:
     whatever the record says [ux 4.4.6] [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
   - A row holds no serial number, no path and no `camera_id`.
 - **A skellycam upgrade.** It does not make a row stale [A, question 2]. Only a new OS key, a new ABI
-  or another backend makes a new key. The field `skellycam` records the version for a later rule.
-- **When a model counts as checked.** At the end of a run (also after a cancel), certify writes one
+  or another backend makes a new key. Only a new platform, a new ABI or another backend makes a model unchecked
+  again ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)). The field `skellycam` records the version for a later rule.
+- **When a model counts as checked.** At the end of a run, certify writes one
   row for each model whose summary item ended `pass` or `fail`, and for each model whose item ended
   `partial` with at least one unit whose `<label>:opens` is `pass` or `fail`. An item `skipped`
-  (busy), and a `partial` item where no unit judged `opens` (cancelled, over budget, no access),
+  (busy), and a `partial` item where no unit judged `opens` (over budget, no access),
   write nothing, so the app checks that model again at its next open. An interrupted run writes
   nothing [A] [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
+- **A cancel and an abandon write no row** [U Q1702, [ADR-F915](../decisions/entries/F915-decisions-of-the-user-on-a-cancelled-check-the-skellyspecs-pin-and-t-cert-86.md)]. A run whose stop is
+  `cancelled` (the person cancels) or `abandoned` (the app or the caller closes during the check) writes no row for
+  any model, also for a model that it opened and judged. Each model that the run opened stays unchecked, and the
+  pop-up comes again. A row that an earlier run wrote stays, so an earlier pass of the same model stays valid. A
+  cancel in the open step lets the open end (9.3), and `opens` can get a result; the run still writes no row. This
+  replaces the rule of [U CR33] that such a run writes the row
+  ([ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)). The
+  end of the quick budget (`over-budget`) and each run that ends with no cancel still write their rows by the rule
+  above, also `partial`. A full run that ends `timed-out` is an interrupted run and writes nothing, as before.
+- **A cancel in the H.264 rows writes the rows** [U Q1670, Q1675,
+  [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md);
+  P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)].
+  This is the one exception to the rule above. A cancel that the run sees first during the H.264 rows of full
+  (3.6.2) writes the rows of each model by the rule "When a model counts as checked", as a run with no cancel. The
+  run sees it first there when it reads no stop at the end of the camera part (3.6.2) and the H.264 rows then end
+  with the stop `cancelled`: `_h264` returns it, or the run reads it after an `Exception` of the rows. At the end of
+  the camera part the run reads the stop of the caller one more time. A cancel that it reads there or before is a
+  cancel of the camera part and writes no row [U Q1680, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]: also a cancel during phase G or during `system:disk`, and a cancel
+  that came during a camera check after the last read of the session. This applies to each level, also to quick and
+  to a full run with no H.264 row. Reason: Q1702 is for a camera check that the person cut short, and in the H.264
+  rows no camera check runs. The report still tells the cancel: each H.264 row that did not end is `not-run`
+  `cancelled`, and `evidence.reasons` has `cancelled` [U Q1675]. An abandon at any time writes no row. When the
+  caller sets both, the abandon wins (C 2.4). A guard [P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)]: the run writes no
+  row when a check row that is not an H.264 row, or a cleanup row, has the reason `cancelled`. Reason: the run reads
+  the flag of the caller each time it asks; a flag that was set and then cleared can give no stop although a check
+  ended `cancelled`.
 - **A reviewed model.** A model with a `verified` row in the shipped file for this OS key, backend
   and ABI (11.2) has a reviewed pass. The quick run does not check it: its summary item is `skipped`
   with the reason `reviewed` [C 2.7], and it counts as checked. It gets no pop-up. Exception on Linux and macOS
@@ -379,25 +488,76 @@ This spec owns the local record. The details [A]:
   `no-camera`. No check is `fail`. The summary has no `camera` item, so the camera part of the report
   reads `Cameras: not checked on this system.` [C 3.7, C 4.2 part 6]. Certify writes no row.
 
+### 2.5.1 The gate of an unchecked model [U Q1603, Q1604, Q1615; P]
+
+The rules of this subsection come from [ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md). A detected camera is *marked* when it has a backend and USB ids
+(`camera_checks.markable`). Only a marked camera has `checked` and `evidence` (`mark_devices`). A marked camera is
+*unchecked* when `checked` is false and `evidence` is not `verified`. This is the rule of `details.unchecked` (9.1)
+for a marked camera; `details.unchecked` also lists a model with no USB id, and the gate does not. Today only the
+detection of Windows marks a camera.
+
+1. **The switch.** `CameraGroupManager.ask_unchecked` is `False` by default. With `False`, the gate does nothing.
+   The manager of the certify session child keeps `False`. A host sets `True` only when its screen shows the
+   pop-up. The SkellyCam app sets `True` when it makes its check manager (`certify_checks.start`) and `False` when it
+   drops it (`certify_checks.stop`), so the gate is on only while the app can show and answer the pop-up [U Q1628;
+   P, [ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md)]. While
+   certify is off (no relay address, 22.7 item 9), the app keeps `False`: it sets the value of `reporting_enabled()`
+   when it makes its check manager [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md). FreeMoCap sets its own switch.
+2. **The place.** An apply request (`create_or_update_camera_group`) runs the gate after its detection, after the
+   check of `closes`, after it removes the hung cameras (windows-capture.md 7.6 item 19) and after the whole-request
+   check (windows-capture.md 8.3). The gate runs before the request opens a camera or changes the settings of a
+   camera. `create_and_start_camera_group` runs the same gate before it makes the group.
+3. **The rule.** The gate first calls `refresh_checked()` (item 7). Then it examines each camera that the request
+   selects and that is not in the group: a camera with `use_this_camera` true that is not in the configs of the
+   group and is not an unselected camera of the group. It refuses a camera when the camera is marked and unchecked,
+   and its model is not in the "Not now" set. In an apply request, a camera of `hung_camera_ids` is not examined,
+   because the request does not open it; `create_and_start_camera_group` examines it too. A selected camera that the request keeps closed (a carried camera of 11.3 of
+   windows-capture.md, a camera that the memory blocks) is examined too, so the refusal can name a camera that
+   would not open.
+4. **The refusal.** HTTP 409 with the detail `{"code": "camera-unchecked", "models": [{"device", "product", "name",
+   "camera_ids"}], "message"}`. There is one item for each refused model, in the order of the detection. `camera_ids`
+   holds the refused cameras of that model in this request. `name` is the name of the model in the shipped list of
+   9.4 (rule 1), else the product text, else the name of the detection. The refusal opens no camera and changes no
+   group. Only item 5 changes the set, also in a request that gets the refusal.
+5. **"Not now"** [U Q1603]. The request field `unchecked` takes only the value `"not-now"`. Another value gets HTTP
+   422. With `"not-now"`, the request field `not_now_models` (`[{"device", "product"}]`) names the models. The gate
+   adds each named model that it refuses in this request to the "Not now" set. It does not refuse a model of the
+   set. It refuses each other unchecked model with a new 409.
+6. **The "Not now" set.** A field of the manager, `not_now_models`. The key is the model of 2.5: the USB id and the
+   product text. The set only grows. A restart of the server empties it.
+7. **The server decides what is checked** [U Q1603]. `refresh_checked()` marks each stored detected camera again
+   from the record of 2.5 and the evidence file of 11.2. It uses the product text that the detection kept. It reads
+   no camera and no device. The gate calls it. A host calls it after each run of certify.
+8. **The read-only check.** `unchecked_refusal(configs, unchecked=None, not_now_models=())` gives the detail of
+   item 4, or `None`, by items 1 to 5. It uses the open group, if there is one. It calls `refresh_checked()`. It
+   changes no set, and it opens no camera.
+9. **Linux and macOS.** The detection does not mark a camera there, so the gate refuses no camera and
+   `unchecked_models()` is empty. When the native detection of Linux and macOS marks cameras, the gate works there
+   with no other change [NV] (23.2).
+
 ## 3. Names, results, numbers
 
 ### 3.1 Check names [A]
 
 The backend strings are `media-foundation`, `v4l2` and `avfoundation` [U: names, A: strings]. The
 label of a camera is
-`cam.<backend>.<vid>-<pid>.<n>`:
+`cam.<backend>.<vid>-<pid>[-<h>].<n>`:
 
 - `<vid>-<pid>`: the USB vendor and product IDs, four lower-case hex digits each. A camera with no
   USB IDs gets `nousb-nousb`.
-- `<n>`: 0, 1, 2 ... for each camera with the same backend and IDs, in the detection order. It never
-  holds a serial number, a path or the `camera_id`.
+- `-<h>` [P, 3.9]: present only when the product text of the model (3.9) is not `null`. `<h>` is the first 6
+  lower-case hex digits of the SHA-256 of the UTF-8 of the product text. Two models with one USB id and two product
+  texts thus have two labels. The hyphen splits the hex digits from the IDs, so the label holds no run of 8 or more
+  letters and digits (9.4 step 6). The longest check name grows from 75 to 80 characters.
+- `<n>`: 0, 1, 2 ... for each camera with the same backend, IDs and product text (3.9), in the detection order.
+  It never holds a serial number, a path or the `camera_id`.
 
 Example: `cam.media-foundation.046d-085c.0`. The evidence key of the contract is the model, the
 backend and the OS [C 7.4]. The label holds the first two; `host.os` holds the third.
 
 | Name form | Meaning |
 |---|---|
-| `<model>:units` | `<model>` is `cam.<backend>.<vid>-<pid>`: the count of units of the model (3.4). Removed by 3.6.2 [U Q591 to Q599]: `details.cameras` holds the units. The removal is not built: the code still writes the check (3.6.7 step 5), and the list of check names has it. `<model>` stays the prefix of the gate checks. |
+| `<model>:units` | `<model>` is `cam.<backend>.<vid>-<pid>[-<h>]`: the count of units of the model (3.4). Removed by 3.6.2 [U Q591 to Q599]: `details.cameras` holds the units. The removal is not built: the code still writes the check (3.6.7 step 5), and the list of check names has it. `<model>` stays the prefix of the gate checks. |
 | `<label>:not-reached` | One `not-run` row in place of the rows of a camera that could not go on (3.6.1) [U Q592]. |
 | `<label>:<group>:<condition>` | One condition of a group of checks of the camera (3.3, 3.4), for example `<label>:native-jpeg:valid`. |
 | `<label>:<check>[:<mode>]` | Another check of the camera. `<mode>` is `<w>x<h>@<rate>`, with the rate rounded as cap 7.3 rounds it: `1280x720@30`, `1920x1080@30`, `1280x720@60`, `640x480@29.97`. |
@@ -406,17 +566,23 @@ backend and the OS [C 7.4]. The label holds the first two; `host.os` holds the t
 | `group:<check>`, `system:<check>` | A check of the cameras together; a fact or a check of the system. |
 | `self:<check>` | A self-check with fake cameras (section 7). It never counts toward a camera item [U]. |
 | `probe:<check>`, `probe:<model>:<approach>[:<control>]` | A probe of 10.4: code of certify, outside the product path. |
-| `opencv:detect`, `cam.opencv.<vid>-<pid>.<n>:opencv-rate:<step>`, `cam.opencv.<vid>-<pid>.<n>:opencv-controls` | The block of the OpenCV source of 10.8, with the backend word `opencv` in the label [U Q1071]. |
+| `opencv:detect`, `cam.opencv.<vid>-<pid>[-<h>].<n>:opencv-rate:<step>`, `cam.opencv.<vid>-<pid>[-<h>].<n>:opencv-controls` | The block of the OpenCV source of 10.8, with the backend word `opencv` in the label [U Q1071]. |
 | `session:exit` | The `exit` check of the contract for the session child [C 2.5]. |
 | cleanup `release:<label>` | Phase G: a camera that is not healthy after the run (8.3). |
 
 **The list of check names** [C 5.7; skellycertify ADR-J96E; P]. The one list of the check names of skellycam is
 [`certify-checks.yaml`](certify-checks.yaml) in this folder. `certify_spec` of `kit.toml` names it. Each entry has
 `name` (the template form of this section), `level` (`quick`, `full` or both) and `built` (`true` when the code
-writes the row, else `false`). An entry of an experimental check (10.9 item 8) also has `device_classes`:
+writes the row, else `false`). Thus `built: false` is for each check that the code does not write, also for a check
+that `details.not_built` does not name, for example the 300-frame take and the probes [U Q1506,
+[ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)]. An entry of an experimental check (10.9 item 8) also has `device_classes`:
 `usb-camera-v4l2` (a USB camera on uvcvideo) or `usb-camera-avfoundation` (a USB camera on AVFoundation, not an
 iPhone or an iPad). The names in the text of this spec tell what each check does. They are not the list: a new
-check goes into the list before its code or in the same commit. T-CERT-262 checks the list against the code.
+check goes into the list before its code or in the same commit. The list does not hold these names: a check that Q624
+dropped (3.6.12) and that no later decision brought back, for example `system:backend`; a group name with no
+condition, for example `group:take-30`; and a filled-in example. T-CERT-262 checks the list against the code. It has
+its own small reader of the fixed form, and it reuses no older test. It has a strict pattern for each of these
+placeholders: `<label>`, `<model>`, `<base>`, `<mode>`, `<largest>`, `<w>`, `<h>` and `<format>`.
 
 Each name matches `^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$` [C 3.4]. The longest forms,
 `cam.media-foundation.nousb-nousb.9:auto-exposure:holds-rate:1920x1080@29.97` (75 characters) and
@@ -662,8 +828,10 @@ A **failure row** is a camera row (`<label>:...`) from a step whose reason is a 
 product [ux 4.6.3] (also `rate-low`, `rate-high`, `not-ready`, `first-frame-timeout`, `hung`), or
 `crashed` that comes from `process-ended` (10.5), or `not-run` with `camera-in-use`. The B1 row of 3.6.1 is a
 failure row too. A failure row has each key of this table that has a value [U Q594]. No other row has these keys,
-with one exception: each row with the reason `crashed` has `exit_code`, also `null` when it is not known [C 2.5]
-[U Q627, MEE1 11]. The values come from the newest diagnostics dict of the camera (`CameraGroupManager.diagnostics()`, live or
+with one exception: each row with the reason `crashed` has `exit_code` when the exit code is known [C 2.5]
+[U Q627, MEE1 11]. The run collects these keys in `numbers`; `facts.with_facts` then moves them into `facts`, and it
+leaves out a key with no value, because a fact of format 1.13.0 has the type of its fact and is never `null`
+(report-format 3.4 and 5.9; item 7 of 3.10). The values come from the newest diagnostics dict of the camera (`CameraGroupManager.diagnostics()`, live or
 closed), read after the failure, and from the failure object of the camera status (cap 12).
 
 | Key | Place | Type and values | Present (else absent) | Example | Source | Privacy |
@@ -673,7 +841,7 @@ closed), read after the failure, and from the failure object of the camera statu
 | `call` | `numbers` | a call name of [ux 4.6.3], with `reader-release`, `control-release` and `set-controls` (3.5.15 P1) | a failure row where a bounded call failed or hung | `"reader-release"` | run time: D-5 `call`; small code for the three new names | closed name |
 | `stage` | `numbers` | a stage of cap 12 with `-` for each space: `detection`, `open`, `set-mode`, `start-stream`, `first-frame`, `set-controls`, `warm-up`, `rate-check`, `streaming`, `close`, `recording` | a failure row whose failure object has a stage; never on a `pass` row | `"first-frame"` | run time: `stage` of the failure object of the status | closed name |
 | `first_fail_code` | `numbers` | a failure code of [ux 4.6.3] | a failure row whose first failure code differs from its reason | `"first-frame-timeout"` | small code: new D-5 key (3.5.15 P2) | closed name |
-| `exit_code` | `numbers` | integer: the exit code of the camera process, of the session child or of the detection child (on Windows unsigned 32 bit, for example `3221225477` for 0xC0000005); `null` only on a `crashed` row | each row with the reason `crashed` [C 2.5]; a failure row with the reason `hung` when the hard end gave a code | `1` | small code: the main process puts the exit code of a camera process that ended into the kept diagnostics (D-5 `exit_code`, 3.5.15 P4); the session child and the detection child: the exit code of `multiprocessing` (run time) | number |
+| `exit_code` | `numbers` | integer: the exit code of the camera process, of the session child or of the detection child (on Windows unsigned 32 bit, for example `3221225477` for 0xC0000005); never `null`: an unknown code is left out | each row with the reason `crashed` whose exit code is known [C 2.5]; a failure row with the reason `hung` when the hard end gave a code | `1` | small code: the main process puts the exit code of a camera process that ended into the kept diagnostics (D-5 `exit_code`, 3.5.15 P4); the session child and the detection child: the exit code of `multiprocessing` (run time) | number |
 
 - `failed_calls` is dropped [U Q594].
 - A failure row of a `rate` check has the failure keys only when they have a value. Usually it has none: its
@@ -699,8 +867,8 @@ on each row. A row has no `t_start_s` and no `seconds`.
 
 `details.cameras` is a list with one object for each unit of the run (each unit that the run checks,
 also a busy unit), in the detection order. 3.6.3 adds the verdict keys (`result`, `failed`, `reason`), the name
-keys of 9.4 and the exposure facts of 3.5.9. The module `details` also gets `cpu_logical` (3.5.8) and
-`logs_kept` (3.5.11).
+keys of 9.4 and the exposure facts of 3.5.9. The module `details` also gets `cpu_logical` (3.5.8). It gets no
+`logs_kept`: the format has no such field [U Q1704] (3.5.11).
 
 | Key | Place | Type and values | Present (else) | Example | Source | Privacy |
 |---|---|---|---|---|---|---|
@@ -837,30 +1005,22 @@ allows a local unit id [C 6, commit `cf9c7a2`]; skellycam does not use that perm
 
 #### 3.5.11 The logs of the last run [U Q559, Q572]
 
-- **The folder.** `certify_logs/` in the skellycam base folder, beside `camera_checks.json`. It is
-  not in the work folder, so the cleanup of 9.5 does not delete it.
-- **What it holds.** The log files that skellylogs writes for the session child and for each of its
-  camera processes (and the re-check child of phase G), in the form of the product. Certify sets
-  `SKELLYLOGS_LOG_DIR` to this folder in the session child, also when the caller set another folder:
-  the variable changes only in the environment of the session child. The session child writes a log
-  file too (today it writes none). This replaces the log folder `logs` of the work folder (9.5, 19.2
-  item 13).
-- **When it is replaced.** At the start of each run that holds the run lock (9.5), certify deletes the
-  files of the folder. A run that the lock refuses does not touch them, because another run writes
-  them. A cancel, a crash, a time-out or an abandon keeps the files: a log is no result [C 2.4].
-- **The size bound.** At the end of the run (phase H), certify cuts each file over 1 MiB to its last
-  1 MiB, and keeps the 64 newest files. Thus the folder holds at most 64 MiB [U Q572, not calibrated]. A
-  quick run of four cameras wrote about 30 kB [M run 11-21].
-- **Never sent.** Certify never sends a log, never copies a log line into the report, and never puts
-  the path of the folder in the report. The logs hold symbolic links, `camera_id` values and paths.
-  They stay on the system. The person or the app can send them by another way; certify does not.
+- **The log windows.** The log windows of 3.10 item 9 replace the folder `certify_logs/` of this section. Each
+  check that does not pass writes `<data folder>/certify/logs/<report id>/skellycam/<check>.log`, and the run keeps
+  the windows of the 5 newest reports. The folder `certify_logs/`, its size bound of 64 files and
+  `details.logs_kept` were not built (9.5). The windows replace them [U Q8, Q9].
+- **The log files of the session.** The session child gives its camera processes the log folder `logs` in the
+  work folder (`SKELLYLOGS_LOG_DIR`), unless the caller set that folder. The cleanup of 9.5 deletes it with the
+  work folder. A window holds the log of the run and of the session child, not the log of the camera processes
+  (3.10 item 9).
+- **Never in the report.** Certify never copies a log line into the report, and never puts the path of a log or of
+  a window in the report. A window has the private values replaced (3.10 item 9). The windows stay on the system.
+  The person or the app can send them by another way; certify does not.
 - **What the person sees [U Q627, MEE1 26].** The text of the app that offers the logs tells what they hold: "These files can
   hold the names of folders on this computer, which can hold your user name, and the ids of your cameras. Read
   them before you send them." A product log line prints the full path of the evidence file with the text of a
   `FileNotFoundError` [M review pass 2 of 2026-11-23]. That line is a product fault (3.6.14).
-- **The one line in the report.** `details.logs_kept`: an integer, the count of files in the folder
-  at the end of the run (0 with none). It holds no path and no file name.
-- The folder is the own store of skellycam [C 2.5], as `camera_checks.json` is. It is no item of
+- The windows are the own store of skellycam [C 2.5], as `camera_checks.json` is. They are no item of
   `system_changes` (9.1). The key file of the unit id is removed (3.5.10).
 
 #### 3.5.12 Size of the report [U Q572; changed by Q594 and 3.6.5]
@@ -1441,8 +1601,8 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
 
 #### 3.6.1 Rules of the rows
 
-- **Schema.** Each module report has the schema `skellycertify.report/1.11.0` (3.7) [U Q1413; 1.7.0 before:
-  U, earlier decision restated in ADR-H2A0].
+- **Schema.** Each module report has the schema `skellycertify.report/1.12.0` (3.8) [U Q1512; 1.11.0 before (3.7):
+  U Q1413; 1.7.0 before that: U, earlier decision restated in ADR-H2A0].
 - **Not built [U Q591].** A check that has no code in this version is not in `checks`. Its name stands one time in
   `details.not_built` (3.6.3). The plan does not count it.
   - Only a check with no code leaves `checks`. A check that has code, but whose product value is missing at run
@@ -1573,7 +1733,7 @@ only the six checks of full (Q902, 3.6.1) are built; the other steps are not bui
 
 #### 3.6.2 The check catalogue for each level
 
-`<label>` is the label of one camera (3.1), `<model>` its `cam.<backend>.<vid>-<pid>`. "Numbers" names the keys
+`<label>` is the label of one camera (3.1), `<model>` its `cam.<backend>.<vid>-<pid>[-<h>]`. "Numbers" names the keys
 of the row. A key with "fail" is on a `fail` row only. The failure facts of 3.5.3 are on each failure row and are
 not repeated here. 3.6.10 gives the kind of each check (camera, pipeline or system) and its `module`.
 
@@ -1671,7 +1831,8 @@ With one model only, `pipeline:gate` cannot pass when a pipeline check failed (3
 requires is not built. `details.gates` names the first required check that did not pass, or the first one that is
 not built (3.6.3), never `numbers` and never a key `reason` [C 3.4, C 6 rule 9].
 
-**Full, the run.** The run checks of quick, the twelve rows `system:quick-sync-rate:...` (above, [U Q1146]),
+**Full, the run.** The run checks of quick, the twelve rows `system:quick-sync-rate:...` (above, [U Q1146]), the
+H.264 rows (below, [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)),
 `group:take-again`, `system:power` and `system:timer` (3.6.12), and `session:exit`. The group, system and self checks of
 sections 6 and 7 are not built: their names are in `details.not_built`.
 
@@ -1776,6 +1937,20 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   that raises (no Intel GPU, no driver, an FFmpeg with no QSV, macOS) gives `not-run` `no-quick-sync` on the
   three rows of the case, with `failure`. These rows are "no verdict" checks (3.6.10) with no `module`, also when
   they are `fail`: the product does not use Quick Sync now [U Q1140].
+- **The VA driver rule** [U Q1674, item 5 of
+  [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md);
+  U Q1685, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md); [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)]. Off
+  Windows `mjpeg_qsv` reaches libva as `h264_qsv` does (item 6 of "The VA driver rule" below), and these rows run
+  before the cameras. Thus the run asks the rule once, before the first rate child (`quick_sync_va_skipped()` of
+  `codec_check.py`, called in `_quick_sync_rate` of `run.py`). When the wheel lists `mjpeg_qsv` and the rule does not
+  hold for it, each of the twelve rows is `not-run` `va-driver-not-known`, with no number and no fact: the run starts
+  no rate child and opens no `mjpeg_qsv`. On Windows the rule does not apply, as for `h264_qsv`. A wheel that does not
+  list `mjpeg_qsv` does not ask the rule: the open raises, and the rows are `not-run` `no-quick-sync` as above (the
+  macOS wheels of PyAV 19.0.2 have no QSV name [NV]). The rows take their answer of the rule at this step. It is not
+  the answer of the plan and not the answer of the H.264 rows: the names of the rate rows do not depend on it, so the
+  plan and `total` do not change. The plan keeps its 25 s. An `Exception` of the call gives each of the twelve rows
+  `not-run` `raised` with the class name, as the H.264 rows do, and no rate child; the run logs it and goes on to the
+  cameras. `system:quick-sync` does not use the rule: it is a row of Windows only.
 - **The bounded child.** Each case runs in its own rate child through the bounded call of the product
   (windows-capture.md 22.7 items 1 and 10), with a hard limit of 15 s (`RATE_LIMIT_S`) for the whole child,
   because Quick Sync can hang (Q938). A child with no answer in time is killed: the rows `@30` and `@60` of the
@@ -1790,6 +1965,303 @@ whether Quick Sync keeps up with a camera rate on this system, for the re-introd
   `system:quick-sync` does: a cancel gives `not-run` `cancelled` to each row with no result at once; a rate child
   then ends at its own limit. A refused run gives `not-run` `cameras-busy`.
 - On each system the rows are [NV] until a report gives them.
+
+**Full, each system: the H.264 codec checks [P] ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)).**
+On 2026-12-21 the user asked whether certify tests the H.264 encode and decode of QSV, NVENC, AMD, Apple silicon and
+the other routes, for three uses: an encode after a take (post-hoc), an encode during a take (realtime), and the decode
+of many streams in step in the player. The user wants such checks in certify (3.6.12). These rows give the answers
+for each system. The product uses no H.264 encoder and no H.264 decoder of PyAV today. Thus each row is `record-only`,
+or `not-run` with a reason: no pass rule, no gate, no summary item and no `module` (3.6.10 "no verdict"). A row
+gets a pass rule in a new entry when the product uses its route. The rows go when the user decides against H.264.
+The rows open no camera, read no file and write no file. Each child makes its frames in its memory. No candidate
+opens a video node: the run never opens `h264_v4l2m2m` (encoder or decoder), whose open (`ff_v4l2_m2m_codec_init`)
+opens each `/dev/video*` node with `O_RDWR | O_NONBLOCK` and asks `VIDIOC_QUERYCAP`, cameras too, also a camera that
+the run marked wedged [@ffmpegV4l2M2m]. On a system that is not Windows, `vaapi`, `h264_vaapi` and `h264_qsv`
+(encoder and decoder) reach libva: FFmpeg opens only `/dev/dri/renderD128` to `renderD135` for them
+[@ffmpegHwcontextVaapi], but libva then loads a VA driver, outside FFmpeg, and the driver `libva-v4l2-request` opens
+`/dev/video0` and `/dev/media0` at its init [@libvaV4l2Request]. `vdpau` can reach libva too: the VDPAU driver
+`libvdpau-va-gl` uses VA-API, and no other path of `vdpau` to a video node is known [NV]. The rule does not decide
+which VDPAU back end libvdpau loads (`VDPAU_DRIVER`, or the DRI2 name of the X server) [NV]. Thus these four names are
+candidates there only when the VA driver rule below holds. On Windows `vaapi`, `h264_vaapi` and `vdpau` are never
+candidates, and `h264_qsv` is. The decoder `h264` has no `drm` or `v4l2request`
+configuration [@ffmpegH264dec]. That each other route opens no video node comes from its API, not from a read of its
+source [NV]: `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va`, `dxva2`, `videotoolbox`, `h264_videotoolbox`, `cuda`,
+`vulkan`, `h264_cuvid`, `h264_amf`, `h264_nvenc` and `h264_qsv`. A name that is not on the lists below gives
+no row, because no one has shown that its open is safe for a camera.
+
+**The VA driver rule (`va_rule()` of `codec_check.py`) [U 2026-12-22 "narrow the exclusion"; P].** The run decides
+it once for the plan and once for the run (`_h264_candidates` of `run.py`), before the camera phases and before each
+libva call, because the init of the driver is the step that can open a video node. The candidate lists and the
+skipped names of one call come from one answer. The Quick Sync rate rows ask it once more, for `mjpeg_qsv` (above). The rule holds in one of two cases, and in no other:
+
+- **A listed name.** `LIBVA_DRIVER_NAME` is set, and it is one of `iHD`, `i965`, `r600`, `radeonsi`, `nvidia` and
+  `d3d12`. A set name that is not on the list: the rule does not hold, also when the render nodes pass.
+- **The render nodes (sysfs).** `LIBVA_DRIVER_NAME` is not set, at least one of `/dev/dri/renderD128` to
+  `renderD135` exists, and the kernel driver of each node that exists is one of `i915`, `xe`, `amdgpu` and `radeon`.
+  The run finds the kernel driver from the device number of the node, with no open: `os.stat` of the node (which
+  must be a character device) gives the major and minor numbers, and the driver is the base name of the link
+  `/sys/dev/char/<major>:<minor>/device/driver` [@linuxSysfsDev]. Thus a node that is a link to another device, or
+  a node of a container whose number differs from the entry of the same name in `/sys/class/drm`, gives the driver
+  of its real device. No node, a node with another driver, a node that is not a character device, a link that
+  cannot be read, or any error: the rule does not hold. What FFmpeg does with no device string
+  (`vaapi_device_create`) [@ffmpegHwcontextVaapi]: it skips a node number that does not exist (`ENOENT`); it stops
+  at the first node that exists and opens, and uses it; a node that exists and does not open (for example
+  `EACCES`) ends the loop, and then `vaGetDisplayDRM(-1)` gives no display [@libvaDrm] and the device create fails
+  before libva loads a driver. FFmpeg also skips a `vgem` node and a node whose `drmGetVersion` fails, and goes on to
+  the next node. Thus each node that exists must pass, not only the first. FFmpeg takes the X11 path only when it
+  skips each of the 8 numbers; with at least one listed node that opens, it does not [NV for a listed node whose
+  `drmGetVersion` fails].
+
+Before both cases: when the process runs in secure mode the rule does not hold. Secure mode is an effective user
+or group that is not the real one, or the flag `AT_SECURE` of the auxiliary vector (type 23, read with `getauxval`).
+When the flag cannot be read on a system that is not macOS, the rule does not hold. On macOS the run looks only at
+the user and the group, because its C library has no `secure_getenv` and libva then uses its own fallback [NV]. `vdpau` is a candidate only by a listed name, never by the render nodes, because the rule
+does not decide its VDPAU back end. What libva and the kernel do, from their source:
+
+1. libva takes a driver name from `vaSetDriverName` of the caller, else from `LIBVA_DRIVER_NAME`, else from the
+   display back end (`va_new_opendriver` of `va/va.c`) [@libvaVaC]. It reads the variable with `secure_getenv`.
+   glibc gives no value when `AT_SECURE` is set, for example for a setuid or setgid program or a program with file
+   capabilities [NV]. Where the C library has no `secure_getenv`, libva gives the value only when the user and the
+   group are the real ones (`va/va_internal.h`) [@libvaInternal]. The run passes no `driver` option to FFmpeg, so
+   FFmpeg does not call `vaSetDriverName` for `vaapi` [@ffmpegHwcontextVaapi].
+2. The file `libva.conf` gives no driver name: `va_parseConfig` reads it only for `LIBVA_MESSAGING_LEVEL`
+   [@libvaVaC]. Thus the rule does not read it.
+3. With no name set, the DRM back end maps the name of the kernel driver that `drmGetVersion` gives for the render
+   node to VA names. For a kernel driver that is not in its map it uses the kernel driver name itself
+   (`VA_DRM_GetDriverNames` of `va/drm/va_drm_utils.c`) [@libvaDrmUtils]. The map gives `i915` the names `iHD` and
+   `i965`, `xe` the name `iHD`, `amdgpu` the name `radeonsi`, and `radeon` the names `r600` and `radeonsi`: each is on
+   the list of names. `drmGetVersion` gives the `name` of the `struct drm_driver` (`drm_version` of
+   `drm_ioctl.c`) [@linuxDrmIoctl]. The sysfs link `driver` has the name of the bus driver, which is the `name` of
+   the `struct pci_driver` [@linuxPciDriver; @linuxBus; @linuxDd]. For `i915`, `xe`, `amdgpu` and `radeon` both
+   names are the same `DRIVER_NAME` [@linuxI915Driver; @linuxI915Pci; @linuxXeDevice; @linuxXePci]
+   [@linuxAmdgpuDrv; @linuxRadeonDrv]. `nvidia` is not on the list of kernel drivers: its DRM name `nvidia-drm` is not
+   the name of its bus driver [NV]. `vgem` is not on it: FFmpeg skips it, and on WSL libva maps it to `d3d12`.
+4. The names of the list are the VA names of the DRM map whose comment names a GPU driver: `iHD` and `i965` (Intel
+   Media and OTC GenX, for `i915` and `xe`), `r600` and `radeonsi` (Mesa Gallium, for `radeon` and `amdgpu`),
+   `nvidia` (for `nvidia-drm`) and `d3d12` (Mesa Gallium, for WSL) [@libvaDrmUtils]. `pvr` is not on the list: its
+   comment does not show a GPU driver. Each other name is not known.
+5. `LIBVA_DRIVERS_PATH` changes only the folder of the file `<name>_drv_video.so` (`va_openDriver`) [@libvaVaC]. The
+   rule does not read it. That the file of a listed name in that folder is the GPU driver is [NV].
+6. `h264_qsv` (encoder and decoder) first makes its MFX session (`qsv_create_mfx_session`: `MFXLoad`,
+   `MFXEnumImplementations`, `MFXCreateSession`), and so enters the VPL runtime [@ffmpegQsv]. What the runtime opens
+   there is [NV]. Then, when the FFmpeg of the wheel has VAAPI and is not a Windows build
+   (`AVCODEC_QSV_LINUX_SESSION_HANDLE`), FFmpeg gives the session a VAAPI display with the options `vendor_id`
+   `0x8086` and `driver` `iHD` (`ff_qsv_set_display_handle`) [@ffmpegQsv], and libva gets `vaSetDriverName("iHD")`,
+   which wins over the variable. For a wheel without VAAPI the VPL runtime makes its own VA display [NV]. The rule
+   still applies to `h264_qsv`. The JPEG encoder `mjpeg_qsv` takes the same path: `qsv_enc_init` of
+   `libavcodec/qsvenc_jpeg.c` calls `ff_qsv_enc_init`, and with no device of the caller `qsvenc_init_session` of
+   `libavcodec/qsvenc.c` calls `ff_qsv_init_internal_session` [@ffmpegQsv]. The rule applies to it with the first
+   element of its answer, as to `h264_qsv`.
+7. Known limits. A machine with render nodes of two drivers, for example one `i915` node and one `nvidia` node, fails
+   the rule with no name set. A node that comes between the rule and the open of FFmpeg is not seen. The rule does
+   not test the permissions of a node: a node that does not open (for the user, an ACL or a security module) makes
+   FFmpeg fail at that node, with no libva driver (above).
+
+When the rule does not hold, each name that the wheel lists and the rule drops gets its rows with `not-run`
+`va-driver-not-known` and no child (`h264_va_skipped()` of `codec_check.py`). The rows add no second to the estimate.
+The Quick Sync rate rows (`mjpeg_qsv`) use the rule too ("Full, each system: the Quick Sync throughput" above).
+
+- **The candidates.** The run asks the PyAV wheel of the system before the run, with no device call
+  (`h264_encoders()` and `h264_decode_routes()` of `skellycam/core/camera/capture/codec_check.py`). A name is a fact
+  of the wheel, not of the hardware. A system with no GPU of that vendor gives a row that does not work: that is an
+  answer, not a fault.
+  - The encoders: each name of `av.codecs_available` that PyAV opens as an encoder of the H.264 codec with the same
+    name and that is in the settings table below (`SETTINGS`), sorted, with no `h264_vaapi` on Windows and none of the VA names off Windows unless the VA driver rule holds. The name `h264`
+    is the decoder; its encoder is
+    `libx264`. The PyAV 19.0.2 wheel gives `h264_amf`, `h264_d3d12va`, `h264_mf`, `h264_nvenc`, `h264_qsv` and
+    `libx264` on Windows x86_64 [M ADR-G01A]. The study gives `h264_nvenc`, `h264_qsv`, `h264_amf` and `libx264` on
+    Linux x86_64 (no `h264_vaapi`), `libx264` on Linux aarch64, and `h264_videotoolbox` and `libx264` on macOS, each
+    without `h264_v4l2m2m` [M `research/h264_study/part_bc/README.md` "Cross-platform note", commit af142c161] [NV].
+  - The decode routes: `software` (the decoder `h264` with no device); each device type of the hardware
+    configurations of the decoder `h264` that is in `DECODE_DEVICES` (`cuda`, `d3d11va`, `d3d12va`, `dxva2`, `vaapi`,
+    `vdpau`, `videotoolbox`, `vulkan`) and that `av.codec.hwaccel.hwdevices_available()` also gives (a hwaccel route); and each
+    decoder of `OTHER_DECODERS` (`h264_amf`, `h264_cuvid`, `h264_qsv`) in the wheel (a
+    decoder route). The VA driver rule applies to the routes as to the encoders. The
+    development machine gives `software`, `cuda`, `d3d11va`, `d3d12va`, `dxva2`, `h264_amf`, `h264_cuvid` and
+    `h264_qsv` [M ADR-G01A].
+- **The rows and their order.** Level `full` only. They are the last rows of the run and of the report: after the
+  camera session, the OpenCV block, `system:disk`, the rows `<model>:units` and `<model>:gate...`, phase G (the
+  re-check and the restore of the cameras, 2.4) and the summary, and before the record (2.5). Thus the rows take no
+  time from the time limit of the camera session (9.3), no child of the rows loads the machine during a camera check
+  [C 5.6 rule 5], and a raise, a hang, the time limit or a stop in the rows cannot delay or skip the restore of a
+  camera or change a camera row, a `:units` row, a gate row or the summary. The run calls them as it calls
+  `system:disk`: a raise of an `Exception` gives each H.264 row with no result `not-run` `raised` with the fact
+  `error`, and the run goes on. A `BaseException` (for example a `KeyboardInterrupt` of the progress callable) goes
+  to the caller after the kill of the children; phase G has run. The run then gives no report and writes no record,
+  and `wedged_out` gets only the cameras of a run with no exception (2.4) [U Q1672; P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md); item 7 of
+  [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)]. For each encoder `system:h264-encode:<encoder>`, `system:h264-posthoc:<encoder>:intra`,
+  `system:h264-posthoc:<encoder>:long-gop`, `system:h264-sessions:<encoder>`, `system:h264-realtime:<encoder>@30`
+  and `system:h264-realtime:<encoder>@60`; then for each route `system:h264-decode:<route>` and
+  `system:h264-decode-step:<route>`. Quick has no H.264 row: the product does not use H.264, and the 30 s of quick
+  are for the cameras (4.1). They need no camera, so they also run with no camera and after a `detect` that failed.
+  They do not run after a stop of the run.
+- **The end of the camera part** [P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)].
+  It is one point in `_run` of `run.py`: after phase G, the stall and close marks of 2.4, the `usb-controller` and
+  `codec` summary items, the focus notices, and the cleanup rows and notices of the OpenCV block; before the H.264
+  rows. At that point each fact that 2.4 reads for a run with no exception is in the run state. There the run does
+  two things. When it has no stop yet, it reads the stop of the caller one more time, because phase G and the
+  computed rows do not read it. Then it stores its stop and the flag `restored` in the run state. The H.264 rows run
+  only when that stop is none. This point is also in quick and in a full run with no H.264 row.
+- **A stop during the rows.** A cancel during the rows: the camera rows, the `:units` rows, the gate rows and the
+  summary keep their results; the H.264 rows that ended keep theirs; each other H.264 row is `not-run` `cancelled`;
+  `evidence.reasons` has `cancelled` [U Q1675]; and the run writes the record of checked models as a run with no
+  cancel (2.5 [U Q1670]). An abandon during the rows gives the same rows and reasons, and the run writes no record
+  (2.5 [U Q1702]). A cancel or an abandon that the run reads at the end of the camera part or before: no H.264 row
+  runs, each H.264 row is `not-run` `cancelled`, and the run writes no record. A cancel after the rows end is not
+  read, as before.
+- **The frames.** NV12 at 1920x1080. The Y and the UV bytes are a horizontal ramp of 16 to 235, moved right by 8 k
+  pixels in frame k, with a new noise in each frame (standard deviation 3), as the sensor noise of a camera: a P-frame
+  cannot copy the frame before it. The pool has 8 frames (a stream child: 2), used in turn. The noise is not the noise of the Quick Sync rate rows (8): the speed of NVENC
+  depends on the bit rate. On the development machine an all-intra frame at QP 23 was about 670 KiB at 8 and about
+  135 KiB at 3, and NVENC gave 184 and 429 frames/s
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)). 429 frames/s is near the NVENC
+  limit of the study with frames of a camera (about 420 frames/s). A real camera frame can be larger or smaller
+  [NV].
+- **The settings of each encoder.** 1920x1080 at 30 fps, `max_b_frames` 0 for each encoder and mode. All-intra
+  means that each frame is a key frame. The long-GOP mode uses the same options with `gop_size` 30. An encoder whose
+  pixel formats include `nv12` gets frames from the memory of the process. An encoder with no such format gets them
+  through `av.codec.hwaccel.HWAccel` of the device type of its hardware configuration, with no software fallback
+  (`upload` true): PyAV uploads each frame. The
+  sources are the study and the hardware research
+  [M `research/skellycam_recording/recording_upgrade/results/hw_accel_target/FINDINGS.md` items A8, P5, K3, K4, K6,
+  K7, commit e2b4d569a]. Each row with [NV] has run on no system. PyAV 19.0.2 ignores an option that the encoder
+  does not have, with no error [M ADR-G01A]. Thus `works` does not prove that the quality options of a row act.
+
+  | Encoder | All-intra | Constant quality | Not verified |
+  |---|---|---|---|
+  | `libx264` | `gop_size` 1 | `crf` 23, `preset` `veryfast`, `sc_threshold` 0 (no key frame at a scene cut: each frame has a new noise) | |
+  | `h264_nvenc` | `gop_size` 0 (1 fails at the open, K4) | `rc` `constqp`, `qp` 23, `i_qfactor` 1, `i_qoffset` 0 (K3) | |
+  | `h264_qsv` | `gop_size` 1 | `flags` `+qscale`, `global_quality` 2714 (23 × 118), `i_qfactor` 1, `i_qoffset` 0 (K3) | |
+  | `h264_amf` | `gop_size` 1 (0 turns the IDR off, A8, K6) | `rc` `cqp`, `qp_i` 23, `qp_p` 23 (A8) | [NV] |
+  | `h264_mf` | `gop_size` 1 | `hw_encoding` 1, `rate_control` `quality`, `quality` 70: no QP scale is known | [NV] the quality |
+  | `h264_d3d12va` | `gop_size` 1, frames through `d3d12va` | `rc_mode` `CQP`, `qp` 23 | |
+  | `h264_vaapi` | `gop_size` 1, frames through `vaapi` | `rc_mode` `CQP`, `qp` 23 | [NV] |
+  | `h264_videotoolbox` | `gop_size` 1 (0 is ignored, P5) | `flags` `+qscale`, `global_quality` 8850 (a quality of 0.75; no constant QP, K7) | [NV] |
+
+- **`system:h264-encode:<encoder>`.** The question: does this encoder open on this system, and does it give an
+  all-intra stream that the software decoder reads? The encode child opens the encoder, encodes 30 frames with no
+  pause, flushes, and decodes the packets with the software decoder. The encoder works when the open and the encode
+  raised nothing, and `packets`, `key_frames` and `decoded` are each 30. Numbers: `hardware` (the codec has the
+  capability `AV_CODEC_CAP_HARDWARE` or `AV_CODEC_CAP_HYBRID`), `upload`, `open_ms`, `held` (the frames in the
+  encoder before its first packet), `packets`, `key_frames` and `decoded`. No number `works`: a derived value is not
+  beside its inputs [C 5.8 item 6].
+- **`system:h264-posthoc:<encoder>:intra` and `system:h264-posthoc:<encoder>:long-gop`.** The question: how long
+  does this encoder need to compress one minute of 1080p30 video after a take? In the encode child, right after the
+  encode row of the encoder. Each mode opens a new encoder and encodes 60 frames (2 s of video) with no pause, then
+  flushes. Numbers: `seconds_per_minute` (the time from the first frame to the end of the flush, times 60, divided
+  by 60 / 30), `kb_per_frame` (the mean packet size in KiB) and `key_frames`. The time is the encode only. A compress step of a take also decodes the JPEG frames of the camera
+  (not in these rows).
+- **`system:h264-sessions:<encoder>`.** The question: how many encoders of this kind can be open at one time? The
+  stream test (below) asks 16 stream children (`STREAM_CAP`) to open the encoder at one time. Number: `opened`. The
+  first failure of an open is the reason of the row (below). The 16 is a constant, so no row gives it [C 5.8 item 6]. 16 is a cap:
+  the NVENC limit of a GeForce card is 12
+  [M `research/h264_study/part_bc/README.md` "Stream limits"]; Quick Sync opened 64.
+- **`system:h264-realtime:<encoder>@30` and `system:h264-realtime:<encoder>@60`.** The question: can this encoder
+  take the streams of N cameras live at 1080p30 and at 1080p60?
+  - The stream test: each stream child is its own process, because skellycam runs one process for each camera.
+    Each child uses the all-intra settings of the encode row. The children open at one time (the sessions row), then
+    run windows. A window is a round of a shared plan (the round, the rate, and the children that take part). Each
+    child that takes part uses its encoder or opens a new one (a window flushes its encoder), then encodes 5 frames
+    and more until its first packet, at most 32 (the warm-up: the first frames of a new encoder are slow, and a live
+    take runs for minutes); their packets do not count. When each child is ready, the caller starts the window in
+    each child at the same time. A window gives 60 frames, frame k due at `t0 + k / rate`, then flushes. A child that
+    does not take part holds no encoder. A child looks for a new round each 20 ms and for the start of its window
+    each 2 ms.
+  - Frame k is late when its packet comes out after `t0 + (k + held + 1) / rate`, or never. `held` is the frames
+    that the child gave in its warm-up before the first packet: each child measures it before each window, so a
+    `held` of another encoder cannot make each frame late. Frames given with no pause can show a larger `held` than
+    a live take [NV]. A stream keeps up when it has at most 1 late frame (`h264_late_max`, as `quick_sync_late_max`;
+    not calibrated). A child gives no more frames 1 s after two times the window time; each frame not given is late.
+  - The search: at 30 fps the first window has each child that opened. When a stream is late, the next window has
+    fewer children: at most the packets of the window before in one second (`fps_out`) divided by the rate, and at
+    most 3/4 of the children before (a stream can be late with enough frames a second in all). The search stops when each stream of a window keeps up, after 4 windows (`SEARCH_ROUNDS`), or when no
+    child is left. At 60 fps the first window has as many children as kept up at 30 fps (`streams_sustained`). A child
+    that was lost does not take part again.
+  - Numbers, of the first window of the rate: `streams` (the children in it), `streams_kept`, `late_frames` (all
+    streams), `fps_out` (the packets of all streams, divided by the longest time of a stream from `t0` to its last
+    packet), `latency_ms_p50` and `latency_ms_p95` (from the due time to the packet, each frame of each stream that
+    came out), `held` (the largest `held` of a stream), `held_max` (the most frames in one encoder after a call) and
+    `cpu_cores` (the CPU time of all stream children in the window, divided by the window time). Of the search:
+    `streams_sustained` (the count of streams of the last window in which each stream kept up; 0 when none did in 4
+    windows, also when fewer streams can keep up). When the first window keeps each stream, `streams_sustained`
+    equals `streams`; it stays, because in each other case it comes from other windows [C 5.8 item 6]. The first
+    failure of a stream is the reason of the row.
+  - How to read it: `streams_sustained` is the answer for live cameras. It is a lower bound: the search does not try
+    a count between it and the count that failed. A system with 16 sustained streams can keep more.
+- **`system:h264-decode:<route>`.** The question: does this decode route open, and does it give the frames of the
+  software decoder? The decode child encodes a clip of 60 frames with `libx264` in the long-GOP mode, decodes it
+  with `software` (the reference: a hash of each frame as `yuv420p`), then decodes it with each route. A hwaccel route
+  has no software fallback, and its codec context must give `is_hwaccel`; PyAV copies each frame to the memory of the
+  process. The route works when it gives 60 frames, each equal to the reference, and a hwaccel route also gives
+  `is_hwaccel`. Numbers: `hardware` (a hwaccel route, or a decoder with the capability of the encode row), `open_ms`,
+  `frames`, `frames_differ` and `fps` (the decode of the 60 frames with no pause, with the copy). The clip has a new
+  noise in each frame, so its P-frames are not free; camera footage can decode faster or slower [NV].
+- **`system:h264-decode-step:<route>`.** The question: how many 1080p streams can a player decode in step with this
+  route at 30 fps and at 60 fps? In the decode child, right after the decode row of the route. N decoders of the
+  route in one thread, each with the clip. A tick asks each decoder in turn for its next frame. N is 1, 2, 4, 8 and
+  16. At each N, the decoders of the N before stay open and new ones open; one tick starts them, then 20 ticks are
+  timed. N holds at a rate when the 95th percentile of
+  the tick time is at most one period. The ladder stops after the first N that does not hold at 30 fps, or after a
+  step (the opens and the ticks) of more than 2 s. Numbers: `streams_30` and `streams_60` (the largest N that held; 0 when N 1 did not),
+  `streams_tested` (the last N that ended; null when N 1 raised), `tick_ms_p95` (of `streams_tested`) and `failure`. The decoders keep the default
+  threads of PyAV (`thread_count` 0, slice threads). The time holds the copy from a device, not the draw of a frame.
+  The N decoders run one after the other in one thread, so a hardware route that can decode streams at the same time
+  shows fewer streams than it can decode: the row is a lower bound for a hardware route. Whether the server of the
+  player decodes its streams in one thread is [NV] in this specification.
+- **Two decode questions.** These rows answer the decode of a server with PyAV (the server route of
+  [`player-legacy.md`](player-legacy.md)). `player-legacy-decode` answers the decode in the page of the app
+  (WebCodecs and `<video>` of Electron). These rows cannot see the decoders of the page.
+- **The reasons and the facts** [C 5.8 rules 3 and 9]. A failure of a row is its reason, never a number: a caught
+  error gives `raised` with its class name in the fact `error` (each failure that is not one of the four codes below
+  is a class name, also a name in lower case); a child with no message in time gives `timed-out`; a
+  child that ended with no answer gives `crashed` with the fact `exit_code`; the codes of the package
+  `wrong-output` (too few frames or packets, not all key frames, or frames that differ from the reference) and
+  `software-fallback` (a hwaccel route whose context gives no `is_hwaccel`). The row stays `record-only`.
+- **The not-run rows.** An encoder whose encode row does not work gets `not-run` `codec-not-working` on its other
+  five rows. A route whose decode row does not work gets `not-run` `codec-not-working` on its step row. When the clip
+  of a decode child fails (`libx264` raised), each route with no answer gets `not-run` `codec-not-working` on its two
+  rows, with the class name in the fact `error`; a route that a child before it ended keeps its rows. A stop gives
+  the reason of the stop, as each row of the run. A name that the VA driver rule drops gets `not-run`
+  `va-driver-not-known` on each of its rows, with no fact.
+- **The bounded children.** Each child is a bounded child of the product (`bounded.in_child`, windows-capture.md
+  22.7) with `ignore_ctrl_c` (9.3.1 rule 2). The encode child and the decode child test the encoders or the routes
+  one after the other. After each one, the child sends a message `alive` with all the results so far. Each message
+  must come within 20 s (`H264_LIMIT_S`), because a hardware encoder can hang (Q938). A child with no message in time
+  is killed: the encoder or the route that it tested gets `failure` `timed-out` (an end with no answer: `crashed`
+  with `exit_code`) on its first row, and a new child goes on with the next one. The message after an encoder also
+  holds its post-hoc rows, and the message after a route its step row: a hang in them gives `timed-out` to the first
+  row of the encoder or the route, and `codec-not-working` to its other rows. A stream child with no message in time is killed
+  and counts as a stream that did not keep up. The wait watches the cancel and the abandon, as `system:quick-sync`
+  does. At a stop, the encoders and the routes that a child ended before it keep their rows, and each other row
+  with no result gets the reason of the stop at once. At a stop and at the end of the rows, the run kills each child
+  of the rows that is still alive, also a child that starts after the kill. The kill does not wait: a child that a
+  driver call blocks can live on after it [NV].
+- **The time limit.** The H.264 rows have one limit of 180 s (`H264_TOTAL_SECONDS` of `catalog.py`) from their
+  start. The estimate of the plan for the rows is at most 180 s. At its
+  end the run kills each child: the rows that ended keep their results, the rows of the encoder, the route or the
+  stream test that ran are `record-only` `timed-out`, and each row that did not begin is `not-run` `codec-time-up`.
+  The run then goes on; the limit does not stop the run. Thus the rows take at most 180 s; the kill does not wait.
+- **The device.** A row names the encoder or the route, never the GPU, because skellycam writes no `host.gpus`
+  (3.10 item 5). The name gives the API of a vendor: NVENC and CUDA (NVIDIA), QSV (Intel), AMF (AMD) and
+  VideoToolbox (Apple). `h264_mf`, `h264_d3d12va`, `d3d11va`, `d3d12va` and `dxva2` (Windows), `vaapi` and `vdpau`
+  (Linux), and `vulkan` (Linux and Windows) are APIs of the OS or of a group of vendors: the
+  OS or the driver picks the GPU. On the
+  development machine D3D12 and Media Foundation picked the RTX 3070, not the Intel GPU
+  [M `research/skellycam_recording/recording_upgrade/results/gpu_encode/FINDINGS.md` 2.2, commit e2b4d569a]; on each
+  other system the GPU of such a route is [NV].
+- **The time.** The plan adds `H264_START_SECONDS` (2 s), `H264_ENCODER_SECONDS` (13 s) for each encoder and
+  `H264_ROUTE_SECONDS` (4 s) for each route. On the development machine the rows took 103 s and 110 s in two runs:
+  the encode child 15 s, the stream test 10 to 14 s for each of the five encoders that work, and the decode child 32
+  to 34 s for eight routes; the plan adds 112 s there
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)). This is more than the 30 to 60 s that
+  the lane had as a target. The time limit holds each system to at most 180 s. The user accepted this time and kept
+  the four search windows and the decode ladder to 16 streams [U Q1671,
+  [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)].
+- On each system the rows are [NV] until a report gives them. On the development machine the runs agree with the
+  study on the NVENC sessions (12) and on 12 NVENC streams at 1080p30 in one of two runs (9 sustained in the other).
+  At 1080p60, 7 and 6 NVENC streams and 12 Quick Sync streams kept up, where the study found 7 and 11: the frames
+  and the windows are not those of the study
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)).
 
 **The take: five rows become two [U Q598].** The contract keeps one check for each test that can fail [C 3.4].
 Each test of the five old rows keeps a check that carries its failure:
@@ -1822,7 +2294,7 @@ above; each `not-built` row of a check with no code; each `same-model` row; the 
 | `details.not_built` | object `{"camera": [...], "run": [...]}` | The names of the checks with no code [U Q591]. |
 | `details.gates` | list, one item for each `<model>:gate` and `pipeline:gate` that is not `pass` (full only) | The first required check that did not pass [U Q597]. |
 | `details.pipeline` | object `{"failed", "reason"}` | The cause of the pipeline verdict (3.6.10) [U Q627, MEE1 27]. The result is in the summary item only. |
-| `details.backend`, `os_key`, `abi`, `cpu_logical`, `logs_kept` | as today, 3.5.8, 3.5.11 | |
+| `details.backend`, `os_key`, `abi`, `cpu_logical` | as today, 3.5.8 | |
 
 **`details.cameras[]`, the verdict of a unit.** The contract owner requires each `reason` to be a reason code
 or `null` [C 6 rule 9]. A result in `details` gives no evidence [C 7].
@@ -2100,7 +2572,7 @@ writes the name in full.
    "numbers": {"spread_p50_ms": 8.0, "spread_p95_ms": 8.1, "spread_source": "arrival"}}],
  "cleanup": [{"name": "release:cam.media-foundation.4c4a-4a55.0", "result": "fail", "reason": "camera-not-restored", "module": "USB Camera"}],
  "notices": [{"code": "camera-not-restored", "values": {"camera": "USB Camera"}}],
- "details": {"backend": "media-foundation", "os_key": "11 26H2", "abi": "lp64", "cpu_logical": 28, "logs_kept": 4,
+ "details": {"backend": "media-foundation", "os_key": "11 26H2", "abi": "lp64", "cpu_logical": 28,
   "pipeline": {"failed": null, "reason": null},
   "limits": {"rate_tolerance": 0.03, "exposure_open": -7, "exposure_changed": -8, "exposure_open_steps": 5,
    "exposure_changed_steps": 4, "take_frames_min": 0.8, "take_rate_tolerance": 0.02, "dark_luma": 24,
@@ -2583,19 +3055,22 @@ A point that another section of this spec already states has a pointer here, and
   ([ADR-493E](../decisions/entries/493E-decisions-of-the-user-on-the-certify-check-drops-and-additions.md)). Focus
   matters for calibration boards, so `control:focus:sharpness` and `control:autofocus` come back when they have a
   pass rule (Q624d, 3.6.12). `control:autofocus` has its rule since Q1422 (5.4.1). `group:preview-during-take` waits for the preview UI of step 4b (3.6.12).
-- **Named only, not specified.** Codec checks from the H.264 study: which encoders exist and work; per GPU model,
-  the stream limits of each hardware encoder with the sustained number and the CPU crossover; what the Electron UI
-  can decode. The user wants them in certify if the study finds answers.
+- **The codec checks of the H.264 study.** 3.6.2 specifies them ("the H.264 codec checks",
+  [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)): which encoders exist and work, their
+  sessions, the streams that they keep live, the post-hoc speed, and the decode routes of PyAV with the streams in
+  step. Not in these rows: the CPU crossover (the rows give the numbers, not a plan) and the GPU model (no
+  `host.gpus`). What the Electron UI can decode stays with `player-legacy-decode` (not built).
 
 ### 3.7 Format 1.11.0 [U Q1413; P]
 
 The owner agreed on 2026-12-09 that skellycam does the work that format 1.11.0 gives it, in one lane, spec and
 tests first (Q1413). The contract is `report-format.md` at commit `c6a0518` of `main` of skellycertify (section 0).
-[P] marks a choice of the lane ([ADR-TGD0](../decisions/entries/TGD0-choices-of-the-format-1-11-0-lane.md)).
+[P] marks a choice of the lane. The user accepted these choices (Q1464). [ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)
+supersedes their entry, [ADR-TGD0](../decisions/entries/TGD0-choices-of-the-format-1-11-0-lane.md).
 
 **What the code writes.**
 
-- `schema` is `skellycertify.report/1.11.0` [C 3.1].
+- `schema` was `skellycertify.report/1.11.0` at this build [C 3.1]. Now it is `skellycertify.report/1.12.0` (3.8).
 - `package.tree_check` [C 3.2] [P]: `git` when the read of 3.5.16 gave a `true` or a `false` from git;
   `build-file` when the build file gave the value (3.5.16 rules 1 and 2); `none` when `tree_modified` is `null`.
   skellycam has no `record` and no `manifest` check.
@@ -2649,8 +3124,8 @@ the user to skellycam.
 - `SCHEMA` of `run.py` becomes `skellycertify.report/1.12.0` [C 3.1]. The fields of a module report do not change.
 - The schema moves only when each reason code of skellycam has a text or the mark (T-CERT-296) and each text obeys
   C 5.4 (T-CERT-295) [C 5.4].
-- The module reports and the report file of one run have the same schema id [C 8]. So FreeMoCap writes 1.12.0 in
-  the release that takes this build [owner question].
+- The module reports and the report file of one run have the same schema id [C 8]. So FreeMoCap keeps 1.12.0 on its
+  fork branch, and both packages release together with this build [U Q1512, [ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)].
 
 **Each change from 1.11.0 to 1.12.0 that touches skellycam.**
 
@@ -2734,7 +3209,8 @@ come from `control_ranges()` of the source, also when `settable` is false.
 - A source that sets focus gets the same result as before: the old row of `no-auto-focus` already took these cases.
 - Each row of the table applies before the write, and the reads make no camera call. The step writes nothing in
   either case. The rules of 5.4.1 do not change.
-- Limit: the OpenCV source has no `control_ranges()`. There `auto_supported`, `min` and `max` are `null`, so the
+- Limit: the OpenCV source gives no range (its `control_ranges()` gives `{}`). There `auto_supported`, `min` and
+  `max` are `null`, so the
   report still cannot tell the two cases apart, and the row stays `focus-not-settable`. The `auto` read of that
   source is true only when auto focus is on. It cannot show a camera with no auto focus, so the step does not use
   it [owner question].
@@ -2743,6 +3219,111 @@ come from `control_ranges()` of the source, also when `settable` is false.
 `skellycertify.report/1.12.0`) and the schema id `1.11.0` in `report_rules.py`, `test_certify.py`,
 `test_certify_cases.py`, `test_certify_command.py`, `test_certify_review.py` and `test_source_tree.py`. T-CERT-269
 does not change: its fake with `takes_focus_gain` false has `auto_supported` true and the range 0 to 255.
+
+### 3.9 Format 1.13.0: the camera model is the USB id and the product text [P]
+
+Status: built on a branch (pull request 3 of the fork). The user asked on 2026-12-14 that skellycertify and the
+camera calibrations identify a camera the same way, and that the naming of the calibration plan comes to skellycam
+and skellycertify.
+The format change is [skellyspecs ADR-ABF7](https://github.com/domisjustanumber/skellyspecs/blob/f3a853a858fd2827e4d89c429db67f113a2ce3dd/certify-reports/decisions/entries/ABF7-format-1-13-0-camera-model-by-usb-id-and-product-text.md),
+accepted by the user on 2026-12-14. The choices of this section are
+[ADR-PAV7](../decisions/entries/PAV7-choices-of-the-camera-model-by-usb-id-and-product-text.md) (proposed). [P]
+marks them. [U Q1552] and [U Q1553] mark the two answers of the user of 2026-12-14 in that entry.
+
+**The pin.** The contract is `certify-reports/report-format.md` at commit
+`70ddcf6eb0db375acc5301889cc5d6c7d3140243` of `main` of `skellyspecs`, format 1.13.0-alpha.1. It moved there from
+`skellycertify`. Format 1.13.0-alpha.2 adds the failure facts in `facts`
+([skellyspecs ADR-P5TB](https://github.com/domisjustanumber/skellyspecs/blob/f3a853a858fd2827e4d89c429db67f113a2ce3dd/certify-reports/decisions/entries/P5TB-format-1-13-0-failure-facts.md)).
+A writer of alpha.2 writes them in `facts` and not in `numbers` (its section 5.8 rule 9). skellycam writes them in
+`numbers` (3.5.3). Thus skellycam writes 1.13.0-alpha.1. It moves to 1.13.0-alpha.2 when it also writes the failure
+facts in `facts` [U Q1553].
+
+1. **The product text of a model.** `identity.model_product(device, private_terms)`: the firmware product text of
+   9.4 rule 3 after the filter of 9.4, or `null`. It is `null` for a camera with no USB id, for a text with a
+   personal-device word (9.4 rule 2), for a text that cannot be read and for a text that the filter refuses. The
+   display name of the OS is never used. The private terms are the terms of the run (9.4 step 10); the detection
+   of the server uses the user name and the host name of the machine (`identity.machine_terms()`), as a run does by
+   default.
+2. **The model.** The USB id and the product text together. The label has the mark `-<h>` of 3.1. Each part of
+   certify that takes the model from the label takes the mark with it: the units of a model (3.4), the gate
+   (11.3), the first unit of a model in the OpenCV block (10.8) and the order of the focus step (5.4.1).
+3. **The list of known cameras.** A key is `vvvv:pppp` or `vvvv:pppp|<product text>`. A filtered text never holds
+   `|`. The entry of the USB id and the text comes first, then the entry of the USB id alone (9.4 rule 1).
+4. **The local record and the evidence file.** The key of a row of 2.5 and of a `cameras` row of 11.2 adds
+   `product`. A row with no `product` has the product `null`. One exception: a `known-bad` row and the limit
+   `wedge-risk` of a `cameras` row with no `product` apply to each camera of the USB id (11.2) [U Q1552]. The local
+   record has no such exception. `camera_checks.mark_devices` takes the function `product(device)` from its caller;
+   the module still does only file I/O.
+5. **The report.** `SCHEMA` of `run.py` is `skellycertify.report/1.13.0-alpha.1` (the pre-release form of
+   [skellyspecs ADR-YA05](https://github.com/domisjustanumber/skellyspecs/blob/f3a853a858fd2827e4d89c429db67f113a2ce3dd/decisions/entries/YA05-skellyspecs-owns-each-file-format-version.md)). A `camera` item of the summary has `product`: the text, or `null` [C 3.7]. There is one
+   item for each USB id and product text. The plan gives `product` in each item of `details.cameras` and
+   `details.unchecked`, and the OpenCV block in each item of `details.opencv.cameras`.
+6. **The skip of the OpenCV block** (`opencv_skip`, 2.3) still compares the USB id alone. A wedged camera thus also
+   skips an OpenCV camera of the same USB id and another product text. This is the safe side.
+7. **The tests.** The autouse fixture of `conftest.py` gives each certify test the product text `null`, so the
+   labels and the models of the older tests do not change. T-CERT-300 to T-CERT-304 and T-CERT-320 to T-CERT-322
+   give product texts.
+
+### 3.10 The new certification checks, format 1.13.0-alpha.3 [U new checks Q2 to Q10, P]
+
+Status: built on `dom/shared-ui-package` by the merge of fork PR 4. The user answered the questions of the task
+"Add the new certification checks to SkellyCam" on 2026-12-14 ("Q2-Q10 yes", "Yes to both"). The format is
+[skellyspecs ADR-26W6](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/certify-reports/decisions/entries/26W6-format-1-13-0-apple-silicon-usb-controller-recording-disk-and-crash-exit-code.md) and
+[skellyspecs ADR-9BCA](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/certify-reports/decisions/entries/9BCA-fixed-reason-codes-the-common-code-raised-and-record-only-templates.md), at commit `1e971bf9a5eb1920d55557f20016cc67285690be` on `main` of skellyspecs
+[U Q1703, [ADR-F915](../decisions/entries/F915-decisions-of-the-user-on-a-cancelled-check-the-skellyspecs-pin-and-t-cert-86.md)]. [U] marks an answer of the user,
+[P] marks a choice of this branch that waits for the review of the user
+([ADR-7HHJ](../decisions/entries/7HHJ-choices-of-the-new-certification-checks.md), proposed).
+
+1. **The format.** The report has the schema `skellycertify.report/1.13.0-alpha.3` and the field `id`, a version 4
+   UUID. The log windows (item 9) use this `id`. This replaces 1.13.0-alpha.1 of 3.9: skellycam now writes the
+   failure facts in `facts` (item 7). The pin of 3.9 moves when skellyspecs publishes ADR-9BCA.
+2. **The OS key** [U Q3, U new checks OS key]. `host.os.key` and the platform key of 2.5 are
+   `camera_checks.current_platform()` (ADR-99EA), for example `ubuntu-24.04-x86_64`. The kernel version stays in
+   `host.os.release`. The architecture of the key and of `host.os.arch` is the architecture of the CPU, not of the
+   Python process: Python under Rosetta and Python for x64 on Windows on Arm give `arm64`, as in skellytracker
+   (`camera_checks.native_machine`). [P] The helper is marked to drop when the copy script of FreeMoCap brings the
+   same code (item 12).
+3. **The place of a camera on USB** [U Q5]. `usb_connection.usb_place(path)` gives the USB controller and the hub
+   depth of a camera. Linux reads sysfs. Windows reads the device tree of the configuration manager. macOS reads the
+   IOKit registry: a built-in port of Apple silicon has the IOKit class name of its controller, for example
+   `AppleT8103USBXHCI` [U]. A check of a camera that fails gets the facts `controller` and `hub_depth`.
+4. **The USB controller items** [U Q5]. The summary has one item of the group `usb-controller` for each controller
+   with a camera of the run. The item records the load of the group take of the run. It is `pass` when each camera
+   on that controller held its rate together (the take rate is at least 0.99 of the mode rate), `fail` when the
+   cameras held their rate alone and not together, and `partial` in each other case, for example when a camera
+   cannot hold its rate alone. `capacity` has one entry for each mode, at most 8. [P] The format text of the item
+   ("pass when each planned load held") is not the rule of the user; this branch obeys the rule of the user.
+5. **The JPEG encode rate** [U Q6]. The rows `system:jpeg-encode-rate:<format>:<w>x<h>@30`, `@60` and `:max` measure
+   the CPU JPEG encoder (libjpeg-turbo) in a child process, with the cases of the Quick Sync rate rows. Quick runs
+   only the two 1080p `@30` rows (about 3 s). Full runs all rows. The summary has one `codec` item `JPEG encode`
+   with the implementation `libjpeg-turbo` and no device, judged from the `@30` and `@60` rows. [P] The item of
+   Quick Sync is not written: its device must be a GPU of `host.gpus`, and skellycam writes no `host.gpus`.
+6. **The recording disk** [U Q2]. `system:recording-space` (quick and full, `record-only`) records the kind of the
+   disk of the recording folder: `nvme`, `ssd`, `hdd`, `usb`, `network` or `unknown`. `system:disk` (full) runs the
+   real recorder on test frames, 20 s at the load of the cameras of the run, then 10 s at twice that load, and
+   writes `host.recording_disk` with `kind` and `write_mib_s`. Its reasons are `fat-disk`, `disk-stall`,
+   `disk-slow` and `write-error` (`fail`), and `no-camera`, `cancelled` and `disk-full` (`not-run`). [P] `disk-full`
+   is a new code.
+7. **Reason codes and facts** [U Q7, ADR-9BCA]. A reason code is lower case only. An error with no code of skellycam
+   has the common code `raised`. The class name goes in the fact `error`, and the error number in `errno` or
+   `hresult`. Each check names its facts in `failure_facts` of `specs/certify-checks.yaml`. A check with the
+   result `fail`, or with a reason, writes its facts in `facts`, not in `numbers` (`facts.with_facts`).
+8. **The reason code of a controller item.** The item has no reason. A failure issue of the item uses the code
+   `usb-controller-limit` [P].
+9. **The log windows** [U Q8, Q9]. Each check that does not pass writes
+   `<data folder>/certify/logs/<report id>/skellycam/<check>.log` with skellylogs: warnings and above, the last 200
+   lines, with the private values replaced. The run keeps the windows of the 5 newest reports. This replaces the
+   folder `certify_logs/`. [P] The windows hold the log of the run and of the session child, not the log of the
+   camera processes. The windows need skellylogs with `LogWindow`; until the pin of `pyproject.toml` moves, the run
+   writes no window.
+10. **The templates** [U Q10]. `certify-templates.toml` is at format `skellycertify.templates/1.0.0-alpha.2` and has
+    an entry for each code of skellycam. The suite `certify-reports` of
+    `skellycam/tests/take_recorder/test_skellyspecs.py` runs the checker of skellyspecs at the pinned commit
+    ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
+11. **The time of quick** [P]. The two JPEG encode rows need about 4 s, so the budget of quick is 34 s, not 30 s.
+12. **The copy script** [U, 2026-12-14]. SkellyCam copies the shared certify code from FreeMoCap with a copy script.
+    This branch builds only the checks of skellycam (items 3 to 6). Item 2 is marked to drop when the copy
+    runs.
 
 ## 4. Level `quick`
 
@@ -3080,14 +3661,24 @@ The auto focus step of 5.4.1 is the one exception: it comes before the push for 
 
 #### 5.4.1 The auto focus step [U Q1419, Q1421 to Q1423, Q1468 to Q1471; P]
 
-Status: built (fakes only; no report of a real camera yet). The user decided the purpose and the result rule
+Status: built. The step ran one time on real cameras, on Windows, on 2026-12-10. The C922 and the Kiyo Pro got the
+write. The C930e got no write: `sharpness_auto` was 70, below the floor of 100. It gets another run [U Q1504,
+[ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)]. The user decided the purpose and the result rule
 ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
 rule 7; [ADR-4E3A](../decisions/entries/4E3A-decisions-of-the-user-of-2026-12-09-q1404-to-q1461.md) rules 4 and
 5). On 2026-12-09 the user also decided the place, the restore at once, the stop rule, the notice, the stop of the
 run in the step and the gate (Q1468 to Q1471,
 [ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md)).
-Each other rule of this section is a proposed choice of the agent: the mark [C8GP n] is item n of
-[ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md). The tests are T-CERT-265 to T-CERT-294 (section 17).
+The time-out in a window, the limit of 23 s and the result of an open that failed or timed out are also decided (Q1477
+to Q1479). The user accepted each other rule of this section on 2026-12-10 (Q1503, ADR-M778): the mark [C8GP n] is
+item n of [ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md). The tests are T-CERT-265 to T-CERT-294 and T-CERT-397 to T-CERT-402 (section 17).
+The code of the step is in `skellycam/core/certify/focus.py`: `focus_step` and the functions that it calls, and
+`focus_close` (the notice rule that `close_step` of `session.py` calls). Each takes the `Session` as its first
+argument ([ADR-B2R0](../decisions/entries/B2R0-choices-of-the-move-of-the-certify-auto-focus-step-and-no-one-stop-mechanism.md)).
+`session.py` imports `focus` inside the function, because `focus.py` imports from `session.py`: as the first
+statement of `Session.run`, so that a broken `focus.py` fails before a camera opens, and in `close_step` before the
+call of `focus_close` ([ADR-B2R0](../decisions/entries/B2R0-choices-of-the-move-of-the-certify-auto-focus-step-and-no-one-stop-mechanism.md)
+item 3).
 
 **The question [U Q1419].** Does the image of a camera model blur when auto focus goes off at the focus value that
 the camera reports? When it blurs, the value that the camera reads with auto focus on is not the lens position. A
@@ -3110,13 +3701,13 @@ model with its own result (3.4: a check of a `full` camera block is its own row)
 `<model>:gate:no-hang` [U Q1470]. These rules come from other decisions:
 
 - A failed check of the step (`auto-not-off`, `readback-differs`) does not block: 11.3 keeps "a failed gain or
-  focus does not block" [U]. That this rule covers these two checks is a proposed choice [C8GP 20].
+  focus does not block" [U]. This rule covers these two checks [C8GP 20].
 - A product failure code of the camera under test follows B1 (3.6.1). A crash or a stall fails
   `<model>:gate:no-hang` by B1 and `HANG_REASONS` (`catalog.py`) [U Q627, MEE1 2], not by Q1470. A removal
   (`device-removed`) does not fail it [U Q627, MEE1 2].
 - The give-up of the product (`open-failed`, 30 s) and the `timed-out` of certify (35 s) are not in
-  `HANG_REASONS`. Thus they do not fail `<model>:gate:no-hang` today, and the step keeps that rule [C8GP 20; a
-  question for the user: the words of Q1470 can cover a focus write that gets no answer for 30 s].
+  `HANG_REASONS`. Each one is only a failed focus check, with a notice (the end table below gives the case with no
+  notice). It does not fail `<model>:gate:no-hang` [U Q1479; C8GP 20]. The camera stays usable, and the row tells what occurred.
 
 **Level, phase and place [U Q1471; C8GP 3].**
 
@@ -3140,7 +3731,7 @@ model with its own result (3.4: a check of a `full` camera block is its own row)
   exposure). A live focus change starts no rate check (cap 11.5.4), so the state stays `ready` or `too_slow`.
 - **The plan** (C 5.8 rule 1). On a backend whose capture source takes no focus write, the plan has neither check,
   and the run writes no row of them: today Linux and macOS, where the session uses the OpenCV source
-  (`takes_focus_gain` false, cap 11.5.1; `_native_capture` of `run.py`). Windows always uses Media Foundation in a
+  (`takes_focus_gain` false, cap 11.5.1; `_native_capture` of `session_host.py`). Windows always uses Media Foundation in a
   run (2.1). The checks come on Linux and macOS with a native source that takes the focus write [C8GP 4].
 
 **Which camera gets a write [U Q1423; C8GP 5].** Before step 1, the step reads the status of the camera (cap 8.4)
@@ -3164,7 +3755,8 @@ A `too_slow` camera gets the step: it still gives frames, and the product takes 
 (cap 11.5.4). In the run of today no camera is `too_slow` at the step: `take_step` takes a camera that is not `ready`
 out of the group, and the step starts no rate check. A camera that is not in the group has no status, and it gets
 `not-run` `prior-check-failed` (the second row of the table) [6NQA 4]. For the first two rows the step writes no
-row: the checks stand in the `not-reached` row of the camera (3.6.1) [6NQA 6]. The step never switches auto focus on for a camera that it found with auto focus off [U Q1423]. A
+row, and it writes no more rows after a camera leaves in its own step: the checks with no result stand in the
+`not-reached` row of the camera (3.6.1) [6NQA 6]. The step never switches auto focus on for a camera that it found with auto focus off [U Q1423]. A
 failed check of another kind on the camera (for example a settings check or a take check) does not stop the step:
 it does not touch focus [C8GP 6].
 
@@ -3210,8 +3802,8 @@ wait (4.4). Each wait has its own limit.
    [6NQA 7]. Before that step 5, one more scan must find the camera live; when that scan raises, no step 5 comes, and
    the close restore and the notice apply. An error in that step 5 is raised with the first error in its chain, and
    the label stays in `windows` [6NQA 9]. When the kill flag of the manager is set (`manager.global_kill_flag`: the caller
-   died, `_watch_caller` of `run.py`), the session makes no step 5, because `_watch_caller` closes the group, and
-   the close restores. Else one live change with `focus: "auto"`: the button "Auto" of the UI, which makes the call
+   died, `_watch_caller` of `session_host.py`), the session makes no step 5, because the close of the camera
+   process restores. Else one live change with `focus: "auto"`: the button "Auto" of the UI, which makes the call
    of the restore in one bounded call (cap 11.5.4;
    [ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)
    rule 8). The product makes no call when its own read gives `auto: true`. Certify then waits 1.1 s for one
@@ -3265,7 +3857,7 @@ the rest of the run. Step 1 judges the scene before the write:
 |---|---|
 | `luma_mean` below `dark_luma` (24, 4.6) | `not-run` `too-dark` |
 | `luma_mean` above `bright_luma` (230, 4.6) | `not-run` `too-bright` |
-| `sharpness_auto` below `sharpness_floor` (100) [A, not calibrated] | `not-run` `too-little-detail` |
+| `sharpness_auto` below `sharpness_floor` (100) [U Q1504; not calibrated] | `not-run` `too-little-detail` |
 
 When only `sharpness_off` is low, that is the blur: the row is `pass` with `focus_read_true` false. One run gives a
 fact of one camera, one system and one scene.
@@ -3296,11 +3888,11 @@ Q1422], so the row keeps them.
   its later checks are `prior-failure`, and phase G gives `camera-wedged` with its notice. The same holds for a
   camera that the scan finds in `left` (B1): no further call.
 - **No restore record in a certify run.** The session child makes `CameraGroupManager` with no `restore_store`
-  (`run.py`, `_session_child`; the default `None` in `camera_group_manager.py`). Only the app server gives a folder.
+  (`session_host.py`, `session_in_child`; the default `None` in `camera_group_manager.py`). Only the app server gives a folder.
   Thus a certify run keeps the restore record of a camera in memory only, and a later open of SkellyCam does not
   repair a focus that a certify run left off ([`windows-capture.md`](windows-capture.md) 11.5.3 item 9). The notice
-  below is enough for now [U Q1468]. A restore record on disk for a certify run is later work, with the record of
-  Q608 (8.3): not built.
+  below is enough for now [U Q1468]. A restore record on disk for a certify run is not built. [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes it
+  and waits for the user (Q1686).
 - **The focus notice [U Q1468; C8GP 13].** The caller gives the notice `camera-focus-off` (a notice code of
   skellycam, C 5.4; section 15) for each label that is in `windows` at the end (below). Nothing else decides it.
   The text: "Camera <name>: auto focus is still off after the run. Open it in SkellyCam and press Auto in the Focus
@@ -3334,10 +3926,10 @@ focus can be off in the window. A stop cause in a window first lets step 5 switc
 stops only after that. A stop cause is a cancel, an abandon, a Ctrl-C that a handler of the caller makes a cancel
 (the handler of `skellycam certify`, `command.py`), or the end of the time limit of the session child. In `full`
 the end of the time and the time-out are one trigger: one deadline, with the stop `timed-out` (`certify()` in
-`run.py`); `over-budget` is a stop of quick only. Q1469 named a cancel and Ctrl-C. That a time-out in a window also
-waits is a proposed choice [C8GP 21; a question for the user].
+`run.py`); `over-budget` is a stop of quick only. Q1469 named a cancel and Ctrl-C. A time-out in a window also waits:
+certify first switches auto focus on again, then stops [U Q1477; C8GP 21].
 
-**The fact [C8GP 19].** `FACTS` of `run.py` gets the fact `focus`, with the item `(label, "on")`. A fact gets no
+**The fact [C8GP 19].** `FACTS` of `session_host.py` gets the fact `focus`, with the item `(label, "on")`. A fact gets no
 answer. `_well_formed` checks the item as for each other fact; another value is `bad-output`, as an unknown fact is
 today. The session sends `"on"` from step 5 or from `close_step` (the notice, above). No message opens a window.
 
@@ -3350,19 +3942,22 @@ today. The session sends `"on"` from step 5 or from `close_step` (the notice, ab
 2. While `windows` is not empty, the caller treats a stop cause as it treats a cause after `closing` (N3, 9.3): it
    keeps `out.stop` `None`, it holds the cause as `deferred` with the time at which it saw it, it answers each
    `begin` `False` at once with no kill, and it keeps each `done` row. A refused `begin` does not change `current`
-   or `pending`: today `handle` sets `out.current` before the cause check (`run.py`), so the caller checks for a
+   or `pending`: today `handle` sets `out.current` before the cause check (`session_host.py`), so the caller checks for a
    held stop before it sets `current`, and when a cause comes during the progress call in a window it puts
    `current` back to its value before that `begin`. Else a time-out makes `_blame` fall back to `current`, and
    `control:autofocus` gets `fail` `timed-out` in place of `not-run` `prior-check-failed`. `_drive` records that it
    refused a `begin` in a window (`refused` of `_Driven`).
 3. The branch of `handle` that sets `out.stop` when a cause comes during the progress call of a `begin`, and leaves
-   that `begin` with no answer (`run.py`, `handle`, the `begin` case), does not run while `windows` is not empty.
-   In a window, that cause is held as in item 2, and the `begin` gets `False`. Out of a window, the branch stays as
-   today: the stop applies, and a camera whose `begin("<label>:auto-off:af")` got no answer gets no write.
+   that `begin` with no answer (`session_host.py`, `handle`, the `begin` case), does not run while `windows` is not empty.
+   In a window, that cause is held as in item 2, and the `begin` gets `False`. Out of a window, a cancel or an abandon
+   before the deadline is also held, and the `begin` gets `False` (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)). For a time-out or the
+   end of the budget the branch stays: the stop applies, and a camera whose `begin("<label>:auto-off:af")` got no
+   answer gets no write.
 4. The held stop applies at the first of these: (a) `windows` is empty and the caller refused no `begin` in the
-   window: at once; (b) the fact `closing` comes: from then on the rule of the close (N3) holds the stop, from the
+   window: at once, for a time-out only (a cancel or an abandon stays held to the next `begin` or `closing`, 9.3
+   [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)); (b) the fact `closing` comes: from then on the rule of the close (N3) holds the stop, from the
    time of `closing`; (c) `FOCUS_RESTORE_LIMIT_S` from the cause. Rule (b) comes before (a) after a refused
-   `begin`, because the session then goes to the close: a kill between `"on"` and `closing` would cut the close.
+   `begin`, because the session then goes to the close: a stop between `"on"` and `closing` would cut the close.
 5. Phase G (N2, [U ADR-X8XE question 6]; 8.3). `running` of `_run` holds the labels of `pending`, each label that is
    still in `windows` at the end, and, only when `driven.refused` is true and `driven.clean` is false, each touched
    label. Each of these is `running` unless the end was clean. Thus phase G never opens a camera that can still be
@@ -3372,7 +3967,8 @@ today. The session sends `"on"` from step 5 or from `close_step` (the notice, ab
    run keeps the rule of today: `clean` is also false when the close ran to its end and the session then raised
    (`CamerasNotClosed`), and phase G then re-checks the cameras that closed (T-CERT-179, ADR-VV36).
 6. At the end of the session, the stop of the run is the held stop, as `deferred` is today. A stop in a window stays
-   a stop for the report. The caller fills the rows that did not end by the rule of that stop (9.3). A cancel or an
+   a stop for the report. An `end` with the class name of an error gives `crashed`, also with a held stop (`_drive`,
+   T-CERT-395). The caller fills the rows that did not end by the rule of that stop (9.3). A cancel or an
    abandon gives `not-run` `cancelled` (`STOPS`, `_fill`). A time-out with a refused
    `begin("<label>:control:autofocus")` leaves nothing in `pending`, so `_blame` does not touch it, and `_fill`
    gives `not-run` `prior-check-failed` (the reason of a check with no result and no stop of `STOPS`). A time-out
@@ -3409,34 +4005,34 @@ today. The session sends `"on"` from step 5 or from `close_step` (the notice, ab
    thread ends its call, goes to `close_step` at its next `begin` or at the end of the step, and ends clean. Thus in
    the thread session a stop in a window gives no cleanup row from the step.
 
-**The limit [C8GP 22; a question for the user].** `FOCUS_RESTORE_LIMIT_S` is 23 s [A, not calibrated]. The two
+**The limit [U Q1478; C8GP 22].** `FOCUS_RESTORE_LIMIT_S` is 23 s. It is a hard limit [not calibrated]. The two
 worst paths: (1) a cause at the start of the write apply: the apply (a control read and a set of 5 s each, cap 6.6
 and 11.4), then the refused `begin` of `control:autofocus` at once, then step 5 (the same 10 s and the wait of
 1.1 s): 21.1 s; (2) a cause just after the answer `True` to that `begin`: steps 3 and 4 (5 s each), then step 5
 (11.1 s): 21.1 s. Each path adds about 1 s, rounded up to 23 s. The `begin` of `control:autofocus` comes before step 3; after step 3 the limit would be 26 s. The limit starts
 when the caller sees the cause; the caller reads the causes at least two times each second (9.3). After `"on"`, a
-stop at the limit cannot leave auto focus off. Before `"on"`, a kill at the limit can leave auto focus off; the
-product gives up on an apply only after 30 s. 23 s is near the "about 10 s" of Q1469 only for step 5 alone; the
-user decides.
+stop at the limit cannot leave auto focus off. Before `"on"`, a stop at the limit (a `grace` stop, 9.3.1 rule 10)
+can leave auto focus off when a control call is stuck; the product gives up on an apply only after 30 s. The limit of 23 s replaces the "about 10 s" of Q1469 [U Q1478]. A normal
+cancel takes about 3 s.
 
-A stop in step 1, or in step 2 before the answer `True` to `begin("<label>:auto-off:af")`, stops at once, as today,
-with no write: no window is open. A stop in step 6 also stops at once: step 5 sent `"on"`.
+A time-out in step 1, or in step 2 before the answer `True` to `begin("<label>:auto-off:af")`, stops at once, as
+today, with no write: no window is open. A time-out in step 6 also stops at once: step 5 sent `"on"`. A cancel or an
+abandon in these steps waits for the next `begin` (9.3 [U CR29]): in step 1 or 2 that `begin` gets `False`, so no
+write comes; in step 6 the step ends, and the `begin` of `live-at-close` gets `False`.
 
 A Ctrl-C with no handler of the caller cannot wait [C8GP 21]. It raises `KeyboardInterrupt` in the caller: `_drive`
 ends, and the `finally` of `_run` stops the session with `grace` (9.3.1 rule 9.1). The session child ignores the
 Ctrl-C (9.3.1 rule 1). The camera processes see the dead server after 10 s, and their close restores each control
 when no control call is stuck (cap 11.5.4). Certify gives no report.
 
-The caller dies in a window: `_watch_caller` sets the kill flag at once, closes the group (at most
-`CALLER_GONE_CLOSE_S`, 15 s) and ends the child with `os._exit(3)`. The session sees the dead caller in its next
-wait for an answer, at most 1 s later. Step 5 reads the kill flag first (above). A race remains: the caller can die
-just after that read. Then step 5 and the close run at the same time. This is harmless: both write auto focus on
-(the close restores the "before" state, auto focus on, because the step writes only to such a camera), and
-`os._exit(3)` ends the child.
+The caller dies in a window: `_watch_caller` sets the kill flag and ends the session child at once with `os._exit(3)`
+(9.3.2 rule 4). The camera process
+sees the flag, and its close restores the "before" state, auto focus on, because the step writes only to such a camera.
+A race remains: step 5 can send its live change just before the death. This is harmless: both write auto focus on.
 
-The window is in tension with C 2.4, "the caller stops the running check at once", and it is an exception to 9.3.1
-rule 10 (a cancel kills the session tree). The stop waits at most 23 s and then the close of the group, for the
-reason of the close of a group (9.3): a kill in that window leaves a control of the camera changed.
+The window is in tension with C 2.4, "the caller stops the running check at once". The stop waits at most 23 s and
+then the close of the group, for the reason of the close of a group (9.3): a stop in that window leaves a control of
+the camera changed. Since [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md) a cancel waits in the same way outside a window too (9.3).
 
 **The state of the camera after each end [C8GP 15, 24].** "Before" is the state at the first open of the run: auto
 focus on (the step writes only to such a camera). "Off at `focus_value`" means: manual focus at `focus_value`
@@ -3458,11 +4054,12 @@ comes for each label in `windows` at the end, and for no other (the notice, abov
 | The apply of step 2 or step 5 does not end in 35 s (`timed-out` of certify) | Certify makes no further call. The close of the group restores when no control call is stuck. | as the row above [C8GP 24] |
 | Between the answer `True` and the write, the session child dies or the session child tree is killed | As found: no write. The window is open, so phase G does not open the camera. | `release:<label>` `camera-not-restored`, its notice, and `camera-focus-off` (a false notice, on the safe side) |
 | A stop in a window, and the close runs to its end | Auto focus on after step 5, when step 5 sent `"on"`. The close of the product restores each control. `clean`: phase G opens no camera. | the close facts; `camera-focus-off` when no `"on"` came |
-| A stop in a window, and the limit comes before `"on"` and before `closing` | The caller stops the session child (a kill, or `grace` for a time-out). The label is in `windows`, so phase G does not open the camera (8.3). Off at `focus_value`, or as step 5 left it. | `release:<label>` `camera-not-restored`, its notice, and `camera-focus-off` |
+| A stop in a window, and the limit comes before `"on"` and before `closing` | The caller stops the session child with `grace` (9.3.1 rule 10). The label is in `windows`, so phase G does not open the camera (8.3). Off at `focus_value`, or as step 5 left it. | `release:<label>` `camera-not-restored`, its notice, and `camera-focus-off` |
 | A stop in a window after a refused `begin`, and the close passes its limit (N3) | The caller stops the session child in the close. `driven.refused` and not `clean`: each touched camera counts as running, so phase G opens none of them. A cut close with no refused `begin` keeps the rule of today (phase G re-checks). | `release:<label>` `camera-not-restored` and its notice for each touched camera that the close facts do not cover; `camera-focus-off` when no `"on"` came |
-| A stop in step 3 or 4, applied after `"on"` of step 5 | Auto focus on. `control:autofocus` is in `pending`, so phase G does not open the camera; the other controls stay as the run set them. | `release:<label>` `camera-not-restored` and its notice; no `camera-focus-off`; for a time-out also `control:autofocus` `fail` `timed-out` (`_blame`) |
-| A stop in step 1, or in step 2 before the answer `True` to the `begin` of `auto-off:af` | As found. No check of the camera is running, so phase G gives it the plain open (8.3). | as phase G finds it; no `camera-focus-off` |
-| A stop in step 6 | Auto focus on. `control:autofocus` is running, so phase G does not open the camera. | `release:<label>` `camera-not-restored` and its notice; no `camera-focus-off`; for a time-out also `control:autofocus` `fail` `timed-out` (`_blame`) |
+| A cancel or an abandon in steps 1 to 6 (9.3 [U CR29]) | The step ends (steps 1 and 2: no write), the next `begin` gets `False`, and the close of the product restores each control. `clean`: phase G opens no camera. | the close facts; the check that ended keeps its row |
+| A time-out in step 3 or 4, applied after `"on"` of step 5 | Auto focus on. `control:autofocus` is in `pending`, so phase G does not open the camera; the other controls stay as the run set them. | `release:<label>` `camera-not-restored` and its notice; no `camera-focus-off`; `control:autofocus` `fail` `timed-out` (`_blame`) |
+| A time-out in step 1, or in step 2 before the answer `True` to the `begin` of `auto-off:af` | As found. No check of the camera is running, so phase G gives it the plain open (8.3). | as phase G finds it; no `camera-focus-off` |
+| A time-out in step 6 | Auto focus on. `control:autofocus` is running, so phase G does not open the camera. | `release:<label>` `camera-not-restored` and its notice; no `camera-focus-off`; `control:autofocus` `fail` `timed-out` (`_blame`) |
 | A time-out in step 1, or in step 2 before that answer | As found. The camera process sees the dead server after 10 s and restores at its close (9.3). No check of the camera is running, so phase G opens it (8.3). | as phase G finds it; no `camera-focus-off` |
 | A Ctrl-C with no handler of the caller, in steps 1 to 6 | `grace` (above): the camera process restores after 10 s, when no control call is stuck. | no report |
 | The caller dies | The session child closes its group in 15 s, and the close restores (9.3). | no report |
@@ -3673,8 +4270,9 @@ After a stop of the caller, the end of the budget, a time-out or a crash, the ru
   again.
 - A camera whose `opens` has no result was in the middle of its open. It is never opened again. Its settings are
   not known, so it is `not-restored`, never `healthy`. A camera that had a step running at the stop is the same,
-  because the product needs 5 s to declare a hang [U, question 6 of ADR-X8XE]. This costs the restore of each camera
-  after a cancel during the take. A camera in an open window of the auto focus step counts as a camera with a step
+  because the product needs 5 s to declare a hang [U, question 6 of ADR-X8XE]. A cancel or an abandon is held to
+  the next check boundary, and the session closes each camera with its restore (9.3, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)); thus this rule applies
+  after a cancel only when the hold reached its limit. A camera in an open window of the auto focus step counts as a camera with a step
   running, and each touched camera counts so when the caller refused a `begin` in such a window and the end was not
   clean (5.4.1, "The caller", item 5). Each other cut close keeps the rule above.
 - When the session closed its camera group itself (the close ran to its end), the close restored each camera:
@@ -3701,8 +4299,11 @@ on disk, so a restore survives a kill of the server. This spec does not change t
 for it. The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
 
 The phase also runs after a crash of an earlier phase, with its own limit of 20 s for each camera
-[A]. After a cancel, the user decided [ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md): phase G re-checks only the cameras that the run touched
-(opened), with a plain open of at most 5 s for each camera, and it sets a control back when it differs
+[A]. The limit of a camera starts at the `ready` of its phase G child. The start of the child has its own limit of
+15 s before it (9.3.1 rule 7.4) [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md); for the 20 s after a crash or a time-out P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. After a cancel, the session closes its camera group with the restore of the product (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)):
+the end is clean, so phase G opens no camera, and the close facts give the cleanup rows. Only after a stop that is not
+clean (a `grace` stop at the limit of the hold, or a cancel after the deadline, 9.3) does the rule of the user apply [ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md): phase G re-checks only the cameras that the run touched
+(opened) and that had no step running, with a plain open of at most 5 s for each camera (from `ready`), and it sets a control back when it differs
 from its first "before" value. No new check starts after a cancel [C 2.4]: the re-check gives only
 cleanup rows `release:<label>` and their notices.
 
@@ -3803,7 +4404,8 @@ the record of checked models (2.5) and the evidence file (11.2).
 - `details.cameras[].evidence` and `details.system_evidence` come from the known-systems file
   (section 11): `verified`, `known-bad` or `unknown`.
 - `details.cameras[].checked` and `details.unchecked` come from the record of checked models (2.5)
-  [U]. The app uses `details.unchecked` of `certify_plan("quick")` for the pop-up check.
+  [U]. The Certification dialog uses `details.unchecked` of `certify_plan("quick")`. The pop-up check of a host uses
+  the labels of `unchecked_models()` (2.5.1, host-api.md 6b), which give the same label for the same device list.
 
 ### 9.2 Seconds estimate
 
@@ -3815,65 +4417,102 @@ Quick: section 4.7. Full: section 16.
 - `abandon` [C 1.6.0 2.4]: the run stops as for a cancel, and the checks that did not end are `not-run` with
   `cancelled`. Certify then writes no row to `camera_checks.json` and no report file, and it returns the module
   report. When `cancel` and `abandon` are both set, the rules of `abandon` apply.
-- On a cancel, the caller stops the running check at once: it kills the child process of that check
-  with its process tree (`psutil`) [C 2.4]. After a cancel no new check starts [C 2.4]. Then phase G
-  re-checks the cameras that the run touched (8.3), with cleanup rows only, and phase H. A cancel
-  then returns in about 1 s plus 5 s for each touched camera. A cancel in the window of the auto focus step (5.4.1)
-  adds at most 23 s and the close limit below (5 s + 8 s for each camera): about 52 s more for three cameras.
+- A cancel or an abandon in the session [U CR29, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]. The caller lets the running check end, and it
+  starts no new check [C 2.4]. It holds the stop as in a window of the auto focus step (5.4.1, "The caller"): it
+  answers the next `begin` with `False` and kills nothing. The session then raises `Stopped`, closes its camera group
+  with the close of the product, which restores each camera, sends the close facts and ends. The end is clean, so
+  phase G opens no camera and the close facts give the cleanup rows (8.3). The check that ended keeps its row; each
+  other check that did not end is `not-run` `cancelled`. The hold shares the limit of a window: the stop applies at
+  `closing` (then the close rule below) or at `FOCUS_RESTORE_LIMIT_S` (23 s) from the cause, whichever comes first.
+  One limit serves a window and this hold together, so it never starts again. At the limit the fallback is the
+  `grace` stop of a time-out (9.3.1 rule 10); then the stop is not clean, and phase G and N2 apply as before.
+  - The time to the next `begin`: none in the rows of the detection and the ready checks; about 1 to 3 s in the open
+    (at most the start, `SETTLE_LIMIT_S` 20 s and `HASH_WAIT_S` 6 s, so a camera that does not get ready can reach
+    the fallback); about 2 s in the settings step (at most about 21 s); 4 to 6 s in the take (at most
+    `TAKE_START_LIMIT_S` 10 s, the take of 3 s and the stop); as 5.4.1 in the auto focus step. The close of the
+    product then takes, measured on 2026-12-16 with the restore and no take: C930e 0.35 to 0.39 s, C922 0.32 to
+    0.35 s, a generic camera 0.26 to 0.27 s, the Kiyo Pro 1.0 to 1.3 s, one camera after the other ([ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)).
+  - The deadline ends the hold: a cancel holds only while the deadline has not passed. The reason of a stop is the
+    cancel when one is set (`stops.cause()` comes first). Thus a budget end with no cancel is `over-budget` and a
+    kill; a cancel at the same moment or later is `cancelled` with no hold and a `grace` stop; a cancel during a
+    held budget stop in the close is `cancelled` and a `grace` stop at the close limit; a hold that the deadline
+    passes applies at once with `grace`. Quick can thus pass its bound below by `GRACE_S`, only when a cancel came.
+  - One product call can still run between the cancel and the close: the apply of the take step that takes a camera
+    that is not `ready` out of the group (`take_step` of `session.py`), before the `begin` of the take. It is a close
+    of the product of those cameras only, with their restore; the close of the group would close them anyway. It
+    writes no control.
+  - A typical cancel returns in a few seconds and the close, with no phase G: often faster than the kill of before
+    (1 s plus 5 s for each touched camera). A cancel during the mode reads of the detection, with `wedged_out`, adds
+    the kill of 2.4: normally less than 0.1 s, at most 6 s.
+  - The worst case: the cause read 0.5 s, the hold 23 s, the close limit 5 s + 8 s for each camera, the grace stop
+    (`EXIT_LIMIT_S` 5 s, `GRACE_S` 14 s, the kill wait 5 s) and phase G (21.5 s for each camera: the start limit 15 s,
+    the open 5 s and about 1.5 s for the end or the kill of the child): 52.5 s + 29.5 s for each camera, 141 s for three
+    cameras. Only a machine that needs the whole start limit reaches it: a start takes about 2 s on the development
+    machine [[ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
 - On a time-out of a session child, the caller first ends the main process of the child only. Its
   camera processes notice the dead server after 10 s [U], finish their files and release the
-  cameras. The caller waits for them at most 12 s, then kills the rest of the tree. Then phase G runs
+  cameras. The caller waits for them at most `GRACE_S` (14 s), then kills the rest of the tree. Then phase G runs
   for the cameras that did not hang (8.3), and phase H [U: question 12 of draft 1, "yes"]. A time-out in the window
   of the auto focus step (5.4.1) waits as a cancel does: it adds at most 23 s and the close limit below (5 s + 8 s
   for each camera) before this stop.
 - `certify()` returns the finished checks with their results. Each check that did not end is
   `not-run` with `cancelled` [U] [C 2.4].
 - Time limits: detection 20 s; the quick part 30 s (4.1); a camera block of `full` 240 s; a group
-  take its length plus 30 s; a self-check 40 s; `system:disk` 60 s; the benchmark 45 s; phase G 20 s
-  for each camera; a probe child of 10.7: the listing 15 s, a JPEG probe 60 s, a control probe 60 s,
+  take its length plus 30 s; a self-check 40 s; `system:disk` 60 s; the benchmark 45 s; phase G 15 s
+  for the start of its child and then 20 s, for each camera; a probe child of 10.7: the listing 15 s, a JPEG probe 60 s, a control probe 60 s,
   an endpoint-0 probe 90 s, the device-open probes 20 s each; a probe child of 10.8 30 s with no message, 300 s in
   all and 60 s for its start; the auto focus step of 5.4.1 adds 120 s for each camera of the step to the limit of
-  the session child [A, not calibrated]: `_drive` adds 120 s to its deadline each time it answers `True` to
-  `begin("<label>:auto-off:af")` [6NQA 1]. A child over its
+  the session child [A, not calibrated]: `_drive` adds 120 s to its deadline one time for each label, at its first
+  answer `True` to `begin("<label>:auto-off:af")` [6NQA 1, 8]. A child over its
   limit gives `fail` with `timed-out` [C 2.5].
+- The caller compares the deadline at each `begin` of each check, also with no open window of the auto focus step. A
+  deadline that passed refuses the `begin`: the check does not start. With no open window, the time-out applies at
+  once. In a window, the caller holds it (5.4.1, "The caller") [6NQA 8].
 - A check that cannot start because the time limit of the level was used up is `not-run` with the
   common code `over-budget` [C 5.3].
 - The bound of the call [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). The budget of quick starts at the call, so it holds the detection: the
   detection ends at its limit of 20 s or at the end of the budget, whichever comes first. After the budget, the
-  call can still take phase G (at most 5 s and about 1.5 s to start and end the child, for each touched camera
-  that is opened again) and the wait for the end of the session child (`EXIT_LIMIT_S`, 5 s). Thus `certify("quick")`
-  returns within 30 s + N x 6.5 s + 5 s, which is about 55 s for three cameras. After a crash or a time-out the
-  wait of 12 s of the camera processes and 20 s for each camera in phase G apply: about 112 s for three cameras.
+  call can still take phase G (at most 15 s to start the child, 5 s and about 1.5 s to end it, for each touched camera
+  that is opened again), the wait for the end of the session child (`EXIT_LIMIT_S`, 5 s) and, with `wedged_out`, the
+  kill of a detection that still reads modes (2.4): at most 5 s for the kill and `DRAIN_S` (1 s), normally less than
+  0.1 s. Thus `certify("quick")` returns within 30 s + N x 21.5 s + 11 s, which is about 106 s for three cameras. After a crash or a time-out the
+  wait of 14 s of the camera processes and 15 s + 20 s for each camera in phase G apply: about 159 s for three cameras.
+  These sums do not include the collect of an ended child (2.1.1 rule 3): at most 1 s more for each stop and for each
+  phase G child, only when the exit code does not come.
 - The git read of a source checkout (3.5.16) comes after the run, in `_report`, outside the budget. It adds at most
   11 s to each bound above: a deadline of 10 s and about 1 s to kill the process tree of git. After a cancel or an
   abandon, certify does not read git [A, QW2Z].
 - The auto focus step of 5.4.1 is never cut in its window, from the answer `True` to
-  `begin("<label>:auto-off:af")`, just before the write of step 2, to the fact `("focus", (label, "on"))` [U Q1469;
-  P ADR-C8GP]. A cancel, an abandon, a Ctrl-C
+  `begin("<label>:auto-off:af")`, just before the write of step 2, to the fact `("focus", (label, "on"))` [U Q1469,
+  Q1477, Q1478; ADR-C8GP]. A cancel, an abandon, a Ctrl-C
   through a handler of the caller, or the time-out of `full` in a window does not set the stop at once. The caller
   holds it as after `closing`, answers each `begin` with `False` with no kill, and keeps the `done` rows. The
-  session runs step 5 and then the close of its group. The stop applies when the window ends with no refused
-  `begin`, at `closing` (then the close rule below), or at `FOCUS_RESTORE_LIMIT_S` (23 s) from the cause (5.4.1,
+  session runs step 5 and then the close of its group. A time-out applies when the window ends with no refused
+  `begin` (a cancel or an abandon stays held after it, as the bullet of a cancel above says), at `closing` (then
+  the close rule below), or at `FOCUS_RESTORE_LIMIT_S` (23 s) from the cause (5.4.1,
   "A stop of the run in the step"). A Ctrl-C with no handler cannot wait (9.3.1 rule 9).
 - The close of the group is never cut [A]. When the session starts the close of its camera group, it tells the
   caller. From then on the caller applies no budget stop and no cancel kill until the close ended or the close limit
   passed: 5 s + 8 s for each camera, from the bounds of the product close (a join of 3 s, a terminate and 3 s, a
   kill and 2 s, one camera process after the other). A stop that came in the close stays a stop for the report.
 - The bound above assumes that each process ends when it is killed. A process in a driver call that does not
-  return can add about 27 s (the waits of the kill, the grace and the exit). The worst case for three cameras is
-  then about 77 s.
-- The grace of 12 s at a time-out is 2 s more than the heartbeat limit of 10 s of a camera process: a camera
-  process sees the dead server after 10 s and has about 2 s to finish its files and restore its camera before the
-  rest of the tree is killed. Phase G then judges that camera again.
+  return can add about 29 s (the waits of the kill, the grace and the exit). The worst case for three cameras is
+  then about 79 s.
+- The grace stop (`GRACE_S`, 14 s [U CR32, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]) at a time-out, at the fallback of a cancel and at the other
+  `grace` stops. A camera process sees the dead server up to 10 s after the kill (the heartbeat limit), then needs at
+  most one more pass in a stall read (2 s), then its close with the restore: for the Kiyo Pro 1.0 to 1.3 s, measured
+  on 2026-12-16. That is up to 13.3 s, so 14 s leaves about 0.7 s. A sample read in flight (up to 5 s) or a stuck
+  control call (no restore) is not covered. The wait ends as soon as the camera processes end. Phase G then judges
+  that camera again.
 - The camera processes that the caller did not see [U Q1218,
   [ADR-8V1N](../decisions/entries/8V1N-decisions-of-the-user-certify-ends-unseen-camera-processes-q1218-q1219.md);
   P [ADR-5PZ6](../decisions/entries/5PZ6-choices-of-the-design-of-the-unseen-camera-processes.md)]. The caller
   reads the tree of the session child (`remember()`) at most one time each second. A camera process that starts
-  in that interval is not in the tree when the session child ends. Thus each stop (each mode, also after a crash)
-  does a lookup after the end of the main process of the session child. The first stop of a session waits for
+  in that interval is not in the tree when the session child ends. Thus on Windows each stop (each mode, also after
+  a crash) does a lookup after the end of the main process of the session child. The first stop of a session waits for
   that end on the sentinel of the child, at most 5 s (`EXIT_LIMIT_S`). The wait runs one time for each session,
   not in each of the up to three `stop()` calls. It adds time only when the main process does not end at its kill.
-  After the wait, the lookup runs also when the main process still lives: the caller still holds its handle, so
+  After the wait, the lookup runs on each system when the main process still lives: the caller did not collect it, so
   the identity rules below stay valid. The lookup adds each found process and its descendants to the tree. Then
   the wait and the kill of that stop apply to them, as to the processes that the caller saw. A camera process that
   ends at its heartbeat limit restores its controls; a killed one does not. The report does not change: each rule
@@ -3897,13 +4536,13 @@ Quick: section 4.7. Full: section 16.
     This fails safe: a miss, never a wrong kill.
   - Linux and macOS: an orphan goes to pid 1 or to a subreaper when its parent ends [NV]. A lookup by the parent pid
     after the death then finds nothing, so option (b) of Q1218 as worded does not end these processes there.
-    Certify does not change on Linux and macOS for such a process [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md)]. The lookup runs there too and
-    finds nothing. The camera process ends at its heartbeat limit, about 10 s after the crash, and holds the camera
-    until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
+    Certify does not change on Linux and macOS for such a process [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md)]. When the main
+    process ended, a stop makes no lookup there: the pid can belong to another process (2.1.1 rule 7). The camera
+    process ends at its heartbeat limit, about 10 s after the crash, and holds the camera until then. On Linux and macOS an open file does not stop the delete of the work folder [NV].
 - Ctrl+C in a console reaches each process of the console. 9.3.1 gives the rules (rule 9: a caller with no handler).
-- The session child ends when its caller dies: it sets the kill flag, closes its camera group (the close restores
-  each camera) within 15 s, and ends. Each wait of the child for its caller has a time limit. The caller stops the
-  session child also when the progress callable or the cancel object raises an exception that is not an
+- The session child ends when its caller dies: it sets the kill flag and ends at once, and each camera process
+  restores its camera in its own close (9.3.2 rule 4). Each wait of the child for its caller has a time
+  limit. The caller stops the session child also when the progress callable or the cancel object raises an exception that is not an
   `Exception`.
 
 #### 9.3.1 Ctrl-C and the child processes of a run [BRH4]
@@ -3911,7 +4550,8 @@ Quick: section 4.7. Full: section 16.
 Status: proposed, built. A camera-safety lane: a design review reads this text before the build, and the review
 runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
-proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 (section 17).
+proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-581 (section 17).
+The start limit and the later `ready` of rule 7 come from [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md) and [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md).
 
 **The fault today.** A console Ctrl-C (Windows: `CTRL_C_EVENT`; Ctrl-Break: `CTRL_BREAK_EVENT`) reaches each process
 that is attached to the console. On Linux and macOS the terminal sends `SIGINT` to each process of the foreground
@@ -3926,10 +4566,11 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
 | Detection child | `bounded.in_child` (`skellycam/core/camera/capture/bounded.py`), target `_detect_in_child` (`media_foundation/detect.py`); daemon | activates each camera to read its mode list (`modes=True` in a run) | It ends in the middle of a mode read. The caller gets `process-ended`, and `_detect` gives `detect` `fail` `crashed` when the error comes before it reads the cancel. |
 | Quick Sync check child | `bounded.in_child`, target `_check_in_child` (`encoder.py`); daemon | none | It ends; `check_quick_sync` gives `failure` `crashed`; the row `system:quick-sync` can show `crashed` in a cancelled run. |
 | Quick Sync rate children | `bounded.in_child`, target `_rate_in_child` (`encoder.py`); daemon | none | The same: `failure` `crashed` on the rate rows (3.6.2). |
-| Session child | `_ChildSession` (`run.py`), target `_session_child` | holds the camera group | It catches the `KeyboardInterrupt` as a fault, calls `registry.shutdown_all()`, and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end` before the cancel, the stop is `crashed`: `_blame` gives the running check `not-run` `crashed`, and phase G uses 20 s. |
+| H.264 children | `bounded.in_child`, targets `_encoders_in_child`, `_stream_in_child` and `_decode_in_child` (`codec_check.py`); daemon; the last rows, after phase G (3.6.2) | none; no video node | The same: `crashed` on the H.264 rows. The run kills each of them at a stop, at a raise and at the end of the rows, and does not wait for them (3.6.2). |
+| Session child | `_ChildSession` (`session_host.py`), target `_session_child` | holds the camera group | It catches the `KeyboardInterrupt` as a fault, calls `registry.shutdown_all()`, and sends `end` with `KeyboardInterrupt`. When `_drive` reads that `end` before the cancel, the stop is `crashed`: `_blame` gives the running check `not-run` `crashed`, and phase G uses 20 s. |
 | Camera processes | `ManagedProcess` in the session child | each opens one camera | ignored (no change) |
-| Phase G child | `_recheck` (`run.py`), target `_recheck_child`; also the re-check of the OpenCV block (`opencv_block`) | opens one camera and sets its controls | It ends in its open or its set of the controls; `except BaseException` sends `replug`. The camera gets a false `camera-wedged`, and its controls can stay changed. |
-| OpenCV probe child | `_ChildProbe` (`run.py`), target `_opencv_child` | opens one camera and sets a manual exposure (10.8) | It ends; `_opencv_camera` gives `crashed` when it sees the dead child before the cancel: a false `camera-wedged` (2.3), and the close that sets the controls back does not run. |
+| Phase G child | `_recheck` (`phase_g.py`), target `_recheck_child`; also the re-check of the OpenCV block (`opencv_block.py`) | opens one camera and sets its controls | It ends in its open or its set of the controls; `except BaseException` sends `replug`. The camera gets a false `camera-wedged`, and its controls can stay changed. |
+| OpenCV probe child | `_ChildProbe` (`opencv_block.py`), target `_opencv_child` | opens one camera and sets a manual exposure (10.8) | It ends; `_opencv_camera` gives `crashed` when it sees the dead child before the cancel: a false `camera-wedged` (2.3), and the close that sets the controls back does not run. |
 | `resource_tracker` | `multiprocessing`, on Linux and macOS, for shared memory | none | ignored: it ignores `SIGINT` and `SIGTERM` itself (`_IGNORED_SIGNALS` of `multiprocessing/resource_tracker.py`) |
 | `git` | `subprocess.Popen` in `_call` (`source_tree.py`), after the run | none | Windows: `CREATE_NO_WINDOW` gives `git` no console, so it gets no console event [NV]. Linux and macOS: it ends, and `tree_read` is `git-failed`. After a cancel certify does not read git (9.3). |
 | `wevtutil` | `usb_disconnects_since` (`camera_group/camera_start_failure.py`), in the session child after a failed start; Windows only | none | It ends; the count is `None`. |
@@ -3942,11 +4583,11 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    statement of the target function: before each import of a capture library, before `_native_capture`, before
    `configure_logging` and before each call of a source or of the source factory.
 2. **The bounded children of a certify run [U Q1372].** The children of `bounded.in_child` that a certify run
-   starts (the device list of the plan, the detection, the Quick Sync check, the Quick Sync rate) ignore the same
-   signals. `in_child` has the flag `ignore_ctrl_c` (default `False`). The module-level function `_child_entry` of
+   starts (the device list of the plan, the detection, the Quick Sync check, the Quick Sync rate, and the H.264
+   encode, stream and decode children of 3.6.2) ignore the same signals. `in_child` has the flag `ignore_ctrl_c` (default `False`). The module-level function `_child_entry` of
    `bounded.py` is the target of each child of `in_child`: with the flag it sets the ignore, and then it calls the
-   target. `detect_media_foundation_cameras`, `check_quick_sync` and `check_quick_sync_rate` pass on the flag of their
-   caller (default `False`), and only `run.py` gives `True`. The rule stops only the end
+   target. `detect_media_foundation_cameras`, `check_quick_sync`, `check_quick_sync_rate`, `check_h264_encoders`,
+   `check_h264_streams` and `check_h264_decode` pass on the flag of their caller (default `False`), and only `run.py` gives `True`. The rule stops only the end
    of a child by the Ctrl-C itself. It does not stop each end in the middle of a mode read: after a cancel, `_detect`
    stops its wait at once (`run.py`) and the daemon detection child goes on. The parent can always stop that child:
    `in_child` kills it when no message comes within `limit_s`, and its `finally` joins it and kills it when it still
@@ -3969,7 +4610,7 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    could close it: on Linux and macOS with an ignored `SIGINT` in the parent while it starts the child, which the
    child keeps [NV]; on Windows with `CREATE_NEW_PROCESS_GROUP`, which `multiprocessing` does not let a caller set,
    and which closes only Ctrl-C: a process of a new group still gets Ctrl-Break. Rule 8 forbids the first. Thus the
-   window stays, and rules 5 and 7 make it short and safe [U Q1366]. With held keys through the whole limit,
+   window stays, and rules 5 and 7 make it short and safe [U Q1366]. With held keys through the whole start limit,
    a camera is `camera-not-restored`, never `camera-wedged` (rule 7.4).
 5. **A child with no message.** When a child of rule 1 or rule 2 ends with no message and the cancel is set, its
    result is `cancelled`: not `crashed`, not `process-ended` and not `camera-wedged`. Each such child sends its first
@@ -3991,19 +4632,34 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
       package `skellycam` and of the main module of the parent. One measurement on the system of the author (Windows,
       Python 3.13.18, one run): `import skellycam` took 0.28 s; with `skellycam.core.certify.run` (and `cv2`) it took
       0.77 s. The test T-CERT-260 checks the imported modules, not a time.
-   2. The phase G child sends `ready` after the ignore and before its first call of the source factory.
+   2. The phase G child sets the ignore. Then it loads each module that it needs: `phase_g.py`, `camera_worker.py`, the
+      config and request classes, and in the product the Media Foundation source with its modules. It builds the
+      `CameraConfig` and the `CaptureRequest`. Then it sends `ready`, just before the camera opens [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. The exact
+      place is before `media_foundation_process` (`MFStartup`) and before the source factory [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: the first calls
+      that can touch a camera. The import of `comtypes` starts COM before `ready`; COM alone touches no camera.
+      No module loads between `ready` and the open of the source. Thus the limit of the camera holds no loading, and a camera that a
+      child can have touched never looks untouched.
    3. The caller starts a new child for the camera only when the sentinel of the old child shows its end and no
-      `ready` came from it. It never starts a child again after a time-out of a wait.
-   4. The limit of the camera (5 s after a cancel, 20 s after a crash or a time-out, 8.3) holds for all its children
-      together. At the limit the caller kills a child that still lives. When no child sent `ready`, the result is
-      `not-restored` (`camera-not-restored` with its notice), never `replug`. When a child sent `ready` and gave no
-      answer, the result is `replug`, as today: it touched the camera, and the camera can be wedged. After an
-      answer the caller waits 1 s (`ANSWER_END_S`) for the end of the child, and then kills it when it still lives:
-      the child is not a daemon, so the exit of the caller would wait for it with no limit.
-   5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limit, and a
+      `ready` and no answer came from it. It reads the sentinel before the pipe [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: a child that sends `ready` and
+      ends between the two reads then never gives a second child for a camera that was touched. It never starts a child
+      again after a time-out of a wait.
+   4. The limits. The start has a limit of 15 s (`RECHECK_START_LIMIT_S`), until a `ready` [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. It holds for all
+      the children of the camera together, from the start of the first child [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. At `ready` the limit of the
+      camera starts: the full 5 s after a cancel [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)], and 20 s after a crash or a time-out (8.3) [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      - At the start limit the caller kills a child that still lives. The result is `not-restored`
+        (`camera-not-restored` with its notice), never `replug`: no child touched the camera.
+      - At the limit of the camera the caller kills the child. The result is `replug`: the child touched the camera,
+        and the camera can be wedged. An end after `ready` with no answer gives `replug` too.
+      - After the kill at a limit the caller reads the pipe until it is empty, because the child can have sent a message
+        between the last read and the kill. An answer there is the result. Only a `ready` there gives `replug` [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      - An error before `ready`, for example in an import, touched no camera. The child answers `not-restored`, not
+        `replug`, and the caller starts no new child: the same error would come again [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      - After an answer the caller waits 1 s (`ANSWER_END_S`) for the end of the child, and then kills it when it still
+        lives: the child is not a daemon, so the exit of the caller would wait for it with no limit.
+   5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limits, and a
       Ctrl-C cannot end a phase G child after its `ready`. A person who presses Ctrl-C again and again can keep each
-      new child in the window until the limit ends. That camera then gets `camera-not-restored` and its notice, never
-      a false `camera-wedged`.
+      new child in the window until the start limit ends. That camera then gets `camera-not-restored` and its notice,
+      never a false `camera-wedged`. A slow start of the child gives no false `camera-wedged` either.
 8. **The caller process.** `certify()` and `certify_plan()` never change the signal handling of the process that
    calls them: no `signal.signal` call in the code that runs in that process. They can run in a thread that is not
    the main thread, where `signal.signal` raises `ValueError`. A caller that wants Ctrl-C as a cancel sets its own
@@ -4013,31 +4669,50 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    certify gives no report. For each part of the run:
    1. The session: with rule 1 the session child does not end by itself. The `finally` of `_run` stops it with
       `grace`: it kills the main process of the session child, and the camera processes see the dead server after
-      10 s, restore their cameras and end; the caller waits for them at most `GRACE_S` (12 s). A second Ctrl-C ends
+      10 s, restore their cameras and end; the caller waits for them at most `GRACE_S` (14 s). A second Ctrl-C ends
       that wait; each camera process still ends at its heartbeat limit and restores its camera, because it ignores
       the signal.
    2. Phase G and the re-check of the OpenCV block: on a `BaseException` in its wait, `_recheck` waits for the child
-      up to the rest of the limit of the camera, and only then kills it. Today its `finally` waits 1 s (`join(1.0)`)
+      up to the rest of the limit of the camera, and only then kills it. Before `ready` it waits up to the rest of the
+      start limit and the whole limit of the camera, because the child can still get ready and open the camera. At `ready` it sets the new
+      limit before it notes the `ready`, so an interrupt between the two never shortens the wait [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. Today its `finally` waits 1 s (`join(1.0)`)
       and then calls `kill_tree`, so a child that ignores the signal can die in its set or its read-back of the
       controls. A second Ctrl-C ends that wait. The child is then not killed: it is not a daemon and ignores the
-      signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller.
-   3. The OpenCV block: `_opencv_camera` gets a `try`/`finally` that calls `probe.stop()` and `probe.finish()`. Today it
-      has no `finally`. With rule 1 the probe child (not a daemon) would sweep on, and the exit of the caller would
-      wait for it with no limit, because `multiprocessing` joins each non-daemon child at the exit. The stop is a kill,
-      as at a cancel (rule 10), so the camera keeps the controls of the probe, until the later lane of rule 10.
+      signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller. The caller has then
+      closed its end of the pipe. A `ready` that the child cannot send for that reason does not stop the child: it
+      still sets the controls back and closes the camera [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+   3. The OpenCV block: `_opencv_camera` has a `try`/`finally`. With rule 1 the probe child (not a daemon) would
+      sweep on, and the exit of the caller would wait for it with no limit, because `multiprocessing` joins each
+      non-daemon child at the exit. At an exception the `finally` sends the halt of 10.8 and waits up to `GRACE_S`
+      for the end of the child, then kills it [[ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]. Before this change the `finally` killed the probe at
+      once; now a Ctrl-C with no handler gets the halt and up to `GRACE_S`, as a cancel does, so the probe restores
+      and closes its camera. The call still raises with no report. A Windows wait that a Ctrl-C with a handler ends gives
+      nothing, and the wait goes on to its deadline. A second Ctrl-C with no handler ends that wait with no kill;
+      the child has its halt, restores, closes and ends, and `multiprocessing` joins it at the exit of the caller.
+   4. After the end of the camera part (3.6.2), for example in the H.264 rows: phase G has run. The run kills the
+      H.264 children (3.6.2), gives no report and writes no record. `wedged_out` gets only the cameras of a run with
+      no exception, by the exception of 2.4 [U Q1672; P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md); [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)].
 
    This rule replaces the item "Ctrl+C in a console" of 9.3.
-10. **A cancel during a step (the behaviour of today, kept).** A cancel kills the session tree (`_drive` calls
-    `session.stop("kill")`). `_phase_g` never opens a camera that had a step running at the stop (`judged - running`
-    in `_run`; 8.3), so that camera keeps its changed controls and gets `camera-not-restored` with its notice. The
-    OpenCV probe is the same: `probe.stop()` kills it, and `opencv_block` gives `camera-not-restored`. This lane does
-    not change it. The owner decided on 2026-12-08 (Q1364 "b - match FreeMoCap behaviour", Q1369 "Agree") that a
-    later camera-safety lane, with its own spec and design review, after this lane, gives `certify()` a grace stop at
-    a cancel: a cancel then closes each camera with its restore, can take up to 12 s longer, and leaves no camera
-    changed. The command and FreeMoCap then behave the same. That lane changes the cancel rule of contract 2.4 ("It
-    must kill the child process of that check with its process tree") and the wait of FreeMoCap after a cancel
-    (`CANCEL_GRACE_SECONDS = 5.0` in `freemocap/system/certify/quick_check.py`). This section does not design it
-    [U Q1364, Q1369].
+10. **A cancel during a step [U Q1364, Q1369, CR29, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)].** A cancel or an abandon does not kill the session
+    tree. `_drive` holds it to the next check boundary, and the session closes its group with the restore of each
+    camera (9.3). Only the end of the budget kills the tree (`session.stop("kill")`, contract 2.4). Each other stop of
+    `_drive` is a `grace` stop: a time-out, and a held cancel at the limit of 9.3. After a `grace` stop or a kill,
+    `_phase_g` never opens a camera that had a step running at the stop (`judged - running` in `_run`; 8.3), so that
+    camera can keep its changed controls and gets `camera-not-restored` with its notice. The OpenCV probe gets a halt
+    at a cancel and `GRACE_S` to end by itself; only then is it killed (10.8). The command and FreeMoCap behave the
+    same. The wait of the caller after a cancel follows the bound of 9.3: `CAMERA_CANCEL_GRACE_SECONDS = 53 + 14.5 * 8`
+    (169 s, sized for 8 cameras) in `skellycam/certify_app/quick_check.py`, the copy of FreeMoCap `fdf95892` (FreeMoCap
+    ADR-CK2N). The bound of 9.3 is 52.5 s + 29.5 s for each camera since the start limit of the phase G child (rule
+    7.4). Thus the constant covers three cameras (141 s), not four (170.5 s), when each start uses its whole limit of
+    15 s. A normal start takes about 2 s. The bound leaves
+    out the collect of an ended child (at most 1 s for each stop and each phase G child, about 9 s at 8 cameras) and
+    a process that is stuck in a driver call (9.3). A cancel by the person in the running app does not use that
+    constant: `CheckManager.refresh()` polls the end of the job with no limit. An exit of the app and a death
+    of the backend do not wait at all (9.3.2) [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. Only `CheckJob.end()`
+    uses the constant: the end of a job that gave its result.
+    Request: the skellyspecs contract 2.4 ("It must kill the child process of that check with its process
+    tree", and "the running check ... `not-run` `cancelled`") must allow this wait.
 11. **Linux and macOS.** Rules 1 to 10 apply with `SIGINT` only; the platform has no `SIGBREAK`. `SIGQUIT` (Ctrl-\)
     keeps its default action in each process [NV]. Each fact of the process group on Linux and macOS is [NV] until the
     POSIX cases of T-CERT-250, T-CERT-251 and T-CERT-254 pass in the CI jobs of these systems. These cases are the
@@ -4083,7 +4758,7 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     | M7: remove the new start of rule 7.3 | T-CERT-252 |
     | M8: start again with no limit | T-CERT-252 |
     | M9: send `ready` after the first call of the source factory | T-CERT-252 |
-    | M10: add a `signal.signal` call to the caller part of `run.py` | T-CERT-253 |
+    | M10: add a `signal.signal` call to the caller part (`run.py`, `session_host.py`, `phase_g.py`, `opencv_block.py`, `processes.py`) | T-CERT-253 |
     | M11: give `_recheck` back the `join(1.0)` and the kill on a `BaseException` | T-CERT-258 |
     | M12: remove the `finally` of `_opencv_camera` | T-CERT-259 |
     | M13: remove the cancel test of rule 5 | T-CERT-249 |
@@ -4099,6 +4774,16 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     | M23: no wait and no kill after the answer of a phase G child | T-CERT-252 |
     | M24 (Q1372, the server): the child of `in_child` ignores with no flag, the detection has the default `True`, or the detection of the server gives the flag | T-CERT-248, T-CERT-257 |
     | M25 (Q1372, certify): a call of `run.py` gives no flag, `encoder.py` does not pass on the flag, or `in_child` does not give the flag to `_child_entry` | T-CERT-248, T-CERT-257 |
+    | M26: send `ready` before the loading, or load a module after it | T-CERT-578, T-CERT-579 |
+    | M27: one limit from the start of the first child for the start and the camera | T-CERT-252, T-CERT-579 |
+    | M28: give each new child a new start limit | T-CERT-252 |
+    | M29: no read of the pipe after the kill at a limit, or only one read | T-CERT-252 |
+    | M30: give `replug`, or start again, after an error before `ready` | T-CERT-252, T-CERT-580 |
+    | M31: wait only the rest of the start limit on a `BaseException` before `ready` | T-CERT-258 |
+    | M32: end the child when the send of `ready` fails | T-CERT-581 |
+    | M33: enter `media_foundation_process` before `ready` | T-CERT-578 |
+    | M35: read the sentinel after the pipe | T-CERT-252 |
+    | M36: note the `ready` before the new limit is set | T-CERT-258 |
 
 **Build plan.** One camera-safety lane on `dom/certify-ctrlc`, after the design review. Its files: `run.py`
 (`_recheck`, `_opencv_camera`, the stop rules of rule 5 and the start of the children), the new
@@ -4111,6 +4796,116 @@ ends a wait of the main thread (`multiprocessing.connection.wait`, `Connection.p
 `InterruptedError` when the caller has a Python handler, so `_drive`, `_sentinels` (and with it `_RecheckChild`) and
 `_poll` of `bounded.py` go on waiting for the rest of their limit; `skellycam.certify_plan()` can call the detection
 in that thread.
+
+#### 9.3.2 The close of the app during a check [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]
+
+**Status: built on 2026-12-23.** No real camera ran it yet [NV]. The rules replace the wait of the app at its exit.
+Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
+its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-597 and T-CERT-599 to T-CERT-604. The user
+decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
+
+1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls `CheckJob.kill()`. It makes
+   no cancel and gives no grace.
+   - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P]. It never kills the
+     tree: a kill of a camera process can come in the middle of a restore.
+   - In each other part no process holds a camera. It lists the children, kills the main process, then kills the
+     children [P]: a main process that lives could start a new child in the kill of the others. `CheckJob.end()` uses the
+     same order. A child that starts in the short time between the list and the kill is missed. It holds no camera.
+   - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P]. An error of
+     that read, or of the list, does not skip the kill.
+2. **The app does not wait for the cameras [U].** The close has two short waits [P], about 2 s in the worst case:
+   - `KILL_JOIN_SECONDS` (1 s) at most, for the end of the killed main process. A kill takes some milliseconds, and the
+     wait also collects the process. When the OS does not end it in that time, the close logs one line and goes on.
+   - `crash_record.remove()` tries again for 1 s when another program holds the file open.
+
+   `GET /skellycam/shutdown`, which Electron uses, kills at once. A Ctrl-C in a terminal goes to uvicorn first: it waits up
+   to `SHUTDOWN_CONNECTION_LIMIT_S` (5 s) for open connections, and then the close kills the check.
+
+   The close makes no `terminate_gracefully()` (up to 8 s), and `WorkerRegistry.forget()` takes the process out of the
+   wait of `shutdown_all()`. `end_check()` calls only `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
+   shows no box and adds nothing to its kill timer. The property stays, because FreeMoCap reads it.
+   The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [P]. After
+   a crash of a check, `refresh()` can run a device list of up to 20 s (`camera_ids_for_labels`, 22.6 item 6), and
+   `asyncio.run()` waits for each thread of that pool. An exit can thus cut a `refresh()` that reaps a check. So it
+   removes the crash record of a check that ended before it waits for the process of the check.
+3. **The death of the backend [P].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
+   main process then ends at once with `os._exit(1)`: it sets no `abandon` for that part, waits for nothing and kills no
+   child. In each other part the grace of 5 s and `_end_orphan` stay.
+4. **The session child sets the kill flag and ends at once [P].** `_watch_caller` waits for the death of the caller. Then
+   it makes two steps: `kill.value = True` and `os._exit(3)`. It closes, joins, terminates and deletes nothing, and it
+   writes no log line between them. This replaces the close of the group, and `CALLER_GONE_CLOSE_S` goes.
+   - **No code of the session child can then end a camera process.** Three places end one: `CameraManager.close()` (also
+     in the teardown of a failed start), `WorkerRegistry.shutdown_all()` (the `finally` of the session, `atexit`) and
+     the child monitor. The first two join for 3 s for each camera before a `terminate()`. The monitor ends only a
+     process that is dead already, and at the kill flag it ends the session child. `os._exit()` runs no `finally` and no
+     `atexit`. A session child that lives on does harm: its close ends each camera process that is still in its open
+     after these joins, with no restore. A close that started before the death of the caller had these limits already.
+   - **Each camera process ends by itself.** Its loop reads `should_continue`: the flag of the group, the kill flag and the
+     heartbeat (10 s). Its close restores the controls. The death of the session child does not change these values. On
+     Windows the memory lives while one process maps it. On Linux and macOS each process has its own descriptor of the
+     file [NV: read in CPython 3.13, not run]. **No flag of the close has a lock**: a
+     process that ends hard in a read of a flag with a lock keeps the lock for ever, and the next write blocks. This
+     applies to the kill flag of the session child, the two flags of `CheckJob`, the flags of the group and of each
+     camera, and the heartbeat. These locks stay: the last frame of a take (`FRAME_LOCK_WAIT_S`, at most 0.5 s at a
+     close) and the JSON arrays of `CameraStatus` (0.5 s, unix 4.10); `CheckJob.cancel`, an `Event`, which a close does
+     not touch; and on Linux and macOS the write lock of each queue of the group. The feeder thread of a camera process
+     can wait for that lock at its exit, after the restore [NV].
+   - **A camera process that is still in its start opens no camera.** The loop reads `should_continue` just before
+     `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
+     in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
+     read before the open must include the heartbeat.
+5. **No other child stays behind [P].** `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
+   for the death of the parent process, then `after_s`, then while an optional `busy()` is true, then it calls
+   `os._exit(1)`. In a process with no parent
+   (`multiprocessing.parent_process()` is `None`) it does nothing and starts no thread.
+
+   | Child | What ends it when the main process is gone |
+   |---|---|
+   | Session child | Rule 4, at once |
+   | Camera processes | The kill flag, then their own close. After the close of the camera, the process lives up to 1 s longer (`DIAGNOSTICS_FLUSH_S`): nobody reads its last diagnostics. A hang in a bounded call ends the process (cap 6.6). A call of OpenCV has no limit, so the camera process of the OpenCV source calls `end_with_caller(OPENCV_HANG_LIMIT_S)` (14 s). That source restores nothing, so a hard end loses no control. A source that restores gets no such limit |
+   | Phase G child | It restores its camera and ends by itself; `end_with_caller(RECHECK_CRASH_LIMIT_S)` (20 s) ends a hang |
+   | OpenCV probe child | The closed halt pipe halts it (9.3); `end_with_caller(GRACE_S)` (14 s) ends a hang. Its send ignores an `OSError`: a broken pipe must not skip the restore |
+   | Each child of `bounded.in_child`: detection, Quick Sync, JPEG rate, H.264 encode, stream and decode | `_child_entry` calls `end_with_caller(CHILD_GRACE_S)` (5 s), so that a mode read can end. The detection child sends a message before each camera, so the broken pipe ends it between two cameras. It changes no control |
+   | `git` (3.5.16) | It ends by itself. It only reads the repository |
+   | Children of the other parts of FreeMoCap | The tree kill of rule 1. They open no camera |
+
+   `_child_entry` is also the start of the detection child of the server. That child then ends with the server too.
+   The limit of the OpenCV source also applies after a hard end of the server. There a take can still save. `busy()` is
+   true while the camera process has an open writer that made progress in the last 15 s (`RECORDING_SAVE_LIMIT_S`,
+   recorder 5.3 item 4), so the limit never cuts a take that saves.
+6. **What stays after the kill.**
+
+   | Thing | After the kill |
+   |---|---|
+   | The report of the run, also of its ended checks | Lost. `shutdown()` removes the crash record, so the next start makes no report of it. A main process that crashed before the close keeps its record, and the next start reports that crash (with no exit code). After a death of the backend the record stays, and the next start writes the interrupted report (9.8) |
+   | The record of checked models | No row, as after a cancel (2.5 [U Q1702]) |
+   | The controls of an open camera | Restored by the close of its camera process, also in a window of the auto focus step (5.4.1) |
+   | The controls of a camera whose process hangs in a driver call, or was killed before its close | A real loss: phase G does not run, so a control can stay changed, and no notice names the camera. The person sets the control, or replugs the camera. [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a restore record for this |
+   | The controls of the cameras that phase G or the OpenCV block did not reach | The same loss, only for a camera that its own process did not restore |
+   | An installer update just after the close | It stops each process under the install folder about 1.3 s after the close. A camera process that is then still in its open or its restore loses the restore: the same loss |
+   | `certify.lock` | The OS frees it at the kill |
+   | The shared memory of the frame ring | Freed with the last process that maps it (Windows); by the `resource_tracker` [NV] (Linux, macOS) |
+   | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7) |
+
+7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon thread. After
+   `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app. `api` imports no certify code, so the
+   thread runs `certify_values.sweep_work_folders()`.
+   - It takes `certify.lock` with no wait, and only when it has a folder to delete. A run that starts while the pass
+     holds the lock waits for it (9.5). When a run holds the lock, the pass deletes nothing.
+   - An open file stays, and the other files go. A junction or a symlink with the name of a work folder is not a work
+     folder: a delete would go into its target.
+   - While a marked folder is left, it makes a new pass each 60 s, at most `WORK_PASSES` (60) passes, so one hour. A
+     folder can be too young, a run can hold the lock, or a file can stay open. When a pass leaves no marked folder,
+     the thread ends.
+   - A folder in which a file or a folder changed in the last `WORK_QUIET_S` stays: a camera process of a killed run can
+     still end its take there. The limit is longer than the longest open (15 s), the heartbeat limit (10 s) and the
+     stall limit of a take (15 s) together. The start of a run uses the same rule.
+   - It deletes the marker file last. When a file does not go (Windows: it is open), the marker stays, and a later pass
+     tries again.
+8. **The next start of the app.** The cameras are free when the camera processes end. A camera that is still in its close
+   gives `camera-in-use`, as for each other program that holds it. A child that is left holds no port. The Electron part
+   of SkellyCam waits for the event `exit` of the backend, not for its pipes.
+9. **A cancel by the person in the running app does not change** [P]: it waits for the restore (9.3).
 
 ### 9.4 Privacy and camera names [U, A]
 
@@ -4135,7 +4930,8 @@ the user agreed to the rule as written (Q628, [ADR-BG8P](../decisions/entries/BG
 The first rule that applies gives the name. The rules have the order of the sources of rule 16 of the contract
 [C 6] [U Q1428, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)]:
 
-1. **A USB id in the list of known cameras**: the name of the list.
+1. **A USB id in the list of known cameras**: the name of the list. The entry of the USB id and the product text
+   of the model comes before the entry of the USB id alone (3.9 item 3) [P].
 2. **A personal-device word** in the firmware product text, after NFKC and case folding: `iPhone`, `iPad`,
    `MacBook`, `iMac`, `Mac`, `FaceTime`, `Continuity`, as a whole word. A word is a run of letters or a run of
    digits, so `Annas-iPhone`, `iPhone15` and a fullwidth `ｉＰｈｏｎｅ` hold the word, and `Primacam` does not hold
@@ -4240,6 +5036,15 @@ When the filter gives `Camera vvvv:pppp`, `name_usb` is `null`. A name of a pers
 [C 4.1]. The firmware text of a USB camera rarely holds such a name, and a camera with no USB id never has its
 text copied.
 
+Known limits, not fixed [P, [ADR-SPZ0](../decisions/entries/SPZ0-choices-of-the-camera-name-order-and-plan-total-lane.md)
+items 5 and 7b]:
+
+- A text with the word `MAC` for another meaning also gets the class of rule 2: `MAC Address Cam` gives
+  `Mac built-in camera`. That is a wrong name, not a leak.
+- U+00B4, U+2018, U+2032 and the grave accent used as an apostrophe: step 5 does not remove the possessive.
+- A Unicode space that splits a possessive or a serial: step 5 or step 6 does not find it.
+- A quick report on Linux or macOS is empty with no reason when the native detection is not built (3.6.1).
+
 **This rule and rule 16 of the contract [U Q1428, [ADR-ZP56](../decisions/entries/ZP56-decisions-of-the-user-on-the-camera-name-order-and-the-exact-plan-total-q1428-to-q1430.md)].**
 The rules 1 to 4 have the order of the sources 1 to 4 of rule 16 (skellycertify ADR-PS04). The filter does the
 steps of rule 16: NFKC (step 1), a space for each character that is not a letter, a mark, a number, the space or a
@@ -4258,10 +5063,11 @@ by source 5 of rule 16 ([skellycertify ADR-W2TK](https://github.com/domisjustanu
 **The code.** The user decided to build the rule (Q1197,
 [ADR-XM55](../decisions/entries/XM55-decision-of-the-user-build-the-camera-name-filter-next.md)). The rest of this
 paragraph is [A, [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)].
-`catalog.camera_name` gives each name of a run and a plan, at one place: the native path and the OpenCV block
-call it. `catalog.firmware_text` reads the firmware text through `usb_connection.usb_product_text` (Windows, Linux,
-macOS) with no open of the camera; on Linux and macOS the native detection is not built, so only the OpenCV
-block reads it there [NV]. The list of known cameras loads one time in a process. A missing or damaged list gives no
+`identity.camera_name` (`skellycam/core/camera/identity.py`) gives each name of a run and a plan, at one place: the
+native path and the OpenCV block call it. `identity.firmware_text` reads the firmware text through
+`usb_connection.usb_product_text` (Windows, Linux, macOS) with no open of the camera; on Linux and macOS the native
+detection is not built, so only the OpenCV block reads it there [NV]. The list of known cameras loads one time in a
+process. A missing or damaged list gives no
 list names and one log line with no path. The record key of 2.5 is the raw display name, one row for each such name. Not built: `name_usb` and
 `details.cameras` (3.6.3, 3.6.7 step 8, T-CERT-95).
 
@@ -4286,12 +5092,14 @@ package:
              "1532:0e05": {"name": "Razer Kiyo Pro", "usb3_capable": true}}}
 ```
 
-- A key is a USB id `vvvv:pppp` in lower-case hex. A name passes the filter and has at most 60 characters. The
+- A key is a USB id `vvvv:pppp` in lower-case hex, or `vvvv:pppp|<product text>` (3.9 item 3) [P]. The product text
+  of a key must equal its own filtered form and hold no personal-device word, because another text never matches a
+  camera. A name passes the filter and has at most 60 characters. The
   optional field `usb3_capable` (`true` or `false`) gives the USB 3 capability of the model for 3.6.13 [U
   Q629]: the seed is the Kiyo Pro `true`, the C922 and the C930e `false` [M, lab data of 2026-11-23,
   relayed]. A test checks the file (T-CERT-100).
-- The generic id `4c4a:4a55` has no entry, because many different cameras share it. A camera with such a shared
-  generic id gets the name of rule 3. A pass of one camera with a shared generic id never proves that another
+- The generic id `4c4a:4a55` has no entry for the USB id alone, because many different cameras share it. A camera
+  with such a shared generic id gets the name of rule 3. A pass of one camera with a shared generic id never proves that another
   camera with the same id works.
 - A maintainer adds an entry in a pull request, for example from a reviewed report.
 - Later work, not in this spec: an optional question to the person, "What make and model is this?" (3.6.14).
@@ -4307,17 +5115,19 @@ package:
   child comes before the delete, and it also ends the camera processes that the caller did not see (9.3). Certify
   does not retry the delete [U Q1218].
 - At the start, certify deletes earlier `skellycam-certify-*` folders that hold the marker file
-  `.skellycam-certify`. It deletes nothing else.
+  `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7).
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
-  skellycam base folder for its whole time. A second run is refused as in 9.7, with `cameras-busy`, and makes no
+  skellycam base folder for its whole time. A run waits up to `LOCK_WAIT_S` (2 s) for the lock, because the server can
+  hold it to delete an old work folder (9.3.2 rule 7) [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]. A stop in that wait gives `not-run` `cancelled`. After it, a second run is refused as in 9.7, with `cameras-busy`, and makes no
   work folder. The OS frees the lock when the process ends. Another error of the lock file refuses the run with
   the class name of the error.
 - The work folder can outlive a caller that died. It then holds the take, which is a recording of real frames.
-  The next run in the same recording folder deletes it (it has the marker file).
+  The next run in the same recording folder deletes it (it has the marker file). The server of the app also deletes
+  it after its next start (9.3.2 rule 7).
 - The log files: today the session child gives its camera processes the log folder `logs` in the work folder
   (`SKELLYLOGS_LOG_DIR`), unless the caller set that folder, and the session child itself writes no log file.
-  Decided, not built [U Q559]: the logs of the last run stay in `certify_logs/` of the skellycam base folder
-  (3.5.11). The cleanup never deletes them. There is no key file of a unit id (3.5.10) [U Q595].
+  The folder `certify_logs/` of [U Q559] was not built: the log windows of 3.10 item 9 replace it (3.5.11). There
+  is no key file of a unit id (3.5.10) [U Q595].
 - A record write that fails gives the cleanup row `write-record` with the class name of the error; the report
   still returns [C 2.5].
 - The report holds no media and no file name of a take [C 6 rule 7].
@@ -4739,7 +5549,8 @@ run is open. A run that stopped (a cancel, a crash, the end of the time) does no
 - A camera that hung, crashed or was removed in the session is never opened again in the run (2.3). The block
   gives its rows `not-run` `prior-failure`. When the block cannot tell whether an OpenCV camera is the wedged one,
   it does not open it either [U Q1084]. The test of "cannot tell" is [A, G770]: the same `camera_id` decides; with no
-  such match, the same model as the wedged camera or no USB ids counts as "cannot tell".
+  such match, the same USB id as the wedged camera, with each product text (3.9 item 6), or no USB ids counts as
+  "cannot tell".
 - A camera that stalled in the session (`stalled`: no frame for 2 s) counts as wedged here too, with the same
   matching [A, G770]: a wedge of a Kiyo Pro often shows as a stall, and the block treats its own stall as a wedge.
 - With the option `cameras` (2.4), the block takes only a camera that the list names by its label of the block, or
@@ -4748,7 +5559,7 @@ run is open. A run that stopped (a cancel, a crash, the end of the time) does no
 
 **The cameras [U Q1074; A].** Linux and macOS: `detect_available_cameras(modes=False)` of the product, in a thread
 with the limit of 20 s of the detection (9.3). Windows: the detection of the run. The row `opencv:detect` records
-the counts. The label is `cam.opencv.<vid>-<pid>.<n>` (3.1 with the backend word `opencv`), so no row of the block
+the counts. The label is `cam.opencv.<vid>-<pid>[-<h>].<n>` (3.1 with the backend word `opencv`), so no row of the block
 mixes with a row of a native source or with the local record. The block takes the first unit of each model with
 USB ids, and each unit with no USB ids, because its model is not known. It leaves out each virtual camera. A camera
 of the Kiyo Pro runs last (8.1): the USB id `1532:0e05`, or with no USB ids the words `Kiyo Pro` in its name. The name of a camera follows 9.4. Rule 2 also tests the name of the
@@ -4829,10 +5640,16 @@ is [A, G770]. The probe uses the product call `set_controls` with `auto` true: t
 leaves on Linux and macOS (camera-requests.md 1.7). On Linux the probe also reads `CAP_PROP_AUTO_EXPOSURE` back
 (3). On Windows, after a probe that ended, the caller also runs the re-check of phase G with Media Foundation and
 the first "before" values of the session (8.3). A restore that fails gives `camera-not-restored` and its notice.
-After a cancel during a measurement, the camera is not opened again to restore its auto exposure, and the report
-gives `camera-not-restored` with its notice; the camera can stay at a manual exposure until a replug or the next
-open by the app [U Q1083]. A cancelled probe always has a step running, and a camera with a step running at a stop
-is not opened again (8.3 item 14, X8XE q6).
+After a cancel, the caller sends a halt to the probe and waits up to `GRACE_S` for its `end` [U CR34, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]. The
+probe sees the halt at each frame and at each new step except the restore, so no check with camera writes starts
+after the cancel. It then restores its own auto exposure, closes the camera and sends `end`. A probe that ended in
+this way takes the path of a probe that ended (a probe halted before its first step never opened the camera, so it
+gets no re-check): on Windows the re-check with Media Foundation to the first "before"
+values, and its codes and the codes of the re-check count as after a normal end, so a camera that is back gets no
+row, no notice and no hold. This changes question 6 of X8XE (19.2 item 14) only for such a probe: it ran its own
+restore and close, so its state is known. A probe that does not end in the grace (a call that hangs, a crash) is
+killed: the camera is not opened again, and the report gives `camera-not-restored` with its notice and holds the
+camera (2.4 `wedged_out`); it can stay at a manual exposure until a replug or the next open by the app [U Q1083].
 
 **Wedge, time, error, cancel [A, G770].**
 
@@ -4854,7 +5671,10 @@ is not opened again (8.3 item 14, X8XE q6).
   restore does not run again, and `camera-not-restored` comes at most one time.
 - An open that fails for another cause gives `auto` (or `opencv-controls`) `not-run` `open-failed`, and the other
   rows `not-run` `prior-check-failed`.
-- A cancel kills the child at once: the running row and the rows after it are `not-run` `cancelled` (Restore above).
+- A cancel halts the child, and a child that does not end in `GRACE_S` is killed (Restore above). The running row
+  with no result and the rows after it are `not-run` `cancelled`. The worst case of a cancel in the block: the cause
+  seen in 0.2 s, `GRACE_S` (14 s), then the kill (its wait 5 s) or the re-check (at most 21.5 s): about 36 s, less
+  than the bound 52.5 s + 29.5 s for each camera of 9.3.
 - The cleanup row of a camera is `release:<label>` with the label of the block. When the session also had that
   device, the code goes to phase G instead (8.3), which gives one row and one notice with the label of the session
   and never opens the camera again. `camera-wedged` wins over an earlier `camera-not-restored` of that camera, and
@@ -5056,11 +5876,11 @@ no YAML library and must not add one for this [A]. The app never downloads it.
    "reports": ["<report id>"]}
  ],
  "cameras": [
-  {"device": "046d:085c", "model": "Logitech C922", "backend": "media-foundation", "os": "Windows",
+  {"device": "046d:085c", "product": "C922 Pro Stream Webcam", "model": "Logitech C922", "backend": "media-foundation", "os": "Windows",
    "os_key": "11 26H2", "abi": "lp64", "state": "verified", "source": "maintainer", "limits": ["rate-60-at-m7-only"],
    "jpeg_reference": {"dqt_sha256": "<hex>", "dqt_distinct": 1, "dht_present": false},
    "reports": ["<report id>"]},
-  {"device": "046d:085c", "model": "Logitech C922", "backend": "avfoundation", "os": "macOS",
+  {"device": "046d:085c", "product": "C922 Pro Stream Webcam", "model": "Logitech C922", "backend": "avfoundation", "os": "macOS",
    "os_key": "26", "abi": "lp64", "state": "verified", "source": "maintainer",
    "controls": {"exposure": {"cmio-native": "works", "cmio-absolute": "no"},
                 "gain": {"cmio-native": "works"},
@@ -5069,10 +5889,10 @@ no YAML library and must not add one for this [A]. The app never downloads it.
    "approaches": {"b1-empty": "pass", "a1-cmio-native:exposure": "pass", "a2-cmio-absolute:exposure": "fail",
                   "a1-cmio-native:gain": "pass", "a6-ep0-device:exposure": "pass"},
    "reports": ["<report id>"]},
-  {"device": "1532:0e05", "model": "Razer Kiyo Pro", "backend": "media-foundation", "os": "Windows",
+  {"device": "1532:0e05", "product": "Razer Kiyo Pro", "model": "Razer Kiyo Pro", "backend": "media-foundation", "os": "Windows",
    "os_key": "11 26H2", "abi": "lp64", "state": "verified", "source": "maintainer", "limits": ["rate-60-not-delivered", "wedge-risk", "name-generic"],
    "reports": ["<report id>"]},
-  {"device": "4c4a:4a55", "model": "USB Camera", "backend": "media-foundation", "os": "Windows",
+  {"device": "4c4a:4a55", "product": "USB Composite Device", "model": "USB Camera", "backend": "media-foundation", "os": "Windows",
    "os_key": "11 26H2", "abi": "lp64", "state": "known-bad", "source": "maintainer", "limits": ["rate-below-declared"], "reports": ["<report id>"]}
  ]
 }
@@ -5088,6 +5908,18 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   results and the limits of the model.
 - `abi`: `lp64` or `ilp32`, beside the OS key [ux 4.6.4, A-23]. Each key of this file and of the
   local record (2.5) holds it.
+- `product`: optional on a `cameras` row: the product text of the model (3.9). A row with no `product` has the
+  product `null`. The product texts of the example are real
+  ([ADR-PAV7](../decisions/entries/PAV7-choices-of-the-camera-model-by-usb-id-and-product-text.md) gives the
+  measurement) [M].
+  - A `verified` row applies only to the exact model: a row with no `product` applies only to a model with no
+    product text [U Q1552].
+  - A `known-bad` row with no `product` applies to each camera of the USB id [U Q1552]. It applies also when another
+    row has the exact text and the state `verified`, because the answer names every camera of the id and a false
+    warning is the safe side [P]. To limit a `known-bad` row to one model, give the row a `product`.
+  - The limit `wedge-risk` of a row with no `product` applies to each camera of the USB id in the same way, whatever
+    the state of the row [U Q1552]. A row with a `product` does not cover a unit whose text cannot be read. No code
+    reads `limits` today: the code that shows them must obey this rule.
 - `jpeg_reference`: the DQT hash, the count of distinct DQT hashes and the DHT flag of the model (USB
   VID:PID) from a Windows or Linux passthrough run. The macOS JPEG proof of 10.7 compares with it.
   [ux] keys the reference by VID:PID with no `bcdDevice` [ux 4.6.4 item 10] [cross-spec review C14].
@@ -5193,8 +6025,7 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   [ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md)].
   A crash or a stall in the step also fails `<model>:gate:no-hang`, by B1 and `HANG_REASONS` (3.6.1) [U Q627, MEE1
   2]. A removal does not fail it [U Q627, MEE1 2]. A give-up of the product (`open-failed`) and a `timed-out` of
-  certify in the step do not fail it, as in each other check [P ADR-C8GP; a question for the user: the words of
-  Q1470 can cover a focus write that gets no answer for 30 s]. Since 2026-12-08 the
+  certify in the step do not fail it, as in each other check [U Q1479; ADR-C8GP]. Since 2026-12-08 the
   exposure read-back is part of the turn-on of a model (above) [YR30 6]. Each
   gate step is a roll-up check of the model [C 3.4], `<model>:gate:<step>`, with `module` = the model
   name. It runs no test of its own. It is `pass` only when each check that it requires is `pass` for
@@ -5250,16 +6081,17 @@ no YAML library and must not add one for this [A]. The app never downloads it.
   certify test [U].
 - The limits never replace the checks of the product: the real 60 fps check still runs [U].
 
-### 11.4 The prompt for a new OS version or camera [A]
+### 11.4 The prompt for a new platform or camera [A]
 
 - The contract has no prompt. The nearest mechanism: skellytracker's plan skips at level `quick` an
   item that has a reviewed row, and a package can say in the plan `details` which items have no row.
 - skellycam: `certify_plan` gives `details.cameras[].evidence` and `details.system_evidence` (9.1).
   The product status gives the same fields (11.3).
-- The app owns the prompt [U]: when a camera or the OS key is `unknown`, the app offers "SkellyCam has
-  not seen this camera (or this OS version) yet. Run the camera check and send the report?" The
-  prompt comes after the pop-up check of a new model (2.5), or at the first detection of a new OS
-  key, and one more time at most after 7 days [A]. Plugging in a camera alone shows no prompt [U].
+- The app owns the prompt [U]: for a camera whose evidence is `unknown`, or at the first detection of a new
+  platform (2.5) ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)), the
+  app offers "SkellyCam has not seen this camera (or this OS version) yet. Run the camera check and send the
+  report?" The prompt comes after the pop-up check of a new model (2.5), or at the first detection of a new
+  platform, and one more time at most after 7 days [A]. Plugging in a camera alone shows no prompt [U].
 - Linux and macOS [J83M 5, 8] [YR30 1, 3] [FS8V 9]. The product status gives `native_capture` (the state of the
   system and the source of the cameras, [ux 4.9]). The app
   asks for a full run when the state is `off` with the reason `unchecked`, for a quick run when the reason is
@@ -5273,7 +6105,7 @@ no YAML library and must not add one for this [A]. The app never downloads it.
 2. A reviewer checks it by `review.md`, with the rules that the certify session adds for skellycam rows.
 3. A tool of skellycam, `tools/camera_evidence.py propose`, reads the reviewed reports of `reports/`
    and proposes rows by this rule:
-   - **Camera verified** for (device, backend, OS key, ABI): 3 valid `full` reports from 2 different
+   - **Camera verified** for (device, product, backend, OS key, ABI): 3 valid `full` reports from 2 different
      systems in which `<model>:gate` is `pass`; or 1 valid `full` report of a maintainer
      (`source: maintainer`) in which `<model>:gate` is `pass` [U: the same gate as 11.3], and `pipeline:gate` is
      `pass` in the same report (3.6.10) [U Q623]. The row
@@ -5405,9 +6237,9 @@ Media Foundation only: the OpenCV source gives `null` for each diagnostics key e
 | The controls before the first set, in the diagnostics (`c_before`, `c_before_auto`) | Built for Media Foundation: `ControlRestore.fill` writes `<control>_before` and `<control>_before_auto`. | Step 7s [ux 4.6.2, 4.7]; the Media Foundation source in the same step |
 | A restore of the "before" values at each close, on by default, on the three systems, with its result in the diagnostics (`restore_ok`, `restore_failed`) | Built on Windows (Media Foundation, `ControlRestore.restore`), with the record on disk (`restore_store.py`). No restore on Linux and macOS: the OpenCV source has none. | Step 7s for Windows (done). Linux and macOS: the native sources of phase 7. The user decided that the product restores at its own close [U]; [ux 4.7] has it on by default, with the keys `restore_ok` and `restore_failed`. |
 | The state `adjusting`, `exposure_search` in the status, and a new search when the frame rate changes | Built: `camera_loop.py` `_start_search`; a reopen for a rate change searches again. The OpenCV source searches on Windows only (`searches`). | Step 7s and the Media Foundation change of [ux 4.5]; the rule is a decision of the user [U] (5.3) |
-| A count of frames that skellycam encoded and decoded (`encoded_by_skellycam`, `decoded_by_skellycam`) | Built: the loop counts `encoded_by_skellycam` (`_process`), and the decode stage counts `decoded_by_skellycam` (`decode.py`). | Step 7s, the shared loop [ux 4.2 item 3]; 3b for the encoder |
+| A count of frames that skellycam encoded and decoded (`encoded_by_skellycam`, `decoded_by_skellycam`) | Built: the loop counts `encoded_by_skellycam` (`_process`), and the decode stage counts `decoded_by_skellycam` (`skellycam/core/camera/capture/decode.py`). | Step 7s, the shared loop [ux 4.2 item 3]; 3b for the encoder |
 | The diagnostics dict of [ux 4.6.2], sent to the main process (`CameraGroupManager.diagnostics()`) | Built: `CameraGroupManager.diagnostics()`; a closed group keeps its last dicts (`closed_diagnostics`). The dict of a hung camera can still be lost (last row, P3). | Step 7s [ux 4.2 item 2] |
-| The local record `camera_checks.json` in the skellycam base folder, with the gate and the routes of each model (2.5, 11.3) | Built: the reader `camera_checks.py`, the writer `catalog.write_record`. | The certify step |
+| The local record `camera_checks.json` in the skellycam base folder, with the gate and the routes of each model (2.5, 11.3) | Built: the reader and the writer `write_record`, both in `camera_checks.py`. | The certify step |
 | A public enumeration with no activation, bounded, for the plan | Built on Windows: `detect_media_foundation_cameras(modes=False)` in the detection child. Linux and macOS: no list for the plan (`run.py` `_enumerate`). | The certify step (done for Windows); Linux and macOS: the native detection of phase 7 |
 | The full mode list with formats (`capture_modes`) | MJPG only | 3c |
 | Uncompressed modes | Partly: the ring and the decode take YUY2 and NV12. No source captures them, and the mode list is MJPG only. | 3b |
@@ -5522,6 +6354,7 @@ of a product failure gives the product code as its reason, with one exception: t
 | `one-camera` | group checks | The check needs two cameras. |
 | `no-jpeg` | `numbers.failure` of `system:quick-sync` | The Quick Sync check gave no JPEG (3.6.2, cap 22.7). The other values of `failure` are `timed-out`, `crashed` and an `<ExceptionClass>`. |
 | `no-quick-sync` | `system:quick-sync-rate:...` | The Quick Sync encoder does not open on this system (3.6.2): no Intel GPU, no driver, or an FFmpeg with no QSV. `numbers.failure` holds the class name. |
+| `va-driver-not-known` | `system:quick-sync-rate:...`, `system:h264-...` | The encoder or decode route goes through libva off Windows, and the VA driver rule does not show a known GPU driver, so the run did not open it (3.6.2 "The VA driver rule"). |
 | `frames-late` | `system:quick-sync-rate:...@30`, `@60` | More frames than `quick_sync_late_max` came out of Quick Sync later than two frame periods after they were due, or never (3.6.2). |
 | `no-ui` | `player-legacy-decode` | The run has no page of the app, so the decode check of the v1 player cannot run (3.6.2) [U Q847]. |
 | `no-mode` | mode checks | The camera does not declare this mode. |
@@ -5610,7 +6443,10 @@ The sum leaves out `<label>:control-read:gaps` (20.9): phase D, 60 s (30 s with 
 for the first unit of each model [U Q844]. The run times below leave it out too.
 
 The rest of `full`: quick 31 s, the Quick Sync rate rows 25 s (3.6.2) [U Q1146], `group:take-30` 45 s,
-`group:take-60` 25 s, `system:disk` 35 s, the benchmark 5 to 35 s, self-checks 110 s. About 290 s.
+`group:take-60` 25 s, `system:disk` 35 s, the benchmark 5 to 35 s, self-checks 110 s. About 290 s. The H.264 rows of
+3.6.2 add 103 s and 110 s on the development machine (six encoders and eight decode routes, two runs,
+[ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)), and at most 180 s on each system (3.6.2,
+"The time limit"); the plan adds 112 s there. The table below leaves them out. Quick has no H.264 row.
 
 | Cameras (models) | Quick | Full |
 |---|---|---|
@@ -5644,10 +6480,15 @@ adds T-CERT-41 to 67. The spec integration of 2026-11-20 changes T-CERT-01, 11, 
 T-CERT-90 (not built). Git in a source checkout and the tree rule of 3.5.16 add T-CERT-186 to T-CERT-215
 (built; T-CERT-206 waits for the kit units) and T-CERT-217 (Q1212, built). The camera processes that the caller
 did not see (9.3) add T-CERT-218 and T-CERT-219 (Q1218, Q1220, built). The command of section 21 adds T-CERT-236 to
-T-CERT-247 (built). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, and open no real
+T-CERT-247 (built). They patch `certify()` and `certify_plan()` or use the fakes and seams of `run.py`, `session_host.py`, `phase_g.py` and `opencv_block.py`, and open no real
 camera. The Ctrl-C rules of 9.3.1 add T-CERT-248 to T-CERT-261 (built); they use fakes only and open no real camera. In
 their rows, "rule n" is rule n of 9.3.1. The report shape of 3.6 adds T-CERT-91 to T-CERT-111 and changes the tests in the list
-after the table (not built). Format 1.12.0 and the reason texts of 3.8 add T-CERT-295 to T-CERT-299 (built). Each
+after the table (not built). Format 1.12.0 and the reason texts of 3.8 add T-CERT-295 to T-CERT-299 (built). The camera
+model of 3.9 adds T-CERT-300 to T-CERT-304 and T-CERT-320 to T-CERT-322 (built). The collect of an ended child (2.1.1)
+adds T-CERT-305 to T-CERT-310 (built). The certify screens of the SkellyCam app (section 22) add T-CERT-333,
+T-CERT-334 (a pointer) and T-CERT-338 to T-CERT-354 (built); T-CERT-330 to T-CERT-332 and T-CERT-335 to T-CERT-337 went with the copy tool (22.1). The values module and the reporting switch (22.2, 22.7) add
+T-CERT-411 to T-CERT-416 (built). The tests of `skellycam/certify_app/` that came from FreeMoCap
+(22.1 item 4) are T-CERT-417 to T-CERT-541 (built). Each
 of these says where it runs: "3 OS" means with fakes on Windows, Linux and macOS, in the three CI
 jobs.
 
@@ -5661,6 +6502,16 @@ The fake source has `FakeScript.on_arm` and `FakeLog.arm()` (`skellycam/tests/ca
 of `on_arm` comes at the next frame after `arm()`. A test arms it at a progress message, not at a frame number,
 because the real clock of a session child moves the frame numbers [A, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 7].
 
+**One home for each name.** A name that moved out of `run.py`, `session.py` or `catalog.py` has one home:
+`processes`, `check_rows`, `phase_g`, `opencv_block`, `session_host`, `focus`, `skellycam.core.camera.identity` or
+`camera_checks`. The old module does not import it by name and does not re-export it, so a stale test patch or read on
+the old module raises `AttributeError` and does not pass with no effect. A test patches the name on its home. The one
+exception is `catalog.device_key` and `catalog.system_backend` for FreeMoCap ([`host-api.md`](host-api.md) 7.1). A
+test that patches `time` of a run calls `patch_clock` (`test_certify_review.py`), which patches each caller module that
+imports `time` ([ADR-G7A8](../decisions/entries/G7A8-choices-of-the-split-of-the-certify-run-module.md) item 2,
+[ADR-B2R0](../decisions/entries/B2R0-choices-of-the-move-of-the-certify-auto-focus-step-and-no-one-stop-mechanism.md)
+items 4 and 5, [ADR-CM2T](../decisions/entries/CM2T-camera-identity-and-the-record-writer-leave-certify.md) item 4).
+
 **Speed settings of the certify tests [A, [ADR-59M0](../decisions/entries/59M0-choices-of-the-certify-test-speed-lane.md)].** No product file changes for them. Each keeps each check at the
 same strength or makes it stronger, or is an answer of the owner in
 [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md):
@@ -5669,14 +6520,25 @@ same strength or makes it stronger, or is an answer of the owner in
   T-CERT-17 sets the real value back and keeps its gap check.
 - `_std_caller` (T-CERT-01, 18, 33) is a spawn child, so it puts the fakes of conftest.py in place itself: no
   certify test starts a real Quick Sync check. T-CAP-171 and T-CAP-244 run the real checks.
-- `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218; `test_review_9` keeps the real 12 s. T-CERT-15 keeps the real
+- `GRACE_S` is 0.5 in review2 N4 and in T-CERT-218; `test_review_9` keeps the real `GRACE_S`. T-CERT-15 keeps the real
   heartbeat limit of 10 s in its camera processes (the owner refused a shorter limit, Q1282).
 - T-CERT-12 and T-CERT-92 use `hang_s=1.0`. T-CERT-164 uses a stand-in session, as T-CERT-172 does.
+- T-CERT-272 `[hang]` and T-CERT-274 `[hang]` use `hang_s=1.5`. The certify tests that start real camera processes
+  use the 20-frame warm-up (`warm_up_frames=20`). T-CERT-151, T-CERT-12, T-CERT-92, T-CERT-293, review2 N1 and each
+  script with a field of the live changes keep 90 frames
+  [[ADR-29WR](../decisions/entries/29WR-the-20-frame-warm-up-in-the-certify-capture-and-server-tests.md), proposed].
 - Events start the stops in place of fixed timers: review2 N2 cancels when the fake hang starts
   (`hang_started_ns`); review2 N3 cancels 0.2 s after the fake close starts (`closes`); in `test_review_9` the
-  clock of `run.py` (`JumpingClock`) jumps past the session limit at the first step after the result of
+  clock of the caller modules (`JumpingClock`, `patch_clock`) jumps past the session limit at the first step after the result of
   `<label>:opens`. review2 N6 is a part of N3.
 - `test_session_child_runs_the_product_path` has only the `full` case.
+- A certify test that runs longer than 10 s on the Windows development machine has the marker `certify_slow`, so that
+  the quick set leaves it out and the full run runs it (Q1587, [ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)). These got it on 2026-12-14: T-CERT-01/18/33,
+  T-CERT-15 (each case), T-CERT-93 B1, T-CERT-103 `[child]`, T-CERT-133, T-CERT-165 `[limits0]`, the
+  `test_t_cert_209_the_killed_tree_is_gone` half of T-CERT-209, T-CERT-261, T-CERT-278,
+  `test_t_cert_283_each_wait_just_under_its_limit`, T-CERT-305 `[limit]`, review 3, review 9, review2 N3,
+  `test_session_child_runs_the_product_path` and `test_session_child_a_cancel_closes_the_session_group` (its
+  name before ADR-BE76: `test_session_child_a_cancel_kills_the_session_tree`).
 - The two session-child tests that stop the run during the open (a kill in review2 N4, a cancel in
   `test_review_2_and_5`) stop it when the fake open has begun: the helper `AtOpen` of `test_certify_review.py` polls
   `FakeLog.opens`, not a timer. When the open does not begin before the run returns, no stop comes, and the test
@@ -5706,7 +6568,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-13 | 3 OS. Settings: a fake whose exposure reads back -5 for a set -7; one that reverts after 0.5 s; one whose image does not change; one with a mean of 240; one macOS fake with no manual exposure. | `settings-stick:readback` `fail` `readback-differs`; `:holds` `fail` `setting-reverted`; `:image-effect` `fail` `no-image-effect`; `:image-effect` `not-run` `too-bright`; `:readback` `not-run` `no-manual-exposure` with the warning `no_manual_exposure`, `:holds` and `:image-effect` `not-run` `no-manual-exposure`, no `fail`; each summary item `partial`. |
 | T-CERT-14 | 3 OS. Native JPEG: a fake that gives YUY2 encoded by skellycam (after 3b); a fake with a cut JPEG; a fake with a SOF of another size; a fake with no DHT. | `native-jpeg:format` or `:not-reencoded` `fail` `no-native-jpeg`; `:valid` `fail` `jpeg-damaged`; `:size` `fail` `jpeg-size-differs`; each check of the last fake `pass` with `dht_inserted` > 0; each other check of each fake keeps its own result. |
 | T-CERT-15 | The session child ends with `os._exit(5)`; sleeps past its limit with a grandchild; gives its result and does not end; gives bytes that are not a result. | the running check `not-run` `crashed` with `exit_code` 5 (a crash blames no check, 19.2 items 8 and 13) [U Q817]; `fail` `timed-out` and no process left; `<name>:exit` `record-only` `hung-at-exit`; `fail` `bad-output`. |
-| T-CERT-16 | 3 OS. Cancel during the quick apply, during the quick take and during phase F of a full run with three fakes, one not yet opened. | The checks that ended keep their results; the running and later checks `not-run` `cancelled`; the child of the running check is killed with its process tree within 1 s of the cancel; no new check starts; phase G re-checks only the touched fakes, at most 5 s each, sets a changed control back, and gives only cleanup rows; the fake that was not opened gets no open; no process left; the work folder is gone; `cancelled` in `evidence.reasons`; the record of checked models gets rows only by the rule of 2.5. |
+| T-CERT-16 | 3 OS. Cancel during the quick apply, during the quick take and during phase F of a full run with three fakes, one not yet opened. | The checks that ended keep their results; the running and later checks `not-run` `cancelled`; no kill: the running check ends, no new check starts, and the session closes its group with the restore (9.3 [U CR29]); phase G opens no camera and gives no cleanup row for a healthy fake; the fake that was not opened gets no open; no process left; the work folder is gone; `cancelled` in `evidence.reasons`; the record of checked models gets rows only by the rule of 2.5. |
 | T-CERT-17 | 3 OS. A progress spy that logs each message and each fake source call in one ordered list; checks that last 10 ms; a progress callable that raises. | `starting` first, `done` last; before each check, also each computed check and each roll-up check, a message whose `step` is `{"section": null, "name": <that check>}` comes before the first source call of that check; each item of `checks` has `section` `null`; at most 10 messages each second, and no step message dropped; each is JSON; after the raise, no more calls and the run completes [C 2.3]. |
 | T-CERT-18 | `sys.stdout` and `sys.stderr` `None`, `sys.frozen` true, in a spawn child. | The report is complete; no read of stdin [C 2.5]. |
 | T-CERT-19 | 3 OS. The selection rule with the mode lists of the C930e, the C922, the Kiyo Pro, a 4K camera, a 640x480-only camera, a YUY2-only camera, and two C922 fakes. | The exact checks for each, in the phase order of 2.3: identity, modes and rates (C) before the sweeps (D), the group and self-checks (E) before the risky checks (F); the 60 fps checks, the Auto search at 60 and the cycles in phase F; on Linux and macOS the probes of phase P (10.9) after G2 and after the OpenCV block of 10.8, then phase R, then H, the Kiyo Pro last [YR30 5]; `<base>` `640x480@30` for the 640x480 camera; `no-mjpg-mode` for the YUY2 camera; the second C922 gets its quick claims and `not-run` `same-model` for the camera block (if question 4 is yes). |
@@ -5731,7 +6593,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-38 | Hardware, Windows: quick on the four test cameras (C922, C930e, Kiyo Pro, generic). | Three summary items `pass` (or `partial` with the reason), the generic `fail` with `<label>:rate` `fail` `rate-low`, each `group:take` check `pass`; the quick part within 30 s; each camera `healthy` or `restored`. |
 | T-CERT-39 | Hardware, Windows: full on the four test cameras. | The facts agree with the measurements of sections 5 and 8 (the Kiyo Pro 60 mode `fail` `rate-low`, the C922 60 mode `pass` with `ok_at_m7`); the risky checks run last; each camera ends `healthy`, `restored` or with `camera-wedged`. |
 | T-CERT-40 | Hardware, Linux and macOS: full on the test cameras through the native sources. | Each check of 10.2 has a result and its numbers; the report agrees with the `--plan` runs of the research suites on the same system. |
-| T-CERT-41 | 3 OS. `camera_checks.json`: quick runs with fakes whose items end `pass`, `partial` (too dark), `fail`, `skipped` (busy) and `partial` with no unit that judged `opens` (cancelled; no access); two fakes of one model; a fake with no USB ids; then a change of the OS key; then a new skellycam version; a file that does not parse; a row with a missing field. | One row for each model by the rule of 2.5 (`pass`, `fail`, and `partial` with a judged `opens`), with the fields of 2.5 and `controls` keyed by `control_path`; `device` `nousb:<raw name>` (2.5, T-CERT-127); after the OS key change, each model in `details.unchecked`; after the new version, no model in it; the bad file and the bad row count as no row, certify writes a new file and does not raise; no row holds a serial, a path or a `camera_id`; the file is not in the work folder and stays after the cleanup. |
+| T-CERT-41 | 3 OS. `camera_checks.json`: quick runs with fakes whose items end `pass`, `partial` (too dark), `fail`, `skipped` (busy) and `partial` with no unit that judged `opens` (cancelled; no access); two fakes of one model; a fake with no USB ids; then a change of the OS key in one platform (Windows 11 26H2 to 27H2); then a change of the platform (2.5, [ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)); then a new skellycam version; an old row with no `platform`; a file that does not parse; a row with a missing field. | One row for each model by the rule of 2.5 (`pass`, `fail`, and `partial` with a judged `opens`), with the fields of 2.5 and `controls` keyed by `control_path`; `device` `nousb:<raw name>` (2.5, T-CERT-127); after the OS key change, no model in `details.unchecked`; after the platform change, each model in it; after the new version, no model in it; an old Windows or macOS row counts by the text of its `os_key` before the first space, and an old Linux row counts on each kernel; the bad file and the bad row count as no row, certify writes a new file and does not raise; no row holds a serial, a path or a `camera_id`; the file is not in the work folder and stays after the cleanup. |
 | T-CERT-42 | 3 OS. The pop-up flow: a fake enumeration with three cameras, two of one model; the record holds the third model; `certify_plan("quick")`, then `certify("quick", cameras=details.unchecked labels)`. | `details.unchecked` has one item (the first camera of the unchecked model); the run checks only that camera; no `partial-run` in `evidence.reasons`; after the run, `certify_plan("quick")` gives an empty `details.unchecked`. |
 | T-CERT-43 | 3 OS. Cameras busy: an open camera group in the app state of skellycam in the calling process; then a fake camera that a second process holds. | First case: each check `not-run` `cameras-busy`, `cameras-busy` in `evidence.reasons`, no source created. Second case: only that camera is busy (its checks `not-run` `camera-in-use`); the run continues and is not refused. |
 | T-CERT-44 | 3 OS. The summary item rule of 3.4, as a table test over the results and reasons of the checks of the five groups for one and two units of a model; a model with no sequence number; a failed check of the full camera block; a failed probe; a `full` and a `quick` report. | Each case gives the item of the first of the four rules that applies (`skipped`, `fail`, `pass`, `partial`); no item is `record-only`; `time-gaps` takes the place of `sequence` for the model with no sequence number; a failed full block check or probe never changes the item; no check holds the item; the `full` items have `gate` `<model>:gate`, and the `quick` items have no `gate` field. |
@@ -5776,7 +6638,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-83 | 3 OS. The take facts of 3.5.7: manifests with each warning code twice; each `take_error` detail form of `take.py`; a `camera_dead` with `last_frame=none` and with a number; a manifest that cannot be read. | `take_warnings` is sorted, each code one time; `take_error_kind` and `take_error_camera` as the table; `first_gap_row`, `first_gap_from`, `first_gap_to` from the `camera_gap` detail; `dead_last_frame` only on the `rows-complete` row of the dead camera; `null` values with no manifest; no detail text is in the report. |
 | T-CERT-84 | 3 OS. The CPU of 3.5.8 with a fake `psutil`: a known CPU time of the tree, known system samples, a process that starts in the window; a `psutil` that raises. | `cpu_cores_used` and `cpu_share_p95` on each `opens` row and each `group:take` row have the expected values; the late process counts from its start; the raise gives `null` and a complete run; `details.cpu_logical` is the fake count. |
 | T-CERT-85 | 3 OS. The exposure and gain context of 3.5.9: fake diagnostics with "before" values, a range, an auto gain that rises from -7 to -8; a KS route with no range; a camera with no gain; a rate failure. | The keys of 3.5.9 have the values of the fake on the `settings-stick` rows and on the `rate` row; the KS route gives a `null` range; no gain gives `null` gain keys; the failed `rate` row has `exposure_before` and `exposure_before_auto`. |
-| T-CERT-86 | 3 OS. The logs of 3.5.11: a caller that set `SKELLYLOGS_LOG_DIR`; a second run; a run that the lock refuses; a cancel and a crash; a file of 3 MiB; 70 files. | Each log file of the session child and of its camera processes is in `certify_logs/` of the base folder; the caller's folder gets none; the second run deletes the files of the first at its start; the refused run deletes nothing; a cancel and a crash keep the files; the big file keeps its last 1 MiB; 64 files stay; `details.logs_kept` is the count; no log line, file name or path is in the report; the work folder is gone. |
+| T-CERT-86 | 3 OS, fakes [U Q1704, [ADR-F915](../decisions/entries/F915-decisions-of-the-user-on-a-cancelled-check-the-skellyspecs-pin-and-t-cert-86.md); 3.5.11, 3.10 item 9]. A run with a check that fails, a check that is `not-run` `crashed`, and a check that passes, with the camera names and the device paths in the log lines; then six such runs, one after the other. | Each check that did not pass has its window file `<data folder>/certify/logs/<report id>/skellycam/<check>.log`; the check that passed has none; the camera names and the device paths are replaced in each window; only the windows of the 5 newest reports stay; no log line and no window path is in the report. While the pinned skellylogs has no `LogWindow`, the run writes no window, and the test skips with that reason. |
 | T-CERT-87 | The validator `report_rules.py` gets one rule for each key of 3.5: its place, its type, its vocabulary or pattern, and its presence (the failure set exactly on the failure rows; `t_start_s` and `seconds` exactly on the rows from a step; one item of `details.cameras` for each unit). Reports with one planted fault each. | A report of T-CERT-07 and of T-CERT-78 has no problem; each planted fault gives exactly one problem. |
 | T-CERT-88 | 3 OS. Privacy of 3.5: fakes with planted symbolic links (`\\?\usb#vid_...`), instance ids (`USB\VID_...`, `PCI\VEN_...&DEV_...`), location paths (`PCIROOT(0)#PCI(1400)#USBROOT(0)`), `/dev/video0`, a serial, the `camera_id` of each unit, and a failure text that holds a link. | None of the planted values, and no key `camera_id`, is in the report, the progress messages or the record; the validator gets patterns for `\\?\`, `usb#`, `USB\VID_`, `PCI\VEN_`, `PCIROOT(` and `/dev/video`, and a rule that no value equals a `camera_id` of the run. |
 | T-CERT-89 | 3 OS. Size of 3.5.12: a full run of four fake cameras with each field at its longest form (64 modes of 80 characters, each failure key, each warning, each camera failed); a quick run of four fakes in the same form. | `json.dumps(report, indent=1)` has at most 131,072 bytes for the full run and at most 49,152 bytes for the quick run. |
@@ -5790,7 +6652,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-97 | 3 OS. A fake with 40 modes, one mode string of 50 characters. | `modes` has 32 strings of the largest area, each at most 48 characters; `modes_cut` is 8 (the long string and the 7 modes of the smallest area) (3.6.5); a camera with 32 modes or fewer has no `modes_cut`. |
 | T-CERT-98 | 3 OS. Full with 4 good fakes of 4 models; with one model whose rate fails; with the sign-off checks faked as built and passing. | Today: each item `partial` (never `pass`), each `<model>:gate` and `pipeline:gate` `not-run` `not-built`, `details.gates` names `cycles` and `group:take-30:finished` with `not-built`; each record row has `"sign-off": "not-built"` and is no local pass; the plan has `risks` empty and `seconds_estimate` near 30; the failed model has `<model>:gate` `fail` and `details.gates` names its `rate`. With the checks faked as built: items `pass` and gates `pass` (3.6.4). |
 | T-CERT-99 | 3 OS. The take with fakes: a CSV that does not read; a CSV with one row less; a `missing` row; a dead camera; a take of 2 s; a rate 1.5 % off in a take of 3 s and in a take of 30 s. | `rows-complete` `fail` `rows-differ` (two cases), `missing-rows` (two cases); `group:take:rate` `fail` `too-few-frames`; the 1.5 % case `pass` for 3 s and `fail` `group-rate-off` for 30 s; the report has no row `group:take:csv-rows`, `:no-missing` or `:frame-count` (3.6.2). |
-| T-CERT-100 | 3 OS. The file `known_cameras.json`: the shipped file; a file with a key `46d:85c`, a name of 61 characters, a name with `<`, an entry with `usb3_capable` `"yes"`. | The shipped file has the three entries of 9.4 with their `usb3_capable` (Kiyo Pro `true`, C922 and C930e `false`) and no `4c4a:4a55`; the checker refuses each bad entry. |
+| T-CERT-100 | 3 OS. The file `known_cameras.json`: the shipped file; a file with a key `46d:85c`, a name of 61 characters, a name with `<`, an entry with `usb3_capable` `"yes"`; keys with a product text: good ones, an empty text, a text with a serial number, two spaces, `<`, a second bar or a personal-device word. | The shipped file has the three entries of 9.4 with their `usb3_capable` (Kiyo Pro `true`, C922 and C930e `false`) and no `4c4a:4a55`; the checker takes each good key with a product text and refuses each bad entry. |
 | T-CERT-101 | 3 OS. `clock:near-arrival` with fake `frame_log` rows: each sample 0 to 16.5 ms before its arrival; one with p5 at -60 ms. | The first `pass`, the second `fail` `sample-too-early`; the limit is read from `details.limits`; with `clock:base` `not-run` `clock-unknown` the gate needs only `before-arrival` and `near-arrival` (Q585). |
 | T-CERT-102 | 3 OS. Counters in the take window: fake D-3 counters with `discontinuity_flags` 1 and `frames` 300 before the take, and 1 and 390 after. | The take rows hold `discontinuity_flags` 0 and `frames` 90 (3.6.6 item 4). |
 | T-CERT-103 | 3 OS. The plan total with a clean exit and with a hang at exit. The clean exit runs in a thread session and also in a real session child (no `manager`, one fake camera). | The plan counts no `session:exit` [C 2.6; U Q1429]; with a clean exit no `session:exit` row and the last `done` equals `total`; with a hang, the row `record-only` `hung-at-exit`, which `done` does not count, and `done` equals `total`. The real session child ends by itself within `EXIT_LIMIT_S` after its result: no `session:exit` row. |
@@ -5831,7 +6693,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-138 | 3 OS; the Linux and macOS cases land with phase 7, and the attached case is Windows only (the activity monitor). The run start (20.1): one fake camera with a streaming other process, one with an attached other process named `LogiTuneAgent.exe`, one free. | The first: `opens` `not-run` `camera-in-use` and each later check `not-run` `camera-in-use`; the second runs, with `others_attached` 1; no row, `details` or log line of the report holds `LogiTuneAgent`; `details.before_run` of the plan holds the line of 20.1. |
 | T-CERT-139 | 3 OS. `probe:<model>:hog-mode` (20.4) with the fake AVFoundation layer: hog mode settable and the second session refused; not settable; settable and not exclusive; the set back to -1 fails. | `pass`; `fail` `hog-not-settable`; `fail` `hog-not-exclusive`; the camera state `replug`. On Windows and Linux no such row. |
 | T-CERT-140 | 3 OS; the Linux and macOS cases of the held camera land with phase 7. Own processes (20.5): a camera that a skellycam group of another process holds; an open group in the calling process; a group of `CameraGroup.create_without_cameras` in the calling process. | The first: `not-run` `camera-in-use` for that camera, the run is not refused; the second: `cameras-busy`; the third: the run is not refused. |
-| T-CERT-141 | 3 OS. `is_model_checked` (20.6 item 1): a record with a row of the model; a row of another OS key; a reviewed pass in the known-systems file; a damaged record; no file. A spy on the capture libraries and on process starts. | True, false, true, false, false; no exception; no camera, child or capture library is touched. |
+| T-CERT-141 | 3 OS. `is_model_checked` (20.6 item 1): a record with a row of the model; a row of another platform; a reviewed pass in the known-systems file; a damaged record; no file. A spy on the capture libraries and on process starts. | True, false, true, false, false; no exception; no camera, child or capture library is touched. |
 | T-CERT-142 | 3 OS. The complete state (20.6 item 2): a quick run of 2 fakes whose process ends during `group:take:finished`; a rebuild of the report from the last progress message by the rule of 9.8. | Each message holds each ended check with its full row; its `step` is the running check; the rebuilt report equals the report of a run that ends at that step, with `group:take:finished` `fail` `crashed` and the other planned checks `not-run` `interrupted`. |
 | T-CERT-143 | 3 OS. `CameraGroup.create_without_cameras` (20.6 item 3) with two configs. | A group with no `CameraManager`; no process starts; no device is enumerated or activated; the attributes that freemocap names exist. |
 | T-CERT-144 | 3 OS. The light data (20.7): a rate check that fails in the dark; a row `not-run` `too-dark`; a camera with no frame; quick and full plans. | `luma_mean` on each `rate` row from the ring or from `rate_luma_mean`; `null` with no frame; each plan has `lit-as-usual`; `details.limits.dark_luma` is 24 and `details.limits_uncalibrated` holds `dark_luma`. |
@@ -5851,7 +6713,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-158 | 3 OS, fakes [U Q1070]. `auto` at 25.74 fps, at 31.5 fps, and at 15 fps with a brightness of 10. | `fail` `rate-low`; `fail` `rate-high`; `fail` `rate-low` with `brightness` 10, never `not-run` `too-dark`; `startup_fps`, `interval_max_ms` and `retrieve_ms_p95` are in the row. |
 | T-CERT-159 | 3 OS, fakes. An open that fails; a stall at -8; an open that hangs in a probe child with a short limit (a picklable fake). | The failed open: `auto` `not-run` `open-failed`, the two other rows `not-run` `prior-check-failed`. The stall: `sweep` `fail` `stalled` with `stage` and `value` -8, `chosen` `not-run` `prior-failure`, `release:<label>` `camera-wedged` with its notice, one open only, no restore set. The hang: `auto` `fail` `timed-out`, the child tree killed, `camera-wedged`, no process left. |
 | T-CERT-160 | 3 OS, fakes [U Q1075]. The restore on Linux; a restore whose read-back stays manual; Windows with the "before" values of the session. | The last set of the fake is `auto` true; a failed restore gives `release:<label>` `camera-not-restored` with its notice; on Windows the re-check of 8.3 runs with the first "before" values. |
-| T-CERT-161 | 3 OS, fakes. A cancel during the sweep; an abandon; a cancel during a stall that is not yet declared; Windows with "before" values. | The running row and the later rows are `not-run` `cancelled`; the camera is not opened again, also not by the re-check of 8.3 (8.3 item 14); `release:<label>` `camera-not-restored` with its notice; the run returns within 2 s of the cancel (plus a margin for CI); the abandon writes no record row. |
+| T-CERT-161 | 3 OS, fakes [10.8, U CR34, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]. A cancel during the sweep; an abandon; a cancel during a stall of 3 s that is not yet declared, with `GRACE_S` patched to 1 s; Windows with "before" values, with a probe that ends by itself after the halt, with a probe that stalls past `GRACE_S`, and with a halt before the probe begins its open. | The running row and the later rows are `not-run` `cancelled`; the camera is not opened again by the block. A probe that ends by itself: its restore, then one close; no cleanup row and no notice; on Windows the re-check of 8.3 runs, and the camera is not held. A probe that stalls past the grace: `release:<label>` `camera-not-restored`; no re-check; the camera is held. A halt before the open: no open, no re-check, no cleanup row, not held. The run returns within 2 s of the cancel (plus a margin for CI); the abandon writes no record row. |
 | T-CERT-163 | 3 OS, fakes [U Q627]. Plans and runs with the option `cameras`: one label of the block; one native label whose device the block also has; a label of another model. | Only the named cameras have rows of the block, and only their sources are created; a camera that the list leaves out is never created. |
 | T-CERT-164 | 3 OS, fakes (2.3). A camera that wedged in the session; a camera of the same model with no `camera_id` match; a camera that the block itself wedges on Windows with "before" values; a run that stopped in the session. | The wedged camera and the unsure camera get `not-run` `prior-failure` and are never created; the block's own wedge gets no re-check and its code goes to phase G with the session label (one row, one notice); a stopped run starts no probe. |
 | T-CERT-165 | 3 OS, fakes, the real clock. A camera that sends frames for longer than the silence limit but never stays silent; a total cap shorter than the run. | No `timed-out` with the silence limit; `timed-out` and `camera-wedged` with the total cap. |
@@ -5906,12 +6768,12 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-215 | tools test, no git [A, QW2Z; asked by the contract owner] (`tools/tests/test_product_reads_no_allowed_path.py`, in the style of `test_product_imports_no_other_app.py`). Each `.py` file of `skellycam/` outside `skellycam/tests/` (the tests are not the product at run time): its imports and its string constants that are not docstrings. A self-test with `import docs`, `open("specs/a.md")`, `root / ".github"` and `import_module("decisions.x")`. | No import and no string names a first path name (or first module name) that is the first name of a pattern of `allowed` of the rule file, unless a pattern of `code` matches the path. The self-test finds each of the four. The gaps, which the review covers: a path that the code builds at run time from data, and a pattern with a wildcard in its first name (`*.md`, `*.log`, `**/...`, `.venv*/**`, `*-docs/**`, `*.egg-info/**`, `certify-report-*.md`): a bare file name does not tell its folder. |
 | T-CERT-217 | 3 OS, real git [U Q1212; A, F1AB] (`skellycam/tests/certify/test_source_tree.py`; the tool part in T-CERT-203). Each case from the clean checkout, then a restore: an untracked `tools/.gitignore` with `*` and `tools/new.py`; the same with the line `new.py`; `tools/.GITIGNORE` with `*`; `skellycam-ui/src/.gitignore` with `*`; `skellycam/.gitignore` with `*`; `lib/sub/.gitignore` (in a folder that the committed `.gitignore` ignores); `docs/x/.gitignore` with `*`; `.venv/.gitignore` with `*`; `dist/.gitignore` with `*` and a wheel file; `dist/new.py`; `skellycam/dist/.gitignore` with `*`. Then the root `.gitignore` is removed from the index and committed (untracked, with its lines), then it holds `*`. The tool: `tools/.gitignore`, `docs/.gitignore` and `dist/.gitignore`, each with `*`. | `true` for each case outside `allowed`, `false` for `docs/`, `.venv/` and `dist/.gitignore`; `false` after each restore; `true` and `true` for the untracked root `.gitignore`. The argument lists of T-CERT-198 and T-CERT-208 hold the pathspec `:(top,glob,icase)**/.gitignore` of call 4. |
 | T-CERT-218 | 3 OS, fakes, no skip and no expected-failure mark [U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md) rule 2] [U Q1218; U Q1220, [ADR-Y49B](../decisions/entries/Y49B-decisions-of-the-user-unseen-camera-processes-on-linux-and-macos-q1220.md); P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The crash of the N4 test (`AtOpen`, the kill of the main process of the session child during the open of one fake), with `_ChildSession.remember` replaced by a no-op: the caller sees no camera process, with no timing and no sleep. Before the kill, the action of `AtOpen` keeps each process below the session child (`children(recursive=True)`). A spawn child of the test process that the action of `AtOpen` starts after the session child and before the kill, so that rule 1 (the parent pid) protects it and not rule 2; it runs for the whole test. A `finally` of the test kills each kept process, so no fake camera process lives after the test, also on today's code. | Windows: when `run()` returns, no kept process runs. Linux and macOS (rule 1 of ADR-Y49B): a kept process can still run when `run()` returns; each kept process ends within 30 s of the crash (the open delay of 4 s, the heartbeat limit of 10 s and the close, with margin), by a poll; a zombie counts as ended [NV]. Each system: when `run()` returns, the cleanup is `["camera-not-restored"]`, with no `not-deleted`, and the work folder is gone [NV on Linux and macOS]; the spawn child of the test still runs. The code before the lookup failed on Windows: the camera process runs for about 10 s, and the cleanup has `not-deleted` (the diagnosis of ADR-8V1N). |
-| T-CERT-219 | 3 OS, no session child [P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time (in the table before the process created at T + 0.1 s); a lookup with no create time of D from the start; a lookup after the `multiprocessing.Process` of D is closed; a stop whose `_ppid_map` raises `OSError`, with one seen process in the tree; three stops of one session with `multiprocessing.connection.wait` replaced by a recorder. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process, the lookup with no create time and the lookup with a closed handle give no error and add nothing; the stop with the `OSError` completes, and the seen process is still waited for or killed; the three stops make one wait on the sentinel, with the limit `EXIT_LIMIT_S`. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
+| T-CERT-219 | 3 OS, no session child [P 5PZ6] (`skellycam/tests/certify/test_certify_review2.py`). The lookup of 9.3 with a fake process table (`psutil._ppid_map` and `psutil.Process` replaced): a session child of pid D created at time T; a process with parent D created before T (an old orphan of a reused pid); a process with parent D created at T + 0.1 s that has one child; a process with another parent created after T; a process with parent D that ends before the lookup reads its create time (in the table before the process created at T + 0.1 s); a lookup with no create time of D from the start; a lookup after the `multiprocessing.Process` of D is closed; a stop whose `_ppid_map` raises `OSError`, with one seen process in the tree; three stops of one session with `multiprocessing.connection.wait` replaced by a recorder. The stops with the process table and with the `OSError` run two times: D ended, and D still lives after its kill. Then `psutil._ppid_map` of the pinned psutil. | Only the process created after T and its child are added; the old orphan and the process of the other parent are not added and get no `kill()`; the ended process, the lookup with no create time and the lookup with a closed handle give no error and add nothing; the stop with the `OSError` completes, and the seen process is still waited for or killed; the three stops make one wait on the sentinel, with the limit `EXIT_LIMIT_S`. Linux and macOS, D ended: no snapshot, and nothing is added (2.1.1 rule 7) [U Q1572]. `psutil._ppid_map()` is callable and gives a dict of pid to parent pid. |
 | T-CERT-220 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]. The plan and the run of `full` with no option `opencv_checks`, through the seam of the block (its devices and factory); on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | No name of the block in `details.checks`, in `total` or in the rows of the run; no `details.opencv`; no reason `partial-run`; the block creates no source. |
 | T-CERT-221 | 3 OS, fakes, the backend patched [U Q1224, ADR-V87Y]; [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `full` with `opencv_checks=True` and one camera; on Windows with no `SKELLYCAM_WINDOWS_CAPTURE`, with `media_foundation` and with `opencv`. | The run has `opencv:detect` and the four rows of the camera, each with a result, and `details.opencv`; no reason `partial-run`; the block creates the source of the camera; the names of the block in the plan are the names of the block in the run, in the same order. |
 | T-CERT-222 | 3 OS, fakes [A, [ADR-5PD7](../decisions/entries/5PD7-choices-of-the-opencv-checks-argument-lane.md)]. The plan and the run of `quick` with `opencv_checks=True`. | No error; no name of the block in the plan or in the run; no `details.opencv`; the block creates no source. |
 | T-CERT-223 | No camera [U Q1224, ADR-V87Y]. `skellycam.certify`, `skellycam.certify_plan` and the two functions of `run.py` that they call; `run` and `plan` replaced by spies. | Each of the four has the keyword-only option `opencv_checks` with the default `False`; a call with no option gives `opencv_checks=False` to `run` or `plan`, and a call with `opencv_checks=True` gives `True`. |
-| T-CERT-224 | Linux and macOS, fakes [J83M 5 to 7] [YR30 1, 6] [FS8V 2]. A full run with two models: (1) the system checks pass, `pipeline:gate` pass, one `<model>:gate` pass, one `fail`; (2) the system checks pass, `pipeline:gate` fail; (3) each `<model>:gate` `not-run` (blocked); (4) both gates pass, one model with `exposure:<base>:readback` `fail`; (5) `system:recording-space` fails; (6) one model, and `group:take:rate` fails with a row that the rule of 3.6.10 gives to that model; (7) the system checks and `pipeline:gate` pass, both `<model>:gate` `fail`. Quick runs: each list check pass on one model and a `rate` `fail` on the other; one camera whose `rate` fails, with and without an earlier passing model; after case (2), a quick run whose model passes; after case (7), with a shipped `verified` row, a quick pass of a model that (7) did not include, and a quick pass of a model of (7); after case (7) with no `verified` row, a quick pass of a new model; a quick run where `records:blocks-decode` fails on each model (the rule of 3.6.10 gives the rows to the pipeline). Rows kept: a quick `fail`, then a quick run with `rate` `not-run` `too-dark`; a full `pass`, then a cancelled full run; a full `pass`, then a blocked quick run. | The local rows (2.5): (1) the `pipeline` row `turn_on` `pass`, the models `pass` and `fail`, a local pass; (2) `pipeline` `turn_on` `pass`, `gate` with `pipeline:gate` `fail`, no local pass, and the state `failed-locally` until a full pass, also after a quick pass; (3) the models `not-run`; (4) the models `pass` and `fail`; (5) `pipeline` `fail`; (6) `pipeline` `pass`, the model `fail`; (7) `pipeline` `pass`, both models `fail`, the state `no-model-passed`; the quick runs: `pipeline` `pass`, the failing models `fail`; the one failing camera gives `no-model-passed` with no earlier passing model and leaves the system on with one; after case (2) the quick pass leaves `failed-locally`, because a quick run never overrules a full run (YR30 8); after case (7) the quick pass of the new model with the `verified` row gives `verified-and-quick` (YR30 1), and the quick pass of a model of (7), or of a new model with no `verified` row, leaves `no-model-passed`; the quick records failure gives the `pipeline` row `turn_on` `fail` (`failed-locally`), and each model row is judged only by the rows of its own `module`. Rows kept: each later row keeps the judged `turn_on` and `turn_on_utc` of the older row of its key, and the state of the system does not change. Each row has `written_utc` and `turn_on_utc`, and no `native_step`. |
+| T-CERT-224 | Linux and macOS, fakes [J83M 5 to 7] [YR30 1, 6] [FS8V 2]. A full run with two models: (1) the system checks pass, `pipeline:gate` pass, one `<model>:gate` pass, one `fail`; (2) the system checks pass, `pipeline:gate` fail; (3) each `<model>:gate` `not-run` (blocked); (4) both gates pass, one model with `exposure:<base>:readback` `fail`; (5) `system:recording-space` fails; (6) one model, and `group:take:rate` fails with a row that the rule of 3.6.10 gives to that model; (7) the system checks and `pipeline:gate` pass, both `<model>:gate` `fail`. Quick runs: each list check pass on one model and a `rate` `fail` on the other; one camera whose `rate` fails, with and without an earlier passing model; after case (2), a quick run whose model passes; after case (7), with a shipped `verified` row, a quick pass of a model that (7) did not include, and a quick pass of a model of (7); after case (7) with no `verified` row, a quick pass of a new model; a quick run where `records:blocks-decode` fails on each model (the rule of 3.6.10 gives the rows to the pipeline). Rows kept: a quick `fail`, then a quick run with `rate` `not-run` `too-dark`; a full `pass`, then a blocked quick run (a cancelled run writes no row: T-CERT-410). | The local rows (2.5): (1) the `pipeline` row `turn_on` `pass`, the models `pass` and `fail`, a local pass; (2) `pipeline` `turn_on` `pass`, `gate` with `pipeline:gate` `fail`, no local pass, and the state `failed-locally` until a full pass, also after a quick pass; (3) the models `not-run`; (4) the models `pass` and `fail`; (5) `pipeline` `fail`; (6) `pipeline` `pass`, the model `fail`; (7) `pipeline` `pass`, both models `fail`, the state `no-model-passed`; the quick runs: `pipeline` `pass`, the failing models `fail`; the one failing camera gives `no-model-passed` with no earlier passing model and leaves the system on with one; after case (2) the quick pass leaves `failed-locally`, because a quick run never overrules a full run (YR30 8); after case (7) the quick pass of the new model with the `verified` row gives `verified-and-quick` (YR30 1), and the quick pass of a model of (7), or of a new model with no `verified` row, leaves `no-model-passed`; the quick records failure gives the `pipeline` row `turn_on` `fail` (`failed-locally`), and each model row is judged only by the rows of its own `module`. Rows kept: each later row keeps the judged `turn_on` and `turn_on_utc` of the older row of its key, and the state of the system does not change. Each row has `written_utc` and `turn_on_utc`, and no `native_step`. |
 | T-CERT-225 | Linux, fakes [J83M 10] [FS8V 4]. A full run with a fake V4L2 layer: one model whose USERPTR works, one whose `REQBUFS` capabilities lack USERPTR, and a Kiyo Pro whose USERPTR probe hangs; a second run where the probe child cannot be killed. | Phase P comes after G2 and after the OpenCV block of 10.8, then phase R re-checks the two other cameras (controls read again, each value back) before H [YR30 5]; the Kiyo Pro probes run last in each step; the Kiyo Pro model keeps its `turn_on` `pass`, and its item of `details.native` gets `probe_failed` (YR30 5); the first model `v4l2-userptr` `pass` with `works` `works`; the second `not-run` `not-applicable`; the Kiyo Pro `fail` `timed-out` with the stage and the call of its last message, its later rows `not-run` `prior-failure`, its cleanup row `camera-wedged`; the probe rows have no `module` and write no record row; the `fail` row has `call`, `native_code`, `ioctl_request` and `ioctl_size`; the second run: `kill_failed` true, no wait, no other probe on that camera, the run ends. |
 | T-CERT-226 | macOS, fakes [J83M 10] [FS8V 4, 6]. A full run where `b1-empty` gives `appears`, `b2-dmb1` `works`, `b3-nil` and `b4-apple-jpeg` decoded. | `probe:<model>:b1-empty:take` and `probe:<model>:b2-dmb1:take` run, each with a take of 5 s through the product recorder, then the folder is gone; no take for B3 and B4; step 2 runs each variant at 720p30 and at 1080p30. |
 | T-CERT-227 | Linux and macOS, fakes [FS8V 4]. A full run where an open fails with `EINVAL` at `S_FMT` (Linux) and with an `OSStatus` at `cmio-set` (macOS). | `details.native` has one item for each model that opened, with the D-1, D-4 before and end values, the ranges and the D-6 `p50` and `max`, and one item for the model whose open failed, with `driver_version`, `mjpg_sizes` and `interval_types` (Linux) or `tcc` and `mjpg_sizes` (macOS), `fail_code` and `fail_stage`; no value matches a path, a serial or a name of the fake; the failure row has `call_ms`, and on macOS `native_selector`. |
@@ -5924,7 +6786,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-234 | macOS, fakes [J83M 10] [YR30 5]. A full run with two models and a Kiyo Pro. | Steps 1 to 6 of 10.7, then the takes, then steps 7 to 9 run in phase P, after G2 and the OpenCV block of 10.8; phase R then re-checks each probed camera that did not hang, before H [YR30 5]; the Kiyo Pro runs last in each step. |
 | T-CERT-235 | macOS, fakes [YR30 5]. A full run with two models whose gates pass; the `b2-dmb1` probe of one model hangs; in a second run its `a6-ep0-device` probe wedges the camera (10.7 rule 5); in a third run its child ends with no result. | In each run both models keep `turn_on` `pass`; the report gives `probe_failed` (the probe name and its reason) in the item of that model in `details.native`; phase R gives the wedged camera `camera-wedged` with its notice; `tools/camera_evidence.py propose` counts the model as passing. |
 | T-CERT-236 | 3 OS, unit (21.1 item 3). `entry_point()` with `sys.argv` `["skellycam"]` and `["skellycam", "--other"]`; `asyncio.run`, `configure_logging` and `os._exit` patched; `certify` and `certify_plan` patched to raise. | The patched `asyncio.run` gets the coroutine of `main()` one time, as today; `os._exit(0)` follows; neither certify function is called; the start method is `spawn`. |
-| T-CERT-237 | 3 OS, unit (21.1 item 7). `skellycam certify quick --plan` and `skellycam certify full --plan --camera <label>`: (a) `certify_plan` patched to give a fixed plan; (b) the real `certify_plan` with `run._enumerate` patched to give two fake devices. In both, `certify`, `run._ChildSession`, `run._recheck` and `MediaFoundationSource.open` are patched to raise. | `certify_plan` is called one time with the level, `cameras` and `opencv_checks`; `certify` is never called; no session child, no re-check child, no open and no activate call (as T-CERT-01); the plan lines of 21.2 item 1; no file in the output folder; exit 0. |
+| T-CERT-237 | 3 OS, unit (21.1 item 7). `skellycam certify quick --plan` and `skellycam certify full --plan --camera <label>`: (a) `certify_plan` patched to give a fixed plan; (b) the real `certify_plan` with `run._enumerate` patched to give two fake devices. In both, `certify`, `session_host._ChildSession`, `phase_g._recheck` and `MediaFoundationSource.open` are patched to raise. | `certify_plan` is called one time with the level, `cameras` and `opencv_checks`; `certify` is never called; no session child, no re-check child, no open and no activate call (as T-CERT-01); the plan lines of 21.2 item 1; no file in the output folder; exit 0. |
 | T-CERT-238 | 3 OS, unit (21.1 items 4 and 5). `full --camera A --camera B --opencv-checks --output-folder <tmp>`, and `quick` with no option; both functions patched; the plan lists A and B; `get_default_skellycam_recordings_path` patched to a temporary folder. | `certify` is called one time with the level, a callable `progress`, a `cancel` with `is_set()`, `cameras` `["A", "B"]` (`None` with no option), `opencv_checks` `True` (`False` with no option), `recording_folder` equal to the patched recordings folder, and no `test_media_dir` and no `abandon`; `certify_plan` gets the same `cameras` and `opencv_checks`. |
 | T-CERT-239 | 3 OS, unit (21.1 items 6 and 8). `certify`, `certify slow`, `certify quick --bad`, and `certify quick --camera X` with a plan that has no `X`; both functions patched. | Exit 2; the `argparse` message, or the labels of the plan for `X`; `certify` is not called; `certify_plan` is not called in the first three cases; no file. |
 | T-CERT-240 | 3 OS, unit (21.2 items 1, 4 and 5). A patched `certify` that sends a fixed progress sequence (`starting`; two checks with a step and a result, one with a reason; `cleaning-up`; `done`) and returns a fixed report with `summary`, one notice and `evidence.reasons`. | The lines of 21.2 in this order: the plan; the step lines and the result lines with `[done/total]` and the reason; the clean-up line; the summary lines; the evidence line; the count of `fail` rows; the notice; the path of the report file last. |
@@ -5937,22 +6799,22 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-247 | 3 OS, unit (21.7 item 1). `skellycam certify quick` with both functions patched; `uvicorn.Server`, `skellycam.app.create_fastapi_app` and `WorkerRegistry` patched to raise. | None of them is called; exit 0. |
 | T-CERT-248 | 3 OS, spawn children (9.3.1 rules 1 and 2). Each target (`_session_child`, `_recheck_child`, `_opencv_child` of `children.py`, and `_child_entry` of `bounded.py` through `in_child` with `ignore_ctrl_c=True`) runs in a `spawn` child with a picklable fake source factory or a fake target that sends `signal.getsignal(SIGINT)` (and `SIGBREAK` on Windows) at its first call. Then `in_child` with no flag. A second case (Q1372): `bounded.in_child` patched to record its flag; the detection of the server (`detect_media_foundation_cameras` with no flag, and `detect_available_cameras` on Windows), then `_enumerate`, `_detect`, `_quick_sync` and `_quick_sync_rate` of a certify run (the Quick Sync calls patched to record the flag). | Each child reports `SIG_IGN` for each signal; the fake target of `in_child` still gets its arguments and its `sender`, and its answer comes back as before. With no flag the child keeps `default_int_handler` for `SIGINT` and `SIG_DFL` for `SIGBREAK`. The second case: the detection of the server gives `False`; each call of the certify run gives `True`. Mutations M1 to M4, M6, M24 and M25 fail this test. |
 | T-CERT-249 | 3 OS, unit (rule 5). Fake children that end with no message: a session child before its first `begin`, an OpenCV probe child before `stage` `open`, an `in_child` target before `alive`, the Quick Sync check child (its one message is its answer); each with the cancel set and with no cancel. The Quick Sync rate: case 1 crashes with no cancel, case 2 crashes as the cancel comes. Then each with one first message before its end, with the cancel set. | With no message and the cancel set: `cancelled` rows, no `crashed`, no `process-ended` reason and no `camera-wedged`. With no message and no cancel: the results of today. After a first message: the results of today, also with the cancel set. The rate: the rows of case 1 `crashed`; no rows of case 2. Mutations M13, M14 and M19 fail this test. |
-| T-CERT-250 | Console interrupt, fakes, `certify_slow` (rules 1, 6, 10 and 12; rule 15). A child script runs `run.run(...)` with fake `devices`, the picklable fake source factory of the certify tests, two fake cameras, and `checks_path`, `evidence_path` and `recording_folder` in a temporary folder. It sets its own handler that sets the `cancel` event, and writes the report as JSON. The interrupt comes during the quick take. Windows: the script runs in its own hidden console (`CREATE_NEW_CONSOLE`), and a helper attaches to that console and calls `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`, as `test_second_ctrl_c.py` does; a second case sends `CTRL_BREAK_EVENT` to a script started with `CREATE_NEW_PROCESS_GROUP`. Linux and macOS: the script starts with `start_new_session=True`, and the test calls `os.killpg(pgid, SIGINT)` [NV here]. | `cancelled` in `evidence.reasons`; no row with `crashed`; the running check and the later checks `not-run` `cancelled`; phase G does not open the cameras of the running take (rule 10), and each gets `release:<label>` `camera-not-restored` and its notice (rule 10; the later lane of rule 10 changes this); no process of the tree is left after the bound of 9.3. Mutation M1 fails this test (the Ctrl-Break case). |
-| T-CERT-251 | Console interrupt, fakes, `certify_slow` (rule 7). The script of T-CERT-250. The progress callable sets the cancel at the `begin` of the first check after `<label>:opens` of one camera, so that the check does not start and the camera is touched and judged, not running (8.3). The fake source of the phase G child of that camera blocks in its open until the test sees its file flag; the test then sends a second interrupt. | The phase G result of that camera is `restored`; no `camera-wedged` and no `camera-not-restored` for it; its control is back to its "before" value. Mutation M2 fails this test. |
-| T-CERT-252 | 3 OS, unit (rule 7), a fake clock. `_recheck` with fake child objects: (a) two children end with no `ready`, the third answers `healthy`; (b) each child ends with no `ready` until the limit; (c) a child sends `ready`, then ends with no answer; (d) a child sends `ready` and answers `restored`; (e) a child whose `ready` wait times out while its sentinel shows it alive; (g) a child that answers, then lives on, and one that ends within 1 s of its answer. Then (f) a real `spawn` child with a fake factory that writes a marker file at its call and then blocks until the test sets a flag file. | (a) `healthy` after three starts; (b) `not-restored` at the limit (5 s after a cancel, 20 s after a crash), and no start after it; (c) `replug` after one start; (d) `restored` after one start; (e) no second start until the sentinel shows the end; (f) the `ready` message comes while the marker file does not exist; (g) the caller waits 1 s for the end, then kills the child that lives on, and not the other. Mutations M7, M8, M9, M15, M16 and M23 fail this test. |
+| T-CERT-250 | Console interrupt, fakes, `certify_slow` (rules 1, 6, 10 and 12; rule 15). A child script runs `run.run(...)` with fake `devices`, the picklable fake source factory of the certify tests, two fake cameras, and `checks_path`, `evidence_path` and `recording_folder` in a temporary folder. It sets its own handler that sets the `cancel` event, and writes the report as JSON. The interrupt comes during the quick take. Windows: the script runs in its own hidden console (`CREATE_NEW_CONSOLE`), and a helper attaches to that console and calls `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`, as `test_second_ctrl_c.py` does; a second case sends `CTRL_BREAK_EVENT` to a script started with `CREATE_NEW_PROCESS_GROUP`. Linux and macOS: the script starts with `start_new_session=True`, and the test calls `os.killpg(pgid, SIGINT)` [NV here]. | `cancelled` in `evidence.reasons`; no row with `crashed`; the take ends and keeps its rows, and the later checks are `not-run` `cancelled`; the session closes its group (rule 10, 9.3 [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)): each fake camera records a close with the restore after the interrupt, and no cleanup row and no notice come; no process of the tree is left after the bound of 9.3. Mutation M1 fails this test (the Ctrl-Break case). |
+| T-CERT-251 | Console interrupt, fakes, `certify_slow` (rule 7). The script of T-CERT-250. The progress callable sets the cancel at the `begin` of the first check after `<label>:opens` of one camera, so that the check does not start and the camera is touched and judged, not running (8.3). The script first moves the clock of `session_host` past the deadline, so the cancel is not held and the stop is `grace` (9.3); a held cancel would close the group, and phase G would open no camera. The fake source of the phase G child of that camera blocks in its open until the test sees its file flag; the test then sends a second interrupt. | The phase G result of that camera is `restored`; no `camera-wedged` and no `camera-not-restored` for it; its control is back to its "before" value. Mutation M2 fails this test. |
+| T-CERT-252 | 3 OS, unit (rule 7), a fake clock. `_recheck` with fake child objects: (a) two children end with no `ready`, the third answers `healthy`; (b) each child ends with no `ready` until the start limit; (c) a child sends `ready`, then ends with no answer; (d) a child sends `ready` and answers `restored`; (e) a child whose `ready` wait times out while its sentinel shows it alive; (g) a child that answers, then lives on, and one that ends within 1 s of its answer; (h) a child with messages in the pipe after the kill at a limit: only `ready`; `ready` and `restored`; `not-restored`; `restored` after an earlier `ready`; (i) a child that sends `ready` at 14.5 s and answers 0.5 s before the limit of the camera; (j) a child that sends `ready` and ends between the read of the pipe and the read of the sentinel. Then (f) the child target in the test process, with a sender and a fake factory that record the order of their calls; and a real `spawn` child with a fake factory that blocks until the test sets a flag file. | (a) `healthy` after three starts; (b) `not-restored` at the start limit of 15 s, after a cancel and after a crash, and no start after it; (c) `replug` after one start; (d) `restored` after one start; (e) no second start until the sentinel shows the end; (f) the order is `ready`, the factory call, the answer; the `ready` message of the real child comes while the factory call blocks; (g) the caller waits 1 s for the end, then kills the child that lives on, and not the other; (h) `replug` for only `ready`, else the answer; (i) `healthy`: the limit of the camera starts at `ready`; (j) `replug` after one start. A child with `ready` and no answer gives `replug` at that limit. Mutations M7, M8, M9, M15, M16, M23, M27 to M30 and M35 fail this test. |
 | T-CERT-253 | 3 OS, unit (rule 8). `certify()` and `certify_plan()` with the thread seam and with the child seam, in the main thread and in another thread, with `signal.signal` patched to record. A cancel during the run. | No `signal.signal` call in the test process; `signal.getsignal(SIGINT)` (and `SIGBREAK`) is the same before and after; no `ValueError` in the other thread. Mutation M10 fails this test. |
 | T-CERT-254 | Console interrupt, fakes, `certify_slow` (rule 9.1). The script of T-CERT-250 with no handler. One interrupt during the take; in a second case a second interrupt 2 s later. Ctrl-C only: Ctrl-Break with no handler ends a Python process with no `KeyboardInterrupt`. | `certify()` raises `KeyboardInterrupt` in the script and writes no report; each fake camera process records the restore of its controls. One interrupt: each restore comes before the raise, because the grace stop kills each camera process that is left at `GRACE_S`; no process of the tree is left 10 s after the end of the script. Two interrupts: each camera process restores and ends by itself at its heartbeat limit; no process of the tree is left 60 s after the end of the script. The bounds follow the states of the script, not the time of the interrupt. |
 | T-CERT-255 | Console interrupt, fakes, `certify_slow` (rule 2; rule 15.2). Windows: the script of T-CERT-250 with `devices=None`, `detect.detect_media_foundation_cameras` patched to run a fake target through `bounded.in_child` that waits 2 s and gives fake devices, and `encoder.check_quick_sync` patched to a fake target through `in_child` that waits 2 s; the interrupt comes during each wait; the script has its handler. 3 OS: `bounded.in_child` alone with that fake target, under the interrupt of T-CERT-250. Windows: the same with no handler and Ctrl-Break. 3 OS, unit: `_poll` of `bounded.py` with a fake pipe end whose first `poll` raises `InterruptedError` after 0.4 s of a limit of 1 s. | Windows: the fake children answer and end; `detect` and `system:quick-sync` are `not-run` `cancelled`, not `crashed`. 3 OS: `in_child` returns the answer of the fake target. Ctrl-Break with no handler: the script ends at once with no report; the fake child ends its wait after that, and then ends. The unit case: the second `poll` gets the rest of the limit (at most 0.65 s), not a new limit. Mutations M4 and M21 fail this test. |
-| T-CERT-256 | Console interrupt, fakes, `certify_slow` (rules 1 and 10). The script of T-CERT-250 with `devices=[]` and `opencv_checks=True` at `full` and the fake factory of the block; the interrupt comes during the probe after the fake set its manual exposure. | The rows of the block `not-run` `cancelled`; no `camera-wedged`; the probe child is killed, and the camera gets `camera-not-restored` and its notice (rule 10; the later lane of rule 10 changes this); no process is left. Mutation M3 fails this test. |
+| T-CERT-256 | Console interrupt, fakes, `certify_slow` (rules 1 and 10). The script of T-CERT-250 with `devices=[]` and `opencv_checks=True` at `full` and the fake factory of the block; the interrupt comes during the probe after the fake set its manual exposure. | The running row and the later rows of the block `not-run` `cancelled`; no `camera-wedged`; the probe child gets the halt, closes its camera (the fake records the close in the probe child) and ends: no cleanup row and no notice (10.8, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)); no process is left. Mutation M3 fails this test. |
 | T-CERT-257 | 3 OS, source test (rules 1, 2 and 7.1). An AST walk of `skellycam/core/certify/` and `skellycam/core/camera/capture/bounded.py` finds each `Process(target=...)`. A walk of `encoder.py` and `media_foundation/detect.py` finds each call of `in_child` and each other start of a child. | Each target is in `children.py` and in the list of rule 1, or is the wrapper of rule 2; the first statement of each such target is the ignore (a docstring is not a statement). The entry `_child_entry` starts with `if ignore_ctrl_c: _ignore_ctrl_c()`. `encoder.py` and `detect.py` start no other child, and they call `capture_bounded.in_child` for exactly the stages `detection`, `quick sync` and `quick sync rate`, with no keyword other than `limit_s`, `name`, `times` and `ignore_ctrl_c`; each passes on the flag of its function, whose default is `False`. Each call of the detection and of Quick Sync in `run.py` gives `ignore_ctrl_c=True`; the call in `detect_cameras_devices.py` (the server) gives no flag (Q1372). A new child with no ignore fails this test. Mutations M5, M22, M24 and M25 fail this test. |
-| T-CERT-258 | 3 OS, unit (rule 9.2). `_recheck` with a real `spawn` child and a fake factory whose set of the controls takes 1 s; the receive of the caller patched to raise `KeyboardInterrupt` during that set. A second case: a fake factory that blocks far past a limit of 8 s, and `KeyboardInterrupt` at the `ready` message. | `_recheck` raises `KeyboardInterrupt` after the child ended by itself; the fake records the set and the read-back as complete; `kill_tree` is not called while the limit has time left. The second case: `_recheck` raises `KeyboardInterrupt` within the limit and 5 s, and calls `kill_tree` exactly one time. Mutations M11 and M20 fail this test. |
-| T-CERT-259 | 3 OS, unit (rule 9.3). `_opencv_camera` with a fake probe whose `get` raises `KeyboardInterrupt`. | `probe.stop()` and `probe.finish()` are called one time each; the `KeyboardInterrupt` goes to the caller. Mutation M12 fails this test. |
+| T-CERT-258 | 3 OS, unit (rule 9.2). `_recheck` with a real `spawn` child and a fake factory whose set of the controls takes 1 s; the receive of the caller patched to raise `KeyboardInterrupt` during that set. A second case: a fake factory that blocks far past a limit of 8 s, and `KeyboardInterrupt` right after the `ready` message. A third case with a fake clock: `KeyboardInterrupt` before and after `ready`, and between the read of a late `ready` and the new limit. | `_recheck` raises `KeyboardInterrupt` after the child ended by itself; the fake records the set and the read-back as complete; `kill_tree` is not called while the limit has time left. The second case: `_recheck` raises `KeyboardInterrupt` after the limit from `ready` and within 5 s more, and calls `kill_tree` exactly one time. The third case: before `ready` the child gets the rest of the start limit and the limit of the camera; after `ready` it gets the rest of the limit of the camera; between the two it never gets less than the limit of the camera. Mutations M11, M20, M31 and M36 fail this test. |
+| T-CERT-259 | 3 OS, unit (rule 9.3). `_opencv_camera` with a fake probe whose `get` raises `KeyboardInterrupt`. | `probe.halt()` one time, then `probe.finish(GRACE_S)` one time, and no `probe.stop()`; the `KeyboardInterrupt` goes to the caller. Mutation M12 fails this test. |
 | T-CERT-260 | 3 OS, a fresh interpreter (rule 7.1). After `import skellycam`, the test records `sys.modules`, unpickles the argument tuple of each child of rule 1 as the product gives it, with each object of `multiprocessing` left out (a queue or a pipe end pickles only while a child starts), and imports `skellycam.core.certify.children`. | The arguments are plain data, the objects of `multiprocessing` and the source factory; each new module is in `sys.stdlib_module_names`, or is the package `skellycam.core.certify` (a docstring only) or `skellycam.core.certify.children`; `cv2`, `numpy`, `pydantic` and each module of `skellycam.core.camera` are not new. Mutation M17 fails this test. |
-| T-CERT-261 | 3 OS, unit (rule 6). A cancelled run with the child seam and fakes; `os.kill`, `psutil.Process.send_signal` and `multiprocessing.Process.terminate` patched to record. | No `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child, and no child gets `terminate`; each child of the run ends by its own end or by `kill_tree` (`SIGKILL`, or `TerminateProcess` on Windows). Mutation M18 fails this test. |
+| T-CERT-261 | 3 OS, unit (rule 6). A cancelled run with the child seam and fakes; `os.kill`, `psutil.Process.send_signal` and `multiprocessing.Process.terminate` patched to record. | No `SIGINT`, `SIGBREAK` or `SIGTERM` goes to a child, and no child gets `terminate`; each child of the run ends by its own end or by `kill_tree` (`SIGKILL`, or `TerminateProcess` on Windows). On Linux and macOS signal 0 is allowed: it sends nothing, and `psutil` asks with it whether a process exists [U Q1502]. On Windows 0 is `CTRL_C_EVENT`, so it stays forbidden there. Mutation M18 fails this test. |
 | T-CERT-262 | 3 OS, no camera [C 5.7; P, 3.1, 3.7] (`skellycam/tests/certify/test_certify_check_list.py`). The list `specs/certify-checks.yaml`, a fake run at each level, and each name that the code can write at each level on each backend: `planned_checks`, the names of `not_built`, the cleanup rows, `<label>:not-reached`, `session:exit` and the names of the OpenCV block, with a camera of each kind (a mode of `<base>`, no `<base>`, a phone). | The file has the top-level key `checks` and the form of 3.1; each name is unique and is not one placeholder alone; each name that the code writes as a row matches an entry with `built: true` whose `level` holds that level; each entry with `built: true` matches a name that the code writes at each level of its `level`, and no other level; each name of `not_built` matches an entry with `built: false` whose `level` holds that level; each entry with `device_classes` is `built: false` and names only classes of 3.1. A run of two good fakes at each level on the backend of the system: each name of `checks` and `cleanup` matches an entry with `built: true` of that level. |
-| T-CERT-263 | 3 OS, fakes [C 2.2, 2.6, 3.2, 3.3, 5.3, 7.1; P, 3.7]. A quick run with no camera for each source of the values: git with a clean tree, git with a change, git with a commit with no rule file, a build file with `false`, no build file; the plan; `certify()` and `certify_plan()` with `setups=["x"]`; `memory_bytes` of `_host` with a fake total. | `schema` `skellycertify.report/1.11.0`; `tree_check` `git`, `git`, `none`, `build-file`, `none`; `tree_rule` the sha256 of the committed rule file, the same, `null`, absent, absent; with `no-git`, `git-failed`, `git-timed-out` and `not-top`, `tree_check` `none` and no `tree_rule`; `tree-not-checked` only for the build file with `false`; the plan has `setups` `[]`; the option changes no check; `memory_bytes` is a multiple of 1048576 and at most the fake total. |
+| T-CERT-263 | 3 OS, fakes [C 2.2, 2.6, 3.2, 3.3, 5.3, 7.1; P, 3.7]. A quick run with no camera for each source of the values: git with a clean tree, git with a change, git with a commit with no rule file, a build file with `false`, no build file; the plan; `certify()` and `certify_plan()` with `setups=["x"]`; `memory_bytes` of `_host` with a fake total. | `schema` `skellycertify.report/1.12.0` (3.8); `tree_check` `git`, `git`, `none`, `build-file`, `none`; `tree_rule` the sha256 of the committed rule file, the same, `null`, absent, absent; with `no-git`, `git-failed`, `git-timed-out` and `not-top`, `tree_check` `none` and no `tree_rule`; `tree-not-checked` only for the build file with `false`; the plan has `setups` `[]`; the option changes no check; `memory_bytes` is a multiple of 1048576 and at most the fake total. |
 | T-CERT-264 | 3 OS, fakes, a thread session [C 2.6, C 2.7; U Q1429, Q1458, 3.6.1, 9.1]. A clean quick run and a clean full run with 0, 1 and 4 fake cameras, and the plan of each before the run. A quick and a full run with no camera whose detection fails (`crashed`). | `details.checks` of the plan names the rows of `checks` of the run in the same order; no `session:exit` row; `total` and the last `done` equal the count of those rows in each case; with 0 cameras quick has `total` 0, no row and `no-camera`. The failed detection gives `detect` `fail` `crashed` and the other rows of the level; the last `done` equals the `total` of the run, the count of those rows; no `done` is above `total`. |
-| T-CERT-265 | 3 OS, no camera [5.4.1 place and plan; P C8GP 3, 4, 17]. The plans of quick and full on each backend with a C922, a second C922, a Kiyo Pro (`1532:0e05`) listed first and a C930e. | Full on `media-foundation`: `<label>:auto-off:af`, then `<label>:control:autofocus`, for the first unit of each model only, after the take and clock rows and before `live-at-close` of each camera; the Kiyo Pro pair last; `total` counts them; `details.limits` has `sharpness_floor` 100 and `sharpness_ratio_min` 0.8; `risks` holds the focus sentence of 5.4.1. Full on `v4l2` and `avfoundation` (the OpenCV source): no such name and no focus sentence. Quick: no such name, no such limit, no focus sentence. |
+| T-CERT-265 | 3 OS, no camera [5.4.1 place and plan; C8GP 3, 4, 17]. The plans of quick and full on each backend with a C922, a second C922, a Kiyo Pro (`1532:0e05`) listed first and a C930e. | Full on `media-foundation`: `<label>:auto-off:af`, then `<label>:control:autofocus`, for the first unit of each model only, after the take and clock rows and before `live-at-close` of each camera; the Kiyo Pro pair last; `total` counts them; `details.limits` has `sharpness_floor` 100 and `sharpness_ratio_min` 0.8; `risks` holds the focus sentence of 5.4.1. Full on `v4l2` and `avfoundation` (the OpenCV source): no such name and no focus sentence. Quick: no such name, no such limit, no focus sentence. |
 | T-CERT-266 | 3 OS, fakes [5.4.1 steps 1 to 6]. A full run; a fake with focus `auto: true`, `auto_supported` true, value 30, `focus_before_auto` true, and a detailed pattern at each focus state (`detail_by_focus`). | `auto-off:af` `pass` with `focus_value` 30 and no other number; `control:autofocus` `pass` with `focus_read_true` true and `sharpness_auto`, `sharpness_off`, `sharpness_auto_again`, `luma_mean`, each with at most 4 significant digits, and no ratio key; the fake log has exactly two focus sets in the step, `auto=False, value=30` and then `auto=True`, and no exposure or gain set in the step; the state stays `ready` through the step; the status gives `auto: true` at the end of the step; no cleanup row and no notice; the model item and `<model>:gate` are the same as in a run with the step left out. |
 | T-CERT-267 | 3 OS, fakes [U Q1422; C8GP 9]. As T-CERT-266, with a fake whose three sharpness levels the test sets with `detail_by_focus`: (a) A high, B below 0.8 of A, C equal to A; (b) B at 0.8 of A exactly, C equal to A; (c) B below 0.8 of A, C below 0.8 of A; (d) the `"auto"` change fails (`set_faults` `((("focus", 30),), 2, "error")`), so C is not measured. | `control:autofocus` `pass` in each case; `focus_read_true` false, true, `null`, `null`; `sharpness_auto_again` `null` in (d); no `fail` row; the model item and the gate do not change. |
 | T-CERT-268 | 3 OS, fakes [U Q1423; C8GP 5, 25]. Fakes with focus `auto: false` and `auto_supported` true; `auto: false` and `auto_supported` false; a range with `min` equal to `max`; `auto: true` with `auto_supported` false; `auto: true` with no range (`auto_supported` `null`); `auto: false` at the open and `auto: true` from a frame after the take (`control_at_frame`), so `focus_before_auto` is false. | `not-run` with `auto-off-as-found`, `no-auto-focus`, `no-auto-focus`, `no-auto-focus`, `no-auto-focus`, `auto-off-as-found` on both checks; the fake log has no focus set in the whole run; no numbers on the rows. |
@@ -5963,30 +6825,297 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-273 | 3 OS, fakes [5.4.1 step 5, the stop rule; C8GP 25]. Two models; the first fails the `"auto"` change of step 5: (a) `set_faults` `((("focus", 30),), 2, "error")`, so its close restore (count 3) works; (b) `refuse_auto_on` `("focus",)`, so its close restore also reads back `auto: false` (`restore_ok` false). | Both: `control:autofocus` `pass` with `sharpness_auto_again` `null` and `focus_read_true` `null`; step 5 sends no `"on"`; no third focus call from certify; the close of the product makes the restore set `auto=True`; the second model `not-run` `focus-step-stopped`. (a): `close_step` sends `"on"`; no cleanup row, no notice. (b): no `"on"`; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`. |
 | T-CERT-274 | 3 OS, fakes [5.4.1 safety; C8GP 25]. `hang_on_control` `"focus"`, armed with `FakeLog.arm_hang()` after the write, so the `"auto"` change of step 5 hangs; `on_arm` `"stall"`, armed with `FakeLog.arm()` after the write, so the camera stalls in step 3 or 4. | Hang: `control:autofocus` `fail` `hung`; no `"on"` (the scan after step 5 finds the camera wedged); `release:<label>` `camera-wedged`, its notice and `camera-focus-off`. Stall: `fail` `stalled`; the camera is in `left`, so step 5 sends no `"auto"` change and no `"on"`; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`. Both: no later call to that camera; the next model `focus-step-stopped`. |
 | T-CERT-275 | 3 OS, fakes [5.4.1 the waits, step 5, the end table; C8GP 8, 24, 25]. (a) `live_set_delays` `((2, 60),)`: the product gives up on the write at 30 s, and the set still waits at the close; (a2) `live_set_delays` `((3, 60),)`: the product gives up on step 5; (b) the apply of the write patched to await the real apply and then wait for ever; (c) the same for the `"auto"` change; (d) a ring with no new frame in step 3 while the camera stays `ready`; (e) `live_set_delay_s` 4.5 (a slow set); (f) as (a), with a patched close dict that gives `t_close_ms`, `restore_ok` true and `focus_auto` true. | (a) `auto-off:af` `fail` `open-failed` after about 30 s, with no `timed-out`; the scan finds the camera in `left`, so there is no step 5 (no `"auto"` change in the fake log before the close) and no `"on"` from step 5, although the status still gives `auto: true`; the camera closes; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`; `<model>:gate:no-hang` `pass`; the next model `focus-step-stopped`. (a2) `control:autofocus` `fail` `open-failed`; the status still gives the `controls` of the periodic read, but no `"on"`; the cleanup row and the notice as in (a). (b) `fail` `timed-out` after 35 s plus 1 s; the apply task is not cancelled (`asyncio.wait`); no step 5 and no further focus call from certify; the close runs while the task runs and restores focus (`auto=True` in the fake log); `close_step` sends `"on"`, so no cleanup row and no `camera-focus-off`; the next model stopped. (c) `control:autofocus` `fail` `timed-out`; the close restores; `camera-focus-off` when `close_step` sends no `"on"`. (d) `not-run` `no-frame` within 5 s plus 1 s, then step 5 runs. (e) both checks judge with no `timed-out`. (f) `close_step` sends `"on"`; no cleanup row and no `camera-focus-off`. |
-| T-CERT-276 | 3 OS, fakes, the child seam [5.4.1, 8.3, 9.3, 9.3.1; U Q1469; C8GP 19, 21 to 23, 25]. A cancel in step 1; a cancel while the write is held (`live_set_delays` `((2, 2),)`); in that held write also an abandon, the Ctrl-C handler of `skellycam certify` (`command.py`, it sets the cancel) and the end of the time limit of the session child (`timed-out`); a cancel in step 4; a cancel in step 6; a cancel in the held write with the close of the group patched to pass the N3 limit; a cancel in step 6 (no refused `begin`) with the same patched close; a second camera that the step did not reach. | Held write: no kill; `out.stop` stays `None` until `closing`; the `begin` of `control:autofocus` gets `False` at once and is not in `pending`; no step 3, 4 or 6; one `"auto"` set in the fake log; the fact `"on"`; the session sends `closing`, and the close of the product runs to its end (`clean`); phase G opens no camera; no cleanup row and no `camera-focus-off`; the run stop is `cancelled` (`control:autofocus` `not-run` `cancelled`), or `timed-out` (`control:autofocus` `not-run` `prior-check-failed`); no row and no reason holds `over-budget`. Step 4: steps 4 and 5 run, the stop applies after `"on"` (a kill); `control:autofocus` in `pending`, so phase G does not open the camera; `camera-not-restored` and its notice, no `camera-focus-off`. Step 1: the kill at once, no write, phase G gives the plain open. Step 6: the kill at once; `camera-not-restored` and its notice, no `camera-focus-off`. Close past its limit after a refused `begin`: the kill in the close; `refused` and not `clean`, so each touched camera counts as running and phase G makes no `_recheck` call; `camera-not-restored` and its notice for each touched camera that the close facts do not cover. Close past its limit with no refused `begin`: the rule of today; phase G re-checks each touched camera that has no step running (a `_recheck` call for it). T-CERT-179 stays green and unchanged. No check starts after the stop; the second camera gets no focus set; the run returns within the bound of 9.3 with the window. |
-| T-CERT-277 | 3 OS, fakes [5.4.1, 8.3 N2, 9.3; C8GP 25]. The caller dies in step 4; the caller dies while the write is held (`live_set_delays` `((2, 2),)`); a time-out of the session child in step 1 and in step 6. | Caller dies in step 4: the session child closes its group within 15 s, and the fake log has the restore set `auto=True`. Caller dies in the held write: the kill flag is set, the session makes no step 5, the close of `_watch_caller` restores (`auto=True` in the fake log), and the child ends with exit code 3. Time-out in step 1: no focus set, phase G gives the plain open, no cleanup row from the step. Time-out in step 6: the fake log has the `"auto"` set of step 5; `control:autofocus` `fail` `timed-out` (`_blame`); phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Both time-outs: a `grace` stop with no window, and no `camera-focus-off`. |
+| T-CERT-276 | 3 OS, fakes, the child seam [5.4.1, 8.3, 9.3, 9.3.1; U Q1469; C8GP 19, 21 to 23, 25]. A cancel in step 1; a cancel while the write is held (`live_set_delays` `((2, 2),)`); in that held write also an abandon, the Ctrl-C handler of `skellycam certify` (`command.py`, it sets the cancel) and the end of the time limit of the session child (`timed-out`); a cancel in step 4; a cancel in step 6; a cancel in the held write with the close of the group patched to pass the N3 limit; a cancel in step 6 (no refused `begin`) with the same patched close; a second camera that the step did not reach. | Held write: no kill; `out.stop` stays `None` until `closing`; the `begin` of `control:autofocus` gets `False` at once and is not in `pending`; no step 3, 4 or 6; one `"auto"` set in the fake log; the fact `"on"`; the session sends `closing`, and the close of the product runs to its end (`clean`); phase G opens no camera; no cleanup row and no `camera-focus-off`; the run stop is `cancelled` (`control:autofocus` `not-run` `cancelled`), or `timed-out` (`control:autofocus` `not-run` `prior-check-failed`); no row and no reason holds `over-budget`. A cancel in step 1, 4 or 6 (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)): no kill before the end; step 1: the `begin` of the write gets `False`, no focus set; steps 4 and 6: the steps run to the end of `control:autofocus`, which keeps its row, and the next `begin` gets `False`; `closing`, `clean`, `refused` false; phase G opens no camera; no cleanup row and no notice; the run returns within the bound of 9.3. Close past its limit: the stop in the close is `grace`; after a refused `begin` in a window, `refused` and not `clean`, so each touched camera counts as running and phase G makes no `_recheck` call, and `camera-not-restored` and its notice come for each touched camera that the close facts do not cover; after the cancel in step 6 (held to the next `begin` outside a window, `refused` false), phase G re-checks each touched camera that has no step running (a `_recheck` call for each). T-CERT-179 stays green and unchanged. No check starts after the stop; the second camera gets no focus set; the run returns within the bound of 9.3 with the window. |
+| T-CERT-277 | 3 OS, fakes [5.4.1, 8.3 N2, 9.3; C8GP 25]. The caller dies in step 4; the caller dies while the write is held (`live_set_delays` `((2, 2),)`); a time-out of the session child in step 1, in step 4 (in the window, 1.5 s after the answer `True` to the `begin` of `control:autofocus`) and in step 6; each time-out case `alone`. | Caller dies in step 4: the session child ends at once (9.3.2 rule 4), and the fake log has the restore set `auto=True`. Caller dies in the held write: the fake log has the write after the death (the hold); the kill flag is set, the session makes no step 5, the close of the camera process restores (`auto=True` in the fake log), and the child ends with exit code 3. Time-out in step 1: no focus set, phase G gives the plain open, no cleanup row from the step. Time-out in step 4: steps 4 and 5 run, the `grace` stop applies within 1 s after `"on"` and before `closing`, `control:autofocus` is in `pending`, `fail` `timed-out`; phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Time-out in step 6: the fake log has the `"auto"` set of step 5; `control:autofocus` `fail` `timed-out` (`_blame`); phase G does not open the camera; `release:<label>` `camera-not-restored` and its notice. Each time-out: a `grace` stop, and no `camera-focus-off`; in steps 1 and 6 with no window. |
 | T-CERT-278 | 3 OS, fakes [5.4.1 place, U Q1423]. Three models with focus auto on, the Kiyo Pro listed first; per-call times in the fake logs. | The focus sets of the Kiyo Pro come after the last set of each other camera; at each time at most one camera has focus `auto: false`; a camera gets no set while the step of another camera runs; no focus set before the take rows end. |
 | T-CERT-279 | 3 OS, fakes [5.4.1, which camera gets a write]. A camera that hung in the take; a camera that stalled in the take; a camera that failed `settings-stick:readback`; a `too_slow` camera (its status gives `too_slow` from the start of the step, a patch of the test: no product path makes such a camera today, 6NQA 4). | Both checks `not-run` `prior-failure`; both `not-run` `prior-check-failed`; the step runs, and both checks `pass`; the step runs, and both checks `pass`. No focus set on the first two cameras. |
 | T-CERT-280 | 3 OS, fakes [5.4.1 place; C8GP 3]. Two models; the second stalls during step 4 of the first. | The stall of the second gives its B1 row on its own `live-at-close`, not on its `auto-off:af`; its focus checks are `not-run` `prior-check-failed` with no focus set; the stop rule does not fire, and the first camera gets its two rows and its restore. |
 | T-CERT-281 | 3 OS, fakes [5.4.1 step 2; ADR-01TC; C8GP 25]. A fake whose focus value moves from 30 to 34 in step 1 (`control_at_frame` `(("focus", True, 34, <a frame of step 1>),)`); a fake whose status gives `v` 31 on a range with step 2 (`min` 0). | Case 1: the write uses 34, the value of the status read 2.2 s after step 1, not 30. Case 2: `focus_value` 32 (`grid_value` rounds half up); the response has `control_value_clamped`; `auto-off:af` `pass` with a read-back of 32. |
 | T-CERT-282 | 3 OS, fakes [5.4.1 step 5; C8GP 7, 25]. `reports_auto` `("focus",)`: the read-back gives focus `auto: true` after the write; a spy on `create_or_update_camera_group` of the session. | `auto-off:af` `fail` `auto-not-off`; the spy sees one request with `focus: "auto"` for the camera after the write and before the close of the group (the close restore also sets `auto=True`, so the fake log alone cannot show step 5); `"on"`; no `camera-focus-off`; the next model `focus-step-stopped`. An unexpected error in measure B: step 5 still sends `focus: "auto"` before the close, and `"on"` comes [6NQA 7]. The scan after the write and the scan before step 5 raise: no `focus: "auto"` from step 5 before the close, and `camera-focus-off` comes only when the close did not confirm auto focus on [6NQA 9]. |
 | T-CERT-283 | 3 OS, fakes [5.4.1 the waits; 6NQA 1]. The time of the step for one camera with each wait just under its limit (patched, with the limits scaled by 1/10 to keep the test short: frame waits just under 0.5 s, applies just under 3.5 s; the waits of 2.2 s and 1.1 s stay); `_drive` with a scripted session whose deadline passes in the window. | The step of that camera ends within the sum of the limits plus 2 s; no `timed-out`; step 5 runs; the answer `True` to `begin("<label>:auto-off:af")` moves the deadline of `_drive` 120 s later, so the run does not stop after `"on"`. A deadline that passes in the progress call of that `begin`: no answer `True`, no window, the time-out applies at once, and `_blame` does not blame `auto-off:af` (it is `not-run` `prior-check-failed`) [6NQA 8, 9]. A second `begin` of the same `auto-off:af` adds no time [6NQA 8]. |
-| T-CERT-284 | 3 OS, fakes, the child seam [5.4.1 the caller, items 1 and 3; C8GP 19]. A cancel that the test sets (a) in the progress call of `begin("<label>:auto-off:af")`; (b) inside `session.ack(True)` of that `begin`, by a wrapper that sets the cancel before it passes the answer on. | (a) out of a window: `out.stop` is set, the `begin` gets no `True`, the label is not in `windows`, and the kill comes; the fake log has no focus set; phase G gives the plain open; no `camera-focus-off`. (b) the wrapper asserts that the label is in `windows` when `ack(True)` is called (a label added after the ack fails this assert; T-CERT-288 also checks the order); no kill before `closing`; the write and step 5 run; the end is clean; no `camera-focus-off`. A thread session in case (a): no write, `close_step` runs, the end is clean, no cleanup row. |
+| T-CERT-284 | 3 OS, fakes, the child seam [5.4.1 the caller, items 1 and 3; C8GP 19]. A cancel that the test sets (a) in the progress call of `begin("<label>:auto-off:af")`; (b) inside `session.ack(True)` of that `begin`, by a wrapper that sets the cancel before it passes the answer on. | (a) out of a window, held (9.3, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)): the `begin` gets `False`, the label is not in `windows`, `refused` stays false, and no kill comes; the fake log has no focus set; `closing`, `clean`; phase G opens no camera; no cleanup row and no `camera-focus-off`. (b) the wrapper asserts that the label is in `windows` when `ack(True)` is called (a label added after the ack fails this assert; T-CERT-288 also checks the order); no kill before `closing`; the write and step 5 run; the end is clean; no `camera-focus-off`. A thread session in case (a): no write, `close_step` runs, the end is clean, no cleanup row. |
 | T-CERT-285 | 3 OS, fakes [5.4.1 the end table, step 6; C8GP 25]. Each armed after step 5: `hang_at` `"set_controls"` with `FakeLog.arm_hang()` (the next periodic read hangs); `on_arm` `"stall"`; `on_arm` `"exit"` (the process ends at the next frame); `on_arm` `"remove"`. | Hang: `control:autofocus` `fail` `hung`, `release:<label>` `camera-wedged` and its notice. Stall: `fail` `stalled`, `camera-not-restored` and its notice. Exit: `fail` `crashed`, `camera-wedged`. Removal: `fail` `device-removed`, `camera-wedged`. Each: step 5 sent `"on"`, so no `camera-focus-off`; the next model `focus-step-stopped`. |
 | T-CERT-286 | 3 OS, fakes, the child seam [5.4.1; 9.3.1 rule 9]. A `KeyboardInterrupt` raised in the caller (no handler) in step 4. | `certify()` raises `KeyboardInterrupt`; the session child gets a `grace` stop with no wait for the window; the fake camera process ends at its heartbeat limit, and its log has the restore set `auto=True`; no process is left. |
 | T-CERT-287 | 3 OS, fakes, the child seam [5.4.1 the end table]. The test kills the session child and its camera processes from outside in step 4; the caller lives. | The stop is `crashed` (`_silent_end`); `control:autofocus` `not-run` `crashed` with `exit_code`; phase G does not open the camera; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off`; the run returns within the bound of 9.3. |
-| T-CERT-288 | 3 OS, no camera [5.4.1 the fact, the caller; C8GP 19]. `_well_formed` with `("fact", ("focus", ("cam0", "on")))`, `"written"`, `"other"` and a bare string; `_drive` with a scripted session that sends `begin`, `focus` facts, `done` rows and `closing`, and a cancel in a window. | `"on"` is well formed; `"written"`, `"other"` and the bare string are `bad-output`; the answer `True` to a `begin` that ends in `:auto-off:af` puts its label in `windows` before the answer; `"on"` takes it out; a `focus` fact never changes `pending` or `current`; in a window `out.stop` stays `None`, each `begin` gets `False` at once, a refused `begin` is not in `pending`, and a `done` row is kept; with no refused `begin` the stop applies when `windows` is empty; after a refused `begin` it waits for `closing`; at the limit it applies; `running` holds a label still in `windows`; it holds each touched label only when `refused` is true and the end is not clean; with `closing`, no clean end and no refused `begin` it holds only `pending` and `windows`; it holds none after a clean end; a refused `begin` leaves `current` as it was. |
+| T-CERT-288 | 3 OS, no camera, the time-out case of a cause in a window `alone` [5.4.1 the fact, the caller; C8GP 19]. `_well_formed` with `("fact", ("focus", ("cam0", "on")))`, `"written"`, `"other"` and a bare string; `_drive` with a scripted session that sends `begin`, `focus` facts, `done` rows and `closing`, and a cancel in a window. | `"on"` is well formed; `"written"`, `"other"` and the bare string are `bad-output`; the answer `True` to a `begin` that ends in `:auto-off:af` puts its label in `windows` before the answer; `"on"` takes it out; a `focus` fact never changes `pending` or `current`; in a window `out.stop` stays `None`, each `begin` gets `False` at once, a refused `begin` is not in `pending`, and a `done` row is kept; with no refused `begin` a time-out applies at `"on"`, when `windows` is empty, with `grace`, and a cancel stays held after `"on"` with no stop of the session (9.3); after a refused `begin` it waits for `closing`; at the limit it applies with `grace`; `running` holds a label still in `windows`; it holds each touched label only when `refused` is true and the end is not clean; with `closing`, no clean end and no refused `begin` it holds only `pending` and `windows`; it holds none after a clean end; a refused `begin` leaves `current` as it was. |
 | T-CERT-289 | 3 OS, fakes [5.4.1 the notice; C8GP 13, 25]. Step 5 fails (`set_faults` `((("focus", 30),), 2, "error")`), and the close dict (patched where the fake cannot give it) has (a) `t_close_ms`, `restore_ok` false (the exposure restore failed) and `focus_auto` true; (b) `t_close_ms`, `restore_ok` true, no `focus_auto`; (c) no close dict; (d) `restore_ok` `null` (no restore ran) and `focus_auto` true. | (a) `close_step` sends `"on"`; `camera-not-restored` and its notice, no `camera-focus-off`. (b), (c) and (d): no `"on"`; `camera-focus-off`. |
-| T-CERT-290 | 3 OS, fakes, the child seam [5.4.1 the caller, item 5; N2; C8GP 25]. A cancel while the write is held, and step 5 that does not answer within the limit (`live_set_delays` `((2, 2), (3, 60))`). | The stop applies at 23 s plus 1 s after the cause (a kill); the label is still in `windows`, so it is in `running`; phase G makes no `_recheck` call for that camera (a spy on `_recheck`); `release:<label>` `camera-not-restored` with its notice, and `camera-focus-off`, both for that camera. A kill at 23 s with the label not in `running` gives a `_recheck` call and fails this test. |
+| T-CERT-290 | 3 OS, fakes, the child seam [5.4.1 the caller, item 5; N2; C8GP 25]. A cancel while the write is held, and step 5 that does not answer within the limit (`live_set_delays` `((2, 2), (3, 60))`). | The stop applies at 23 s plus 1 s after the cause (a `grace` stop, 9.3.1 rule 10); the label is still in `windows`, so it is in `running`; phase G makes no `_recheck` call for that camera (a spy on `_recheck`); `release:<label>` `camera-not-restored` with its notice, and `camera-focus-off`, both for that camera. A stop at 23 s with the label not in `running` gives a `_recheck` call and fails this test. |
 | T-CERT-291 | 3 OS, fakes, the child seam [5.4.1 the caller, item 3]. A cancel that the test sets in the progress call of `begin("<label>:control:autofocus")`, in the window; the same with the end of the time limit (`timed-out`) in that progress call. | The `begin` gets `False`; `out.stop` stays `None`; `current` is back to `<label>:auto-off:af`; no kill before `closing`; step 5 runs; the end is clean; no `camera-focus-off`. The time-out: `control:autofocus` `not-run` `prior-check-failed`, not `fail` `timed-out`. |
 | T-CERT-292 | 3 OS, fakes [5.4.1 step 5; C8GP 7, 25]. A fake patched so that the `"auto"` set of step 5 takes `auto=True` and then raises a `CaptureFailure` that is not a hang (the camera took the value, and the product publishes nothing). | Step 5 waits 1.1 s after the call before its status read; the status read gives `auto: true` from the periodic read; `"on"`; no `camera-focus-off`. Without the wait the read would give `auto: false` from before. |
 | T-CERT-293 | 3 OS, fakes, the child seam [5.4.1 the caller, item 9; 10.8; 6NQA 2]. `opencv_checks=True`; step 5 that gets no answer (`live_set_delays` `((3, 60),)`: the product gives up at 30 s, and no `"on"` comes), with no cancel: a stopped run never starts the OpenCV block; a second camera of the step that is not in `windows`. | The OpenCV block skips the camera still in `windows` (no probe child opens it) and probes the second camera; the first camera gets `camera-not-restored`, its notice and `camera-focus-off`. |
-| T-CERT-294 | 3 OS, fakes, the child seam [5.4.1 the end table]. The session child is killed from outside between the answer `True` to `begin("<label>:auto-off:af")` and the write (a wrapper on `ack` that kills the child tree after it sends `True`). | The fake log has no focus set; the label is in `windows`; the stop is `crashed`; phase G makes no `_recheck` call for the camera; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off` (a false notice, on the safe side). |
+| T-CERT-294 | 3 OS, fakes, the child seam [5.4.1 the end table]. The session child is killed from outside between the answer `True` to `begin("<label>:auto-off:af")` and the write (a wrapper on `ack` that kills the child tree after it sends `True` and the fake counts the write call). | The write call started before the kill and the fake log has no focus set (the hold); the label is in `windows`; the stop is `crashed`; phase G makes no `_recheck` call for the camera; `release:<label>` `camera-not-restored`, its notice and `camera-focus-off` (a false notice, on the safe side). |
 | T-CERT-295 | 3 OS, no camera [C 5.4, C 6 rules 17, 18 and 20; P, 3.8 item 2]. Each cell `Text for the person` of the table "Codes of skellycam" of `skellycam/REASON_CODES.md` that is not the mark. | Each text has 1 to 200 characters; it holds only letters, marks and digits (Unicode L, M and N), the space and the characters of rule 18 (`.` `,` `:` `;` `_` `+` `=` `(` `)` `'` `%` `/` `?` `·` `-`); `markdown_problems` of `report_rules.py` gives no problem (rules 17 and 20); no `://` and no `www.` in any case. |
 | T-CERT-296 | 3 OS, no camera [C 5.3, C 5.4; P, 3.8 item 2]. `catalog.REASON_CODES`, `catalog.NOTICE_CODES` and the tables of the list. | The first table whose header has the cells `Code` and `Text for the person` is "Codes of skellycam"; the table "Common codes" has no such column; each row of a table has the cell count of its header; each code of `REASON_CODES` that is not a common code of C 5.3 has a row in "Codes of skellycam" with a text or exactly `A note for the team: no row.`, also `camera-wedged` and `camera-not-restored`; the row `<ExceptionClass>` has `did not pass a check`; each notice code has a row in "Notice codes" whose last cell starts with `Camera <name>`. |
 | T-CERT-297 | 3 OS, no camera [P, 3.8 items 2 and 3]. A fresh interpreter that runs the read of a host: `importlib.util.find_spec("skellycam")`, the file `REASON_CODES.md` of the package folder, the first table with `Code` and `Text for the person`. `pyproject.toml` and `skellycam.spec`. | The read gives a text or the mark for each code of `REASON_CODES` that is not a common code, equal to the cells of the file; `skellycam` is not in `sys.modules` of that interpreter at its end; `[tool.setuptools.package-data]` names `REASON_CODES.md` for `skellycam`; `skellycam.spec` has a `datas` line for the file. |
 | T-CERT-298 | 3 OS, fakes [P, 3.8 item 4]. Units whose `capture_modes` hold: YUY2 1280x720 at 30; NV12 1280x720 at 29.97; YUY2 1280x720 at 15; MJPG only; `RAW` 1280x720 at 30; YUY2 1920x1080 at 30 only; and a unit with `modes_read` false. | `has_raw_720p30` on `<label>:detect` and on `<label>:detect:mjpg-mode` is true, true, false, false, false, false and `null`; the result and the reason of `<label>:detect:mjpg-mode` are as before; no camera opens for the read. |
 | T-CERT-299 | 3 OS, fakes [5.4.1; P, 3.8 item 5]. Fakes with `takes_focus_gain` false and: `auto_supported` false; a range with `min` equal to `max`; `auto_supported` true with the range 0 to 255; no range (`auto_supported` `null`). The same four with `takes_focus_gain` true. | With `takes_focus_gain` false: `not-run` `no-auto-focus`, `no-auto-focus`, `focus-not-settable`, `focus-not-settable`. With it true: `no-auto-focus`, `no-auto-focus`, the steps of T-CERT-266, `no-auto-focus`. In each case with `takes_focus_gain` false, and in each `no-auto-focus` case, no focus set and no `begin` of a focus check. |
+| T-CERT-300 | 3 OS, no camera [P, 3.9 item 1]. `model_product` with made-up firmware texts: `HD Webcam`; `HD Webcam SN12AB34CD56`; `Logitech® C920`; a text that cannot be read; an empty text; a camera with no USB id; `iPhone Camera`; `Cam <x>`; a text with a private term. | `HD Webcam`, `HD Webcam`, `Logitech C920`, then `null` for each other case. |
+| T-CERT-301 | 3 OS, no camera [P, 3.1, 3.9 item 2, 10.8]. Five fakes of one USB id: two with one text, one with another text, one with no text, one with no USB id. The OpenCV block of three of them. | The labels have the mark of each text, `.0` and `.1` for the two units of one text, no mark with no text and with no USB id; the block keeps one unit for each text; the longest check name has 80 characters and matches the pattern of C 3.4. |
+| T-CERT-302 | 3 OS, no camera [P, 9.4 rule 1, 3.9 item 3]. A list with an entry of a USB id and a text and an entry of the same USB id alone; the shipped list. | The entry of the id and the text names a camera with that text; a camera with another text gets the entry of the id; another id gets its filtered text; each shipped key has one of the two forms. |
+| T-CERT-303 | 3 OS, no camera [P, 2.5, 11.2, 3.9 item 4]. A record with a row from before 3.9; rows written for two texts; an evidence file with a row with `product` and a row with none; `mark_devices` with a `product` function. | The old row marks only the model with no text; the writer replaces only the row of the same text; `evidence_state` and `mark_devices` match the text, and a `verified` row with no `product` matches only a model with no text. |
+| T-CERT-304 | 3 OS, fakes [P, 3.4, 3.9 items 2, 4 and 5]. A quick run with three fakes of one USB id, two with one firmware text and one with another, and its plan. | The report obeys the rules of format 1.13.0 (`report_rules.py`); two `camera` items with `device` and `product`; two `<model>:units` rows with the marks; two record rows with `product`; the plan gives `product` in `details.cameras`, each camera checked, and no unchecked model. |
+| T-CERT-305 | 3 OS, spawn children, fakes [2.1.1 rules 1 to 6]. `_recheck` with a real phase G child: an answer; `ready` and then an end with no answer; a `KeyboardInterrupt` at `ready` and the end of the child by itself; a factory that blocks, so the child is killed at the limit. | At the return no ended child is left. Linux and macOS: its pid is not in the process table as a child of the caller. Windows: the caller asked for its exit code. The test calls no `exitcode`, `is_alive()`, `join()` or `active_children()` and starts no process before its assert: each of these collects the child and hides the fault. |
+| T-CERT-306 | 3 OS, spawn child, fakes [2.1.1 rules 6 and 7]. A real session child and one `stop()` with no `finish()`: `grace`; `kill`; `grace` with a `KeyboardInterrupt` in the wait of `GRACE_S`. | At the return no ended session child is left, as in T-CERT-305. Windows: one lookup of 9.3, and the child is not collected yet at that time. Linux and macOS: no lookup, because the child ended. |
+| T-CERT-307 | 3 OS, unit, a fake process [2.1.1 rules 3 to 5]. `close()` of a phase G child: the exit code comes at the third question; it never comes; the pid is gone and `exitcode` stays `None`; the child did not end. | The caller asks until it has the exit code. It gives up at `REAP_LIMIT_S`. With the pid gone, or with a child that did not end, it does not wait. No `join` has a timeout other than 0. |
+| T-CERT-308 | 3 OS, unit, the fake process table of T-CERT-219 [2.1.1 rule 7]. A first stop that collects the child. Windows: then a camera process with the pid of the child as its parent comes into the table; then a second stop. Linux and macOS: then the table gives the pid of the child to another process with a child of its own; then `remember()` and a second stop. | The first stop asks for the exit code. Windows: the first stop kills the two camera processes of the table, and the second stop kills the late one. Linux and macOS: no stop makes a lookup; the tree is empty and nothing is killed. |
+| T-CERT-309 | 3 OS, unit, the fake process table of T-CERT-219 [2.1.1 rule 7; 9.3]. The snapshot of the first stop raises `OSError`; then a second stop. | The first stop asks for the exit code and kills nothing. Windows: the second stop makes its lookup and kills the two camera processes. Linux and macOS: no stop makes a lookup, and nothing is killed. |
+| T-CERT-310 | 3 OS, spawn child, fakes [2.1.1 rule 6]. A real session child and a `stop("grace")` with a `KeyboardInterrupt` at the end of its wait for the child; in a second case at the question for the exit code. Then a second `stop("grace")` with no `finish()`. | The interrupt goes to the caller and the child is not collected yet. After the second stop no ended session child is left, as in T-CERT-305. |
+| T-CERT-320 | 3 OS, no camera [P, 3.9 items 1 and 4]. `detect_available_cameras` on Windows with a stand-in for the Media Foundation list: two cameras of one USB id with two texts, and a camera whose text holds a private term; a record with a row for one text and a row with no `product`. | Only the camera with the text of the row, and the camera with the refused text, are `checked`. |
+| T-CERT-321 | 3 OS, no camera [U Q1084; P, 3.9 item 6]. `opencv_skip` after a wedge: a healthy session camera of the same USB id with another text; unmatched cameras of the same USB id with another text and with no text; another USB id. | The wedged camera and the two unmatched cameras of its USB id are skipped; the healthy camera and the other USB id are not. |
+| T-CERT-322 | 3 OS, no camera [U Q1552; 11.2]. Evidence rows of one USB id with and with no `product`, `verified` and `known-bad`, in both orders; a local record row with no `product`. | A `known-bad` row with no `product` gives `known-bad` for each camera of the USB id, also with an exact `verified` row; a `verified` row with no `product` applies only to a model with no text; the local row marks no model with a text. |
+| T-CERT-333 | 3 OS, tool [P, 22.1 item 2] (`tools/tests/test_certify_app_boundary.py`). Each Python file of `skellycam/certify_app/`; then sources with `import skellytracker`, `from freemocap.x import y`, an `import requests` in a function, and a source with a relative import, `import json`, `import fastapi` and `from skellycam.core.types.type_overloads import SharedValue`. | No file of the folder imports outside the boundary. Each of the first three sources is refused; the last passes. |
+| T-CERT-334 | Replaced by T-PKG-1 of [`shared-packages.md`](shared-packages.md) (the certify part). | – |
+| T-CERT-338 | 3 OS, no camera [P, 22.2]. `certify_app()`, and `current()` of `skellycam.certify_app`. | `current()` returns the app of `skellycam.certify_values`. `name` `skellycam`, the data folder of the test, `platform_key` equal to `skellycam.platform_key()`, `lock_on_new_platform` `True`, the default `gated_kinds`, `lock_condition` the camera condition of 22.2; `unchecked_cameras` and `cameras_checked` are the functions of 22.2 [U Q1628]; `INTERFACE_VERSION` is 4. |
+| T-CERT-339 | 3 OS, no camera [U Q1628, 22.2]. A stand-in camera group manager: a hung camera; `wedged_camera_ids()` with a `stalled` camera and a `camera-close-cut` camera with no name; a `closed_failures` entry that `wedged_camera_ids()` does not give; one unchecked model. | `hung_cameras` gives the hung camera. `wedged_cameras` gives the two cameras of `wedged_camera_ids()` with their name and code, and not the entry of `closed_failures`. `unchecked_cameras()` gives the model. |
+| T-CERT-340 | 3 OS, no camera [P, 22.3 item 4]. `holds()` with an open group, a group that records, a Detect that holds the lock, and claims. | `cameras` for the open group, `recording` for the other, `detect`, and each claim one time. |
+| T-CERT-341 | 3 OS, no camera [U Q1629, 22.2 `jobs`, `plans`]. The quick job with a stand-in of `skellycam.certify` that returns a report: with no `cameras`; with `cameras` and `only_cameras` false; with `cameras` `[]`; with `cameras` and `only_cameras` true, and no record; the plan with and with no `cameras`. | The stand-in gets `recording_folder` `<data folder>/certify` and a `wedged_out` set each time. The report is in the hand-in list. The start check record has the platform of this system. The stand-in gets `cameras` `None`, the labels, `None` for `[]` [U Q1642], then the labels; only the last run writes no record. The plan calls `certify_plan` with the `cameras` of the call (`None` when there are none or for `[]`). |
+| T-CERT-342 | 3 OS, no camera [P, 22.3 items 1 and 3, 22.5 item 1]. The two routers on a bare app with a stand-in check manager and reporting on (22.7): plan, start, cancel, hand-in list; then a start with an open group. | The routes answer. The start with an open group gets 409 `pipelines-running`, and the message ends with ": the live view (press Close all cameras to turn it off). Stop it first." The hold texts of `hold_text` are "the live view (press Close all cameras to turn it off)" and "a recording (press Stop Recording first)". |
+| T-CERT-343 | 3 OS, no camera [P, 22.3 item 2]. The SkellyCam app while a check runs, after a good status read: an apply, a record start and a Detect. | Each gets 409 `quick-check-running`. `camera_router.dependencies` is empty. |
+| T-CERT-344 | 3 OS, no camera [P, 22.3 item 6]. `app_state` before the first refresh, after a start, and with no check manager. | `certification` is `null`, then the state with the run, then `null`. |
+| T-CERT-345 | 3 OS, no camera [P, 22.3 item 7]. `/shutdown` and the lifespan end with a check that runs; an apply while the kill of `end_check()` runs. | `end_check()` comes before the camera close and before the kill flag. It makes no cancel. The apply gets 409 `quick-check-running`. |
+| T-CERT-346 | 3 OS, no camera [P, 22.3 item 5]. The lifespan with the kill flag type of `skellycam/__main__.py` and a real worker registry, under beartype. | The check manager is made, the refresh loop runs one pass, and the lifespan ends. No check starts. |
+| T-CERT-347 | 3 OS, no camera [P, 22.5 item 3]. An apply before the first status read, after a status read that raised, and after a good status read. | The first two get 409 `start-check-required` with "still starting". The third is admitted. |
+| T-CERT-348 | 3 OS, no camera [P, 22.2 `own_identity`]. `own_identity` and `run._report(...)["package"]` with the same stand-in build values. | The package blocks are equal. The report of a fresh `run._RunState()` has no `details.limits`. |
+| T-CERT-349 | 3 OS, no camera [P, 22.3 item 5]. The refresh loop with a `refresh()` that raises one time. | The loop logs the error and runs the next pass. The kill flag stays false. |
+| T-CERT-350 | 3 OS, no camera [P, 22.2 `log_queue`]. No websocket log queue. | `log_queue()` is `None`. |
+| T-CERT-352 | 3 OS, no camera [U Q1597, P, 22.5 item 2]. A relay address (22.7 item 9). An apply with the real `start_check_needed` and no record: before a Detect; with a detected camera; after a Detect that found no camera; after a start check that ended with a pass; with a record of this platform. | The first two get 409 `start-check-required` ("must finish its system checks before cameras can start"), a Detect is admitted, and `start_required` is true. The other three are admitted, and `start_required` is false. |
+| T-CERT-353 | 3 OS, no camera [P, 22.3 item 7]. `end_check()` and `/shutdown` while `shutdown()` of the check manager raises. | `end_check()` does not raise. `/shutdown` closes the cameras and sets the kill flag. |
+| T-CERT-354 | 3 OS, no camera [P, 22.3 item 6]. `certification_state()` while `shared_state()` raises. | It gives `null`. |
+| T-CERT-351 | UI unit, Node [P, 22.4 item 2]. `certificationAfter` of `skellycam-ui/src/store/slices/connection/certification.ts`, which the connection slice uses: a snapshot with `certification`, a second snapshot, a snapshot with no field, a disconnect. | The state holds the field, then the new value, then `null`, then `null`. |
+| T-CERT-360 | 3 OS, fakes [U Q1615; 2.5.1 item 1]. A marked fake of an unchecked model; the switch at its default, then `True`. | `ask_unchecked` is `False` by default; with the default, the apply opens the camera; with `True`, the same apply of a second unchecked fake gets 409. |
+| T-CERT-361 | 3 OS, fakes [U Q1603; 2.5.1 items 3 to 6]. Marked fakes of a checked model A and an unchecked model B; the switch on. An apply of A and B; the same with `unchecked` `"not-now"` and `not_now_models` [B]; a close of all groups and the apply with no field. | The first apply gets 409 with exactly the detail of item 4, one model B with `camera_ids` [B]; no group, no camera process, `opening_camera_ids` empty, `creating` false. The second apply opens A and B. The third apply opens them with no 409 (the set stays). |
+| T-CERT-362 | 3 OS, fakes [U Q1603; 2.5.1 items 5, 6]. Models A (checked), B and C; two fakes of one USB id with other product texts (D1, D2). | "Not now" for B in a request of B and C gives 409 that names only C, and the set holds only B; a named model that is not in the request is not added; "Not now" for D1 does not admit D2; `unchecked` `"checked"` gets 422. |
+| T-CERT-363 | 3 OS, fakes [2.5.1 item 3]. Fakes with no backend, with no USB id, of a `verified` model, a hung fake, an open camera whose record row then goes, and an unselected camera of the group; each with a marked unchecked control fake in the same request. | Each 409 names only the control fake: the unmarked, `verified`, hung, open and unselected cameras are not examined; the hung fake gets `camera_hung`. |
+| T-CERT-364 | 3 OS, fakes [U Q1603; 2.5.1 item 7]. A 409 for B; then the record holds B, with no detection between; then a record that does not parse. | The next apply opens B; after `refresh_checked()`, `unchecked_models()` has no B; with the bad record each marked model is refused. |
+| T-CERT-365 | 3 OS, fakes [2.5.1 item 8]. The configs of T-CERT-361. | `unchecked_refusal` gives the detail of the 409; with `"not-now"` for B it gives `None` and the set stays empty; with the switch off it gives `None`; it starts no detection and no camera process. |
+| T-CERT-366 | 3 OS, fakes [host-api.md 6b]. Devices marked with their product text, then a firmware read that raises. | The items and keys of 6b; each `label` equals the label of `details.unchecked` of the plan for the same devices; a virtual camera is left out; `not_now` after a "Not now"; no firmware read. |
+| T-CERT-367 | 3 OS, fakes [U Q1604; host-api.md 6b]. A stored detection with one camera of model M and two of model N, a fresh device list with a second camera of M, a label of a model in neither list, a `nousb` label and a virtual camera. | A label of M gives both cameras of M; a label of N both of N; the absent model each camera of its USB id; `nousb` each camera with no USB id; `None` each camera that is not virtual. |
+| T-CERT-368 | 3 OS, no camera [U Q1604, Q1616; 2.4]. `run()` with a stand-in session: a `camera-wedged` unit, a `stalled` unit, a unit whose close did not end, a unit whose restore failed, a healthy unit; a cancel with one unit in its open and one with a step running; a stop `timed-out`; a raise during the session; an OpenCV probe that a cancel stops: killed, and ended by itself after its halt (10.8). | `wedged_out` holds exactly the cameras that 2.4 names: not the healthy unit and not the unit whose restore failed; after the time-out and after the raise, each camera of each selected model; the killed probe: its camera, with `camera-not-restored`; the probe that ended by itself: no camera and no cleanup row; the raise goes on to the caller; no `camera_id` in the report, the record or a progress message. |
+| T-CERT-369 | 3 OS, fakes [2.5.1 item 2]. `create_and_start_camera_group` with a marked unchecked fake and the switch on. | It raises the 409 of item 4 and makes no group. |
+| T-CERT-370 | 3 OS, no camera [U Q1621; 2.4, 9.3]. `run()` with a stand-in detection child that reads the modes of one camera, or reads none, at a cancel, an abandon or the end of the budget (the stop comes when the stand-in reads, so a slow machine does not change the case); a child that the kill ends and one that it does not end; the same with `wedged_out` None; a refused run whose device list still runs; a `KeyboardInterrupt` in the kill step after a hang that names a camera; a child still in its start at the cancel; an `alive` link that comes only after the kill; an answer with devices at the kill. | The child is killed once, after `cleaning-up`; `wedged_out` holds only the camera of the read (none with no read), also when the kill does not end the child; the run returns within 5 s; no ID in the report. With `wedged_out` None and in the refused run, no kill and no ID. After the interrupt, `wedged_out` holds the named camera. The child in its start dies there and reads no camera; the late `alive` link is held; the answer at the kill holds nothing. |
+| T-CERT-371 | 3 OS, no camera [U Q1628; 2.5.1 item 1, 22.6]. A relay address (22.7 item 9). The lifespan of the app with a worker registry; then with no registry. | In the lifespan with a registry, `ask_unchecked` of the manager of the server is `True`; after its end it is `False`. With no registry it stays `False`. |
+| T-CERT-372 | 3 OS, fakes [U Q1628; 2.5.1 items 3 to 5, 22.6]. The SkellyCam app with the real camera group manager, its check manager made by `certify_checks.start`, a marked fake of an unchecked model, and a stand-in for the open. An apply; then the apply with `unchecked` `"not-now"` and the model. | The first apply gets 409 `camera-unchecked` with the camera, and nothing opens. The second passes the gate, and the set holds the model. After `stop`, the switch is `False`. |
+| T-CERT-373 | 3 OS, no camera [U Q1628; 2.4, 22.2 `jobs`]. The quick job and the full job with a stand-in certify that adds a camera to `wedged_out`, and returns or raises. | `camera_end["wedged_ids"]` holds the camera in each case; after the raise, `stopped_badly` is true. Certify and the `PackageRun` get the same set; two jobs get two sets. |
+| T-CERT-374 | 3 OS, no camera [P; 22.6 item 6]. `cameras_checked` with a stand-in manager: IDs of certify; wedged labels; a stop that is not clean with labels, with `None`, and with `[]` with no run, in a start check and in "Check now"; nothing wedged; a `refresh_checked` that raises. | The IDs alone; rule (a) for the labels; the selected models added after a bad stop, each camera for `None` and for `[]` [U Q1642], none for `[]` of "Check now"; no hold for nothing. The hold comes before `refresh_checked`, also when it raises. |
+| T-CERT-375 | 3 OS, fakes [P; 22.6 item 6]. `refresh()` of the check manager with the real camera group manager and an ended stand-in job: a clean end with a wedged ID; a crash with the label of model M; a crash with no selection; a crash with `[]` of "Run quick checks"; a crash with `[]` of "Check now". | `hung_camera_ids` holds the ID; each camera of M; each camera; each camera [U Q1642]; none. `run` is still set while the hook runs, and `None` after `refresh()`. |
+| T-CERT-376 | UI unit, Node [P; 22.4 item 6]. `uncheckedRefusal` and `withNotNow` of `skellycam-ui/src/store/slices/cameras/unchecked-gate.ts`. | The models of a 409 `camera-unchecked`; `null` for another 409, a 422, no body and no model. The "Not now" fields only with models. |
+| T-CERT-377 | UI unit, Node [P; 22.6 item 5, camera-requests.md 1.8]. `pendingAfterReject` with the code `camera-unchecked`, and `errorDetail` of the refusal. | Each sent camera but the refused ones goes again, and a refused tick does not; another 409 goes again as before. The error line is the `message`. |
+| T-CERT-378 | UI unit, Node [P; 22.4 item 6]. `promptAfterEvent`, `promptClosed`, `turnOnRequest`, `uncheckedEventDetail`; the source of `AppContent.tsx`. | A new key for each refusal; the close keeps the key with no model; the turn-on is a Connect with the "Not now" models; an obsolete request gives no pop-up. The prompt is inside the provider of the copy and outside the `inert` part. |
+| T-CERT-379 | UI unit, Node, source asserts [P; 22.4 item 6]. The source of `cameras-thunks.ts`, `cameras-slice.ts` and `UncheckedCameraPrompt.tsx`. | Both `applyConfigs` calls send the "Not now" models with `withNotNow`; a refusal of the gate has the code `camera-unchecked` and its models (`serializeRefusal`), and a current request announces it; the slice passes the models to `pendingAfterReject`; the prompt listens for the event, mounts with the key and turns on with `turnOnRequest`. |
+| T-CERT-390 | 3 OS, no camera [2.4, 9.3]. `run()` with a stand-in detection child that hangs in a mode read, a cancel, and a progress callable that raises `KeyboardInterrupt` at the message "cleaning-up". | The interrupt goes to the caller. The kill step still runs: it kills the detection child, and `wedged_out` holds the camera of the hung read. |
+| T-CERT-391 | 3 OS, no camera [9.6, C 2.3]. `run()` whose `_Context` raises before the run plans its checks. | The error goes to the caller. The messages are "starting", "running" and "cleaning-up". The last one has the one check `detect` with no result, `done` 0 and `total` null. No message "done" comes. |
+| T-CERT-392 | 3 OS, no camera [9.3, C 2.4]. `session_host._drive` with a stand-in session and a passed deadline, with `timed-out`, with `over-budget`, and with `over-budget` and a cancel or an abandon set. `_ChildSession.stop("grace")` over the fake process table of T-CERT-219, with one camera process that ends in the grace wait. | `timed-out` stops the session with `grace`, `over-budget` with `kill`; with a cancel or an abandon the stop is `cancelled` or `abandoned` (no hold after the deadline) and the mode `grace`. The grace stop kills the main process first, then waits up to `GRACE_S` for the camera processes, then kills only the camera process that did not end. |
+| T-CERT-393 | 3 OS, no camera [C 2.4, 9.3]. A child process of the test with a child of its own. `processes.kill_tree` of the child. On Windows the child is the venv launcher and the interpreter is its child. | Each process of the tree ends: the grandchild and each process from it up to the child. The test kills no process that it did not start. |
+| T-CERT-394 | 3 OS, no camera [9.3 the close of the group; X8XE 13]. `session_host._drive` with the scripted session of T-CERT-288: the fact `closing`, then the end of the quick budget (`over-budget`) after `closing`, a close limit of 1.5 s, and the end of the session 4 s later. | No kill before `closing` + the close limit; at the limit one stop with `kill`, before the end of the session; the stop is `over-budget`. |
+| T-CERT-395 | 3 OS, no camera [9.3, 5.4.1 the caller item 6]. `session_host._drive` with the scripted session of T-CERT-288 and a cancel that the caller holds: (a) in a window (after the answer `True` to `begin("c:auto-off:af")`); (b) after `closing`. Then the session ends with the error class name `RuntimeError`. | The stop is `crashed` and the error is `RuntimeError`, not the held `cancelled`; the caller sent no stop to the session. |
+| T-CERT-396 | 3 OS, no camera [5.4.1 the caller items 5 and 8; C 2.5]. `session_host._drive` with the scripted session of T-CERT-288: the answer `True` to `begin("c:auto-off:af")`, then the fact `("focus", ("c", "written"))` in the window, and the end of the session 3 s later. | The stop is `bad-output` with one stop `grace`, and `_drive` returns before the end of the session; `c` stays in `windows` (the notice `camera-focus-off`); `running` holds `c` (phase G does not open it). |
+| T-CERT-397 | 3 OS, no camera [5.4.1 the notice, the end table; C8GP 13, 24]. `focus_camera` on a `Session` with a fake manager and a scripted scan (`test_certify_focus_step.py`): (a) a normal step, then `focus_close` with a close dict that shows auto focus on; (b) the apply of the write does not end in `FOCUS_APPLY_LIMIT_S` (patched to 0.05 s); (c) the apply of step 5 does not end. In (b) and (c), then `focus_close` with a close dict that shows no restore. | (a) one `("focus", ("c", "on"))`, the label leaves the window, and the close sends no second `"on"`. (b) `auto-off:af` and (c) `control:autofocus` `fail` `timed-out`; the label stays in the window; no `"on"`; the close sends `("release", ("c", "camera-not-restored"))`. |
+| T-CERT-398 | 3 OS, no camera [5.4.1 step 5, safety property (b); 6NQA 7, 9]. As T-CERT-397: (a) measure B raises; (b) measure B raises and the scan before step 5 finds that the camera left; (c) the camera leaves after measure B with no error; (d) the kill flag of the manager is set. | (a) step 5 asks `"auto"` and sends `"on"`, then the error leaves `focus_camera`. (b) no step 5, and the error leaves it. (c) no step 5 and no `"on"`. (d) no step 5, no `"on"`, the label stays in the window, and the stop rule is set. |
+| T-CERT-399 | 3 OS, no camera [5.4.1 the stop rule; U Q1471]. As T-CERT-397, with a second camera: the first camera leaves the run in step 1, in the wait of step 2, in step 4 or in step 6. Then the step of the second camera. | The second camera gets no focus request, and its two checks are `not-run` `focus-step-stopped`. |
+| T-CERT-400 | 3 OS, no camera [5.4.1 the session, item 2]. As T-CERT-397; the caller refuses `begin("c:auto-off:af")`. | `Stopped` leaves `focus_camera`; no focus request; the label is not in the window. |
+| T-CERT-401 | 3 OS, no camera [5.4.1, the scan after each step]. As T-CERT-397, a normal step of `c` with a second live camera `d`; a log of each scan. | Eight scans of `c` with its running check (after measure A, the wait of step 2, the write, step 3, measure B, step 5, the frames of step 6 and measure C), and each one is followed by a scan of `d` with no running check. |
+| T-CERT-402 | 3 OS, no camera [5.4.1 the notice; 8.3]. As T-CERT-397: the apply of the write does not end; then `close_step` with the camera in `touched` and a close dict with `fail_code` `hung` and no restore. | The only release fact of the camera is `camera-wedged`: the close marks the camera wedged before the notice rule, which then sends nothing for it. |
+| T-CERT-403 | 3 OS, no camera [10.8, 9.3 [U CR34]]. `opencv_rate.measure` with one fake and a halt: (a) in the sweep; (b) after the row of the sweep (review M1). | (a) No row after the halt; the restore of the probe, then one close with auto exposure on, then `end`; no cleanup code. (b) No stage `chosen` and no stage `controls`; the only control set after the halt is the restore (auto exposure); then `end`. |
+| T-CERT-404 | 3 OS, no camera, the case of a probe that ends `alone` [10.8, 9.3]. `opencv_in_child` with a stand-in `measure` and a real halt pipe; `_opencv_camera` with a scripted probe and a cancel, with `GRACE_S` patched to 0.5 s: the probe sends `end` after the halt, or nothing. | The halt of the child is false at the start, true after the caller sends on the pipe, and true after the caller closes its end. One `halt()`; a probe that ends: outcome `halted`, no `stop()`, in less than 0.5 s; a silent probe: one `stop()` at `GRACE_S`, outcome `cancelled`; the rows of the camera are `not-run` `cancelled`. |
+| T-CERT-405 | 3 OS, a spawn child, no camera [9.3.1 rule 9.3]. `_ChildProbe.finish(20)` over a child that sleeps 1.5 s, and a wait of the sentinels whose first call gives nothing at once (a Windows Ctrl-C with a handler). | The wait goes on until the child ends: no kill, exit code 0. T-CERT-159 tests the kill of a probe at its time limit. |
+| T-CERT-406 | 3 OS, no camera, (c) and (d) `alone` [9.3 [U CR29], 5.4.1 item 5]. `session_host._drive` with a scripted session: (a) a cancel or an abandon between two checks, outside a window; (b) a cancel in the progress call of the next `begin`; (c) a cancel with a passed deadline, with `timed-out` and with `over-budget`; (d) a cancel outside a window and no `begin` and no `closing` for longer than `FOCUS_RESTORE_LIMIT_S` (patched to 0.5 s). | (a), (b): no stop of the session; the next `begin` gets `False` and is not in `pending`; `current` stays; `refused` is false; the run stop is the cause at the clean end. (c): no hold; the stop is `cancelled` at once, with `grace`; no `begin` gets `True`. (d): the stop at the limit with `grace`; `refused` is false. |
+| T-CERT-407 | 3 OS, fakes, the child seam, `alone` [9.3 [U CR29]]. A full run with one fake, and a cancel 0.3 s after the `begin` of `<label>:settings-stick:readback`, outside a window. | No check starts after the cause; no kill before the end; `closing`, `clean`, `refused` false; the close of the group sets the first "before" exposure back after the cause (the set log of the fake); phase G opens no camera; no cleanup row and no notice; the run returns within the bound of 9.3. |
+| T-CERT-408 | 3 OS, fakes, the child seam, `alone` [9.3, 9.3.1 rule 10]. A full run with two fakes, `FOCUS_RESTORE_LIMIT_S` patched to 1 s, and a cancel 0.5 s after the `begin` of the take (at least 3 s with no `begin`). | The hold reaches its limit: the stop is `grace`, 1 s to 2 s after the cause; `cancelled`, not `clean`, `refused` false; the take is in `pending`, so each camera counts as running and phase G opens no camera; `release:<label>` `camera-not-restored` and its notice for each camera; the run returns within the bound of 9.3 with `GRACE_S`. The test makes no assert on a restore or on the end of a camera process inside the grace (review M3). |
+| T-CERT-409 | 3 OS, fakes, the child seam [2.5 [U CR33, Q1702], 8.3, 9.3]. A full run with one fake whose open takes 1 s, and a cancel in the middle of the open (`AtOpen`). | The open ends, and `<label>:opens` is `pass`; `cancelled` in `evidence.reasons`; the session closes the camera: one open, no cleanup row and no notice; the record gets no row [U Q1702] (2.5). |
+| T-CERT-410 | 3 OS, no camera [U Q1702; 2.5]. `run()` with the stand-in session of T-CERT-368, each unit with `opens` `pass`: a stop `cancelled`; a stop `abandoned`; a stop `over-budget`; an end with no stop; a record with an earlier row, then a cancelled run. | The cancel and the abandon write no record row; the `over-budget` run and the run with no stop write a row for each model, `partial` included; after the cancelled run the record file is the same as before, so the earlier row stays valid. |
+| T-CERT-411 | 3 OS, no camera, a spawn child [P H3MQ item 3; 22.2]. `current()` with no `SKELLYCAM_CERTIFY_VALUES`, with an empty value, and with the module of the fake second app (`skellycam/tests/certify/camapp_values.py`); then a spawn child that calls `current()`. | `skellycam`, `skellycam`, then `camapp`; the second call gives the same object; the child gets `camapp`; `INTERFACE_VERSION` is 4. |
+| T-CERT-412 | 3 OS, no camera [P H3MQ item 3; 22.2]. `SKELLYCAM_CERTIFY_VALUES` names a module that does not exist, and a module in a package that is not a package. Two calls of `current()`. | Each call raises `ImportError`; no values are kept. |
+| T-CERT-413 | 3 OS, no camera [U H30H; 22.2, 22.7 item 1]. `RELAY_URL_FILE` replaced by a temporary file: no file; an address with white space; the variable empty; the variable set; an empty file. | `RELAY_URL_FILE` is `skellycam/certify_relay_url.txt`. No file: `""` and reporting off. The file: its address, and reporting on. The empty variable: off. The set variable wins over the file. The empty file: off. |
+| T-CERT-414 | 3 OS, source asserts [U H30H; 22.3 item 8, 22.7 item 2]. `git check-ignore` of `skellycam/certify_relay_url.txt`; the text of `skellycam.spec` and of `build-installers-pyinstaller.yml`. | Git ignores the file. The spec has the hidden import `skellycam.certify_values` and collects the file only when it exists. The installer workflow writes the file from `vars.CERTIFY_RELAY_URL` before the PyInstaller build. |
+| T-CERT-415 | 3 OS, no camera [U H30H; 22.7 items 3 to 5]. The SkellyCam app with a stand-in check manager and reporting off: the hand-in list, a send, the full benchmark plan and its start; the start check plan; the state after a status read. | The first four answer 409 `reporting-off`. The start check plan answers 200. `reporting_enabled` of the state is `false`. |
+| T-CERT-416 | 3 OS, no camera [U H30H; 22.7 items 3 and 5]. As T-CERT-415 with `SKELLYCAM_CERTIFY_RELAY_URL` `http://127.0.0.1:9`: the hand-in list and the full benchmark plan; the state. | Both answer 200; the plan names `skellycam`. `reporting_enabled` is `true`. |
+| T-CERT-417 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test installs CamApp and runs `camapp_job` in the test process. | The job gives `("start", (("camapp", "pass", None),))`. `start-check.json` in the CamApp data folder holds the CamApp platform key, results and versions. The start check is then not needed, also at `full=True`. The CamApp report is in `report_store` and is the only row of `hand_in_reports()`. |
+| T-CERT-418 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test changes the CamApp lock condition, `lock_on_new_platform` and `reviewed_rows`. | With no detected camera, the start check is not needed, but the full gate stays. With `lock_on_new_platform=False`, the same is true. A reviewed full row of the platform removes the need. |
+| T-CERT-419 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test reads the relay values with CamApp, then sets `CAMAPP_CERTIFY_RELAY_URL`. | With no address, reporting is off. The CamApp variable gives the address without the last `/` and turns reporting on. Only an issue of `example/camapp-reports` is accepted. |
+| T-CERT-420 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test makes a `CheckManager` with a kill flag with no lock and asks it to refuse starts before and after the first status read. | The refusals name "CamApp" and the words of the claim kind. A kind that is not in `gated_kinds` is not refused. `shared_state` gives a `CertifyState` with `start_required` and the holds. |
+| T-CERT-421 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test reads the type hint `global_kill_flag` of `_backend_beats`, `CheckJob.create`, `CheckJob._run` and `CheckManager`. | `beartype` accepts a `Value("b", False, lock=False)` for each hint. |
+| T-CERT-422 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test calls the routes of `quick_check_router` with CamApp, then gives hung cameras and then wedged cameras. | The plan route gives the CamApp checks. The start route answers 202 with the CamApp estimate and starts the CamApp manager with no pair. A hung camera gives 409 with a text that ends "start CamApp again.". A wedged camera gives 409 `camera-wedged`. |
+| T-CERT-423 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_second_app.py`). The test runs a camera-only start check of CamApp with a wedged camera, reads the state and calls `_cameras_checked`. | No `start-check.json` is written. The result gives the wedged ids and labels. The state lists the CamApp unchecked models. The CamApp hook `cameras_checked` gets the camera end with the selected labels. |
+| T-CERT-424 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test views a file of two reports of the other store, then sends it to a fake relay that answers 200. | The outcome is `covered` with the issue. The relay gets the viewed bytes as `text/markdown`. The store marks both reports `covered`. The outbox is empty, and the certify folder keeps the sent file. |
+| T-CERT-425 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test builds the file of two reports in two orders. | Both orders give the same name, bytes and left-out list. |
+| T-CERT-426 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake relay answers 200 with `duplicate: true`. | The outcome is `covered` with `duplicate` true, and the store marks the report `covered`. |
+| T-CERT-427 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). For each of 16 relay errors, the fake relay answers with the status, code, `retry` flag and detail. | The outcome is `kept` when `retry` is true, else `refused` with the issue form. The one outbox entry has 1 failed attempt and the error. No report is marked. |
+| T-CERT-428 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake relay gives 6 bad answers: a 502, a body that is not JSON, and issue addresses that are not of the CamApp repository or do not match the number. | Each outcome is `kept` with `bad-response` and no issue. No report is marked, and the outbox entry waits for a retry. |
+| T-CERT-429 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake relay answers after the read timeout. Then the retry goes to a closed local port. | The outcome is `kept` with `network` `ReadTimeout` and offers the issue form. The entry keeps its retry. After the retry it has 2 failed attempts with `network`. No report is marked. |
+| T-CERT-430 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake relay answers `busy` to the send and to 3 retries. Then the test retries again. | The entry has 4 failed attempts, no retry and the issue form. The fifth retry sends nothing: the relay got 4 requests. |
+| T-CERT-431 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). `send_entry` raises after the outbox write. Then the real `send_entry` retries with a 200 answer. | After the raise, nothing is sent or marked, and the outbox holds the entry with 0 failed attempts. The retry sends the viewed bytes, marks the report `covered` and empties the outbox. |
+| T-CERT-432 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test sends with a changed note, with a size limit of 100 bytes, and with an empty relay variable. Then it builds the file of an unknown id. | The changed note raises `file-changed`. The large file is `refused` `too-large` with the issue form. The empty variable raises `relay-off`. Nothing goes to the relay, and the outbox is empty. The unknown id raises `unknown-report`. |
+| T-CERT-433 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake health check says `enabled: false`. Then the POST answers `relay-off`. | Both sends raise `relay-off` (the first with `RELAY_OFF_DETAIL`). No outbox entry and no mark stay. Only the second send reaches the relay. |
+| T-CERT-434 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). A send gets `busy`. Then one retry meets a switched-off health check, and one retry gets `relay-off` at the POST. | The relay got 2 POSTs. The entry still has 1 failed attempt with `busy` and waits for a retry. |
+| T-CERT-435 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The fake health check says `enabled: false`, and the test calls `/certify/hand_in/send`. | The route answers 409 with `{"code": "relay-off", "detail": RELAY_OFF_DETAIL}`. |
+| T-CERT-436 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). Two sends of different files get `busy`. Then the test marks the second file opened. | The outbox holds only the second file. After `mark_opened` the outbox is empty, and both reports are marked `opened`. |
+| T-CERT-437 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test removes the relay variable and gives CamApp an empty address and then an address of white space. It calls each of the 5 hand-in routes. | The relay address is empty and reporting is off. Each route answers 409 `reporting-off`. Nothing goes to the relay. |
+| T-CERT-438 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test removes the relay variable and gives CamApp a public address with spaces and a last `/`. Then it sends. | `relay_url()` gives the trimmed address. The guard of the test refuses the health check GET. Nothing goes to the relay. |
+| T-CERT-439 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test gives CamApp a public address and keeps the variable with the fake address. Then it sets the variable to empty. | The variable gives the address over the CamApp address. An empty variable gives an empty address. |
+| T-CERT-440 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test gives an issue address of the CamApp repository and 7 bad values. | The issue address comes back unchanged. Each bad value gives `None`. |
+| T-CERT-441 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test calls the file, send, list and opened routes. The note holds a MAC address once, and the fake relay refuses the send with privacy rule 3. | The file route gives the file name, `fits_relay` and the SHA-256 of the content. The MAC address gives 422 privacy rule 4. A changed note gives 409 `file-changed`. The send is `refused` with the issue form. The list drops an untrusted reference and shows the outbox error. `opened` empties the outbox and marks the report. |
+| T-CERT-442 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The other store holds a report with `host.hostname`. The test views, sends, retries and opens a file of three reports. | The view leaves the report out with privacy rule 2 and its sentence. The file is the file of the other two reports. The outbox entry and the marks hold only the other two. The file of the refused report alone gives 422. |
+| T-CERT-443 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test views and then sends a file that leaves a report out. It reads `read_shared_status` and the hand-in list. | After the view only, the state still lists the report. After the send, the state and the hand-in list do not hold it. The full hand-in list and the store still hold it. |
+| T-CERT-444 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test marks a covered report and a kept report "not sent". Then it retries. | Each report is marked `pending`. The outbox folder is empty. The retry sends nothing: the relay got 2 POSTs. |
+| T-CERT-445 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test calls `/certify/hand_in/not_sent` with an unknown id and a kept report, and then with the kept report only. | The unknown id gives 422 `unknown-report`, and the outbox entry stays. The second call empties the outbox and marks the report `pending`. |
+| T-CERT-446 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test writes a failed CamApp report into `report_store` between two reports of the other store. | The hand-in list holds the three reports in time order, each with its package. The file holds both modules unchanged. Its table row of CamApp has the CamApp `exception_text`. |
+| T-CERT-447 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). A file of a CamApp report and a report of the other store gets `busy`, then a 200 at the retry. Then the test marks "not sent", "opened" and an unknown id. | Each mark goes to the store that holds the report: `covered`, then `pending`, then `opened`. An unknown id raises `unknown-report` and changes nothing. |
+| T-CERT-448 | 3 OS, no camera, a local HTTP server of the test [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). The test calls `/certify/hand_in` with a CamApp report and two reports of the other store. | The route lists the three reports in time order, each with its package. |
+| T-CERT-449 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_relay.py`). With the values of SkellyCam, the test puts an entry in the outbox and runs `retry_outbox` and `start_outbox_retry`. | The relay address is empty in the test session. No POST is made. |
+| T-CERT-450 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). A `CheckManager` subclass of the test runs a check of one pair in a check child. The test cancels it at the first progress message. | While the check runs, the crash record holds the running step, the pair and the level. After the end, the record is gone. No interrupted report is added, and `on_crash` gets nothing. |
+| T-CERT-451 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The check child of one pair sends progress and exits with code 3. | The pair ends `crashed` with `exit-code-3`. The record is gone. A new interrupted report has the running check `fail` `crashed` with the fact `exit_code` 3. `on_crash` gets the crashed check. |
+| T-CERT-452 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The test writes a crash record of a pair, then makes a new manager. | The record is gone. The pair ends `fail` `crashed`, and nothing runs. `on_crash` gets the crashed check. The new report has each row with its result and reason, is of the other package, is not valid and has no `test_media`. The report file shows it as an incomplete run with the text of `crashed`. |
+| T-CERT-453 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The test writes a crash record of a CamApp start check, then makes a new manager and refreshes it. | The start check ends `camapp` `fail` `crashed`, and the gated starts are released. `on_crash` gets the crashed check. The report has the CamApp media. `start-check.json` records the crash for the platform, and a new version does not ask again. |
+| T-CERT-454 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). `unlink` fails 2 times, then each time. Then a real open handle holds the file. | After 2 fails the file is gone after sleeps of 0.1 s and 0.2 s. After 5 fails in at most 1 s, the file holds `{"ended": true}`, and `read()` gives `None`. The next manager records no crash. A new record replaces the ended one. With an open handle, `read()` gives `None`. |
+| T-CERT-455 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_crash_record.py`). For a message of another package, of `skellycam`, and no message, the test writes a crash record of a start check and makes a new manager. | `start-check.json` records the package of the message (or `null`) as `fail` `crashed`. The start check is not needed, and the gated starts are released. For `skellycam` the report has `detect` `fail` `crashed`. |
+| T-CERT-456 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from one module with one pass check. | The file name is `certify-report-20261120T002551Z.md`. The head is the header line, the system list, the GPU table and "Cameras: not checked on this system.". The `schema` of the data block is `report_file.SCHEMA`. |
+| T-CERT-457 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from a module that is not valid and has a failed check, with a note that holds markup. | The header says "not valid as evidence: modified-tree". The table "Checks that did not pass" has one row with `did not pass a check`. The note is cleaned and quoted. A module with no failed check gives no such table. |
+| T-CERT-458 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a skellycam module with a `partial` camera, a `skipped` camera, `not-run` checks and two failed sections. | The camera table shows `partial` and `skipped (busy)`. Part 8 has a row for the failed check and the `not-run` check of the partial camera, and a row for the crashed section, each with its common text. The `not-run` checks of the skipped camera and of no module have no row. |
+| T-CERT-459 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). CamApp gives a text for `session-failed` and an exception text. The test builds a skellycam module and a CamApp module with failed checks. | Part 8 shows `did not pass a check` for a code with no text, the common text of `cancelled`, the text of CamApp for `session-failed` and the exception text for `PermissionError`. `not-built` gives no row. Identical rows are one row. A module with only `not-built` gives no part 8. |
+| T-CERT-460 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test writes a `REASON_CODES.md` with good texts, bad texts and a team note, reads it with `code_texts` and builds part 8 with these texts. | `code_texts` gives only the good texts and the team note as `None`. An absent file gives `{}`. `reason-lost` has the text of the app also in the report of another package. In part 8 a bad text shows `did not pass a check`. |
+| T-CERT-461 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test reads the table of texts of 5.3 of `report-format.md` in the skellyspecs checkout beside this repository. It skips when the checkout is absent. | `COMMON_TEXTS` is equal to the table, with `None` for each team note. |
+| T-CERT-462 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a cancelled module with a `skipped` and a `partial` item, and a file with a valid module and an interrupted module. | The header says "incomplete · not valid as evidence: cancelled". The GPU table shows "skipped (already reviewed)" and `partial`. The module list marks the interrupted module "incomplete" with both reasons. |
+| T-CERT-463 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a module with two `benchmark` items. | The benchmark table comes directly after the GPU table, with one decimal for each number. A module with no `benchmark` item has no such table. |
+| T-CERT-464 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a module whose host values hold `<private>` and `<path>`. | The Markdown shows `private` and `path` with no `<`. The data block keeps each value unchanged. |
+| T-CERT-465 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a module with dotted numbers in the host and GPU names and link markup in a camera name. When node and the skellycertify checkout are present, the validator of the relay reads the file. | The Markdown shows the dots of each dotted number as spaces and breaks the link markup. The data block keeps each value unchanged. The relay gives rule 0. |
+| T-CERT-466 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from two modules of two packages with the app block of CamApp and a note with three backticks. | The header names the app and the oldest time and has one line for each module. The system list is there one time. The data fence is longer than each run of backticks. The note is cleaned. A CamApp module with no summary gives the short head. |
+| T-CERT-467 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from two modules of one package, the newer first. | The file name and the header have the oldest `created_utc`. |
+| T-CERT-468 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives GPU, CPU and OS names to the display name functions and builds a file. | Each display name is the short name. The data block keeps the name of the driver. |
+| T-CERT-469 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds files from modules with no summary, with one EP item, and with no GPU. | Each GPU that no EP item names has one `not checked` row. A host with no GPU gives no GPU table. |
+| T-CERT-470 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from a module whose host has only a CPU and a module with a full host. | The system list takes the CPU of the first module and the OS and RAM of the second. |
+| T-CERT-471 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds files with a `recording_disk` of `nvme`, of `usb` and of `null`. | The system list has "Recording disk: NVMe, 1450 MiB/s" and "Recording disk: USB disk". A `null` disk gives no line. |
+| T-CERT-472 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a module with `platform`, `codec`, `usb-controller` and `component` items. | The component table has a row for each item. A codec on a GPU adds "on" and the GPU. A USB controller adds its PCI id. |
+| T-CERT-473 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file with a note of about 2000 characters on one line. | No line of the Markdown is longer than 2000 characters. |
+| T-CERT-474 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from the data block of the sample `valid.md` of the relay. | The built file is the sample byte for byte, with the changes of `_as_built_now`. |
+| T-CERT-475 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds modules with `component` items, with and without `benchmark` items. | The component table comes after the benchmark table, or directly after the GPU table. It shows the skipped reasons in words. A module with no `component` item has no such table. |
+| T-CERT-476 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from the sample `valid-component.md`, with module reports of format 1.10.0 and 1.4.0. When node and the skellycertify checkout are present, the validator of the relay reads the file. | The built file is the sample with the changes of `_as_built_now`. The `test_media` list is unchanged. The relay gives rule 0, and it refuses a `test_media` name with a folder. |
+| T-CERT-477 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds files with a note that is too long and with a note that holds a MAC address, and gives the sample `refused-privacy.md` and other data to `privacy_rule`. | A long note raises `bad-note`. A MAC address raises `privacy-rule` 4 with its sentence. `privacy_rule` gives rule 1, 8 and 2. |
+| T-CERT-478 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives a fake user name and host name and scrubs a note that holds them and a path. | The note holds `<private>` for each name, `<path>` for the path, and keeps a word that only holds a name. An empty note gives `None`. |
+| T-CERT-479 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test cleans each note of the cases of the `cleanNote` test of the UI. | `clean_note` gives the clean text of each case. |
+| T-CERT-480 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds files from `valid.md` with a note that holds an email address, a note that is short only after the clean, and a note that is too long. | The file holds the cleaned note. A note that the clean makes short enough is accepted. A note that is too long after the clean raises `bad-note`. |
+| T-CERT-481 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from `valid.md` with all the notes of the clean cases. It skips when node or the skellycertify checkout is absent. | The validator of the relay gives rule 0. |
+| T-CERT-482 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from two modules of `valid.md` with the app block of CamApp. It skips when node or the skellycertify checkout is absent. | The validator of the relay gives rule 0. A file with a user folder path gives rule 1. |
+| T-CERT-483 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from the sample `valid-quick.md`, two quick reports with ids. When node and the skellycertify checkout are present, the validator of the relay reads the file. | The built file is the sample with the changes of `_as_built_now`. The modules are unchanged and the file declares `report_file.SCHEMA`. The relay gives rule 0, and it refuses an id that is not a UUID. |
+| T-CERT-484 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from a module with two checks, and writes data with an empty `checks` list. | Each check is one line of the data block, and the data reads back unchanged. Each other part has the layout of `json.dumps(indent=1)`. |
+| T-CERT-485 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a file from a module with a `test_media` item named `sample.mp4`, and gives other places of a media name to `privacy_rule`. When node and the skellycertify checkout are present, the validator of the relay reads the file. | The `test_media` name is accepted. A media name in another place gives rule 7. The relay gives rule 0. |
+| T-CERT-486 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test builds a module with an `ep`, a `camera` and a `component` item that are `skipped` with `declined`. When node and the skellycertify checkout are present, the validator of the relay reads the file. | Each of the three items shows "skipped (declined)". The relay gives rule 0. |
+| T-CERT-487 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test keeps a skellycam quick report with no `id` and the first module of `valid-component.md` with `report_store.keep_report`, and builds the file of the hand-in list with `relay.report_file_for`. When node and the skellycertify checkout are present, the validator of the relay reads the file. | The hand-in list names `freemocap` and `skellycam`, and the skellycam row has a failure. The file holds the skellycam report unchanged, its camera table, its part 8 row and its pipeline item in the component table. The relay gives rule 0. |
+| T-CERT-488 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives a fake user name and host name, puts each private value of `PRIVATE_PLACES` into a skellycam report and builds the file with the app block of CamApp. When node and the skellycertify checkout are present, the validator of the relay reads each file that passes. | A value of a privacy rule raises `privacy-rule` with its sentence. A value of the second guard raises `private-data` with a sentence that does not hold the value. Each other value goes into the file unchanged, and the relay gives rule 0. |
+| T-CERT-489 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives short, dotted and generic user names and host names, and gives camera names and package names to `private_value`. | A short name is found only as a whole word, the first label of a dotted host name is found, and a generic name is not found. The sentence names the place and "CamApp does not share it". |
+| T-CERT-490 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives a fake user name and builds files with a path below a key that holds an email address or the user name. | The sentence names "a key of details.extra" and does not hold the key. |
+| T-CERT-491 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_report_file.py`). The test gives a fake user name and builds a shareable file from a good report and two reports that a rule and the second guard refuse. It also builds files with only refused reports, with a bad note and with a bad module. | The file is the file of the good report, and each left-out report has its sentence with no value. With only refused reports, the error holds each sentence. A bad note refuses the whole file. A module that is not a report raises `bad-module`. |
+| T-CERT-492 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts the check of one item with a stand-in `certify` that sends 40 progress messages and passes, and refreshes the manager until the check ends. | The run starts as `starting` with the estimate. The run keeps only the newest progress. The last result is `pass`. The run is cleared, and the manager reads the status again at the end. |
+| T-CERT-493 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts the check of one item with a stand-in `certify` that fails. | The last result is `fail` with the reason `probe-l3-failed`. |
+| T-CERT-494 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts the check of one item with a stand-in `certify` that runs until a cancel, and cancels it after its first progress. | `cancel` gives the run of the item. The check ends in 10 s with `not-run` and `cancelled`. |
+| T-CERT-495 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test sets a heartbeat of 0.3 s, starts a check that sends one progress and waits, refreshes for about 0.8 s, then cancels it. | The heartbeat counts up by 2 or more with no new progress. Two quick refreshes add one beat at most. After the end the run and the job are cleared. |
+| T-CERT-496 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check whose child ends with exit code 3, then starts a second check. | The last result is `crashed` with `exit-code-3`. The second check starts and ends. |
+| T-CERT-497 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check whose stand-in `certify` raises an error with a path in its text. | The last result is `error` with only `RuntimeError`. |
+| T-CERT-498 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check that runs until a cancel, then starts a second check. | The second start raises `StartRefused` with `quick-check-running`. |
+| T-CERT-499 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check that runs until a cancel and calls `shutdown`. | The child process is not alive, no check runs and the run is cleared. |
+| T-CERT-500 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check, replaces `job.kill` with a function that looks at the run and asks for a camera start, and calls `shutdown`. | While `job.kill` runs, the run is set and a camera start raises `StartRefused`. After `shutdown` the run is cleared. |
+| T-CERT-501 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check while a hold of kind `posthoc` is listed. | The start raises `StartRefused` 409 with `pipelines-running` and the hold in `gpu_held_by`. No check runs. |
+| T-CERT-502 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test starts a check inside `admit("sync")`, then starts it again after the admit returned. | Inside the admit the start is refused with the claim `sync` `starting` in `gpu_held_by`. After it no claim stays, and the check starts and ends. |
+| T-CERT-503 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_quick_check.py`). The test stops a check start in its `holds` read on one thread, and asks for a `sync` claim on a second thread meanwhile. | The check is admitted, the claim is refused with `quick-check-running`, and no claim stays. |
+| T-CERT-504 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test keeps a failed report of CamApp with `keep_report`. It moves the report through `covered`, `opened` and `pending` with `mark_reports`. It sends bad marks and a bad id. It keeps a `cancelled` report. | The row of `pending_reports` has the values of the report and the package `camapp`. Each mark gives its state and reference. "Not sent" makes the report `pending` again. Each bad mark raises `ValueError` and changes nothing. `read_report("../start-check")` raises `ValueError`. The store does not keep the `cancelled` report. |
+| T-CERT-505 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test writes seven reports in the store of CamApp: older passes, a smaller pass, a handed-in pass, a failure, a full report, a different pass and the newest pass. It marks one report `opened` and runs `_prune_reports`. | The store keeps the handed-in pass, the failure, the full report, the different pass and the newest pass. It deletes the older pass and the smaller pass. |
+| T-CERT-506 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test records a finished start check with a failed row of `camapp`. Then it changes the versions, and then the platform. | Before the record the check is needed. After the record it is not needed. The record has format 2, the platform `host.os.key` of the app, the rows and the versions. New versions do not lock. Another platform locks. |
+| T-CERT-507 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test records start checks with a failed row of `camapp`, with a passed row of `camapp`, and with a crash only. It changes the versions, adds a reviewed full row, and makes `_has_checks` false. | Each finished check releases the app. The gate of the full benchmark opens only for a passed row of `camapp`, of any version, for a reviewed full row, or when no package has a check. |
+| T-CERT-508 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test writes three records of format 2 with bad `results`: a list of bad rows, a dict and `null`. | `stored_record()` gives `("x", False)` for each record and raises no error. |
+| T-CERT-509 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test gives the app reviewed rows: a quick row of this platform, a full row of another platform, a full row of this platform, and a full row of a `null` platform with a `null` key. | Only the full row of this platform stops the start check. A `null` platform matches no reviewed row. |
+| T-CERT-510 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The platform key is `None`. The test records a finished start check, then changes the key to a known platform. | The record has the platform `null`. After the record the check is not needed. A known platform needs the check again. |
+| T-CERT-511 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test writes a record of FreeMoCap from before format 2, with 10 OS values and a `report` or a `crashed` entry. It sets the platform key to the expected key, then to another platform. | `stored_record()` gives the expected key, or `None` for an OS that has no key. The same platform needs no start check. Only a `report` entry opens the gate of the full benchmark. Another platform needs the check. |
+| T-CERT-512 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The check manager runs the stand-in job of three packages (`skellycam`, `camapp`, `skellytracker`) to its end in a spawn child. | The rows are a `fail` of `skellycam`, a `pass` of `camapp` and a `fail` of `skellytracker`. The lock opens. One record holds the three rows. The hand-in list holds the report of `skellycam`, unchanged. |
+| T-CERT-513 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The part of `camapp` passes or fails. The part of `skellytracker` runs until the test writes `release` in the data folder. | While `skellytracker` runs, no record exists, `start_required` is true, and the manager refuses `cameras`, `realtime` and `posthoc` with `start-check-required`. After the end the record exists and the lock opens. |
+| T-CERT-514 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The part of `camapp` passes. The test cancels the run while `skellytracker` runs. | The rows are a `pass` of `camapp` and a `not-run` with `cancelled` of `skellytracker`. No record exists. The lock stays. |
+| T-CERT-515 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The part of `camapp` fails with `data-folder`. The run goes to its end. | The row of `camapp` is a `fail` with `data-folder`. The lock opens. The record holds the row. The start check is not needed, but the gate of the full benchmark stays closed. |
+| T-CERT-516 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test calls the stand-in job in this process. The part of `camapp` raises `PermissionError`, or it gives no check. | The row of `camapp` is `error` with `PermissionError`, or `not-run` with `no-check`. The record holds the three rows. The start check is not needed, but the gate of the full benchmark stays closed. |
+| T-CERT-517 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test sets the cancel, then calls the stand-in job in this process. | `skellycam` passes. `camapp` and `skellytracker` are `not-run` with `cancelled`. No record exists, and the start check is still needed. |
+| T-CERT-518 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test cancels the run while it runs. In one case `camapp` waits for the cancel. In the other case `skellycam` waits for the cancel. | The first row is the result of `skellycam`. `camapp` and `skellytracker` are `not-run` with `cancelled`. The lock stays, and no record exists. |
+| T-CERT-519 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The part of `skellycam` raises `OSError`. The test calls the stand-in job in this process. | The row of `skellycam` is `error` with `OSError`. `camapp` and `skellytracker` pass. The record holds the `error` row. |
+| T-CERT-520 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test gives `camera_presentation` 11 reports of `skellycam`, with failed, partial, busy, reviewed and passed cameras, codes for the team, and a failed check of no camera. | Each report gives the expected outcome (`warning`, `fail` or `pass`) and the expected cameras, or `()` when the row shows its result as before. |
+| T-CERT-521 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test reads `CAMERA_INFO_CODES` from `report-markdown.ts` in `skellycam-ui/packages/certify/` or, before the move of the UI half, in `skellycam-ui/src/certify-app/`. | The codes of the UI are equal to `start_check.INFO_CODES`. |
+| T-CERT-522 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The part of `skellycam` gives one failed camera and one passed camera. The test calls the stand-in job in this process, then runs it in the check manager. | The row of `skellycam` is `fail` with the outcome `warning` and the failed camera. The manager keeps the outcome and the result `fail`. The lock opens. |
+| T-CERT-523 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test keeps a report of `skellycam` with no `id`, a `cancelled` copy of it, and a report of `camapp` with an `id`. | The store has one file for the two first reports. Its name is a safe id, and its content is the report, unchanged. The report of `camapp` is read back by its `id`. |
+| T-CERT-524 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test starts the check while a camera group is open. Then it starts the check with no work and claims a `recording` start. | The start with an open group gets `pipelines-running`. The claim gets `quick-check-running`. The message starts with "The start check is running", and the run has no `execution_provider`. |
+| T-CERT-525 | 3 OS, no camera, a spawn child [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test claims starts before the first status read. Then it reads the status. Then it starts the check on a new manager before its first read. | Before the first read the manager refuses `cameras`, `realtime` and `posthoc` with "CamApp is still starting; try again in a moment.", and admits `recording`. After the read it admits `cameras`. The check starts before the first read. |
+| T-CERT-526 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test uses a manager that needs no check, and a manager whose start check ended. | `start_required` is false. Each manager admits `cameras`, `realtime` and `posthoc`. |
+| T-CERT-527 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test gates stand-in camera routes with `camera_starts_admitted`. It sends an apply and a Detect while the start check is required, then after the check ended. | The apply gets 409 with "CamApp must finish its system checks before cameras can start.". The Detect runs. After the end the apply runs. No claim stays. |
+| T-CERT-528 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The test sends a Detect through `camera_starts_admitted` during the start check, the full benchmark, the check of one pair, and no check. | The start check and the full benchmark refuse the Detect with `quick-check-running`. The check of one pair and no check let it run. No claim stays. |
+| T-CERT-529 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_start_check.py`). The values of CamApp give three plans, the holds, the hung cameras and the wedged cameras. The test reads the plan and sends starts with running work, a hung camera, wedged cameras with and without a name, and a camera that could not be closed. | The plan gives the checks and the `total` of each package. Each start gets its 409 code, camera ids and message, with the name `CamApp`. The routes do not change the values. With no fault the start gets 202, the sum of the estimates, `ui_remote` true and the Blender path. |
+| T-CERT-530 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The value `unchecked_cameras` of CamApp gives one model. The check manager reads its status. | `unchecked_cameras` of the state holds the model as an `UncheckedCamera`. `to_plain` gives the model unchanged and no `camera_results`. |
+| T-CERT-531 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). CamApp has the default `unchecked_cameras` of `CertifyApp`. | The state has no unchecked model. |
+| T-CERT-532 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The test sends `POST /certify/start_check` with no body field, no cameras, one camera, and one camera with `only_cameras`. | The plan and the start get the same `cameras`. The start gets `only_cameras`. A camera-only run takes the estimate of the camera plan. The plan route lists the unchecked camera with its label and name. |
+| T-CERT-533 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). A start check record exists. The test runs `run_start_check` with three packages and `only_cameras`. | Only the camera part runs, and the result has only its row. The record does not change. |
+| T-CERT-534 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The camera part adds a wedged camera id, then returns, raises, cancels or stops with `timed-out`. The test runs the stand-in job with one camera and `only_cameras`. | The camera part gets the camera. The result gives the wedged id, the wedged label after a return or a stop, and `stopped_badly` after a raise or a stop. No record exists, and no file holds the id. |
+| T-CERT-535 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The report of a passed camera has a `release` row of `camera-wedged` and a `release` row of `camera-not-restored`. | `camera_presentation` gives `warning` with the camera, `camera-wedged` and the label of the wedged row only. |
+| T-CERT-536 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The check manager reaps an ended camera-only run of a fake job while the start check is needed. | The result goes to `camera_results`. `start_results` stays empty, the lock stays, and `run` clears. |
+| T-CERT-537 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The check manager reaps four ended fake jobs: a camera-only run, a full run that stopped badly, a crash and an error. It refreshes two times. | The hook `cameras_checked` runs one time with the wedged ids, the wedged labels, the selected cameras and `stopped_badly`. The job ends one time. |
+| T-CERT-538 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The check manager reaps an ended fake job of one pair. | The hook does not run, and `run` clears. |
+| T-CERT-539 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The `end()` of a fake job blocks in a reaper thread. Meanwhile the test claims a camera start and refreshes again. | While `end()` blocks, `run` is set, the hook has not run, and the claim gets `quick-check-running`. Then the hook runs one time while `run` is set, and then `run` clears. The job ends one time. |
+| T-CERT-540 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The `end()` of a fake job raises, or the hook raises. | A raise of `end()` comes out of `refresh()`. A raise of the hook does not. In each case `run` and `job` clear. |
+| T-CERT-541 | 3 OS, no camera [22.1 item 4] (`skellycam/tests/certify/test_certify_app_unchecked.py`). The value `unchecked_cameras` of CamApp is `unchecked_models` of a real `CameraGroupManager` with one stand-in camera, an empty record and no device list. Then the test adds the row of the model and calls `refresh_checked`. | `quick_check.unchecked_cameras()` gives the model with its device, product, camera id, a `cam.` label, a name and `not_now` false. After the row is added, the list is empty. |
+| T-CERT-542 | 3 OS, no camera [22.5 item 2, 22.7 item 9; [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md)] (`skellycam/tests/certify/test_certify_app_screens.py`). The values of the app with no relay address. | `start_check_needed()` is `False`. |
+| T-CERT-543 | 3 OS, no device [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `h264_encoders()` and `h264_decode_routes()` with the PyAV wheel of the test system. | Each encoder is a name of `av.codecs_available` that PyAV opens as an encoder of the H.264 codec with that name; the list is sorted; `libx264` is in it and `h264` is not. The first route is `software`. Each other route is a device type of the hardware configurations of the decoder `h264` that `hwdevices_available()` gives, or another H.264 decoder of the wheel. No name is in a list two times. |
+| T-CERT-544 | 3 OS, no device [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `settings()` and `frame_pool()`. | `settings()` gives the table of 3.6.2 for each encoder of the table, and `gop_size` 1 with no option for another name. The pool: frames of the NV12 shape (1620, 1920), each byte 16 to 235; each frame differs from the frame before it moved right by 8 pixels by more than the noise, and the ramp of frame k is the ramp of frame 0 moved right by 8 k pixels. |
+| T-CERT-545 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `paced_window()` with a fake encoder that holds h frames and ends each call in a given time: on time with h 0 and with h 2; slow calls; a call that raises; calls so slow that the stop time passes; 2 warm-up frames still in the encoder. | Frame k is late after `t0 + (k + held + 1) / rate`, or never; the latencies are from the due time; `held_max` is the most frames in the encoder after a call; a raise gives `failure` with the class name; each frame not given is late; the packets of the warm-up frames do not count. |
+| T-CERT-546 | 3 OS, a virtual clock [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `decode_step()` with a fake decoder whose frame takes a fixed time, and with a fake decoder that raises. | `streams_30`, `streams_60`, `streams_tested` and `tick_ms_p95` follow the ladder rule of 3.6.2, and the ladder stops after the first N that does not hold at 30 fps; the raise gives `failure` with the class name. |
+| T-CERT-547 | 3 OS [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `window_row()` with four streams: kept up, late, lost with a hang, kept up with a larger `held`; and with no stream. | The numbers of 3.6.2: `streams` 4, `streams_kept` 2, the 60 frames of the lost stream are late, the first failure, `fps_out`, `held` 3 and `held_max` 1. |
+| T-CERT-548 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The plans of quick and full with fake candidate lists (two encoders, two routes), and with empty lists. | Full lists the rows of 3.6.2 in their order as the last rows; with no camera they come right after `system:recording-space` (no camera row and no `system:disk`); quick lists none; `total` counts them; `seconds_estimate` of full adds `H264_START_SECONDS`, `H264_ENCODER_SECONDS` for each encoder and `H264_ROUTE_SECONDS` for each route, at most `H264_TOTAL_SECONDS` (180); empty lists add no row and no second. |
+| T-CERT-549 | 3 OS, a full run with no camera and fakes of `check_h264_encoders`, `check_h264_streams` and `check_h264_decode` [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`): one encoder that works and one that does not, one route that works and one that does not; then a run in which the clip of a second decode child raised. | The rows are `record-only` with the numbers of the fakes and no `module`, and no number `works`, `failure` or `exit_code`; a class name gives `raised` with the fact `error`, `timed-out` and `software-fallback` are the reason with no fact; the five other rows of the encoder that does not work and the step row of the route that does not work are `not-run` `codec-not-working`; after the failed clip the route with an answer keeps its rows, and the other route gets `not-run` `codec-not-working` with the fact `error`; the stream call gets only the name of the encoder; the summary has no H.264 item. |
+| T-CERT-550 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A cancel while the fake stream test runs; a refused run. | The rows of the parts that ended before the cancel keep their results; each other H.264 row is `not-run` `cancelled`; the run returns within 2 s of the cancel. A refused run gives `not-run` `cameras-busy` on each H.264 row and calls no check. |
+| T-CERT-551 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_encoders()` with the fake openers of `h264_child_fakes.py`: an encoder that hangs (a limit of 10 s), one that ends its process with code 3, one that raises; then the real `libx264`. | The hang gives `failure` `timed-out`, the end `crashed` with `exit_code` 3, the raise the class name; a new child goes on with the next encoder; `libx264` works with 30 key frames, and its two post-hoc answers have no failure. No child is left. |
+| T-CERT-552 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). `check_h264_streams()` with fake openers and 3 children: an encoder that keeps up; an open that raises; an encoder that hangs in the window, with a limit of 2 s. | `opened` 3, and `streams_kept` and `streams_sustained` 3 with `held` 0 at `@30` and `@60`; `opened` 0 with the class name; the hang: `streams_kept` and `streams_sustained` 0, `failure` `timed-out`, and no window `@60`. No child is left. |
+| T-CERT-553 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). The real `check_h264_decode(["software"])`. | The route works: 60 frames, `frames_differ` 0; the step answer has no failure and `streams_tested` of at least 1. No child is left. |
+| T-CERT-554 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A fake wheel whose encoders are `h264_nvenc`, `h264_rkmpp`, `h264_v4l2m2m`, `h264_vulkan` and `libx264`, whose decoders are `h264`, `h264_cuvid`, `h264_mediacodec`, `h264_rkmpp` and `h264_v4l2m2m`, whose decoder `h264` has the device types `drm`, `v4l2request` and `cuda`, and whose devices are `cuda`, `drm`, `v4l2request` and `vaapi`. Then a wheel with the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the decoders `h264`, `h264_cuvid` and `h264_qsv`, and the devices `cuda`, `drm`, `qsv`, `vaapi` and `vdpau`, with `platform.system()`, `LIBVA_DRIVER_NAME`, the user and group ids, the `AT_SECURE` flag and the render nodes faked (no node, unless stated). | The first wheel: the encoders `h264_nvenc` and `libx264`; the routes `software`, `cuda` and `h264_cuvid`; no `h264_v4l2m2m`, `drm` or `v4l2request`. The second wheel on `Linux` and `FreeBSD` with each listed name: the encoders `h264_qsv`, `h264_vaapi` and `libx264`; the routes `software`, `cuda`, `vaapi`, `vdpau`, `h264_cuvid` and `h264_qsv`; `h264_va_skipped()` is empty. With no name and no node, `v4l2_request`, `pvr`, `IHD`, or a listed name when the effective user or group is not the real one, when `AT_SECURE` is set, or when `AT_SECURE` cannot be read: the encoder `libx264` and the routes `software`, `cuda` and `h264_cuvid`; `h264_va_skipped()` gives `h264_qsv` and `h264_vaapi`, and `vaapi`, `vdpau` and `h264_qsv`. On `Windows` with no name: the encoders `h264_qsv` and `libx264`, the routes `software`, `cuda`, `h264_cuvid` and `h264_qsv`, nothing skipped. `drm` is never a route. |
+| T-CERT-555 | 3 OS, a full run with one fake camera and fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The fake encode call takes 3 s; the camera session has a limit of 60 s. | The session starts with more than 58.5 s of its limit; the H.264 call comes after the end of the session; each H.264 row comes after each row of the camera in `checks`. |
+| T-CERT-556 | 3 OS, children (`capture_timing`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264_children.py`). A full run with no camera whose only encoder is the fake that hangs; a cancel 1 s after its child started. Also (`test_certify_h264.py`) the encode and the decode call after `Children.kill()`. | The encode row is `not-run` `cancelled`, and no child is left 2 s after the run returned. The calls after the kill start no child and give no answer, and a new child entry has `kill` set. |
+| T-CERT-557 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A limit of 1 s for the H.264 rows, and a fake stream test that waits. | The encode rows of the encoder keep their results; its three stream rows are `record-only` `timed-out`; the decode rows are `not-run` `codec-time-up`; the run returns within 4 s. |
+| T-CERT-558 | 3 OS [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `_record()` and `with_facts()` with the failures `crashed` (exit code 3), `OSError` and `wrong-output`. | `crashed` with the fact `exit_code` 3; `raised` with the fact `error` `OSError`; `wrong-output` with no fact; no `failure` or `exit_code` in the numbers. |
+| T-CERT-559 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). `search_streams()` with a fake window whose encoder gives at most a fixed count of frames a second (482 with 12 streams at 60 fps; a large count; 1; 482 with two streams lost; no stream; 65 with 3 streams at 30 fps; a large count with each stream late above 9 streams, and above 1 stream); `_warm_up()` with a fake encoder that holds 2, 16 and 40 frames. | 12 then 8 streams, 8 sustained; 16 at once; 0 after one window; the lost streams take no part again; 0 with no stream; 2 sustained after 2 windows; 12 then 9 streams, 9 sustained; 0 after `SEARCH_ROUNDS` windows. The warm-up gives `held` 2, 16 and 32 (`WARM_UP_MAX`). |
+| T-CERT-560 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A cancel while the fake encode call waits, after it gave the answer of one encoder. | That encoder keeps its encode and post-hoc rows; each other H.264 row is `not-run` `cancelled`. |
+| T-CERT-561 | 3 OS, fakes [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A full run with one fake camera whose gate checks pass, and a fake `Children` that raises `RuntimeError`. | Phase G runs before the H.264 rows. The camera row, the gate row and the `:units` row keep their results; each H.264 row is `not-run` `raised` with the fact `error` `RuntimeError`, and comes after the gate row; the record of checked models is written. |
+| T-CERT-562 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; the progress callable raises `KeyboardInterrupt` at a `system:h264-realtime` step. | The `KeyboardInterrupt` goes to the caller after phase G; `Children.kill()` was called; the work thread of the rows ends in 5 s; no decode call starts. |
+| T-CERT-563 | 3 OS, fakes (`alone`) [3.6.2 "the H.264 codec checks"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The same run; a cancel while the fake stream test runs. | The camera row, the gate row, the `:units` row and the summary item keep their results; the encode and post-hoc rows of the encoder that ended keep their results; each other H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; the record is written as for a run with no cancel: one `full` row of the model, with the result of its summary item and of each of its gate rows (2.5 [U Q1670, Q1675], [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)). |
+| T-CERT-564 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). A full run with no camera, fake lists with one encoder and one route that run, and `h264_va_skipped()` faked to give `h264_vaapi` and `vaapi`. | The plan lists the six rows of `h264_vaapi` and the two rows of `vaapi`, and its estimate has no second for them. Each of these rows is `not-run` `va-driver-not-known` with no fact; the fake product calls get only the encoder and the route that run. |
+| T-CERT-565 | 3 OS, fakes [3.6.2 "the VA driver rule"; [ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)] (`skellycam/tests/certify/test_certify_h264.py`). The second wheel of T-CERT-554 on `Linux` with no `LIBVA_DRIVER_NAME` and a fake device folder and sysfs: the nodes `i915`; `xe` and `amdgpu`; `radeon`; `i915` and `nouveau`; `i915` and `nvidia`; `i915` with a link that cannot be read; no node. Then `LIBVA_DRIVER_NAME` `iHD` with a `nouveau` node, and `v4l2_request` with an `i915` node. Then `_render_nodes()` on a fake folder, and `_kernel_driver()` with a fake device number and a fake `readlink` whose `/sys/class/drm` entry names another driver. Then `_h264_candidates("full")` with the real candidate calls and render nodes that change at each read. | Each node listed: the encoders `h264_qsv`, `h264_vaapi` and `libx264`, the routes `software`, `cuda`, `vaapi`, `h264_cuvid` and `h264_qsv`, and `vdpau` skipped. Each other case with no name: `vaapi`, `h264_vaapi` and `h264_qsv` skipped too. `iHD` with `nouveau`: as each node listed, with `vdpau` a route. `v4l2_request` with `i915`: all four skipped. `_render_nodes()` gives the numbers of the files `renderD128` to `renderD135` in order; `_kernel_driver()` gives the base name of the link `/sys/dev/char/<major>:<minor>/device/driver`, and a node that is not a character device raises `OSError`. `_h264_candidates` reads the nodes once, and each VA name is in one list only. `drm` is never a route. |
+| T-CERT-566 | 3 OS, fakes [2.5 [U Q1702, Q1670]; 3.6.2 "The end of the camera part"; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563 with the H.264 rows planned; the progress callable sets the cancel at the first step of the camera. | No H.264 check is called; each H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written. |
+| T-CERT-567 | 3 OS, fakes [2.5 [U Q1702, Q1670]; 3.6.2 "The end of the camera part"; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the cancel is set in `system:disk` (before the disk check), or in phase G (before phase G does its work). Also a quick run with the cancel set in phase G. | The step ran; no H.264 check is called; each H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written. In quick: `evidence.reasons` has `cancelled`, and no record is written. |
+| T-CERT-568 | 3 OS, fakes (`alone`) [2.5 [U Q1702, Q1670]; C 2.4; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563 with an abandon in place of the cancel; then with the cancel and the abandon both set while the fake stream test runs. | Each H.264 row that did not end is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; no record is written. |
+| T-CERT-569 | 3 OS, fakes [2.4, 9.3.1 rule 9 [U Q1672; P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)]; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-562 with a `wedged_out` set. | The `KeyboardInterrupt` goes to the caller after phase G; `Children.kill()` was called; no decode call starts; `wedged_out` is empty; no record is written. |
+| T-CERT-570 | 3 OS, fakes [2.4 [U Q1604, Q1672]; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-569; the `KeyboardInterrupt` comes at the step `system:disk` (before phase G), from phase G after it did its work and before it returns, or from `_usb_controller_items` or `_codec_items` (after phase G, before the end of the camera part, 3.6.2). | The `KeyboardInterrupt` goes to the caller; `wedged_out` holds the camera of the run. |
+| T-CERT-571 | 3 OS, stand-ins [2.4 [U Q1616, Q1672]; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The stand-in cameras of T-CERT-368 in a full run whose session ends clean with one `camera-wedged`, one `stalled` and one camera whose close did not end; a `KeyboardInterrupt` of the progress callable in the H.264 rows; then the same run with `abandon` set before the interrupt, and with `abandon` set at the kill step, between the two adds. Also a full run with no native camera and an OpenCV block of two cameras, one with the cleanup row `camera-wedged`, and the same interrupt. | `wedged_out` holds exactly the three cameras of a clean end (as T-CERT-368); with the abandon (also at the kill step) it holds each camera. In the OpenCV run it holds only the `camera-wedged` camera. |
+| T-CERT-572 | 3 OS, fakes [2.5, the guard; P [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the caller sets the cancel during `system:disk` and clears it again before the step ends. Also a quick run of the stand-ins of T-CERT-368 whose rows `opens` have no `reason` key (a `done` row that `session_host._well_formed` accepts). | The disk row is `not-run` `cancelled`; no record is written. The run with no `reason` returns its report and writes the record. |
+| T-CERT-573 | 3 OS, fakes [2.5 [U Q1670, Q1675]; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the cancel is set after the end of the camera part, as the H.264 rows start. | Each H.264 row is `not-run` `cancelled`; `evidence.reasons` has `cancelled`; the record has the row of the model with the item `pass`. |
+| T-CERT-574 | 3 OS, fakes [2.5 [U Q1670, Q1675]; 3.6.2; [ADR-7KYE](../decisions/entries/7KYE-decisions-of-the-user-on-a-cancel-and-an-interrupt-in-the-h264-rows-q1670-to-q1675.md)] (`skellycam/tests/certify/test_certify_h264.py`). The run of T-CERT-563; the H.264 rows set the cancel and then raise `RuntimeError`. | Each H.264 row is `not-run` `raised`; `evidence.reasons` has `cancelled`; the record has the row of the model with the item `pass`. |
+| T-CERT-575 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; U Q1674; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with no camera, a fake rate call that records its calls and a fake `open_quick_sync_encoder` that records its opens; `quick_sync_va_skipped()` gives true, then false. | True: each of the twelve rate rows is `not-run` `va-driver-not-known` with no `numbers`, no `facts` and no `module`, the report is valid, the rate call has no call and no encoder opens. False: one rate call for each case, and the rows of the on-time answer of T-CERT-176. |
+| T-CERT-576 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput", "The VA driver rule"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). The real `quick_sync_va_skipped()` with a fake system name, a fake `av.codecs_available` and a fake `va_rule()` that records its calls. | Windows with `mjpeg_qsv` and a rule that does not hold: false, no call of the rule. Linux with `mjpeg_qsv`: true for (false, false) and (false, true), false for (true, false). Linux and macOS with no `mjpeg_qsv`: false, no call of the rule. macOS with `mjpeg_qsv` and (false, false): true, as `h264_qsv`. |
+| T-CERT-577 | 3 OS, fakes [3.6.2 "Full, each system: the Quick Sync throughput"; [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md)] (`skellycam/tests/certify/test_certify_quick_sync.py`). A full run with one fake camera that passes each check, a fake rate call that records its calls, and a `quick_sync_va_skipped()` that raises `RuntimeError`. | The run gives its report; each of the twelve rate rows is `not-run` `raised` with the fact `error` `RuntimeError`; the rate call has no call; the item of the camera is `pass`. |
+| T-CERT-578 | 3 OS [9.3.1 rule 7.2; [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). A fresh interpreter runs `_recheck_child` and records `sys.modules` at `ready` and at the call of a fake factory. On Windows also with no factory: from `ready` on, `com.startup` and the open of the product source are stand-ins, and the process ends at that open, so it opens no camera. The test does not see a module that loads inside the real open. In the test process: the order of the config, `ready`, a stand-in of `media_foundation_process`, the factory and the answer. | At `ready` each module of the re-check is loaded, on Windows also the Media Foundation source and its modules; no module loads between `ready` and the factory call or the open; the order is the config, `ready`, the media layer, the factory, the answer. Mutations M26 and M33 fail this test. |
+| T-CERT-579 | 3 OS, a `spawn` child, fakes [9.3.1 rule 7.4; [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). A child whose loading takes 4 s, with a limit of the camera of 3 s. | `restored`, and no kill. Mutations M26 and M27 fail this test. |
+| T-CERT-580 | 3 OS, unit [9.3.1 rule 7.4; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The build of the config raises in the child target; then `_recheck_loop` gets that answer. | The one message is `not-restored`, the factory is not called, and there is one start. Mutation M30 fails this test. |
+| T-CERT-581 | 3 OS, unit [9.3.1 rule 9.2; [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)] (`skellycam/tests/certify/test_certify_ctrl_c.py`). The child target with a pipe that raises `BrokenPipeError` at each send. | The child sets the control back and closes the camera. Mutation M32 fails this test. |
+| T-CERT-582 | 3 OS, no camera, spawn children [9.3.2 rules 1 and 2; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` of a check whose part of skellycam ignores a cancel, with a stand-in of the session child. | It returns in 3 s. The main process is dead. The child lives, restores 1.5 s later and ends by itself. |
+| T-CERT-583 | 3 OS, no camera, spawn children [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The same in the part of another package. | It returns in 3 s, and no process of the tree is left. |
+| T-CERT-584 | 3 OS, no camera, spawn children [9.3.2 rule 3; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The backend dies in the part of skellycam. | The main process ends within 3 s, and its child restores. |
+| T-CERT-585 | 3 OS, unit [9.3.2 rule 2, 22.3 item 7; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_check()` with a check that never ends. | One `shutdown()`, no cancel and no `refresh()`. |
+| T-CERT-586 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `camera_close_seconds` in each part of a check. | Always `None`. |
+| T-CERT-587 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The caller of `bounded.in_child` is killed while its child sleeps. | The child still lives after 2 s, and it ends within `CHILD_GRACE_S` + 3 s. |
+| T-CERT-588 | 3 OS, no camera, spawn children [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `end_with_caller(1.0)` in a child that hangs; the targets of the phase G child and of the OpenCV probe child; a process with no parent. | The child ends 1 s to 4 s after the kill of its caller. The targets give 20 s and 14 s before they load their work. With no parent no thread starts. |
+| T-CERT-589 | 3 OS, fakes (`alone`) [9.3.2 rules 1, 4 and 6; [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md), [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The main process is killed (a) in an open of 9 s, (b) in the take, (c) when the camera process just started. | The session child ends within 3 s. (a), (b): the camera process ends by itself, and its close restored the camera. (c): the camera is not opened, or it is restored. No process of the check is left. |
+| T-CERT-590 | 3 OS, unit [9.3.2 rule 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `_watch_caller` with a dead caller and a manager with an open group. | It sets the kill flag, then it calls `os._exit(3)`. It makes no call of the manager. |
+| T-CERT-591 | 3 OS, no camera [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `delete_old_work_folders()` with an old marked folder, one that changed now and one with no marker; the same while a run holds `certify.lock`; no folder that is old enough; a file that does not go; one open file beside others; a junction or a symlink to another folder; `certify_checks.start()` with the wait set to 0 and passes that leave a folder never, two times and always. | Only the old marked folder goes, and none while the lock is held. With nothing to delete the pass does not take the lock. The marker stays when a file stays, and the next pass deletes the folder. The files beside an open file go. The target of the link stays. The server makes 1, 3 and 60 passes. |
+| T-CERT-592 | 3 OS, unit [9.3.2 rule 5, 10.8; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The OpenCV probe child whose send raises `BrokenPipeError` from a sweep row, a chosen row or a tick `alive` on. | The probe restores the exposure and closes the source one time. |
+| T-CERT-593 | 3 OS, no camera [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The end of the lifespan while a `refresh()` runs a long device list after a crash. | `asyncio.run()` returns in 3 s. |
+| T-CERT-594 | 3 OS, unit [9.3.2 rule 4, cap 9.1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The loop of a camera process before its open: with the kill flag set, and with a heartbeat of 0. | `source.open` is not called. |
+| T-CERT-595 | 3 OS, unit [9.3.2 rule 4, unix 4.10; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The kill flag that `session_in_child` makes, the two flags of `CheckJob.create`, the flags of `CameraStatus` and the heartbeat. | None has a lock (`get_lock`). |
+| T-CERT-596 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` and then `shutdown_all()` with a main process that stays alive after the kill. | Both return within 2 s in total, and the run is cleared. |
+| T-CERT-597 | 3 OS, unit [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The camera process of the OpenCV source, of Media Foundation and of a source factory; a take with no progress and one that saves; `end_with_caller` with `busy()`. | Only the OpenCV source gets the limit of 14 s. `busy()` is true only while the writer makes progress, and the process ends after it. |
+| T-CERT-599 | 3 OS, no camera, a spawn child [9.3.2 rules 2 and 6; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The app closes before the next `refresh()`: the check child crashed, ended with its result not read, or still runs. Then a new manager. Also: a `refresh()` that reaps a check that ended. | Only the crash keeps its record, with the last progress, and the new manager makes its report. The other two leave no record and no report. The `refresh()` removes the record before it waits for the process. |
+| T-CERT-600 | 3 OS, fakes [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A start check begins while the server deletes an old work folder. Then a run that holds the lock, and a cancel in the wait. | The start check runs its checks. The cancel ends the wait at once, the check is `not-run` `cancelled`, and the start check writes no record. |
+| T-CERT-601 | 3 OS, unit [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The read of the progress, the read of the result and the list of the children raise. `kill()` and `end()` with a child that ended by itself and one that lives. | The main process is killed and the run is cleared. The order is: the list, the main process, each child. |
+| T-CERT-602 | 3 OS, unit [9.3.2 rule 2, 22.3 item 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `refresh()` raises `SystemExit`, then `RuntimeError`. | The refresh loop makes the next pass. |
+| T-CERT-603 | 3 OS, fakes, real processes [9.3.2 rule 5, recorder 9; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A server dies hard in a take. Its two camera processes have the limit of the OpenCV source, set to 0.5 s, and the last heartbeat is 8 s old. | Each camera finishes its files with the same number of rows and `# end`, and its process ends. |
+| T-CERT-604 | 3 OS, no camera, a spawn child [22.5 items 2 and 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_start_check.py`). A start check whose part of `skellycam` is `not-run` `cameras-busy`; the other parts pass. | No `start-check.json` is written, and the start check is still needed. The lock is open, also after the next status read. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -5994,7 +7123,7 @@ differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also change
 
 - T-CERT-01: `total` counts no check with no code and counts `session:exit`; full: `risks` empty and the estimate
   from the built checks (Q610).
-- T-CERT-03: the schema id `skellycertify.report/1.11.0` (3.7; 1.7.0 before); the pipeline item of `group` `component` (3.6.10).
+- T-CERT-03: the schema id `skellycertify.report/1.12.0` (3.8; 1.11.0 and 1.7.0 before); the pipeline item of `group` `component` (3.6.10).
 - T-CERT-05 and T-CERT-70: replaced by T-CERT-94 (the name rule of 9.4).
 - T-CERT-07: each camera has the eleven quick checks of 3.6.2 (with `live-at-close`, [ADR-0Z6Q](../decisions/entries/0Z6Q-choices-of-the-certify-report-shape-build.md) item 15); the run has five checks; the pipeline item `pass`.
 - T-CERT-12 and T-CERT-73: the later checks are one `not-reached` row; a camera that fails at the open keeps
@@ -6149,11 +7278,12 @@ summary item); item 16 (the commit, the tree state and the schema 1.7.0 are writ
    product does not restore it (`camera_loop.py`, `close(restore=not self.failed ...)`). In quick,
    question 4 of ADR-X8XE replaces this rule when it is built (8.3).
 5. The session child keeps its parent handle before it clears the mark. A thread waits on the
-   caller. At the death of the caller, it sets the kill flag, closes the group within 15 s and ends.
+   caller. At the death of the caller, it sets the kill flag and ends (9.3.2 rule 4).
    The wait for an answer has a limit of 1 s in a loop. The caller stops the child in a `finally`,
    also after a `BaseException` from the progress callable (9.3).
-6. A time-out ends the main process of the child, waits up to 12 s, then kills the rest. A cancel, an
-   abandon and the end of the budget kill the tree. After a crash, the caller waits up to 12 s for the
+6. A time-out ends the main process of the child, waits up to `GRACE_S`, then kills the rest. The end of the
+   budget kills the tree. Since [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md) a cancel and an abandon wait for the next check, and the session closes its
+   cameras (9.3). After a crash, the caller waits up to `GRACE_S` for the
    camera processes that it saw (9.3). Each stop also finds the camera processes that the caller did not see,
    and treats them in the same way (9.3) [U Q1218].
 7. At a stop, the events already in the queue keep their results.
@@ -6179,7 +7309,9 @@ summary item); item 16 (the commit, the tree state and the schema 1.7.0 are writ
     Camera logs go to `logs` of the work folder (9.5).
 14. A camera with a step running at a stop is not opened again and gets `camera-not-restored`,
     because the product needs 5 s to declare a hang (8.3). Cost: no restore after a cancel during the
-    take. The coordinator chose it, and the user accepted it (question 6 of ADR-X8XE).
+    take. The coordinator chose it, and the user accepted it (question 6 of ADR-X8XE). Since [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md) a cancel
+    is held, so this cost applies only at the limit of the hold (9.3), and an OpenCV probe that ended by
+    itself after its halt takes the path of a probe that ended (10.8) [U CR34].
 15. An event from the session child that is not a valid result (`bad-output`: not a pair of a known kind and a
     value of its form, or an event that does not unpickle) is handled by the time-out rule of item 8 [U Q820,
     [ADR-CR85](../decisions/entries/CR85-decisions-of-the-user-on-the-certify-test-lane.md)].
@@ -6284,7 +7416,7 @@ section 14.
 ### 20.6 Public calls for freemocap [Q790, Q792]
 
 1. **`is_model_checked(device, *, os_key=None) -> bool`** [X 22] (Q790). `device` is `vvvv:pppp`. True when the
-   record of checked models (2.5) holds a row of this model for this system (OS key, backend, ABI), or when the
+   record of checked models (2.5) holds a row of this model for this system (platform, backend, ABI; 2.5), or when the
    known-systems file has a reviewed pass for it (2.5 "reviewed"). It reads the two files only. It opens no camera,
    activates no device, starts no child and loads no capture library. A damaged file counts as no row. It never
    raises for a file.
@@ -6301,6 +7433,12 @@ section 14.
    (open work). The close path of `CameraGroup` belongs to another lane today; the code waits for it.
 4. **The reason texts** (built). A host reads the text for the person of each reason code from the file
    `REASON_CODES.md` of the package folder, with no import of skellycam (3.8 item 3) [P].
+5. **`platform_key() -> str | None`** (built,
+   [ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)). The platform key of
+   2.5 (`host.os.key`, report-format 3.10) of this system, or `None`. The record of checked models and `host.os.key`
+   of the report use it, so freemocap can key its start check with the same value. On Linux it reads
+   `/etc/os-release`, or `/usr/lib/os-release` when that file is missing (`platform.freedesktop_os_release()`). It
+   reads no other file, and it opens no camera. It never raises: a part that cannot be read gives `None`.
 
 ### 20.7 The light data for `DARK_LUMA` [Q773, Q774]
 
@@ -6463,18 +7601,21 @@ example `modified-tree` in a source checkout, does not change the code.
    sets a `threading.Event`. The command gives that event to `certify()` as `cancel`. After `certify()` returns, the
    command sets the old handlers back.
 2. At the first Ctrl-C the command writes "Cancel: the run stops and puts the cameras back. Wait." The run then does
-   what a cancel does today (9.3, T-CERT-16). These are the facts of `skellycam/core/certify/run.py`:
-   - `_drive` reads the cancel at least one time each 0.2 s. It kills the session child with its process tree
-     (`_ChildSession.stop("kill")`, `kill_tree`). No new check starts. The running check and each later check are
-     `not-run` `cancelled`.
-   - A killed camera process does not restore its controls (9.3). Thus phase G (`_phase_g`, 8.3) makes a plain open
-     of each touched camera, at most 5 s each, in a new spawn child (`_recheck`). It reads the controls and sets back
-     each control that differs from its first "before" value. It does not open again a camera that was in its open
-     or in a step at the stop (`camera-not-restored`), or a wedged camera (`camera-wedged`). Each such camera gets the
-     cleanup row `release:<label>` and a notice.
+   what a cancel does today (9.3, T-CERT-16). These are the facts of `skellycam/core/certify/` (`run.py`, `session_host.py`, `phase_g.py`, `processes.py`):
+   - `_drive` reads the cancel at least one time each 0.2 s. It kills nothing: it lets the running check end and
+     answers the next `begin` with `False` [U CR29, [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)]. No new check starts. The check that ended keeps its
+     row; each check that did not end is `not-run` `cancelled`.
+   - The session then closes its camera group with the close of the product, which restores each camera. The end is
+     clean, so phase G (`_phase_g`, 8.3) opens no camera, and the close facts give the cleanup rows. When the hold
+     reaches its limit (23 s, 9.3) or the deadline has passed, the stop is `grace`; then phase G makes a plain open of each touched camera with
+     no step running, at most 5 s each, in a new spawn child (`_recheck`), and sets back each control that differs
+     from its first "before" value. It does not open again a camera that was in its open or in a step at the stop
+     (`camera-not-restored`), or a wedged camera (`camera-wedged`). Each such camera gets the cleanup row
+     `release:<label>` and a notice.
    - Certify deletes the work folder (9.5), does not read git (9.3) and puts `cancelled` in `evidence.reasons`. The
      record of checked models gets a row only by the rule of 2.5.
-   - The call returns in about 1 s plus 5 s for each touched camera (9.3).
+   - The call returns in a few seconds and the close of each camera; the worst case is 52.5 s + 29.5 s for each
+     camera (9.3).
 3. Each later Ctrl-C only sets the same event again. The command has no forced exit, because a forced exit skips
    phase G and can leave controls changed.
 4. The Ctrl-C of a console also goes to each process of that console (9.3) [NV on Linux and macOS: the terminal sends
@@ -6488,7 +7629,7 @@ example `modified-tree` in a source checkout, does not change the code.
    The fix was its own camera-safety lane (`dom/certify-ctrlc`), with a design review and mutation runs. It merged
    before the command [U Q1351].
 5. Another signal, for example `SIGTERM`, keeps its default action. The session child then sees that its caller
-   ended. It closes its camera group within 15 s, and the close restores each camera (2.1, `_watch_caller`).
+   ended. It sets the kill flag and ends, and each camera process restores its camera (9.3.2 rule 4).
 
 ### 21.6 A server on the same system has the cameras open
 
@@ -6555,14 +7696,263 @@ the order of the checks, the stop path or the restore. Its one effect on a camer
 Ctrl-C to the `cancel` that T-CERT-16 already tests. The fix of 21.5 item 4 changes the stop path of the session child
 and of the phase G child. It is a separate camera-safety lane, and this lane merges only after it [U Q1351].
 
-## 22. Not built, not verified, weak points
+## 22. The certify screens of the SkellyCam app [U Q1569, P]
+
+Status: proposed. Build 1 (22.1 to 22.5), Build 2 (22.6) and the server half of the reporting switch (22.7) are built. The original of
+the shared code (22.1) is a decision of the user
+([ADR-8YD2](../decisions/entries/8YD2-decisions-of-the-user-on-the-shared-packages.md) item 8), and so is the
+reporting switch (22.7, [ADR-H30H](../decisions/entries/H30H-decisions-of-the-user-on-the-certify-reporting-switch.md)).
+The other rules of this section are choices of the agent
+([ADR-728X](../decisions/entries/728X-choices-of-the-certify-ui-lane.md), [ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md) for 22.6, and
+[ADR-H3MQ](../decisions/entries/H3MQ-choices-of-the-spec-step-of-step-4-certify.md) for the values module and the
+tests of the folder). The tests are T-CERT-333, T-CERT-338 to T-CERT-354, T-CERT-371 to T-CERT-379 and T-CERT-411 to
+T-CERT-541 (section 17).
+
+The user decided: "We need a UI flow for Certifying SkellyCam when running standalone via the UI. Do not import
+fremocap, use a copy script to copy the process in." The SkellyCam app (the server and `skellycam-ui`) gets the
+certify button and the certify dialog of freemocap. The texts are in English only [U Q1559]. Later the user decided
+that SkellyCam holds the original of the shared code, and that FreeMoCap imports it (8YD2 item 8). The copy and its
+tool are gone.
+
+### 22.1 The original of the shared certify code [U 8YD2 item 8]
+
+1. SkellyCam holds the original of the certify server code `skellycam/certify_app/` and of the package
+   `@skellycam/certify` ([`shared-packages.md`](shared-packages.md) 5.4 and 5.5). FreeMoCap imports them at its
+   switch. No tool copies them: `tools/certify_copy.py` and `certify-copy.toml` are gone.
+2. A file of `skellycam/certify_app/` imports only a relative module, the standard library, `fastapi`, `pydantic`,
+   `httpx`, `psutil` or `skellycam`. `tools/tests/test_certify_app_boundary.py` checks this with `ast` (T-CERT-333).
+3. The folder gets the values of its host from `current()` (22.2).
+4. The tests of the folder are in `skellycam/tests/certify/`. Where a test of FreeMoCap used the values of FreeMoCap,
+   the moved test uses the values of a fake second app (shared-packages.md 5.5).
+5. The shared code and SkellyCam need no new Python package and no new npm package.
+
+### 22.2 The values of SkellyCam (`skellycam/certify_values.py`) [P]
+
+`certify_app()` returns the `CertifyApp` of the shared code (`INTERFACE_VERSION` 4). The module imports its heavy
+parts only inside its functions, because each process imports it, also the spawn child of a check.
+
+`current()` of `skellycam/certify_app/app.py` finds the values module of the host
+([ADR-H3MQ](../decisions/entries/H3MQ-choices-of-the-spec-step-of-step-4-certify.md) item 3):
+
+1. When the environment variable `SKELLYCAM_CERTIFY_VALUES` holds a module name, `current()` imports that module and
+   calls its `certify_app()`. FreeMoCap sets it to `freemocap.certify_values`. A spawn child of a check gets the
+   environment of its parent, so it gets the same values.
+2. Else (no variable, or an empty value) `current()` imports `<root>.certify_values`, with the root package of its own
+   module name: in SkellyCam, `skellycam.certify_values`.
+3. When the module does not import, `current()` raises. It does not fall back to `<root>.certify_values`, and the next
+   call tries the import again.
+4. `current()` reads the variable only at its first use in a process. `configure()` replaces the values, for a test.
+
+| Field | Value |
+|---|---|
+| `name`, `display_name` | `"skellycam"`, `"SkellyCam"` |
+| `data_folder` | `get_default_skellycam_base_folder_path()`, through the module function `_data_folder`. The shared code writes in `<base>/certify/`. `camera_checks.json` stays in `<base>` (2.5). |
+| `app_block` | `{"name": "skellycam", "version": ..., "commit": ...}` from `run._version()` and `build_values(BUILD_INFO)` |
+| `host_block` | `run._host()`, read one time for the process |
+| `versions` | `{"skellycam": run._version()}` |
+| `own_identity` | The package block of the report of `run.py`, made from `build_values`, `evidence_reasons` and `_version`. It is equal to `_report(...)["package"]` (T-CERT-348). `run.py` does not change. |
+| `interrupted_media` | No media. A run of SkellyCam writes nothing in `test_media_dir`. |
+| `own_reason_texts` | The texts of `skellycam/REASON_CODES.md` |
+| `exception_text` | `"The check stopped with an error."` |
+| `stores` | No other store |
+| `relay_url`, `relay_url_env_var`, `relay_repository` | `relay_url`: the text of the git-ignored file `skellycam/certify_relay_url.txt` (`RELAY_URL_FILE`) with no white space around it, read by `_relay_url_from_file`, or `""` when the file is missing (22.7); the repository of freemocap; the variable `SKELLYCAM_CERTIFY_RELAY_URL` |
+| `has_checks` | Always true. A plan enumerates the cameras in a child, and the shared code reads `has_checks` each 5 s. |
+| `jobs` | `quick`: `run_start_check` with one package run of `skellycam.certify` (`recording_folder` `<base>/certify`, `keep_report` true, `cameras` true). It gives `only_cameras` to `run_start_check`, and `cameras` of the start route to `skellycam.certify` [U Q1629] (22.4 item 5); with `only_cameras` false, `[]` becomes `None` [U Q1642]. Each job makes one new `wedged_out` set and gives it to `skellycam.certify` and to the `PackageRun` [U Q1628], so `cameras_checked` gets the wedged cameras (22.6 item 6). `full`: the same with `run_full_check`, with no `cameras`. |
+| `plans` | `(skellycam.certify_plan(level, cameras=cameras or None),)`: the estimate is for the cameras of the start; `[]` gives each camera [U Q1629, Q1642] |
+| `manager`, `holds` | From `skellycam/api/certify_checks.py` (22.3) |
+| `hung_cameras` | `hung_camera_ids` of the camera group manager |
+| `wedged_cameras` | `{camera_id: (name, code)}` of `wedged_camera_ids()` (host-api.md 6a) [U Q1628]. The name is the one of that function. |
+| `log_queue` | The websocket log queue, or `None` when it does not exist |
+| `reviewed_rows` | None |
+| `lock_on_new_platform` | `True`, the default [U Q1597] (22.5 item 2) |
+| `lock_condition` | False only when a Detect of this server found no camera: true before the first Detect, while a Detect runs, and while `detected_cameras` is not empty [P] (22.5 item 2) |
+| `gated_kinds` | The default: `cameras`, `realtime` and `posthoc` (22.5 item 3) |
+| `platform_key` | `skellycam.platform_key()`, read one time for the process |
+| `on_crash` | `None` |
+| `unchecked_cameras` | `unchecked_models()` of the camera group manager (host-api.md 6b) (22.6) |
+| `cameras_checked` | The hook of 22.6 item 6 |
+
+### 22.3 The server [P]
+
+1. `SKELLYCAM_ROUTERS` gets the two routers of the shared code. The routes are under `/skellycam/certify/`.
+2. The SkellyCam app mounts `camera_router` with the dependency `camera_starts_admitted` of the shared code. So an apply, a
+   record start and a Detect get 409 `quick-check-running` while a check runs. The dependency is on the mount of the
+   SkellyCam app only. `camera_router` itself has no dependency, so the mount of freemocap does not change.
+3. `skellycam/api/certify_checks.py` holds the check manager of the server, a subclass of the `CheckManager` of the
+   shared code. It changes only the hold texts [U Q1607]: an open group is "the live view (press Close all cameras to turn
+   it off)", a group that records is "a recording (press Stop Recording first)". They name the labels of the
+   SkellyCam UI, so the person knows how to clear the hold.
+4. `holds()` gives one hold for each open group (`cameras`, or `recording` during a take), the hold `detect` while
+   a Detect runs, and each claim of the check manager that is not listed yet.
+5. The lifespan makes the check manager only when the app has a worker registry. It starts the outbox retry of the
+   relay and a refresh loop. The loop calls `refresh()` each 0.5 s, in a daemon thread (9.3.2 rule 2). When `refresh()` raises, the loop logs the error
+   and goes on. It does not set the kill flag: a fault of the certify status must not stop the camera app.
+6. The `app_state` message of the websocket holds `certification`: the shared state of the check manager, or `null`
+   before the first status read and when the server has no check manager. Each change sends a new snapshot. When the
+   read of the state raises, `certification` is `null` and the error is logged one time. The camera state of the same
+   message still goes out.
+7. `end_check()` calls `shutdown()` of the check manager, which kills the check (9.3.2) [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. It makes no cancel and
+   does not wait for the cameras (9.3.2 rule 2). While the kill
+   runs, the admission refuses a camera start. The lifespan end and `/shutdown` call `end_check()` before they close
+   the camera groups and before they set the kill flag. `end_check()` never raises: it logs an error of each step, so
+   the camera close always runs.
+8. The PyInstaller spec gets the hidden import `skellycam.certify_values`, because `current()` imports it by name.
+   It collects `skellycam/certify_relay_url.txt` as data only when the file exists (22.7).
+
+### 22.4 The UI [P]
+
+1. `skellycam-ui/src/components/certification/certify-app-values.tsx` gives the values of the provider of the shared code:
+   the app name `SkellyCam`, the package `skellycam`, the HTTP base `/skellycam` of the server, the server key, the
+   connection, and `certification` from the store.
+2. The connection slice stores `certification` from each `app_state` snapshot. A new snapshot replaces it. A snapshot
+   with no field gives `null`. A disconnect clears it (the workspace rule: the UI state comes only from the current
+   server observations).
+3. `AppContent.tsx` mounts the provider and the `CertificationDialog` of the shared code. While the app is locked, the rest
+   of the app is `inert`.
+4. `MainTabPanel.tsx` shows the `CertificationButton` of the shared code after the "Cameras / Video playback" control.
+   While certify is off, the button renders nothing (22.7 item 9) [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md).
+5. **"Run quick checks" checks only the unchecked models** [U Q1629]. `StartCheckSection.tsx` of the shared code sends
+   `cameras`: the labels of `plan.unchecked` (one camera of each model), read one time for each connection; none while
+   the plan is not read, which checks each camera. With no unchecked model it sends `[]`; the quick job and the plan
+   then check each camera, as before the gate, so the start check record has a row of the cameras and the full
+   benchmark is not refused [U Q1642]. The gate (2.5.1) catches a model that the plan did not list, for example a
+   camera plugged in after the plan. "Check all cameras again" sends no labels and checks each camera.
+6. **The pop-up of an unchecked model** [P, [ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md)]. `skellycam-ui/src/components/certification/UncheckedCameraPrompt.tsx`
+   mounts the `UncheckedCameraDialog` of the shared code for each 409 `camera-unchecked` of a camera turn-on, with a new key
+   for each refusal. `AppContent.tsx` mounts it inside the provider of the shared code and outside the part that the lock
+   makes `inert`. The apply thunk keeps the models of the refusal in its error (code `camera-unchecked`). It announces
+   the refusal only when the request is still current: no close and no lost server came since it was sent. The
+   answer "Not now" or the end of "Check now" sends a new Connect of each selected camera with the current settings
+   and the "Not now" models (`unchecked`, `not_now_models`), never a saved body, as FreeMoCap does [U Q1638]. A group
+   with no spare place then closes and opens each camera, and the line "No spare camera place" shows. The error line
+   shows the `message` of a refusal with an object detail, also for the other refusals of the certify screens
+   [U Q1640].
+
+### 22.5 Build 1: the live view, the lock and the records [P]
+
+1. **Run while the live view is on** [U Q1598, Q1602]. The app does not close and open the cameras around a check.
+   The shared start refuses a check while a hold exists: 409 `pipelines-running`, with the words "the live view
+   (press Close all cameras to turn it off). Stop it first." The dialog shows the refusal. Run keeps its label and
+   stays enabled. During a recording the hold is "a recording (press Stop Recording first)". This refusal also
+   protects the cameras: certify sees only a camera group of its own process, and the check runs in a spawn child.
+   The refusal stays: the person stops the live view and then runs the check (Q1602).
+2. **The lock** [U Q1597]. The user decided: "no, lock on an unseen platform as well". `lock_on_new_platform` is
+   `True`. The lock applies only while certify is on (22.7 item 9) [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md). On a platform with no record and no
+   reviewed row, the dialog is required and the rest of the app is
+   `inert`. A Connect gets 409 `start-check-required`. A Detect is admitted. A start check that ends other than by a
+   cancel opens the app; its record, if it makes one (item 4), keeps it open at the next start. The lock condition [P]: the app does not lock
+   when a Detect of this server found no camera. The shared code reads the condition only at a status read (each 5 s), so
+   the condition is true before the first Detect and while a Detect runs. A condition that waited for a found camera
+   would admit a Connect in the seconds after the first Detect.
+3. **The gate before the first status read** [P]. `gated_kinds` is the default. Until the first good status read, a
+   Connect gets 409 `start-check-required` with "SkellyCam is still starting; try again in a moment." The refresh
+   loop makes the first read about 0.5 s after the start. While the read raises, the refusal stays (23.3).
+4. **The records** [U Q1575 to Q1583]. One record at the end of each run, only when no row is `cancelled`. A crash of the check
+   child counts as finished and is recorded, and its report goes into the hand-in list. The shared code does this.
+   A row `cameras-busy` also makes no record [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]:
+   another certify run held `certify.lock` (9.5), and no camera was checked. The next start asks again. The app opens
+   for this session as after each run with no cancel (item 2), so the person is not asked in a loop.
+5. **An unknown platform key** [U Q1575 to Q1583]. The shared code stores the key `null` and compares `null` with `null`. So the app
+   does not lock at each start.
+
+### 22.6 Build 2: the pop-up, the gate and "Not now" [U Q1579, Q1580, Q1628, Q1629, Q1637 to Q1642; P]
+
+SkellyCam builds no pop-up of its own. The user decided (Q1599): "no, wait for freemocap to build the pop-up". The
+shared pop-up is in the shared code since FreeMoCap `4b566483` (`UncheckedCameraDialog.tsx`, `INTERFACE_VERSION` 3). The rules
+of the gate are in 2.5.1. The user decided to turn on the gate in the SkellyCam app (Q1628): the switch (2.5.1 item
+1), `wedged_out` of each job (22.2 `jobs`), `wedged_camera_ids()` (22.2 `wedged_cameras`), the two hooks (22.2) and
+the pop-up (22.4 item 6). The choices of the lane are in [ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md). These rules apply:
+
+1. The screen asks the server by the turn-on itself: the 409 `camera-unchecked` names the models, and the screen then
+   shows the pop-up [U Q1641].
+2. The server refuses to turn on an unchecked camera, unless the request says "not now" (2.5.1 item 5) [U Q1641].
+3. "Not now" lasts until the server restarts. The server keeps it, not the screen.
+4. The gate acts only in the SkellyCam app. freemocap mounts the same `camera_router`, so the gate is off unless the
+   app turns it on.
+5. A tick request that gets the 409 `camera-unchecked` does not go again by itself: the refused cameras stay ticked
+   and closed, and the pop-up asks [U Q1637]. The other cameras of the request go again (camera-requests.md 1.8) [P].
+6. **The hook `cameras_checked`** [P]. It holds first, then calls `refresh_checked()`: a fault of the mark does not
+   lose the hold. It holds the IDs that certify gave (`wedged_ids`); with none, each camera of the wedged labels by
+   rule (a) (`camera_ids_for_labels`); after a stop that is not clean also each camera of the selected models, also when
+   certify had put back the settings of the cameras before the stop [U Q1682, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] (`None`:
+   each camera, also after a crash of "Check all cameras again" or of the full benchmark [U Q1639]). `[]` is each
+   camera too, because "Run quick checks" with no unchecked model checks each camera (22.4 item 5) [U Q1642]. Only a
+   run of `cameras_only` ("Check now") with `[]` opened no camera and holds none extra; with no `run`, the hook takes
+   `[]` as each camera. The shared code runs it in the thread of the refresh, while `run` is still set, so the admission
+   refuses each apply and Detect until the hold is in place.
+
+### 22.7 The reporting switch [U H30H]
+
+The user decided one switch for the reports of both apps. It is off by default
+([ADR-H30H](../decisions/entries/H30H-decisions-of-the-user-on-the-certify-reporting-switch.md), FreeMoCap ADR-3H7Y).
+Items 1 to 5 and 7 to 9 are built. Item 6 is the work of the UI half of step 4 of
+[`shared-packages.md`](shared-packages.md).
+
+1. **The rule.** Reporting is on when `relay.relay_url()` is not empty (`relay.reporting_enabled()`). `relay_url()`
+   takes the environment variable `SKELLYCAM_CERTIFY_RELAY_URL` when it is set; an empty value is off. Else it takes
+   `relay_url` of the values (22.2): the address in the git-ignored file `skellycam/certify_relay_url.txt`, or `""`
+   when the file is missing or empty. The file holds only the address.
+2. **The file.** `.gitignore` ignores it. No tracked file holds the address. A developer writes the file on a machine
+   where reporting must be on. The installer build of CI writes it from the repository variable `CERTIFY_RELAY_URL`
+   when that variable is set; with no variable, the build has no file and reporting is off. The address is not a
+   secret: each installer holds it.
+3. **The server.** While reporting is off, each route under `/certify/hand_in` (the list, the file, send, opened and
+   not sent), both routes of the full benchmark (`GET /certify/full_benchmark/plan`, `POST /certify/full_benchmark`)
+   and the start of the start check (`POST /certify/start_check`, item 9) answer 409 with the detail `{"code": "reporting-off", "message": ..., "detail": ...}`
+   (`certify_router.reporting_required`). The outbox retry at the start sends nothing, because it has no address.
+4. **What stays.** The plan of the start check (`GET /certify/start_check/plan`), the cancel and the quick check of a
+   GPU option of FreeMoCap do not change. The start of the start check and "Check now" of a new camera model change
+   (item 9).
+5. **The state.** `CertifyState.reporting_enabled` in the `certification` object of `app_state` (22.3 item 6) is
+   `reporting_enabled()` at each snapshot. Its default is `false`.
+6. **The UI** shows no full benchmark, no Submit, no "save and issue form" and no offer of the pending reports while
+   `reporting_enabled` is false ([`shared-packages.md`](shared-packages.md) 5.4). The SkellyCam app gives no section
+   before the start check (the app value `beforeStartCheck` of the dialog); FreeMoCap gives "Model files" there
+   (FreeMoCap ADR-F46B).
+7. **Not covered.** The command `skellycam certify` (21) and `skellycam.certify("full")` do not read the switch. A
+   report has no field for it.
+8. **The tests.** `skellycam/tests/conftest.py` sets `SKELLYCAM_CERTIFY_RELAY_URL` to empty for each test, so that no
+   test reaches the relay. A test that needs reporting on sets the variable to `http://127.0.0.1:9`, where no server
+   answers. A test that needs the lock or the gate of 2.5.1 also sets a relay address (item 9).
+9. **No relay address means certify is off** [ADR-P1MS](../decisions/entries/P1MS-no-relay-address-means-certify-off.md). With no relay address (item 1), certify is off. This is
+   one switch: `reporting_enabled()`.
+   - `start_check_needed()` without `full` returns `False` while certify is off. Thus `start_required` is false, and
+     the start check never locks the cameras, the real-time processing or the post-hoc processing. With an address,
+     the rules of 22.5 item 2 do not change. `start_check_needed(full=True)`, the gate of the full benchmark, does not
+     read the switch.
+   - The SkellyCam app keeps `ask_unchecked` `False` while certify is off (2.5.1 item 1). FreeMoCap sets its own.
+   - `POST /certify/start_check` answers 409 `reporting-off` while certify is off, as the routes of the full benchmark
+     do (`certify_router.reporting_required`). "Check now" (`only_cameras`) uses the same route, so it is refused too.
+     The command line (21) and the Python `certify()` do not change (item 7).
+   - `CertificationButton` of `@skellycam/certify` renders nothing while `reportingOn(certification)` is false, also
+     before the first state arrives ([`shared-packages.md`](shared-packages.md) 5.4).
+
+### 22.8 Build plan
+
+The lane `dom/certify-ui`. The commits:
+
+1. This section, the renumbered section 23, AGENTS.md and the two entries.
+2. The failing tests of the copy tool, then `tools/certify_copy.py`.
+3. The failing tests of 22.2 to 22.4.
+4. The pull of the FreeMoCap commit that loosens the type of the kill flag of the copy, by itself, and the `exclude`
+   of `kit.toml`.
+5. `skellycam/certify_values.py`, `skellycam/api/certify_checks.py` and the server changes of 22.3.
+6. The UI changes of 22.4.
+
+A check of the lane needs no camera. No test calls the real `skellycam.certify` or opens a camera, and no test sends a
+request to the relay.
+
+## 23. Not built, not verified, weak points
 
 This section holds open work that moved from [`decisions/open-work.md`](../decisions/open-work.md) by rule 3 of
 [ADR-YJB5](../decisions/entries/YJB5-decisions-of-the-user-of-2026-12-09-q1464-to-q1467-and-q1472-to-q1474.md).
-Each item is word for word.
+Each item is word for word. An item that names another source came from that source.
 
-### 22.1 Not built
+### 23.1 Not built
 
+- The sign-off checks (3.6.4), when they are built: they must not take a pass from a record row whose run
+  reported `cancelled` (a cancel in the H.264 rows writes the record, 2.5 [U Q1670]), unless the user decides
+  otherwise. The user leaves this decision until the sign-off is built [U Q1683, [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)] [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md).
 - Q941 ([ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md) item 13), low priority:
   measure the wait of quick for the hash set (3.6.1), then remove it.
 - Q776 ([ADR-N6X6](../decisions/entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 4):
@@ -6576,19 +7966,138 @@ Each item is word for word.
 - `long_take` (spec 2.4, 3.6.11; U Q618, Q627): `certify()` and `certify_plan()` do not take it, and no code makes
   `group:take-300:*`. The code is behind the spec; 2.4 does not mark it not built (2026-12-08). This list marks it.
 - After 2.0.0 pre: the native control tests of `full` (5.4).
+- The marks of the detection on Linux and macOS (`mark_devices` runs only on Windows), so the gate of 2.5.1 refuses
+  no camera there.
+- One stop mechanism for certify (CR8 of the user: a later lane of its own). Until then the hold of the close (9.3,
+  N3) and the hold of a window (5.4.1, the caller) stay two cases of `_drive`. One mechanism must keep each of these
+  ([ADR-B2R0](../decisions/entries/B2R0-choices-of-the-move-of-the-certify-auto-focus-step-and-no-one-stop-mechanism.md)
+  item 7): the caller opens a window when it answers `True` to `begin("<label>:auto-off:af")`, before the answer
+  leaves (5.4.1 the caller, item 1); the limit of a window starts at the cause, and the limit of the close starts at
+  `closing` (9.3); a held stop of a window becomes a hold of the close at `closing`, with a new start time (item 4 (b)).
+- The certify test lane ([ADR-ZRA6](../decisions/entries/ZRA6-choices-of-the-certify-test-lane.md)). Q821, for the
+  self-check lane (Q48), test first: the product key `rate_luma_mean` (3.5.15 P5), and why certify gets no
+  diagnostics dict of a camera that fails its start-up rate check; then T-CERT-09 (a strict `xfail`) passes. The run
+  parts of T-CERT-23 (Auto checks of `full`) and T-CERT-121 (`details.cameras`) wait for that code. T-CERT-32 runs on
+  Windows only until phase 7 (Q777). The frozen case of T-CERT-18 waits for T-CERT-90 on a real build (ZRA6 item 14).
+- Camera names of 9.4
+  ([ADR-4P4M](../decisions/entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
+  [ADR-51AH](../decisions/entries/51AH-choices-of-the-camera-name-filter-lane.md)): the record-only check
+  `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
+  T-CERT-146 needs the contract file in the tests.
+- 3.10 item 5: the `codec` item of Quick Sync (it needs `host.gpus`).
+- The H.264 codec checks of 3.6.2 ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)):
+  a `codec` item and the GPU model of a row (both need `host.gpus`); B-frames in the long-GOP mode and in the clip;
+  the decode in the page of the app (`player-legacy-decode`); the V4L2 M2M encoder and decoder (`h264_v4l2m2m`, for
+  example on a Raspberry Pi), and each encoder or decoder of the wheel that is not on the lists of 3.6.2
+  (`h264_vulkan`, `h264_rkmpp`, `h264_mediacodec`): the open of V4L2 M2M opens each `/dev/video*` node, cameras too
+  [@ffmpegV4l2M2m], and no one has shown the others safe. A V4L2 M2M row needs a device path of a codec node that the
+  run checks is not a camera. Also, off Windows, the VA names in the cases where the VA driver rule of 3.6.2 does
+  not hold: a machine with render nodes of two drivers (for example `i915` and `nvidia`) and no
+  `LIBVA_DRIVER_NAME`; a render node of a kernel driver that is not on the list (for example `nouveau`, `nvidia` or
+  a driver of an ARM board); `vdpau` with no listed name; a process in secure mode. In the same cases the Quick
+  Sync rate rows (`mjpeg_qsv`) are `not-run` `va-driver-not-known`.
 
-### 22.2 Not verified
+### 23.2 Not verified
 
+- T-CERT-256 [sigint] on macOS. On the macOS runner the pull fake of the `opencv` case gave `opencv-rate:auto`
+  `rate-low` at 12.83 fps: a timed wait there wakes late, and the change of the fake reader (Q1657) does not help a
+  read that waits for the late thread. The fake cannot run at 10 fps (Q1657): a 10 fps mode is below the floor of
+  30 fps (U11). It waits for an answer of the user and a macOS CI run
+  ([ADR-KK62](../decisions/entries/KK62-choices-of-the-macos-fake-delivery-lane.md)).
 - T-CERT-218 on macOS is not verified (the macOS jobs run only on a PR (`test.yml`) or by hand).
+- The VA driver rule of the Quick Sync rate rows (3.6.2) off Windows. That the Linux x86_64 wheel of PyAV 19.0.2 lists
+  `mjpeg_qsv` and that the macOS wheels list no QSV name come from a string search of the wheels, not from a run
+  [ADR-5S2D](../decisions/entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md). Whether the
+  FFmpeg of the Linux wheel has `CONFIG_VAAPI` is not known. A `full` report of Linux and of macOS gives the rows.
+- The collect of an ended child (2.1.1) on Linux and macOS, until a CI run of T-CERT-305 to T-CERT-310. The place of
+  the lookup there rests on the [NV] sentence of 9.3 about the new parent of an orphan.
+- **Linux CI** ([ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)). Not
+  verified until a CI run [NV]: the collect of `specs/certify.md` 2.1.1 (23.2 there), one browser worker, the test
+  fixes of 58a1ecea7.
+- The platform key of 2.5 (`camera_checks.current_platform`) on Linux and macOS: the `ID` and `VERSION_ID` of
+  `/etc/os-release`, the major version of `platform.mac_ver()`, and `platform.machine()` of a Python under Rosetta 2
+  or under the x64 emulation of Windows on Arm, until `host.os.key` of a certify report of that system gives it
+  ([ADR-99EA](../decisions/entries/99EA-a-model-is-unchecked-again-only-on-a-new-platform.md)).
+- The certify screens of the SkellyCam app (22): the hidden import `skellycam.certify_values` in a built installer;
+  the answer of the relay to a report of the app `skellycam`.
+- The relay address file in a built installer (22.7 item 2): no installer build with the repository variable
+  `CERTIFY_RELAY_URL` has run.
+- The gate of 2.5.1 on Linux and macOS when their native detection marks cameras; the order of the devices of the
+  server detection and of the certify child, which gives the labels of `unchecked_models()` (host-api.md 6b)
+  ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)).
+- 3.10 items 2 and 3 on Windows and macOS: the architecture of the CPU (`native_machine`), the device tree of Windows and the IOKit
+  registry of macOS have tests with fakes only. No run on a real Windows or Mac computer checked them.
+- **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): Windows Server
+  `os.label` `Windows 2025Server 24H2` [NV].
+- The H.264 codec checks of 3.6.2 on each system other than the development machine, until a full report of
+  that system gives their rows: AMD AMF, VideoToolbox on Intel and on Apple silicon, Vulkan, NVENC on
+  Linux, VA-API and Quick Sync on Intel and AMD Linux machines (the render nodes or a listed `LIBVA_DRIVER_NAME`),
+  VDPAU with a listed name, that `getauxval` gives `AT_SECURE` on each Linux C library, the option names of each row of the table that has [NV], and the GPU that a route of the
+  OS picks. Also: that the routes of 3.6.2 whose safety comes from their API open no video node; the `held` of a
+  stream child against the `held` of a live take; the decode and long-GOP numbers with camera footage; and whether
+  the server of the player decodes its streams in one thread
+  ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)).
 
-### 22.3 Weak points
+### 23.3 Weak points
+
+- **T-CERT-556 can count a child of an earlier step as the encode child** [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md). The cancel thread waits for any new
+  descendant of the run; it does not wait for the pid of the encode child. A later fix waits for that pid.
+- **No test of the order of the OpenCV cleanup rows and the flag `restored`** [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md). A build that sets the flag
+  before `state.cleanup += block_cleanup` and raises between them passes each test today.
+- **Request to FreeMoCap: a crashed "Check now" writes a start check record.** `recover()` of the copied
+  `crash_record.py` calls `record_finished` for each crashed quick run with no pair, also a run with `only_cameras`.
+  A finished "Check now" writes no record (`run_start_check`). SkellyCam does not edit the copy.
+- **The certify screens of the SkellyCam app (22).** The holds see only the groups of this server: a camera
+  that another app or another server has open is not a hold, and the check opens it too. A cancelled Detect whose
+  thread still runs after the lock is free is not a hold. On Linux and macOS the quick check of the server has no
+  camera row that passes, so the full benchmark stays refused there (the shared rule of the copy). While the status
+  read of the copy raises, a Connect gets 409 "still starting" with no lock dialog, because `certification` is `null`
+  (the shared rule of the copy). On a platform with no record, the app locks at each start until the first Detect,
+  also on a system with no camera; there the lock ends at the first status read after that Detect (at most 5 s).
+- **The gate of 2.5.1 and the held cameras** ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)). A replug during a check, before `hold_hung`, is lost: a healthy
+  camera that was replugged then stays held until a second replug. A host that does not feed `device_changed`
+  ends a hold only at a Detect while the camera is unplugged, or at a restart (host-api.md 6b). Each apply with the
+  switch on reads the record and the evidence file (two small JSON files) on the event loop (`refresh_checked`).
+  A detection child that the kill of 2.4 [U Q1621] cannot end goes on after the run, as a process of the caller;
+  certify holds its camera and returns within 6 s (the kill and `DRAIN_S`). A healthy camera that the child read at the kill
+  stays held until a replug or a restart.
+- **The gate in the SkellyCam app (22.6)** [[ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md)]. After a check child crashed, the hook runs the device
+  list of `camera_ids_for_labels` (a child with a limit of 20 s on Windows) before the run ends.
+  The hook calls `hold_hung` in the thread of the refresh, while a device notification
+  can call `_release` on the event loop: both change `hung_camera_ids` in place, and a removal that comes during the
+  hold can be lost, so that camera stays held until the next replug.
+- **A refused tick goes again with the next tick** (22.6 item 5) [U Q1637]. A camera C of an unchecked model stays
+  ticked after the 409. When the person then ticks a camera D and the group has no spare place, the thunk sends a
+  Connect of each ticked camera, C too (`cameras-thunks.ts`). The gate refuses the whole request, so each camera stays
+  closed until the person answers the pop-up. This is safe and does not loop.
 
 - **T-CERT-218.** Low review points: on Linux and macOS, assert the close count and that the kept process still runs
-  at the return; `_kill` in `run.py` catches only `NoSuchProcess`.
+  at the return; `_kill` in `processes.py` catches only `NoSuchProcess`.
 - Fixed waits, not checked under load (n4 lane): `test_certify.py` near lines 909 and 935,
   `test_certify_opencv_rate.py` near line 505 (`skellycam/tests/certify/`).
+- **The older waits with `join`.** `_ChildSession.finish()` and `_ChildProbe.finish()` call `join(EXIT_LIMIT_S)`, and
+  `bounded.in_child` calls `join(DEFAULT_LIMIT_S)`. On POSIX such a call has no limit when the sentinel shows the end and
+  the exit of the child then hangs in a driver
+  (2.1.1 rule 3, [ADR-X9DC](../decisions/entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)). The exit
+  of the caller has the same weak point on each system: `multiprocessing` then joins each child that is left, with no
+  limit. The session child and the phase G child are not daemons, so they get no `terminate` before that join.
 - **Camera names of 9.4.** Low review findings: lines 213 and 220 of
   `skellycam/tests/certify/test_certify_names.py` still say "awaiting the owner" (ADR-4P4M decided it);
   `known_cameras()` caches `{}` after a read error until the process ends.
 - **Git in a source checkout and the tree rule** (spec 3.5.16). Code: `git` as a resolved path on Windows (L1); `_call`
   can leak its first temporary file (L5); four flags have only the exact-argument test (T-CERT-198, 208).
+- **The auto focus step (5.4.1) against the contract.** Source: the points for the audit of Q1460 in
+  [ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md). The audit of Q1460 did not
+  examine them.
+  - A camera with no auto focus gets two `not-run` rows. C 5.8 rule 1 asks for no row. But the plan cannot know the
+    focus before the open, and `total` must be exact (ADR-ZP56).
+  - `control:autofocus` is `pass` when it measured [U Q1422]. C 5.1 has `record-only` for such a result.
+  - C 5.6 item 5 says that the check puts back each thing that it changed. A kill of the process tree, a hang or a
+    failed restore can leave auto focus off. The notice `camera-focus-off` tells the person, when there is a report.
+- **The kill of a hung detection waits behind the system rows of the new checks (3.10).** When the detection hit
+  its limit with no stop, the run goes on to `_jpeg_encode_rate` (about 4 s in quick, 16 s in full) and the row
+  `system:recording-space`, and kills the hung detection only at the end of the run. 2.4 allows this ("at the end of
+  the run"). The wait loop of `run._jpeg_encode_rate` has no deadline check of its own.
+- **The `log` fact of the session child (3.5.11, 3.10 item 9).** `session_host.FACTS` accepts a `log` fact only
+  with a list of `str`. The pinned skellylogs has no `LogWindow`, so no test checks the type that
+  `LogWindow.lines()` gives. Check it when the skellylogs pin moves: another type makes the fact `bad-output`.

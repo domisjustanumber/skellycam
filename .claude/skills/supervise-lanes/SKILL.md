@@ -35,9 +35,9 @@ and worktrees. This skill adds the rules of this repository.
 
 ## Test runs
 
-- A test run uses the smallest set of tests that covers the change. The quick Python set (no timed marker) can run
-  beside two other such runs. Timed tests and the full run take the test lock of the machine alone (ADR-S1RR
-  rule 5). Thus timed tests run in one lane at a time (Q750,
+- A test run uses the smallest set of tests that covers the change. A Python run with no timed marker can run
+  beside two other such runs. Both phases of the quick set, timed tests and the full run take the test lock of
+  the machine alone (ADR-S1RR rule 5, ADR-QEB4). Thus timed tests run in one lane at a time (Q750,
   [ADR-N6X6](../../../decisions/entries/N6X6-decisions-of-the-user-on-the-build-lanes-of-2026-11-25.md) item 1).
 - The supervisor tells the user before it runs performance tests. The words of the user in Q750 were: "Let me know
   when you want to run performance tests, as I am currently connected over sunshine" (ADR-N6X6 item 1; ADR-16ZV
@@ -57,30 +57,34 @@ and worktrees. This skill adds the rules of this repository.
 
 ## Merge and push
 
-- The supervisor merges each lane that a review calls "safe to merge", with its findings fixed. Each stage of the
-  work ends with one full run on the merged product branch: all of pytest, all UI suites and both type checks. Then
+- The supervisor merges each lane that a review calls "safe to merge", with its findings fixed. Each lane has run the
+  tests of its change ("Before a push" of [`AGENTS.md`](../../../AGENTS.md#when-to-run)). A stage of the work ends
+  with no test run on the merged product branch (Q1666,
+  [ADR-P26C](../../../decisions/entries/P26C-the-tests-before-a-push-and-the-watch-of-the-push-ci.md); it replaces the
+  full run of J83M rule 2). Then
   the supervisor pushes that branch to the fork, on the word of the user each time (Q1263,
   [ADR-J83M](../../../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)
   rule 2). There is no PR. There is never a force-push. There is no full run after each merge.
 - Two rules add to this rule while they apply. Rule 6 of
   [ADR-4RBJ](../../../decisions/entries/4RBJ-decisions-of-the-user-on-step-3c-focus-gain-and-the-opencv-stage.md):
-  the supervisor does the full run and the push only when items 1 and 2 of step 3c (focus and gain) are complete.
+  the supervisor does the tests before a push and the push only when items 1 and 2 of step 3c (focus and gain) are complete.
   This rule ends with that push. Rule 7 of
   [ADR-JHK0](../../../decisions/entries/JHK0-decisions-of-the-user-of-2026-12-08-q1243-q1252-and-q1261.md): while
-  the user is away, there is no push and no move into the main folder (Q1324). The full run can run when the lanes
+  the user is away, there is no push and no move into the main folder (Q1324). These tests can run when the lanes
   of step 3c and the 60 fps lane are merged (Q1325).
 - J83M rule 2 replaces the push with no question of Q1213 (ADR-S1RR rule 1). That rule replaced the push after each
   yes of the user of item 15 (Q856) of
   [ADR-88HQ](../../../decisions/entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) (Q1232,
   [ADR-4E1M](../../../decisions/entries/4E1M-decisions-of-the-user-on-the-push-rule-and-on-kit-changes-q1232-q1233.md) rule 1). It also replaced
   item 1 (Q929) of ADR-6PJ2.
-- The full run before a push runs pytest with no marker filter. It includes the tests with the marker `pace` and
-  the tests with the marker `capture_local`. On the development machine of the user, the `pace` tests are strict
-  (Q1217,
-  [ADR-5Q8B](../../../decisions/entries/5Q8B-decision-of-the-user-the-full-run-before-a-push-covers-q841-q1217.md)
-  rule 1).
-- The full run before a push runs the tests that no CI job runs on a push. A merge does not run those tests by
-  itself. This is the rule of Q841 (ADR-GZS7 item 5) as ADR-5Q8B rule 2 changes it.
+- After a push, the next stage starts at once. The supervisor watches the CI run of the push to the end. A red CI run
+  stops each later push until a fix is green (Q1666, ADR-P26C).
+- The local set of `AGENTS.md` runs before a pull request into upstream or a release, not before each push. It has
+  the tests with the marker `pace`, `capture_local` or `sample_data`, which no CI job runs on a push. A merge does not
+  run them by itself. On the development machine of the user, the `pace` tests are strict
+  ([ADR-JV30](../../../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md), ADR-P26C; P26C
+  supersedes
+  [ADR-5Q8B](../../../decisions/entries/5Q8B-decision-of-the-user-the-full-run-before-a-push-covers-q841-q1217.md)).
 - The user opens the skellylogs PR himself. The supervisor pushes nothing to skellylogs (Q936, ADR-S1RR).
 
 ## Branches

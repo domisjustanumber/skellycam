@@ -6,7 +6,7 @@ import os
 
 datas = []
 binaries = []
-hiddenimports = ["encodings.idna"]
+hiddenimports = ["encodings.idna", "skellycam.certify_values"]  # the certify copy imports it by name
 
 # ── OpenCV ──
 # Only collect what we need from cv2 instead of collect_all which grabs
@@ -34,6 +34,11 @@ if os.path.isdir(jaraco_text_path):
 build_file = os.path.join('skellycam', 'build_info.json')
 if os.path.isfile(build_file):
     datas.append((build_file, 'skellycam'))
+
+# ── The certify relay address (specs/certify.md 22.7): only when the build wrote it; with no file, reporting is off ──
+relay_file = os.path.join('skellycam', 'certify_relay_url.txt')
+if os.path.isfile(relay_file):
+    datas.append((relay_file, 'skellycam'))
 
 # ── The list of the reason codes and their texts for a host (specs/certify.md 3.8 item 2) ──
 datas.append((os.path.join('skellycam', 'REASON_CODES.md'), 'skellycam'))

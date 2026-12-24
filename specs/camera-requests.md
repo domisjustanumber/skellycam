@@ -86,7 +86,7 @@ step `npm run test:cameras` to each job of `.github/workflows/player.yml` that r
 `npm run test:player:unit`, and adds `skellycam-ui/src/store/slices/**` and
 `specs/camera-requests.md` to the paths of its `push` and `pull_request` triggers [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). Its paths
 also hold `skellycam-ui/src/components/camera-config-tree-view/**`, `ui-components/**`, `recording-info-panel/**`,
-`framerate-viewer/**` (each under `skellycam-ui/src/components/`), `skellycam-ui/src/assets/icons/**`,
+`framerate-viewer/**` (each under `skellycam-ui/src/components/`), `skellycam-ui/packages/style/**`,
 `skellycam-ui/src/styles/**`, `skellycam-ui/src/layout/**` [ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md) item 8 and
 `specs/player-legacy.md`, so that a change to a component of the ui-browser and
 ui-unit tests runs them ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 4,
@@ -490,7 +490,8 @@ that searches (1.7) [cap 10.6].
 - After the search, the check of [cap 10.2] gives no verdict: the camera goes from `checking` to `ready`
   [cap 10.6].
 - The row of the camera (1.8) shows the chip `E:<value> auto`. It never shows "Add light" or the text of 1.5a on
-  this source. It can show "Exposure search failed" for a failure above.
+  this source. It can show `No working exposure found at <mode rate>fps - Try adding more light` for a failure above
+  [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md).
 - A value at which the camera is really slow can be chosen, for example the Kiyo Pro at -6 (28.7 fps in
   [cap 10.5]). No text tells it on this source. The Captured rate of the frame rate viewer shows the rate of
   the group. This follows from Q1043 (no exposure rejected for rate). The user accepted this consequence on
@@ -574,7 +575,9 @@ The search of a camera with a gain control:
      retry. After a read-back, the config and the status hold the exposure and the gain of the read-back, and the
      text names them. After an error no read follows, so the code does not know the values: the config keeps the
      held values, which the next open sets, and the text says that the camera did not confirm them. The texts are
-     in 1.5. This is a choice of the agent (lane 3c-C2); a retry is a question for the user.
+     in 1.5. The agent proposed these rules (lane 3c-C2). The user decided them: no retry, the values of the
+     read-back after a read-back, and the held values with the text "did not confirm" after an error [U Q1371,
+     [ADR-NXJ2](../decisions/entries/NXJ2-decisions-of-the-user-of-2026-12-09-q1370-to-q1381.md) item 2].
    - The config stores the gain that the last set holds: `gain_before` when there is no gain result. The
      warning `gain_search_failed` comes also after item 5 (lane 3c-C2).
    - A hang of a set: 1.3 item 7 ([cap 6.6]).
@@ -804,7 +807,12 @@ warnings, not failures, so they have no failure code.
 
 ### 1.5a The texts of a slow camera
 
-In every case, the text of a slow camera is exactly `Camera is slow. Try adding more light` [G3].
+The text of a slow camera is exactly `Camera is slow. Try adding more light` [G3]. One case is
+different, since 2026-12-17: the row of a slow camera whose exposure search failed (the warning
+`exposure_search_failed`, or `exposure_search.state` `failed`) shows only
+`No working exposure found at <mode rate>fps - Try adding more light`, and not the text of [G3]. The row shows one
+message (1.8). The server reason does not change
+[ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md).
 A slow camera is one whose rate is below the limit (code `rate-low`). A camera whose rate is above
 the limit (code `rate-high`) is not slow. It keeps its own text: the server reason
 `declared 30.00 fps, measured 31.42 fps. The camera delivers more frames than its mode rate`, and in
@@ -819,7 +827,7 @@ then search again".
 | Where | `MANUAL` and `AUTO` |
 |---|---|
 | Reason of a camera that fails the start-up rate check ([cap 10.4], server) | `declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light` [H5] |
-| Row of a `too_slow` camera (UI) | `Camera is slow. Try adding more light` [G3] |
+| Row of a `too_slow` camera (UI) | `Camera is slow. Try adding more light` [G3]; after a failed search, only `No working exposure found at 30fps - Try adding more light` [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md) |
 
 - The server reason keeps the declared and the measured rates of D25 before the text. The text
   replaces the hints of D25.
@@ -940,11 +948,13 @@ What the OpenCV source can do:
   - A change goes into the desired config and goes at once, as each setting (1.8a) [U Q1433]. After a gain
     change the camera goes to `checking`, and its row shows the state as today. After a focus change the camera
     keeps its state: no `checking` ([cap 11.5.4], [AP5N 3]).
-  - The row of the camera list (`CameraTreeItem.tsx`) shows the chip "Focus not set" (`focusNotSet`) or "Gain not
+  - The row of the camera list (`CameraTreeItem.tsx`) shows the message "Focus not set" (`focusNotSet`) or "Gain not
     set" (`gainNotSet`) in the warning colour for a `control_change_failed` item of that control (for focus, since
     2026-12-09, only after a failed focus write of the product: an open with a focus value, a live change or the
     button "Auto" [T34V 8]), and "Gain search
-    failed" (`gainSearchFailed`) for `gain_search_failed`, each with its text as the tooltip (`labelText`).
+    failed" (`gainSearchFailed`) for `gain_search_failed`, each with its text as the tooltip (`labelText`). The row
+    shows only the first warning of focus or gain, in its one message line (the camera row below)
+    [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md).
   - The box gets the two sliders through one new
     component `CameraConfigControl.tsx` (a range input with the min, the max and the step of the camera). The panel
     `CameraConfigPanel.tsx` is deleted (1.8a) [SW0V 1].
@@ -976,8 +986,8 @@ What the OpenCV source can do:
       "Auto" (the state that the request asks for).
     - `keepControls` takes the focus of the answer (null after "auto"); it keeps the desired `'auto'` only for an
       answer with no `focus` key (an older server).
-  - The warning `control_value_clamped` shows as the chip "Focus changed" (`focusClamped`) or "Gain changed"
-    (`gainClamped`), with its text as the tooltip.
+  - The warning `control_value_clamped` shows as the message "Focus changed" (`focusClamped`) or "Gain changed"
+    (`gainClamped`), in the warning colour, with its text as the tooltip.
   - The English texts go into `en-english.json`. The other locale files fall back to English (Q948 of
     ADR-318R), as for `cameraSettings`.
   - No auto focus of the app: it is a later item (ADR-4RBJ rule 3). A button "focus once" (the camera's own
@@ -1039,9 +1049,16 @@ What the OpenCV source can do:
   warning line, the error line) also stay fixed. Only `.camera-list-container` scrolls. A row that gets the
   keyboard focus scrolls into view. The panel `.camera-config-sidebar-panel` (`h-full`) fills the height of the
   sidebar; this makes the list scroll [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)].
+- The message line of the list [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). The texts under
+  the header share one slot (`.camera-list-message`): the warning line of a group with no spare place and of
+  `ring_not_closed` (below), the reason of the rate selector, and the note of the selector or "Checking 60 fps…"
+  (2.8). The slot always takes one line, also when it is empty, so no row moves when a text comes or goes. It shows
+  one text, by priority: the no-spare-place or ring-not-closed warning, then the rate reason, then the rate note (or
+  "Checking 60 fps…"). The other texts are its tooltip. The error line is not in the slot.
 - The settings button of a camera row always stays visible at the right of the row. The chips wrap to a second
   line [U Q1089]. The button stays inside the sidebar at each window width, and no chip covers it. It is at the
-  right end of the first line, after the name. The USB chip is on the line of the other chips. The row shows the
+  right end of the first line, after the name. The USB chip is on the first line, after the name (3.5) [U Q1706]; the
+  other chips are on the lines below it. The row shows the
   number as "Cam <n>" at each width. When the row is too narrow, the row drops the name and keeps the number
   [U Q1157] [[ADR-YK71](../decisions/entries/YK71-decision-of-the-user-on-the-number-of-the-camera-row-q1157.md)].
   The number always shows in full, also with the sidebar at its minimum. The minimum of the sidebar is a width in
@@ -1051,7 +1068,7 @@ What the OpenCV source can do:
   so a whole "Cam nnn" also fits [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. These widths are the widths of the font Inter. The app bundles a pinned copy of Inter, so no font
   comes from the network at run time [U Q1171]
   [[ADR-VV21](../decisions/entries/VV21-choices-of-the-ring-warning-and-bundled-font-lane.md), proposed]. When a small window forces the sidebar to its minimum and the window then grows, the sidebar goes
-  back to the share of the window that it had before (about 29 % by default, or the share that it was dragged to)
+  back to the share of the window that it had before (28 % by default: `SidebarPanel` 28 and the main panel 72, so that the sizes sum to 100 and the share is exact [U Q1709] [[ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)], or the share that it was dragged to)
   once that share is over 160 px [U Q1167, Q1169]
   [[ADR-YNB3](../decisions/entries/YNB3-decision-of-the-user-on-the-sidebar-after-a-window-grow-q1167.md)]. It stays at
   160 px while that share gives less, and never comes back wider. A drag or a collapse sets the share: a sidebar
@@ -1069,25 +1086,53 @@ What the OpenCV source can do:
   executable, the resolution list of the box) is not widened to its widest option, so a long device name does not widen its panel; its
   trigger wraps its text in an inline-grid span, and in a narrow parent the text ends in an ellipsis
   [ADR-B4CD items 9, 17].
-- Each camera row (`CameraTreeItem.tsx`):
-  - the chip `E:-8` for `MANUAL` as today, and `E:-8 auto` for `AUTO`;
-  - "Auto: no value found yet" for `AUTO` with no held value [B9], only when the camera is in the group
-    and its `exposure_search.state` is `failed` or its `exposure_search.count` is 1 or more. Else the
-    chip `E: auto`, with no warning (Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). The text "Auto: no value found yet" of the settings
-    box does not change;
-  - "Opening…" for a ticked camera that is `starting` or `waiting`, or that is not in the group while
-    its tick waits to be sent or its request runs; "Closing…" for an unticked camera that is still in
-    the group while its untick waits to be sent or its request runs [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)];
-  - the chip "Add light" in the warning colour for an `add_light` warning, and "Exposure search
-    failed" for `exposure_search_failed`, each with its text as the tooltip;
-  - the text of 1.5a for a `too_slow` camera, in each mode [G3];
-  - "Setting exposure…" for a camera in `adjusting`.
-  - the line "The longest manual exposure is -5. The camera uses -5." for an `exposure_clamped`
-    warning of a camera in `MANUAL` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
-  - the `rate-high` text of 1.5a for a `too_slow` camera whose `measured_fps` is above its mode rate.
+- Each camera row (`CameraTreeItem.tsx`) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md):
+  - The lines of the row. The first line holds the checkbox, the label `Cam <n> · <name>` with the link chip of 3.5,
+    and the settings button. The checkbox stays on the line of the name: a message that wraps or a failure line does
+    not move it. The second line is the settings line: first the slot `beforeSettings` of the host
+    ([`shared-packages.md`](shared-packages.md) 5.3), then the settings. The third line is the message line.
+  - The settings are plain values with no box, in one strip with its own shade (`.camera-settings-row`). The strip is
+    as wide as its values. The values are the resolution, the rotation, the format and the exposure chip: `E:-8` for
+    `MANUAL` as today, `E:-8 auto` for `AUTO`, and `E: auto` for `AUTO` with no held value. The link chip of 3.5 keeps
+    its box and its place by the name.
+  - A row has no box. A thin line is between two camera rows. The first row has no line above it.
+  - The message line shows at most one message, as plain text with no box. It is a polite live region
+    (`role="status"`) that stays mounted and always takes one line. A longer message wraps. No row moves when a
+    message of one line comes or goes, and a tick or an untick moves no row.
+  - The message is the first of these, by priority:
+    1. The failure of the camera, in one line (`preview-4b.md` 5.6), with the hint "Click Update Cameras to retry." while the camera
+       is ticked and no recording runs.
+    2. The exposure message, the first of:
+       - "No manual exposure on this camera" for a `no_manual_exposure` warning (1.9);
+       - `No working exposure found at <mode rate>fps - Try adding more light` when the search failed (the warning
+         `exposure_search_failed`, or `exposure_search.state` `failed`) and the camera does not deliver more frames
+         than its mode rate (1.5a);
+       - for a `too_slow` camera, the text of 1.5a, in each mode [G3], or the `rate-high` text of 1.5a when its
+         `measured_fps` is above its mode rate;
+       - "Setting exposure…" for a camera in `adjusting`;
+       - "Auto: no value found yet" for `AUTO` with no held value [B9], only when the camera is in the group and its
+         `exposure_search.state` is `failed` or its `exposure_search.count` is 1 or more. Else the chip `E: auto`,
+         with no message (Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)).
+         The text "Auto: no value found yet" of the settings box does not change;
+       - "Add light" for an `add_light` warning;
+       - the line "The longest manual exposure is -5. The camera uses -5." for an `exposure_clamped` warning of a
+         camera in `MANUAL` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
+    3. The first warning of focus or gain (the focus and gain item above).
+    4. "Opening…" for a ticked camera that is `starting` or `waiting`, or that is not in the group while its tick
+       waits to be sent or its request runs; "Closing…" for an unticked camera that is still in the group while its
+       untick waits to be sent or its request runs [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
+    5. The device note: the line of a hung camera or of `needs_detect` (`deviceRowNote`, below).
+  - A message that tells of a problem is in the warning colour: a failure, the no-working-exposure text, the slow
+    text, the `rate-high` text, "Add light", and a focus or gain warning (Dom, 2026-12-17). Each other message, for
+    example "Setting exposure…", is gray. The retry hint is gray.
+  - "Add light" and a focus or gain warning have the text of their warning as the tooltip, in the label form.
+  - A hover highlights only the button under the pointer: the settings button, or a button in the slot of the host.
+    The settings target of the row has no hover highlight and does not move when it is pressed. A click on the row
+    still opens the settings (Dom, 2026-12-17).
   A pure function `exposureRowText(config, modeRate, state, warnings, measuredFps, search)` in
-  `skellycam-ui/src/store/slices/cameras/exposure-row.ts` gives the exposure texts; `search` is
-  `exposure_search` of the live status, undefined for a camera that no group has. A pure function
+  `skellycam-ui/packages/cameras/store/exposure-row.ts` gives the exposure chip and the key of the first exposure
+  message; `search` is `exposure_search` of the live status, undefined for a camera that no group has. The mode rate
+  is `serverModeRate` (below). A pure function
   `selectionRowKey(camera, hasGroup, inTransit)` in `camera-updates.ts` gives "Opening…" and "Closing…"
   [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. The row text "Found at
   30 fps: search again" of the earlier draft goes, because each change of the rate searches again
@@ -1151,11 +1196,15 @@ What the OpenCV source can do:
     sends the changes that came meanwhile in one request, so quick ticks join [U Q1077]. The same holds
     while a detection runs, and a tick made during a detection stays and goes after it [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
   - A request that gets HTTP 409 (another change of the cameras runs, or a camera starts or sets its
-    exposure) is sent again at the next live state, about a second later. Ticks that come meanwhile wait and go with it. A
+    exposure) is sent again at the next live state, about a second later. Ticks that come meanwhile wait and go with it.
+    The 409 `camera-unchecked` of the gate (certify.md 2.5.1, 22.6) is not sent again: it opens the pop-up, the refused
+    cameras stay ticked and closed [U Q1637], and the other cameras of the request go again at once
+    ([ADR-F0RK](../decisions/entries/F0RK-choices-of-the-lane-that-turns-on-the-gate-in-the-skellycam-app.md)). A
     request that fails in another way is not sent again: the error line shows the reason
     [U Q1077].
   - A failed open keeps the failure of the row, and the camera stays ticked. No request sends it again
-    by itself: "Update Cameras", or the Retry button of its tile (the same request), retries it. A tick never retries a `failed` or `dead` camera [cap 8.3].
+    by itself: "Update Cameras", or the Retry button of its tile (the same request), retries it. A tick never retries a `failed` or `dead` camera [cap 8.3], with one exception: the tick after a
+    replug (below) [U Q1711].
   - The server adds a camera that was never in the group through a spare place, with no reopen of the
     others, and only that camera searches (1.3b) [cap 11.3]. When the response leaves the camera out
     (no spare place: the warning `cameras_left_out`), the UI closes each camera and opens the selected
@@ -1189,9 +1238,9 @@ What the OpenCV source can do:
   - The request also holds each camera of the group whose number or name of the current detection
     differs from its applied config, with its applied config and the new number and name (8.1): a live
     change, no reopen. After a detection while cameras are open, the UI sends such a camera at once
-    [U Q1079] [ADR-B4CD item 18]. The same request closes a camera of the group that the detection no longer lists
-    [U Q1079]. The user also said that such a camera is "shown unticked"; today the list drops its row,
-    so it is not shown. That part is an open question to the user (open-work.md).
+    [U Q1079] [ADR-B4CD item 18]. Changed on 2026-12-16 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md): a ticked camera of the group that the
+    detection no longer lists keeps its row, its tick and its tile, and no request closes it (the reopen after an
+    unplug, below). The list drops the row of each other camera that the detection no longer lists.
   - During a recording, each camera checkbox is disabled, with the tooltip "Stop the recording first"
     (`stopRecordingFirst`) (Q1054). The tooltip is a hover tooltip of the layer of this section, and the
     checkbox names it with `aria-describedby`. "Opening…", "Closing…" and the warning line of a group with
@@ -1224,7 +1273,7 @@ What the OpenCV source can do:
     runs after the stop. A failed detection does not set it to null: the change of `loading` would send the
     refused request again in a loop [13D4 20].
   - When `deviceChanges` differs from `detectedChanges` and from `deviceChangesSeen`, and nothing blocks, the
-    panel runs the Detect path with `newOnly` (`POST /camera/detect?new_only=true`, which reads the modes only of
+    camera list runs the Detect path with `newOnly` (`POST /camera/detect?new_only=true`, which reads the modes only of
     new cameras [cap 7.6] (Q1060)). The pure function `autoRescanDue(changes, detected, seen, blocked)` of
     `camera-updates.ts` decides it. Thus a UI that connects after a camera came, or that comes back after a lost
     connection, rescans; a second UI does not rescan when the first one's detection already started (the server
@@ -1239,17 +1288,74 @@ What the OpenCV source can do:
     Connect (Q1061).
   - While cameras are open: the new camera is listed unticked, and no request opens it (Q1061). The rescan then
     does what Detect does while cameras are open: a camera of the group with a new number or name goes as a
-    live change, and a camera of the group that the rescan no longer finds is closed [U Q1079]. A rescan never
-    opens a camera, also not a `failed` or `dead` one [U Q1078].
-  - A camera that leaves and comes back is a new row: its row went at the removal (Q1079). While cameras are
-    open it comes back unticked (Q1061). It has the default settings, because its stored settings went with
-    its row [13D4 11].
-  - A `dead` camera that leaves and comes back is such a new row too. A tick sends an open with no retry list,
-    and the server keeps the camera failed while the group lives (`removed_failed`, `camera_not_retried`), so the
-    row shows the failure again; only "Update Cameras" opens it (8.3 [cap]) [U Q1078]. After Close All and Connect
-    it is a plain new open ([cap 11.3], [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)).
-    The rescan does not read its modes [cap 7.6 item 13]. A `failed` camera that stays plugged in keeps
-    its stored modes at a rescan, so a group at 60 fps stays at 60 fps [cap 7.6 item 13].
+    live change. A ticked camera of the group that the rescan no longer finds stays (the reopen after an unplug,
+    below); a rescan closes no camera [U Q1708]. A rescan never opens a camera, also not a `failed` or `dead` one
+    [U Q1078], with the one exception of the reopen after an unplug [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md).
+  - A camera that leaves and comes back, and that is not a ticked camera of the group, is a new row: its row went
+    at the removal (Q1079). While cameras are open it comes back unticked (Q1061). It has the default settings,
+    because its stored settings went with its row [13D4 11]. A `dead` camera that the user closed (an untick)
+    before it came back is such a new row: a tick sends an open with no retry list, and the server opens it, because
+    its device left and came back (the tick after a replug, below) [U Q1711]. After Close All and Connect it is a plain new open
+    ([cap 11.3], [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)). The rescan does not
+    read its modes [cap 7.6 item 13]. While the server holds the camera, it keeps its stored modes, so a replug on the
+    same USB link copies them, with no activation and no `needs_detect` [cap 7.6 item 13]
+    [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md). A `failed` camera that stays plugged in keeps its stored modes at a rescan,
+    so a group at 60 fps stays at 60 fps [cap 7.6 item 13].
+  - The tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md). The server holds two marks for each camera: its device left
+    (`gone_ids`), and its device left and came back (`replugged_ids`). Only a detection that completed and did not list
+    the device (a held camera is listed), or a device notice of its removal, marks a camera gone; a detection that
+    raised marks nothing, and a virtual camera gets no mark. A later detection that lists a gone camera marks it
+    replugged. A tick of a `failed` or `dead` camera that is not in the running group opens it, as a retry, when it is
+    a camera whose device left and came back since the last open attempt of the camera: a detection that completed did not list its device, or a device notice named its removal, and a later detection lists it again. The order of the failure and the removal does not matter. Each open attempt of a camera ends both of its
+    marks: a tick, Connect, a create, a retry, the reopen after an unplug, and this tick itself. So a camera that
+    fails again after the open needs a new replug, or "Update Cameras" or Retry. No other apply opens it this way: an
+    apply for another camera that carries the config of a ticked `dead` camera of the group, and a create with no
+    running group, do not (T-REQ-225 to T-REQ-231). A replug that no detection and no notice saw gives no mark: the
+    tick keeps the camera `failed` or `dead`, the answer names it in `camera_not_retried`, and its row shows the
+    failure and the line "Click Update Cameras to retry." while it is ticked. A weak point: the detect route takes
+    `backend_id`, and a detection with another backend lists none of the cameras of the system backend, so it marks
+    each of them gone and the next detection marks them replugged. No client of the UI sends `backend_id`, so no path
+    of the app reaches it (review of 2026-12-16).
+  - The reopen after an unplug [U Q1705, Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). The pure functions `keptAfterDetect`, `reopenAfterDetect`
+    and `reopenStep` of `camera-reopen.ts` decide it; the camera list runs them while it is shown, as the rescan.
+    1. A detection (a rescan or a Detect) that no longer lists a ticked camera of the group keeps its row, its
+       tick and its settings, and sends no close for it. The server keeps the camera in the group, `dead` with its
+       reason [cap 6.7, 8.1], so its tile and the live state show `dead` and the reason until the user closes
+       the tile (an untick) or the camera streams again. The camera need not be `dead` yet at the detection: a
+       camera that the detection no longer lists is unplugged, and it goes `dead` at its next read [cap 6.7, 9.5].
+    2. When a later detection lists the same device again, and the row is still ticked and its camera is
+       `failed` or `dead`, the list waits `REOPEN_WAIT_MS` (1000 ms) after that detection and then sends "Update
+       Cameras" for this camera one time (`retry_camera_ids` holds only it). The camera then goes `starting`,
+       shows the start box (`preview-4b.md` 5.6), and streams.
+    3. The same device: the same `camera_id`, and the same `vendor_id` and `product_id` when both rows have them.
+       The detection sends no serial number and no `camera_key`: `camera_key` comes from `camera_id`
+       (`recorder.md` 6.2), and on Windows `camera_id` comes from the Media Foundation link, which holds the device
+       instance ID: one ID on each port for a camera with a serial number [cap 7.6 item 11]. Thus a camera with no serial number is accepted by its
+       `camera_id` alone; on Windows its link, so its `camera_id`, depends on the port.
+    4. During a recording, an apply or a detection that runs, or a 409 that waits for the live state, the reopen
+       waits; it is not dropped. When nothing blocks it any more, it goes one time if the row is still ticked, its
+       camera is still `failed` or `dead`, and the last detection still lists it.
+    5. After an automatic reopen, no automatic reopen runs again for that camera until the user acts (Retry,
+       "Update Cameras", or an untick), unless the camera streamed and was lost again `REOPEN_STABLE_MS`
+       (60 000 ms) or more after the reopen. Thus a reopen that fails, and a camera that is lost again within 60 s,
+       stay `dead` until the user acts.
+    6. An untick (Close on the tile, or the box of the row) ends a reopen that waits, and the camera does not come
+       back by itself after it [U Q1705].
+    7. A reopen that waits ends when the camera streams again before it goes: another client (the app and a browser
+       tab both rescan) sent its retry first. The server also does nothing for a retry of a camera that starts or
+       streams: no close and no open (8.3 [cap], T-REQ-216).
+    8. An apply for another camera (a settings change, a tick, the real-time start of a host, which sends each
+       ticked config) carries the config of the `dead` camera, with no `retry_camera_ids`. The server neither opens
+       nor closes it and does not fail the request; its answer names it in `camera_failures` and in the warning
+       `camera_not_retried` [Z7F3] (T-REQ-217).
+    9. A reopen is one request with one camera in `retry_camera_ids`, so the host sees one change of the camera
+       set: `dead`, then `starting`, then streaming. No close and no second open goes with it.
+    10. Linux and macOS have no device notifications, so no rescan runs [cap 7.6 item 9]: the tile stays `dead`
+        until Retry, "Update Cameras" or a Detect that lists the camera again [NV].
+    11. A replug so quick that no detection misses the camera, or a camera that a detection lists again before its
+        tile has failed, gets no automatic reopen: no detection kept its row, so item 2 does not apply. The tile keeps
+        its error, and Retry or "Update Cameras" opens it
+        [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md).
   - A camera with `needs_detect` (the rescan did not read its modes: a held camera with no stored modes, a camera
     whose read hung, or a read that failed twice) shows the line "Click Detect new cameras to read its modes." (`modesNotRead`, English only, Q948 of
     ADR-318R) [13D4 13, 14].
@@ -1271,8 +1377,8 @@ What the OpenCV source can do:
       `needs_detect`: `hung` is false, the line is `modesNotRead`, and its checkbox works. No rescan reads it; a
       Detect reads it, and a tick opens it [cap 7.6 item 18] [U Q1161].
   - A Detect that a click started (the Detect button, the button of the tree header, the button of the settings
-    window, the menu) sends `user_act` ([cap 7.6 item 17]). Each other detection sends no flag: each of the four
-    effects that run Detect when the list is empty (`AUTO_DETECT`), and the rescan. Thus only a click reads a held camera [U Q1161] [31CX 1] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)). A pure function `detectQuery(request)` of `camera-updates.ts` gives the query.
+    window, the menu) sends `user_act` ([cap 7.6 item 17]). Each other detection sends no flag: the automatic Detect
+    (`AUTO_DETECT`) and the rescan. Thus only a click reads a held camera [U Q1161] [31CX 1] ([ADR-31CX](../decisions/entries/31CX-choices-of-the-first-build-review-of-the-hung-camera.md)). A pure function `detectQuery(request)` of `camera-updates.ts` gives the query.
   - A row with `needs_detect` true is never ticked by default [K9S3 8]. With no group, it is unticked unless the
     list already holds a tick of the user for it: the stored tick and the default tick do not apply. The stored
     settings of a camera go when a detection does not list it, so a camera that comes back would else be ticked
@@ -1283,6 +1389,21 @@ What the OpenCV source can do:
   - The rescan shows no dialog of the recording guard (it waits instead), and a failed rescan shows its error
     in the error line, as Detect does [13D4 17].
   - On Linux and macOS the server sends no new count, so no rescan runs: Detect stays manual [cap 7.6].
+- The automatic Detect: when the UI is connected and the list is empty, one effect sends one Detect. It is the
+  effect of the camera settings overlay (`CamerasViewSettingsOverlay.tsx`). The camera page always mounts it; the
+  Playback page mounts it only when a take is loaded. The camera list sends no automatic Detect (T-REQ-209) (CR17 of the user, 2026-12-16)
+  [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)].
+- The requests of the camera list pause while the list is not shown (the Playback page): the tick requests and the
+  rescan. Each request that becomes due while the list is hidden waits. When the list shows again, it sends each
+  request that is due at that time, one time, as at each other change. A Detect of the user (the menu) still goes
+  while the list is hidden, and the closes and the renumbers that its answer adds wait in the same way. The automatic
+  Detect of the overlay is not paused (T-REQ-205 to T-REQ-207). The reopen after an unplug also waits: it sees only
+  the detections while the list is shown, so a camera that leaves or comes back while the list is hidden stays `dead`
+  until Retry or "Update Cameras" [[ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)]
+  [[ADR-B07E](../decisions/entries/B07E-choices-of-the-ui-store-lane-part-1.md)]. A store listener sends these
+  requests (`startCameraRequests` of `camera-listeners.ts`): the camera list starts it when it mounts and stops it when
+  it unmounts. At the start and after each action, it sends the tick request, then the rescan when a value that blocks
+  or starts it changed (T-REQ-206, T-REQ-207, T-REQ-213) [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)].
 - A camera on the OpenCV source of Windows: the server sends no `too_slow` state and no `add_light`
   warning after the start-up (1.3c). The UI needs no change for this: `exposureRowText` shows no such text
   when the state and the warnings do not have them.
@@ -1327,6 +1448,13 @@ others" is the only control that uses the button "Update Settings". "Clear" beco
   - a camera with no group, or an unticked camera: Connect or its tick sends it (1.8);
   - a `failed` or `dead` camera: "Update Cameras" or the Retry button of its tile opens it with that config (1.8);
   - a camera that a lock blocks (only a race: the controls are disabled): "Update Settings" sends it later.
+- The stored settings follow the list. One listener of the store writes them after each action that adds or removes
+  a row, or changes the tick or the desired config of a row (`startPersistingCameraSettings` of `camera-listeners.ts`).
+  No reducer writes them. An action that changes none of these writes nothing: a live state that comes before the
+  first detection, also one with a fall back to 30 fps, keeps the stored settings (T-REQ-210). The `AUTO` that an
+  exposure search puts into the desired config is stored (T-REQ-211). After each change the stored settings equal the
+  entries of the rows (T-REQ-212) (CR16 of the user, 2026-12-16)
+  [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)].
 - The lock of the controls of a camera (a pure function `settingsLock(camera, recording, loading, applyingIds)` of
   `camera-updates.ts`). The first row that applies gives the text [U Q1434, Q1435] [SW0V 4]:
 
@@ -1356,8 +1484,8 @@ others" is the only control that uses the button "Update Settings". "Clear" beco
   runs goes back to its applied config. Nothing goes. The slot `applyRestore` of the cameras slice holds these applied
   configs and the `requestId` of the request; only the answer of that request uses them. The UI has no time limit of
   its own for a request, and it does not retry. Thus a server that hangs with the connection up keeps the lock until
-  its answer or the loss of the connection. `loading` is the list `loadingIds` of the request ids that run, and its
-  length. An end of a request that is not in the list (it ended after the loss) changes no part of the state of the
+  its answer or the loss of the connection. `loading` is the length of the list `loadingIds` of the request ids that
+  run (`selectIsLoading`: not 0); the store keeps only the list [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)]. An end of a request that is not in the list (it ended after the loss) changes no part of the state of the
   request that runs now: not `loading`, `applyingIds`, `error` and `selectionSending` (T-REQ-204). An answer that comes after the loss is handled as an answer, but it does
   not put the applied config back again.
 - A blur of the number field or an Enter with no edit by the user sends nothing [SW0V 2]. Only a typed value, or a
@@ -1379,8 +1507,10 @@ others" is the only control that uses the button "Update Settings". "Clear" beco
   that took the copy. A camera that does not stream keeps the copy for its next open. The button is enabled only
   when such a camera exists, no recording runs and no apply request or detection of the UI runs. It has no other
   use [U Q1433] [SW0V 7].
-- `hasConfigMismatch` of the store: the desired config differs from the last config that an answer gave for the
-  camera. No component of the app shows it (no `.tsx` file reads it). Its meaning stays. A difference now comes
+- A config mismatch: the desired config differs from the last config that an answer gave for the camera
+  (`!areConfigsEqual(actualConfig, desiredConfig)`). The store does not keep it as a field: the camera-list harness
+  computes it, and no component of the app shows it
+  [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)]. Its meaning stays. A difference now comes
   only from "Copy to N others", from a change of a camera that does not stream, or from a change that a failed open
   kept. This lane adds no mark [SW0V 13].
 - Reset of one camera: the button "Reset" in the footer of the box, with the tooltip "Reset this camera to the
@@ -1485,7 +1615,7 @@ These rules hold for each request that a setting of the box sends. The lane that
 - An untick of a `failed` or `dead` camera, then a tick of it: the camera comes back `failed` or `dead`
   with its failure, and its process does not start. Only "Update Cameras" (`retry_camera_ids`) opens it
   again [cap 8.3] [U Q1078]. Thus two clicks cannot reopen a wedged camera (the Kiyo Pro
-  wedge rule, [cap 8.2]).
+  wedge rule, [cap 8.2]). The one exception is a camera whose device left and came back since the last open attempt of the camera: a detection that completed did not list its device, or a device notice named its removal, and a later detection lists it again: the tick then opens it (1.8) [U Q1711].
 - A tick or an untick during a recording: the checkbox is disabled (1.8) (Q1054), and the server
   refuses each change during a take (D36).
 - A camera is unselected while the other cameras search at an open: the others go on. A record
@@ -1659,7 +1789,7 @@ the text of a slow camera.
 | T-REQ-70 | ui-unit | `normalizeExposureMode(config)` with `RECOMMEND`, `AUTO` and `MANUAL`, as the store loads saved settings. | `AUTO`, `AUTO`, `MANUAL`; the other fields do not change [G6]. |
 | T-REQ-71 | ui-manual | The pause button while the cameras stream, while a camera is `adjusting`, and during a recording. | The tiles keep the shown frame (`setStreamPaused` of `MainTabPanel.tsx`); no request goes to the server; the camera rows still change when a new live state arrives; un-pause shows the current frame [K1]. |
 | T-REQ-72 | fake | Run `await CameraGroupManager.search_exposure(camera_ids=None)` with no HTTP server, then `POST /camera/group/exposure/auto` on a second group with the same fakes. | The two responses are equal, apart from the measured times; the states and the `count` move in the same way [B18]. |
-| T-REQ-27 | ui-unit | `exposureRowText`: `MANUAL -8`; `AUTO -8` found at 30 with mode rate 30; `AUTO` with no held value after a failed search (`exposure_search` `failed`, count 1); a camera in `adjusting`; `too_slow` in `MANUAL` and in `AUTO`; an `add_light` warning; an `exposure_clamped` warning in `MANUAL` and in `AUTO`; `MANUAL` step 2 and `AUTO` step 5 on a route with `exposure_unit` `ev`; `too_slow` with `measuredFps` 31.42 at mode rate 30. | `E:-8`; `E:-8 auto`; "Auto: no value found yet"; "Setting exposure…"; `Camera is slow. Try adding more light` for both `too_slow` cases, to the character [G3]; "Add light"; "The longest manual exposure is -5. The camera uses -5." in `MANUAL` only; `E:3/8` and "Auto: step 6 of 8", with no time label; `The camera delivers more frames than its mode rate` for the fast camera. No case gives a "Found at" text [B9]. |
+| T-REQ-27 | ui-unit | `exposureRowText`: `MANUAL -8`; `AUTO -8` found at 30 with mode rate 30; `AUTO` with no held value after a failed search (`exposure_search` `failed`, count 1); a camera in `adjusting`; `too_slow` in `MANUAL` and in `AUTO`; an `add_light` warning; an `exposure_clamped` warning in `MANUAL` and in `AUTO`; `MANUAL` step 2 and `AUTO` step 5 on a route with `exposure_unit` `ev`; `too_slow` with `measuredFps` 31.42 at mode rate 30; an `exposure_search_failed` warning in `MANUAL`; a `no_manual_exposure` warning in `AUTO`. | `E:-8`; `E:-8 auto`; `No working exposure found at {{fps}}fps - Try adding more light` (the English text before `fps` is put in) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md); "Setting exposure…"; `Camera is slow. Try adding more light` for both `too_slow` cases, to the character [G3]; "Add light"; "The longest manual exposure is -5. The camera uses -5." in `MANUAL` only; `E:3/8` and "Auto: step 6 of 8", with no time label; `The camera delivers more frames than its mode rate` for the fast camera; `E:-8` and the no-working-exposure text; "No manual exposure on this camera" with no chip. Each case gives at most one message [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). No case gives a "Found at" text [B9]. |
 | T-REQ-105 | ui-browser | The harness page `camera-list` with four fake cameras in a group: three `ready` and one ticked and `failed` (so "Update Cameras" shows, Q1052); then each camera `ready` (no "Update Cameras"). Windows 560, 800, 1280 and 1600 px wide, 900 px high. | Each button of the header is inside the box of the sidebar panel, and `elementFromPoint` at its centre gives that button; the right edge of the last button is within 8 px of the inner right edge of the header; the auto-set exposure button shows no text, has the icon `autoexposure-icon` and the accessible name "Auto-set exposure (all cameras)" (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-106 | ui-unit | `placeTooltip(anchor, size, viewport, position)` of `tooltip-place.ts`: each `TooltipPosition` with room; the Detect case (anchor 17 to 45 px from the left, `pos-bottom`, a tooltip 140 px wide); an anchor at the right edge with `pos-bottom-left`; `pos-top` at the top edge; `pos-bottom` at the bottom edge; `pos-left` at the left edge; a tooltip wider than the window. | The box is at least 8 px inside the window, or 8 px from the left edge when it is wider than the window; the side is the named side when it has room, else the other side; the arrow points at the centre of the anchor and is at least 12 px from each end of the box (1.8). |
 | T-REQ-107 | ui-browser | The page `camera-list` (three cameras open, one `failed`, so "Update Cameras" shows, Q1052) at 560, 800 and 1280 px wide, and the host view of the player with a take of 2 cameras at 800 and 1280 px (`skellycam-ui/src/components/playback/tests/browser/`; it hides the sync info, so it has 7 controls with a tooltip). Each button and cell with a tooltip: a pointer hover; each one that takes the focus: a focus (`focus()`). Then a `PromptTooltip` 20 px from the left edge of the page `camera-list`, on its left side. The shared walk is `src/components/ui-components/tests/harness/tooltip-walk.ts` ([ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md) item 13). | One tooltip shows, in the layer, with the text of the in-place tooltip of that host; its box is at least 8 px inside the window; `elementFromPoint` at its centre is inside it; it hides when the pointer leaves or the focus goes; no in-place copy shows; each host of the page shows its tooltip. The prompt is at least 8 px inside the window, and its close button removes it (1.8). |
@@ -1668,7 +1798,7 @@ the text of a slow camera.
 | T-REQ-110 | ui-unit | `selectionRequest(cameras, groupConfigs, pending, blocked)`: no group; `blocked`; a pending tick of a camera not in the group; a pending untick of a camera of the group; a pending tick then untick of a camera not in the group; a pending virtual camera; a pending ticked `failed` camera of the group; a pending camera of the group with a new number; a pending ID of the group with no row; a pending tick of a camera at 30 fps while the group runs at 60 fps; a camera with no pending change. | null; null; that camera with `use_this_camera` true and its desired config; that camera with false; null; null; null (no retry); its applied config with the new number, true; its group config with false; each camera of the group with its applied config at 30 fps and true, and the new camera; nothing for it (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-111 | ui-unit | `selectedAfterDetect` for a new camera with a stored tick, with and without an open group; for a camera of the list; for a virtual camera; for a camera of the group with no row before. `pendingAfterDetect` with an open camera whose number changed and an ID of the group with no row. `pendingAfterReject` with the codes `409` and `422`. | Ticked with no group, unticked with a group (Q1061); the old tick; unticked; ticked; both IDs; the sent IDs back in the pending list for `409` only (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-112 | ui-unit | `selectionRowKey` for a ticked camera `starting`, `waiting`, not in the group and in transit, not in the group and not in transit, `failed`; an unticked camera in the group in transit and not in transit; any camera with no group. | `cameraOpening` ("Opening…") for the first three; null; null; `cameraClosing` ("Closing…"); null; null (1.8). |
-| T-REQ-113 | ui-unit | `exposureRowText` for `AUTO` with no held value: no group (`search` undefined); in the group with `search` null (`starting`); `running` with count 1; `failed` with count 1; `done` with count 0. | `E: auto` with no row text; `E: auto`; "Auto: no value found yet"; "Auto: no value found yet"; `E: auto` (1.8, Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). |
+| T-REQ-113 | ui-unit | `exposureRowText` for `AUTO` with no held value: no group (`search` undefined); in the group with `search` null (`starting`); `running` with count 1 in `adjusting`; `failed` with count 1; `done` with count 0. | `E: auto` with no row text; `E: auto`; "Setting exposure…"; the no-working-exposure text of 1.5a [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md); `E: auto` (1.8, Q1056 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md)). |
 | T-REQ-114 | ui-browser | The page `camera-list` with four fake cameras, three in a group and `ready`, the fourth unticked; the apply route answered by the test (`holdApplies` of the harness page). Tick the fourth; while its request is held, untick camera 1 and tick it again, and untick camera 2; release. Then a recording runs. Then camera 3 `failed` in the group. | The first request holds only the fourth camera with `use_this_camera` true, and its row shows "Opening…" in its `role="status"` element, which is mounted, empty, before the tick; no "Update Cameras" shows; after the release one request holds only camera 2 with false; during the recording each checkbox is disabled, a hover of it shows the tooltip "Stop the recording first" in the layer, and its `aria-describedby` names an element with that text; with camera 3 `failed`, "Update Cameras" shows, and its request holds only camera 3 in `retry_camera_ids` (1.8) [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md). |
 | T-REQ-115 | ui-browser | The page `camera-list` with a tile of camera 0 (`CameraGridCell`): open the box from the row, then from the tile, then from the row again. | One camera settings box at a time: after the tile opens it, the row button has no pressed shade and `aria-expanded="false"`, and the tile button has both; the reverse after the row opens it (1.8, Q1050 of [ADR-H6MG](../decisions/entries/H6MG-decisions-of-the-user-on-the-second-ui-review-findings.md); item 19 of [ADR-B4CD](../decisions/entries/B4CD-choices-of-the-second-ui-review-lane-a.md)). |
 | T-REQ-116 | ui-browser | The page `camera-list` with four fake cameras, three in a group; the apply route answered by the test. (A) Tick camera 3; while its open is held, untick it; release; then a live state with camera 3. (B) Untick camera 2; while its close is held, tick it; release; then a live state with no camera 2. | (A) The second request holds only camera 3 with `use_this_camera` false, and it goes after the release, before the live state. (B) The second request holds only camera 2 with true. In each case two requests in total, and the last tick wins (1.8) [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)]. |
@@ -1684,7 +1814,7 @@ the text of a slow camera.
 | T-REQ-124 | ui-browser | Tick camera 3; release the open; then a live state that is older than the answer (no camera 3); untick camera 3. | The untick sends a close of camera 3: a live state that does not agree with the answer does not replace it (1.8) [U Q1077]. |
 | T-REQ-125 | ui-unit, ui-browser | `keepTicks(detected, current)`; in the page `camera-list`, Detect held while three cameras are open; tick camera 3 during it; then release Detect. | The ticks of the current list stay over the ticks of the detection; no apply goes while Detect runs; after it, one request opens camera 3, which stays ticked (1.8). |
 | T-REQ-128 | ui-browser | The page `camera-list` with twelve fake cameras in a group, `ready`, camera 1 with an `add_light` warning. Windows 1280 px wide and 900, 700, 600 and 500 px high, and 800 px wide and 600 and 500 px high. For each row: the mouse wheel over the list until the row is in it. Then a focus (`focus()`) of the checkbox of row 0 and of the settings button of the last row. | The box of the list is inside the window; each row comes into it, and `elementFromPoint` at the centre of its checkbox and of its settings button gives that element; the header and each of its buttons keep their boxes (within 0.5 px), and the centre of each button gives that button; the focused element is in the box of the list (1.8) [U Q1088] [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. |
-| T-REQ-129 | ui-browser | The page `camera-list` of T-REQ-128 at 1280, 1024 and 800 px wide (800 px is the smallest window of `window-manager.ts`), 900 px high; each row scrolled into view in turn. Then, in a new page with two-digit numbers of wide digits (88, 99, 80, ...), at 1280 x 900, 1024 x 900 and 800 x 600, a drag of the sidebar handle to x = 130 (below the minimum, above the halfway point to the collapse), and a real click on the settings button of the last row, twice. Then the sidebar at its default (24 %) at 1280 x 900 and 800 x 600. Then, in a new page with the name of camera 4 replaced by a name of 28 characters (rows 0 and 8 keep one name, "Logitech BRIO"), the sidebar at 24 % at 1280 x 900, 1024 x 900 and 800 x 600, then at 20 % at 800 x 600. | The settings button of each row is inside the row and the sidebar panel, its right edge is within 12 px of the right edge of the row, and `elementFromPoint` at its centre gives it; no chip overlaps it or the name; each chip is inside the row and the panel and is not cut (`scrollWidth` not more than `clientWidth`); at least 40 px of the name shows (the part of its box inside each box that clips it); at 1280 px the names of all rows start at one x (within 0.5 px). At the minimum sidebar, with two-digit and with three-digit numbers: the settings button of each row is inside the row and the sidebar and passes the hit test; the checkbox is inside the sidebar; the number shows "Cam <n>" in full; the first click opens the settings box and the second closes it; the sidebar has one width (within 1 px) at the three window sizes [U Q1164] [[ADR-E6TG](../decisions/entries/E6TG-decision-of-the-user-on-the-minimum-sidebar-width-q1164.md)]. In a new page at 1280 x 900, the window goes to 400, 500 and 1280 px wide: with the sidebar at its default, at 20 %, at its minimum and collapsed (a drag to the left edge; the sidebar is then less than 80 px), collapsed while the window goes to 1024 px, then expanded there by `expand()` (the collapse button) before the window goes to 400 and 1280 px, and a drag to x = 300 at 400 px. At 400 and 500 px each sidebar that is not collapsed is 160 px (within 1 px); back at 1280 px the default and the 20 % sidebar have their width of before, the minimum sidebar is 160 px, the collapsed sidebar is collapsed, within 2 px, and the expanded sidebar is more than 1.15 times its width at the expand; after the drag at 400 px, 1280 px gives the dragged share (more than twice the width of before) [U Q1167, Q1169] [[ADR-YNB3](../decisions/entries/YNB3-decision-of-the-user-on-the-sidebar-after-a-window-grow-q1167.md)] [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. At the default sidebar: each name has `Camera <n> · <name>` as its `title`; at 1280 px no name of rows 0 to 3 is cut and the names start at one x; at 800 px each of rows 0 to 3 shows more pixels of the name than of the number. With the long name, at each of the four sizes: in each row the number shows "Cam <n>" in full (its text complete, not cut in its box, and all of its text inside each box that clips it); of the name, at least 40 px shows or no part of it (at 24 % each name shows; at 20 % no name shows); a name that shows has the middle of its text within 1.5 px of the middle of the number; each name has `Camera <n> · <name>` as its `title`; at 1280 px each name except the long name shows in full; two rows with one name never show the same number (1.8) [U Q1089] [U Q1157] [[ADR-YK71](../decisions/entries/YK71-decision-of-the-user-on-the-number-of-the-camera-row-q1157.md)] [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. |
+| T-REQ-129 | ui-browser | The page `camera-list` of T-REQ-128 at 1280, 1024 and 800 px wide (800 px is the smallest window of `window-manager.ts`), 900 px high; each row scrolled into view in turn. Then, in a new page with two-digit numbers of wide digits (88, 99, 80, ...), at 1280 x 900, 1024 x 900 and 800 x 600, a drag of the sidebar handle to x = 130 (below the minimum, above the halfway point to the collapse), and a real click on the settings button of the last row, twice. Then the sidebar at its default (28 %) at 1280 x 900 and 800 x 600. Then, in a new page with the name of camera 4 replaced by a name of 28 characters (rows 0 and 8 keep one name, "Logitech BRIO"), the sidebar at 28 % at 1280 x 900, 1024 x 900 and 800 x 600, then at 20 % at 800 x 600. | The settings button of each row is inside the row and the sidebar panel, its right edge is within 12 px of the right edge of the row, and `elementFromPoint` at its centre gives it; no chip overlaps it or the name; each chip is inside the row and the panel and is not cut (`scrollWidth` not more than `clientWidth`); the link chip on the line of the name is inside the one-line box of the name, its bottom border too ([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)); at least 40 px of the name shows (the part of its box inside each box that clips it); at 1280 px the names of all rows start at one x (within 0.5 px). At the minimum sidebar, with two-digit and with three-digit numbers: the settings button of each row is inside the row and the sidebar and passes the hit test; the checkbox is inside the sidebar; the number shows "Cam <n>" in full; the first click opens the settings box and the second closes it; the sidebar has one width (within 1 px) at the three window sizes [U Q1164] [[ADR-E6TG](../decisions/entries/E6TG-decision-of-the-user-on-the-minimum-sidebar-width-q1164.md)]. In a new page at 1280 x 900, the window goes to 400, 500 and 1280 px wide: with the sidebar at its default, at 20 %, at its minimum and collapsed (a drag to the left edge; the sidebar is then less than 80 px), collapsed while the window goes to 1024 px, then expanded there by `expand()` (the collapse button) before the window goes to 400 and 1280 px, and a drag to x = 300 at 400 px. At 400 and 500 px each sidebar that is not collapsed is 160 px (within 1 px); back at 1280 px the default and the 20 % sidebar have their width of before, the minimum sidebar is 160 px, the collapsed sidebar is collapsed, within 2 px, and the expanded sidebar is more than 1.15 times its width at the expand; after the drag at 400 px, 1280 px gives the dragged share (more than twice the width of before) [U Q1167, Q1169] [[ADR-YNB3](../decisions/entries/YNB3-decision-of-the-user-on-the-sidebar-after-a-window-grow-q1167.md)] [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. At the default sidebar: each name has `Camera <n> · <name>` as its `title`; at 1280 px no name of rows 0 to 3 is cut and the names start at one x; at 800 px each of rows 0 to 3 shows more pixels of the name than of the number. With the long name, at each of the four sizes: in each row the number shows "Cam <n>" in full (its text complete, not cut in its box, and all of its text inside each box that clips it); of the name, at least 40 px shows or no part of it (at 28 % each name shows; at 20 % no name shows); a name that shows has the middle of its text within 1.5 px of the middle of the number; each name has `Camera <n> · <name>` as its `title`; at 1280 px each name except the long name shows in full; two rows with one name never show the same number (1.8) [U Q1089] [U Q1157] [[ADR-YK71](../decisions/entries/YK71-decision-of-the-user-on-the-number-of-the-camera-row-q1157.md)] [[ADR-60YZ](../decisions/entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)]. |
 | T-REQ-130 | ui-browser | The page `camera-list`: the boxes of `BasePanelLayout.tsx` (`ConnectionPrompts`) in the states "Connecting...", "Service Unavailable" and "Connect Cameras". For each: a click on its X; the same state again; then no box (connected with cameras) and the state again. | Each box shows with one close button; the click hides it; it stays hidden in the same state; it shows again after the state hid it and shows it again (1.8) [U Q1092]. |
 | T-REQ-74 | fake | One fake in `AUTO` at 30 fps; connect; then a reopen by a size change and a reopen by a rate change (each in the same camera process), "apply again" after a fail (a new camera process), and an unselect and a reselect. | `exposure_search.count` is 1, 2, 3, 4, 5 after each search; it never goes back to 1 while the group runs; a new group starts at 1 (1.5). |
 | T-REQ-75 | fake | Step 7b (it needs the clamp in the source, 1.1). A native fake whose exposure route has no time unit (`exposure_unit` `native`), with a brightness model; connect in `AUTO`; then apply `MANUAL` with `exposure` -7, then with 2. | The search sets the steps 0 to 7 in order and stores a step; the status reports `exposure_unit` `native`; `MANUAL -7` stores the step 5; `MANUAL 2` stores the step 2 (1.1, 1.3). |
@@ -1700,10 +1830,10 @@ the text of a slow camera.
 | T-REQ-104 | fake | As T-REQ-103 with two fake pull sources (`counts_delivered_frames` false: the count of taken frames, the arrival stamped at the read, BGR frames, no exposure range). The pull fake `PullFakeSource` holds no lock, so it runs on the virtual clock, and its tests are not timed ([ADR-XJB0](../decisions/entries/XJB0-choices-of-the-slow-flag-lane.md) item 8). | Under the gate the rate of A falls under the limit at the values where B is slow. Each trial of A and B keeps the rate with `first_fps` null; no `add_light`; result -6 for both; both end `ready`, never `too_slow`; for each camera, the log has the line of 1.3c for each of the 8 values and the line `the rate check measures ... no rate verdict on this source` of [cap 10.6] (1.3c) [ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md). |
 | T-REQ-140 | ui-unit | `autoRescanDue(changes, detected, seen, blocked)`: (null, null, null, false); (2, 2, null, false); (3, 2, null, false); (3, 2, 3, false); (3, 2, null, true); (3, null, null, false); (null, 2, null, false). | false; false (no change since the last detection, also in another UI); true (a change; also the first state of a connection); false (this UI already rescanned for 3); false (it waits); true (no detection yet on this server); false (an older server) (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-141 | ui-unit | A rescan while cameras are open: `selectedAfterDetect` for a new camera with a stored tick; `pendingAfterDetect` and then `selectionRequest` for a group of a `ready` camera and a `failed` camera, both with a new number, and a new camera unticked. | The new camera is unticked (Q1061); the request holds the `ready` camera as a live change only; it holds no open, not the new camera and not the `failed` one (Q1078) (1.8, automatic rescan). |
-| T-REQ-142 | ui-browser | The page `camera-list` with four fake cameras, three in a group (no recording), `device_changes` 0 and `detected_changes` 0; the apply and detect routes answered by the test. Then `device_changes` 1, and the detection answers with a fifth camera that has `needs_detect`; then `device_changes` 2, and the detection answers without camera 1. Then the same with no group: `device_changes` 3 and a sixth camera. | No detection while the two counts are equal; exactly one detection for each new count, each with `new_only=true`, also while the live state still shows the old `detected_changes`. The fifth camera is listed unticked, its row says "Click Detect new cameras to read its modes.", and no request opens it. After the second, one request closes camera 1 and opens nothing. With no group the sixth camera is ticked and no apply goes (1.8, automatic rescan) (Q1061) [U Q1079]. |
+| T-REQ-142 | ui-browser | The page `camera-list` with four fake cameras, three in a group (no recording), `device_changes` 0 and `detected_changes` 0; the apply and detect routes answered by the test. Then `device_changes` 1, and the detection answers with a fifth camera that has `needs_detect`; then `device_changes` 2, and the detection answers without camera 1. Then the same with no group: `device_changes` 3 and a sixth camera. | No detection while the two counts are equal; exactly one detection for each new count, each with `new_only=true`, also while the live state still shows the old `detected_changes`. The fifth camera is listed unticked, its row says "Click Detect new cameras to read its modes.", and no request opens it. After the second, no request goes, and camera 1 keeps its row and its tick (changed on 2026-12-16, [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md); before, a request closed it [U Q1079]). With no group the sixth camera is ticked and no apply goes (1.8, automatic rescan) (Q1061). |
 | T-REQ-143 | ui-browser | As T-REQ-142, during a recording: `device_changes` 1, then 2; then the recording stops. | No detection while the recording runs; exactly one detection after the stop, and no second one when it is answered (1.8, automatic rescan) (Q1062). |
 | T-REQ-144 | ui-browser | As T-REQ-142: Detect is pressed and held; `device_changes` 1 comes; Detect is answered. Then a tick of camera 3 whose open is held; `device_changes` 2 comes; the open is answered. | No second detection while Detect runs; exactly one detection with `new_only=true` after it. No detection while the open runs; exactly one after it (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
-| T-REQ-145 | ui-browser | The page `camera-list` with four fake cameras, three in a group, camera 2 `dead` (device removed); the server of the page keeps an unselected failed camera failed (`removed_failed`). A rescan that no longer finds camera 2; then a rescan that finds it again; a tick of camera 2; then "Update Cameras". | The first rescan sends a close of camera 2. Camera 2 comes back as a new row, unticked. The tick sends an open with no `retry_camera_ids`, and camera 2 shows as failed again (no process starts on the server, 8.3 [cap], T-CAP-183); "Update Cameras" sends camera 2 in `retry_camera_ids` (1.8, automatic rescan) [U Q1078]. |
+| T-REQ-145 | ui-browser | Changed on 2026-12-16 [U Q1708, Q1711] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). The page `camera-list` with four fake cameras, three in a group, camera 2 `dead` (device removed); the server of the page keeps an unselected failed camera failed (`removed_failed`). (A) A rescan that no longer finds camera 2; then a rescan that finds it again. (B) In a new page, the same first rescan; an untick of camera 2; the rescan that finds it again; a tick of camera 2; then "Update Cameras". | (A) The first rescan sends no request; camera 2 keeps its row, its tick and its failure line. After the second rescan, no request within 500 ms, then exactly one request: "Update Cameras" with `retry_camera_ids` `[cam2]` and only camera 2 in `camera_configs` (1.8, the reopen after an unplug, items 1, 2 and 9). (B) The untick sends the close of camera 2. After the rescan that finds it again, no request in 2 s, and camera 2 is unticked (item 6, [U Q1705]). The tick sends an open with no `retry_camera_ids`, and the page server, as the server, opens it because its device came back: no failure and no "Update Cameras" [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md). (C) A new page, camera 2 `dead` with no rescan: an untick, then a tick. | (C) The tick sends no `retry_camera_ids`; camera 2 shows as failed with "Click Update Cameras to retry." (no replug, 8.3 [cap], T-CAP-183); "Update Cameras" sends camera 2 in `retry_camera_ids` [U Q1078]. |
 | T-REQ-146 | ui-browser | The page `camera-list` with three cameras in a group. (A) The first live state already has `device_changes` 1 and `detected_changes` 0 (a camera came while no UI was connected). (B) The server is lost; a live state with `device_changes` 2 and `detected_changes` 1 comes after the reconnect. | (A) One `new_only` detection at once. (B) One `new_only` detection after the reconnect (1.8, automatic rescan) [ADR-13D4](../decisions/entries/13D4-choices-of-the-hot-plug-lane.md). |
 | T-REQ-160 | ui-browser | The harness page `camera-list` with 4 cameras that each have a 60 fps mode at their size (`can60` true), then with cameras that have none; each time the detected configs say 60 fps, as a saved config can. | The desired rate of each camera in the store is 30; the selector shows 30 fps as the choice; its 60 fps option is disabled; no text under the selector or in the tooltip of the selector names "60 fps mode" or "59.94"; a click on the disabled option leaves 30 fps (2.5, the note of 2026-12-08) [ADR-0XH1](../decisions/entries/0XH1-the-ui-offers-no-60-fps-for-now.md). |
 | T-REQ-147 | ui-unit | `rateChoice` for three selected cameras at 1280x720 with 60 fps: a `ready` camera, a `failed` camera whose detection kept its modes, and a new camera; then the same with the `failed` camera's `supportedModes` empty (what a rescan that dropped its modes gave). | 60 fps stays offered (`can60` true, no reason); with the empty modes, `can60` is false with "has no 60 fps mode": the reason why the server keeps the stored modes of a held camera [cap 7.6 item 13]. |
@@ -1734,7 +1864,7 @@ the text of a slow camera.
 | T-REQ-173 | ui-unit | Step 3c, 1.8. Load stored settings that have `focus_auto: true` and `gain_auto: false`, and stored settings with no `focus` or `gain`. Added on 2026-12-09 [T34V 6]: a stored entry with `focus: 120` and no `focusRule`; a stored entry with `focus: 120` and `focusRule: 2`; persist a desired focus `'auto'`. | Both load with no error; the fields `focus_auto` and `gain_auto` are gone; a missing `focus` or `gain` is null. Added: the first loads with `focus: null`; the second keeps 120; the persisted entry has `focus: null` and `focusRule: 2`. |
 | T-REQ-174 | ui-browser | Step 3c, 1.8. The harness page `camera-list`: a fake camera in a group, streaming, with focus range 0 to 250, step 5, value 30; open its settings box; hold the right arrow key on the focus slider for 18 steps (to 120), then release it (changed on 2026-12-09, 1.8a). Added on 2026-12-09 [T34V 5]: the status gives focus `auto: true` and `auto_supported: true` first, then `auto: false` after the apply; then a new live state and a click on the button "Auto"; then a camera whose status gives `auto_supported: false`. Then a camera with focus absent; then a recording. | The slider has min 0, max 250, step 5 and shows 30 first, with the text "Auto"; one apply request goes, at the release, and it holds `focus: 120`; after it the row shows the button "Auto" and no text "Auto"; the second apply request holds `focus: "auto"`; the camera with `auto_supported: false` shows no button "Auto"; the camera with no focus shows "No focus control on this camera" and no slider; during the recording the slider is disabled, and its tooltip is "Stop the recording to change camera settings" [U Q1435]. |
 | T-REQ-175 | ui-browser | Step 3c, 1.8. As T-REQ-174 with a gain range 0 to 255: the camera in `MANUAL`, then in `AUTO` with the held gain 32. | `MANUAL`: a gain slider with the range of the camera. `AUTO`: the text "Auto: gain 32", no gain slider, and the link "Search again". |
-| T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the chip "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
+| T-REQ-176 | ui-browser | Step 3c, 1.8. The live status of a camera has `control_change_failed` for focus, then `gain_search_failed`. | The row shows the message "Focus not set", then "Gain search failed", in the warning colour, each with its text in the label form as the tooltip. |
 | T-REQ-177 | ui-unit | Step 3c, 1.8 ([AP5N 7]). Persist and load the settings of a camera with `focus: 120` and `gain: 8`; build the connect request. | The loaded desired config holds 120 and 8, and the connect request sends them for that camera. |
 | T-REQ-178 | fake | Step 3c, 1.3d item 8. A fake with a gain range, gain read 20 before the search, `AUTO` with held exposure -8 and held gain 20; (1) each exposure value is slow (phase 1 `no-value-kept-rate`); (2) phase 1 passes the limit of 20 s (`timed-out`, a virtual clock). Prevents: a camera left dark at the gain floor. | The search sets gain 0 first; after the failure the last set holds -8 and gain 20 (`gain_before`); the warning `exposure_search_failed`; the status gives gain 20. A mutation target of the camera-safety review. |
 | T-REQ-179 | fake | Step 3c, 1.3d item 8. As T-REQ-178 with a good phase 1, but the last set of the search returns an error. | The camera gets the held exposure -8 and gain 20 again; the warning `exposure_search_failed`; the gain is not left at 0. A mutation target of the camera-safety review. |
@@ -1763,6 +1893,15 @@ the text of a slow camera.
 | T-REQ-202 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1434]. The page `camera-list`, two cameras in a group, `ready`; camera 0 in `MANUAL` with `exposure` -7. In the box of camera 0, "Change exposure": a click of plus; the answer is held, then released, then the next live state; a click of minus, held; a forced click of plus while it is held. | The plus sends one request with `exposure` -6; the minus sends one request with `exposure` -7; while a request is held the plus button is disabled, and the forced click sends nothing. Two requests in all. |
 | T-REQ-203 | ui-browser | Added on 2026-12-09 (fix round), 1.8a [U Q1457]. The page `camera-list`, two cameras in a group, `ready`, both in `MANUAL`; camera 0 at 640 x 480, camera 1 at 1280 x 720 with a gain range 0 to 255. (A) In the box of camera 0, "Copy to 1 other", then Escape. (B) In the box of camera 1, a key ArrowRight on the gain slider. (C) After the answer and the next live state: in the box of camera 0, "Copy to 1 other", "Update Settings", the release of the answer, then Escape. | (A) No request; after the close the desired config of camera 1 has 1280 x 720 again, also in the stored settings. (B) One request with only camera 1, at 1280 x 720, with `gain` 1. (C) One request with only camera 1 at 640 x 480; after the close the desired config of camera 1 keeps 640 x 480. Three requests in all. |
 | T-REQ-204 | ui-browser | Added on 2026-12-09 (review fix), 1.8a [SW0V 16, ADR-KK0S]. The page `camera-list`, two cameras in a group, `ready`, rotation none. In the box of camera 0, a pick of 90°; the answer is held; the loss of the server connection; a new live group; a pick of 180°, also held. Then the first answer is released, once with HTTP 200 and once (a new run) with HTTP 409. | After the late first answer: `loading` is still 1, the line of the box says "Applying…", the segment 180° is disabled, and the error line of the list shows no text of the old answer. After the release of the second answer `loading` is 0. |
+| T-REQ-205 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [ADR-B07E]. The page `camera-list`, four cameras, camera 3 unticked, a group of cameras 0 to 2 with `device_changes` 0 and `detected_changes` 0; `showList` unmounts and mounts the list. (A) A tick of camera 3 (held) and an untick of camera 2 (it waits); hide; the release of the answer. (B) A tick of camera 3 answered with HTTP 409; hide; a live state. (C) Hide; live states with `device_changes` 1, then 2. (D) Hide; the loss of the server connection; a live state with `device_changes` 0 and `detected_changes` null. (E) Hide; a Detect of the user whose answer no longer lists camera 1. Then each case shows the list. | No apply request and no detection while the list is hidden, other than the Detect of (E). After the show: (A) one request, the close of camera 2; (B) one request, the open of camera 3 again; (C) and (D) one rescan with `new_only=true`; (E) no request: camera 1 is a ticked camera of the group, so it keeps its row and its tick (changed on 2026-12-16 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)). Nothing more. |
+| T-REQ-206 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [13D4 17] [ADR-B07E]. The page `camera-list`, as T-REQ-205. A tick of camera 3 (held) and an untick of camera 2 (it waits); a live state with `device_changes` 1; the release of the first answer, then of the second. | No rescan while a request runs. After the first answer, the close of camera 2 goes first. The rescan goes only after the second answer. |
+| T-REQ-207 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [13D4 20] [ADR-B07E]. The page `camera-list`, four cameras, a group of cameras 0 to 2 that records, `device_changes` 0, then 1. A live state ends the recording; the rescan answers HTTP 500; then the answer of a stop request. | One rescan only: the stop answer, which sets only `deviceChangesSeen` to null, does not send the failed rescan again. |
+| T-REQ-208 | ui-browser | Added on 2026-12-15 (lane `ui-store`), 1.8 [G2, B14]. The page `camera-list`, two cameras; the tool bar of the collapsed sidebar (`CollapsedToolbar` of `LeftSidePanelContent.tsx`) with a camera that streams. Live states: each camera `ready`; camera 1 `adjusting`; camera 1 `adjusting` during a recording; each camera `ready`. | The record button is enabled, disabled, enabled (a stop is always possible) and enabled, as the record button of the recording panel. |
+| T-REQ-209 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR17), 1.8 [ADR-32PN]. The page `preview` with `requests`: the overlay of the camera page and the camera list, an empty list, the provider connected to `ui_server.py` with no camera; each Detect answers no camera. 1.5 s of live states after the first Detect. | One Detect in all, with no `user_act`. |
+| T-REQ-210 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list` with no camera; stored settings of camera 0 with `MANUAL`, `exposure` -5 and rotation 1. A live state with a group of camera 0 whose status has a `rate_fallback` warning; then a Detect that lists camera 0. | The desired config of camera 0 and its stored settings keep `MANUAL`, -5 and rotation 1. |
+| T-REQ-211 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a, 1.5 [ADR-32PN]. The page `camera-list`, two cameras; camera 0 set to `MANUAL`; then the answer of an exposure search with `done` for camera 0 and a config equal to its desired config in `AUTO`. | The desired config and the stored settings of camera 0 hold `AUTO`. |
+| T-REQ-212 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list`, three cameras, a group of cameras 0 and 1. In turn: an untick of camera 2; a change of rotation of camera 0; its apply answered with HTTP 409; a Detect that no longer lists camera 2; a desired focus 300 of camera 1 and a live state with a focus range 0 to 250. Then, in a new page, camera 0 stored unticked before the first Detect, and a tick of it. | After each step the stored settings equal `buildPersistedEntry` of each row of the list: camera 2 unticked; rotation -1 again after the refusal; no entry of camera 2 after the Detect; focus 250; camera 0 of the new page stored ticked. |
+| T-REQ-213 | ui-browser | Added on 2026-12-16 (lane `ui-store`, part 2), 1.8 [ADR-32PN]. The page `camera-list`, four cameras, a group of cameras 0 to 2, the applies held. A tick of camera 3; while its request runs, an untick and a tick of camera 1; the answer released; then a live state with cameras 0, 2 and 3. | One request went in all: the open of camera 3. The untick and the tick of camera 1 leave nothing that waits, so the live state that leaves camera 1 out sends no open. |
 
 ## 2. Part 2: one frame rate for all cameras
 
@@ -1959,7 +2098,16 @@ accepted on 2026-11-21 [ADR-1T0S](../decisions/entries/1T0S-choices-of-step-4-on
    clears its configs only when they are still the configs that it read. Thus two changes of the
    cameras never run at the same time, a fall back never replaces a later request of the user, and the
    `rate_fallback` items keep the lifetimes of 1.5. The close is not refused: it ends a change that
-   runs. With no camera group, the flag `creating` of `CameraGroupManager` does the same job: an apply
+   runs. An apply request to a group whose close runs, or whose close failed (the teardown of a failed start keeps
+   such a group listed with its flag set, [`windows-capture.md`](windows-capture.md) 11.3), gets HTTP 409 with the
+   reason `The close of the cameras runs now or failed. Close the cameras, then send the request again.` [U Q1610]. This
+   check comes before the check of the flag
+   ([ADR-GN2W](../decisions/entries/GN2W-choices-of-the-memory-of-failed-cameras.md), proposed; [U Q1610] is a decision
+   of the user in its item 11). A request that makes a group and is cancelled while the group starts tears the group
+   down in the same way, and the cancel goes on to its caller (T-CAP-341, T-CAP-342). The close of a teardown runs in
+   its own task, so a second cancel does not cut it. The group stays listed, and its cameras stay held, until that
+   close ends. A close that raised keeps the group listed with its flag set
+   ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)). With no camera group, the flag `creating` of `CameraGroupManager` does the same job: an apply
    request that would make a group sets it with no wait after it found no group, and clears it at its
    end. A second apply request that finds no group while the flag is set gets the same HTTP 409 with the
    same reason. A close of all groups adds one to the count `closes` of the manager; a request that makes
@@ -2071,6 +2219,9 @@ The rules above do not give these points. Each item is a choice that the user ac
   `rateCheckingAtResponse(checking, autoSent, busy)` in `rate-choice.ts` give the next value. Thus a
   later search on request or a restart does not show the text, and the text does not stay on when no
   camera is busy.
+- The reason of the selector, its note and "Checking 60 fps…" share the one message line of the list with the
+  warning line (1.8). The line shows one of them, and the others are its tooltip
+  [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md).
 
 ### 2.9 Changes to windows-capture.md
 
@@ -2124,7 +2275,7 @@ Change to section 16.2, T-CAP-20 item (3): "apply a request that gives all three
 | T-REQ-93 | fake | As T-REQ-92, but the apply of the fall back waits until a request of the user (`MANUAL -9` at 30) has answered; then the fall back ends; then a new request of the user. | The first request of the user gets 409 with the reason of 2.4a item 7; the camera then runs the configs of the fall back, with its `rate_fallback` item; the new request clears the item (2.4a item 7, 1.5). |
 | T-REQ-94 | fake | One camera `ready` at 30. On the event loop, `CameraGroup.fall_back` with a camera that has no measured rate after a search, then with a camera whose mode rate at the failure was 60, then with a measured rate and no exposure value. | The texts `The group runs at 30 fps. Camera <id> found no exposure that keeps 60 fps.`, `... measured 29.66 fps in its 60 fps mode at exposure -7.` and `... measured 29.66 fps in its 60 fps mode.` (2.4a item 4). |
 | T-REQ-98 | ui-unit | `replacesDesired` for the response of a pick, of a settings request and for a camera that the request did not send. | false, true, false: the response of a pick keeps the unapplied edits of the list (2.8). |
-| T-REQ-96 | fake | Two fakes `ready` at 30 in `MANUAL -7`; B delivers 29.66 fps. A request at 60 for both; its apply waits after it returned. During the wait: a request at 30 with `exposure` -9, a press of the button and "Search again" for A. | Each gets 409 with the reason of 2.4a item 7. Then the first request falls back: both cameras run at 30 with -7; B has one `rate_fallback` item (2.4a item 7). Also: two apply requests while no group exists, the detection of the first one slow: the second gets the same 409 (the flag `creating`), and one group is made [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
+| T-REQ-96 | fake | Two fakes `ready` at 30 in `MANUAL -7`; B delivers 29.66 fps. A request at 60 for both; its apply waits after it returned. During the wait: a request at 30 with `exposure` -9, a press of the button and "Search again" for A. | Each gets 409 with the reason of 2.4a item 7. Then the first request falls back: both cameras run at 30 with -7; B has one `rate_fallback` item (2.4a item 7). Also: two apply requests while no group exists, the detection of the first one slow: the second gets the same 409 (the flag `creating`), a third after it still gets it, and one group is made [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-REQ-97 | fake | As T-REQ-96, but with no wait in the product code: the reopen of A at 60 waits in its open (`hold_opens`), so B fails at 60 while A is `starting`. Then a request for B alone at 30 with -9. | That request gets 409. After the release of A, the first request falls back: A and B run at 30 and are `ready`; no camera is `dead` (2.4a item 7). |
 | T-REQ-101 | ui-browser | The harness page `camera-list`: `CameraConfigSidebarPanel` with four fake detected cameras in the store and no server. Two cases: no camera has a 60 fps mode, and each camera has one. Since 2026-12-08 no reason text shows in either case (the note of 2.5). Windows 560, 800, 1280 and 1600 px wide, each 500 and 900 px high. | The box of the selector overlaps no other item of the header (the count, each button), no reason or note line and no camera row; it is inside the box of the sidebar panel; at the centre of each option, `elementFromPoint` gives that option, or the selector itself for a disabled option, which takes no pointer events (`.disabled` of `components.css`) (2.8) ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 3). |
 | T-REQ-95 | ui-unit | `pendingCameraChanges` with a group camera whose desired rate is 30 and applied rate 60, one at 30 and 29.97, and one ticked camera not in the group; `withChosenRate` with an old list at 60 and a new list at 30, and with an empty old list. | The first camera is in `renumber`, the second is not, the third is in `add`; each new camera gets 60, then the rate of the first selected camera of the new list (2.8). |
@@ -2217,6 +2368,16 @@ each camera:
 - The camera list shows a camera only after a detection returns. The label is part of that row. Thus
   before the first detection ends there is no row and no label.
 - While a new detection runs, each row keeps its old label. The new result replaces it.
+- The chip is on the first line of the row, right after the name, so that it reads as a fact of the camera and not as
+  a setting. The user asked on 2026-12-16: "I liked the previous 'virtual' tag FreeMoCap used to identify virtual
+  cameras. Can we use that style tag for all connection types, which then keeps it next to the camera name? It's then
+  clear it's informational only, not a setting, like the values under the camera name." Each of the five chips below
+  has the style of that tag: the class `info-chip` of `@skellycam/style` (a 1 px border in `--color-border-secondary`,
+  corner 4 px, padding 0 4 px), with `text sm text-gray`. The line under the name holds only the settings of 1.8
+  (resolution, rotation, format, exposure), as plain values in a shaded strip. The message of the row is on its own
+  line below them [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). The chip gives way to the name: when the first
+  line has no room for the whole name and the chip, the chip goes to the hidden second line of the label, and the name
+  keeps the rules of 1.8 (T-REQ-129) [U Q1706] [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md).
 - `USB 3`, `USB 2`, `USB 1`: the value, as a chip after the name, with the tooltip "Connected at USB 3
   speed (5 Gbit/s or more)", "Connected at USB 2 speed (480 Mbit/s)" or "Connected at USB 1 speed
   (12 Mbit/s or less)".
@@ -2235,13 +2396,14 @@ each camera:
 - `CameraDeviceInfo.usb_link` (3.2). `POST /camera/detect` returns it. No other endpoint changes.
 - `cameras-types.ts`: `DetectCamerasResponse.cameras[]` gets `usb_link` and `virtual`;
   `Camera.deviceInfo` gets `usbLink` (it has `virtual` already).
-- `CameraTreeItem.tsx`: the chip of 3.5 after the name, in the "Camera info row".
+- `CameraTreeItem.tsx`: the chip of 3.5 after the name, in the label of the "Camera info row" (3.5) [U Q1706].
 - The camera name is the most prominent text of the row: `text md text-white` (12 px, the primary text
   colour, weight 500, not bold). The number `Cam <n>` and the chips are quieter: `text sm text-gray`
   (11 px, `--color-text-muted`). The chips are the link chip of 3.5 and the size, rotation, format and
-  exposure chips of 1.8. The warning chips of 1.8 keep the warning colour. Each quieter text keeps a
-  contrast of at least 4.5:1 against the row, also on hover
-  [ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md). The one
+  exposure values of 1.8. A message of 1.8 that tells of a problem has the warning colour. Each quieter text keeps a
+  contrast of at least 4.5:1 against the row, against the settings strip and against the hover background of a
+  button [ADR-66VD](../decisions/entries/66VD-decisions-of-the-user-on-the-first-ui-review-findings.md)
+  [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). The one
   exception is the row of a virtual camera: it is drawn at opacity 0.5 on purpose (3.5, [G9]), so its
   quieter texts have about 2.5:1 ([ADR-A716](../decisions/entries/A716-choices-of-the-first-ui-review-lane.md) item 8).
 
@@ -2287,7 +2449,29 @@ No spec and no test now.
 | T-REQ-54 | fake | Extends `skellycam/tests/capture/test_usb_connection.py`. Detection with a lookup that raises, with a virtual camera by its name, and with a camera whose link starts with `\\?\root#` and whose name does not contain "virtual". | The detection returns each camera; the field is `unknown` for each; the two virtual cameras have `virtual: true` and get no lookup call [G9]. |
 | T-REQ-55 | fake | Windows only [U18]: the detection child with a lookup that hangs. | That camera has `unknown`; the detection returns within 9 s: `STEP_LIMIT_S` (7 s, `media_foundation/detect.py`) plus 2 s. |
 | T-REQ-59 | ui-unit | `linkChip` with `USB 3`, `USB 2`, `USB 1`, `unknown`, and `unknown` with `virtual: true`. | The chips `USB 3`, `USB 2`, `USB 1`, `USB ?`, `virtual`, with the tooltips of 3.5. |
-| T-REQ-102 | ui-browser | The harness page `camera-list` of T-REQ-101, at 1280 x 800, with an `add_light` warning on one camera. | In each row, the font size of the name is larger, and the name is brighter (relative luminance), than the number and each chip that is not a warning chip; the number and each chip that is not a warning chip have a contrast of at least 4.5:1 against the row background and against the hover background; the warning chip has the warning colour (3.6). |
+| T-REQ-214 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 3.5 [U Q1706] [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md). The page `fake-host` of [`shared-packages.md`](shared-packages.md) 9, two cameras with `usb_link` `USB 3`, after a detection. | The chip `USB 3` of the first row has the tooltip of 3.5 and the class `info-chip`; it is on the line of the name (centres within 3 px), right of the name and left of the settings button, and its whole box, the bottom border too, is inside the one-line box of the name (`.camera-row-name-group`); it has a 1 px solid border, a corner of 4 px and no wrap; the settings chips (`camera-config-chip`) are there, and none of them is the link chip. With the list 200 px wide, the name is not cut and the chip is hidden (not the top element at its centre). |
+| T-REQ-215 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 1.8 [U Q1709] [[ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)]. The page `camera-list`, three cameras named "Logitech Webcam C930e", "c922 Pro Stream Webcam" and "Razer Kiyo Pro", at 1280 x 900, the sidebar at the default size of `SidebarPanel` (no resize). | Each name is whole (not cut), and the link chip of each row is inside the one-line box of the name. |
+| T-REQ-216 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, item 7 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). `skellycam/tests/capture/test_camera_requests.py`: two fakes in a group, one `dead`; an apply with each config and `retry_camera_ids` of the `dead` camera; at once the same apply again (a second client). | Both answers 200. The first opens the camera again; the second answers with no failure, and the opens and closes of the two fakes do not change; the camera then is `ready`. |
+| T-REQ-217 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, item 8 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). Two fakes in a group, one `dead`; a detection that no longer lists the `dead` camera; an apply with a new exposure of the other camera and the config of the `dead` camera, with no `retry_camera_ids`. | 200. `camera_failures` holds only the `dead` camera and the only warning is `camera_not_retried` for it. It stays `dead`; no open and no close of it, and no close of the other camera, which takes the new exposure. |
+| T-REQ-218 | ui-unit | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, item 1 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). `keptAfterDetect` and `pendingAfterDetect` with a group of a ticked `dead` camera, a ticked `ready` camera, an unticked camera of the group and a ticked camera that is not in the group, none of them in the detection. | The two ticked cameras of the group are kept, and `pendingAfterDetect` with the kept rows gives no close for them; the other two are not kept, and the unticked camera of the group goes as a close. |
+| T-REQ-219 | ui-unit | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, items 2 and 3 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). `reopenAfterDetect` and `reopenStep`: a ticked `dead` camera of the group that a detection does not list, then a detection that lists it; steps at 999 ms and 1000 ms, and one more step. Then the same with another `vendor_id` or `product_id` in the second detection, and with no `vendor_id` and `product_id` in either. | The step at 999 ms sends nothing and asks for a wake-up in 1 ms; the step at 1000 ms sends the camera; the next step sends nothing. With another `vendor_id` or `product_id`, nothing goes; with neither field, the camera goes. |
+| T-REQ-220 | ui-unit | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, items 4 to 7 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). `reopenStep` with a due reopen: blocked (a recording) at 1000 ms, then not blocked; an untick before 1000 ms; the camera streams before 1000 ms; the camera is not listed by a detection before 1000 ms. After an automatic reopen: the camera streams and is lost at 30 s, then listed again; lost at 60 s; a reopen that never streams; a Retry of the user (`reopenAfterUserRetry`) after a loss at 30 s; an untick and a tick. | Blocked: nothing goes, and the camera goes one time at the first step that is not blocked. The untick, the stream and the missing detection end the reopen: nothing goes. A loss at 30 s and a reopen that never streams give no second reopen; a loss at 60 s gives one; after a Retry of the user, and after an untick and a tick, a later return gives one. |
+| T-REQ-221 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, item 4 [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). The page `camera-list` as T-REQ-145 (A); the live state shows a recording before the second rescan ends; the recording ends 2 s later. | No request during the recording; exactly one "Update Cameras" of camera 2 after it ends. |
+| T-REQ-222 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the reopen after an unplug, items 1, 2 and 9 [U Q1705, Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). The page `fake-host` of [`shared-packages.md`](shared-packages.md) 9, three cameras in a group; camera 1 is unplugged: the live state shows it `dead` with the reason "device removed" and a new `device_changes`; it is plugged in again with a new `device_changes`; the live states then show it `starting` and `ready`. | After the unplug: the tile of camera 1 stays, with the reason and Retry and Close, its row stays ticked, and no apply goes. After the plug-in: one apply only, "Update Cameras" of camera 1 alone with `retry_camera_ids` `[cam1]`; the tile shows the start box, then the stream. Over the whole run the camera set of the host changes one time: the apply calls hold no close and no other open. |
+| T-REQ-223 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 8.1 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md): two fakes, A with the number 0 and B with 1; B is removed after frame 120 and goes `dead`. An apply that gives A the number 1; then a retry of B with 1; then a retry of B with 0. | 200, and A holds 1; then 422 that names the number 1; then no 422. |
+| T-REQ-224 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 8.1 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md): as T-REQ-223, but the user closes B (`use_this_camera` false) while it is `dead`; then an apply that gives A the number 1; then a tick of B with 1 and no retry. | Each apply gets 200; B comes back `dead` (8.3). |
+| T-REQ-225 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): two fakes streaming; B goes `dead` (its device stops) and the user closes it; a detection that does not list B, then one that lists it; a tick of B (no retry). | No `camera_not_retried`; one more open of B; B goes `ready`. |
+| T-REQ-226 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): the other order: while B streams, the device notice of its removal; then B goes `dead`, the user closes it, a detection lists it; a tick of B. | B opens and goes `ready`. |
+| T-REQ-227 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B `dead` and closed; no detection and no notice sees it leave; a detection that lists it; a tick of B. | B stays `dead`, with `camera_not_retried` and no open (the wedge rule, [U Q1078]). |
+| T-REQ-228 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): as T-REQ-225, then B streams and goes `dead` again with no new replug; an untick and a tick. | B stays `dead` with `camera_not_retried`: the replug served one open. |
+| T-REQ-229 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B `dead` and still ticked (in the group); an unplug and a replug seen by two detections; an apply for A that carries the config of B with no retry. | B stays `dead` with `camera_not_retried` and no open: only a tick (a select of a camera that is not in the group) opens this way. |
+| T-REQ-230 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B closed while it is healthy; an unplug and a replug seen by two detections; a tick opens B (a plain open); B streams and goes `dead`; an untick and a tick. | B stays `dead`: each open attempt ends the marks. |
+| T-REQ-231 | fake | Added on 2026-12-16 (lane `camera-live-findings`), 1.8, the tick after a replug [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md): B `dead` and closed; a detection whose device list raises (500); then a detection that lists each camera; a tick of B. | B stays `dead`: a detection that did not complete marks no camera gone. |
+| T-REQ-232 | ui-browser | Added on 2026-12-16 (lane `camera-live-findings`), 8.1 and 1.8 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md): the page `camera-list`, whose server refuses two equal numbers among the cameras that can stream; cameras 0 to 2 in a group, camera 1 `dead`. A rescan without camera 1 that gives camera 2 the number 1; then a rescan with camera 1 back (A) at number 1 and camera 2 at 2, (B) at number 2 and camera 2 at 1. | The renumber of camera 2 to 1 is accepted. (A) The renumber of camera 2 back to 2 goes and is answered before the reopen of camera 1 at 1; (B) no renumber, the reopen of camera 1 at 2. No 422, no error line. |
+| T-REQ-233 | ui-unit | Added on 2026-12-17, 1.5a and 1.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md): `exposureRowText` of a camera in `AUTO` with no found value: slow with a failed search; slow with no failed search; slow with a failed search and more frames than the mode rate; `adjusting` with an `add_light` warning; slow with `add_light` and a failed search. | The keys are `noWorkingExposure`, `cameraIsSlow`, `cameraDeliversMoreFrames` and `settingExposure`. Each result has one key or less. |
+| T-REQ-234 | ui-browser | Added on 2026-12-17, 1.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md): the page `camera-list` at 1280 x 800, two cameras. A message of a camera and a message of the list come and go. | No row and no checkbox moves. A thin line is between two rows. The settings are plain values in a shaded strip. The link chip keeps its box. |
+| T-REQ-235 | ui-browser | Added on 2026-12-17, 1.8 and 2.8 [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md) item 8: the page `camera-list`, three cameras in a group, the applies held. A rate reason, then a no-spare-place warning at the same time. | The list message line shows one text: the warning wins over the rate reason. The rate reason is the tooltip and keeps its id. No row moves when the second text comes. |
+| T-REQ-102 | ui-browser | The harness page `camera-list` of T-REQ-101, at 1280 x 800, with an `add_light` warning on one camera. | In each row, the font size of the name is larger, and the name is brighter (relative luminance), than the number and each chip; the number and each chip have a contrast of at least 4.5:1 against the row background, against the settings strip and against the hover background of the settings button; a hover of the name gives the row no background, and a hover of the settings button gives that button its own background; the message "Add light" is plain text with no border, in the warning colour (3.6) [ADR-8Y9N](../decisions/entries/8Y9N-one-message-per-camera-row.md). |
 | T-REQ-56 | hardware | Windows. The Kiyo Pro in a USB 3 port, then the same Kiyo Pro in a USB 2 port (or behind a USB 2 hub); the C922 and the C930e. Compare with the output of the research script. | `USB 3`, then `USB 2`; `USB 2` for the C922 and the C930e; each value agrees with the speed of the research script. |
 | T-REQ-57 | hardware | Linux and macOS (phase 0, the user): the same cameras and ports as T-REQ-56. Compare with `lsusb -t` (Linux) or `system_profiler SPUSBDataType` (macOS). | Each value agrees with the speed that the system tool gives. |
 | T-REQ-58 | ui-manual | The app after a detection, and during a second detection, with a virtual camera present and an NDI camera (Windows). | The chips and tooltips of 3.5; the chip `virtual` on the virtual camera and on the NDI camera; their rows are greyed and their tick boxes are disabled [G9, B11]; old chips stay during the second detection. |
@@ -2558,7 +2742,12 @@ them, or cites the entry that holds them. This spec agrees with them:
   sets `camera_index` and `camera_name` of each config from the current detection result. A stored
   desired config can hold the values of an earlier detection. The request never sends them [H6].
 - The server keeps the `camera_index` of the request. It does not replace it with a value of its
-  own detection or of the source [H6]. `camera_index` stays unique in a group, as today.
+  own detection or of the source [H6]. `camera_index` stays unique among the cameras of a group that can stream
+  after the request. A `failed` or `dead` camera that the request does not retry (`retry_camera_ids`) is not counted,
+  and nor is a camera that a carry keeps failed (11.3 of `windows-capture.md`). On Windows an unplug moves the numbers
+  of the cameras after it in the device list, so the rescan can give another camera the number of the `dead` camera
+  that the reopen after an unplug keeps (1.8). A retry of the `dead` camera with a number that another camera holds
+  still gets 422 (T-REQ-223, T-REQ-224) [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md).
 - The recorder writes the number of the request [G7]: `group_position` follows the order of the
   `camera_index` of the request (item 19 of section 16 of [`recorder.md`](recorder.md), a choice of
   its agent). No new

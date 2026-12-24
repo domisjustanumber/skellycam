@@ -6,12 +6,11 @@ import { PythonServer } from './services/python-server';
 import { UpdateHandler } from './services/update-handler';
 import { LifecycleLogger } from './services/logger';
 import { buildApplicationMenu } from './services/menu-builder';
-import { installTakeHandler, registerTakeScheme } from '../../src/player/main/take-scheme.ts';
+import { installTakeHandler, registerTakeScheme } from '@skellycam/player/main';
 import { setTakeHandler } from './api';
 import { SAVING_NOTICE_DELAY_MS, noticeWhileWaiting } from './services/server-messages.ts';
 import { showSavingNotice } from './services/server-dialogs';
 import path from 'node:path';
-// import os from 'node:os'; // Uncomment if needed for platform-specific checks
 
 // Export environment configuration
 export const APP_ENVIRONMENT = {

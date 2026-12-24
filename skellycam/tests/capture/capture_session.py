@@ -368,8 +368,9 @@ class Spies:
     `fail_jpeg_write(event)` can make a JPEG ring write raise."""
 
     def __init__(self, monkeypatch, app=None, keep_payloads=False):
-        from skellycam.core.ipc.frame_ring import DecodeInput, FrameRingWriter
-        from skellycam.core.ipc.frame_ring import decode as decode_module
+        from skellycam.core.camera.capture import decode as decode_module
+        from skellycam.core.camera.capture.decode import DecodeInput
+        from skellycam.core.ipc.frame_ring import FrameRingWriter
         from skellycam.core.take_recorder import CameraTakeWriter
 
         self.app = app
@@ -415,7 +416,7 @@ class Spies:
 
         def spy_put(place, item):
             if isinstance(item, DecodeInput):
-                spies._add("bgr_put", source=item.source, frame_number=item.frame_number,
+                spies._add("bgr_put", source=item.source, full_range=item.full_range, frame_number=item.frame_number,
                            arrival_ns=item.arrival_ns, sfn=item.source_frame_number, flags=int(item.flags),
                            hash=digest(item.payload))
             return put(place, item)
@@ -513,22 +514,23 @@ class CaptureApp:
             install_loop_clock(monkeypatch, self.clock)
             install_watch_clock(monkeypatch, self.clock)
             # A dead camera waits on the group frames in real time (recorder.md 10 item 7): not on the clock.
-            missing_until_end = loop_module.CameraLoop._missing_until_end
+            take_sink = product("skellycam.core.camera.capture.take_sink")
+            missing_until_end = take_sink.TakeSink._missing_until_end
 
-            def leave_clock_first(loop):
+            def leave_clock_first(sink, gate_count):
                 self.clock.leave()
-                return missing_until_end(loop)
+                return missing_until_end(sink, gate_count)
 
-            monkeypatch.setattr(loop_module.CameraLoop, "_missing_until_end", leave_clock_first)
+            monkeypatch.setattr(take_sink.TakeSink, "_missing_until_end", leave_clock_first)
             # The take start reads the host clock of the arrivals (SFF-774): the virtual clock, else each CSV
             # time is negative (review item 15: total_duration_sec was -343355).
-            group_module = product("skellycam.core.camera_group.camera_group")
-            start_take = group_module.start_take
+            take_module = product("skellycam.core.camera_group.group_take")
+            start_take = take_module.start_take
 
             def start_take_on_the_clock(*args, **kwargs):
                 return start_take(*args, clock=(self.clock.now_ns, time.time_ns), **kwargs)
 
-            monkeypatch.setattr(group_module, "start_take", start_take_on_the_clock)
+            monkeypatch.setattr(take_module, "start_take", start_take_on_the_clock)
         if isinstance(factory.on_read, StateTracker):
             factory.on_read.app = self
         self.kill = multiprocessing.Value("b", False)

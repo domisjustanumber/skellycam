@@ -1,13 +1,13 @@
 // ui-browser tests of the selection while cameras are open (specs/camera-requests.md 1.8, ADR-H6MG): T-REQ-114 (a tick
 // opens and an untick closes at once, one request at a time, the checkboxes during a recording, "Update Cameras" only
-// to retry) and T-REQ-115 (one camera settings box between a row and a tile; item 19 of ADR-B4CD). The harness page
+// to retry), T-REQ-213 (an untick and a tick of one camera leave nothing) and T-REQ-115 (one camera settings box between a row and a tile; item 19 of ADR-B4CD). The harness page
 // `camera-list` with fake cameras in the store; the apply route answers only when the test releases it.
 import {expect, test} from '@playwright/test';
 import type {ElectronApplication, Locator, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {launch, runLogged} from '../../../../player/tests/browser/harness.ts';
+import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 
 async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
     const root = mkdtempSync(path.join(os.tmpdir(), 'skellycam-camera-list-'));
@@ -66,7 +66,7 @@ test('T-REQ-114 a tick opens and an untick closes at once; one request at a time
             expect(reason, `camera ${i}: the checkbox names its reason`).toContain('Stop the recording first');
         }
         await row(page, 0).locator('.checkbox-group label').hover({position: {x: 2, y: 2}});
-        await expect(page.locator('.tooltip-layer'), 'the reason shows in the tooltip layer').toHaveText('Stop the recording first');
+        await expect(page.locator('.tooltip-container:popover-open'), 'the reason shows in the tooltip layer').toHaveText('Stop the recording first');
 
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam3'], {failed: ['cam3']}));
         const update = page.getByText('Update Cameras', {exact: true});
@@ -75,6 +75,26 @@ test('T-REQ-114 a tick opens and an untick closes at once; one request at a time
         await expect.poll(async () => (await sent(page)).length).toBe(3);
         expect(opens((await sent(page))[2])).toEqual({cam3: true});
         expect((await sent(page))[2].retry_camera_ids).toEqual(['cam3']);
+    });
+});
+
+test('T-REQ-213 an untick and a tick of one camera while a request runs leave nothing waiting: a later live state sends no request', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await page.evaluate(() => window['camera-list'].start({cameras: 4, can60: true}));
+        await page.evaluate(() => window['camera-list'].holdApplies());
+        await box(page, 3).click();
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2']));
+        await box(page, 3).click();
+        await expect.poll(async () => (await sent(page)).length).toBe(1);
+        await box(page, 1).click();
+        await box(page, 1).click();
+        await page.evaluate(() => window['camera-list'].releaseApply(0));
+        await page.waitForTimeout(300);
+        // the server leaves camera 1 out; a tick that still waited would open it now
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam2', 'cam3']));
+        await page.waitForTimeout(300);
+        expect(bodiesOf(await sent(page)), 'the untick and the tick of camera 1 cancel and leave nothing').toEqual([{cam3: true}]);
     });
 });
 
@@ -377,6 +397,35 @@ test('T-REQ-156 an apply whose frame ring close failed shows the warning ring_no
             + 'free the memory of its old frames. The camera is not affected. Restart SkellyCam to free that memory.');
         await page.evaluate(() => window['camera-list'].disconnect());
         await expect(line, 'a lost server clears it').toHaveText('');
+    });
+});
+
+test('T-REQ-235 (ADR-8Y9N item 8): the list shows one message, by priority; the warning wins over the rate reason, which goes to the tooltip and keeps its id; no row moves', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await page.evaluate(() => window['camera-list'].start({cameras: 3, can60: true}));
+        await page.evaluate(() => window['camera-list'].holdApplies());
+        await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1', 'cam2']));
+        const line = page.locator('.camera-list-message p[role="status"]');
+        const rows = () => page.locator('.camera-item-row').evaluateAll(all => all.map(r => r.getBoundingClientRect().top));
+        await box(page, 2).click();
+        await expect.poll(async () => (await sent(page)).length).toBe(1);
+        await page.evaluate(() => window['camera-list'].releaseApply(0, 200, [{kind: 'ring_not_closed', camera_ids: ['cam2'],
+            text: 'The frame ring of camera cam2 did not close: OSError: x'}]));
+        await idle(page);
+        const warning = /^Camera 2 · HD Pro Webcam C920: SkellyCam could not free the memory/;
+        await expect(line).toHaveText(warning);
+        const before = await rows();   // this long warning wraps (ADR-8Y9N: wrap, do not cut); a second text must move nothing
+        // a search gives the rate reason "Setting exposure…" (2.5): the warning stays, the reason is the tooltip
+        await page.evaluate(() => window['camera-list'].liveStatus({cam0: {state: 'adjusting'}}));
+        await expect(line, 'the rate reason is the tooltip').toHaveAttribute('title', 'Setting exposure…');
+        await expect(line, 'only the warning shows').toHaveText(warning);
+        await expect(line).toHaveClass(/text-warning/);
+        await expect(page.locator('.camera-list-message p'), 'one text line').toHaveCount(1);
+        const ids = (await page.locator('[aria-describedby]').evaluateAll(all => all.map(e => e.getAttribute('aria-describedby')!)))
+            .flatMap(list => list.split(' ')).filter(Boolean);
+        for (const id of ids) expect(await page.locator(`[id="${id}"]`).count(), `the element of ${id} exists`).toBe(1);
+        expect(await rows(), 'a second message moves no row').toEqual(before);
     });
 });
 

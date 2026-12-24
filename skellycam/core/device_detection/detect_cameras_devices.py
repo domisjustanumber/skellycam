@@ -6,7 +6,7 @@ import cv2
 from cv2.videoio_registry import getBackendName
 from cv2_enumerate_cameras import supported_backends, enumerate_cameras
 from cv2_enumerate_cameras.camera_info import CameraInfo
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 from tabulate import tabulate
 
 from skellycam.core.camera.capture.modes import CaptureMode, CaptureModeEntry  # ADR-HP7D item 3, 3WCA 1: also here
@@ -55,6 +55,8 @@ class CameraDeviceInfo(BaseModel):
     has_serial: bool | None = None
     evidence: str = "unknown"  # "verified", "known-bad", "unknown" (certify.md 11.2)
     checked: bool = False  # a row of the record of checked models for the model on this OS key (certify.md 2.5)
+    # certify.md 2.5.1 item 7: the product text of the model that `mark_devices` used; the server only, never sent
+    product: str | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
@@ -125,8 +127,11 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
         # Windows only, and it can load comtypes (U18): import it only here.
         from skellycam.core.camera.capture.media_foundation.detect import detect_media_foundation_cameras
         from skellycam.core.camera.capture.camera_checks import mark_devices
+        from skellycam.core.camera import identity
         cameras = detect_media_foundation_cameras(modes=modes, known=known, hold=hold)
-        return mark_devices(_add_usb_links(cameras) if modes else cameras)
+        terms = identity.machine_terms()  # certify.md 3.1 [skellyspecs ADR-ABF7]: the model has the product text
+        return mark_devices(_add_usb_links(cameras) if modes else cameras,
+                            product=lambda device: identity.model_product(device, terms))
     if backend_id is None:
         backend = determine_opencv_camera_backend()
     else:

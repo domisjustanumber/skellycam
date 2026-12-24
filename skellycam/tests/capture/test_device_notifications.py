@@ -14,6 +14,7 @@ import ctypes
 import logging
 import sys
 import threading
+import time
 import types
 import uuid
 from unittest.mock import MagicMock, patch
@@ -408,7 +409,7 @@ def test_t_cap_205_the_hold_reaches_the_media_foundation_detection(monkeypatch):
     detect = importlib.import_module("skellycam.core.camera.capture.media_foundation.detect")
     got = {}
     monkeypatch.setattr(detect, "detect_media_foundation_cameras", lambda **kwargs: got.update(kwargs) or [])
-    monkeypatch.setattr(camera_checks, "mark_devices", lambda cameras: cameras)
+    monkeypatch.setattr(camera_checks, "mark_devices", lambda cameras, **_: cameras)
     known = {"a1b2": _camera("a1b2")}
     detect_cameras_devices.detect_available_cameras(known=known, hold={"dead"})
     assert got["known"] is known and got["hold"] == {"dead"}
@@ -436,6 +437,54 @@ def test_t_cap_206_a_hung_mode_read_names_its_camera_and_a_hold_skips_it(tmp_pat
     found = detect.detect_media_foundation_cameras(backend=backend, known={}, hold={hung})
     assert _reads(log) == sorted([links[0], links[2]]), "B is not activated again"
     assert {x.camera_id: x.needs_detect for x in found}[hung]
+
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("when", ["during-a-read", "before-the-start"])
+def test_t_cap_340_a_caller_kills_the_detection_child_through_progress(tmp_path, when):
+    """T-CAP-340, 7.6 item 16 (certify.md 2.4 [U Q1621]): `progress` of the detection gets the child of `in_child`,
+    so a certify run can kill it at the end of the run. A kill during the mode read of B ends the call at once with
+    `process-ended` and `hung_camera_id` B. A `kill` flag set before the call ends the child at its start: it reads
+    no camera, and the call names none."""
+    import importlib
+
+    from skellycam.core.camera.capture.source import CaptureFailure
+
+    detect = importlib.import_module("skellycam.core.camera.capture.media_foundation.detect")
+    links = [fake_link(k) for k in range(2)]
+    log = tmp_path / "reads.txt"
+    backend = FakeDetectionBackend(tuple((f"Camera {k}", links[k], ((1280, 720, 30, 1, "MJPG"),)) for k in range(2)),
+                                   hang_link=links[1], read_log=str(log))
+    progress, box = ({"kill": True} if when == "before-the-start" else {}), {}
+
+    def call():
+        try:
+            detect.detect_media_foundation_cameras(backend=backend, known={}, progress=progress)
+        except CaptureFailure as failure:
+            box["failure"] = failure
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    if when == "during-a-read":
+        deadline = time.monotonic() + 30
+        while progress.get("alive") != links[1] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert progress.get("alive") == links[1], progress
+        killed_at = time.monotonic()
+        progress["child"].kill()
+        thread.join(3.0)
+        assert not thread.is_alive() and time.monotonic() - killed_at < 3.0, "the call waits for the bounded limit"
+        assert (box["failure"].code, box["failure"].hung_camera_id) == ("process-ended", detect.camera_id_of(links[1]))
+    else:
+        deadline = time.monotonic() + 30
+        while "child" not in progress and time.monotonic() < deadline:
+            time.sleep(0.01)
+        progress["child"].join(3.0)
+        assert not progress["child"].is_alive(), "the child runs on after its start"
+        thread.join(30)  # a child killed in its bootstrap closes no pipe end: the call ends at its limit (`hung`)
+        assert not thread.is_alive()
+        assert getattr(box["failure"], "hung_camera_id", None) is None
+        assert _reads(log) == [], "the child read a camera"
 
 
 # ---------------------------------------------------------------------------
@@ -487,6 +536,38 @@ def test_t_cap_208_the_rescan_path_reads_only_new_cameras_and_keeps_held_modes(t
     assert _reads(log) == [links[3]], "only the camera that is not in the stored result"
 
 
+@pytest.mark.capture_timing  # spawned detection children must answer within the 5 s limit; slow under load
+@WINDOWS_ONLY
+def test_t_cap_344_a_held_camera_that_is_unplugged_and_comes_back_keeps_its_modes(tmp_path, real_path):
+    """T-CAP-344, 7.6 item 13 [ADR-9SG6] (the retest of 2026-12-16): a Detect reads each camera; camera 0 is `dead`
+    and held; a rescan with camera 0 unplugged does not list it; a rescan after the replug on the same link reads no
+    camera, and camera 0 has its stored modes and no `needs_detect`. A camera that is not held is not kept."""
+    client, manager, _, use = real_path
+    links, backend, log = _four_cameras(tmp_path)
+    use(backend)
+    first = client.post("/skellycam/camera/detect")
+    assert first.status_code == 200, first.text
+    ids = [c["camera_id"] for c in first.json()["cameras"]]
+    modes = first.json()["cameras"][0]["supported_modes"]
+    _reads(log)
+    manager.closed_failures = {ids[0]: ("dead", {"stage": "streaming", "code": "device-removed"})}
+    use(FakeDetectionBackend(tuple(device for device in backend.devices_and_modes if device[1] not in (links[0], links[1])),
+                             read_log=str(log)))
+    manager.device_changed()
+    unplugged = client.post("/skellycam/camera/detect?new_only=true")
+    assert unplugged.status_code == 200, unplugged.text
+    assert ids[0] not in {c["camera_id"] for c in unplugged.json()["cameras"]}
+    assert set(manager.absent_held) == {ids[0]}, "the held camera is kept, camera 1 (not held) is not"
+    use(backend)
+    manager.device_changed()
+    back = client.post("/skellycam/camera/detect?new_only=true")
+    assert back.status_code == 200, back.text
+    assert _reads(log) == [links[1]], "only camera 1, which is not held and has no stored row, is read"
+    row = {c["camera_id"]: c for c in back.json()["cameras"]}[ids[0]]
+    assert row["modes_read"] and not row["needs_detect"] and row["supported_modes"] == modes
+    assert manager.absent_held == {}
+
+
 @pytest.mark.capture_timing  # the hang lasts the bounded limit of 5 s (6.6)
 @WINDOWS_ONLY
 def test_t_cap_208_the_rescan_path_holds_a_hung_camera(tmp_path, real_path):
@@ -528,7 +609,7 @@ def test_t_cap_196_new_only_passes_the_last_result_and_the_held_cameras(real_rou
     monkeypatch.setattr(router_module(), "detect_available_cameras", detect)
     manager.device_changed()
     assert client.post("/skellycam/camera/detect?new_only=true").status_code == 200
-    assert detect.call_args.kwargs.get("known") is last
+    assert detect.call_args.kwargs.get("known") == last
     assert detect.call_args.kwargs.get("hold") == {"dead", hung.camera_id}
     assert client.post("/skellycam/camera/detect?user_act=true").status_code == 200
     assert detect.call_args.kwargs.get("known") is None and detect.call_args.kwargs.get("hold") == {hung.camera_id}
@@ -574,6 +655,7 @@ def test_t_cap_197_the_live_state_holds_the_changes_and_the_last_detected_count(
     assert state() == (3, 2), "a failed detection puts the recorded count back"
 
 
+@pytest.mark.alone  # Q1584: a no-trip window of 0.5 s of real time
 def test_t_cap_200_two_rescans_at_once_run_one_detection(real_router, monkeypatch):
     """T-CAP-200, 7.6 item 12 (review D1): two UIs send a rescan for one change at the same moment. One detection
     runs; the second request waits for it and answers its result."""
@@ -815,6 +897,7 @@ async def test_t_cap_199_the_lifespan_starts_the_notifier_and_stops_it_before_th
 
 MANAGER_MODULE = "skellycam.core.camera_group.camera_group_manager"
 LIMIT_S = 10.0  # only a hang of the test fails on it
+HUNG_TEXT = "Camera {} stopped responding: it stays closed. Unplug it and plug it in again, or restart the app."  # Q1617
 
 
 def _hang(camera):
@@ -876,9 +959,11 @@ class StandInGroup:
     def __init__(self, manager, opened):
         self.id, self.manager, self.opened = "g", manager, opened
         self.configs, self.request_runs, self.take, self.take_busy = {}, False, None, False
+        self._closing = False  # as `CameraGroup`: the busy check reads it (camera-requests.md 2.4a item 7)
         self.fall_back_armed, self.request_count = None, 0
         self.cameras = types.SimpleNamespace(orchestrator=types.SimpleNamespace(camera_statuses={}),
-                                             removed_statuses={}, removed_failed={}, restore_identities={})
+                                             removed_statuses={}, removed_failed={}, restore_identities={},
+                                             lost_workers=[], camera_workers={}, removed_workers={})
         self.fail_open, self.hold_open = set(), None
 
     @property
@@ -914,7 +999,7 @@ class StandInGroup:
     async def start_recording(self, recording_info, devices):
         from skellycam.core.camera_group.camera_group import REQUEST_RUNS, RequestRefused
 
-        if self.request_runs:  # as `CameraGroup._start_recording`
+        if self.request_runs:  # as `GroupTake._start_recording`
             raise RequestRefused(409, REQUEST_RUNS)
         return []
 
@@ -941,7 +1026,7 @@ def hung_setup(monkeypatch):
 
     ns.fail_open = set()
     monkeypatch.setattr(manager, "_create_and_start", create_and_start)
-    monkeypatch.setattr(manager, "_check_request", lambda configs, group: ([], True))  # the content checks of 8.3
+    monkeypatch.setattr(manager, "_check_request", lambda *_: ([], True))  # the content checks of 8.3
 
     def use(detection):
         monkeypatch.setattr(router, "detect_available_cameras", detection)
@@ -1292,12 +1377,41 @@ async def test_t_cap_252_an_apply_never_opens_a_hung_camera(hung_setup):
         status, warnings = await _apply(ns, a, b, retry=retry)
         hung = [w for w in warnings if w["kind"] == "camera_hung"]
         assert status == 200 and [w["camera_ids"] for w in hung] == [[b.camera_id]], retry
-        assert "stopped responding when its modes were read" in hung[0]["text"]
+        assert hung[0]["text"] == HUNG_TEXT.format(b.camera_id)
     assert b.camera_id not in dict(ns.opened) and a.camera_id in dict(ns.opened)
     ns.manager.hung_camera_ids.clear()
     ns.manager.released_camera_ids.add(b.camera_id)
     status, warnings = await _apply(ns, a, b)
     assert status == 200 and b.camera_id in dict(ns.opened) and not ns.manager.released_camera_ids
+
+
+async def test_t_cap_338_hold_hung_holds_a_camera_until_an_unplug(hung_setup):
+    """T-CAP-338, 7.6 items 18 and 19, host-api.md 6b [U Q1604, Q1617]: `hold_hung` puts A into the set object that the
+    groups hold and takes it out of `released_camera_ids`. An apply does not open A and warns `camera_hung` with the
+    text of item 19; B opens. A Detect while A is unplugged releases A, with no `device_changed` (a host can send
+    none); the next apply opens A."""
+    ns = hung_setup
+    a, b = _camera("a"), _camera("b")
+    listed = [a, b]
+    ns.use(Detection(ns.manager, lambda k, kwargs: _listed(kwargs, *listed)))
+    ns.manager.detected_cameras = {c.camera_id: c.model_copy(update={"modes_read": True}) for c in (a, b)}
+    held = ns.manager.hung_camera_ids
+    ns.manager.released_camera_ids.add(a.camera_id)
+    ns.manager.hold_hung({a.camera_id})
+    assert ns.manager.hung_camera_ids is held and a.camera_id in held
+    assert a.camera_id not in ns.manager.released_camera_ids
+    status, warnings = await _apply(ns, a, b)
+    hung = [w for w in warnings if w["kind"] == "camera_hung"]
+    assert status == 200 and [w["camera_ids"] for w in hung] == [[a.camera_id]]
+    assert hung[0]["text"] == HUNG_TEXT.format(a.camera_id)
+    assert a.camera_id not in dict(ns.opened) and b.camera_id in dict(ns.opened)
+    listed.remove(a)  # unplugged
+    assert (await _detect(ns))[0] == 200
+    assert a.camera_id in ns.manager.released_camera_ids and a.camera_id not in held
+    assert ns.manager.device_changes == 0
+    listed.append(a)  # plugged in again
+    status, _ = await _apply(ns, a, b)
+    assert status == 200 and a.camera_id in dict(ns.opened)
 
 
 async def test_t_cap_253_no_deadlock_on_the_detection_lock(hung_setup):
@@ -1391,10 +1505,10 @@ async def test_t_cap_254_no_mode_read_during_a_take_and_no_take_waits(hung_setup
     taking["on"] = False
 
     detection.calls.clear()  # (c)
-    group.take = object()
+    group.take_busy = True  # a take runs: the manager reads only `take_busy` (D36)
     assert (await _apply(ns, a, _camera("m")))[0] == 409
     assert detection.calls == []
-    group.take = None
+    group.take_busy = False
     status = group.cameras.orchestrator.camera_statuses[a.camera_id]
     status.recording_in_progress.value = True  # a camera records with no take object (D36)
     with pytest.raises(RequestRefused) as refused:
@@ -1836,6 +1950,7 @@ async def test_t_cap_268_a_group_of_the_manager_sees_each_later_hang(monkeypatch
         ipc, cameras = MagicMock(spec=CameraGroupIPC), MagicMock(spec=CameraManager)
         ipc.group_id, ipc.pubsub = "g", MagicMock()
         cameras.removed_statuses, cameras.orchestrator = {}, types.SimpleNamespace(camera_statuses=statuses)
+        cameras.lost_workers, cameras.camera_workers, cameras.removed_workers = [], {}, {}
         return CameraGroup(ipc=ipc, configs=dict(kwargs["camera_configs"]), cameras=cameras)
 
     monkeypatch.setattr(CameraGroup, "create", create)

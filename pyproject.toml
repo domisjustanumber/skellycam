@@ -114,6 +114,9 @@ sdist = "tools.build_info.Sdist"
 #   - pyproject.toml `version`        PEP 440,  e.g. 2.0.0a1        (required by pip/uv)
 #   - skellycam/__init__.py           display,  e.g. v2.0.0-alpha.1
 #   - skellycam-ui/package.json       npm semver, e.g. 2.0.0-alpha.1 (required by Electron)
+# and in the same npm form to each shared package (one version for all, ADR-8YD2). A pattern matches any version of
+# its form, so package-lock.json has none: after a bump, run `npm install --package-lock-only` in skellycam-ui/.
+# T-PKG-2 fails until the lock has the new version.
 #
 # Common commands (--ignore-vcs-tag bypasses old CalVer git tags from before the v2 rewrite):
 #   bumpver update --tag=alpha --tag-num --ignore-vcs-tag   # v2.0.0-alpha.1 -> v2.0.0-alpha.2
@@ -136,6 +139,10 @@ push = true
 "pyproject.toml" = ['version = "{pep440_version}"']
 "skellycam/__init__.py" = ['__version__ = "{version}"']
 "skellycam-ui/package.json" = ['"version": "MAJOR.MINOR.PATCH[-TAG.NUM]"']
+"skellycam-ui/packages/style/package.json" = ['"version": "MAJOR.MINOR.PATCH[-TAG.NUM]"']
+"skellycam-ui/packages/player/package.json" = ['"version": "MAJOR.MINOR.PATCH[-TAG.NUM]"']
+"skellycam-ui/packages/cameras/package.json" = ['"version": "MAJOR.MINOR.PATCH[-TAG.NUM]"']
+"skellycam-ui/packages/certify/package.json" = ['"version": "MAJOR.MINOR.PATCH[-TAG.NUM]"']
 "skellycam-docs/src/components/download/data/downloads.ts" = ["DEFAULT_VERSION = 'MAJOR.MINOR.PATCH[-TAG.NUM]'"]
 
 
@@ -151,6 +158,8 @@ dev = [
     "pip-tools==7.7.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
+    "pytest-xdist==3.9.0",
+    "execnet==2.1.2",
     "pyinstaller==6.22.3",
     "ruff==0.17.5",
     "poethepoet==0.49.0",
@@ -231,6 +240,7 @@ markers = [
     "pace: tests whose result depends on the pace of the machine or a wall-clock limit (Q619); strict on a real machine, a non-blocking step with SKELLYCAM_PACE_MARGIN on CI (specs/windows-capture.md 16.1)",
     "recorder_bench: recorder benchmarks of section 11; they run only with SKELLYCAM_BENCH=1 (specs/recorder.md 12.1)",
     "gige_local: the receiver against the SkellyVision bridge program; it runs only when SKELLYCAM_GIGE_BRIDGE names the program (specs/gige-capture.md 9, T-GIGE-16)",
+    "alone: tests that measure real time with a tight bound, hold a no-trip window, share one run with a `pace` test, or need a stale ring in /dev/shm that no other sweep removes (ADR-2RTC); the quick set keeps them, and a two-phase run runs them in phase 2 with no other test (Q1584)",
 ]
 
 # =============================================================================
@@ -268,3 +278,41 @@ runtime-evaluated-decorators = [
     "dataclasses.dataclass",
 ]
 exempt-modules = ["typing", "typing_extensions"]
+
+# The conformance suites of skellyspecs that skellycam runs (implementer-guide.md of skellyspecs). `commit` is the default pin.
+[tool.skellyspecs]
+repository = "https://github.com/domisjustanumber/skellyspecs"
+commit = "5112d65a6c1eafff2fb9f2dc4b4eb25e87d36314"
+
+# T-REC-37 (specs/recorder.md section 12.3): the tests of the writer.
+[[tool.skellyspecs.suite]]
+name = "recording-files"
+path = "recording-files/tests/conformance"
+# Its own pin: a later commit adds tests of the annotated videos (skellyspecs ADR-7KBV), which skellycam does not write (ADR-TE47).
+commit = "e18a3c1a8acbe77be899f20a7914cda1cb08363d"
+adapter = "skellycam.tests.take_recorder.sff_adapter"
+expected = "skellycam/tests/take_recorder/sff_expected.toml"
+pytest_args = ["-p", "skellycam.tests.take_recorder.sff_select"]
+
+[[tool.skellyspecs.suite]]
+name = "certify-reports"
+path = "certify-reports/tests/conformance"
+adapter = "skellycam.tests.certify.skellyspecs_adapter"
+
+[[tool.skellyspecs.format]]
+id = "recording-files"
+writes = "2.0.0-alpha.1"
+reads = [2]  # MAJOR of skellycam-ui/packages/player/reader/sidecar.ts
+written_in = ["skellycam/core/take_recorder/folder_files.py"]
+
+[[tool.skellyspecs.format]]
+id = "certify-reports"
+writes = "1.13.0-alpha.3"
+reads = [1]  # SCHEMA_PREFIX of skellycam/certify_app/report_store.py
+written_in = ["skellycam/core/certify/run.py", "skellycam/certify_app/report_file.py"]
+
+# No `reads`: template_texts() of skellycam/certify_app/report_file.py does not look at the version of a template file.
+[[tool.skellyspecs.format]]
+id = "certify-templates"
+writes = "1.0.0-alpha.2"
+written_in = ["certify-templates.toml"]

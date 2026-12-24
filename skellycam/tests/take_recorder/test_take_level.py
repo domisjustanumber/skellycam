@@ -20,12 +20,12 @@ from skellycam.tests.take_recorder.rec_api import (
     MEDIA, T0, UTC0, WRITER, Run, camera_key, camera_label, fixed_clock, hand_mean_framerate, rec, rec_module, simple_take,
     take_camera, warnings_of)
 
-MANIFEST_MEMBERS = ["skellyspecs", "format_version", "format_prerelease", "writer", "take_uuid", "recording_name",
+MANIFEST_MEMBERS = ["skellyspecs", "format_version", "writer", "take_uuid", "recording_name",
                     "purpose", "state", "cameras", "audio", "calibration", "files", "warnings", "privacy", "summary"]
 SUMMARY_MEMBERS = ["take_start_utc", "duration_s", "cameras", "audio", "calibration", "processing_runs", "warnings"]
 SUMMARY_CAMERA_MEMBERS = ["camera_label", "user_name", "model", "stored_px", "display_rotation", "nominal_fps", "gaps",
                           "filled", "missing", "exposure_us"]
-INFO_MEMBERS = ["skellyspecs", "format_version", "format_prerelease", "writer", "take_uuid", "camera_configs", "audio"]
+INFO_MEMBERS = ["skellyspecs", "format_version", "writer", "take_uuid", "camera_configs", "audio"]
 CONFIG_MEMBERS = ["camera_label", "user_name", "key_origin", "device", "requested", "controls", "exposure_step"]
 DEVICE_MEMBERS = ["model", "os_name", "vendor_id", "product_id", "serial", "port_path", "os_device_id", "backend", "os_index"]
 REQUESTED_MEMBERS = ["width", "height", "framerate", "capture_format", "exposure_mode"]
@@ -88,7 +88,7 @@ def test_t_rec_14_manifest_at_start_during_and_after(tmp_path, runs):
         manifest = run.manifest()
         assert list(manifest) == MANIFEST_MEMBERS
         assert manifest["skellyspecs"] == "recording_manifest" and manifest["state"] == "recording"
-        assert (manifest["format_version"], manifest["format_prerelease"], manifest["writer"]) == ("2.0", 1, WRITER)
+        assert (manifest["format_version"], manifest["writer"]) == ("2.0.0-alpha.1", WRITER)
         assert manifest["recording_name"] == "take" and manifest["purpose"] == "motion_capture"
         assert manifest["audio"] is None and manifest["calibration"] is None and manifest["warnings"] == []
         info_sha = hashlib.sha256((run.folder / "take_info.json").read_bytes()).hexdigest()
@@ -231,7 +231,7 @@ def test_t_rec_17_capture_info(tmp_path, runs):
     info = run.info()
     assert list(info) == INFO_MEMBERS
     assert info["skellyspecs"] == "capture_info" and info["audio"] is None
-    assert (info["format_version"], info["format_prerelease"], info["writer"]) == ("2.0", 1, WRITER)
+    assert (info["format_version"], info["writer"]) == ("2.0.0-alpha.1", WRITER)
     assert info["take_uuid"] == run.manifest()["take_uuid"]
     keys = [camera_key("0a1b"), camera_key("ff00")]
     assert list(info["camera_configs"]) == keys
@@ -304,6 +304,11 @@ def test_t_rec_26_order_of_the_end_of_a_take(tmp_path, runs, disk):
     for csv in (a_csv, b_csv):
         reads = [i for i, (e, p, _) in enumerate(trace) if p == csv and e == "read" and last_completion < i < info_at]
         assert reads, f"the strict read of {csv} comes after the completion and before the capture info"
+    # The completion of B reads B after the last write of A. The read of each CSV after the completions comes
+    # after the first such read of A (ADR-D33H).
+    a_read = next(i for i, (e, p, _) in enumerate(trace) if p == a_csv and e == "read" and i > last_completion)
+    for csv in (a_csv, b_csv):
+        assert any(p == csv and e == "read" for e, p, _ in trace[a_read:info_at]), csv
     assert last_completion < info_at < manifest_at
     later = [(e, p) for e, p, _ in trace[manifest_at + 1:] if e in ("write", "truncate", "replace")]
     assert later == [], "the manifest is written last"
@@ -311,7 +316,7 @@ def test_t_rec_26_order_of_the_end_of_a_take(tmp_path, runs, disk):
 
 def write_sidecar(path, position, rows):
     """A finished sidecar written by the test from the text of 6.5."""
-    header = {"skellyspecs": "video_timing", "format_version": "2.0", "format_prerelease": "1", "writer": WRITER,
+    header = {"skellyspecs": "video_timing", "format_version": "2.0.0-alpha.1", "writer": WRITER,
               "take_uuid": "0" * 31 + "1", "take_start_host_ns": str(T0), "take_start_utc_ns": str(UTC0),
               "utc_offset_min": "0", "clock": "windows_qpc", "clock_hz": "", "group_size": "3", "audio_count": "0",
               "group_position": str(position), "camera_key": f"{position:x}" * 16, "camera_label": f"{position:x}" * 6,
@@ -377,7 +382,8 @@ def test_t_rec_27_stop_statistics_from_the_csvs(tmp_path):
         "inter_camera_grab_range_ms_stats": hand_stats(ranges),
     }
     stop_stats = rec_module("stop_stats")
-    got = stop_stats.stop_response_fields(paths, recording_name="take", recording_path=folder, frame_count=frames)
+    rows = [rec_module("sidecar").read_strict(path).rows for path in paths]
+    got = stop_stats.stop_response_fields(rows, recording_name="take", recording_path=folder, frame_count=frames)
     assert set(got) == set(expected)
     for key, value in expected.items():
         if isinstance(value, dict):
@@ -403,9 +409,12 @@ def test_the_mean_frame_rate_is_frames_over_the_elapsed_time(tmp_path):
     path = folder / MEDIA / "take.aaaaaa.csv"
     write_sidecar(path, 0, [(t, False) for t in times])
     stop_stats = rec_module("stop_stats")
-    got = stop_stats.stop_response_fields([path], recording_name="take", recording_path=folder, frame_count=len(times))
+    read = rec_module("sidecar").read_strict
+    got = stop_stats.stop_response_fields([read(path).rows], recording_name="take", recording_path=folder,
+                                          frame_count=len(times))
     assert got["mean_framerate"] == round((len(times) - 1) / (times[-1] / 1e9), 2)
     single = folder / MEDIA / "take.bbbbbb.csv"
     write_sidecar(single, 0, [(0, False)])
-    one = stop_stats.stop_response_fields([single], recording_name="take", recording_path=folder, frame_count=1)
+    one = stop_stats.stop_response_fields([read(single).rows], recording_name="take", recording_path=folder,
+                                          frame_count=1)
     assert math.isnan(one["mean_framerate"])

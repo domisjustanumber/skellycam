@@ -4,10 +4,10 @@ import ErrorBoundary from '@/components/common/ErrorBoundary';
 import { SyncedVideoPlayer } from '@/components/playback/SyncedVideoPlayer';
 import { CanvasTakePlayer } from '@/components/playback/CanvasTakePlayer';
 import { chooseTakePlayer } from '@/components/playback/take-route';
-import { CamerasViewSettingsOverlay } from '@/components/camera-view-settings-overlay/CamerasViewSettingsOverlay';
+import { CamerasViewSettingsOverlay } from '@skellycam/cameras';
 import { useElectronIPC } from '@/services';
 import { useTranslation } from 'react-i18next';
-import IconButton from '@/components/ui-components/IconButton';
+import {IconButton} from '@skellycam/style';
 import { usePlaybackContext } from '@/contexts/PlaybackContext';
 
 const PlaybackPage: React.FC = () => {
@@ -79,17 +79,15 @@ const PlaybackPage: React.FC = () => {
                                     tooltipPosition='pos-bottom'
                                 />
 
-                                <p className="text sm recording-name flex-1 overflow-hidden" style={{ textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                <p className="text sm recording-name flex-1 truncate min-w-0">
                                     {recordingName}
                                 </p>
 
-                                <button
-                                    className="button md"
+                                <IconButton
+                                    icon="import-icon"
                                     onClick={handleOpenFolder}
                                     title={t('openFolder')}
-                                >
-                                    <span className="icon import-icon icon-size-20" />
-                                </button>
+                                />
 
                                 {hasVideos && (
                                     <span className="camera-config-chip" title={t('cameraStreams')}>
@@ -117,7 +115,7 @@ const PlaybackPage: React.FC = () => {
                             </div>
 
                             {/* Player */}
-                            <div className="flex-1" style={{ minHeight: 0 }}>
+                            <div className="flex-1 min-h-0">
                                 {canvasTake && recordingPath ? (
                                     <CanvasTakePlayer
                                         folderPath={recordingPath}

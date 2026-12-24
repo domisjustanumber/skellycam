@@ -7,8 +7,9 @@ import ctypes
 import pytest
 
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo
+from skellycam.core.certify import check_rows
 from skellycam.tests.certify.report_rules import assert_valid
-from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, paths, product
+from skellycam.tests.certify.test_certify import IDENTITY, RUN, by_name, paths, product
 
 NOTIFY = "skellycam.core.device_detection.device_notifications"
 NAME = "system:camera-links"
@@ -17,10 +18,10 @@ LINK = r"\\?\usb#vid_046d&pid_085e&mi_00#7&1&0&0000#{e5323777-f976-4f5b-9b55-b94
 
 @pytest.fixture
 def backend(monkeypatch):
-    catalog = product(CATALOG)
+    identity = product(IDENTITY)
 
     def set_backend(name):
-        monkeypatch.setattr(catalog, "system_backend", lambda: name)
+        monkeypatch.setattr(identity, "system_backend", lambda: name)
     set_backend("media-foundation")
     return set_backend
 
@@ -50,7 +51,7 @@ def test_t_cert_185_the_row_counts_the_links_that_match(monkeypatch, tmp_path, b
     It holds no link (a link can hold a serial number). With only virtual cameras quick checks nothing: no row
     [U Q1458, 3.6.1]."""
     links(monkeypatch, [LINK, r"\\?\usb#other"])
-    monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (product(RUN)._row(
+    monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (check_rows._row(
         "system:quick-sync", "record-only", None), None))
     report = run(tmp_path, [device(LINK.upper()), device(r"\\?\usb#third")], level)
     assert_valid(report)
@@ -69,7 +70,7 @@ def test_t_cert_185_a_failed_list_and_other_systems(monkeypatch, tmp_path, backe
     """T-CERT-185: a list that raises gives `not-run` `crashed`; with no camera the row still runs in full (quick
     checks nothing, U Q1458); on Linux and macOS there is no row."""
     links(monkeypatch, OSError("CM_Get_Device_Interface_List_SizeW returned 3"))
-    monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (product(RUN)._row(
+    monkeypatch.setattr(product(RUN), "_quick_sync", lambda stops: (check_rows._row(
         "system:quick-sync", "record-only", None), None))
     row = by_name(run(tmp_path, [], "full"))[NAME]
     assert (row["result"], row["reason"]) == ("not-run", "crashed"), row

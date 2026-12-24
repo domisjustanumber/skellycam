@@ -16,11 +16,12 @@ from pathlib import Path
 import psutil
 import pytest
 
+from skellycam.core.certify import processes, session_host
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid, problems
+from skellycam.tests.certify.report_rules import camera_items, assert_valid, assert_valid_report, problems
 from skellycam.tests.certify.test_certify import (
-    CATALOG, RUN, SOURCE_FACTS, by_name, good, group_checks, labels, paths, product, run_with, unit)
+    CATALOG, IDENTITY, RUN, SOURCE_FACTS, by_name, good, group_checks, labels, paths, product, run_with, unit)
 
 
 def descendants():
@@ -81,7 +82,7 @@ def test_review_4_two_models_with_one_name_write_their_own_rows(monkeypatch, tmp
     scripts = [good(name="USB Video Device", rate=25.0), good(name="USB Video Device")]
     with capture_app(monkeypatch, scripts) as app:
         report = run_with(app, tmp_path)
-    assert [(i["device"], i["result"]) for i in report["summary"]] == [("feed:0000", "fail"), ("feed:0001", "pass")]
+    assert [(i["device"], i["result"]) for i in camera_items(report)] == [("feed:0000", "fail"), ("feed:0001", "pass")]
     assert sorted((r["device"], r["item"]) for r in record(tmp_path)) == [("feed:0000", "fail"), ("feed:0001", "pass")]
 
 
@@ -93,7 +94,7 @@ def test_review_4_two_models_with_one_name_write_their_own_rows(monkeypatch, tmp
 def test_review_1_a_hang_after_the_open_gives_camera_wedged(monkeypatch, tmp_path):
     """2.3, 8.3: a camera that hangs at the live change: the running check `fail` `hung`, the later checks
     `not-run` `prior-failure`, `gate:no-hang` `fail`, the cleanup row and the notice `camera-wedged`."""
-    with capture_app(monkeypatch, [good(hang_at="set_controls"), good()], workers="process") as app:
+    with capture_app(monkeypatch, [good(hang_at="set_controls"), good()], workers="process", warm_up_frames=20) as app:
         hung, fine = labels(app.factory.device_infos())
         log = app.factory.logs[app.factory.camera_ids[0]]
 
@@ -126,22 +127,25 @@ def test_review_1_a_hang_after_the_open_gives_camera_wedged(monkeypatch, tmp_pat
 # ---------------------------------------------------------------------------
 
 def test_review_2_and_5_a_cancel_during_the_open_in_a_session_child(tmp_path):
-    """8.3: a cancel while the camera is in the middle of its open: the camera is never opened again, and it gets
-    `camera-not-restored` with its notice, never `healthy`."""
+    """T-CERT-409, 2.5 [U CR33, Q1702], 8.3, 9.3 [U CR29]: a full run, and a cancel while the camera is in the middle
+    of its open. The cancel waits for the next check, so the open ends and `opens` gets its result. The session closes
+    the camera itself: phase G opens no camera, and no cleanup row and no notice come. The cancelled run writes no row
+    of the model, so the model stays unchecked. Review2 N4 tests a camera in the middle of its open at a stop
+    that is not clean (a crash): it is never opened again and gets `camera-not-restored`."""
     cancel = threading.Event()
     factory = FakeSourceFactory([good(open_delay_s=1.0)])
     (label,) = labels(factory.device_infos())
     at_open = AtOpen(factory.logs[factory.camera_ids[0]], label, cancel.set)
     before = descendants()
-    report = product(RUN).run("quick", at_open.progress, cancel, devices=factory.device_infos(),
-                              source_factory=factory, budget_s=AtOpen.BUDGET_S, **paths(tmp_path))
+    report = product(RUN).run("full", at_open.progress, cancel, devices=factory.device_infos(),
+                              source_factory=factory, **paths(tmp_path))
     at_open.check()
-    assert_valid(report)
-    assert by_name(report)[f"{label}:opens"]["reason"] == "cancelled"
+    assert_valid_report(report)
+    assert by_name(report)[f"{label}:opens"]["result"] == "pass"
+    assert "cancelled" in report["evidence"]["reasons"]
     assert factory.logs[factory.camera_ids[0]].opens.value == 1
-    assert report["cleanup"] == [{"name": f"release:{label}", "result": "fail", "reason": "camera-not-restored",
-                                  "module": "Fake camera 0"}]
-    assert report["notices"] == [{"code": "camera-not-restored", "values": {"camera": "Fake camera 0"}}]
+    assert report["cleanup"] == [] and not report.get("notices")
+    assert not (tmp_path / "camera_checks.json").exists()  # 2.5 [U Q1702]: a cancelled check is no check
     assert_no_new_process(before)
 
 
@@ -159,7 +163,7 @@ def test_review_5_and_6_the_end_of_the_budget_during_the_open(tmp_path):
     assert by_name(report)[f"{label}:opens"]["reason"] == "over-budget"
     assert factory.logs[factory.camera_ids[0]].opens.value == 1
     assert [c["reason"] for c in report["cleanup"]] == ["camera-not-restored"]
-    assert elapsed < 8.0 + product(RUN).EXIT_LIMIT_S + 3.0, elapsed
+    assert elapsed < 8.0 + processes.EXIT_LIMIT_S + 3.0, elapsed
     assert_no_new_process(before)
 
 
@@ -188,8 +192,8 @@ def _caller_that_dies(factory, folder, pids_path):
     """A caller process that dies (os._exit) in the middle of a run."""
     import os
     from skellycam.core.certify import run
-    (label,) = [lab for lab, _ in product(CATALOG).camera_labels(factory.device_infos(),
-                                                                  product(CATALOG).system_backend())]
+    (label,) = [lab for lab, _, _ in product(IDENTITY).camera_units(factory.device_infos(),
+                                                                     product(IDENTITY).system_backend(), ())]
 
     def progress(message):
         if (message.get("step") or {}).get("name") == f"{label}:native-jpeg:format":
@@ -202,10 +206,11 @@ def _caller_that_dies(factory, folder, pids_path):
             evidence_path=folder / "camera_evidence.json", os_key="11 26H2", abi="lp64")
 
 
+@pytest.mark.certify_slow
 def test_review_3_the_session_child_ends_when_its_caller_dies(tmp_path):
     """2.1: when the caller dies, the session child closes the camera group (the close restores each camera) and
     ends, with its camera processes, within the limit."""
-    factory = FakeSourceFactory([good()])
+    factory = FakeSourceFactory([good()], warm_up_frames=20)
     pids_path = tmp_path / "pids.json"
     caller = multiprocessing.get_context("spawn").Process(target=_caller_that_dies,
                                                           args=(factory, str(tmp_path), str(pids_path)))
@@ -262,8 +267,8 @@ def test_same_finds_a_live_process_across_a_tick_of_the_boot_time():
 # ---------------------------------------------------------------------------
 
 class JumpingClock:
-    """`time` for run.py: `monotonic` is the real clock plus `offset`, so a test can end the session limit at an
-    event, with the real compare of the limit."""
+    """`time` for the caller modules (`patch_clock`): `monotonic` is the real clock plus `offset`, so a test can end
+    the session limit at an event, with the real compare of the limit."""
 
     def __init__(self):
         self.offset = 0.0
@@ -275,14 +280,25 @@ class JumpingClock:
         return time.monotonic() + self.offset
 
 
+CLOCK_MODULES = tuple(f"skellycam.core.certify.{name}" for name in (  # the caller modules that import `time`
+    "run", "processes", "phase_g", "opencv_block", "session_host"))
+
+
+def patch_clock(monkeypatch, clock):
+    """Give `clock` as `time` to each caller module of a run (before the split, the one `time` of run.py)."""
+    for name in CLOCK_MODULES:
+        monkeypatch.setattr(product(name), "time", clock)
+
+
+@pytest.mark.certify_slow
 def test_review_9_a_time_out_lets_the_camera_processes_restore(monkeypatch, tmp_path):
     """9.3: at a time-out, the caller ends the main process of the session child only; each camera process sees
     the dead server, closes its source (with the restore) and ends; then the rest of the tree is killed. The time-out
-    comes at an event, not at a fixed time: at the first step after the result of `<label>:opens`, the clock of run.py
-    jumps past the session limit, so the limit ends while a step of the open camera runs."""
+    comes at an event, not at a fixed time: at the first step after the result of `<label>:opens`, the clock of the
+    caller jumps past the session limit, so the limit ends while a step of the open camera runs."""
     run, clock, limit_s = product(RUN), JumpingClock(), 600.0
-    monkeypatch.setattr(run, "time", clock)
-    factory = FakeSourceFactory([good()])
+    patch_clock(monkeypatch, clock)
+    factory = FakeSourceFactory([good()], warm_up_frames=20)
     (label,) = labels(factory.device_infos())
 
     def progress(message):
@@ -328,20 +344,22 @@ class FakeSession:
 
 def test_review_7_a_cancel_keeps_the_checks_that_had_ended():
     """C 2.4: a `done` that was in the queue when the cancel came keeps its result; a check that starts later
-    does not start."""
+    does not start. 9.3 [U CR29]: the cancel is held, so the caller stops nothing, and the session ends by itself."""
     run = product(RUN)
     rows = {"a": None, "b": None}
     session = FakeSession([("begin", "a"), ("done", {"name": "a", "result": "pass", "reason": None}),
-                           ("begin", "b")])
+                           ("begin", "b"), ("end", None)])
 
     class Cancel:
         def is_set(self):
             return bool(session.acked)  # set right after the caller let `a` start
     stops = run._Stops(Cancel(), None)
-    result = run._drive(session, rows, run._Progress(None, "quick"), stops, time.monotonic() + 60, "over-budget")
+    result = session_host._drive(session, rows, run._Progress(None, "quick"), stops, time.monotonic() + 60,
+                                 "over-budget")
     assert result.stop == "cancelled"
     assert rows["a"] == {"name": "a", "result": "pass", "reason": None}
     assert rows["b"] is None and session.acked == [True, False]  # `b` is refused: it never starts
+    assert session.stopped is None
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +376,8 @@ def test_review_8_a_crash_in_the_group_open_blames_no_camera(monkeypatch, tmp_pa
     assert_valid(report)
     assert not [c for c in report["checks"] if c["result"] == "fail"]
     first, _ = labels(app.factory.device_infos())
-    assert by_name(report)[f"{first}:opens"]["reason"] == "KeyboardInterrupt"
+    opens = by_name(report)[f"{first}:opens"]
+    assert (opens["reason"], opens["facts"]["error"]) == ("raised", "KeyboardInterrupt"), opens
     assert record(tmp_path) == []
 
 
@@ -373,7 +392,8 @@ def test_review_8_a_refused_apply_blames_no_camera(monkeypatch, tmp_path):
     assert_valid(report)
     assert not [c for c in report["checks"] if c["result"] == "fail"]
     first, _ = labels(app.factory.device_infos())
-    assert by_name(report)[f"{first}:opens"]["reason"] == "RequestRefused"
+    opens = by_name(report)[f"{first}:opens"]
+    assert (opens["reason"], opens["facts"]["error"]) == ("raised", "RequestRefused"), opens  # ADR-9BCA
     assert record(tmp_path) == []
 
 
@@ -407,7 +427,8 @@ def test_review_10_a_failed_record_write_gives_a_cleanup_row(monkeypatch, tmp_pa
         report = run_with(app, tmp_path)
     assert_valid(report)
     rows = [c for c in report["cleanup"] if c["name"] == "write-record"]
-    assert len(rows) == 1 and rows[0]["result"] == "fail" and rows[0]["reason"].endswith("Error")
+    assert len(rows) == 1 and rows[0]["result"] == "fail" and rows[0]["reason"] == "raised"  # ADR-9BCA
+    assert rows[0]["facts"]["error"].endswith("Error"), rows
 
 
 # ---------------------------------------------------------------------------
@@ -433,6 +454,7 @@ def _hold_watch(wake, ended, stacks):
                       + "".join(reversed(summary.format())))
 
 
+@pytest.mark.alone  # Q1584: a bound of 1.5 s of real time
 def test_review_6_the_detection_is_inside_the_budget(monkeypatch):
     """4.1: a detection that does not end before the end of the budget is `not-run` `over-budget` at that time.
 
@@ -523,14 +545,14 @@ def test_format_1_6_0_abandon(monkeypatch, tmp_path):
     with capture_app(monkeypatch, [good()]) as app:
         report = run_with(app, tmp_path, progress=progress, cancel=cancel, abandon=abandon)
     assert_valid(report)
-    assert report["schema"] == "skellycertify.report/1.12.0"
+    assert report["schema"] == "skellycertify.report/1.13.0-alpha.3"
     assert by_name(report)["group:take:finished"]["reason"] == "cancelled"
     assert "cancelled" in report["evidence"]["reasons"]
     assert record(tmp_path) == []
 
 
 def base_report():
-    return {"schema": "skellycertify.report/1.12.0",
+    return {"schema": "skellycertify.report/1.13.0-alpha.3",
             "package": {"name": "skellycam", "version": "2.0.0", "commit": None, "tree_modified": None},
             "kind": "quick", "created_utc": "2026-11-21T00:00:00Z", "host": {"os": None, "cpu": None},
             "checks": [{"name": "detect", "result": "pass", "reason": None}],

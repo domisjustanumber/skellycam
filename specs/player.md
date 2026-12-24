@@ -22,7 +22,10 @@ Marks:
 - **[En]**: an earlier decision of the user that the decision list of 2026-11-19 cites (section 18.5).
   This spec numbers them for reference only.
 - **[SFF-nnn]**: a requirement of the format spec `../skellyspecs/recording-files/SPEC.md`, draft v2, read
-  at commit cf6dcc2 (`cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`) of that repository. This spec cites
+  at commit cf6dcc2 (`cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`) of that repository. The version
+  rules SFF-707 to SFF-711 and SFF-891 are those of commit 1e971bf9
+  (`1e971bf9a5eb1920d55557f20016cc67285690be`), with one version string
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). This spec cites
   it. It does not repeat it. Before 2026-12-02, this spec read commit 24949df of the same repository
   under its old name `skellyfileformat`
   ([ADR-CY2V](../decisions/entries/CY2V-decisions-of-the-user-on-the-format-sync-to-skellyspecs.md)).
@@ -106,7 +109,7 @@ recorder step 5a opens, so the two can land together [Y1].
 |---|---|---|
 | The take folder, the files, the reader rules | `../skellyspecs/recording-files/SPEC.md` draft v2 | Section 6 applies the reader rules for the scope `player` [SFF-892]. |
 | Missing frames: placeholders, the flag `missing`, `camera_dead`, the short file of a killed process | M1 to M10; the recorder spec and its F-list | Sections 6.7, 7.3, 8.3. |
-| The camera states | [`windows-capture.md`](windows-capture.md) section 8.1 | The tile shows each of the eight states (8.3) [L6]. |
+| The camera states | [`windows-capture.md`](windows-capture.md) section 8.1 | The tile shows each of the nine states (8.3) [L6] ([ADR-48PY](../decisions/entries/48PY-choices-of-the-server-contract-lane.md)). |
 | What phase 4 needs from the tile | `specs/preview.md` on branch `dom/preview`, section 11 | Section 8 agrees with it (8.6). |
 | The rotation value of a ring frame | [`frame-ring.md`](frame-ring.md) section 3 (`rotation_cw_deg`) | The same meaning as `display_rotation` [SFF-751]. |
 | Error flags of a ring frame | [`frame-ring.md`](frame-ring.md) section 4 | A flagged ring frame reaches the tile only as a draw with no new image (8.3). |
@@ -147,8 +150,9 @@ Step 6a is done when:
    entry. A benchmark that misses its target goes to the user. It does not stop 6a by itself
    [agent 36].
 3. A take that recorder step 5a writes opens and plays in the app [L1].
-4. No code outside `skellycam-ui/src/player/` imports a file of the module, except `index.ts` and
-   the two files of `main/`. The boundary test passes (T-PLAY-35).
+4. No code outside `skellycam-ui/packages/player/` imports a file of the module, except through the exports of its
+   package file. The boundary tests pass (T-PKG-1 and T-PKG-4 of [`shared-packages.md`](shared-packages.md)
+   section 6, in place of T-PLAY-35).
 
 ## 3. The player of today
 
@@ -208,10 +212,12 @@ time of each frame from its file [SFF-783, E4]:
 
 ### 4.1 Folder and layout [agent 1]
 
-The module is the folder `skellycam-ui/src/player/`:
+The module is the package `@skellycam/player` in the folder `skellycam-ui/packages/player/`
+([`shared-packages.md`](shared-packages.md) 2 and 5.2):
 
 | Path | Content |
 |---|---|
+| `package.json` | The package file: the name, the version and the exports of [`shared-packages.md`](shared-packages.md) 3 and 5.2. |
 | `index.ts` | The public page entry: `openTake`, `electronTakeFiles`, `isTakeFolder`, `Tile` and the types of 4.4 and 8.3. |
 | `files/` | `take-files.ts` (the `TakeFiles` interface), `electron-take-files.ts` (the page client of the handler). |
 | `reader/` | The take reader: `take.ts`, `manifest.ts`, `sidecar.ts`, `fit.ts`, `matroska.ts`. |
@@ -228,46 +234,41 @@ Planned parts. They are decided, not built (4.5,
 | `cameras/` | The pure camera helpers `camera-labels.ts`, `camera-state.ts` and `camera-updates.ts`. They import nothing. Today they are in `skellycam-ui/src/store/slices/cameras/`. Code step 1 moves them unchanged. |
 | `preview/` | The preview cell of 4.5: `PreviewCell` and `preview.css`. It is React code. It imports only `react`. |
 
-The entry files ([ADR-TTE0](../decisions/entries/TTE0-entry-files-of-the-player-module.md)) [U Q1455]. A host
-imports the module only through these files, never a deeper file. The build of FreeMoCap checks this.
+The entry files ([ADR-TTE0](../decisions/entries/TTE0-entry-files-of-the-player-module.md)) [U Q1455] are the
+exports of the package file ([`shared-packages.md`](shared-packages.md) 5.2). A host imports the module only by the package
+name and an export, never a deeper file. The resolver refuses a path that `exports` does not list. The build of
+FreeMoCap checks this.
 
-| Entry file | For |
-|---|---|
-| `index.ts` | The page (renderer). When `cameras/` and `preview/` exist, it also exports their names. |
-| `main/take-scheme.ts` | The Electron main process. It imports `electron` and `node:` modules, so it cannot go through `index.ts`. |
-| `main/bridge.ts` | The preload script. |
-| `preview/preview.css` | The one stylesheet of the module. Planned, not built. |
+| Export | Entry file | For |
+|---|---|---|
+| `@skellycam/player` | `index.ts` | The page (renderer). When `cameras/` and `preview/` exist, it also exports their names. |
+| `@skellycam/player/main` | `main/take-scheme.ts` | The Electron main process. It imports `electron` and `node:` modules, so it cannot go through `index.ts`. |
+| `@skellycam/player/bridge` | `main/bridge.ts` | The preload script. |
+| `@skellycam/player/tests/*` | `tests/*` | Test code only: the harness and the fixtures. |
+| - | `preview/preview.css` | The one stylesheet of the module. Planned, not built. |
 
-A name leaves an entry file only after a notice to the host. Today the product code of skellycam-ui outside the
-module imports only the first three files, and T-PLAY-35 checks this (4.2).
+A name leaves an entry file only after a notice to the host. The code of skellycam-ui outside the package imports
+it only by its name and an export, and T-PKG-4 checks this ([`shared-packages.md`](shared-packages.md) 6).
 
 The root `.gitignore` of the repository ignores each file with the name `index.ts` or `tsconfig.json`.
-An exception for `skellycam-ui/src/player/` in the `.gitignore`, after those lines, keeps the `index.ts`
-and `tsconfig.json` of the module tracked, with no `git add -f` (1ACK 6 as changed by [ADR-4D94](../decisions/entries/4D94-step-6a-choices-of-the-canvas-player.md)).
+An exception for `skellycam-ui/packages/` in the `.gitignore`, after those lines, keeps the `package.json`,
+`index.ts` and `tsconfig.json` of each package tracked, with no `git add -f` (1ACK 6 as changed by [ADR-4D94](../decisions/entries/4D94-step-6a-choices-of-the-canvas-player.md)).
 
 ### 4.2 The boundary rule [Y6] [agent 2]
 
-A file of the module imports only:
+The boundary rule of [`shared-packages.md`](shared-packages.md) section 6 replaces the rule of this section. T-PKG-1
+checks it for the player, in place of T-PLAY-35. In short, a file of the module imports only another file of the module, the web
+platform (WebCodecs `ImageDecoder`, canvas, `fetch`, `BigInt`), `electron` and `node:` modules from `main/` and
+`tests/`, and `@playwright/test` (1.65.1) from `tests/`. The package file has no dependency and no peer dependency.
 
-- another file of the module;
-- the web platform (WebCodecs `ImageDecoder`, canvas, `fetch`, `BigInt`);
-- `electron` and `node:` modules, and only from `main/` and `tests/`;
-- `@playwright/test` (1.65.1), and only from `tests/`.
-
-A file of the module does not import React, a file of the rest of skellycam-ui, the `@/` alias,
-i18next, Redux, `react-grid-layout`, the UI components of the app or the CSS of the app. T-PLAY-35
-checks the imports.
-
-Not built: the planned parts of 4.1 need imports that this rule and T-PLAY-35 refuse today. `preview/` imports
-`react`, a `.tsx` file and its CSS file, and `index.ts` exports names of a `.tsx` file. The rest of skellycam-ui
-imports `preview/preview.css`, but today its product code can import only `index.ts`, `main/take-scheme.ts` and
-`main/bridge.ts`. The spec step of code steps 1 and 2 changes this rule and T-PLAY-35 before the code (4.5).
+Not built: the planned parts of 4.1 (`cameras/` and `preview/`) import React. Thus they go to the package
+`@skellycam/cameras` ([`shared-packages.md`](shared-packages.md) 5.3), not to this module.
 
 The module uses only TypeScript syntax that a type stripper can remove (no `enum`, no `namespace`, no
 parameter properties). Each import names the `.ts` file. Each import of a type only uses
 `import type`: under Node type stripping, an import of an interface without `import type` crashes at
-load [M review]. The module has its own `src/player/tsconfig.json` with `allowImportingTsExtensions` and
-`verbatimModuleSyntax`, so that `tsc -p src/player/tsconfig.json` reports a missing `import type`. The
+load [M review]. The module has its own `packages/player/tsconfig.json` with `allowImportingTsExtensions` and
+`verbatimModuleSyntax`, so that `tsc -p packages/player` reports a missing `import type`. The
 root `tsconfig.json` gets only `allowImportingTsExtensions`: `verbatimModuleSyntax` in the root file gives
 73 errors in the code of today [C, 2026-11-20]. Then Node runs the unit tests with no build step.
 
@@ -277,9 +278,9 @@ The module is the engine and the tile. The controls bar, the tile grid and the k
 
 A host does these steps:
 
-1. In the main process, before `app` is ready: call `registerTakeScheme()` of `main/take-scheme.ts`.
+1. In the main process, before `app` is ready: call `registerTakeScheme()` of `@skellycam/player/main`.
    After `app` is ready: call `installTakeHandler({ recordingsFolder })` (5.3) [agent 40].
-2. In the preload script: call `exposeTakeBridge(contextBridge, ipcRenderer)` of `main/bridge.ts`.
+2. In the preload script: call `exposeTakeBridge(contextBridge, ipcRenderer)` of `@skellycam/player/bridge`.
 3. In the page: `const files = await electronTakeFiles(folderPath)`. When `isTakeFolder(files)` is
    false, the host closes `files` and uses its other player (section 10). Else
    `const player = await openTake(files)`.
@@ -289,9 +290,10 @@ A host does these steps:
 6. Call `player.close()` when the host leaves the take.
 
 The FreeMoCap UI does the six steps above, with its own grid and controls. The decided way to take the module
-[U Q1444]: FreeMoCap imports the TypeScript source by path from its sibling checkout `../skellycam`. This is the
-checkout that its Python uses. There is no npm package, no build step and no submodule. FreeMoCap pins one recorded
-skellycam commit. Not built: until code step 4 of 4.5, the FreeMoCap UI keeps its copy of the folder
+[U Q1444], with the package of [`shared-packages.md`](shared-packages.md) 4: FreeMoCap links the package folder of its
+sibling checkout `../skellycam` with a `file:` entry, and imports the TypeScript source by the package name. This is the checkout
+that its Python uses. There is no published npm package, no build step and no submodule. FreeMoCap pins one
+recorded skellycam commit. Not built: until FreeMoCap switches, the FreeMoCap UI keeps its copy of the old folder
 `skellycam-ui/src/player/`.
 
 ### 4.4 The public interface [agent 4]
@@ -389,7 +391,7 @@ The code steps merge after that test, in this order:
 2. Take `PreviewCell` and `preview.css` out of `CameraGridCell.tsx` and `CameraView.tsx`. The behaviour of
    skellycam does not change.
 3. FreeMoCap mounts the cell from its copy of the module.
-4. FreeMoCap replaces its copy by the import by path of 4.3.
+4. FreeMoCap replaces its copy by the package import of 4.3.
 
 Steps 3 and 4 are work in FreeMoCap. Each code step brings its spec change and its test list.
 
@@ -773,8 +775,8 @@ when the open failed), and it reads the list again when the call returns true. T
 - The section is a group with the label "Recently Opened". The accessible name of each entry is its folder name
   and its full path, so two folders with one name differ.
 - When the clicked entry or the whole section goes, the focus moves to the folder button.
-- The folder names and paths are isolated from the direction of the text around them (`<bdi>`, and U+2068 and
-  U+2069 in the tooltip and the accessible name), for `ar`.
+- The folder names and paths are isolated from the direction of the text around them (U+2068 and U+2069
+  in the text, the tooltip and the accessible name), for `ar`.
 - A picked path keeps a root as a root: `D:\` stays `D:\` and `/` stays `/`; a root shows as itself as the name. White space stays: it is part of a folder name.
 
 **Tests.** T-PLAY-87, T-PLAY-88, T-PLAY-90 to T-PLAY-97 (unit), T-PLAY-89 and T-PLAY-62 (electron) test these
@@ -799,7 +801,8 @@ browser); a drive that is not connected on Linux and macOS.
 - The reader uses `recording_manifest.json` to find the files of the take [SFF-730]. It uses
   `cameras[].video` and `cameras[].timing`. It checks that each path names a file of the snapshot and
   that the two files are a device pair (6.4) [SFF-730].
-- It uses the manifest only for the take whose `take_uuid` it holds [SFF-867].
+- It uses the manifest only for the take whose `take_uuid` it holds [SFF-867], and only when its
+  `format_version` is valid and has the major 2 (6.5) [SFF-708] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
 - It reads the warnings `camera_dead` with `last_frame` [M8] (7.3). It adds the code of each warning
   of the manifest to `take.warnings` of the state, for example `camera_file_short` and `take_error`
   (T-PLAY-71) ([ADR-1ACK](../decisions/entries/1ACK-corrections-and-choices-of-the-6a-player-code.md)).
@@ -812,7 +815,8 @@ browser); a drive that is not connected on Linux and macOS.
 
 ### 6.3 No manifest, or a manifest that the reader cannot use
 
-When the manifest is missing, is not valid JSON, is not a manifest of this format, or holds another
+When the manifest is missing, is not valid JSON, is not a manifest of this format, has a
+`format_version` that is not valid or has another major than 2, or holds another
 `take_uuid`, the reader rebuilds the links by a scan of the media folder [SFF-731, SFF-867]. The take
 member `manifest` is `missing` only when the file does not exist, else `invalid` [SFF-867]. Each
 rebuild gives the take warning `manifest_missing` [SFF-731].
@@ -851,10 +855,16 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
   else `bad_rate` [SFF-750]; `display_rotation` in {0, 90, 180, 270}, else `bad_rotation` [SFF-751];
   the label pattern, else `bad_label` [SFF-753]; a known `clock`, else `bad_metadata` [SFF-772].
 - `group_position` at or above `group_size` is read normally [SFF-748].
-- A `major` other than 2 makes the file `unsupported_version` [SFF-708]. A higher `minor` reads
-  normally: the reader ignores unknown header keys, unknown columns and unknown flag bits [SFF-709].
-- `format_prerelease` above 0 gives the file warning `prerelease`, and the file reads normally
-  [SFF-891].
+- `format_version` is the text of one SemVer version: `major.minor.patch`, with no other tag than
+  `-alpha.N` and with no build metadata. Each number is an integer from 0 to 65,535 [SFF-707]. Each
+  other text is a value in a wrong form, so the file is `invalid` with `bad_metadata` [SFF-748], also
+  the text `2.0` that skellycam wrote before 2026-12-23 ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
+- A `major` other than 2 makes the file `unsupported_version` [SFF-708]. Each `minor`, each `patch`
+  and each `alpha.N` of major 2 reads normally: the reader ignores unknown header keys, unknown columns
+  and unknown flag bits [SFF-709].
+- A `format_version` with a pre-release tag gives the file warning `prerelease`, and the file reads
+  normally [SFF-891]. An `invalid` or `unsupported_version` file with a valid text gets the warning
+  too. The warning is only in the state of 4.4. No part of the player shows it to a person.
 - The reader finds each column by its name. The format has no reader rule for a missing column. When a
   column that the player needs is missing, the player cannot read the file: it gives `invalid` with
   `missing_metadata`, as SFF-748 does for a missing key [agent 15]. Section 14.2 lists it for the
@@ -1172,6 +1182,7 @@ interface TileOptions {
   timeFormat: 'seconds' | 'timecode';        // F8; default 'timecode'
   texts: TileTexts;                          // English defaults; the host can translate
   draw?: TileDraw;                           // the overlay of a host (see "The draw callback of a host")
+  onDrawn?: (update: TileUpdate) => void;    // the drawn signal of shared-packages.md 5.2
 }
 
 interface TileDrawInfo {
@@ -1188,7 +1199,7 @@ interface TileUpdate {
   rotationCwDeg: 0 | 90 | 180 | 270;         // display_rotation, or rotation_cw_deg of a ring frame
   label: TileLabel | null;                   // null: no label
   rateText: string | null;                   // the frame rate text of the camera, shown as given
-  cameraState: CameraStateName | null;       // the eight states of windows-capture.md 8.1
+  cameraState: CameraStateName | null;       // the nine states of windows-capture.md 8.1
   mark: TileMark | null;
   image?: DecodedImage;                      // the decoded image of `jpeg`, made ahead (9.1)
   blank?: boolean;                           // true: drop the image and draw black
@@ -1210,7 +1221,7 @@ interface TileLabel {
 }
 
 type CameraStateName = 'starting' | 'waiting' | 'failed' | 'checking' | 'too_slow'
-                     | 'ready' | 'recording' | 'dead';
+                     | 'ready' | 'recording' | 'dead' | 'adjusting';
 
 type TileMark =
   | { kind: 'not_readable'; reason: string }     // L3
@@ -1326,7 +1337,7 @@ shows no box:
 | `flagged` | "Flagged frame" |
 | `unfinished` | "Unfinished" |
 | `decoder_failed` | "Decoder failed" |
-| each camera state | the state name as a word, for example "Starting" and "Too slow" for `too_slow` |
+| each camera state | the state name as a word, for example "Starting" and "Too slow" for `too_slow`; "Setting exposure…" for `adjusting` (the exposure search, camera-requests.md 1.4) ([ADR-48PY](../decisions/entries/48PY-choices-of-the-server-contract-lane.md)) |
 
 ### 8.4 The label and the overlay [E6] [agent 24]
 
@@ -1354,6 +1365,16 @@ overlay [SFF-737].
   `--font-sans` of `skellycam-ui` and `freemocap-ui`, at the weight of their UI text, and the generic face when the
   host app does not bundle it. One line is 20 CSS px: the text with 4 CSS px above and below. Each part has a box of
   `rgba(0, 0, 0, 0.75)`. The frame part is `#00ff88`, the mark is `#ffcc00` and each other part is white (`#fff`).
+  These are the colours on a host app that defines no colour tokens. The tile reads the tokens of the host from the
+  computed style of its canvas at each draw, and uses a literal only when the token is not defined (decision Q20):
+  - the box: `--tile-box-bg` (an optional colour of the host), else `--color-scrim-strong`, else `rgba(0, 0, 0, 0.75)`;
+  - the frame part: `--color-status-ok`, else `#00ff88`;
+  - the state `recording`: `--color-status-record` (coral); `failed` and `dead`: `--color-status-error-text` (red);
+    `too_slow`: `--color-status-warning-text` (orange); each other state, and the camera, time and rate parts:
+    `--color-text-primary`; each of them else `#fff`;
+  - the marks `camera_lost`, `read_error`, `not_readable` and `damaged`: `--color-status-error-text`; `no_frame`,
+    `flagged` and `unfinished`: `--color-status-warning-text`; each of them else `#ffcc00`.
+  The letterbox stays `#000`.
 - The digits are tabular: the tile sets `font-variant-numeric: tabular-nums` on its canvas, so that the frame, time
   and rate boxes keep their width while the digits change.
 - The tile asks `document.fonts.load` for its font when it starts, and draws again when the load ends, so that the
@@ -1378,7 +1399,7 @@ overlay [SFF-737].
     no capture info, and each camera shows `camera_label`. A change of the file after the open changes no
     label.
   - **The file.** The reader uses the file only when it is a JSON object with `skellyspecs`
-    `capture_info`, the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
+    `capture_info`, a valid `format_version` with the major 2 (6.5), the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
     is larger than 16 MiB, whose read fails, that does not parse or that fails this check gives
     `camera_label` on each camera. The reader checks no other member: the checks of SFF-803 belong to the
     full reader result of 6c [L2].
@@ -1419,7 +1440,7 @@ item:
 |---|---|
 | A live source, without the take reader | `Tile.update` takes JPEG bytes; the tile imports nothing of `reader/` (8.3) |
 | A frame rate text for each camera | `rateText` (8.3, 8.4) |
-| The camera state, each of the eight states | `cameraState` (8.3, 8.4) |
+| The camera state, each of the nine states | `cameraState` (8.3, 8.4) |
 | A flagged-frame mark that keeps the last image | `jpeg` = null with the mark `flagged` (8.3) |
 | A rotation for each frame | `rotationCwDeg` of each update (8.2) |
 | The main thread, `ImageDecoder`; a worker only if 4b misses its target | 8.1 |
@@ -1479,7 +1500,8 @@ refreshes, at the current rate. It skips the rows between them. The cost at 8 ti
   the player of today does not change. `CanvasTakePlayer` gives `hideSyncInfo` true [U3]. No other
   change of the player of today [L5]. It holds its
   own grid with the behaviour of F1 to F3 and its own keys with the behaviour of F9 to F12 and F20. It
-  does not import code from `SyncedVideoPlayer.tsx`.
+  does not import code from `SyncedVideoPlayer.tsx`. The tile math of F1 and F2 is the shared module
+  `src/components/playback/tile-grid.ts`: `SyncedVideoPlayer` and the live view use it too (T-PLAY-109).
 - The route [L1]: when the user opens a recording, the UI calls `electronTakeFiles(path)` and
   `isTakeFolder(files)` before any backend video call. A folder in the new format opens in
   `CanvasTakePlayer`; each other folder opens in the player of today. The rest of the switch is step
@@ -1574,7 +1596,10 @@ cold disk; a low-end laptop; a file that a writer still writes; real clock align
   `UiServer` of `preview-kit.ts` (the port that `ui_server.py` bound); the preview bench registers the port of its
   config. The fetch of each harness page refuses each server URL that the page did not allow. The close of the app
   fails the test with each blocked or refused request; the check runs before the close, so a close that fails does
-  not hide it. The preview bench run fails with the same list at its end.
+  not hide it. The preview bench run fails with the same list at its end. A request that starts during the close is
+  not checked. The page `camera-list` sets the server URL of the app to `no-server.invalid:9` at load, with the public
+  setters of `serverUrls` (RFC 2606 reserves `.invalid`, so the name never resolves [@rfc2606]). The page `preview` sets its own
+  host and port. The pages `harness` and `host` use no server URL. No product code changes for these guards.
 - **benchmark**: timed runs on the Windows test machine, started by hand. They record results and
   compare them with the targets of 11.3. They do not run in CI.
 
@@ -1584,7 +1609,7 @@ npm scripts: `test:player:unit` and `test:player:browser`. No new npm package is
 
 ### 12.2 Fixtures [Y7] [agent 32]
 
-- The fixture builder is TypeScript in `skellycam-ui/src/player/tests/fixtures/`. It runs in Node. Each
+- The fixture builder is TypeScript in `skellycam-ui/packages/player/tests/fixtures/`. It runs in Node. Each
   test builds its takes at run time in a new temporary folder below the test `recordingsFolder` and
   deletes it after the test. No take, JPEG or MKV goes into the repository.
 - It writes the files from the format spec and M1 to M10: the MKV of section 6 (EBML header, Segment,
@@ -1626,12 +1651,13 @@ The takes that the builder makes:
 | `trailing_damage` | `normal` with a manifest, no `camera_dead`, and camera 1 `missing` (with times) from row 115 to 119 |
 | `unfinished` | manifest `state` `recording`; no `# end`; usable counts 120, 97, 120 and 110: camera 1 with its last blocks cut in the MKV after row 96, camera 3 with a torn last line after row 109 |
 | `recording_finished` | manifest `state` `recording`; each sidecar finished |
-| `no_manifest` | `normal` with no manifest; `bad_manifest_*`: not JSON, not a manifest, another `take_uuid` |
+| `no_manifest` | `normal` with no manifest; `bad_manifest_*`: not JSON, not a manifest, another `take_uuid`, major 3, the version text `2.0` |
+| `major3` | `normal` with `format_version` `3.0.0` in each sidecar and `3.0.0-alpha.1` in the manifest |
 | `bad_crc` | `normal` with a wrong CRC in row 50 of camera 1 |
 | `rotations` | 4 cameras with `display_rotation` 0, 90, 180 and 270 |
 | `no_fit` | `normal` with no fit lines in camera 2; and a fit that does not hold each position |
 | `fit_negative` | a fit segment in which a source frame number is below that of `pos_first` (a negative d) |
-| `header_*` | one changed sidecar each: leading zero, `+` sign, a `take_uuid` with dashes, row integer 2^53, rate 0/1 and 2^20 + 1, rotation 45, bad label, missing key, missing column, unknown clock, major 3, minor 1 with an unknown key, column and flag bit 7, prerelease 0 and 1, a time of 2^53, a `frame` value that is not the position, a time that decreases |
+| `header_*` | one changed sidecar each: leading zero, `+` sign, a `take_uuid` with dashes, row integer 2^53, rate 0/1 and 2^20 + 1, rotation 45, bad label, missing key, missing column, unknown clock, five version texts with a wrong form (`2.0`, `2.0.0-beta.1`, `2.0.0+5`, `2.00.0`, `2.0.0-alpha.65536`), major 3, minor 1 and patch 1 with an unknown key, column and flag bit 7, the released version `2.0.0`, a time of 2^53, a `frame` value that is not the position, a time that decreases |
 | `block_*` | a payload offset that is wrong by 1; an extra block in the middle; a block with a lacing bit; an extra block after the last row; a 2-byte track number and 8-byte sizes; a Void element and a Cluster start between two payloads |
 | `jpeg_forms` | JPEGs with no DHT, with an inserted DHT, with no APP0, with an EXIF orientation 6, with 1 KiB of bytes after the EOI |
 | `pairs` | a lone MKV, a lone sidecar, a sidecar with no mark, a `.tmp` file, an audio pair, two takes |
@@ -1668,12 +1694,12 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-01 | unit | Build `normal` and `missing`, then parse them back with an independent small parser in the test. | One `V_MJPEG` track; one SimpleBlock per row at the CSV offsets; each row CRC is the zlib CRC-32 of its bytes; each JPEG starts with SOI and ends with EOI; the SOF of each placeholder has the size and the sampling factors of the first frame of its camera; `missing=` equals the count of `missing` rows. |
 | T-PLAY-02 | unit | Open `normal` through the manifest. | 4 cameras in `group_position` order; each pair from `cameras[]`; `manifest` `present`; no warning except `prerelease`. |
 | T-PLAY-03 | unit | Open `no_manifest`. | The same 4 cameras by a scan; `manifest` `missing`; take warning `manifest_missing`. |
-| T-PLAY-04 | unit | Open the three `bad_manifest_*` takes. | `manifest` `invalid`; a rebuild by scan; `manifest_missing`. |
+| T-PLAY-04 | unit | Open the `bad_manifest_*` takes. | `manifest` `invalid`; a rebuild by scan; `manifest_missing`. |
 | T-PLAY-05 | unit | `counts`: a manifest path to a deleted sidecar; 3 of 4 files; 5 files for `group_size` 4; one refused pair of 4. | `incomplete` with `incomplete_take`; `extra_files`; the refused pair counts as present, is not in K, and gets the mark "camera file not readable". |
 | T-PLAY-06 | unit | Open `pairs` with a recording spy on `TakeFiles`. | The lone MKV is not in the take; the lone sidecar is `invalid` with `missing_media` and not counted; a sidecar with no mark is ignored; no read of the `.m4a` file. |
 | T-PLAY-07 | unit | Open `pairs` with two takes and a `.tmp` file. | The first take in `take_uuid` order opens; warnings `multiple_takes` and `stray_tmp`; the `.tmp` file is not read. |
 | T-PLAY-08 | unit | Open each `header_*` form fixture. | `invalid` with the reason of 6.5 for each: `bad_metadata`, `bad_rate`, `bad_rotation`, `bad_label`, `missing_metadata` (also for the missing column); the other cameras open. A `take_uuid` with dashes: the pair is in no take and does not count, so 3 cameras and `incomplete_take` [SFF-865, SFF-869, SFF-889]. |
-| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. | Major 3: `unsupported_version`, reason null; minor 1: reads with the unknown key, column and flag bit; prerelease 1: warning `prerelease`; prerelease 0: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images. |
+| T-PLAY-09 | unit | Open the version fixtures, and `normal` with one row flagged `gap` and one flagged `encode_skip`. | Major 3: `unsupported_version`, reason null, with the warning `prerelease` for `3.0.0-alpha.1`; `major3`: each camera is `unsupported_version`, K = 0; `2.1.1-alpha.65535`: reads with the unknown key, column and flag bit; `2.0.0-alpha.1`: warning `prerelease`; `2.0.0`: no warning; the flagged rows give the file warnings `gap` and `encode_skip`, and their images are chosen as other images. |
 | T-PLAY-10 | unit | Times of 2^53 − 1 and of 2^53; `take_start_host_ns` above 2^53. | 2^53 − 1 reads exactly; 2^53 gives `invalid` with `bad_time`; the large take start parses as `BigInt` with no loss. |
 | T-PLAY-11 | unit | Open `bad_crc`. | Camera 1 `damaged`, `crc_mismatch`, `rows` 50, `damagedAt` 50; K = 50; the other cameras have 120 usable rows. |
 | T-PLAY-12 | unit | Camera 3 of `unfinished` (torn last line). | The torn row is not used; `torn_bytes` includes its bytes; state `unfinished`. |
@@ -1699,7 +1725,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-32 | unit | 100 seeks within 200 ms to one tile, with a test decoder of random delay 1 to 30 ms. | At most one decode in flight; after the last decode, the tile shows the last target; no draw of an older request after a newer draw. |
 | T-PLAY-33 | unit | Play at rates 1 and 8 with a slow test decoder. | The drawn position never goes down during play; each image that is not drawn is closed. |
 | T-PLAY-34 | unit | `offsets` and `missing`: 456 fixed ticks in a shuffled order (exact times, midpoints, ±1 ns, ±1 ms, inside `missing` runs, at the start, at the end), after `GF08` §1.4. | Each image and each mark equal a brute-force reference written independently in the test. |
-| T-PLAY-35 | unit | Scan the imports of each file of `src/player/` and each import of a module file from the rest of `src/`; load each module file outside `main/` under Node type stripping. The files of `main/` import `electron`, which does not load under Node: the Electron harness loads them, and T-PLAY-55 to T-PLAY-64 use them. | Only the imports of 4.2; each type import is `import type`; each file outside `main/` loads; the rest of the UI imports only `index.ts` and the two files of `main/`. |
+| T-PLAY-35 | - | Replaced by the player part of T-PKG-1 ([`shared-packages.md`](shared-packages.md) section 6). | - |
 | T-PLAY-36 | unit | `counts`: a duplicate label; a take key that differs in camera 2. | `duplicate_label` and both kept; `take_fact_mismatch` and the values of `group_position` 0. |
 | T-PLAY-37 | unit | The overlay text of `tile/format.ts`: `frameDigits` 1, 3 and 5; times 0.0334 s and 3,725.5 s; rates 30 and 29.97; both formats; `timeNs` null. | `F` with 1, 3 and 5 digits; `0.033s` and `3725.500s`; timecode `00:00:00:01` and `01:02:05:15` (14 at 29.97); no time part for null. |
 | T-PLAY-38 | unit | N = 4 and N = 16 with a counting test decoder; play, seek and close. | Open images never exceed min(8, max(2, ⌊64/N⌋)) + 2 for each camera; 0 open images after `close()`. |
@@ -1709,7 +1735,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-42 | component | `jpeg_forms`: no DHT (Annex K data), inserted DHT, no APP0, bytes after the EOI. | Each decodes; pixels as T-PLAY-40. |
 | T-PLAY-43 | component | `jpeg_forms`: EXIF orientation 6 with rotation 0. | Drawn as stored, not rotated. |
 | T-PLAY-44 | component | Label on and off; seconds and timecode; the canvas title. | The kept overlay text changes as T-PLAY-37; with the label off, no frame, camera or time text; the title is "timestamp from recording" while the time shows. |
-| T-PLAY-45 | component | `Tile` alone: an image, then updates with `jpeg` null and each of the eight camera states, a rate text, the mark `flagged` and no mark; then two quick updates. | The image pixels stay; only the overlay changes; each state text shows; the first of the two quick updates resolves `'superseded'`, the second `'drawn'` [L6]. |
+| T-PLAY-45 | component | `Tile` alone: an image, then updates with `jpeg` null and each of the nine camera states, a rate text, the mark `flagged` and no mark; then two quick updates. | The image pixels stay; only the overlay changes; each state text shows; the first of the two quick updates resolves `'superseded'`, the second `'drawn'` [L6]. |
 | T-PLAY-46 | component | Player on `missing`: seek to rows 9, 10, 40 to 59 and 0. | The barcode shows row 9 or 39 with "no frame"; the placeholder is never drawn; at row 0 black with "no frame" [M9]. |
 | T-PLAY-47 | component | Player on `dead` and `dead_no_manifest`: seek to rows 69, 70 and 119. | Row 69 normal; rows 70 and 119 show the image of row 69 with "camera lost at frame 70", in both takes. |
 | T-PLAY-48 | component | `unfinished` and `recording_finished`: open and play to the end. | "unfinished" on the tiles of the unfinished files; on every tile of `recording_finished`; play ends at K − 1. |
@@ -1748,7 +1774,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-81 | unit | The route with a bridge double that refuses the folder, and with an old folder. | `not_allowed` for the first (`chooseTakePlayer` still gives `video`); `video` for the second, and the files close ([ADR-5FBS](../decisions/entries/5FBS-fixes-of-the-6a-code-review.md)). |
 | T-PLAY-82 | unit | Copies of `dead_short` whose camera 3 has: row 100 with one empty byte field; row 100 with empty byte fields and no flag `missing`; row 78 with empty byte fields and no block, so that row 79 has byte fields after it. Also a copy whose camera 3 has no block. | The first three: camera 3 is `invalid` with `bad_metadata` (SFF-759; skellyspecs ADR-76NN item 10). No block: camera 3 is `repaired` and not refused, 120 rows, `deadFrom` 0, K = 120, the mark "camera lost at frame 0" (SFF-754) ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)). |
 | T-PLAY-83 | unit | `normal` with a capture info `<rec>_info.json` whose members give camera 0 `os_index` 0 and `os_name` "USB Camera"; camera 1 `os_name` null; camera 2 no member; camera 3 `os_index` "3" (a string). A copy whose cameras 2 and 3 get `os_index` 7, `os_name` "Same Cam"; a copy whose camera 1 gets `os_name` "  " and camera 2 `os_index` −1. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Camera 0: `Camera 0 · USB Camera` in the state and `Cam 0 · USB Camera` in the tile label [U Q1368]; each other camera of the first take: its `camera_label`; the copy: cameras 2 and 3 both `Camera 7 · Same Cam` in the state, no added text, no `duplicate_label`; the second copy: cameras 1 and 2 `camera_label`; the camera order, the take warnings and K equal those of the take with no capture info; no `error` event (8.4). |
-| T-PLAY-84 | unit | `normal` with a usable capture info, then copies: the capture info missing; not JSON; another `take_uuid`; `skellyspecs` another value; `camera_configs` not an object; a read of the file that fails; `recording_name` of the manifest with a `/`, and with a `\`; no manifest. A spy records the path and the limit of each whole read. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The usable file: the labels of the capture info, read once with the limit 16 MiB; each copy: `camera_label` on each camera, no `error` event, the take warnings of the take with no capture info, and the take opens; with the capture info missing, with the `/`, with the `\` and with no manifest, no read of a capture info (5.8, 8.4). |
+| T-PLAY-84 | unit | `normal` with a usable capture info, then copies: the capture info missing; not JSON; another `take_uuid`; `skellyspecs` another value; `format_version` `3.0.0` and `2.0`; `camera_configs` not an object; a read of the file that fails; `recording_name` of the manifest with a `/`, and with a `\`; no manifest. A spy records the path and the limit of each whole read. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The usable file: the labels of the capture info, read once with the limit 16 MiB; each copy: `camera_label` on each camera, no `error` event, the take warnings of the take with no capture info, and the take opens; with the capture info missing, with the `/`, with the `\` and with no manifest, no read of a capture info (5.8, 8.4). |
 | T-PLAY-85 | electron | Record a dialog pick of a folder outside the test `recordingsFolder`; open it and a folder below it in the first window; reload that window and open it again; open it in a second window; open it through a link outside every allowed folder that points to it. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | Each open gives a token; the pick adds or changes no file below the temporary folder of the test outside the user data folder, and no file there holds the path of the pick (5.3). |
 | T-PLAY-86 | electron | Record a dialog pick of a folder P outside the test `recordingsFolder` and open it; replace P by a link to a folder S outside every allowed folder; open P, S and a folder below S; make a real folder P again with a link inside it to S, and open that link. ([ADR-WP77](../decisions/entries/WP77-choices-of-the-player-label-and-picked-folders-lane.md)) | The first open gives a token; after the swap P, S and the folder below S are refused with "folder not allowed"; the link inside P to S is refused (5.3). |
 | T-PLAY-87 | unit | The list and the file of 5.10 in `main/recent-folders.ts`: picks of A, B, A again; 6 picks; a pick with another case; a relative and a UNC pick; the text of a list and of an empty list; the read of: no file, a folder in place of the file, a FIFO in its place (not on Windows), a file larger than 1 MiB, not JSON, an array, `version` 2 and "1", `folders` not an array, items that are not strings, empty, too long, with a NUL, relative, UNC, device, repeated, and 7 valid items. | [A], [B, A], [A, B]; 5 entries, the first pick dropped; another case is the same entry on Windows only; the relative and the UNC pick add no entry; the text is `{"version": 1, "folders": [...]}` with a 2-space indent and a final LF, and it reads back the same list; each wrong file gives an empty list; each wrong item is left out; the first 5 of the 7 stay. |
@@ -1771,8 +1797,10 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | T-PLAY-104 | unit | `missing` with the tile double: a seek to each frame, then play to the end. | Each update with a JPEG has `row` = the camera-file row of that JPEG; each update with no new image has `row` = the row of the image that the tile keeps; a `blank` update has `row` null (7.3). |
 | T-PLAY-105 | component | A tile with `devicePixelRatio` 2, a 320 × 320 CSS canvas, the barcode JPEG with rotation 90 and a `draw` of the page that fills the rectangles of its `drawData`; updates with a small rectangle, a rectangle larger than the image, a flagged frame (the mark box in the middle), two updates with no wait, a resize, and a `draw` that throws, one that throws after its own `save()` and `clip()`, and one that returns with a `save()` open. | The small rectangle lands on the canvas point of the same image point (`canvasPoint` of the fixtures); the letterbox stays black; the mark text box is on top of the overlay; the data of the superseded update is never seen; the flagged frame and the resize draw the data of the kept image; with each bad `draw`, the image and the state text box in the letterbox draw in that frame and in the next frames, and a next frame with no state clears the letterbox; then the callback draws again (8.3). |
 | T-PLAY-106 | benchmark | 8 tiles of 512 × 256 CSS px fed with Chromium JPEGs of 1920 × 1080 at 30 and 60 fps for 60 s, one update in flight for each tile; with no callback, and with the FreeMoCap skeleton callback and its `drawData` for each frame (`tests/bench/freemocap/`). `freemocap-skeleton-draw.ts` names its source file and the freemocap commit a4636199. The 795 kB `synthetic-skeleton.json` is not in git: `synthetic-skeleton.ts` makes the same 300 frames with the same random generator and seed [[ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md) item 9]. | The `TaskDuration` share of the page at most 0.5 with the callback (the limit of B-3, [ADR-0ZKW](../decisions/entries/0ZKW-first-run-of-the-step-4b-preview-benchmarks.md)); the callback time (p50, p95, max, share), `ui_draw`, `ui_jpeg_decode` and the drawn ratio recorded (11.3). |
-| T-PLAY-107 | electron | `src/player/tests/browser/no-network.spec.ts`, the page `harness`. (A) A fetch of the page to `http://localhost:53117/health`; then an `XMLHttpRequest` to port 53117 of `localhost`, `127.0.0.1` and `[::1]`, and to `http://no-server.invalid/health`; then `allowServerPort` with 53117. (B) An `XMLHttpRequest` to port 53117 that the test does not take. No listener on port 53117. | (A) The fetch rejects with "no fake answer for GET http://localhost:53117/health"; each request gets no answer (status 0); the main process keeps the refused fetch and each blocked request; `allowServerPort` refuses 53117. (B) The close of the app fails the test (an expected failure) (12.1). |
+| T-PLAY-107 | electron | `packages/player/tests/browser/no-network.spec.ts`, the page `harness`. (A) A fetch of the page to `http://localhost:53117/health`; then an `XMLHttpRequest` to port 53117 of `localhost`, `127.0.0.1` and `[::1]`, and to `http://no-server.invalid/health`; then `allowServerPort` with 53117. (B) An `XMLHttpRequest` to port 53117 that the test does not take. No listener on port 53117. | (A) The fetch rejects with "no fake answer for GET http://localhost:53117/health"; each request gets no answer (status 0); the main process keeps the refused fetch and each blocked request; `allowServerPort` refuses 53117. (B) The close of the app fails the test (an expected failure) (12.1). |
 | T-PLAY-108 | electron | The page `harness`: a WebSocket to `ws://localhost:53117/skellycam/websocket/connect` and to `ws://127.0.0.1:53117/skellycam/websocket/connect`. No listener on port 53117. | Each WebSocket gets `error`, then `close`, and never `open`; the main process keeps each one as blocked (12.1). |
+| T-PLAY-109 | unit | `src/components/playback/tests/unit/tile-grid.test.ts`: the pure functions of `src/components/playback/tile-grid.ts`, which the live view, `CanvasTakePlayer` and `SyncedVideoPlayer` use ([ADR-B07E](../decisions/entries/B07E-choices-of-the-ui-store-lane-part-1.md)). Auto tiling of 0, 1 and 4 tiles in some sizes; manual columns 3, 9 and 0 of 5 tiles; the first layout; a drop onto a tile, into free space and outside the grid; the row height. | Auto tiling gives the column count with the largest tile area and no tile under 80 × 60 pixels, else one column (F1). Manual columns are clamped to 1 to n. A drop onto a tile swaps the two tiles; another drop moves the tile and keeps it inside the 12 columns and the rows (F2). The row height fills the height, at least 30 pixels. |
+| T-PLAY-125 | unit | `Tile` with `onDrawn` and a decode double that the test resolves: update A, then update B before A decodes; a JPEG that does not decode; an update with a mark; a `blank` update; an update with only a rate text; an update with `jpeg` and `image`; then an update after `close()`. | `onDrawn` gets B, the JPEG that does not decode, the mark, the blank and the update with `image`, each one time, after `update()` resolves `'drawn'`; not A (superseded), not the update with only a rate text, not the update after `close()`; the return values of `update()` do not change ([`shared-packages.md`](shared-packages.md) 5.2). |
 
 ### 12.4 Decisions and reader rules to tests
 
@@ -1783,7 +1811,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | Y3, L6 | T-PLAY-40 to T-PLAY-45 |
 | Y4, M8, M9 | T-PLAY-17 to T-PLAY-21, T-PLAY-46, T-PLAY-47 |
 | Y5 | T-PLAY-22 to T-PLAY-24, T-PLAY-48 |
-| Y6 | T-PLAY-35; T-PLAY-40 uses the tile in a page with no host code |
+| Y6 | T-PKG-1 and T-PKG-4 ([`shared-packages.md`](shared-packages.md) 6); T-PLAY-40 uses the tile in a page with no host code |
 | Y7 | T-PLAY-01 (the builder); the parity of 12.5 and the CI of 12.6 |
 | M1, M2, M3 | T-PLAY-01, T-PLAY-17, T-PLAY-20, T-PLAY-26, T-PLAY-46 |
 | M4, M6 | T-PLAY-42 (inserted DHT) |
@@ -1800,7 +1828,7 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | L7 | T-PLAY-62, T-PLAY-85, T-PLAY-86 |
 | E1 | T-PLAY-25, T-PLAY-40, T-PLAY-49, T-PLAY-66 |
 | E2 | T-PLAY-53 (an old folder opens in today's player) |
-| E3 | No test: the reader is in the module (T-PLAY-35). |
+| E3 | No test: the reader is in the module (T-PKG-1). |
 | E4, SFF-783 | T-PLAY-29, T-PLAY-34, T-PLAY-49 |
 | E5, SFF-751 | T-PLAY-08, T-PLAY-41 |
 | E6 | T-PLAY-37, T-PLAY-44 |
@@ -1812,7 +1840,8 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | E8, SFF-781 | T-PLAY-14, T-PLAY-15, T-PLAY-20 |
 | E9 | Replaced by M1 to M5; tests as M1 to M5 |
 | SFF-701, SFF-703, SFF-742, SFF-748, SFF-750, SFF-753, SFF-772 | T-PLAY-08 |
-| SFF-708, SFF-709, SFF-891 | T-PLAY-09 |
+| SFF-707 | T-PLAY-08 |
+| SFF-708, SFF-709, SFF-891 | T-PLAY-04, T-PLAY-09, T-PLAY-84 |
 | SFF-721 | T-PLAY-57 (a file in another subfolder is not served) |
 | SFF-730 | T-PLAY-02, T-PLAY-05 |
 | SFF-731, SFF-867 | T-PLAY-03, T-PLAY-04 |
@@ -1837,9 +1866,9 @@ The recorder spec uses this description as the model of its placeholder, so it i
 | SFF-869, SFF-870, SFF-871 | T-PLAY-05, T-PLAY-36 |
 | SFF-729, SFF-872, SFF-883, SFF-885, SFF-892 (the full result) | No test in 6a: the player does not compute them (6.13, L2). The player never reads `summary` (6.2). |
 | SFF-890 | T-PLAY-02 |
-| F1 to F21 | T-PLAY-31, T-PLAY-37, T-PLAY-44, T-PLAY-50 to T-PLAY-53 |
+| F1 to F21 | T-PLAY-31, T-PLAY-37, T-PLAY-44, T-PLAY-50 to T-PLAY-53, T-PLAY-109 (F1, F2) |
 
-Counts: 64 unit, 19 component, 18 electron, 7 benchmark: 108 tests.
+Counts: 65 unit, 19 component, 18 electron, 7 benchmark: 109 tests.
 
 ### 12.5 Parity of the systems [Y7]
 
@@ -1860,8 +1889,8 @@ Counts: 64 unit, 19 component, 18 electron, 7 benchmark: 108 tests.
 A new workflow `.github/workflows/player.yml`, on the pattern of `.github/workflows/capture.yml` and
 `.github/workflows/ring-arm64.yml`:
 
-- Trigger: each push to the product branch `dom/native-jpeg`, and each pull request, that changes
-  `skellycam-ui/src/player/**`, `skellycam-ui/src/components/playback/**`, `skellycam-ui/electron/**`,
+- Trigger: each push to the product branch `dom/native-jpeg` that changes
+  `skellycam-ui/packages/**`, `skellycam-ui/src/components/playback/**`, `skellycam-ui/electron/**`,
   `skellycam-ui/package.json`, `skellycam-ui/package-lock.json`, `skellycam-ui/tsconfig.json`,
   `specs/player.md` or the workflow; and by hand
   ([ADR-S1DJ](../decisions/entries/S1DJ-decisions-of-the-user-on-the-ci-lane.md), Q915; the name:
@@ -1871,20 +1900,31 @@ A new workflow `.github/workflows/player.yml`, on the pattern of `.github/workfl
   `dom/native-jpeg`, `player-macos` runs only by hand, as the macOS jobs of `capture.yml` and `recorder.yml`
   ([ADR-C47T](../decisions/entries/C47T-choices-of-the-ci-lane.md), Q952 of
   [ADR-318R](../decisions/entries/318R-decisions-of-the-user-on-q942-to-q955.md)).
-  The push and the pull request triggers also hold the product paths `skellycam/__init__.py`, `skellycam/api/**`,
+  The push trigger also holds the product paths `skellycam/__init__.py`, `skellycam/api/**`,
   `skellycam/core/**`, `skellycam/utilities/**`, `pyproject.toml` and `uv.lock`, because the browser suite starts
   the product server ([ADR-SE6K](../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
+  Each pull request into `main`, `development` or `dom/native-jpeg` runs the workflow with no path filter, so that
+  the check `Player gate` always reports. A pull request into `dom/native-jpeg` (the quick tier) does not run
+  `player-macos` [ADR-FM2D](../decisions/entries/FM2D-ci-tiers-quick-on-a-pull-request-into-the-product-branch.md).
 - `permissions: contents: read`; a concurrency group for each ref with `cancel-in-progress`.
 - The same pinned actions as the existing workflows: `actions/checkout` at
   `3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1); `actions/setup-node` at
   `949feb2413d6458794dcd2491c4babbbce0c15c1` (v7.1.0) with Node `26.13.1`, as
   `build-installers-pyinstaller.yml` [NV: no test ran on Node 26.13.1].
-- Steps in `skellycam-ui/`: `npm ci`, `npm run test:player:unit`, `npm run test:player:browser`.
+- Steps in `skellycam-ui/`: `npm ci`, `npm run test:player:unit`, `npm run test:cameras`,
+  `npm run test:recording-shutdown` [ADR-FM2D](../decisions/entries/FM2D-ci-tiers-quick-on-a-pull-request-into-the-product-branch.md), `npm run test:player:browser`.
+- The last job, `Player gate`, runs always. It needs the three player jobs and fails unless each of them has the
+  result `success`, or `skipped` for `player-macos`. It also fails when the conclusion of a job of the run attempt
+  from the API is not `success` or `skipped`, and it logs each result [ADR-CCQ2](../decisions/entries/CCQ2-the-ci-gates-list-the-good-results.md). A skipped macOS job does not fail it. A branch rule requires this one check [ADR-FM2D](../decisions/entries/FM2D-ci-tiers-quick-on-a-pull-request-into-the-product-branch.md).
 - Job `player-windows` on `windows-2025`; job `player-linux` on `ubuntu-24.04`, with the `xvfb` of the runner
   image: a step prints its version and checks `xvfb-run`; the image label is the pin, because an apt pin goes
   away at the next update of the archive (5FBS 11 of [ADR-4D94](../decisions/entries/4D94-step-6a-choices-of-the-canvas-player.md)); job `player-macos` on `macos-15`, with its own concurrency group and a
   time limit of 40 minutes, as the macOS job of `capture.yml`.
 - In each job the test steps run only when `npm ci` passed (5FBS 11).
+- The browser suite runs with one worker in `player-linux` [U Q1501] and in `player-macos` [U Q1658], and with two
+  workers in `player-windows`. All workers of the Linux job share one virtual display. A window of one test can then
+  end the hover of another test. The one worker on macOS changes how CI runs the tests, not a limit
+  [ADR-KK62](../decisions/entries/KK62-choices-of-the-macos-fake-delivery-lane.md).
 - The workflow does not run the benchmarks.
 
 ## 13. Format changes that the player contributes
@@ -1976,6 +2016,13 @@ Section 14.2 lists the cases that the format still leaves open.
   header [Y2, M `RT` §5, §6]. The measured gap: the bare FastAPI route was 4 % short and 25 % short
   behind the logging middleware, at 16 × 60 fps × 150 kB.
 
+### 14.5 Not built
+
+- **The tile draw callback** ([ADR-ASB7](../decisions/entries/ASB7-choices-of-the-tile-draw-callback-lane.md)):
+  T-PLAY-106 ran one time on 2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers
+  are in no tracked file. Open: item 6 of ADR-ASB7 ([`capture-timings.md`](capture-timings.md) 7) and
+  `rotationCwDeg` (8.3).
+
 ## 15. Contradictions and review faults
 
 ### 15.1 Contradictions found
@@ -2036,7 +2083,8 @@ No fault was rejected.
 Each item fills a gap that the decisions, the format spec and the evidence do not fix. The body marks
 each one [agent n].
 
-1. The folder `skellycam-ui/src/player/` and its layout (4.1).
+1. The folder `skellycam-ui/src/player/` and its layout (4.1). Since step 2 of
+   [`shared-packages.md`](shared-packages.md), the folder is `skellycam-ui/packages/player/`.
 2. The boundary rule and its scan; erasable TypeScript, `.ts` imports, `import type`,
    `allowImportingTsExtensions` and `verbatimModuleSyntax` (4.2).
 3. The module holds the engine and the tile; the controls bar, the grid and the keys stay in the host;

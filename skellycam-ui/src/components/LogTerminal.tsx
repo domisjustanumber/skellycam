@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { useServer } from "@/services/server/ServerContextProvider";
 import { LogRecord, LogSnapshot } from "@/services/server/server-helpers/log-store";
 import { useTranslation } from "react-i18next";
-import ButtonSm from "@/components/ui-components/ButtonSm";
+import {ButtonSm} from '@skellycam/style';
 
 const LOG_POLL_INTERVAL_MS = 500;
 const LINE_HEIGHT = 20;
@@ -13,10 +13,6 @@ const OVERSCAN = 10;
 
 // Ordered level list used for the filter toolbar
 const LOG_LEVELS = ["TRACE", "DEBUG", "INFO", "SUCCESS", "API", "WARNING", "ERROR", "CRITICAL"];
-
-// ---------------------------------------------------------------------------
-// URL linkification
-// ---------------------------------------------------------------------------
 
 const URL_REGEX = /(https?:\/\/[^\s)"'>\]]+)/g;
 
@@ -39,10 +35,6 @@ const Linkify = ({ text }: { text: string }) => {
         </>
     );
 };
-
-// ---------------------------------------------------------------------------
-// Variable-height virtualization helpers
-// ---------------------------------------------------------------------------
 
 const countLines = (text: string): number => {
     if (!text) return 1;
@@ -78,10 +70,6 @@ const findStartIndex = (prefixHeights: number[], y: number): number => {
     }
     return lo;
 };
-
-// ---------------------------------------------------------------------------
-// Log entry row
-// ---------------------------------------------------------------------------
 
 const LogEntryRow = React.memo(({ log, style }: { log: LogRecord; style: React.CSSProperties }) => {
     const [expanded, setExpanded] = useState(false);
@@ -149,10 +137,6 @@ const LogEntryDetail = ({ log }: { log: LogRecord }) => {
     );
 };
 
-// ---------------------------------------------------------------------------
-// Filtering
-// ---------------------------------------------------------------------------
-
 function applyFilters(entries: LogRecord[], selectedLevels: string[], searchText: string): LogRecord[] {
     let filtered = entries;
     if (selectedLevels.length > 0) {
@@ -169,10 +153,6 @@ function applyFilters(entries: LogRecord[], selectedLevels: string[], searchText
     }
     return filtered;
 }
-
-// ---------------------------------------------------------------------------
-// Collapsed summary view
-// ---------------------------------------------------------------------------
 
 const LogCollapsedView = ({ getLogStore, selectedLevels }: { getLogStore: ReturnType<typeof useServer>["getLogStore"]; selectedLevels: string[] }) => {
     const { t } = useTranslation();
@@ -207,16 +187,12 @@ const LogCollapsedView = ({ getLogStore, selectedLevels }: { getLogStore: Return
             <p className="text sm text-gray">|</p>
             <span className={clsx("log-level-badge", level)}>{lastEntry.levelname}</span>
             <span className="log-timestamp">{lastEntry.asctime}</span>
-            <span className="log-message-text text-nowrap overflow-hidden" style={{ textOverflow: "ellipsis" }}>
+            <span className="log-message-text text-nowrap overflow-hidden">
                 {firstLine}
             </span>
         </div>
     );
 };
-
-// ---------------------------------------------------------------------------
-// LogTerminal (full view)
-// ---------------------------------------------------------------------------
 
 interface LogTerminalFullProps {
     selectedLevels: string[];
@@ -372,13 +348,14 @@ const LogTerminalFull = ({
                         const count = snapshot.countsByLevel[level] || 0;
                         const isActive = selectedLevels.includes(level.toLowerCase());
                         return (
-                            <button
+                            <ButtonSm
                                 key={level}
-                                className={clsx("button sm br-1 log-level-filter", level.toLowerCase(), isActive && "active")}
+                                text={`${level}${count > 0 ? ` (${count})` : ''}`}
+                                textColor={isActive ? "" : "text-white"}  // an active chip keeps the colour of its level
+                                textClass="sm"
+                                className={clsx("log-level-filter", level.toLowerCase(), isActive && "active")}
                                 onClick={() => toggleLevel(level.toLowerCase())}
-                            >
-                                <p className="text sm">{level}{count > 0 ? ` (${count})` : ''}</p>
-                            </button>
+                            />
                         );
                     })}
                 </div>
@@ -465,8 +442,8 @@ const LogTerminalFull = ({
                         {isPaused ? t("loggingPaused") : t("noLogsToDisplay")}
                     </div>
                 ) : (
-                    <div className="log-virtual-track" style={{ height: totalHeight }}>
-                        <div className="log-virtual-window" style={{ top: offsetY }}>
+                    <div className="log-virtual-track" style={{"--log-track-height": `${totalHeight}px`} as React.CSSProperties}>
+                        <div className="log-virtual-window" style={{"--log-window-top": `${offsetY}px`} as React.CSSProperties}>
                             {filteredLogs.slice(startIdx, endIdx).map((log, i) => {
                                 const rowIdx = startIdx + i;
                                 const rowHeight = prefixHeights[rowIdx + 1] - prefixHeights[rowIdx];
@@ -474,7 +451,7 @@ const LogTerminalFull = ({
                                     <LogEntryRow
                                         key={`${log.created}-${log.thread}-${rowIdx}`}
                                         log={log}
-                                        style={{ height: rowHeight }}
+                                        style={{"--log-row-height": `${rowHeight}px`} as React.CSSProperties}
                                     />
                                 );
                             })}

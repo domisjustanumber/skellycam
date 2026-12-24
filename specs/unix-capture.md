@@ -735,7 +735,7 @@ imports [NV]. T-UNX-88 finds a gap; then `skellycam.spec` adds hidden imports on
 | `skellycam/core/camera/capture/bounded.py` | The bounded call of [W 6.6], moved out of `media_foundation/bounded.py` with no COM, with a limit argument (5 s default, 11 s for A-13). `media_foundation/bounded.py` keeps a wrapper that joins the MTA in each worker [A]. |
 | `skellycam/core/camera/capture/failure_codes.py` | The failure codes of 4.6.3. Pure. |
 | `skellycam/core/camera/capture/exposure_units.py` | The map of A-18, and the macOS route scales of 4.4.6. Pure. |
-| `skellycam/core/camera/capture/camera_checks.py` | The reader of the record of checked models of [cert 2.5] and of the shipped evidence file, and the pure function `system_state` (4.9), for the main process only. It never writes a file. Pure file I/O. |
+| `skellycam/core/camera/capture/camera_checks.py` | The reader of the record of checked models of [cert 2.5] and of the shipped evidence file, for the main process, and the writer `write_record` of the record, which only certify calls. The pure function `system_state` (4.9) also goes here; it is not built. Pure file I/O. |
 | `skellycam/core/camera/capture/v4l2/` | Linux only at run time. `abi.py` (ctypes structs and ioctl numbers computed for the host (A-23), and constants; ported from linuxlib, whose LP64 reference values become test values); `device.py` (the seam: `V4L2System`, with the real calls `os.open`, `fcntl.ioctl`, `mmap`, `select.poll`, `os.close`, and sysfs reads under a root path); `detect.py`; `controls.py`; `errors.py` (errno to code, pure); `source.py` (`V4L2Source`). |
 | `skellycam/core/camera/capture/avfoundation/` | macOS only at run time. `layer.py` (the seam: `AVLayer`, and `PyObjCLayer`, the real calls); `detect.py`; `controls.py` (CoreMediaIO); `errors.py` (AVError name to code, pure); `source.py` (`AVFoundationSource`). |
 | `skellycam/tests/capture/fake_v4l2.py`, `fake_avfoundation.py` | The fake layers of 6.2. |
@@ -1273,15 +1273,15 @@ For these two, the loop writes its `fail_code` into the dict that the camera pro
 the mode set, the first read, `Flush` or a `Shutdown` call sets `fail_code` in the source. The restore control calls of
 the close do not set it [[ADR-Q2NY](../decisions/entries/Q2NY-choices-of-code-step-2.md) item 10].
 
-| Site (file:line on this branch) | Reason text | Code |
+| Site (the symbol, or file:line on this branch) | Reason text | Code |
 |---|---|---|
-| `camera_loop.py:154` (any other exception of the loop) | `<type>: <text>` | the default |
-| `camera_loop.py:169` (`_lost_heartbeat`) | `lost the server's heartbeat` | the default |
-| `camera_loop.py:204` (`_read`, W 9.5) | `no frame for 2 s` | `stalled` |
-| `camera_loop.py:231`; `modes.py:84`, `:88`, `:95` | `no mode at 30 fps or more` | `below-floor` |
+| `CameraLoop.run` (any other exception of the loop) | `<type>: <text>` | the default |
+| `CameraLoop._lost_heartbeat` | `lost the server's heartbeat` | the default |
+| `CameraLoop._read` (W 9.5) | `no frame for 2 s` | `stalled` |
+| `CameraLoop._start_up`; `modes.py:84`, `:88`, `:95` | `no mode at 30 fps or more` | `below-floor` |
 | `modes.py:91` | `no <fourcc> mode at <w>x<h> ...` | `no-mode` |
-| `camera_loop.py:265` (start-up rate check) | the text of [req 1.5a] | `rate-low` below the limit, `rate-high` above it |
-| `camera_loop.py:275` | `not ready in 15 s` | `not-ready` |
+| `CameraLoop._start_up` (start-up rate check) | the text of [req 1.5a] | `rate-low` below the limit, `rate-high` above it |
+| `CameraLoop._check_deadline_of_start` | `not ready in 15 s` | `not-ready` |
 | `media_foundation/bounded.py:69`; `media_foundation/source.py:97`, `:107`, `:135` (`hung=True`) | `... did not return in 5 s` and the others | `hung` |
 | `media_foundation/errors.py:39` (`check`), `source.py:237`, `:284` (an HRESULT) | `hresult_reason` | `camera-in-use` for `IN_USE`, `device-removed` for `REMOVED`, `usb-bandwidth` for `0x800718CF`; else the default |
 | `media_foundation/source.py:52`, `:239`, `:241` | `<type>: <text>`, `E_FAIL`, `end of stream` | `stream-error` |
@@ -1301,7 +1301,7 @@ The failure dicts that the main process writes get a code too:
 |---|---|---|
 | `CameraGroup._give_up` (`camera_group.py:292`) | `open` or `warm-up`, `no answer from the camera process in 30 s` | `open-failed` at `open`; `not-ready` at `warm-up` |
 | `CameraGroup._mark_ended` (`camera_group.py:348`) | `open` or `streaming`, `camera process ended (exit code <n>)` | `process-ended` |
-| `CameraGroup._end_stuck_camera` and the stuck writer of `_collect_results` ([recorder.md](recorder.md) 5.3) | `recording`, `disk stall` | `disk-stall` |
+| `GroupTake._end_stuck_camera` (`group_take.py`) and the stuck writer of `_collect_results` ([recorder.md](recorder.md) 5.3) | `recording`, `disk stall` | `disk-stall` |
 | The stall watch of 4.10 | `streaming`, `no loop pass for 2.5 s` | `stalled` |
 | `CameraWorker.start` when the start method is `fork` (4.12) | `open`, the text of 4.12 | `start-method-fork` |
 
@@ -1619,9 +1619,10 @@ about Linux and macOS in this section is [NV] until a certify report gives it.
   certify its camera fails at the open with `no-manual-exposure` (4.5 item 3). A gain or focus control whose
   routes all have the result `no` is absent in the UI. A control with an `unproven` route is offered [cert 2.5]
   [ADR-FC1C](../decisions/entries/FC1C-choices-of-the-spec-integration.md).
-- **The record of checked models.** Certify writes `camera_checks.json`; the main process only reads it
-  (`camera_checks.py`). The certify spec owns its file, rows, key and levels [cert 2.5] [U]. A missing file, a file
-  that cannot be read and a file that does not parse count as no rows; `camera_checks.py` logs that one time.
+- **The record of checked models.** Certify writes `camera_checks.json`; the main process only reads it. The
+  reader and the writer are in `camera_checks.py`. The certify spec owns its file, rows, key and levels [cert 2.5]
+  [U]. A missing file, a file that cannot be read and a file that does not parse count as no rows;
+  `camera_checks.py` logs that one time.
 - Inside certify the source tries each control again [cert 2.5].
 - The detection is native only when the source of the machine is native, and inside certify (4.2 item 7).
 
@@ -1730,21 +1731,22 @@ The signal and the watch [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-thi
 
 ### 4.11 CI
 
-- The capture workflow runs the new fake-layer tests in its three jobs, with no new job [A].
+- The shard `capture` of `test.yml` (Windows and Linux) and the job `capture-macos` run the new fake-layer tests
+  [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
 - The timing tests (T-UNX-18, T-UNX-45, T-UNX-75, T-UNX-79) have the marker `capture_timing`, which the macOS
   job runs in its own step (capture.yml) [A].
-- `capture-linux` also runs `capture_linux_runner` tests (6.3). One step runs `sudo modprobe vivid ||
+- The Linux job of that shard also runs `capture_linux_runner` tests (6.3). One step runs `sudo modprobe vivid ||
   true`; the `v4l2_vivid` tests skip without a vivid node. Whether a hosted runner can load vivid is
   not known [K23] [NV]; no done item depends on it.
 - `capture-macos` also runs `capture_macos_runner` tests; `uv sync` installs PyObjC through its markers.
 - The build workflow runs T-UNX-88 on its macOS jobs.
-- The recorder workflow sets `SKELLYCAM_NO_SKIP` to `skellycam/tests/take_recorder/test_connection.py`:
+- `test.yml` and the recorder workflow set `SKELLYCAM_NO_SKIP` to `skellycam/tests/take_recorder/test_connection.py`:
   a skipped test of that file fails the run (`skellycam/tests/conftest.py`). The guard reads the run
   reports and the collect reports, so it also catches a skip of the whole module (`pytestmark`,
   `pytest.skip(..., allow_module_level=True)`, `pytest.importorskip`). Before, a module skip of
   that file (the connection tests before the connection commit) made the run green on each system,
   and the first run of these tests on Linux came three days after the code [ADR-HQE5](../decisions/entries/HQE5-choices-of-fix-lane-4.md).
-  The capture and recorder workflows also run on each push to the product branch `dom/native-jpeg`
+  Since [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md), `test.yml` runs the capture and recorder tests on each push to the product branch `dom/native-jpeg`
   [ADR-V7TV](../decisions/entries/V7TV-decisions-of-the-user-on-the-name-of-the-product-branch.md).
 
 ### 4.12 The start method of a camera process [A]
@@ -1907,7 +1909,7 @@ gives only the differences.
 |---|---|---|---|
 | The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is `v4l2:port:<interface>` (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
 | Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
-| `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | optional source calls | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
+| `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | members that each source states ([W 4.1], [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)) | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
 | Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority, the `EBUSY` rules and the control events (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
 | A hung camera: the mode read of a detection hangs ([W 7.6] items 16 to 19, `hung_camera_ids`) | shared code of the detection | same rule; the hang is in the detection child (A-13, T-UNX-09). The form of the release: the product does not use the device notifications of Linux (udev) and macOS (`AVCaptureDeviceWasDisconnectedNotification`) yet, so a Detect whose listing no longer has the camera (the sysfs node and its USB device are gone) releases it, as the removal notification does on Windows | the same; the listing is the discovery session (M-1) |
 | Device notifications and the automatic rescan ([W 7.6]) | Windows | later: Detect stays the only rescan (Q1059 of [W 7.6]) | later |
@@ -2459,3 +2461,13 @@ Question 5 of the earlier commit is superseded by the route ruling
    `modprobe vivid` without failing, and the macOS build jobs run T-UNX-88. Yes?
 4. Decided: item 15 of ADR-22EJ computes the layout for the host, 32-bit included (A-23). The x32 ABI
    and a 32-bit userspace on a kernel older than 5.6 keep the OpenCV source (choice 31).
+
+## 10. Not built, not verified, weak points
+
+This section holds open work that moved from [`decisions/open-work.md`](../decisions/open-work.md). Each item is word
+for word.
+
+### 10.1 Weak points
+
+- **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): `stop_after_frame=200`
+  tests that wait for `ready` have the risk of T-UNX-95.

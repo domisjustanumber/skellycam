@@ -1,7 +1,7 @@
 """T-UNX-62 and T-UNX-74, the shared part: the reader of the record of checked models and of the shipped
 evidence file (specs/unix-capture.md 4.2 item 8, 4.9; specs/certify.md 2.5, 11.2, 11.3).
 
-Certify owns the writer of `camera_checks.json` and its tests (T-CERT-41). The shipped file
+Certify alone calls the writer of `camera_checks.json`; T-CERT-41 tests it. The shipped file
 `camera_evidence.json` does not exist yet: the reader treats a missing file as no rows. The source selection
 of 4.9 (T-UNX-61) and the native detection of Linux and macOS wait for steps 7a and 7b.
 """
@@ -51,7 +51,8 @@ def test_t_unx_62_the_reader_of_the_record(tmp_path):
     assert checks.control_routes(read, **KEY) == {"exposure": {"v4l2": "works"}, "gain": {"v4l2": "unproven"},
                                                   "focus": {"v4l2": "no"}}
     assert checks.control_routes(read, **{**KEY, "device": "1532:0e05"}) == {}
-    assert checks.checked(read, **{**KEY, "device": "1532:0e05"}) and not checks.checked(read, **{**KEY, "os_key": "7.1"})
+    assert checks.checked(read, **{**KEY, "device": "1532:0e05"}, platform_key=None)
+    assert checks.checked(read, **{**KEY, "os_key": "7.1"}, platform_key=None)  # cert 2.5 [U Q1566]: a new kernel
     assert path.read_bytes() == before
 
 
@@ -133,8 +134,7 @@ def test_t_unx_74_the_os_key_and_the_abi():
 def test_t_unx_74_the_windows_os_key_of_a_client_and_a_server(monkeypatch):
     """cert 11.2: the Windows OS key is the release and the feature version. Windows Server keeps the release of
     `platform.release()`: with the same feature version 24H2, the server key differs from the client key
-    ([ADR-DC43] item 4): a new OS version is a new OS key (unix-capture.md 4.9), so no model of the client
-    counts as checked on the server."""
+    ([ADR-DC43] item 4), so a shipped row of the client does not apply on the server (11.2)."""
     import sys
     from types import SimpleNamespace
 
@@ -169,3 +169,30 @@ def test_t_unx_74_windows_detection_gives_the_fields(monkeypatch, tmp_path):
     found = detection.detect_available_cameras()
     assert [(d.backend, d.id_source, d.evidence, d.checked) for d in found] == [
         ("media-foundation", "mf-link", "unknown", True), ("media-foundation", "mf-link", "unknown", False)]
+
+
+def test_t_unx_74_the_os_key_names_the_cpu_and_not_the_python_process():
+    """report-format 3.10, as skellytracker: an x86_64 Python under Rosetta 2 or under the x64 emulation of Windows on
+    Arm gives the architecture of the CPU, arm64. With no answer of the OS, `platform.machine()` stays."""
+    checks = product(CHECKS_MODULE)
+    assert checks.native_machine("Darwin", machine="x86_64", rosetta=lambda: 1) == "arm64"
+    assert checks.native_machine("Darwin", machine="x86_64", rosetta=lambda: None) == "x86_64"  # an Intel Mac
+    assert checks.native_machine("Darwin", machine="arm64", rosetta=lambda: 0) == "arm64"  # a native process
+    assert checks.native_machine("Windows", machine="AMD64", windows_native=lambda: 0xAA64) == "arm64"
+    assert checks.native_machine("Windows", machine="AMD64", windows_native=lambda: 0x8664) == "x86_64"
+    assert checks.native_machine("Windows", machine="AMD64", windows_native=lambda: None) == "AMD64"
+
+    def fails():
+        raise OSError("no such call")
+    assert checks.native_machine("Windows", machine="AMD64", windows_native=fails) == "AMD64"
+    assert checks.native_machine("Linux", machine="aarch64") == "aarch64"
+
+
+def test_t_unx_74_the_platform_key_uses_the_architecture_of_the_cpu(monkeypatch):
+    """ADR-99EA with the real architecture: a Mac with an x86_64 Python under Rosetta 2 has the key `macos-15-arm64`."""
+    checks = product(CHECKS_MODULE)
+    monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(checks.platform, "mac_ver", lambda: ("15.2", ("", "", ""), "x86_64"))
+    monkeypatch.setattr(checks, "native_machine", lambda system=None, **_: "arm64")
+    assert checks.current_platform() == "macos-15-arm64"
+

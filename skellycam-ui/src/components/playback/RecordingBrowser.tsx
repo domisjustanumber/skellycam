@@ -10,15 +10,10 @@ import { serverUrls } from "@/services/server/server-helpers/server-urls";
 import { backendFetch } from "@/services/electron-ipc/backend-fetch";
 import { useElectronIPC } from "@/services";
 import { folderNameOf, recentOpenMessage, routeTake, trimFolder } from "./take-route";
-import { clearRecentTakeFolders, openRecentTakeFolder, recentTakeFolders, takeFolderPlayed } from "../../player/index.ts";
+import { clearRecentTakeFolders, openRecentTakeFolder, recentTakeFolders, takeFolderPlayed } from "@skellycam/player";
 import { useTranslation } from "react-i18next";
-import ButtonSm from "../ui-components/ButtonSm";
-import SubactionHeader from "../ui-components/SubactionHeader";
+import {ButtonSm, SubactionHeader, NameDropdownSelector} from '@skellycam/style';
 import { fpsText } from "@/components/playback/fps-text";
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 /** Shape returned by GET /skellycam/playback/recordings */
 interface RecordingEntry {
@@ -53,10 +48,6 @@ interface RecordingBrowserProps {
 
 type SortField = "date" | "name" | "size" | "cameras" | "frames" | "duration";
 type SortDirection = "asc" | "desc";
-
-// ---------------------------------------------------------------------------
-// Formatting helpers
-// ---------------------------------------------------------------------------
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 B";
@@ -121,10 +112,6 @@ function formatRelativeTime(date: Date): string {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Sort helpers
-// ---------------------------------------------------------------------------
-
 function getSortValue(rec: RecordingEntry, field: SortField): number | string {
   switch (field) {
     case "date": {
@@ -161,10 +148,6 @@ function compareRecordings(
   return direction === "desc" ? -cmp : cmp;
 }
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 const SORT_OPTIONS: { value: SortField; labelKey: string }[] = [
   { value: "date", labelKey: "date" },
   { value: "name", labelKey: "name" },
@@ -173,10 +156,6 @@ const SORT_OPTIONS: { value: SortField; labelKey: string }[] = [
   { value: "frames", labelKey: "frames" },
   { value: "duration", labelKey: "duration" },
 ];
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
   onRecordingLoaded,
@@ -213,9 +192,6 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
 
-  // -----------------------------------------------------------------------
-  // Fetch the list of recordings from the server
-  // -----------------------------------------------------------------------
   const fetchRecordings = useCallback(async () => {
     setIsLoadingList(true);
     setError(null);
@@ -239,9 +215,6 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
     fetchRecordings();
   }, [fetchRecordings]);
 
-  // -----------------------------------------------------------------------
-  // Apply filter + sort
-  // -----------------------------------------------------------------------
   const filteredSorted = useMemo(() => {
     let result = recordings;
 
@@ -255,9 +228,6 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
         return [...result].sort((a, b) => compareRecordings(a, b, sortField, sortDir));
     }, [recordings, filterText, sortField, sortDir]);
 
-  // -----------------------------------------------------------------------
-  // Load a specific recording
-  // -----------------------------------------------------------------------
   // The open of a pick of the player dialog ended: the main process saves the pick when a take opened, and ends it
   // when the open failed (5.10, Q988)
   const reportPlayed = useCallback((folder: string, opened: boolean) => {
@@ -403,20 +373,16 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
     focusFolderButton();
   }, [readRecent]);
 
-  // -----------------------------------------------------------------------
-  // Sort controls
-  // -----------------------------------------------------------------------
-  const handleSortFieldChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    setSortField(e.target.value as SortField);
+  // the drop-down gives the label of the choice; the field is the option with that label
+  const handleSortFieldChange = (label: string) => {
+    const option = SORT_OPTIONS.find((opt) => t(opt.labelKey) === label);
+    if (option) setSortField(option.value);
   };
 
   const toggleSortDir = () => {
     setSortDir((d) => (d === "desc" ? "asc" : "desc"));
   };
 
-  // -----------------------------------------------------------------------
-  // Render
-  // -----------------------------------------------------------------------
   return (
     <div className="flex playback-page-content pos-rel has-videos flex flex-col gap-1 h-full overflow-hidden">
       {/* Manual path row */}
@@ -437,20 +403,19 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
           <div role="group" aria-label={t("recentlyOpened", "Recently Opened")} className="flex flex-col flex-start gap-1 min-w-full">
             <SubactionHeader text={t("recentlyOpened", "Recently Opened")} />
             {recent.map((folder) => (
-              // the name and the path are isolated from the direction of the text around them (ar); the full path
-              // is in the accessible name, so two folders with one name differ
-              <button
-                type="button"
+              // U+2068 and U+2069 isolate the name and the path from the direction of the text around them (ar); the
+              // full path is in the accessible name, so two folders with one name differ
+              <ButtonSm
                 key={folder}
-                className="button-sm-group gap-1 br-1 button items-center sm fit-content flex-inline text-left text-black select-path bg-middark"
+                iconClass="subfolder-icon"
+                text={`\u2068${folderNameOf(folder)}\u2069`}
                 title={`\u2068${folder}\u2069`}
-                aria-label={`\u2068${folderNameOf(folder)}\u2069, \u2068${folder}\u2069`}
+                ariaLabel={`\u2068${folderNameOf(folder)}\u2069, \u2068${folder}\u2069`}
                 onClick={() => handleOpenRecent(folder)}
                 disabled={isLoadingRecording}
-              >
-                <span className="icon icon-size-20 subfolder-icon" />
-                <p className="text-gray text-nowrap text md text-align-left text-wrap flex-1"><bdi>{folderNameOf(folder)}</bdi></p>
-              </button>
+                className="select-path bg-middark"
+                textClass="md text-wrap flex-1"
+              />
             ))}
             <ButtonSm text={t("clearList", "Clear list")} onClick={handleClearRecent} className="fit-content" />
           </div>
@@ -460,9 +425,7 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
       {/* Error */}
       <p role="status" className="pl-2 flex flex-row text sm text-error">{error}</p>
       {needsPick && (
-        <button className="button sm ml-2 fit-content" onClick={handleBrowseDirectory}>
-          {t("openFolderDialog", "Open the folder dialog")}
-        </button>
+        <ButtonSm text={t("openFolderDialog", "Open the folder dialog")} onClick={handleBrowseDirectory} className="ml-2 fit-content" />
       )}
 
       {/* Header bar + List wrapper */}
@@ -489,17 +452,13 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
               onChange={(e) => setFilterText(e.target.value)}
             />
           </div>
-          <select
-            className="sort-select input-field"
-            value={sortField}
+          <NameDropdownSelector
+            className="sort-select-dropdown"
+            fitWidest
+            options={SORT_OPTIONS.map((opt) => t(opt.labelKey))}
+            initialValue={t(SORT_OPTIONS.find((opt) => opt.value === sortField)?.labelKey ?? sortField)}
             onChange={handleSortFieldChange}
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {t(opt.labelKey)}
-              </option>
-            ))}
-          </select>
+          />
           <ButtonSm
             text={sortDir === "desc" ? "↓" : "↑"}
             onClick={toggleSortDir}
@@ -550,10 +509,6 @@ export const RecordingBrowser: React.FC<RecordingBrowserProps> = ({
     </div>
   );
 };
-
-// ---------------------------------------------------------------------------
-// RecordingRow — a single recording in the list
-// ---------------------------------------------------------------------------
 
 interface RecordingRowProps {
   rec: RecordingEntry;
@@ -615,8 +570,7 @@ const RecordingRow: React.FC<RecordingRowProps> = React.memo(
           )}
           {parsedDate && (
             <span
-              className="text md text-gray"
-              style={{ fontStyle: "italic" }}
+              className="recording-relative-date text md text-gray"
               title={parsedDate.toLocaleString()}
             >
               {formatRelativeTime(parsedDate)}

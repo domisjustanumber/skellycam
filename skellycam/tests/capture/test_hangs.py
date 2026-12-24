@@ -38,6 +38,7 @@ def apply_in_thread(app, configs):
     return thread, result
 
 
+@pytest.mark.alone  # Q1584: the failure comes within 0.25 s of real time
 def test_t_cap_80_first_frame_limit_without_a_hard_end(monkeypatch):
     """T-CAP-80, sections 6.4 and 9.3 [D10, agent 14]: a fake whose first frame comes 6 s after the first
     `ReadSample`. Failed, stage `first frame`, within the first-frame limit of the fake plus 0.25 s after the
@@ -214,7 +215,7 @@ def test_t_cap_302_the_control_thread_ends_a_hung_process(monkeypatch):
         camera_id = app.factory.camera_ids[0]
         status = app.group.cameras.orchestrator.camera_statuses[camera_id]
         worker, log = app.worker(camera_id), app.factory.logs[camera_id]
-        # the fake makes a set live only 90 frames after its first set with changes
+        # the fake makes a set live only after the warm-up that follows its first set with changes
         app.wait(lambda: status.frame_count.value >= 100, "100 frames")
         response = app.apply([app.config(camera_id, exposure=-5)])  # `checking` is settled: no wait for the check
         assert response.status_code == 200, response.text
@@ -240,7 +241,7 @@ def test_t_cap_302_the_control_thread_ends_a_hung_process(monkeypatch):
             "hung", "streaming", f"set_controls did not return in {HANG_S:g} s"), failure
 
 
-@pytest.mark.parametrize("state", ["starting", "recording"])
+@pytest.mark.parametrize("state", ["starting", pytest.param("recording", marks=pytest.mark.capture_timing)])
 def test_t_cap_109_a_camera_process_that_ends_without_unwinding(monkeypatch, tmp_path, state):
     """T-CAP-109, sections 6.6 and 8.2 [D10, ADR-PDD3]: the process of one camera ends with `os._exit(3)`, as
     after a native crash: (1) in `starting`, at the open; (2) in `recording`, at frame 300. The camera
@@ -325,6 +326,7 @@ def test_t_cap_110_files_after_a_hang(monkeypatch, tmp_path):
     assert [w["camera_key"] for w in take_warnings(tmp_path, "camera_file_short")] == [key]
 
 
+@pytest.mark.capture_timing
 def test_record_stop_after_a_hang_then_close(monkeypatch, tmp_path):
     """Open work of phase 3, found after the 3a hardware run: after a hang during a recording and a record
     stop, the close of the group gave "Record requested before video_recorder was created" in the other
@@ -345,9 +347,10 @@ def test_record_stop_after_a_hang_then_close(monkeypatch, tmp_path):
         status = app.group.cameras.orchestrator.camera_statuses[other]
         app.client.delete("/skellycam/camera/group/close/all")
         assert status.info_dict().get("failure") is None, status.info_dict().get("failure")
-        assert not app.group_or_none() or app.group.take is None
+        assert not app.group_or_none() or app.group.group_take.take is None
 
 
+@pytest.mark.capture_timing
 @pytest.mark.parametrize("end", ["hang", "crash"])
 def test_apply_and_a_new_take_after_a_hard_end_during_a_take(monkeypatch, tmp_path, end):
     """Review fault 1 of the connection (2026-11-20): a camera process that ends hard during a take (a hang,

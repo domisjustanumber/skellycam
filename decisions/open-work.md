@@ -18,13 +18,15 @@ task. Delete an item when its work is done. The PR that closes an item records t
   session did not review the kit commits 5d041d8 and f143f41. Rule 7 waits for that review or a full index (Q1363).
   - Q1362: a later lane writes the missing sentences of the entries that the absorb documents nearly state, then
     absorbs them.
+- **The kit line before a push** ([ADR-P26C](entries/P26C-the-tests-before-a-push-and-the-watch-of-the-push-ci.md)):
+  the reword of the Consequences of P26C for `lanes-and-worktrees` replaces the request of 9NRJ item 4, which is not
+  committed in the kit checkout (`repo-kit/changes/+tests-before-a-push.patch.md` and its request line on "the full
+  test set" in `AGENTS.md`). Delete this item when the kit has the new request.
 - **Q848** ([ADR-88HQ](entries/88HQ-decisions-of-the-user-on-q842-to-q856.md) item 7): `recording-files/conformance.md` of skellyspecs names a converter of
-  skellycam in stage 1a. The skellyspecs session makes it name only skellysync.
-- **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md), `specs/frame-ring.md`).
-  - The BGR read at 1080p misses its target (p99 3.13 to 4.05 ms, target 3 ms). The user decided on 2026-11-19
-    that the reader does not change in phase 2. A read into a reader buffer waits for the first BGR consumer.
-  - Fact, 2026-11-18: the four-camera timing of step 2a ([evidence](evidence/four-camera-timing-of-step-2a-20261118.md)).
-  - M4 and M8 of 11.3 come before a performance number is fixed. Open questions: section 13.
+  skellycam in stage 1a. The skellyspecs session makes it name only skellysync. It has the exact change of the sentence
+  (Q1511). This item is open until the change lands.
+- **Phase 2 of the frame ring** ([ADR-50G8](entries/50G8-phase-2-frame-ring-spec.md)): `specs/frame-ring.md`
+  13.1 states the open work.
 - **Phase 3 (Windows native capture)** ([ADR-2GS1](entries/2GS1-step-3a-choices-of-the-capture-code-and-its-fixes.md),
   `specs/windows-capture.md`).
   - Section 15 must name the macOS timing step (BM73 7); item 90 of section 18 is stale.
@@ -54,15 +56,15 @@ task. Delete an item when its work is done. The PR that closes an item records t
 - **Phase 6a (the canvas player)** ([ADR-4D94](entries/4D94-step-6a-choices-of-the-canvas-player.md),
   `specs/player.md`).
   - The recorder spec needs one sentence for a `camera_dead` detail that does not parse (item 4 of ADR-1ACK).
-  - Owed to `player.md` 4.1 (Q851): a `.gitignore` exception for `skellycam-ui/src/player/` that wins over the
-    later `index.ts` lines.
   - `player.md` lacks about 30 rules of ADR-4D94 (4MJ4 names, 1ACK 7, 9 to 18, 5FBS 12); then absorb it.
 - **Order of work** ([ADR-J83M](entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md) rule 1): step 3c items 1 and 2; the same frame at a pause; phase 7; phase 6 (the v1
   reader; audio waits); step 5c; step 5d. The 60 fps lane (`camera-requests.md` 2.4) runs beside them (ADR-JHK0 rule 7).
 - **Step 6c part 1 (v1 playback)** (`specs/player-legacy.md`;
-  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Open: the skellyspecs pin `fd41818e4` (2.1) needs the owner's yes to push `dom/v1-player-rules`
-  (better: a merge to its main); outside the player, the Origin and Host checks for `/connect` and the other routes
-  (Q748); later, the Dependabot entries, the upstream watch and its fork settings (10, Q767); the owner decides the
+  [ADR-2Z2D](entries/2Z2D-answers-of-the-owner-q800-to-q803-and-acceptance-of-the-v1-playback-spec.md)). Open:
+  skellycam moves its skellyspecs pin `fd41818e4` (2.1) to `2594a67b8` of the skellyspecs main, which holds the rules, and changes its citations by
+  [skellyspecs ADR-Z89M](https://github.com/domisjustanumber/skellyspecs/blob/2594a67b8b790b9c4ff13087f71b742570b1124a/decisions/entries/Z89M-new-ids-for-the-v1-camera-file-rules.md):
+  SFF-896 to SFF-903 become SFF-899 to SFF-906, and SFT-774 to SFT-778 become SFT-775 to SFT-779;
+  outside the player, the Origin and Host checks for `/connect` and the other routes (Q748); later, the Dependabot entries, the upstream watch and its fork settings (10, Q767); the owner decides the
   patent position (Q733); the full reader result and the conformance run of the JavaScript reader (L2 of
   [ADR-4HNY](entries/4HNY-missing-frames-m1-to-m10-and-player-decisions-l1-to-l8.md)).
 - **Option B for the take files of the player** (Y2 of [ADR-J2BQ](entries/J2BQ-phase-6-player-decisions-y1-to-y7.md)):
@@ -75,23 +77,23 @@ task. Delete an item when its work is done. The PR that closes an item records t
   - Format 1.11.0 (spec 3.7, [ADR-TGD0](entries/TGD0-choices-of-the-format-1-11-0-lane.md)): not built:
     `package.dependencies`. Not checked: C 5.6 and C 5.8
     for each check. The owner decides.
-  - FreeMoCap and the skellycertify contract must learn `opencv_checks`
+  - The schema 1.13.0-alpha.2 waits for the failure facts in `facts` (Q1553, spec 3.9,
+    [ADR-PAV7](entries/PAV7-choices-of-the-camera-model-by-usb-id-and-product-text.md)).
+  - The skellycertify contract must learn `opencv_checks`. Its owner has the request, and the request is open (Q1511).
+    FreeMoCap gives the argument now (freemocap ADR-Z7EQ)
     ([ADR-V87Y](entries/V87Y-decisions-of-the-user-the-opencv-block-of-certify-runs-only-on-request-q1221-to-q1224.md)).
+- **Linux CI** ([ADR-X9DC](entries/X9DC-choices-of-the-collect-of-the-ended-certify-children.md)): `specs/certify.md`
+  23.2 states the open work.
 - **Camera names of 9.4** ([ADR-4P4M](entries/4P4M-decisions-of-the-user-on-the-camera-name-filter-q1202-to-q1205.md),
-  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)). Open: the record-only check
-  `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
-  T-CERT-146 needs the contract file in the tests.
+  [ADR-51AH](entries/51AH-choices-of-the-camera-name-filter-lane.md)): `specs/certify.md` 23.1 states the open work.
 - **Git in a source checkout and the tree rule** (spec 3.5.16; [ADR-Y80S](entries/Y80S-decisions-of-the-user-on-the-tree-rule.md),
   [ADR-QW2Z](entries/QW2Z-choices-of-the-certify-git-identity-and-tree-rule-spec.md) and
   [ADR-F1AB](entries/F1AB-choices-of-the-untracked-gitignore-lane.md)).
   Owed outside: `freemocap/skellycam` (Q1196), `package.tree_rule` (Q1193); freemocap takes the kit units;
   freemocap, skellyforge, skellysync, skellylogs take the line-ends block (Q1188); the other sibling repos wait
   (Q1190). Here: tester steps in the docs (Q1185). [NV]: 3.5.16.
-- **Certify test lane** ([ADR-ZRA6](entries/ZRA6-choices-of-the-certify-test-lane.md)). Q821, for the self-check
-  lane (Q48), test first: the product key `rate_luma_mean` (3.5.15 P5), and why certify gets no diagnostics dict of
-  a camera that fails its start-up rate check; then T-CERT-09 (a strict `xfail`) passes. The run parts of T-CERT-23
-  (Auto checks of `full`) and T-CERT-121 (`details.cameras`) wait for that code. T-CERT-32 runs on Windows only
-  until phase 7 (Q777). The frozen case of T-CERT-18 waits for T-CERT-90 on a real build (ZRA6 item 14).
+- **Certify test lane** ([ADR-ZRA6](entries/ZRA6-choices-of-the-certify-test-lane.md)): `specs/certify.md` 23.1
+  states the open work.
 - **Certify for freemocap** ([ADR-CQ2X](entries/CQ2X-decisions-of-the-user-on-the-overlaps-with-freemocap.md),
   [ADR-13BB](entries/13BB-decisions-of-the-user-on-the-dark-rule-the-light-data-and-the-phase-7-items.md)). The Q772
   lane takes `is_model_checked`, the progress state, `CameraGroup.create_without_cameras` (freemocap names the
@@ -122,10 +124,6 @@ task. Delete an item when its work is done. The PR that closes an item records t
     change. Until then FreeMoCap on Linux opens no camera: skellycam refuses its method `fork` (`start-method-fork`, `unix-capture.md` 4.12). A candidate, not verified on Linux:
     `multiprocessing.set_start_method("spawn")` at the top of `freemocap/__main__.py`, before
     `create_websocket_log_queue()`.
-- **Fix lane 5 follow-ups** ([ADR-DC43](entries/DC43-choices-of-fix-lane-5.md)): Windows Server `os.label`
-  `Windows 2025Server 24H2` [NV]; `stop_after_frame=200` tests that wait for `ready` have the risk of T-UNX-95.
-- **Fix lane 7 follow-ups** ([ADR-R394](entries/R394-choices-of-fix-lane-7.md)): macOS [NV]: the runner's open-file
-  limit, and that its errors came from this leak; a run of the macOS jobs by hand tells.
 - **The CI lane** ([ADR-C47T](entries/C47T-choices-of-the-ci-lane.md)). Q953
   ([ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 12), one CI lane: fix the type error of
   `vite.config.ts` and type-check it; the player's own type check; a 1920 x 1080 virtual screen for the Linux player
@@ -138,8 +136,8 @@ task. Delete an item when its work is done. The PR that closes an item records t
 - **Shutdown and UI messages** ([ADR-9V4Y](entries/9V4Y-decisions-of-the-user-on-the-shutdown-lane-q924-to-q928.md)):
   the user tries the two boxes of `recorder.md` 9.2 by hand. Q926, another lane: in skellylogs,
   `_cleanup_log_queue` cancels the join of the log queue in place of the join (a branch there; no push without a
-  yes). The start with no output limit (`recorder.md` 9.3, ADR-YR3G, ADR-D6YZ): the user tries the packaged Windows
-  app (Q975). Q990 (ADR-XJA8), test first: a second close of one camera group does nothing (today `ValueError`).
+  yes). The request is not sent to skellylogs yet (Q1511). The start with no output limit (`recorder.md` 9.3,
+  ADR-YR3G, ADR-D6YZ): the user tries the packaged Windows app (Q975). Q990 (ADR-XJA8), test first: a second close of one camera group does nothing (today `ValueError`).
 - **Docs** (Q951, [ADR-318R](entries/318R-decisions-of-the-user-on-q942-to-q955.md) item 10): `preview-4b.md` 5.9
   states the work of Q951.
   `docs/core/generic-usb-cameras.mdx` and the technical pages of skellycam-docs still describe OpenCV; Media
@@ -148,9 +146,7 @@ task. Delete an item when its work is done. The PR that closes an item records t
   ([ADR-8J08](entries/8J08-decisions-of-the-user-on-the-recently-opened-take-folders.md)): `player.md` 5.10
   ("Tests") states the checks by hand that are open.
 - **The user decides** these UI gaps: Q1092 ([ADR-60YZ](entries/60YZ-choices-of-the-boxes-and-camera-list-lane.md)
-  item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable". Q1079
-  ([ADR-0YV1](entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)): the list drops the row of a camera
-  that Detect no longer finds while cameras are open; does the row stay, "shown unticked"?
+  item 9): a dismissed "Connecting..." box stays hidden when the state turns to "Service Unavailable".
 - **Lane C** ([ADR-13D4](entries/13D4-choices-of-the-hot-plug-lane.md)): the user plugs a camera in
   and out. Hung camera design: [ADR-K9S3](entries/K9S3-choices-of-the-hung-camera-design-lane.md). [NV]: the
   removal link is the Media Foundation link (`windows-capture.md` 7.6 item 18); `system:camera-links` tells. Q1173
@@ -158,16 +154,32 @@ task. Delete an item when its work is done. The PR that closes an item records t
   restarts no camera; a safe restart must take `detect_lock`, after a design review.
 - **Leaked heartbeat threads** ([ADR-2S74](entries/2S74-choices-of-the-flaky-tests-lane.md)): four `TestWorkerRegistry`
   tests leave a `WorkerRegistry` running. The user decides on a fix.
-- **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): T-PLAY-106 ran one time on
-  2026-12-08 (callback p95 0.2 ms, 8 tiles at 1080p; not a quiet machine); its numbers are in no tracked file.
-  Open: item 6 (`capture-timings.md` 7) and `rotationCwDeg` (`player.md` 8.3).
-- **The player module for FreeMoCap** ([ADR-KMJ3](entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)):
-  code steps 1 and 2, then Q1443 and Q1450 after the push; `player.md` 4.5 states them.
-- **Answers of 2026-12-09** ([ADR-6KDS](entries/6KDS-decisions-of-the-user-of-2026-12-09-q1475-to-q1488.md)).
-  - Before the push (Q1475, Q1476): one run of the certify focus step on real cameras, one at a time, each Kiyo Pro
-    last; the user can be away. At a wedge: log it, stop the hardware runs, tell the user.
-  - After the push: one docs lane for eight stale spec sentences (Q1488).
+- **The tile draw callback** ([ADR-ASB7](entries/ASB7-choices-of-the-tile-draw-callback-lane.md)): `specs/player.md`
+  14.5 states the open work.
+- **The shared packages** ([ADR-8YD2](entries/8YD2-decisions-of-the-user-on-the-shared-packages.md)):
+  `shared-packages.md` 9 and 10. Q1443 and Q1450
+  ([ADR-KMJ3](entries/KMJ3-player-module-for-freemocap-q1443-to-q1450.md)): `player.md` 4.5.
+- **Answers of 2026-12-10** ([ADR-M778](entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)).
+  - Q1504: the focus step of certify `full` made no write on the C930e (sharpness 70, floor 100). When the user is at
+    the machine, run it again for the C930e, with a page of text or a textured object in front of the camera.
+  - Q1505: a study that only reads looks for the causes of the other fails of the real-camera run. Delete this item when
+    the user has its result and each fix that the user wants has its own item.
   - After the end-to-end test of the user, minor (Q1485): a host setting for the folder of the camera restore store.
 - **A cancelled full run** ([ADR-6NQA](entries/6NQA-choices-of-the-build-of-the-certify-auto-focus-step.md)): its
   summary has a `gate` whose row is `not-run` `cancelled`, so the validator refuses the report (since before 2c11faeb0).
   Own lane; then the skip in `test_certify_focus_stops.py` goes.
+- **A reopen and a live change result that the loop did not read** ([ADR-9K4F](entries/9K4F-a-reopen-ends-the-rate-check.md)):
+  `_check_updates` reads the settings request before `signals`, and each open drops `signals`. A request with `focus:
+  None` or `gain: None` then keeps the focus or gain from before the dropped result, and a later live change result can
+  put back the rotation of an earlier request. Read `signals` first; a test must fail first.
+- **The replug of a camera, shelved by the user on 2026-12-16** ("still not reliable … an edge case for now";
+  [ADR-7JZK](entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md),
+  [ADR-9SG6](entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), [ADR-J3FH](entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)).
+  The rule of Q1711 did not act in the real test of 39ebcddd8 (C922 out, Kiyo Pro moved from number 7 to 6), and no
+  rescan ran at the replug, so no automatic reopen. Two faults: (1) a retry of the C922 at its old number 6 got 422
+  while the Kiyo Pro held 6, until a rescan moved it back; (2) the replug mark was not set or was lost. Probable cause
+  of (2), not verified: each open attempt ends the marks, also a tick that keeps the camera failed, and two ticks came
+  before the Detect that listed the camera again. Workaround: Detect, then Update Cameras.
+- **The H.264 codec checks** ([ADR-G01A](entries/G01A-choices-of-the-h264-codec-checks.md)): the user reviews the
+  choices and the 103 to 110 s that they add to full (at most 180 s). `specs/certify.md` 23.1 and 23.2 state the
+  work and the facts that wait for reports.

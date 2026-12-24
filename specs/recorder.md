@@ -28,7 +28,9 @@ Marks:
   M1 to M5 replace the "row with no image" reading of R2, R3 and R4.
 - **[SFF-n]**: requirement n of the skellyspecs recording format specification, draft v2,
   `recording-files/SPEC.md` of the repository `../skellyspecs` (`domisjustanumber/skellyspecs`),
-  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. **[SFT-n]**: test n of
+  branch `main`, commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd`. The version rules SFF-707 to
+  SFF-711 are those of commit `1e971bf9a5eb1920d55557f20016cc67285690be`, with one version string
+  ([skellyspecs ADR-P3HY](https://github.com/domisjustanumber/skellyspecs/blob/1e971bf9a5eb1920d55557f20016cc67285690be/recording-files/decisions/entries/P3HY-one-semver-format-version-and-no-inner-versions.md)). **[SFT-n]**: test n of
   `recording-files/conformance.md` of the same commit. An entry of the format is cited as
   "skellyspecs ADR-XXXX". Before 2026-12-02, this spec cited commit
   `24949df6c22093336c30b279c396ef593648de1e` of the same repository under its old name
@@ -160,7 +162,7 @@ level in the main process and the camera level in each camera process [agent 2]:
 | `skellycam/core/take_recorder/sidecar.py` | Header, row, footer and CRC of the CSV; the strict read of a CSV (6.5, 8.1). |
 | `skellycam/core/take_recorder/completion.py` | The completion of a short file (7.4). |
 | `skellycam/core/take_recorder/folder_files.py` | Manifest, capture info, the whole-file write and the lock (6.6 to 6.8); `FORMAT_FIELD`, the first member name `skellyspecs` (6.5 to 6.7). |
-| `skellycam/core/take_recorder/stop_stats.py` | The fields of the stop response, from the CSVs (8.2). |
+| `skellycam/core/take_recorder/stop_stats.py` | The fields of the stop response, from the rows of the strict reads of the CSVs (8.1 step 5.2, 8.2). |
 | `skellycam/tests/take_recorder/` | The tests of section 12, the synthetic JPEG source, the child-process writer of the kill and stall tests (`child_writer.py`) and the conformance adapter (12.3). |
 
 Dependencies: only what `pyproject.toml` pins today. `av==19.0.2` writes the MKV.
@@ -276,17 +278,18 @@ error = writer.abandon() -> str | None
   of the frame count and the drain of the queue; the log line of `end` holds it too; it is read only and
   changes no behaviour; Q1002, [ADR-JY8E](../decisions/entries/JY8E-choices-of-the-bound-of-the-trip-during-a-take.md)).
 - The writer is not reusable. A call of `give` or `give_missing` before `start` or after `end`, or a
-  second `end`, raises `RuntimeError`.
+  second `end`, raises `RuntimeError`. A call of `abandon` before `start` or after `end` also raises it.
 
 ### 4.4 Threads
 
 | Thread | Calls |
 |---|---|
-| Camera loop thread (camera process) | `start`, `give`, `give_missing`, `end` |
+| Camera loop thread (camera process) | `start`, `give`, `give_missing`, `end`, `abandon` |
 | Writer thread (camera process) | The MKV mux, the row writes, the fsync (5.6). Nothing else. |
 | Main process, the task of the camera group | `start_take`, `camera_spec`, `finish` |
 
-The module does not depend on the gate, the ring or IPC. Tests call all three levels in one
+The module uses no gate, ring or IPC object. It imports only two constants of the ring layout, `NO_SAMPLE_NS`
+and `ERROR_FLAGS` ([ADR-D33H](../decisions/entries/D33H-choices-of-the-recorder-review-lane.md)). Tests call all three levels in one
 process [R10]. The kill and stall tests run the camera level in a child process (12.2).
 
 ## 5. Writer thread and queue
@@ -561,6 +564,10 @@ raw.close()
   `ValueError` [agent 22]. No test camera sends such a frame.
 - The same `bytes` object is muxed for each `missing` row of the file. At 1080p 4:2:2 and 30 fps, one
   hour of placeholders is about 1.8 GB [M2].
+- `parse_sof` (`placeholder.py`) has its own walk of the JPEG markers. It does not share the walk of the capture
+  check `check_jpeg` [ring 5.2]: the recorder imports only the two constants of 4.4 from the ring package, and the
+  ring package does not import the recorder. One shared walker would tie the two layers
+  ([ADR-D33H](../decisions/entries/D33H-choices-of-the-recorder-review-lane.md) item 5).
 
 ### 6.5 The timing sidecar (CSV)
 
@@ -572,8 +579,7 @@ Header lines, in the order of SFF-742 and section 8 of the format:
 
 ```
 # skellyspecs=video_timing
-# format_version=2.0
-# format_prerelease=1
+# format_version=2.0.0-alpha.1
 # writer=skellycam 2.0.0
 # take_uuid=<32 hex>
 # take_start_host_ns=<int>
@@ -593,7 +599,7 @@ frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32
 
 | Key | 5a value |
 |---|---|
-| `format_version`, `format_prerelease` | `2.0` and 1 [SFF-707, SFF-710]. |
+| `format_version` | `2.0.0-alpha.1`: the text of one SemVer version [SFF-707, SFF-710] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)). The files hold no `format_prerelease`. |
 | `writer` | `skellycam <version>`; the version from `importlib.metadata` [SFF-712]. |
 | `take_uuid` | `uuid.uuid4().hex` [SFF-703]. The same in each file of the take [SFF-749]. |
 | `take_start_host_ns`, `take_start_utc_ns` | `perf_counter_ns()`, then `time_ns()` at once after it, in `start_take`, before the first frame [SFF-774]. The camera processes stamp `arrival_ns` with the same clock [D28]. On Windows (QPC) and Linux (`CLOCK_MONOTONIC`) it is one clock for the whole machine; on macOS this is [NV]. |
@@ -658,7 +664,7 @@ Footer lines [SFF-745]:
 | Member | 5a value |
 |---|---|
 | `skellyspecs` | `"recording_manifest"` |
-| `format_version`, `format_prerelease`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
+| `format_version`, `writer` | As in 6.5 [SFF-707, SFF-712]. |
 | `take_uuid`, `recording_name` | As in 6.5; `<rec>`. |
 | `purpose` | `"motion_capture"` [agent 17]. |
 | `state` | `"recording"` from `start_take`; `"finished"` from `finish` [SFF-724]. |
@@ -685,7 +691,7 @@ manifest, with the same content [SFF-801].
 
 | Member | 5a value | Waits for |
 |---|---|---|
-| `skellyspecs`, versions, `writer`, `take_uuid` | As in 6.6. | — |
+| `skellyspecs`, `format_version`, `writer`, `take_uuid` | `"capture_info"`; the others as in 6.6. | — |
 | `camera_configs` | One member for each camera, the key is `camera_key`, in order of `group_position` [SFF-800]. | — |
 | `audio` | null [R5]. | 5b |
 | config `camera_label` | 6.2. | 5d |
@@ -904,11 +910,15 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
    and 5.4.
 5. `Take.finish(results, frame_count=...)`:
    1. It completes each short file (7.4).
-   2. It reads each CSV strictly [SFF-746] and checks the row count (7.6).
+   2. It reads each CSV strictly [SFF-746] and checks the row count (7.6). This read stays after step 1, because the
+      completion of 7.4 can write the CSV (CR9 of the user). The completion reads each CSV one time, before it
+      ([ADR-D33H](../decisions/entries/D33H-choices-of-the-recorder-review-lane.md) item 1).
    3. It writes the capture info JSON again (6.7) [SFF-801].
    4. It writes the manifest last: `state` `"finished"`, the warnings, the summary [SFF-724,
       SFF-728].
-   5. It computes the stop response fields from the CSVs (8.2).
+   5. It computes the stop response fields from the rows of the strict reads of step 2 (8.2), with no new read.
+      When step 2 cannot read a CSV, each statistic is null (NaN)
+      ([ADR-D33H](../decisions/entries/D33H-choices-of-the-recorder-review-lane.md)).
 
 The manifest is written last. Thus `state` `"finished"` means that every file of the take is
 finished [SFF-724].
@@ -993,7 +1003,7 @@ through that stop request. The behaviour above is the ruling of the user. The tw
   `"ended_with_error"`, the object `{"take_error": <the text of the error>, "camera_id": <the camera of
   the error, or null>, "summary": <the fields of the stop response of 8.2>}`. A NaN statistic of `summary`
   is null, as in the stop response [ADR-QJH6](../decisions/entries/QJH6-choices-of-the-fix-lane.md). The name differs from
-  the attribute `CameraGroup.ended_take` (a `TakeSummary`) on purpose.
+  the attribute `GroupTake.ended_take` (a `TakeSummary`) on purpose.
 - The live state (the `app_state` message of the websocket and `GET /camera/group/state`) carries
   both fields. The server sends the state each second when it changes, so a client sees the change
   within about 1 s.
@@ -1063,8 +1073,9 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
 2. **A suppressed reset is visible.** The exception handler of the loop on Windows still suppresses each
    `ConnectionResetError`. It logs one DEBUG line with the message of the context.
 3. **A cancel does not cut a take start or a take stop (Q928).** `CameraGroup.start_recording` and
-   `CameraGroup.stop_recording` run their body as a task under `asyncio.shield`. The task holds `_end_lock`, and the
-   group keeps a reference to it until it ends. A cancel of the caller (a request task that uvicorn cancels, or a
+   `CameraGroup.stop_recording` give the take to `GroupTake` (`group_take.py`), which runs their body as a task under
+   `asyncio.shield`. The task holds `_end_lock` of the `GroupTake`, and the `GroupTake` keeps a reference to it until it
+   ends. A cancel of the caller (a request task that uvicorn cancels, or a
    close that is cancelled while it stops the take) does not cancel the task: the take start or stop runs to its end.
    A later stop waits for `_end_lock` in its own task. `CameraGroupManager.close_all_camera_groups` (the close of the
    lifespan end and of `DELETE /group/close/all`) waits for the take lock of each group (`CameraGroup.await_take_end`)
@@ -1138,7 +1149,10 @@ choices [ADR-M5PJ](../decisions/entries/M5PJ-choices-of-the-shutdown-follow-ups-
    close waits for it (item 3) and stops its take.
 8. **Other requests cut by the limit (Q935).** `take_recorder/test_requests_at_shutdown.py` cancels an apply while
    the group starts its camera workers, an exposure search in its wait loop, and an apply in its detection, as
-   uvicorn cancels a request at its limit; then it closes the groups as the lifespan end does. Nothing is left: no
+   uvicorn cancels a request at its limit; then it closes the groups as the lifespan end does. For the apply in its
+   start loop, the close runs with no wait for the cancelled request. The cancelled apply closes its own group ([`camera-requests.md`](camera-requests.md) 2.4a
+   item 7). The lifespan close can run during that teardown close; the life lock of the group orders the two, and a
+   second close of one group reads no closed queue ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)). Nothing is left: no
    group, no live camera worker, no frame ring that a reader can attach, and the search flag is clear. The apply
    runs with camera processes (the product) and with THREAD workers. `ManagedThread.join` returns at once for a
    thread that never started, as `ManagedProcess.join` does for a process (Q972
@@ -1357,7 +1371,7 @@ commit, with the connection tests of 12.2, does these steps:
    camera process parses its SOF (`parse_sof`) and gives the `layout` to the take level (6.4).
 4. **The first frame.** The first frame of a take is one agreed group frame for every camera. The
    rule of today stays: `first_recording_frame_number` is the gate count plus 3
-   (`CameraGroup.start_recording` in `camera_group.py`) [M7, review B4]. Row 0 of each camera is
+   (`GroupTake._start_recording` in `group_take.py`) [M7, review B4]. Row 0 of each camera is
    that group frame.
 5. **Start and end.** The recording-info message to the camera processes carries the
    `CameraTakeSpec`. The camera process calls `start` when it gets it. After the last group frame of
@@ -1383,7 +1397,7 @@ commit, with the connection tests of 12.2, does these steps:
 11. **The stall and the write error.** The loop catches `RecorderStalled` and `RecorderWriteError`,
     reports them, and from then on calls only `end` for that camera (4.3). The main process ends the take (5.3, 5.4) [C5]. The state transitions are those
     of 5.3 and 5.4 [C6]. Section 14 adds them to section 8 of `windows-capture.md`.
-12. **The end of a take.** `CameraGroup.stop_recording` follows 8.1 and calls `Take.finish`. The stop
+12. **The end of a take.** `GroupTake.stop_recording` follows 8.1 and calls `Take.finish`. The stop
     endpoint builds `StopRecordingResponse` from `TakeSummary` (8.2). The old finaliser goes (8.3).
 13. **The start of a take.** The start endpoint calls `start_take`. A `<rec>` that breaks SFF-715 gets
     HTTP 422. A take folder that holds files gets HTTP 409 [agent 16]. A request that names a
@@ -1480,16 +1494,19 @@ plan test T-REC-MF-DEFER needs a camera. It is not in R11 and waits for the conn
   `uv run pytest skellycam/tests/take_recorder -m "not recorder_bench"`. The job `recorder-macos` runs
   only by hand (`if: github.event_name == 'workflow_dispatch'`), not on a push
   [ADR-N14T](../decisions/entries/N14T-decisions-of-the-user-on-the-ci-review-of-2026-11-25.md).
-  Before its test steps, `recorder-windows` puts its temp folder (`TEMP` and `TMP`) on the D: drive of
+  Since 2026-12-15 the workflow has only the job `recorder-macos` and runs only by hand. The shard `rest` of
+  `test.yml` runs the same tests on Windows and Linux, with the checkout of T-REC-37 and the skip guard
+  [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
+  Before its test steps, the Windows job of that shard puts its temp folder (`TEMP` and `TMP`) on the D: drive of
   the runner, when the runner has one; else the temp folder stays the default
   [U Q922] [ADR-D2YZ](../decisions/entries/D2YZ-decisions-of-the-user-on-t-rec-36-t-prv-17-and-the-slow-holder-reading.md),
-  [ADR-C47T](../decisions/entries/C47T-choices-of-the-ci-lane.md) [NV: not run on a runner].
+  [ADR-C47T](../decisions/entries/C47T-choices-of-the-ci-lane.md). CI run 49664426900 of 2026-12-15 used `D:\tmp`.
 - **Where each test runs**:
 
   | Tests | Windows | Linux | macOS |
   |---|---|---|---|
-  | unit and process tests, the short pass parts of T-REC-STALL and T-REC-KILL, T-REC-37 | `recorder.yml` | `recorder.yml` | `recorder.yml` (by hand) |
-  | connection tests (after 3a) | `recorder.yml` | `recorder.yml` | `recorder.yml` (by hand) |
+  | unit and process tests, the short pass parts of T-REC-STALL and T-REC-KILL, T-REC-37 | `test.yml` | `test.yml` | `recorder.yml` (by hand) |
+  | connection tests (after 3a) | `test.yml` | `test.yml` | `recorder.yml` (by hand) |
   | benchmarks | the user's machine | the user's machine, when available | the user's machine, when available |
 
   The capture spec runs its fake-source tests on Windows and Linux only [D47, cap 15]. The connection
@@ -1507,7 +1524,8 @@ plan test T-REC-MF-DEFER needs a camera. It is not in R11 and waits for the conn
     `9.9 <= took <= 14.0`.
   - The tests of `test_connection.py` that start cameras in real time use `warm_up_frames=20`, except the camera
     that loses the heartbeat at its start and the THREAD tests on the virtual clock. T-REC-44 uses
-    `FakeScript(hang_s=0.5)`.
+    `FakeScript(hang_s=0.5)`. The real server of `server_take_child.py` also uses `warm_up_frames=20`
+    [[ADR-29WR](../decisions/entries/29WR-the-20-frame-warm-up-in-the-certify-capture-and-server-tests.md), proposed].
   - The two slow-stop tests check one take of each `(fps, delay)` through `one_run` (`skellycam/tests/pace.py`).
   - `jpeg_tools.pattern` keeps the gradient of each size as a read-only array; `synthetic_jpeg` has an
     `lru_cache`. The bytes do not change: `test_pattern_equals_its_first_formula` and the repeat check of
@@ -1553,7 +1571,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-29 | unit | Inject the clock of the writer thread. | One fsync of the MKV and one of the CSV for each second with a row, on the writer thread only; one fsync of each at `end` [SFF-788, agent 9]. |
 | T-REC-30 | process | A camera process is killed before its first block reaches the file. | The MKV holds only the header of 6.3 (the test's own EBML parser finds the EBML header, the Segment and the Tracks, and no Cluster); the CSV holds only `missing` rows with empty byte fields; `camera_file_short` with `blocks=0`; `stored_px` from the mode size [F-2, review S5]. |
 | T-REC-31 | unit | Open each finished MKV of T-REC-12 and T-REC-23 with PyAV 19.0.2, with OpenCV 5.1.0 (`CAP_PROP_FRAME_COUNT`, 11 `POS_FRAMES` seeks, over and after the placeholders) and with `SequentialVideoReader`. | The counts equal the rows; each seek gives the expected row; placeholders decode to 0; `SequentialVideoReader` reads every frame [M `RS/mkv_black_placeholder/FINDINGS.md`, M10]. |
-| T-REC-32 | unit | Call `give` and `give_missing` before `start` and after `end`; call `end` twice. | Each raises `RuntimeError` (4.3). |
+| T-REC-32 | unit | Call `give` and `give_missing` before `start` and after `end`; call `end` twice; call `abandon` before `start` and after `end`. | Each raises `RuntimeError` (4.3). |
 | T-REC-33 | unit | Search the module for PyAV calls. | Only the calls of 6.3; no `add_stream_from_template`, no `add_stream(`; `add_mux_stream` with `rate`, `width` and `height` as keywords; the container options hold `flush_packets` `"1"` and `cluster_size_limit` `"1"`; `start_encoding` in `start` [M `RU/results/jpeg_passthrough/FINDINGS.md` §2.1, review B1, S5, S6]. |
 | T-REC-34 | unit | Hand-built placeholders for 4:2:2, 4:2:0, 4:4:4, 4:4:0, 4:1:1 and grey, at 640x480, 1920x1080 and 1278x719; and a layout of 4 components. | The size, component count and H/V factors of each placeholder SOF equal the layout; each decodes to Y = 0 in PyAV and in OpenCV, with the same pixel format as an OpenCV JPEG of that layout; 1920x1080 4:2:2 is at most 16,353 bytes plus 1 %; the 4-component layout is refused by `start_take` [M2, agent 21, agent 22]. |
 | T-REC-35 | unit | A take whose spec has a layout and whose frames 0 to 2 are damaged; a spec with `layout` `None` and damaged frames 0 to 2, then good frames; a spec with `layout` `None` and only damaged frames for longer than the queue size. | Case 1: rows 0 to 2 are on disk before frame 3 is given, with the spec's placeholder; case 2: rows 0 to 2 wait and get the layout of frame 3; case 3: after the queue size of rows, the held rows are written with a 4:2:2 placeholder of the mode size and one warning [M2, M7, agent 22]. |
@@ -1600,14 +1618,13 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   inserts the standard DHT [F-3, ring 5.2]; `data` None gives a frame with `CAPTURE_ERROR` (7.2);
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
-- T-REC-37 checks out skellyspecs at commit `cf6dcc23b87952e7bdb1ed3be785b93f7b8dd8bd` next to
-  the repository (`../skellyspecs`, or the folder in `SKELLYSPECS_DIR`) or in CI, exports
-  `pyproject.toml` and `recording-files/tests/conformance/`, and runs only the test functions that
-  use the fixture `writer` and not `reader`. It also checks that each checkout of `recorder.yml` is
-  `domisjustanumber/skellyspecs` at the same commit. Before 2026-11-21, the commit was
-  `d67679ada704caf55c64c2e279081d317205f354`; from 2026-11-21 to 2026-11-23, it was `c1028ef`; from
-  2026-11-23 to 2026-12-02, it was `24949df6c22093336c30b279c396ef593648de1e` of the repository under
-  its old name `skellyfileformat`.
+- T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the `commit` of that suite in
+  `[tool.skellyspecs]` of `pyproject.toml`, and only the test functions that use the fixture `writer`
+  and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
+  `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds each row of
+  the table below, also each pass. A row that applies to no test is a failure. Thus T-REC-37 finds a passing test
+  that goes from the suite.
 - The expected results are written by hand here, each with its reason [review S9]. They are not taken
   from a run. A result that differs is a failure of T-REC-37:
 
@@ -1637,7 +1654,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   | `test_sft_735_capture_info_json` | fail | audio (5b) |
   | `test_sft_766_writer_part` | fail | it records audio (5b) |
 
-- When the pinned format commit changes, this table changes in the same commit as the new pin.
+- When the pinned format commit changes, this table and `sff_expected.toml` change in the same commit as the new pin.
   The limit of a format commit that is only on the machine of the user ended on 2026-11-23 ([ADR-3B97](../decisions/entries/3B97-format-sync-to-the-format-commit-with-f1-to-f10.md)).
 
 ### 12.4 Decision to tests

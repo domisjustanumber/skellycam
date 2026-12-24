@@ -10,8 +10,8 @@ import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.certify.conftest import RATE_ROW, rate_answer
-from skellycam.tests.certify.report_rules import assert_valid
-from skellycam.tests.certify.test_certify import CATALOG, RUN, by_name, good, paths, product, run_with
+from skellycam.tests.certify.report_rules import camera_items, assert_valid
+from skellycam.tests.certify.test_certify import CATALOG, IDENTITY, RUN, by_name, good, paths, product, run_with
 
 ENCODER = "skellycam.core.camera.capture.encoder"
 NAME = "system:quick-sync"
@@ -27,10 +27,10 @@ ANSWERS = {
 
 @pytest.fixture
 def backend(monkeypatch):
-    catalog = product(CATALOG)
+    identity = product(IDENTITY)
 
     def set_backend(name):
-        monkeypatch.setattr(catalog, "system_backend", lambda: name)
+        monkeypatch.setattr(identity, "system_backend", lambda: name)
     set_backend("media-foundation")
     return set_backend
 
@@ -82,11 +82,16 @@ def test_t_cert_152_the_row_changes_no_summary_item(monkeypatch, tmp_path, backe
     with capture_app(monkeypatch, [good()]) as app:
         report = run_with(app, tmp_path)
     assert_valid(report)
-    assert [item["result"] for item in report["summary"]] == ["pass"], report["summary"]
+    assert [item["result"] for item in camera_items(report)] == ["pass"], camera_items(report)
     assert not [c for c in report["checks"] if c["name"] != NAME and c["result"] not in ("pass", "record-only")]
-    assert by_name(report)[NAME]["numbers"]["failure"] == ANSWERS[kind]["failure"]
+    row, failure = by_name(report)[NAME], ANSWERS[kind]["failure"]
+    if failure == "RuntimeError":  # ADR-9BCA: the class name is the fact `error`, the reason is `raised`
+        assert row["reason"] == "raised" and row["facts"]["error"] == failure, row
+    else:
+        assert row["numbers"]["failure"] == failure, row
 
 
+@pytest.mark.alone  # Q1584: a bound of 2 s of real time
 def test_t_cert_152_a_cancel_during_the_check(monkeypatch, tmp_path, backend):
     """T-CERT-152, 9.3: a cancel while the fake check still runs gives `not-run` `cancelled` within 1 s. Full: with no
     camera, quick has no row [U Q1458]."""
@@ -186,7 +191,7 @@ def test_t_cert_175_the_plan_lists_the_rate_rows_in_full(tmp_path, backend, name
     assert [n for n in checks if n.startswith(RATE)] == rate_names()
     assert full["total"] == len(checks)
     assert not [n for n in quick["details"]["checks"] if n.startswith(RATE)]
-    assert product(CATALOG).seconds_estimate("full", 0, 1) == 265 + 25 + 100
+    assert product(CATALOG).seconds_estimate("full", 0, 1) == 265 + 25 + 16 + 35 + 100  # and the encode rate and the disk
 
 
 LATE = dict(RATE_ROW, late_frames=2)
@@ -202,7 +207,7 @@ RATE_ANSWERS = {
 EXPECTED = {  # (result, reason) of @30, @60, :max
     "on-time": [("pass", None), ("pass", None), ("record-only", None)],
     "late": [("pass", None), ("fail", "frames-late"), ("record-only", None)],
-    "raises": [("fail", "RuntimeError"), ("pass", None), ("record-only", None)],
+    "raises": [("fail", "raised"), ("pass", None), ("record-only", None)],  # ADR-9BCA: the class name is a fact
     "open": [("not-run", "no-quick-sync")] * 3,
     "timed-out": [("fail", "timed-out"), ("fail", "timed-out"), ("not-run", "timed-out")],
     "crashed": [("fail", "crashed"), ("fail", "crashed"), ("not-run", "crashed")],
@@ -212,7 +217,8 @@ EXPECTED = {  # (result, reason) of @30, @60, :max
 @pytest.mark.parametrize("kind", list(RATE_ANSWERS))
 def test_t_cert_176_each_answer_gives_its_rate_rows(monkeypatch, tmp_path, backend, kind):
     """T-CERT-176: a full run with no camera, with each answer of the fake rate call for each case. The rows of each
-    case have the results of 3.6.2, the numbers of the fake, no `module`; the report is valid; one call per case."""
+    case have the results of 3.6.2, the numbers of the fake, no `module`; the report is valid; one call per case. The
+    class name of an error and the exit code are facts (format 1.13.0-alpha.3, ADR-9BCA)."""
     calls = []
     rate_fake(monkeypatch, RATE_ANSWERS[kind], calls)
     report = quick_no_camera(tmp_path, "full")
@@ -226,12 +232,15 @@ def test_t_cert_176_each_answer_gives_its_rate_rows(monkeypatch, tmp_path, backe
         assert not [row for row in got if "module" in row], got
         for row, key in zip(got, ("30", "60", "max")):
             if key in answer["rows"]:
-                expected = {k: v for k, v in answer["rows"][key].items() if v is not None or k != "failure"}
+                given = answer["rows"][key]
+                expected = {k: v for k, v in given.items() if k != "failure"}
                 assert row["numbers"] == expected, row
+                assert row.get("facts") == ({"error": given["failure"]} if given.get("failure") else None), row
             elif kind == "open":
-                assert row["numbers"] == {"failure": "RuntimeError"}, row
+                assert "numbers" not in row and row["facts"] == {"error": "RuntimeError"}, row
             else:
-                assert row["numbers"] == {"exit_code": answer["exit_code"]}, row
+                assert "numbers" not in row, row
+                assert row.get("facts") == ({"exit_code": answer["exit_code"]} if answer["exit_code"] else None), row
 
 
 def test_t_cert_177_failed_rate_rows_change_no_summary_item(monkeypatch, tmp_path, backend):
@@ -243,9 +252,10 @@ def test_t_cert_177_failed_rate_rows_change_no_summary_item(monkeypatch, tmp_pat
     assert_valid(report)
     rows = by_name(report)
     assert all(rows[name]["result"] in ("fail", "not-run") for name in rate_names())
-    assert [item["result"] for item in report["summary"]] == ["pass"], report["summary"]
+    assert [item["result"] for item in camera_items(report)] == ["pass"], camera_items(report)
 
 
+@pytest.mark.alone  # Q1584: a bound of 2 s of real time
 def test_t_cert_178_a_cancel_during_the_rate_rows_and_a_refused_run(monkeypatch, tmp_path, backend):
     """T-CERT-178, 9.3, 9.7: a cancel while the fake call of the second case runs: the rows of the first case keep
     their results, each other rate row is `not-run` `cancelled`, and the run returns within 2 s of the cancel. A
@@ -281,3 +291,83 @@ def test_t_cert_178_a_cancel_during_the_rate_rows_and_a_refused_run(monkeypatch,
 def run_full_refused(tmp_path):
     (tmp_path / "refused").mkdir(exist_ok=True)
     return product(RUN).run("full", devices=[], **paths(tmp_path / "refused"))
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-575, T-CERT-576: the VA driver rule of the rate rows (3.6.2, Q1674, ADR-5S2D)
+# ---------------------------------------------------------------------------
+
+CODEC = "skellycam.core.camera.capture.codec_check"
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_t_cert_575_a_dropped_mjpeg_qsv_starts_no_rate_child(monkeypatch, tmp_path, backend, skipped):
+    """T-CERT-575: when `quick_sync_va_skipped()` is true, each rate row is `not-run` `va-driver-not-known` with no
+    numbers, no facts and no module, and the run makes no rate call and opens no Quick Sync encoder. When it is false,
+    the rows run as before."""
+    calls, opened = [], []
+    rate_fake(monkeypatch, RATE_ANSWERS["on-time"], calls)
+    encoder = product(ENCODER)
+    monkeypatch.setattr(encoder, "open_quick_sync_encoder", lambda *args, **kwargs: opened.append(args))
+    monkeypatch.setattr(product(CODEC), "quick_sync_va_skipped", lambda: skipped, raising=False)
+    report = quick_no_camera(tmp_path, "full")
+    assert_valid(report)
+    rows = by_name(report)
+    got = [rows[name] for name in rate_names()]
+    assert not opened, opened
+    if skipped:
+        assert not calls, calls
+        assert all((row["result"], row["reason"]) == ("not-run", "va-driver-not-known") for row in got), got
+        assert not [row for row in got if {"numbers", "facts", "module"} & set(row)], got
+        return
+    assert calls == list(RATE_CASES)
+    for case in RATE_CASES:
+        assert [(rows[n]["result"], rows[n]["reason"]) for n in rate_names(case)] == EXPECTED["on-time"]
+
+
+@pytest.mark.parametrize("system, wheel, rule, expected, asked", [
+    ("Windows", {"mjpeg_qsv"}, (False, False), False, False),
+    ("Linux", {"mjpeg_qsv"}, (False, False), True, True),
+    ("Linux", {"mjpeg_qsv"}, (False, True), True, True),  # the first element: the second is for `vdpau`
+    ("Linux", {"mjpeg_qsv"}, (True, False), False, True),
+    ("Linux", {"mjpeg"}, (False, False), False, False),
+    ("Darwin", {"mjpeg"}, (False, False), False, False),  # macOS keeps `no-quick-sync`
+    ("Darwin", {"mjpeg_qsv"}, (False, False), True, True),  # as `h264_qsv` there
+])
+def test_t_cert_576_the_va_rule_of_mjpeg_qsv(monkeypatch, quick_sync_va_rule_holds, system, wheel, rule, expected,
+                                             asked):
+    """T-CERT-576: the real `quick_sync_va_skipped()` asks the VA driver rule only off Windows and only when the wheel
+    lists `mjpeg_qsv`, and the first element of the answer decides."""
+    import av
+
+    assert quick_sync_va_rule_holds is not None, "codec_check has no call quick_sync_va_skipped"
+    codec, seen = product(CODEC), []
+    monkeypatch.setattr(codec.platform, "system", lambda: system)
+    monkeypatch.setattr(av, "codecs_available", wheel)
+    monkeypatch.setattr(codec, "va_rule", lambda: seen.append(1) or rule)
+    assert quick_sync_va_rule_holds() is expected
+    assert bool(seen) is asked, seen
+
+
+def test_t_cert_577_a_raise_of_the_rule_call_gives_raised_rows(monkeypatch, tmp_path, backend):
+    """T-CERT-577: when `quick_sync_va_skipped()` raises, the run still gives its report: each rate row is `not-run`
+    `raised` with the class name as the fact `error`, the run makes no rate call, and the camera rows ran."""
+    calls = []
+    rate_fake(monkeypatch, RATE_ANSWERS["on-time"], calls)
+
+    def broken():
+        raise RuntimeError("no rule")
+    monkeypatch.setattr(product(CODEC), "quick_sync_va_skipped", broken, raising=False)
+    with capture_app(monkeypatch, [good()]) as app:
+        try:
+            report = run_with(app, tmp_path, level="full")
+        except RuntimeError as error:
+            report = error
+    assert isinstance(report, dict), f"the run raised {report!r}"
+    assert_valid(report)
+    rows = by_name(report)
+    got = [rows[name] for name in rate_names()]
+    assert all((row["result"], row["reason"], row.get("facts")) == ("not-run", "raised", {"error": "RuntimeError"})
+               for row in got), got
+    assert not calls, calls
+    assert [item["result"] for item in camera_items(report)] == ["pass"], camera_items(report)

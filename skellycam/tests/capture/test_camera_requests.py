@@ -420,6 +420,211 @@ def test_t_req_118_a_rate_change_with_a_dead_camera_in_the_group(monkeypatch):
         app.wait_state(slow, "ready")
 
 
+def closes(app, camera_id):
+    return [name for name, _, _ in app.factory.logs[camera_id].events].count("close")
+
+
+def test_t_req_216_a_second_retry_of_a_camera_that_starts_again_does_nothing(monkeypatch):
+    """T-REQ-216, 1.8 [U Q1708] [ADR-J3FH] item 1.8: two clients (the app and a browser tab) each send the reopen of
+    one `dead` camera after a rescan. The first retry opens it again; the second, while the camera starts or streams,
+    neither closes nor opens it and does not fail."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        alive, dying = app.factory.camera_ids
+        app.factory.sources[dying].stop_now()
+        app.wait_state(dying, "dead")
+        configs = [app.config(cid) for cid in app.factory.camera_ids]
+        assert app.apply(configs, retry=[dying]).status_code == 200
+        assert app.state(dying) not in ("failed", "dead")
+        before = (app.factory.logs[dying].opens.value, closes(app, dying), app.factory.logs[alive].opens.value)
+        second = app.apply(configs, retry=[dying])
+        assert second.status_code == 200, second.text
+        assert not second.json()["camera_failures"], second.text
+        assert (app.factory.logs[dying].opens.value, closes(app, dying), app.factory.logs[alive].opens.value) == before
+        app.wait_state(dying, "ready")
+
+
+def test_t_req_217_an_apply_that_carries_a_dead_camera_absent_from_the_detection_leaves_it_alone(monkeypatch):
+    """T-REQ-217, 1.8 [U Q1708] [ADR-J3FH] item 1.9: a camera is `dead` and the last detection no longer lists it (an
+    unplug). An apply for the other camera (a settings change, or the real-time start of a host, which sends each
+    ticked config) carries the config of the `dead` camera, with no `retry_camera_ids`. The answer is 200; it names
+    the `dead` camera only in `camera_failures` and the warning `camera_not_retried`; the `dead` camera stays `dead` with no open and no close; the other camera takes the change."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        alive, dying = app.factory.camera_ids
+        app.factory.sources[dying].stop_now()
+        app.wait_state(dying, "dead")
+        present = app.factory.device_infos
+        monkeypatch.setattr(app.factory, "device_infos", lambda: [i for i in present() if i.camera_id != dying])
+        assert [camera["camera_id"] for camera in app.detect()["cameras"]] == [alive]
+        before = (app.factory.logs[dying].opens.value, closes(app, dying), closes(app, alive))
+        response = app.apply([app.config(alive, exposure=-8), app.config(dying)])
+        assert response.status_code == 200, response.text
+        # the answer names the `dead` camera with its reason, as each answer does [Z7F3]; it is no failure of this request
+        assert list(response.json()["camera_failures"]) == [dying], response.text
+        assert [item["kind"] for item in response.json()["warnings"]] == ["camera_not_retried"], response.text
+        assert [item["camera_ids"] for item in response.json()["warnings"]] == [[dying]]
+        assert app.state(dying) == "dead"
+        assert (app.factory.logs[dying].opens.value, closes(app, dying), closes(app, alive)) == before
+        assert app.group.configs[alive].exposure == -8
+
+
+def _dead_and_closed(app):
+    """Two cameras streaming; the second goes `dead` (its device stops), and the user closes its tile (an untick)."""
+    ready_app_steps(app)
+    alive, dying = app.factory.camera_ids
+    app.factory.sources[dying].stop_now()
+    app.wait_state(dying, "dead")
+    assert app.apply([app.config(dying, use_this_camera=False)]).status_code == 200
+    return alive, dying
+
+
+def _unplug(app, monkeypatch, camera_id):
+    """The detection no longer lists the camera; give back the function that lists it again (the replug)."""
+    present = app.factory.device_infos
+    monkeypatch.setattr(app.factory, "device_infos", lambda: [i for i in present() if i.camera_id != camera_id])
+    return lambda: monkeypatch.setattr(app.factory, "device_infos", present)
+
+
+def _not_retried(response):
+    return [item["camera_ids"] for item in response.json()["warnings"] if item["kind"] == "camera_not_retried"]
+
+
+def test_t_req_225_a_tick_after_a_replug_opens_a_dead_camera_that_the_user_closed(monkeypatch):
+    """T-REQ-225, 1.8 [U Q1711]: a `dead` camera that the user closed, then a detection that does not list it and one
+    that lists it again (a replug). A tick (an apply with no retry) opens it: no `camera_not_retried`, one more open,
+    and the camera streams."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        _, dying = _dead_and_closed(app)
+        replug = _unplug(app, monkeypatch, dying)
+        app.detect()
+        replug()
+        app.detect()
+        opens = app.factory.logs[dying].opens.value
+        response = app.apply([app.config(dying)])
+        assert response.status_code == 200, response.text
+        assert _not_retried(response) == [], response.text
+        app.wait_state(dying, "ready")
+        assert app.factory.logs[dying].opens.value == opens + 1
+
+
+def test_t_req_226_a_removal_notice_before_the_failure_and_a_detection_count_as_a_replug(monkeypatch):
+    """T-REQ-226, 1.8 [U Q1711]: the other order of T-REQ-225. While the camera streams, the device notice of its
+    removal names its link; then it goes `dead`, the user closes it, and a detection lists it. A tick opens it: the
+    mark means that the device left and came back since the last open attempt, whatever the order of the failure."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        _, dying = app.factory.camera_ids
+        link = next(i.path for i in app.factory.device_infos() if i.camera_id == dying)
+        app.manager.device_changed(removed=frozenset({link.lower()}))
+        app.factory.sources[dying].stop_now()
+        app.wait_state(dying, "dead")
+        assert app.apply([app.config(dying, use_this_camera=False)]).status_code == 200
+        app.detect()
+        response = app.apply([app.config(dying)])
+        assert response.status_code == 200, response.text
+        assert _not_retried(response) == [], response.text
+        app.wait_state(dying, "ready")
+
+
+def test_t_req_227_with_no_replug_a_tick_keeps_a_dead_camera_dead(monkeypatch):
+    """T-REQ-227, 1.8 [U Q1078, Q1711], the wedge rule: a `dead` camera that the user closed and that no detection
+    and no notice saw leave. A detection that lists it, then a tick: it stays `dead`, with `camera_not_retried` and no
+    open."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        _, dying = _dead_and_closed(app)
+        app.detect()
+        opens = app.factory.logs[dying].opens.value
+        response = app.apply([app.config(dying)])
+        assert response.status_code == 200, response.text
+        assert _not_retried(response) == [[dying]]
+        assert app.state(dying) == "dead" and app.factory.logs[dying].opens.value == opens
+
+
+def test_t_req_228_a_replug_opens_on_one_tick_only(monkeypatch):
+    """T-REQ-228, 1.8 [U Q1711]: after T-REQ-225 the camera streams and goes `dead` again, with no new replug. An untick
+    and a tick keep it `dead`: the replug served one open."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        _, dying = _dead_and_closed(app)
+        replug = _unplug(app, monkeypatch, dying)
+        app.detect()
+        replug()
+        app.detect()
+        assert app.apply([app.config(dying)]).status_code == 200
+        app.wait_state(dying, "ready")
+        app.factory.sources[dying].stop_now()
+        app.wait_state(dying, "dead")
+        assert app.apply([app.config(dying, use_this_camera=False)]).status_code == 200
+        app.detect()
+        opens = app.factory.logs[dying].opens.value
+        response = app.apply([app.config(dying)])
+        assert _not_retried(response) == [[dying]], response.text
+        assert app.state(dying) == "dead" and app.factory.logs[dying].opens.value == opens
+
+
+def test_t_req_229_an_apply_for_another_camera_does_not_open_a_ticked_dead_camera_after_a_replug(monkeypatch):
+    """T-REQ-229, 1.8 [U Q1708, Q1711]: a `dead` camera that stays ticked (in the group) is unplugged and plugged in
+    again. An apply for the other camera that carries its config, with no retry, leaves it `dead`: only the reopen
+    after an unplug (a retry) or the user opens it, and a tick is the select of a camera that is not in the group."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        alive, dying = app.factory.camera_ids
+        app.factory.sources[dying].stop_now()
+        app.wait_state(dying, "dead")
+        replug = _unplug(app, monkeypatch, dying)
+        app.detect()
+        replug()
+        app.detect()
+        opens = app.factory.logs[dying].opens.value
+        response = app.apply([app.config(alive, exposure=-8), app.config(dying)])
+        assert response.status_code == 200, response.text
+        assert _not_retried(response) == [[dying]]
+        assert app.state(dying) == "dead" and app.factory.logs[dying].opens.value == opens
+
+
+def test_t_req_230_an_open_after_a_replug_ends_the_mark(monkeypatch):
+    """T-REQ-230, 1.8 [U Q1711]: a closed healthy camera is unplugged and plugged in again, then a tick opens it (a plain
+    open). It streams, then goes `dead` with no new replug. An untick and a tick keep it `dead`: each open attempt ends
+    the mark."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        ready_app_steps(app)
+        _, cam = app.factory.camera_ids
+        assert app.apply([app.config(cam, use_this_camera=False)]).status_code == 200
+        replug = _unplug(app, monkeypatch, cam)
+        app.detect()
+        replug()
+        app.detect()
+        assert app.apply([app.config(cam)]).status_code == 200
+        app.wait_state(cam, "ready")
+        app.factory.sources[cam].stop_now()
+        app.wait_state(cam, "dead")
+        assert app.apply([app.config(cam, use_this_camera=False)]).status_code == 200
+        opens = app.factory.logs[cam].opens.value
+        response = app.apply([app.config(cam)])
+        assert _not_retried(response) == [[cam]], response.text
+        assert app.state(cam) == "dead" and app.factory.logs[cam].opens.value == opens
+
+
+def test_t_req_231_a_detection_that_fails_marks_no_camera_gone(monkeypatch):
+    """T-REQ-231, 1.8 [U Q1711]: a `dead` camera that the user closed; a detection that raises (it lists no camera),
+    then a detection that lists each camera. A tick keeps the camera `dead`: only a detection that completed and did
+    not list the device, or a removal notice, tells that the device left."""
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        _, dying = _dead_and_closed(app)
+        present = app.factory.device_infos
+
+        def broken():
+            raise RuntimeError("the device list failed")
+        monkeypatch.setattr(app.factory, "device_infos", broken)
+        assert app.client.post("/skellycam/camera/detect").status_code == 500
+        monkeypatch.setattr(app.factory, "device_infos", present)
+        app.detect()
+        opens = app.factory.logs[dying].opens.value
+        response = app.apply([app.config(dying)])
+        assert _not_retried(response) == [[dying]], response.text
+        assert app.state(dying) == "dead" and app.factory.logs[dying].opens.value == opens
+
+
 def test_t_req_45_manual_never_searches(monkeypatch):
     """T-REQ-45, 1.3b [G1]: one fake in `MANUAL -6`: a connect and a reopen by a rate change. No search; one set
     of -6 at each open; the start-up rate check judges each open; `waiting`, then `ready`."""
@@ -1130,25 +1335,27 @@ def test_no_switch_to_auto_during_a_record_start(monkeypatch, tmp_path):
     409, and the fake gets no exposure set after the first recorded frame."""
     import threading
 
-    from skellycam.core.camera_group import camera_group as group_module
+    from skellycam.core.camera_group import group_take as take_module
     from skellycam.tests.capture.capture_session import Spies
 
     with capture_app(monkeypatch, [FakeScript(brightness=MODEL)]) as app:
         spies = Spies(monkeypatch, app)
         camera_id = app.factory.camera_ids[0]
         ready_manual(app)
-        gate, start_take = threading.Event(), group_module.start_take
+        gate, start_take = threading.Event(), take_module.start_take
 
         def slow_start_take(*args, **kwargs):
             gate.wait(30)
             return start_take(*args, **kwargs)
 
-        monkeypatch.setattr(group_module, "start_take", slow_start_take)
+        monkeypatch.setattr(take_module, "start_take", slow_start_take)
         started = []
         thread = threading.Thread(target=lambda: started.append(app.record_start(tmp_path)))
         thread.start()
         try:
-            app.wait(lambda: app.group.take_busy, "the record start runs")
+            # The start holds the lock and has no take yet: a running take does not pass this wait (take_busy would).
+            app.wait(lambda: app.group.group_take._end_lock.locked() and app.group.group_take.take is None,
+                     "the record start runs")
             refused = app.apply([auto(app, camera_id)])
             assert refused.status_code == 409, refused.text
             assert press(app).status_code == 409
@@ -1163,28 +1370,67 @@ def test_no_switch_to_auto_during_a_record_start(monkeypatch, tmp_path):
         assert not [d for name, t, d in log.events if name == "set_controls" and "exposure" in d and t >= first]
 
 
+def test_take_busy_covers_a_running_take_and_a_held_take_lock():
+    """camera-requests.md 1.1 [G4], 2.4a item 7, D36: `take_busy` is true while a take runs, also with the lock of the
+    take free, and while a record start, a stop or an error end holds that lock; else it is false."""
+    import asyncio
+
+    from skellycam.tests.capture.test_group_watch import bare_group
+
+    group = bare_group({}, {})
+    take = group.group_take
+    assert group.take_busy is False
+    take.take = object()
+    assert group.take_busy is True, "a take that runs, with the lock of the take free"
+    take.take = None
+
+    async def busy_under_the_lock():
+        async with take._end_lock:
+            return group.take_busy
+
+    assert asyncio.run(busy_under_the_lock()) is True, "a start, a stop or an error end that holds the lock"
+
+
 def bare_loop(config, state="ready"):
     """A `CameraLoop` with no source, rings or threads, for the unit tests of its update order."""
     import queue
+    import time
     from collections import deque
+    from types import SimpleNamespace
 
     from skellycam.core.camera.capture.camera_loop import RECENT_FRAMES, CameraLoop
+    from skellycam.core.camera.capture.loop_timings import LoopTimings
     from skellycam.core.camera_group.camera_status import CameraStatus
-    from skellycam.core.capture_timings import WindowReader
+    from skellycam.core.capture_timings import LOOP_STEPS, StepSet, TimingControl
 
     loop = CameraLoop.__new__(CameraLoop)
     loop.status, loop.config, loop.camera_id = CameraStatus(), config, "a1b2"
     loop.status.set_state(state)
     loop.update_sub, loop.recording_sub, loop.signals, loop.search_replies = (queue.Queue() for _ in range(4))
-    loop.search = loop.search_before = loop.search_final = loop.take_writer = loop.check = loop.exposure_range = None
+    loop.search = loop.search_before = loop.search_final = loop.check = loop.exposure_range = None
+    loop.take = SimpleNamespace(writer=None)  # no take (recorder.md section 10)
     loop.no_exposure, loop.reference_rate = False, 30.0
     loop.controls_state = None  # no read of the controls: no gain in the search (1.3d)
     loop.recent_frames = deque(maxlen=RECENT_FRAMES)  # the taken frames that a new check gets (ADR-0R76)
     loop.take_log, loop.rate_verdict = deque(maxlen=RECENT_FRAMES), True  # windows-capture.md 10.6, 10.7 (ADR-N5HR)
     loop.gate_total_ns = loop.read_total_ns = 0
     loop.read_started = None
-    loop.timing_sets, loop.timing_reader = {}, WindowReader()  # no capture timings (capture-timings.md 5.1)
+    timing = TimingControl(time.perf_counter_ns)  # off: no capture timings (capture-timings.md 5.1)
+    loop.timings = LoopTimings(timing, StepSet(timing, LOOP_STEPS))
     return loop
+
+
+@pytest.mark.parametrize("state", ["starting", "waiting", "failed", "checking", "too_slow", "ready", "dead", "adjusting"])
+def test_a_requested_search_starts_only_on_a_stream_that_runs(state):
+    """camera-requests.md 1.2 (c), 1.5: the button searches on `ready`, `too_slow` and `checking` (a slow camera is
+    the case that needs a search most), and on no other state."""
+    from skellycam.core.camera.config.camera_config import CameraConfig
+
+    loop = bare_loop(CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-6), state=state)
+    loop.status.search_requested.value = True
+    loop._requested_search()
+    assert (loop.search is not None) == (state in ("ready", "too_slow", "checking")), state
+    assert not loop.status.search_requested.value
 
 
 def test_a_queued_live_change_lands_before_a_requested_search():
@@ -1228,17 +1474,17 @@ def test_only_the_reply_of_the_last_set_ends_the_search():
 def test_the_brightness_is_measured_on_the_checked_frame():
     """[GEH0] (review item 7): a truncated JPEG (error flags of the check) and bytes that do not decode give no
     brightness, not 0; a good frame gives the mean of its image."""
-    from skellycam.core.camera.capture.camera_loop import CameraLoop
+    from skellycam.core.camera.capture.exposure_search import brightness
     from skellycam.core.ipc.frame_ring import check_jpeg
     from skellycam.tests.capture.fake_source import synthetic_jpeg
 
     good = synthetic_jpeg(64, 48, gray=100)
     cut = good[:len(good) // 2]
     payload, flags = check_jpeg(cut, delivered_len=len(cut), driver_error=False)
-    assert flags and CameraLoop._brightness(None, payload, None, flags) is None
-    assert CameraLoop._brightness(None, b"\xff\xd8not a jpeg\xff\xd9", None, 0) is None
+    assert flags and brightness(payload, None, flags) is None
+    assert brightness(b"\xff\xd8not a jpeg\xff\xd9", None, 0) is None
     payload, flags = check_jpeg(good, delivered_len=len(good), driver_error=False)
-    assert abs(CameraLoop._brightness(None, payload, None, flags) - 100) < 2
+    assert abs(brightness(payload, None, flags) - 100) < 2
 
 
 def test_a_failed_switch_to_auto_keeps_the_stored_mode_auto(monkeypatch):
@@ -1422,11 +1668,11 @@ def test_the_loop_starts_no_search_in_a_take(guard):
     from skellycam.core.camera.config.camera_config import CameraConfig
 
     loop = bare_loop(CameraConfig(camera_id="a1b2", exposure_mode="MANUAL", exposure=-7))
-    loop.source, loop._publish_config = SimpleNamespace(searches=True), lambda *args, **kwargs: None
+    loop.source, loop._publish_config = SimpleNamespace(searches=True, takes_focus_gain=True), lambda *args, **kwargs: None
     if guard == "paused":
         loop.status.should_pause.value = True
     else:
-        loop.take_writer = object()
+        loop.take.writer = object()
     loop._apply_change(loop.config.model_copy(update=dict(exposure_mode="AUTO")))
     loop.status.search_requested.value = True
     loop._requested_search()
@@ -1940,3 +2186,27 @@ def test_no_search_set_after_the_stop_of_the_control_thread():
     control._search_set(-8)
     control._search_set({"exposure": -8, "gain": 20})
     assert calls == [] and control.loop.search_replies.empty()
+
+
+def test_the_clamp_and_the_hung_filter_of_an_apply_request():
+    """camera-requests.md 1.1, 1.5 [NYT6]; windows-capture.md 7.6 item 19 [U Q1160]: `_clamp` gives one
+    `exposure_clamped` item for each selected camera in MANUAL above `MAX_MANUAL_EXPOSURE` and clamps each such
+    config; `_hung` gives one `camera_hung` item for each selected hung camera and drops only those configs."""
+    from skellycam.core.camera.config.camera_config import MAX_MANUAL_EXPOSURE, CameraConfig
+    from skellycam.core.camera_group.camera_group_manager import _clamp, _hung
+
+    configs = {"a": CameraConfig(camera_id="a", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE + 2),
+               "b": CameraConfig(camera_id="b", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE),
+               "c": CameraConfig(camera_id="c", exposure_mode="AUTO", exposure=MAX_MANUAL_EXPOSURE + 2),
+               "d": CameraConfig(camera_id="d", exposure_mode="MANUAL", exposure=MAX_MANUAL_EXPOSURE + 2,
+                                 use_this_camera=False)}
+    clamped, out = _clamp(configs)
+    assert [item["camera_ids"] for item in clamped] == [["a"]]
+    assert clamped[0]["text"] == (f"Camera a: manual exposure {MAX_MANUAL_EXPOSURE + 2} is above the limit "
+                                  f"{MAX_MANUAL_EXPOSURE}. The exposure is {MAX_MANUAL_EXPOSURE}.")
+    assert {cid: config.exposure for cid, config in out.items()} == {
+        "a": MAX_MANUAL_EXPOSURE, "b": MAX_MANUAL_EXPOSURE, "c": MAX_MANUAL_EXPOSURE + 2, "d": MAX_MANUAL_EXPOSURE}
+    assert out["b"] is configs["b"] and out["c"] is configs["c"]
+    hung, kept = _hung(out, {"a", "d"})
+    assert [(item["kind"], item["camera_ids"]) for item in hung] == [("camera_hung", ["a"])]
+    assert list(kept) == ["b", "c", "d"]  # an unselected hung camera stays in the request

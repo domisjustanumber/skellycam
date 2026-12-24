@@ -12,9 +12,10 @@ import time
 
 import pytest
 
+from skellycam.core.certify import session_host
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid
+from skellycam.tests.certify.report_rules import camera_items, assert_valid
 from skellycam.tests.certify.test_certify import (
     CATALOG, RUN, SOURCE_FACTS, InUseFactory, by_name, good, labels, paths, product, run_with, same_model)
 from skellycam.tests.certify.test_certify_review import assert_no_new_process, descendants
@@ -41,6 +42,8 @@ def test_t_cert_93_the_gate_no_hang_reads_each_fail_row():
         assert (no_hang["result"], no_hang["reason"]) == expected, reason
 
 
+@pytest.mark.alone  # Q1584: an arm 2 s after a message must come in a take of 3 s of real time
+@pytest.mark.certify_slow
 def test_t_cert_93_b1_a_camera_that_leaves_the_run_between_two_steps(tmp_path):
     """T-CERT-93, 3.6.1 B1, session child: a camera that stalls after `ready` and before the settings change, one
     whose camera process ends there with `os._exit(3)`, one with a stream error in the take, one removed in the take
@@ -50,7 +53,7 @@ def test_t_cert_93_b1_a_camera_that_leaves_the_run_between_two_steps(tmp_path):
     `<model>:gate:no-hang` is `fail` for the stall and the crash and `pass` for the others."""
     scripts = [good(on_arm="stall"), good(on_arm="exit"), good(on_arm="remove", removed_code="stream-error"),
                good(on_arm="remove"), good(on_arm="remove", removed_code="stream-error")]
-    factory = FakeSourceFactory(scripts)
+    factory = FakeSourceFactory(scripts, warm_up_frames=20)
     stall, crash, error, removed, ready_error = labels(factory.device_infos())
     log = {label: factory.logs[camera_id] for label, camera_id in zip(labels(factory.device_infos()),
                                                                       factory.camera_ids)}
@@ -83,9 +86,8 @@ def test_t_cert_93_b1_a_camera_that_leaves_the_run_between_two_steps(tmp_path):
     for index, (label, (check, reason)) in enumerate(expected.items()):
         row = checks[f"{label}:{check}"]
         assert (row["result"], row["reason"], row["module"]) == ("fail", reason, f"Fake camera {index}"), row
-        numbers = row.get("numbers", {})
-        assert numbers.get("stage") == "streaming", row
-        assert all(value is not None for key, value in numbers.items() if key != "exit_code"), row
+        assert row.get("facts", {}).get("stage") == "streaming", row  # format 1.13.0: a failure fact
+        assert all(value is not None for value in row.get("numbers", {}).values()), row
         own = [c for c in report["checks"] if c["name"].startswith(label + ":")]
         assert [c["name"] for c in own if c["result"] == "fail"] == [row["name"]], own
         reached = [c for c in own if c["name"] == f"{label}:not-reached"]
@@ -94,7 +96,7 @@ def test_t_cert_93_b1_a_camera_that_leaves_the_run_between_two_steps(tmp_path):
         # M1 of the review: no filled row outside the `not-reached` row, also before the fail row
         assert not [c["name"] for c in own if c["result"] == "not-run" and c is not reached[0]
                     and c["name"] not in named], own
-    assert checks[f"{crash}:settings-stick:readback"]["numbers"]["exit_code"] == 3
+    assert checks[f"{crash}:settings-stick:readback"]["facts"]["exit_code"] == 3
     for label, result in ((stall, "fail"), (crash, "fail"), (error, "pass"), (removed, "pass"),
                           (ready_error, "pass")):
         assert checks[f"{label.rsplit('.', 1)[0]}:gate:no-hang"]["result"] == result, label
@@ -221,7 +223,7 @@ def test_t_cert_91_a_check_with_no_code_has_no_row(monkeypatch, tmp_path, level)
     if level == "quick":  # Q822: with the quick checks of 3.6.11 and 3.6.12
         assert not_built == {"camera": ["records:mkv-opens"], "run": [
             "group:in-step", "group:open", "report:rules", "self:hang-100ms:gap", "self:hang-100ms:hard-end",
-            "system:camera-access", "system:memory", "system:recording-space"]}
+            "system:camera-access", "system:memory"]}  # new checks Q2: `system:recording-space` is built
     else:
         assert {"cycles", "exposure:base", "auto-exposure:searched:base", "records:mkv-opens", "bursts"} <= set(
             not_built["camera"])  # Q624: no `timings`
@@ -236,7 +238,8 @@ def test_t_cert_91_a_check_with_no_code_has_no_row(monkeypatch, tmp_path, level)
         assert f"{last}:time-gaps" in plan["details"]["checks"]
 
 
-@pytest.mark.parametrize("session, hang", [("thread", False), ("thread", True), ("child", False)])
+@pytest.mark.parametrize("session, hang", [("thread", False), ("thread", True),
+                                           pytest.param("child", False, marks=pytest.mark.certify_slow)])
 def test_t_cert_103_the_plan_total_counts_no_session_exit(monkeypatch, tmp_path, session, hang):
     """T-CERT-103, 3.6.1 [U Q1429, C 2.6]: the plan does not count `session:exit`; with a clean exit there is no
     `session:exit` row and the last `done` equals `total`; with a hang at the exit the row is `record-only`
@@ -244,11 +247,11 @@ def test_t_cert_103_the_plan_total_counts_no_session_exit(monkeypatch, tmp_path,
     must end by itself within `EXIT_LIMIT_S` after its result, so it gets no `session:exit` row."""
     run = product(RUN)
     if hang:
-        finish = run._ThreadSession.finish
-        monkeypatch.setattr(run._ThreadSession, "finish", lambda self: finish(self) or True)
+        finish = session_host._ThreadSession.finish
+        monkeypatch.setattr(session_host._ThreadSession, "finish", lambda self: finish(self) or True)
     messages = []
     if session == "child":
-        factory = FakeSourceFactory([good()])
+        factory = FakeSourceFactory([good()], warm_up_frames=20)
         plan = run.plan("quick", devices=factory.device_infos(), **plan_options(tmp_path))
         report = run.run("quick", messages.append, devices=factory.device_infos(), source_factory=factory,
                          **paths(tmp_path))
@@ -356,7 +359,7 @@ def test_t_cert_92_17_one_not_reached_row_for_a_camera_that_cannot_go_on(monkeyp
     assert [c["name"] for c in report["checks"] if c["name"].startswith(no_mjpg + ":")] == [
         f"{no_mjpg}:detect", f"{no_mjpg}:detect:mjpg-mode", f"{no_mjpg}:not-reached"]
     assert checks[f"{slow}:rate"]["reason"] == "rate-low"
-    assert [i["result"] for i in report["summary"]] == ["skipped", "partial", "fail", "pass"]
+    assert [i["result"] for i in camera_items(report)] == ["skipped", "partial", "fail", "pass"]
 
 
 @pytest.mark.capture_timing
@@ -567,6 +570,7 @@ def test_the_default_build_file_path(installed_with_no_build_file):
 # Q646 (ADR-056Z): a camera that leaves after its take checks and at the close
 # ---------------------------------------------------------------------------
 
+@pytest.mark.certify_slow
 def test_t_cert_133_a_camera_that_leaves_after_its_take_checks_or_at_the_close(tmp_path):
     """T-CERT-133, 3.6.1, 3.6.2 [U Q646], ADR-0Z6Q item 15, session child, full: a camera process that ends after the
     take checks, a camera that stalls there, a camera that hangs at the close and a camera process that ends at the
@@ -575,7 +579,7 @@ def test_t_cert_133_a_camera_that_leaves_after_its_take_checks_or_at_the_close(t
     `<model>:gate` are not `pass`; the stalled camera gets the cleanup row and the notice `camera-not-restored`
     (ADR-0Z6Q item 14); the good camera has `live-at-close` `pass`."""
     scripts = [good(on_arm="exit"), good(on_arm="stall"), good(hang_at="close"), good(exit_at="close"), good()]
-    factory = FakeSourceFactory(scripts)
+    factory = FakeSourceFactory(scripts, warm_up_frames=20)
     exits, stalls, hangs, ends, fine = labels(factory.device_infos())
     log = {label: factory.logs[camera_id] for label, camera_id in zip(labels(factory.device_infos()),
                                                                       factory.camera_ids)}
@@ -604,15 +608,15 @@ def test_t_cert_133_a_camera_that_leaves_after_its_take_checks_or_at_the_close(t
         row = checks[f"{label}:live-at-close"]
         assert row["result"] == "fail" and row["reason"] in reasons and row["module"] == f"Fake camera {index}", row
         if row["reason"] == "crashed":
-            assert "exit_code" in row["numbers"], row
+            assert "exit_code" in row["facts"], row  # format 1.13.0: a failure fact
         assert all(value is not None for key, value in row.get("numbers", {}).items() if key != "exit_code"), row
         assert checks[f"{label}:records:rows-complete"]["result"] == "pass"  # a written result does not change
         model = label.rsplit(".", 1)[0]
         assert checks[f"{model}:gate:no-hang"]["result"] == "fail", label
         assert checks[f"{model}:gate"]["result"] != "pass", label
-        item = next(i for i in report["summary"] if i["name"] == f"Fake camera {index}")
+        item = next(i for i in camera_items(report) if i["name"] == f"Fake camera {index}")
         assert item["result"] != "pass", item
-    assert checks[f"{exits}:live-at-close"]["numbers"]["exit_code"] == 3
+    assert checks[f"{exits}:live-at-close"]["facts"]["exit_code"] == 3
     assert checks[f"{fine}:live-at-close"]["result"] == "pass"
     # P2-S2 of the review: a camera that hangs at the close is wedged (2.3): the cleanup row and the replug notice
     assert {"name": f"release:{hangs}", "result": "fail", "reason": "camera-wedged", "module": "Fake camera 2"}         in report["cleanup"]

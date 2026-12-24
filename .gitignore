@@ -1,6 +1,8 @@
 # Local build and capture validation outputs
 # The build file of the certify report: each build writes it (specs/certify.md 3.5.2)
 /skellycam/build_info.json
+# The certify relay address: a developer or the installer build writes it (specs/certify.md 22.7).
+/skellycam/certify_relay_url.txt
 /.test-artifacts/
 !/skellycam-ui/src/**/index.ts
 
@@ -255,6 +257,10 @@ package.json
 index.ts
 bun.lock
 package-lock.json
+# The shared packages (specs/shared-packages.md 2): their package files are source.
+!/skellycam-ui/packages/**/package.json
+!/skellycam-ui/packages/**/index.ts
+!/skellycam-ui/packages/**/tsconfig.json
 
 # Agents and ADR kit (decision 0001). tools/kit_sync.py syncs the lines between the kit markers.
 # kit:ignores

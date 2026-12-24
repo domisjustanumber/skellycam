@@ -742,7 +742,7 @@ def test_t_cert_263_format_1_11_0(monkeypatch, tmp_path):
             report = quick_no_camera(tmp_path / name.replace(" ", "-"))
         assert_valid(report)
         package, reasons = report["package"], report["evidence"]["reasons"]
-        assert report["schema"] == "skellycertify.report/1.12.0", name
+        assert report["schema"] == "skellycertify.report/1.13.0-alpha.3", name
         assert (package["tree_modified"], package["tree_check"], package["tree_rule"]) == (value, check, sha), name
         assert "tree-not-checked" not in reasons, name
         assert ("modified-tree" in reasons) is (value is not False), name
@@ -833,6 +833,8 @@ def kill_run(tmp_path):
                 pass
 
 
+@pytest.mark.alone  # Q1584: shares one run with its `pace` twin
+@pytest.mark.certify_slow
 def test_t_cert_209_the_killed_tree_is_gone(tmp_path):
     """T-CERT-209: `git-timed-out`; the fake, its child and its grandchild all end. A build that kills only the
     direct children of git fails this test."""

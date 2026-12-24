@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from skellycam.core.certify import processes, session_host
 from skellycam.tests.capture.capture_session import capture_app, capture_logs, product, ready_app_steps
 from skellycam.tests.capture.fake_source import FakeScript
 
@@ -108,7 +109,7 @@ def test_a_camera_process_starts_after_a_video_decode_in_the_main_process(monkey
     """4.12 (CI run 45214740615): the main process decodes a video with PyAV; then two camera processes start. Each
     is `ready`. With `fork` on Linux each one hung at its start ("no answer from the camera process in 30 s")."""
     decode_a_video_with_pyav(tmp_path)
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process") as app:
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()], workers="process", warm_up_frames=20) as app:
         ready_app_steps(app)
         assert all(app.state(camera_id) == "ready" for camera_id in app.factory.camera_ids)
 
@@ -133,13 +134,12 @@ def test_a_replaced_status_array_stays_in_the_main_process():
 def test_the_certify_session_sees_the_end_of_a_child_that_psutil_reaped():
     """4.12: `kill_tree` reaps the session child with psutil. `_ChildSession.alive()` reads the sentinel, so it sees
     the end; on POSIX `Process.is_alive()` of a child that another call reaped stays True (the cancel never ended)."""
-    run = product("skellycam.core.certify.run")
-    session = object.__new__(run._ChildSession)
+    session = object.__new__(session_host._ChildSession)
     session.process = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,), daemon=True)
     session.process.start()
     try:
         assert session.alive()
-        run.kill_tree(session.process.pid)
+        processes.kill_tree(session.process.pid)
         deadline = time.monotonic() + 10
         while session.alive() and time.monotonic() < deadline:
             time.sleep(0.05)

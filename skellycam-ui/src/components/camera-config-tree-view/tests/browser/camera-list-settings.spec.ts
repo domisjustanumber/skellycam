@@ -6,7 +6,7 @@ import type {ElectronApplication, Locator, Page} from '@playwright/test';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {launch, runLogged} from '../../../../player/tests/browser/harness.ts';
+import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 
 async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
     const root = mkdtempSync(path.join(os.tmpdir(), 'skellycam-camera-list-'));
@@ -85,8 +85,7 @@ test('T-REQ-193 a slider sends one request at its release; the controls lock whi
         await noMoreRequests(page, 1);
 
         await openBox(page, 0);
-        await listButton(page, 'Change exposure').click();
-        const number = modal(page).locator('.value-selector input[type="number"]');
+        const number = modal(page).locator('.value-selector-container input[type="number"]');
         await number.fill('-9');
         await page.waitForTimeout(1000);
         expect((await sent(page)).length, '(D) a typed value sends nothing').toBe(1);
@@ -121,7 +120,8 @@ test('T-REQ-194 (B) a resolution pick reopens one camera; no second pick until i
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await openBox(page, 0);
         await listButton(page, 'Resolution').click();
-        await modal(page).getByRole('button', {name: '640 × 480', exact: true}).click();
+        // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
+        await page.getByRole('option', {name: '640 × 480', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         const body = (await sent(page))[0];
         expect(Object.keys(body.camera_configs)).toEqual(['cam0']);
@@ -190,7 +190,8 @@ test('T-REQ-195 (B) a refused resolution pick shows the applied size again; no r
         const before = await shown.innerText();
         expect(before, 'the pick is not the applied size').not.toBe('640 × 480');
         await listButton(page, 'Resolution').click();
-        await modal(page).getByRole('button', {name: '640 × 480', exact: true}).click();
+        // The list is a portal at the body (NameDropdownSelector), so it is not inside the modal element.
+        await page.getByRole('option', {name: '640 × 480', exact: true}).click();
         await expect.poll(async () => (await sent(page)).length).toBe(1);
         expect((await sent(page))[0].camera_configs.cam0.resolution, 'the request carries the pick').toEqual({width: 640, height: 480});
         await expect(shown, 'the pick shows while the request is held').toHaveText('640 × 480');
@@ -235,6 +236,8 @@ test('T-REQ-197 Reset of one camera asks nothing; Reset all asks one question an
         await page.evaluate(() => window['camera-list'].desire('cam2', {rotation: 1}));
         const manualFocus = {cam0: {controls: {focus: {...FOCUS, value: 120, auto: false, auto_supported: true}}}};
         await page.evaluate(s => window['camera-list'].group(['cam0', 'cam1'], {statuses: s}), manualFocus);
+        const others = async () => [(await camera(page, 'cam1'))?.desired, (await camera(page, 'cam2'))?.desired];
+        const othersBefore = await others();
         await openBox(page, 0);
         await resetOne(page).click();
         await expect(modal(page).getByText('Reset all cameras to the default settings?')).toHaveCount(0);
@@ -244,6 +247,7 @@ test('T-REQ-197 Reset of one camera asks nothing; Reset all asks one question an
         const reset = one.camera_configs.cam0;
         expect([reset.rotation, reset.resolution, reset.exposure_mode, reset.focus, reset.framerate])
             .toEqual([-1, {width: 1280, height: 720}, 'AUTO', 'auto', 30]);
+        expect(await others(), '(A) the desired configs of the other cameras do not change').toEqual(othersBefore);
         await page.evaluate(() => window['camera-list'].releaseApply(0));
         await idle(page);
         const autoFocus = {cam0: {controls: {focus: {...FOCUS, auto: true, auto_supported: true}}}};
@@ -302,13 +306,11 @@ test('T-REQ-199 a blur or an Enter with no edit of the exposure number sends not
         await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -3}));
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await openBox(page, 0);
-        await listButton(page, 'Change exposure').click();
-        const number = modal(page).locator('.value-selector input[type="number"]');
+        const number = modal(page).locator('.value-selector-container input[type="number"]');
         await expect(number, 'the shown value is in the range').toHaveValue('-5');
         await number.focus();
         await number.press('Enter');
         await noMoreRequests(page, 0);
-        await listButton(page, 'Change exposure').click();
         await number.focus();
         await number.blur();
         await noMoreRequests(page, 0);
@@ -404,7 +406,6 @@ test('T-REQ-202 minus and plus of the exposure number send one request for each 
         await page.evaluate(() => window['camera-list'].desire('cam0', {exposure_mode: 'MANUAL', exposure: -7}));
         await page.evaluate(() => window['camera-list'].group(['cam0', 'cam1']));
         await openBox(page, 0);
-        await listButton(page, 'Change exposure').click();
         const minus = modal(page).locator('.value-selector-container button').first();
         const plus = modal(page).locator('.value-selector-container button').last();
         await plus.click();

@@ -3,7 +3,10 @@
 Status: accepted by the user on 2026-11-18
 ([ADR-50G8](../decisions/entries/50G8-phase-2-frame-ring-spec.md)). The tests of step 2a
 (section 12) are in `skellycam/tests/frame_ring/`. The ring package of step 2a is in
-`skellycam/core/ipc/frame_ring/`. The app uses it (step 2a, part B). `decisions/open-work.md` holds
+`skellycam/core/ipc/frame_ring/`. The decode stage of section 8 is in `skellycam/core/camera/capture/decode.py`,
+and the limit of the libjpeg warnings (8.9) is in `skellycam/core/camera/capture/warning_pipe.py`
+([ADR-PR43](../decisions/entries/PR43-the-decode-stage-and-the-libjpeg-limit-leave-the-ring-package.md)). The app uses
+it (step 2a, part B). `decisions/open-work.md` holds
 the open items of step 2a. Step 2b (section 8) is specified. The user approved its build on 2026-11-19 (item 63): failing
 tests first, then the review of each open point, then the code.
 
@@ -45,6 +48,13 @@ read path runs on Windows, Linux and macOS [D N:24].
 |---|---|
 | 2a | The JPEG ring: layout, writer, reader, lookups, lifecycle, the capture check, the deletion of the old ring classes and frontend-payload code [D P:27-28, P:196]. |
 | 2b | The BGR ring on request, with the decode stage in the camera process [D N:51, N:60, N:72]. |
+
+The ring package `skellycam/core/ipc/frame_ring/` is the shared-memory protocol and the adapter from a camera config
+to a ring. It imports `CameraConfig` and `RotationTypes` of `skellycam.core.camera.config` and the format tuples of
+`skellycam.core.types.type_overloads`. It imports nothing from `skellycam.core.camera.capture`. Thus the decode stage
+and the libjpeg limit, which are capture code, are not in it (see the status at the top)
+([ADR-PR43](../decisions/entries/PR43-the-decode-stage-and-the-libjpeg-limit-leave-the-ring-package.md) items 1, 2
+and 5).
 
 ### 1.3 Non-goals
 
@@ -650,7 +660,7 @@ rotation per frame, and the oversize count in the header.
 | OS | What frees a ring | After a crash |
 |---|---|---|
 | Windows | The OS frees a named mapping when the last handle closes. `unlink()` does nothing (Python docs). | The OS frees it when each process that holds it has exited. A reader that survives keeps the memory until it closes its handle. The new name on recreation prevents a reattach to a stale block. [NV on our machines] |
-| Linux | The segment stays in `/dev/shm` until a process unlinks it. The resource tracker of Python (a separate process) unlinks the segments that its process tree created, when it exits, with a "leaked shared_memory" warning. | Main process crash: the tracker unlinks [NV]. Main process and tracker both killed (`kill -9` of the group): the segment stays until reboot. Sweep [A37]: at start, unlink each `/dev/shm/skc*` whose `creator_pid` is not alive. |
+| Linux | The segment stays in `/dev/shm` until a process unlinks it. The resource tracker of Python (a separate process) unlinks the segments that its process tree created, when it exits, with a "leaked shared_memory" warning. | Main process crash: the tracker unlinks [NV]. Main process and tracker both killed (`kill -9` of the group): the segment stays until reboot. Sweep [A37]: at start, unlink each `/dev/shm/skc*` whose `creator_pid` is not alive. The sweep skips a ring that another process is creating: an empty file (the attach raises `ValueError`), a header with no `magic` yet, or a header with `creator_pid` 0 (torn in the middle of its copy). It also skips the ring of another user (the attach of a 0600 file raises `PermissionError`), and a ring that another sweep unlinks first (`unlink` raises `FileNotFoundError`; the sweep does not return that name). A creator that is killed between `shm_open` and the header copy leaves an empty or a zero-filled file. The sweep never removes it, and it stays until reboot. It uses almost no memory, because tmpfs gives no pages to a file that nobody wrote [[ADR-2RTC](../decisions/entries/2RTC-the-ring-sweep-skips-a-ring-that-is-being-created.md)]. |
 | macOS | As Linux: POSIX shared memory, resource tracker. There is no `/dev/shm` to list. | A segment that a killed tracker leaves cannot be listed. It stays until reboot [NV]. This spec has no sweep for macOS. |
 
 ### 7.8 Too-large request [D N:87]
@@ -847,6 +857,39 @@ at 1080p, one thread; 3.17 and 7.11 ms with 8 processes at the same time
 - Tests: T-RING-31 (idle) and T-RING-44 (decode speed under load).
 - Status of the 2a code: T-RING-31 fails, and it stays a known failure until phase 3 [A65].
 
+### 8.11 The Python names of step 2b
+
+The tests of step 2b (T-RING-36 to 47) use these names. Items 3 to 6 are in
+`skellycam.core.camera.capture.decode`, and item 7 is in `skellycam.core.camera.capture.warning_pipe`
+([ADR-PR43](../decisions/entries/PR43-the-decode-stage-and-the-libjpeg-limit-leave-the-ring-package.md), which
+restates [ADR-5MYA](../decisions/entries/5MYA-python-api-of-the-bgr-ring-and-the-decode-stage-as-the-2b-tests-assume-it.md)).
+
+1. `CameraConfig.bgr_ring: bool = False` (8.1). `create_session_rings` reads it from each config. It logs the size of
+   each BGR ring, adds it to the session total, and makes the BGR ring the `bgr` of the JPEG creator of its camera.
+   `CameraRingInfo.bgr_ring_name` is the name of that ring, or `None`.
+2. The BGR writer is `FrameRingWriter`, with the `write` call of the JPEG ring. The writer reads `pixel_format` from
+   the header. On a BGR ring, `payload` is a C-contiguous uint8 array of the ring shape `(height, width, 3)`, or `None`
+   for a flagged frame (5.6). The BGR reader is `FrameRingReader`. Its `FrameRead.payload` is
+   `bytes | numpy.ndarray | None`; on a BGR ring it is the array of 6.6.
+3. `DecodeInput`: a frozen dataclass with the fields `payload`, `source`, `frame_number`, `arrival_ns`, `sample_ns`,
+   `source_frame_number`, `flags`, `rotation_cw_deg`, `full_range` (the input range of 8.7) and `first_group_frame`
+   (7.9). `source` is `"JPEG"` (`payload` is `bytes`), `"BGR"` (`(h, w, 3)` uint8), `"YUY2"` (`(h, w, 2)` uint8) or
+   `"NV12"` (`(h * 3 // 2, w)` uint8). `flags` are the flags of the JPEG frame.
+4. `WaitingPlace()` with `put(item) -> None`, `take(timeout_s) -> DecodeInput | None` and the int `skipped` (the
+   replacements of 8.3).
+5. `decode_jpeg(payload) -> numpy.ndarray | None`: the call of 8.4, step 3.
+6. `DecodeStage(writer, *, decode=decode_jpeg, timing=None)` with `waiting_place`, `start()` and `stop()`. `start()`
+   starts the one decode thread. `stop()` stops and joins it, counts a frame that still waits as skipped and does not
+   decode it, and does not close the writer. The stage gets the shape from the ring header. After each frame, and
+   one time at `stop()`, the stage copies `skipped` to `skipped_count`. `decode` is an argument, because T-RING-38,
+   39 and 44 need a decoder stub or a timed decoder.
+7. `limit_libjpeg_warnings() -> None`: the call of 8.9 at the start of the camera process. A forwarded log line is
+   `<line> (count <n>)`. `n` is the number of times that the line came since the last log line for it.
+8. The camera loop (`CameraLoop.bgr_ring_writer`): when the ring message of its camera names a BGR ring, the loop makes
+   and starts a `DecodeStage` on it. After each JPEG ring write, it puts one `DecodeInput` with the flags of the
+   capture check and the input of the frame format (8.7, 8.8). At its end it stops the stage, then closes the BGR
+   writer.
+
 ## 9. Mode list and per-camera info
 
 This section gives only what the ring needs. Native capture (phase 3) makes the mode list.
@@ -992,7 +1035,7 @@ are written.
 | T-RING-25 | 2a | Creation and names | Start a session with fake cameras. | Total and per-ring sizes logged; names in `CameraRingInfo`; a reader attaches by name alone; header matches the config. |
 | T-RING-26 | 2a | Recreation | Change the resolution of a fake camera. | New name; old ring `closed = 1`; old readers get `CLOSED`; old segment gone after unlink (Linux: no `/dev/shm` entry; Windows: open by name fails). |
 | T-RING-27 | 2a | Normal cleanup | Session start and stop, per OS. | No ring name left. |
-| T-RING-28 | 2a | Crash cleanup | Kill the main process (Linux, Windows, macOS); on Linux also kill the tracker, then start again. | Windows: gone when processes exit. Linux: tracker unlinks; after a group kill, the sweep removes it. macOS: result recorded [NV]. |
+| T-RING-28 | 2a | Crash cleanup | Kill the main process (Linux, Windows, macOS); on Linux also kill the tracker, then start again. Marker `alone`: in a run with workers, the sweep of another worker would unlink the ring first [[ADR-2RTC](../decisions/entries/2RTC-the-ring-sweep-skips-a-ring-that-is-being-created.md)]. | Windows: gone when processes exit. Linux: tracker unlinks; after a group kill, the sweep removes it. macOS: result recorded [NV]. |
 | T-RING-29 | 2a | Too-large request | Ask for a history that cannot fit (Linux: a small tmpfs mounted for the test). | Session does not start; message has the total in bytes and MiB; no ring left. |
 | T-RING-30 | 2a | Reader exit | A reader process attaches and exits (Linux, macOS). | Ring still readable by another process. |
 | T-RING-31 | 2a | No spinning thread, idle | Camera process with a fake capture source, paused for 5 s. | Process CPU under 2 % of one core. Known failure until phase 3 [A65]. Note, 2026-11-20: retired with the phase 2 loop by decision of the user; T-CAP-49 of [`windows-capture.md`](windows-capture.md) checks the rule on the shared loop ([ADR-PDD3](../decisions/entries/PDD3-decisions-of-the-user-on-items-65-to-78-and-the-3a-review.md) W8). |
@@ -1002,13 +1045,13 @@ are written.
 | T-RING-35 | 2a | arm64 CI | Same set on an arm64 Linux CI runner [D N:313; runner A51]. | All pass. The job `ring-portable` of `.github/workflows/ring-arm64.yml` runs this set [A68]. It has not run yet. |
 | T-RING-36 | 2b | BGR suite | T-RING-05, 07 to 14 with BGR payloads at 640x480 and one 1920x1080 case [D N:88]. The reader-kill case splits as T-RING-12 does: two tests (the other readers; the writer p99). Each test runs its own reader-kill run (`_bgr_reader_killed_run`); there is no shared `one_run` [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md) item 3]. | As the JPEG rules; T-RING-06 does not apply (no oversize guard). |
 | T-RING-37 | 2b | BGR request | Config with and without `bgr_ring`. | Ring and name only when asked; size logged. |
-| T-RING-38 | 2b | Slow decode skips | Decoder stub that sleeps 100 ms; synthetic capture at 60 frames/s [D N:88]. | JPEG ring gets every frame; capture interval p99 unchanged within 10 %; BGR skips counted; BGR frames are a subset. |
+| T-RING-38 | 2b | Slow decode skips | Decoder stub that sleeps 100 ms; synthetic capture at 60 frames/s [D N:88]. One run (`one_run`), two tests: the frames and the skips (marker `ring_slow`); the capture interval p99 (markers `ring_slow` and `pace`; the 10 % grows by the margin) [[ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)]. | JPEG ring gets every frame; capture interval p99 unchanged within 10 %; BGR skips counted; BGR frames are a subset. |
 | T-RING-39 | 2b | Flagged JPEG frame | Feed a frame with `NO_SOI_EOI`, one with `CAPTURE_ERROR` [D N:88]. | BGR slot flagged, no pixels; decoder call count 0. |
 | T-RING-40 | 2b | Both rings match | 10,000 frames; read every number from both rings [D N:61, N:88]. | Equal `frame_number`, `arrival_ns`, `sample_ns`; BGR `published_ns` not earlier than that of the JPEG. |
 | T-RING-41 | 2b | Decode failure | A JPEG with valid SOI and EOI that `cv2.imdecode` rejects; one that decodes to the wrong size [D N:88]. | `DECODE_ERROR`; counter up; no pixels. |
 | T-RING-42 | 2b | BGR writer one-copy | `tracemalloc` over the write step (decode excluded). The writes run in a spawn child with one thread (`ring_children.traced_writes`), and the test asserts the one thread. After the child ends, the test reads frame 1009, the last write of the child, back [[ADR-2S74](../decisions/entries/2S74-choices-of-the-flaky-tests-lane.md)]. | No allocation of 1 KiB or more. |
 | T-RING-43 | 2b | BGR read type | Read a BGR frame. | Writable `ndarray`, `(h, w, 3)`, uint8; `np.shares_memory` with the block is false. |
-| T-RING-44 | 2b | No spinning, under load | Time a reference decode in the decode thread while the capture stub runs, against the same decode alone [D N:88]. | At most 1.3 times the isolated time. |
+| T-RING-44 | 2b | No spinning, under load | Time a reference decode in the decode thread while the capture stub runs, against the same decode alone [D N:88]. One run (`one_run`), two tests: the decode thread and the call count (marker `ring_slow`); the ratio of the medians (markers `ring_slow` and `pace`; the 0.3 grows by the margin) [[ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)]. | At most 1.3 times the isolated time. |
 | T-RING-45 | 2b | One OpenCV thread | Query in the camera process. | `cv2.getNumThreads() == 1`. |
 | T-RING-46 | 2b | Log flooding | Decode 1,000 JPEGs with extra bytes before EOI. | At most one log line per distinct message per minute, with a count. |
 | T-RING-47 | 2b | Uncompressed path | Synthetic YUY2 and NV12 frames; BGR ring requested; both hand-over cases of 8.7. | BGR matches a reference conversion; ring array never shares memory with the recorder buffer; BGR skips leave the encoder path untouched. |
@@ -1021,6 +1064,9 @@ are written.
 | T-RING-55 | host 1 | The BGR ring (7.9, 8.6) | A decode stage with a BGR ring; items with the value V; the waiting place replaces the first item. A spy records the thread of each store into the BGR block. | Before the first decoded frame the BGR property gives -1; then V; BGR frame k and JPEG frame k give the same group frame; each store into the BGR block is on the decode thread. Catches: a BGR ring that stays -1, a store from the capture thread. |
 | T-RING-56 | host 1 | No torn value (7.9, item 69) | A test writer process stores -1 and V (2^32 + 1) in turn through `field_view`, unthrottled, for 2 s; a reader loads `first_group_frame` in a loop. | Each load is -1 or V: never 0, 1 or 2^32. One wrong load fails it. Markers `ring_portable` and `ring_slow`, as T-RING-50. Catches: a `struct.pack_into` store (its zeros read as the valid value 0), two 4-byte stores. |
 | T-RING-57 | host 1 | The probe pattern ([`host-api.md`](host-api.md) 4) | Frames 0 to 9 committed; a test host runs the steps of host-api.md 4 with `last` = 9 under `tracemalloc`; then one write; then a lap; then the creator closes the ring. | No new frame: no allocation of 1 KiB or more, and no frame; after the write: frame 10, one copy; after the lap: the newest frame through `read_newest`; after the close: `CLOSED`, no copy. Catches: a probe that copies when nothing is new, a probe that misses the newest frame. |
+| T-RING-58 | 2a | The sweep and a ring that is being created (7.7) | Linux: an empty `/dev/shm/skc*` file, as between the `shm_open` and the `ftruncate` of a creator; then `sweep_stale_rings`. Each OS: the attach of one name raises `ValueError`, in a stand-in folder with a second name; also a header with `magic` and `creator_pid` 0, with each pid read as not alive [[ADR-2RTC](../decisions/entries/2RTC-the-ring-sweep-skips-a-ring-that-is-being-created.md)]. | Linux: the sweep raises nothing, and does not unlink or return that name. Each OS: the sweep raises nothing, unlinks nothing and returns no name; it tries the second name too. Catches: a sweep that fails the start of the camera group (a 500 of the apply), a sweep that unlinks a ring of a live creator, a sweep that tests `creator_pid` 0 (its own process group), a sweep that stops at the first such name. |
+| T-RING-59 | 2a | The sweep and the ring of another user (7.7) | Each OS, in a stand-in folder with two names: the attach raises `PermissionError` [[ADR-2RTC](../decisions/entries/2RTC-the-ring-sweep-skips-a-ring-that-is-being-created.md)]. | The sweep raises nothing, unlinks nothing and returns no name; it tries both names. Catches: a start that fails on a Linux machine with two users. |
+| T-RING-60 | 2a | Two sweeps at one time (7.7) | Each OS, in a stand-in folder with two names: a stale ring (`magic`, a pid that is not alive) whose `unlink` raises `FileNotFoundError`, as when another sweep unlinks it first [[ADR-2RTC](../decisions/entries/2RTC-the-ring-sweep-skips-a-ring-that-is-being-created.md)]. | The sweep raises nothing and returns no name; it tries both names. Catches: a start that fails when two processes sweep at one time. |
 | T-RING-49 | 2a | Four-camera smoke (optional; needs cameras and the user) | Four cameras at 720p30, 10 min, UI open. | Oversize 0; cut-off count logged; UI shows all four; no traceback. |
 
 ## 13. Open questions and unverified items
@@ -1059,6 +1105,9 @@ Not verified [NV]:
 - That `perf_counter_ns` is system-wide on macOS.
 - T-RING-34 (Apple Silicon) waits for the certify suite, not a run by hand (item 67).
 - T-RING-49 (optional four-camera smoke test) is not written; the user runs it with cameras.
+- The POSIX branch of the libjpeg limit (8.9) on macOS. The Linux CI runs it on each push. macOS runs it only on a
+  PR to `development`
+  ([ADR-PR43](../decisions/entries/PR43-the-decode-stage-and-the-libjpeg-limit-leave-the-ring-package.md)).
 
 Conflicts between the sources, and how this spec resolves them:
 
@@ -1072,6 +1121,16 @@ Conflicts between the sources, and how this spec resolves them:
 | N:58 and N:73 "payload_len the same in every slot" against N:62 "flagged slot has no pixels" | `payload_len` stays; `payload_crc32 = 0` and the flags mark no payload [A21]. |
 | N:228-230 "the same object goes to the queue and into the slot" against Q78 DHT insertion (N:29-32) | DHT insertion is the one permitted extra copy [A19, A25]. |
 | P:355-356 (§13, waiting item 7) asks whether 3 s is enough | Superseded by 1 s [D N:59]. |
+
+### 13.1 Weak points and work not built in phase 2
+
+The items of phase 2 ([ADR-50G8](../decisions/entries/50G8-phase-2-frame-ring-spec.md)):
+
+- The BGR read at 1080p misses its target (p99 3.13 to 4.05 ms, target 3 ms). The user decided on 2026-11-19
+  that the reader does not change in phase 2. A read into a reader buffer waits for the first BGR consumer.
+- Fact, 2026-11-18: the four-camera timing of step 2a
+  ([evidence](../decisions/evidence/four-camera-timing-of-step-2a-20261118.md)).
+- M4 and M8 of 11.3 come before a performance number is fixed. Open questions: section 13.
 
 ## 14. Accepted decisions
 
@@ -1274,8 +1333,8 @@ The user decided items 63 to 67 on 2026-11-19, after items 60 to 62
     hand. It has no `pull_request` trigger. It installs uv `0.13.7`, the uv of the workflows
     (ADR-S1DJ, Q854), Python 3.13.18 and the `dev` group as `test.yml` does. It runs
     `uv run pytest skellycam/tests/frame_ring -m "ring_portable and not pace" -q` with
-    `SKELLYCAM_RING_FULL=1`, and the tests with the marker `pace` in a step that does not block
-    (Q619). The time limit is 20 minutes, and the permission is `contents: read`. The job has not
+    `SKELLYCAM_RING_FULL=1`, and, by hand only, the tests with the marker `pace` in a step that does not block
+    (Q619, [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md)). The time limit is 20 minutes, and the permission is `contents: read`. The job has not
     run yet. This item applies items 51 and 67 to T-RING-35 and T-RING-48.
 69. A store into the block is one copy of the value
     ([ADR-804D](../decisions/entries/804D-decision-of-the-user-on-q1008-one-copy-stores-in-the-frame-ring.md),

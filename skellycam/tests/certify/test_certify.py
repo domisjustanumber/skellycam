@@ -20,10 +20,11 @@ import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid, reason_table
+from skellycam.tests.certify.report_rules import camera_items, assert_valid, reason_table
 
 RUN = "skellycam.core.certify.run"
 CATALOG = "skellycam.core.certify.catalog"
+IDENTITY = "skellycam.core.camera.identity"
 OS_KEY, ABI = "11 26H2", "lp64"
 MODE = ((640, 480, 30, 1, "MJPG"),)
 # The diagnostics keys that a native source fills and the fake leaves null (unix-capture.md 4.6.2).
@@ -75,7 +76,7 @@ def by_name(report):
 
 
 def labels(devices):
-    return [label for label, _ in product(CATALOG).camera_labels(devices, product(CATALOG).system_backend())]
+    return [label for label, _, _ in product(IDENTITY).camera_units(devices, product(IDENTITY).system_backend(), ())]
 
 
 # 3.6.1 (Q593, Q902): the six camera checks of full only; a quick run leaves them out
@@ -132,7 +133,7 @@ def test_t_cert_02_a_wrong_level_raises():
 def test_t_cert_31_the_longest_names():
     """T-CERT-31, 3.1: the longest names match the pattern of C 3.4; the longest has 75 characters."""
     catalog = product(CATALOG)
-    label = catalog.label("media-foundation", None, None, 9)
+    label = product(IDENTITY).label("media-foundation", None, None, 9)
     assert label == "cam.media-foundation.nousb-nousb.9"
     name = f"{label}:auto-exposure:holds-rate:{catalog.mode_name(1920, 1080, 29.97)}"
     assert len(name) == 75 and catalog.NAME.match(name)
@@ -250,19 +251,138 @@ def test_t_cert_41_the_record_rule_and_a_damaged_file(tmp_path):
         dict(device="feed:0004", item="skipped", opens=["not-run"]),
         dict(device="feed:0005", item="partial", opens=["not-run"]),
     ]
-    rows = [catalog.record_row(m["device"], "media-foundation", OS_KEY, ABI, "quick", m["item"], "2.0.0", "2026-11-21",
+    rows = [checks.record_row(m["device"], "media-foundation", OS_KEY, ABI, "quick", m["item"], "2.0.0", "2026-11-21",
                                None, {}) for m in models if catalog.writes_row(m["item"], m["opens"])]
     assert [r["device"] for r in rows] == ["feed:0001", "feed:0002", "feed:0003"]
-    catalog.write_record(path, rows)
-    catalog.write_record(path, [catalog.record_row("feed:0001", "media-foundation", OS_KEY, ABI, "quick", "fail",
+    checks.write_record(path, rows)
+    checks.write_record(path, [checks.record_row("feed:0001", "media-foundation", OS_KEY, ABI, "quick", "fail",
                                                    "2.0.0", "2026-11-22", None, {})])
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["format"] == 1 and len(data["rows"]) == 3
     assert [r["item"] for r in data["rows"] if r["device"] == "feed:0001"] == ["fail"]
-    assert checks.checked(checks.read_rows(path), "feed:0002", "media-foundation", OS_KEY, ABI)
-    assert not checks.checked(checks.read_rows(path), "feed:0002", "media-foundation", "11 27H2", ABI)
+    assert checks.checked(checks.read_rows(path), "feed:0002", "media-foundation", OS_KEY, ABI, platform_key=None)
+    # 2.5 [U Q1566]: a new Windows feature version keeps the model checked
+    assert checks.checked(checks.read_rows(path), "feed:0002", "media-foundation", "11 27H2", ABI, platform_key=None)
     text = path.read_text(encoding="utf-8")
     assert "camera_id" not in text and "serial" not in text and "\\" not in text
+
+
+def test_t_cert_41_a_model_is_unchecked_again_only_on_a_new_platform():
+    """T-CERT-41, 2.5 [U Q1566, Q1560], ADR-99EA: a row with `platform` counts on each OS key of that platform, and
+    not on another main version, another processor type or a system with no platform key; a Windows or macOS row with
+    no `platform` counts by the text of its `os_key` before the first space, and a Linux one on each kernel; the local
+    pass keeps the exact OS key (J83M 6)."""
+    checks = product("skellycam.core.camera.capture.camera_checks")
+    new = checks.record_row("feed:0001", "media-foundation", "11 25H2", ABI, "full", "pass", "2.0.0", "2026-12-14",
+                             {"opens": "pass"}, {}, platform_key="windows-11-x86_64")
+    assert new["platform"] == "windows-11-x86_64" and new["os_key"] == "11 25H2"
+    assert "platform" not in checks.record_row("feed:0001", "media-foundation", "11 25H2", ABI, "quick", "pass",
+                                                "2.0.0", "2026-12-14", None, {})
+    old = [dict(device=device, backend=backend, os_key=os_key, abi=ABI, level="quick", item="pass", skellycam="2.0.0",
+                date="2026-11-21") for device, backend, os_key in (("feed:0002", "v4l2", "7.0"),
+                                                                    ("feed:0003", "avfoundation", "15"),
+                                                                    ("feed:0004", "media-foundation", "11 26H2"),
+                                                                    ("feed:0005", "media-foundation", "2025Server 24H2"),
+                                                                    ("feed:0006", "v4l2", "6.8"))]
+    rows = [new, *old]
+
+    def checked(device, backend, os_key, platform):
+        return checks.checked(rows, device, backend, os_key, ABI, platform_key=platform)
+
+    assert checked("feed:0001", "media-foundation", "11 26H2", "windows-11-x86_64")  # a feature update
+    assert not checked("feed:0001", "media-foundation", "12 27H2", "windows-12-x86_64")  # a new main version
+    assert not checked("feed:0001", "media-foundation", "11 26H2", "windows-11-arm64")  # a new processor type
+    assert not checked("feed:0001", "media-foundation", "11 26H2", None)  # no platform key on this system
+    assert checked("feed:0002", "v4l2", "7.0", "ubuntu-26.04-x86_64")  # an old row of the same kernel
+    assert checked("feed:0002", "v4l2", "7.1", "ubuntu-26.04-x86_64")  # [U Q1566]: a new kernel does not reset it
+    assert checked("feed:0006", "v4l2", "6.11", "ubuntu-24.04-x86_64") and checked("feed:0006", "v4l2", "6.11", None)
+    assert checked("feed:0003", "avfoundation", "15", "macos-15-arm64")
+    assert not checked("feed:0003", "avfoundation", "16", "macos-16-arm64")
+    assert checked("feed:0004", "media-foundation", "11 27H2", "windows-11-arm64")  # no processor type in an old row
+    assert checked("feed:0004", "media-foundation", "11 27H2", None)
+    assert not checked("feed:0004", "media-foundation", "12 27H2", "windows-12-x86_64")
+    assert not checked("feed:0005", "media-foundation", "11 24H2", "windows-11-x86_64")
+    assert checks.local_pass(rows, "feed:0001", "media-foundation", "11 25H2", ABI)
+    assert not checks.local_pass(rows, "feed:0001", "media-foundation", "11 26H2", ABI)
+
+
+@pytest.mark.parametrize("system, values, expected", [
+    ("Windows", dict(version="10.0.26300", machine="AMD64"), "windows-11-x86_64"),
+    ("Windows", dict(version="10.0.22000", machine="ARM64"), "windows-11-arm64"),
+    ("Windows", dict(version="10.0.19045", machine="x64"), "windows-10-x86_64"),
+    ("Windows", dict(version="", machine="AMD64"), None),
+    ("Windows", dict(version="10.0.abc", machine="AMD64"), None),
+    ("Darwin", dict(mac_ver=("15.2", ("", "", ""), "arm64"), machine="arm64"), "macos-15-arm64"),
+    ("Darwin", dict(mac_ver=("", ("", "", ""), ""), machine="x86_64"), None),
+    ("Linux", dict(os_release={"ID": "ubuntu", "VERSION_ID": "24.04"}, machine="x86_64"), "ubuntu-24.04-x86_64"),
+    ("Linux", dict(os_release={"ID": "Fedora", "VERSION_ID": "41"}, machine="aarch64"), "fedora-41-arm64"),
+    ("Linux", dict(os_release={"ID": "arch"}, machine="x86_64"), "arch-rolling-x86_64"),
+    ("Linux", dict(os_release={"ID": "rhel", "VERSION_ID": "9-beta"}, machine="x86_64"), "rhel-9_beta-x86_64"),
+    ("Linux", dict(os_release={"ID": "ubuntu", "VERSION_ID": "24.04"}, machine="riscv64"), None),
+    ("Linux", dict(os_release=OSError("no /etc/os-release"), machine="x86_64"), None),
+    ("Linux", dict(os_release={"ID": "no space allowed", "VERSION_ID": "1"}, machine="x86_64"), None),
+    ("Linux", dict(os_release={"VERSION_ID": "24.04"}, machine="x86_64"), None),
+    ("Linux", dict(os_release={"ID": "ubuntu", "VERSION_ID": "24.04"}, machine=RuntimeError("no machine")), None),
+], ids=["w11", "w11-arm", "w10", "no-build", "build-not-a-number", "macos", "no-macos-version", "ubuntu", "fedora-arm",
+        "rolling", "dash", "riscv", "no-os-release", "bad-id", "no-id", "machine-raises"])
+def test_t_cert_41_the_platform_key(monkeypatch, system, values, expected):
+    """T-CERT-41, 2.5, ADR-99EA: the platform is the OS key of the contract (report-format 3.10): `<id>-<version>-<arch>`;
+    Windows `11` from build 22000; macOS the major version; Linux `ID` and `VERSION_ID` (`-` to `_`, `rolling` with
+    none); `x86_64` or `arm64`, else no key; a part that cannot be read gives no key, and the call never raises."""
+    from types import SimpleNamespace
+
+    checks = product("skellycam.core.camera.capture.camera_checks")
+
+    def part(name, default):
+        if isinstance(values.get(name), Exception):
+            raise values[name]
+        return values.get(name, default)
+
+    monkeypatch.setattr(checks, "platform", SimpleNamespace(
+        system=lambda: system, version=lambda: values.get("version", ""), machine=lambda: part("machine", ""),
+        mac_ver=lambda: values.get("mac_ver", ("", ("", "", ""), "")),
+        freedesktop_os_release=lambda: part("os_release", {})))
+    assert checks.current_platform() == expected
+    assert product("skellycam").platform_key() == expected  # 20.6 item 5: the public name of the same function
+
+
+def test_t_cert_41_the_platform_of_this_system_and_the_report(monkeypatch):
+    """2.5, 20.6 item 5, ADR-99EA items 9 and 10: the key of this system has the form of the contract or is null; the
+    report gives it in `host.os.key`, with an `os.arch` from the same table, and `skellycam.platform_key()` gives it to
+    freemocap."""
+    import platform
+    import re
+
+    checks = product("skellycam.core.camera.capture.camera_checks")
+    key = checks.current_platform()
+    assert key is None or re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,31}-[a-z0-9][a-z0-9._]{0,31}-(x86_64|arm64)", key), key
+    if sys.platform == "win32":
+        assert key in ("windows-10-x86_64", "windows-11-x86_64", "windows-10-arm64", "windows-11-arm64"), key
+    assert product(RUN)._host()["os"]["key"] == key
+    assert product("skellycam").platform_key() == key  # 20.6 item 5: the call of freemocap
+    monkeypatch.setattr(platform, "machine", lambda: "x64")  # C 3.10: `x64` is `x86_64` in `os.arch` and `os.key`
+    host = product(RUN)._host()["os"]
+    assert host["arch"] == "x86_64" and (host["key"] is None or host["key"].endswith("-x86_64")), host
+    # the faked machine type changes only the arch part of the key (on an arm64 system); the id and version stay
+    assert key is None or host["key"] == key.rsplit("-", 1)[0] + "-x86_64", host
+    assert product("skellycam").platform_key() == host["key"]
+
+
+def test_t_cert_41_the_plan_after_an_update_and_on_a_new_platform(monkeypatch, tmp_path):
+    """T-CERT-41, 2.5 [U Q1566]: after a new OS key of the same platform no model is in
+    `details.unchecked`; on a new platform each model is in it."""
+    catalog = product(CATALOG)
+    checks = product("skellycam.core.camera.capture.camera_checks")
+    options = {k: v for k, v in paths(tmp_path).items() if k != "recording_folder"}
+    monkeypatch.setattr(checks, "current_platform", lambda: "windows-11-x86_64")
+    devices = FakeSourceFactory([good(), good()]).device_infos()
+    checks.write_record(options["checks_path"], [
+        checks.record_row(device, catalog.system_backend(), OS_KEY, ABI, "quick", "pass", "2.0.0", "2026-12-14",
+                           None, {}, platform_key="windows-11-x86_64") for device in ("feed:0000", "feed:0001")])
+    assert product(RUN).plan("quick", devices=devices, **{**options, "os_key": "11 27H2"})["details"]["unchecked"] == []
+    monkeypatch.setattr(checks, "current_platform", lambda: "windows-12-x86_64")
+    unchecked = product(RUN).plan("quick", devices=devices, **{**options, "os_key": "12 27H2"})["details"]["unchecked"]
+    assert [u["device"] for u in unchecked] == ["feed:0000", "feed:0001"]
 
 
 def test_t_cert_30_each_code_is_in_the_reason_codes_file():
@@ -314,12 +434,13 @@ def test_t_cert_01_the_plan(tmp_path):
         # to check quick checks nothing
         assert quick["total"] == len(quick["details"]["checks"])
         assert bool(quick["details"]["checks"]) == bool(to_check)
-        assert quick["seconds_estimate"] == (min(30, -(-(20 * 4 + len(to_check)) // 4) + 10) if to_check else 0)
+        assert quick["seconds_estimate"] == (min(34, -(-(20 * 4 + len(to_check)) // 4) + 14) if to_check else 0)
         assert full["total"] == len(full["details"]["checks"])
         # no check with no code; `system:quick-sync`, `system:camera-links` and the rate rows have code (3.6.2, Q879,
         # Q1146) and T-CERT-152, T-CERT-185 and T-CERT-175 check their places
         assert not [n for n in quick["details"]["checks"] + full["details"]["checks"]
-                    if n not in (catalog.QUICK_SYNC, catalog.CAMERA_LINKS, *catalog.QUICK_SYNC_RATE)
+                    if n not in (catalog.QUICK_SYNC, catalog.CAMERA_LINKS, *catalog.QUICK_SYNC_RATE,
+                                 *catalog.JPEG_ENCODE_RATE, catalog.RECORDING_SPACE, catalog.DISK)
                     and (n.startswith(("self:", "group:open", "group:take-30", "system:")) or n.endswith(":cycles"))]
         if count == 4:
             by_device = {c["device"]: c for c in cameras}
@@ -336,6 +457,7 @@ def test_t_cert_01_the_plan(tmp_path):
 # Runs with fake cameras
 # ---------------------------------------------------------------------------
 
+@pytest.mark.alone  # Q1584: a bound of 0.05 s of real time
 def test_t_cert_17_the_progress_waits_the_gap(monkeypatch, no_progress_gap):
     """T-CERT-17, 9.6: with the real `PROGRESS_GAP_S`, the progress sends at most 10 messages each second; a progress
     with no callable does not wait."""
@@ -352,34 +474,38 @@ def test_t_cert_17_the_progress_waits_the_gap(monkeypatch, no_progress_gap):
     assert time.monotonic() - start < 0.05
 
 
-def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path, no_progress_gap):
+@pytest.mark.alone  # Q1625: the real progress gap of 9.6 (each gap >= 0.095 s of time.monotonic) over a whole quick run
+def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path, no_progress_gap, caplog):
     """T-CERT-03, T-CERT-07, T-CERT-17, T-CERT-26: three good fakes, two of one model. The report obeys the
-    rules of the contract (schema `skellycertify.report/1.12.0`, 3.7); each check of the five groups passes; one summary item for each model, `pass`, in the
+    rules of the contract (schema `skellycertify.report/1.13.0-alpha.3`, 3.7); each check of the five groups passes; one summary item for each model, `pass`, in the
     detection order, with `<model>:units`; no row would be in the table of the checks that did not pass, except
     the checks that are not built; the work folder is gone; no cleanup row and no notice; one record row for each
     model; the progress names each check before its result; at most 10 messages each second."""
     monkeypatch.setattr(product(RUN), "PROGRESS_GAP_S", no_progress_gap)  # the real gap of 9.6 (conftest sets 0)
+    caplog.set_level("INFO", logger="skellycam.core.take_recorder")  # a writer that a slow disk holds shows here
     messages = []
     with capture_app(monkeypatch, [good(), good(), good()]) as app:
         devices = same_model(app.factory.device_infos(), 0, 1)
         report = run_with(app, tmp_path, devices=devices,
                           progress=lambda m: messages.append((time.monotonic(), json.loads(json.dumps(m)))))
     assert_valid(report)
-    assert report["schema"] == "skellycertify.report/1.12.0"
+    assert report["schema"] == "skellycertify.report/1.13.0-alpha.3"
     checks = by_name(report)
     a0, a1, b0 = labels(devices)
     assert a0.endswith(".0") and a1.endswith(".1") and b0.endswith(".0")
+    # a camera that left the run has one `not-reached` row in place of its checks: show each row that did not pass
+    not_passed = [c for c in report["checks"] if c["result"] not in ("pass", "record-only")]
     for label in (a0, a1, b0):
         for name in group_checks(label, "quick"):
-            assert checks[name]["result"] == "pass", checks[name]
+            assert name in checks and checks[name]["result"] == "pass", (name, not_passed)
     for name in ("group:take:finished", "group:take:csv-rows", "group:take:no-missing", "group:take:frame-count",
                  "group:take:rate"):
         assert checks[name]["result"] == "pass", checks[name]
     assert checks["detect"]["result"] == "pass" and checks["detect"]["numbers"]["cameras"] == 3
     model_a = a0.rsplit(".", 1)[0]
     assert checks[f"{model_a}:units"]["result"] == "record-only" and checks[f"{model_a}:units"]["numbers"]["units"] == 2
-    assert [(i["device"], i["result"]) for i in report["summary"]] == [("feed:0000", "pass"), ("feed:0002", "pass")]
-    assert all("gate" not in i for i in report["summary"])
+    assert [(i["device"], i["result"]) for i in camera_items(report)] == [("feed:0000", "pass"), ("feed:0002", "pass")]
+    assert all("gate" not in i for i in camera_items(report))
     # `no-sequence`: Linux and macOS quick have `sequence`; the fake gives no sequence number (10.2)
     assert {c["reason"] for c in report["checks"] if c["result"] in ("fail", "not-run")} <= {"not-built", "no-sequence"}
     assert not report.get("cleanup") and not report.get("notices")
@@ -388,6 +514,8 @@ def test_t_cert_03_07_17_26_a_quick_run_with_good_fakes(monkeypatch, tmp_path, n
     record = json.loads((tmp_path / "camera_checks.json").read_text(encoding="utf-8"))["rows"]
     assert sorted(r["device"] for r in record) == ["feed:0000", "feed:0002"]
     assert all(r["level"] == "quick" and r["os_key"] == OS_KEY and r["abi"] == ABI for r in record)
+    platform = product("skellycam.core.camera.capture.camera_checks").current_platform()  # 2.5, ADR-99EA
+    assert all(r.get("platform") == platform for r in record)
     plan = product(RUN).plan("quick", devices=devices, **{k: v for k, v in paths(tmp_path).items()
                                                          if k != "recording_folder"})
     assert plan["details"]["unchecked"] == []
@@ -440,7 +568,7 @@ def test_t_cert_08_and_17_a_slow_camera_and_a_progress_that_raises(monkeypatch, 
     assert [(r["device"], r["item"], "controls" in r) for r in record if r["device"] == "feed:0000"] == [
         ("feed:0000", "fail", False)]
     assert not [c for c in report.get("cleanup", []) if c["name"] == "write-record"]
-    assert [i["result"] for i in report["summary"]] == ["fail", "pass"], [
+    assert [i["result"] for i in camera_items(report)] == ["fail", "pass"], [
         c for c in report["checks"] if c["name"].startswith(fine) and c["result"] != "pass"]
     assert checks[f"{fine}:records:rows-complete"]["result"] == "pass"
     assert checks["group:take:finished"]["result"] == "pass"
@@ -481,9 +609,9 @@ def test_t_cert_10_a_camera_in_use(monkeypatch, tmp_path):
         check = checks[f"{busy}:{name}"]
         assert check["result"] == "not-run" and check["reason"] == "camera-in-use", check
     assert checks[f"{busy}:not-reached"]["numbers"] == {"checks": planned_count(busy) - 5}
-    assert report["summary"][0] == {"group": "camera", "name": "Fake camera 0", "device": "feed:0000",
-                                    "result": "skipped", "reason": "busy"}
-    assert report["summary"][1]["result"] == "pass"
+    assert camera_items(report)[0] == {"group": "camera", "name": "Fake camera 0", "device": "feed:0000",
+                                    "product": None, "result": "skipped", "reason": "busy"}
+    assert camera_items(report)[1]["result"] == "pass"
     assert "cameras-busy" not in report["evidence"]["reasons"]
     assert factory.logs[factory.camera_ids[0]].opens.value == 1
     record = json.loads((tmp_path / "camera_checks.json").read_text(encoding="utf-8"))["rows"]
@@ -513,12 +641,12 @@ def test_t_cert_13_settings_stick(monkeypatch, tmp_path, level):
         assert result(none, name) == ("not-run", "no-manual-exposure")
     if level == "quick":
         assert not [c for c in report["checks"] if c["name"].endswith(":settings-stick:image-effect")]
-        assert [i["result"] for i in report["summary"]] == ["partial", "pass", "pass", "partial"]
+        assert [i["result"] for i in camera_items(report)] == ["partial", "pass", "pass", "partial"]
         return
     assert result(flat, "image-effect") == ("fail", "no-image-effect")
     assert result(bright, "image-effect") == ("not-run", "too-bright")
     assert result(none, "image-effect") == ("not-run", "no-manual-exposure")
-    assert [i["result"] for i in report["summary"]] == ["partial"] * 4
+    assert [i["result"] for i in camera_items(report)] == ["partial"] * 4
 
 
 @pytest.mark.parametrize("level", ["quick", "full"])
@@ -615,14 +743,14 @@ def test_t_cert_153_a_quick_run_leaves_out_the_six_full_checks(monkeypatch, tmp_
     if level == "quick":
         assert not six & set(plan["details"]["checks"]), six & set(plan["details"]["checks"])
         assert not six & set(checks) and not six & named
-        assert [i["result"] for i in report["summary"]] == ["pass", "pass"]
+        assert [i["result"] for i in camera_items(report)] == ["pass", "pass"]
         assert [r.get("controls") for r in record] == [{"exposure": {"iam": "unproven"}}] * 2
-        assert plan["seconds_estimate"] == min(30, -(-(80 + 2) // 4) + 10)
+        assert plan["seconds_estimate"] == min(34, -(-(80 + 2) // 4) + 14)
         return
     assert six <= set(checks) and six <= set(plan["details"]["checks"])
     assert (checks[f"{flat}:settings-stick:image-effect"]["result"],
             checks[f"{flat}:settings-stick:image-effect"]["reason"]) == ("fail", "no-image-effect")
-    assert [i["result"] for i in report["summary"]] == ["pass", "partial"]
+    assert [i["result"] for i in camera_items(report)] == ["pass", "partial"]
     assert [r.get("controls") for r in record] == [{"exposure": {"iam": "works"}}, {"exposure": {"iam": "no"}}]
 
 
@@ -656,7 +784,7 @@ def test_t_cert_153_a_fault_in_a_left_out_check_shows_on_the_next_check(monkeypa
     assert_valid(report)
     own_rows = [c for c in report["checks"] if c["name"].startswith(label + ":")]
     first = next(c for c in own_rows if c["result"] != "pass" and c["result"] != "record-only")
-    assert (first["result"], first["reason"]) == ("not-run", "RuntimeError"), own_rows
+    assert (first["result"], first["reason"], first["facts"]["error"]) == ("not-run", "raised", "RuntimeError"), own_rows
     assert first["name"] in plan["details"]["checks"], first
     assert not [c for c in own_rows if c["name"].split(":", 1)[1] in FULL_ONLY]
     assert {"name": f"release:{label}", "result": "fail", "reason": "camera-not-restored",
@@ -705,7 +833,8 @@ def test_t_cert_153_a_fault_in_the_image_effect_of_one_of_two_cameras(monkeypatc
     (quick, quick_plan), (full, full_plan) = runs["quick"], runs["full"]
     own_rows = [c for c in quick["checks"] if c["name"].startswith(first + ":")]
     failed = next(c for c in own_rows if c["result"] not in ("pass", "record-only"))
-    assert (failed["result"], failed["reason"]) == ("not-run", "RuntimeError"), own_rows
+    assert (failed["result"], failed["reason"], failed["facts"]["error"]) == ("not-run", "raised", "RuntimeError"), \
+        own_rows
     assert failed["name"] in quick_plan["details"]["checks"], failed
     assert camera_results(quick, quick_plan, second) == {
         k: v for k, v in camera_results(full, full_plan, second).items() if k not in FULL_ONLY}
@@ -738,7 +867,7 @@ def test_t_cert_16_a_cancel_during_the_take(monkeypatch, tmp_path):
     running and later checks are `not-run` `cancelled`; a thread session closes its group itself (the close
     restores each camera), so phase G takes the result of that close and opens no camera again (ADR-X8XE); no
     cleanup row for a healthy camera; `cancelled` is in `evidence.reasons`; the work folder is gone; the record gets
-    rows by the rule of 2.5."""
+    no row (2.5 [U Q1702])."""
     cancel = threading.Event()
 
     def progress(message):
@@ -759,8 +888,7 @@ def test_t_cert_16_a_cancel_during_the_take(monkeypatch, tmp_path):
     assert opens == [1, 1], opens
     assert not report.get("cleanup")
     assert not list((tmp_path / "recordings").iterdir())
-    record = json.loads((tmp_path / "camera_checks.json").read_text(encoding="utf-8"))["rows"]
-    assert len(record) == 2
+    assert not (tmp_path / "camera_checks.json").exists()  # 2.5 [U Q1702]: a cancelled check is no check
 
 
 def test_t_cert_24_over_budget(monkeypatch, tmp_path):
@@ -847,7 +975,7 @@ def test_t_cert_47_a_full_run_and_the_local_pass(monkeypatch, tmp_path):
                                                              c["name"].startswith(model_fine + ":gate")]
     assert checks[f"{bad}:clock:before-arrival"]["reason"] == "sample-after-arrival"
     assert checks[f"{model_bad}:gate"]["result"] == "fail"
-    assert [i["gate"] for i in report["summary"]] == [f"{model_fine}:gate", f"{model_bad}:gate"]
+    assert [i["gate"] for i in camera_items(report)] == [f"{model_fine}:gate", f"{model_bad}:gate"]
     assert f"{fine}:cycles" not in checks and "cycles" in report["details"]["not_built"]["camera"]
     checks_module = product("skellycam.core.camera.capture.camera_checks")
     rows = checks_module.read_rows(tmp_path / "camera_checks.json")
@@ -905,13 +1033,14 @@ def test_t_cert_12_a_camera_that_hangs_at_the_open(monkeypatch, tmp_path):
     assert checks[f"{fine}:records:rows-complete"]["result"] == "pass"
 
 
+@pytest.mark.certify_slow
 @pytest.mark.parametrize("level", ["full"])  # ADR-J0T5 part 1 item 3: no `quick` case; full names a superset
 def test_session_child_runs_the_product_path(tmp_path, monkeypatch, level):
     """T-CERT-32 in part, 2.1, 2.2: the session runs in a spawn child with real camera processes; the setting
     `SKELLYCAM_WINDOWS_CAPTURE=opencv` does not change the source (the factory gives the fakes); each check of
     the five groups of the level passes (full: also the six of 3.6.1, Q902); no process of the run is left."""
     monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", "opencv")
-    factory = FakeSourceFactory([good()])
+    factory = FakeSourceFactory([good()], warm_up_frames=20)
     before = {p.pid for p in psutil.Process().children(recursive=True)}
     report = product(RUN).run(level, devices=factory.device_infos(), source_factory=factory, **paths(tmp_path))
     assert_valid(report)
@@ -924,12 +1053,14 @@ def test_session_child_runs_the_product_path(tmp_path, monkeypatch, level):
     assert not left, left
 
 
-def test_session_child_a_cancel_kills_the_session_tree(tmp_path):
-    """T-CERT-16 in part, 9.3: a cancel when the take starts kills the session child with its camera processes;
-    the checks that did not end are `not-run` `cancelled`; phase G opens the touched camera again in a recheck
-    child; no process of the run is left."""
+@pytest.mark.certify_slow
+def test_session_child_a_cancel_closes_the_session_group(tmp_path):
+    """T-CERT-16 in part, 9.3 [U CR29]: a cancel in the progress call of the `begin` of the take: the take does not
+    start, and the session closes its group itself (the close restores the camera), with no kill; the checks that did
+    not end are `not-run` `cancelled`; the end is clean, so phase G opens no camera and gives no cleanup row; no
+    process of the run is left."""
     cancel = threading.Event()
-    factory = FakeSourceFactory([good()])
+    factory = FakeSourceFactory([good()], warm_up_frames=20)
 
     def progress(message):
         if (message.get("step") or {}).get("name") == "group:take:finished":
@@ -944,7 +1075,8 @@ def test_session_child_a_cancel_kills_the_session_tree(tmp_path):
     assert checks[f"{label}:opens"]["result"] == "pass"
     assert checks["group:take:finished"]["reason"] == "cancelled"
     assert "cancelled" in report["evidence"]["reasons"]
-    assert factory.logs[factory.camera_ids[0]].opens.value == 2
+    assert factory.logs[factory.camera_ids[0]].opens.value == 1
+    assert factory.logs[factory.camera_ids[0]].closes.value == 1 and report["cleanup"] == []
     time.sleep(0.5)
     left = {p.pid for p in psutil.Process().children(recursive=True)} - before
     assert not left, left

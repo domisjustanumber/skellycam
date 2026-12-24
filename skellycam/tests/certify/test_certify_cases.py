@@ -20,14 +20,15 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from skellycam.core.certify import phase_g, session_host
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid, known_codes, problems, reason_table
+from skellycam.tests.certify.report_rules import camera_items, assert_valid, known_codes, problems, reason_table
 from skellycam.tests.certify.test_certify import (
-    CATALOG, RUN, by_name, good, group_checks, labels, paths, product, run_with, virtual_sleep)
-from skellycam.tests.certify.test_certify_review import assert_no_new_process, descendants, record
+    CATALOG, IDENTITY, RUN, by_name, good, group_checks, labels, paths, product, run_with, virtual_sleep)
+from skellycam.tests.certify.test_certify_review import assert_no_new_process, descendants, patch_clock, record
 
-SESSION_CHILD = "skellycam certify session"  # the process name of run._ChildSession
+SESSION_CHILD = "skellycam certify session"  # the process name of session_host._ChildSession
 
 
 # ---------------------------------------------------------------------------
@@ -46,18 +47,20 @@ def test_t_cert_30_the_product_codes_and_each_reason_of_a_report_are_in_the_list
     product_codes = [c for c in failure_codes.CODES if c != "process-ended"]
     assert not [c for c in product_codes if c not in catalog.REASON_CODES], "a product code is not in REASON_CODES"
     assert not [c for c in (*catalog.REASON_CODES, *catalog.NOTICE_CODES, "crashed") if c not in codes]
-    base = {"schema": "skellycertify.report/1.12.0",
+    base = {"schema": "skellycertify.report/1.13.0-alpha.3",
             "package": {"name": "skellycam", "version": "2.0.0", "commit": None, "tree_modified": None},
             "kind": "quick", "created_utc": "2026-11-25T00:00:00Z", "host": {"os": None, "cpu": None},
             "checks": [{"name": "detect", "result": "fail", "reason": "timed-out"},
-                       {"name": "x", "result": "not-run", "reason": "KeyboardInterrupt"}],
+                       {"name": "x", "result": "not-run", "reason": "raised",
+                        "facts": {"error": "KeyboardInterrupt"}}],
             "evidence": {"valid": False, "reasons": ["no-commit", "modified-tree"]}}
     assert problems(base) == []
     unknown = [dict(checks=[{"name": "detect", "result": "fail", "reason": "made-up"}]),
                dict(cleanup=[{"name": "release:x", "result": "fail", "reason": "made-up"}]),
                dict(notices=[{"code": "made-up", "values": {"camera": "C"}}]),
                dict(evidence={"valid": False, "reasons": ["no-commit", "modified-tree", "made-up"]}),
-               dict(notices=[{"code": "KeyboardInterrupt", "values": {"camera": "C"}}])]
+               dict(notices=[{"code": "KeyboardInterrupt", "values": {"camera": "C"}}]),
+               dict(checks=[{"name": "x", "result": "not-run", "reason": "KeyboardInterrupt"}])]  # ADR-9BCA
     for change in unknown:
         assert any("REASON_CODES.md" in p for p in problems({**base, **change})), change
 
@@ -68,11 +71,11 @@ def test_t_cert_31_the_backend_of_each_os_and_each_check_name(monkeypatch, syste
     """T-CERT-31, 3.1, C 3.4: the backend name of each OS; each check name that the code can give (the planned
     checks, the not-built names with their mode, the cleanup rows, `not-reached`, `session:exit`) with the longest
     backend, `nousb-nousb`, index 9 and rate 29.97 matches the pattern; the longest has 75 characters."""
-    catalog = product(CATALOG)
-    monkeypatch.setattr(catalog.platform, "system", lambda: system)
-    assert catalog.system_backend() == backend
-    longest, base = catalog.label(backend, None, None, 9), (1920, 1080, 29.97)
-    units = [(longest, base, "Camera (no USB id)"), (catalog.label(backend, 0xFFFF, 0xFFFF, 9), (640, 480, 30.0), "C")]
+    catalog, identity = product(CATALOG), product(IDENTITY)
+    monkeypatch.setattr(identity.platform, "system", lambda: system)
+    assert identity.system_backend() == backend
+    longest, base = identity.label(backend, None, None, 9), (1920, 1080, 29.97)
+    units = [(longest, base, "Camera (no USB id)"), (identity.label(backend, 0xFFFF, 0xFFFF, 9), (640, 480, 30.0), "C")]
     names = [f"release:{longest}", "delete-work-folder", "write-record", "session:exit", f"{longest}:not-reached"]
     for level in ("quick", "full"):
         names += [name for name, _ in catalog.planned_checks(level, units, backend)]
@@ -89,14 +92,14 @@ def test_t_cert_31_the_backend_of_each_os_and_each_check_name(monkeypatch, syste
 def test_t_cert_67_two_wedged_cameras_and_one_not_restored_give_three_notices():
     """T-CERT-67, 8.3, C 3.8: three notices with their codes and `values.camera` the cleaned names; at most 8 keys
     each; no free text; each code is in `skellycam/REASON_CODES.md` with its text for the person."""
-    run, session = product(RUN), product("skellycam.core.certify.session")
+    session = product("skellycam.core.certify.session")
     units = [session.Unit(label=f"cam.media-foundation.feed-000{i}.0", camera_id=f"c{i}", index=i,
                           base=(640, 480, 30.0), module=f"Webcam {i}", device=None) for i in range(4)]
     context = SimpleNamespace(cameras=[dict(label=u.label, name=u.module) for u in units])
     release = {units[0].label: "camera-wedged", units[1].label: "camera-not-restored", units[2].label: "camera-wedged"}
     facts = dict(touched=[u.label for u in units], before={}, release=release, prior={})
     cleanup, notices = [], []
-    run._phase_g(context, units, facts, None, set(), True, None, None, cleanup, notices)
+    phase_g._phase_g(context, units, facts, None, set(), True, None, None, cleanup, notices)
     assert notices == [{"code": "camera-wedged", "values": {"camera": "Webcam 0"}},
                        {"code": "camera-not-restored", "values": {"camera": "Webcam 1"}},
                        {"code": "camera-wedged", "values": {"camera": "Webcam 2"}}]
@@ -120,8 +123,8 @@ def test_t_cert_28_the_work_folder_goes_at_each_end(monkeypatch, tmp_path, end):
     make = run._work_folder
     monkeypatch.setattr(run, "_work_folder", lambda folder: made.append(make(folder)) or made[-1])
     cancel = threading.Event()
-    jump = [0.0]  # the time-out: the clock of `run` jumps past the session limit when the take starts
-    monkeypatch.setattr(run, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + jump[0], sleep=time.sleep))
+    jump = [0.0]  # the time-out: the clock of the caller jumps past the session limit when the take starts
+    patch_clock(monkeypatch, SimpleNamespace(monotonic=lambda: time.monotonic() + jump[0], sleep=time.sleep))
 
     def progress(message):
         if (message.get("step") or {}).get("name") == "group:take:finished":
@@ -138,7 +141,7 @@ def test_t_cert_28_the_work_folder_goes_at_each_end(monkeypatch, tmp_path, end):
                           cancel=cancel)
     assert_valid(report)
     reasons = {c["reason"] for c in report["checks"]}
-    assert {"pass": None, "crash": "KeyboardInterrupt", "time-out": "timed-out", "cancel": "cancelled"}[end] in reasons
+    assert {"pass": None, "crash": "raised", "time-out": "timed-out", "cancel": "cancelled"}[end] in reasons  # 9BCA
     assert len(made) == 1 and not made[0].exists()
     assert not [c for c in report.get("cleanup", []) if c["reason"] == "not-deleted"]
 
@@ -158,6 +161,8 @@ def test_t_cert_28_a_locked_file_and_the_files_of_the_person(monkeypatch, tmp_pa
     marked = recordings / "skellycam-certify-left"
     marked.mkdir()
     (marked / ".skellycam-certify").write_text("", encoding="utf-8")
+    for path in (marked / ".skellycam-certify", marked):  # 9.3.2 rule 7: a folder that changed just now stays
+        os.utime(path, (0, 0))
     held = []
 
     def progress(message):
@@ -260,7 +265,8 @@ def _std_caller(out_path: str) -> None:
         sys.stdin = Stdin()
         sys.frozen = True
         from skellycam.core.camera.capture import encoder
-        from skellycam.core.certify import catalog, run
+        from skellycam.core.camera import identity
+        from skellycam.core.certify import run
         from skellycam.core.device_detection import device_notifications
         from skellycam.tests.capture.fake_source import FakeSourceFactory
         from skellycam.tests.certify.conftest import WORKS, rate_answer
@@ -269,11 +275,12 @@ def _std_caller(out_path: str) -> None:
         encoder.check_quick_sync = lambda **kwargs: SimpleNamespace(**WORKS)
         encoder.check_quick_sync_rate = lambda *args, **kwargs: rate_answer()
         device_notifications.interface_links = lambda: []
-        catalog.firmware_text = lambda device: device.name
+        identity.firmware_text = lambda device: device.name
+        identity.model_product = lambda device, private_terms=(): None
         run._private_terms = lambda: ()
         run.PROGRESS_GAP_S = 0.0
 
-        factory = FakeSourceFactory([good()])
+        factory = FakeSourceFactory([good()], warm_up_frames=20)
         folder = Path(out_path).parent
         options = paths(folder)
         options["recording_folder"].mkdir(exist_ok=True)
@@ -302,6 +309,7 @@ def _std_caller(out_path: str) -> None:
     Path(out_path).write_text(json.dumps(findings), encoding="utf-8")
 
 
+@pytest.mark.certify_slow
 def test_t_cert_01_18_33_a_caller_with_no_streams_no_comtypes_and_no_socket(tmp_path):
     """T-CERT-01, 18, 33, 2.1, C 2.5: the caller is a spawn child with `sys.stdout` and `sys.stderr` `None` and
     `sys.frozen` true. The plan and quick and full runs with fakes give complete reports; the caller never loads
@@ -368,14 +376,15 @@ def test_t_cert_121_and_122_the_not_built_lists_after_q598_to_q624():
     Linux and macOS (3.6.13); `group:preview-during-take` is not in the plan (T-CERT-122)."""
     catalog = product(CATALOG)
     units = [("cam.x.0001-0002.0", (640, 480, 30.0), "C")]
-    quick_run = {"system:recording-space", "system:memory", "system:camera-access", "group:in-step", "report:rules"}
+    quick_run = {"system:memory", "system:camera-access", "group:in-step", "report:rules"}
     for backend in ("media-foundation", "v4l2", "avfoundation"):
         quick, full = catalog.not_built("quick", units, backend), catalog.not_built("full", units, backend)
         assert quick_run <= set(quick["run"]) and quick["camera"] == ["records:mkv-opens"]
         assert quick_run <= set(full["run"]) and set(quick["camera"]) <= set(full["camera"])
         assert {"group:take-30:finished", "group:take-30:rate", "group:take-60:finished", "group:take-60:rate",
                 "group:cycles", "group:restore-after-kill", "group:take-again", "group:preview-during-take",
-                "system:power", "system:timer", "system:disk", "system:usb"} <= set(full["run"])
+                "system:power", "system:timer", "system:usb"} <= set(full["run"])
+        assert not {"system:recording-space", "system:disk"} & (set(quick["run"]) | set(full["run"]))  # new checks Q2
         assert not [n for n in full["run"] if n.startswith(("group:take-30:", "group:take-60:"))
                     and not n.endswith((":finished", ":rate"))]
         assert "system:disk-benchmark" not in full["run"]
@@ -410,7 +419,7 @@ def assert_slow_in_the_dark(monkeypatch, tmp_path, scripts):
     assert (checks[f"{dark}:rate"]["result"], checks[f"{dark}:rate"]["reason"]) == ("not-run", "too-dark")
     assert checks[f"{dark}:rate"]["numbers"]["luma_mean"] < 24
     assert (checks[f"{bright}:rate"]["result"], checks[f"{bright}:rate"]["reason"]) == ("fail", "rate-low")
-    assert [i["result"] for i in report["summary"]] == ["partial", "fail"]
+    assert [i["result"] for i in camera_items(report)] == ["partial", "fail"]
 
 
 def test_t_cert_13_the_image_check_in_the_dark(monkeypatch, tmp_path):
@@ -475,7 +484,7 @@ class ChildFault(FakeSourceFactory):
     alive after its result; `bad-output` sends a value that is not a result right after the take starts."""
 
     def __init__(self, scripts, fault):
-        super().__init__(scripts)
+        super().__init__(scripts, warm_up_frames=20)
         self.fault = fault
 
     def __setstate__(self, state):
@@ -485,8 +494,8 @@ class ChildFault(FakeSourceFactory):
         if self.fault == "no-exit":
             threading.Thread(target=time.sleep, args=(60,), name="certify test: no exit").start()  # not a daemon
             return
-        from skellycam.core.certify import run as child_run
-        real, fault = child_run.run_session, self.fault
+        from skellycam.core.certify import session_host as child_host
+        real, fault = child_host.run_session, self.fault
 
         async def faulty(manager, units, work, level, unix, begin, done, fact, sleep=time.sleep):
             def begin_then(name):
@@ -496,9 +505,10 @@ class ChildFault(FakeSourceFactory):
                         os._exit(5)
                     done(b"\x00\xff not a result")
             await real(manager, units, work, level, unix, begin_then, done, fact, sleep)
-        child_run.run_session = faulty
+        child_host.run_session = faulty
 
 
+@pytest.mark.certify_slow
 @pytest.mark.parametrize("fault", ["exit", "no-exit", "bad-output"])
 def test_t_cert_15_the_session_child_ends_badly(tmp_path, fault):
     """T-CERT-15, C 2.5, 19.2 items 8 and 13: the session child ends with `os._exit(5)`: the running check is
@@ -515,7 +525,7 @@ def test_t_cert_15_the_session_child_ends_badly(tmp_path, fault):
     assert checks[f"{label}:opens"]["result"] == "pass"
     take = checks["group:take:finished"]
     if fault == "exit":
-        assert (take["result"], take["reason"], take.get("numbers")) == ("not-run", "crashed", {"exit_code": 5})
+        assert (take["result"], take["reason"], take.get("facts")) == ("not-run", "crashed", {"exit_code": 5})
         assert "session:exit" not in checks and record(tmp_path) == []
     elif fault == "no-exit":
         assert take["result"] == "pass"
@@ -541,8 +551,8 @@ def test_t_cert_15_drive_refuses_a_value_that_is_not_a_result():
         else:
             session.events.put(bad)
         session.events.put(("begin", "b"))
-        out = run._drive(session, rows, run._Progress(None, "quick"), run._Stops(None, None), time.monotonic() + 60,
-                         "over-budget")
+        out = session_host._drive(session, rows, run._Progress(None, "quick"), run._Stops(None, None),
+                                  time.monotonic() + 60, "over-budget")
         assert out.stop == "bad-output" and session.stopped is not None, bad
         assert rows == {"a": {"name": "a", "result": "pass", "reason": None}, "b": None}, bad
 
@@ -567,7 +577,6 @@ def test_the_session_child_sets_the_native_source(monkeypatch, tmp_path):
     """2.1, T-CERT-32: the session child calls `_native_capture` with its source factory before it builds anything;
     `_native_capture` sets the native source with no factory, leaves the setting with a factory, and its callable
     puts the old value back."""
-    run = product(RUN)
 
     class Called(Exception):
         pass
@@ -575,19 +584,19 @@ def test_the_session_child_sets_the_native_source(monkeypatch, tmp_path):
     def stop_here(source_factory):
         raise Called(source_factory)
     with monkeypatch.context() as patch:
-        patch.setattr(run, "_native_capture", stop_here)
+        patch.setattr(session_host, "_native_capture", stop_here)
         with pytest.raises(Called) as called:
-            run.session_in_child(queue.Queue(), queue.Queue(), [], str(tmp_path), "quick", False, None)
+            session_host.session_in_child(queue.Queue(), queue.Queue(), [], str(tmp_path), "quick", False, None)
     assert called.value.args == (None,)
     monkeypatch.setenv("SKELLYCAM_WINDOWS_CAPTURE", "opencv")
-    run._native_capture(FakeSourceFactory([good()]))()
+    session_host._native_capture(FakeSourceFactory([good()]))()
     assert os.environ["SKELLYCAM_WINDOWS_CAPTURE"] == "opencv"
-    restore = run._native_capture(None)
+    restore = session_host._native_capture(None)
     assert os.environ["SKELLYCAM_WINDOWS_CAPTURE"] == "media_foundation"
     restore()
     assert os.environ["SKELLYCAM_WINDOWS_CAPTURE"] == "opencv"
     monkeypatch.delenv("SKELLYCAM_WINDOWS_CAPTURE")
-    run._native_capture(None)()
+    session_host._native_capture(None)()
     assert "SKELLYCAM_WINDOWS_CAPTURE" not in os.environ
 
 
@@ -623,7 +632,7 @@ def test_t_cert_32_certify_uses_the_native_source_of_the_product_factory(monkeyp
         block = dict(devices=factory.device_infos(), thread=True,
                      factory=lambda config: created.append("block") or factory(config))
         rechecks = []  # the re-check of 8.3 after the block: Media Foundation in a child, which a test cannot open
-        monkeypatch.setattr(product(RUN), "_recheck", lambda unit, before, *args: rechecks.append(
+        monkeypatch.setattr(phase_g, "_recheck", lambda unit, before, *args: rechecks.append(
             (unit.camera_id, sorted(before))) or "healthy")
         report = run_with(app, tmp_path, level=level, opencv=block,
                           opencv_checks=True)  # quick: the seam and the request are given, the level decides

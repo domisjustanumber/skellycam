@@ -6,6 +6,7 @@ but WITHOUT the heavy lifespan (bytecode compilation, logging setup, etc).
 """
 import asyncio
 import multiprocessing
+import os
 
 # unix-capture.md 4.12 [ADR-HQE5]: the test session sets "spawn" first, as the entry point of the app does.
 if multiprocessing.get_start_method(allow_none=True) != "spawn":
@@ -30,10 +31,19 @@ from skellycam.tests import skip_guard
 
 _GUARDED_SKIPS: list[str] = []
 
+# The time limit of a quick test (ADR-9NRJ). test.yml sets it, so that the quick set that runs before each push stays
+# short. A test that needs longer gets a slow marker.
+QUICK_LIMIT_SETTING = "SKELLYCAM_QUICK_LIMIT_S"
+NOT_QUICK = {"pace", "capture_timing", "capture_local", "ring_slow", "recorder_slow", "certify_slow", "sample_data", "real_data"}
+_OVER_LIMIT: list[str] = []
+
 
 def pytest_runtest_logreport(report):
     if skip_guard.is_guarded_skip(report, skip_guard.guarded_paths()):
         _GUARDED_SKIPS.append(report.nodeid)
+    limit = float(os.environ.get(QUICK_LIMIT_SETTING) or "inf")
+    if report.duration > limit and not NOT_QUICK & set(report.keywords):
+        _OVER_LIMIT.append(f"{report.nodeid} ({report.when}: {report.duration:.1f} s)")
 
 
 def pytest_collectreport(report):
@@ -48,11 +58,35 @@ def pytest_sessionfinish(session, exitstatus):
         print(f"\n{skip_guard.NO_SKIP_SETTING}: {len(_GUARDED_SKIPS)} test(s) skipped under a guarded path: "
               f"{', '.join(_GUARDED_SKIPS[:10])}")
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if _OVER_LIMIT:
+        print(f"\n{QUICK_LIMIT_SETTING}: {len(_OVER_LIMIT)} test(s) with no slow marker over the limit, make each faster or "
+              f"give it a slow marker: {', '.join(_OVER_LIMIT[:10])}")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
-# ---------------------------------------------------------------------------
-# Core mocks
-# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True, scope="session")
+def log_folder(tmp_path_factory):
+    """Each spawned camera process logs with skellylogs, by default into ~/skellylogs_data: the variable reaches
+    each child."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("SKELLYLOGS_LOG_DIR", str(tmp_path_factory.mktemp("skellylogs")))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def certify_data_folder(tmp_path_factory, monkeypatch):
+    """specs/certify.md 22: no test writes the real data folder (recordings, restore files, the record of checks, the
+    certify folder) or reaches the relay. A spawned child still sees the real folder; no child of the quick set
+    wrote there in a run with the home folder redirected (2026-12-16)."""
+    import skellycam.certify_values as values
+    from skellycam.certify_app import app as shared
+    from skellycam.system import default_paths
+    folder = tmp_path_factory.mktemp("certify_data")
+    monkeypatch.setattr(default_paths, "os_independent_home_dir", lambda: str(folder))
+    monkeypatch.setattr(values, "_data_folder", lambda: folder)
+    monkeypatch.setenv("SKELLYCAM_CERTIFY_RELAY_URL", "")
+    monkeypatch.setattr(shared, "_app", None)
+
 
 @pytest.fixture()
 def mock_global_kill_flag():
@@ -98,6 +132,7 @@ def mock_camera_group_manager():
     # Sync methods
     mgr.closing = False  # the preview sender of each connection reads it (preview-4b.md 3.2)
     mgr.detect_lock = asyncio.Lock()  # windows-capture.md 7.6 item 12: the detect endpoint holds it
+    mgr.absent_held = {}  # 7.6 item 13 [ADR-9SG6]: no held camera left the device list
     # windows-capture.md 7.6 items 16 to 18: one pass of the detection that the router gives, with no hold
     mgr.detect_cameras = AsyncMock(side_effect=lambda detect, known=None, hold_all=True, retry_after_s=None, **options:
                                    detect(known=known, hold=set(), **options))
@@ -110,10 +145,6 @@ def mock_camera_group_manager():
     mgr.capture_timings = MagicMock(return_value={"version": 1, "log_capture_times": False, "summaries": []})
     return mgr
 
-
-# ---------------------------------------------------------------------------
-# FastAPI app + TestClient (lightweight — no lifespan)
-# ---------------------------------------------------------------------------
 
 @pytest.fixture()
 def app(mock_global_kill_flag, mock_worker_registry, mock_camera_group_manager, logging_runtime):

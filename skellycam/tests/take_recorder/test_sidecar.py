@@ -39,7 +39,7 @@ def test_t_rec_07_header_keys_and_values(tmp_path, runs):
         header = sidecar.header
         assert data.split(b"\n")[len(sidecar_check.HEADER_KEYS)] == b"frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32"
         assert header["skellyspecs"] == "video_timing"
-        assert (header["format_version"], header["format_prerelease"], header["writer"]) == ("2.0", "1", WRITER)
+        assert (header["format_version"], header["writer"]) == ("2.0.0-alpha.1", WRITER)
         assert re.fullmatch(r"[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", header["take_uuid"])  # uuid4 hex
         assert (header["take_start_host_ns"], header["take_start_utc_ns"]) == (str(T0), str(UTC0))
         assert header["utc_offset_min"] == str(offset)
@@ -184,6 +184,28 @@ def test_t_rec_12_damaged_frames_are_placeholder_rows(tmp_path, runs, case):
     assert DAMAGED_BYTES[:40] not in data
     assert sidecar.end["missing"] == 3
     assert sidecar_check.read(run.csv("ff00")).end["missing"] == 0
+
+
+@pytest.mark.parametrize("case", list(ERROR_BITS), ids=str.lower)
+def test_a_flagged_frame_with_a_readable_jpeg_is_a_missing_row(tmp_path, runs, case):
+    """7.2: the error bit alone makes the row `missing`, also when the frame has a readable SOF. The spec has
+    no layout and frame 0 is flagged with another size: the placeholder takes its layout from the first good
+    frame (6.4)."""
+    run = Run(tmp_path / "take", [take_camera("0a1b", layout=None)])
+    runs.append(run)
+    other = jpeg_tools.synthetic_jpeg(0, 320, 240)
+    run.give("0a1b", 0, payload=other, flags=ERROR_BITS[case])
+    for k in range(1, 10):
+        run.give("0a1b", k, flags=ERROR_BITS[case] if k == 5 else 0)
+    run.finish(10)
+    sidecar = sidecar_check.read(run.csv("0a1b"))
+    data = run.mkv("0a1b").read_bytes()
+    assert [row.frame for row in sidecar.rows if row.flags & sidecar_check.MISSING] == [0, 5]
+    assert other not in data and run.frames(5) not in data
+    reference = jpeg_tools.parse_sof(run.frames(1))
+    for row in sidecar.rows[0], sidecar.rows[5]:
+        sof = jpeg_tools.parse_sof(data[row.byte_offset:row.byte_offset + row.byte_size])
+        assert (sof.width, sof.height, sof.factors) == (reference.width, reference.height, reference.factors)
 
 
 def test_t_rec_13_one_write_for_each_row(tmp_path, runs, disk):

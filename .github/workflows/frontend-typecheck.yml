@@ -1,11 +1,11 @@
 name: Frontend Typecheck
 
 # The typecheck of the UI, in a workflow of its own so that test.yml can ignore a push that changes only skellycam-ui/**.
-# It runs on each pull request (no path filter, so the required check never stays pending) and on each push to
-# dom/native-jpeg that changes skellycam-ui/**.
+# It runs on each pull request into main, development or dom/native-jpeg (no path filter, so the required check never
+# stays pending [ADR-FM2D]) and on each push to dom/native-jpeg that changes skellycam-ui/**.
 on:
   pull_request:
-    branches: [main, development]
+    branches: [main, development, dom/native-jpeg]
   push:
     branches: [dom/native-jpeg]
     paths:
@@ -50,3 +50,10 @@ jobs:
       - name: Typecheck the test code
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npx tsc -p tsconfig.tests.json --noEmit
+
+      # The UI style system: no file has more findings than skellycam-ui/ui-style-baseline.json.
+      # Python standard library and git only.
+      - name: UI style check
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: python3 tools/check_ui_style.py --all

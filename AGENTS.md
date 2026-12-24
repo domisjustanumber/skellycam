@@ -50,6 +50,7 @@ The rules in this file also apply.
 | [`lanes-and-worktrees`](.claude/skills/lanes-and-worktrees/SKILL.md) | Give work to lanes or sub-agents, review or merge it, or make or remove a worktree |
 | [`verify-on-other-systems`](.claude/skills/verify-on-other-systems/SKILL.md) | Get a fact from another system: another OS, or hardware that the system that you work on does not have |
 | [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md) | Supervise lanes: start, test, review and merge them, and push the product branch |
+| [`ui-style-system`](.agents/skills/ui-style-system/SKILL.md) | Add or change a screen, a component, a CSS file, a colour, an icon, a dialog or a tooltip, or fix a finding of the UI style check |
 
 ### Way of work
 
@@ -88,18 +89,38 @@ Fix the failures of one root cause in one PR.
 A change must run the tests of each row that its files match
 ([ADR-SE6K](decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
 Each change also runs `uv run pytest tools/tests`. The quick set includes it.
-Before a push, run these one time: the full `uv run pytest` with no marker filter, the four UI
-suites and the two type checks.
-The tests of each row and the tests before a push must pass.
-The full run takes the test lock of the machine alone. A run of a test with a marker that the quick set
-leaves out also takes it alone. A run with `SKELLYCAM_BENCH=1` or `SKELLYCAM_HARDWARE=1` also takes it alone.
-A quick-set run, or a run of tests with no such marker, can share the lock
+The tests of each row must pass.
+The development machine runs the tests of a change. CI runs the full set: it has many machines, and each shard of
+`test.yml` has its own ([ADR-JV30](decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md)).
+
+- **Before a push**, each lane has run the tests of its change. The supervisor makes no extra test run on the merged
+  head. Thus, in this repository, the lines of the skill `lanes-and-worktrees` "Before a push, run the full test set
+  once on the final merged head", "runs the tests on the merged head" and "Only merges and the test runs on the merged
+  head happen in it" ask for no test run, and in "the merged head is green" "green" means that the tests of the lane
+  passed and its review is clean
+  ([ADR-P26C](decisions/entries/P26C-the-tests-before-a-push-and-the-watch-of-the-push-ci.md)).
+- **After a push**, go on with the work, and watch the CI run of the push to the end. A red CI run stops each later
+  push until a fix is green ([ADR-P26C](decisions/entries/P26C-the-tests-before-a-push-and-the-watch-of-the-push-ci.md)).
+  A new push cancels a test run of CI that has not ended. This is allowed: the new run tests the newer head.
+- **Before a pull request into upstream or a release**, the CI runs of the head must pass. Also run the local set,
+  and start `test.yml` by hand: that run adds macOS and the `pace` tests.
+
+The local set holds the tests that no push runs in CI. It runs in one process:
+`uv run pytest -m "pace or capture_local or sample_data"`. For the camera tests, run
+`uv run pytest -m camera_hardware` with `SKELLYCAM_HARDWARE=1`.
+
+The full run and the local set take the test lock of the machine alone. A run of a test with a marker that the quick set
+leaves out, or with the marker `alone`, also takes it alone. Each phase of the quick set takes it alone.
+After a trial of phase 1 of the quick set beside other runs, phase 1 can share the lock again
+([ADR-QEB4](decisions/entries/QEB4-two-phase-test-runs-with-pytest-xdist.md) item 6).
+A run with `SKELLYCAM_BENCH=1` or `SKELLYCAM_HARDWARE=1` also takes it alone.
+A run of tests with none of these markers can share the lock
 with two other such runs (skill [`supervise-lanes`](.claude/skills/supervise-lanes/SKILL.md#test-runs)).
 
 | Changed files | Tests to run |
 |---|---|
-| Only docs, `decisions/`, `specs/` or `tools/` | `uv run pytest tools/tests skellycam/tests/preview/test_interface_note.py skellycam/tests/certify/test_source_tree.py skellycam/tests/preview/test_old_format_deleted.py skellycam/tests/frame_ring/test_camera_process.py::test_t_ring_32_old_code_gone`. These product tests read `specs/` or `skellycam-docs/`. |
-| `skellycam-ui/**` | In `skellycam-ui/`: `npm run test:cameras`, `npm run test:player:unit`, `npm run test:recording-shutdown` and `npm run test:player:browser`. They can run at the same time. The type checks `npx tsc --noEmit` and `npx tsc -p tsconfig.tests.json --noEmit`. Then `uv run pytest skellycam/tests/preview/test_camera_message_fixture.py skellycam/tests/preview/test_old_format_deleted.py` (under 1 s). |
+| Only docs, `decisions/`, `specs/` or `tools/` | `uv run pytest tools/tests skellycam/tests/preview/test_interface_note.py skellycam/tests/certify/test_source_tree.py skellycam/tests/certify/test_certify_check_list.py skellycam/tests/preview/test_old_format_deleted.py skellycam/tests/frame_ring/test_camera_process.py::test_t_ring_32_old_code_gone`. These product tests read `specs/` or `skellycam-docs/`. |
+| `skellycam-ui/**` | In `skellycam-ui/`: `npm run test:cameras`, `npm run test:player:unit`, `npm run test:recording-shutdown`, `npm run test:certify` and `npm run test:player:browser`. They can run at the same time. The type checks `npx tsc --noEmit` and `npx tsc -p tsconfig.tests.json --noEmit`. Then `uv run pytest skellycam/tests/preview/test_camera_message_fixture.py skellycam/tests/preview/test_old_format_deleted.py` (under 1 s). |
 | `skellycam/__init__.py`, `skellycam/api/**`, `skellycam/core/**`, `skellycam/utilities/**`, `pyproject.toml`, `uv.lock`, `skellycam/tests/preview/**`, `skellycam/tests/capture/fake_source.py`, `skellycam/tests/capture_timings/summary_fixture.json` | The other rows that match, and `npm run test:player:unit` and `npm run test:player:browser`. The browser suite starts `uv run python -m skellycam.tests.preview.ui_server`. |
 | Only test files | `uv run pytest <changed test files>`, with no marker filter |
 | A `conftest.py`, `skellycam/tests/mocks/**`, a shared test helper, `pyproject.toml` or `uv.lock` | The quick set. For `pyproject.toml` or `uv.lock`, also the two UI suites of the row above. |
@@ -113,6 +134,26 @@ It does not match the row "Each other file"
 
 The quick set is
 `uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not certify_slow and not sample_data and not real_data"`.
+
+Run the quick set and the full run in two phases, one after the other
+([ADR-QEB4](decisions/entries/QEB4-two-phase-test-runs-with-pytest-xdist.md)).
+Phase 2 runs the tests with the marker `pace`, `capture_timing`, `capture_local`, `camera_hardware`,
+`recorder_bench` or `alone` in one process. Thus a run with `SKELLYCAM_HARDWARE=1` opens the cameras from one
+process only.
+Set `SKELLYCAM_HARDWARE=1` only for phase 2. A phase-1 worker with it set can end its process at the end of the
+session (`skellycam/tests/capture/conftest.py`).
+Phase 1 runs each other test on 4 workers of `pytest-xdist`.
+Give `alone` to a test that measures real time with a tight bound, holds a no-trip window, or shares one run
+(`one_run`) with a `pace` test. Write the reason after the marker in the comment `# Q1584: <reason>`.
+A test that fails only in phase 1 of CI gets `alone`, not a looser bound (Q912). When a fault of the product
+causes the failure, fix the product, and the test stays in phase 1
+([ADR-766Q](decisions/entries/766Q-two-phase-test-steps-in-ci.md)).
+Run phase 2 also when phase 1 fails.
+
+- Phase 1 of the quick set: `uv run pytest -n 4 --dist loadgroup -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not certify_slow and not sample_data and not real_data and not camera_hardware and not recorder_bench and not alone"`
+- Phase 2 of the quick set: `uv run pytest -m "not pace and not capture_timing and not capture_local and not ring_slow and not recorder_slow and not certify_slow and not sample_data and not real_data and (camera_hardware or recorder_bench or alone)"`
+- Phase 1 of the full run: `uv run pytest -n 4 --dist loadgroup -m "not pace and not capture_timing and not capture_local and not camera_hardware and not recorder_bench and not alone"`
+- Phase 2 of the full run: `uv run pytest -m "pace or capture_timing or capture_local or camera_hardware or recorder_bench or alone"`
 
 `uv run python tools/select_tests.py` prints the rows that a change matches and their commands.
 
@@ -168,6 +209,33 @@ Do not change code that your task does not need.
 SkellyCam must stay usable alone. No file in `skellycam/`, also a test, imports `freemocap`, `skellytracker` or
 `skellyforge` (Q1104, [ADR-3M79](decisions/entries/3M79-decisions-of-the-user-on-the-upstream-development-merge.md)).
 `tools/tests/test_product_imports_no_other_app.py` checks this rule.
+
+### UI style
+
+The UI uses one style system: the tokens in `skellycam-ui/packages/style/styles/color.css`, the shared
+components in `skellycam-ui/packages/style/components`, and one type scale and corner scale.
+SkellyCam holds the source of the shared style in the package `@skellycam/style`
+(`skellycam-ui/packages/style`). FreeMoCap imports it
+([ADR-8YD2](decisions/entries/8YD2-decisions-of-the-user-on-the-shared-packages.md)).
+Load the skill [`ui-style-system`](.agents/skills/ui-style-system/SKILL.md) before you change the UI.
+Use a shared component or class when one does the job. When it does not, extend it. Do not make a
+new variant in a screen.
+Do not write a literal colour, a ramp token, a z-index number or a size off the scale outside the
+token files.
+`tools/check_ui_style.py` checks these rules. The pre-commit hook runs it on the files of the
+commit, CI runs it on each file, and an agent hook (`tools/ui_style_hook.py`, in
+`.claude/settings.json` for Claude Code) runs it after each UI edit. A file fails when it has more
+findings than the baseline `skellycam-ui/ui-style-baseline.json`. Do not raise the baseline without
+the agreement of the user and a decision entry.
+The UI rules of [`skellycam-ui/AGENTS.md`](skellycam-ui/AGENTS.md) name the parts.
+This text is staged as the kit unit "UI style" and moves into a kit block when the kit takes it.
+
+### Certify screens
+
+SkellyCam holds the source of the certify server code `skellycam/certify_app/` and of the package
+`@skellycam/certify` in `skellycam-ui/packages/certify/`. FreeMoCap imports them
+([specs/shared-packages.md](specs/shared-packages.md) 5.4 and 5.5).
+SkellyCam gives its own values in `skellycam/certify_values.py` ([specs/certify.md](specs/certify.md) 22).
 
 <!-- kit:kit-text -->
 Some text of this repository comes from the agents and ADR kit of freemocap/project. This is each
@@ -310,9 +378,9 @@ When the repository has a `research/` module, these rules also apply:
 
 The move-out rule of the skill [`change-decision-log`](.claude/skills/change-decision-log/SKILL.md#rules) moves
 an item to a list of the spec that owns it. A list is a section of that spec whose heading names its kind: not
-built, not verified (or unverified) or weak points, for example `specs/certify.md` 22.1 to 22.3,
+built, not verified (or unverified) or weak points, for example `specs/certify.md` 23.1 to 23.3,
 `specs/frame-ring.md` 13 and `specs/preview.md` 12.2 and 12.3. A spec with no such list gets it as a subsection of
-a last section "Not built, not verified, weak points", as in `specs/certify.md` 22.
+a last section "Not built, not verified, weak points", as in `specs/certify.md` 23.
 
 ## 6. Git Rules
 

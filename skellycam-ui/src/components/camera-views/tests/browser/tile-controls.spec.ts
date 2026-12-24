@@ -38,6 +38,8 @@ test('T-PRV-59 the search box: "Auto setting exposure..." over the full image, o
     await server.command({cmd: 'set_state', camera: A.id, state: 'adjusting'});
     const box = cell(page, A.id).locator('.camera-tile-search');
     await expect(box).toHaveText('Auto setting exposure...');
+    const overlayState = () => page.evaluate(i => window.preview.overlay(i)?.state ?? null, A.id);
+    await expect.poll(overlayState, {message: 'the box is the one text: no state text (QT64)'}).toBe('');
     await page.screenshot({path: process.env.UIPREV_SHOTS ? `${process.env.UIPREV_SHOTS}/item1_search_box.png` : test.info().outputPath('search.png')});
     await expect(box).toHaveAttribute('role', 'status');
     await expect(cell(page, B.id).locator('.camera-tile-search'), 'only the searching camera').toHaveCount(0);
@@ -52,6 +54,18 @@ test('T-PRV-59 the search box: "Auto setting exposure..." over the full image, o
     expect(covered, 'no layer dims the image').toBe(0);
     const caps = await watch(win, [A.id], 1000);
     expect(caps.some(k => describe(k.tiles[A.id]).startsWith(`camera ${A.number} frame`)), 'the image of A shows during the search').toBe(true);
+    await page.evaluate(() => window.preview.togglePause());
+    await expect(cell(page, A.id).getByTestId('camera-tile-paused'), 'the pause is on').toBeVisible();
+    await expect(box, 'the box stays while the display pauses').toHaveText('Auto setting exposure...');
+    expect(await box.evaluate(e => {
+        const r = e.getBoundingClientRect();
+        (e as HTMLElement).style.pointerEvents = 'auto';   // elementFromPoint skips an element with no pointer events
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        (e as HTMLElement).style.pointerEvents = '';
+        return e.contains(top);
+    }), 'the box is over the pause icon').toBe(true);
+    expect(await overlayState(), 'no "Paused" and no state text during the search').toBe('');
+    await page.evaluate(() => window.preview.togglePause());
     await server.command({cmd: 'set_state', camera: A.id, state: 'checking'});
     await expect(box, 'the box goes when the search ends').toHaveCount(0);
 });
@@ -158,11 +172,11 @@ test('T-PRV-62 the X is built as the settings button of the tile: the same compo
         return {classes: [...e.classList].filter(c => !['camera-tile-close', 'camera-settings-toggle'].includes(c)).sort(),
             size: [r.width, r.height], radius: s.borderRadius, background: s.backgroundColor, padding: s.padding,
             icon: [ir.width, ir.height], iconClasses: [...icon.classList].filter(c => !c.endsWith('-icon')).sort(),
-            iconFit: i.backgroundSize, filter: i.filter, mask: i.maskImage};
+            iconFit: i.backgroundSize, filter: i.filter, mask: i.maskImage === 'none' ? 'none' : 'mask'};
     });
     const xLook = await look(x);
     expect(xLook, 'the X has the classes and the look of the settings button').toEqual(await look(settings));
-    expect([xLook.size, xLook.icon, xLook.mask], 'a 28 px button with a 20 px icon, no mask').toEqual([[28, 28], [20, 20], 'none']);
+    expect([xLook.size, xLook.icon, xLook.mask], 'a 28 px button with a 20 px icon drawn as a mask (icons.css)').toEqual([[28, 28], [20, 20], 'mask']);
     await expect(x.locator('.icon'), 'the close icon').toHaveClass(/\bclose-icon\b/);
     const hoverBackground = async (b: Locator) => (await b.hover(), b.evaluate(e => getComputedStyle(e).backgroundColor));
     expect(await hoverBackground(x), 'the hover shade of the settings button').toBe(await hoverBackground(settings));

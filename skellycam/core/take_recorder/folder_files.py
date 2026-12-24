@@ -20,7 +20,7 @@ if sys.platform == "win32":
 else:
     import fcntl
 
-FORMAT_VERSION, FORMAT_PRERELEASE = "2.0", 1  # SFF-707, SFF-710
+FORMAT_VERSION = "2.0.0-alpha.1"  # SFF-707, SFF-710
 FORMAT_FIELD = "skellyspecs"  # the first member of each JSON file and the first header key of a sidecar (SFF-702, SFF-742)
 LOCK_NAME, MANIFEST_NAME, MEDIA = ".processing.lock", "recording_manifest.json", "synchronized_videos"
 LOCK_RETRY_S = 0.05
@@ -192,7 +192,8 @@ def exposure_us(camera):
 def capture_info(take) -> dict:
     """Section 13 of the format, with the values of 6.7. The 5d fields are null."""
     configs = {}
-    for camera, key, label in zip(take.cameras, take.keys, take.labels):
+    for files in take.camera_files:
+        camera = files.camera
         requested = dict(camera.requested)
         if requested.get("framerate") in (-1, 0):
             requested["framerate"] = "camera_default"  # [D16]
@@ -201,25 +202,23 @@ def capture_info(take) -> dict:
             if name in camera.controls:
                 value, auto = camera.controls[name]
                 controls[sff_name] = {"value": exposure_us(camera) if name == "exposure" else value, "auto": auto}
-        configs[key] = {
-            "camera_label": label, "user_name": None, "key_origin": "provisional",
+        configs[files.key] = {
+            "camera_label": files.label, "user_name": None, "key_origin": "provisional",
             "device": {"model": None, "os_name": camera.os_name, "vendor_id": camera.vendor_id,
                        "product_id": camera.product_id, "serial": None, "port_path": None, "os_device_id": None,
                        "backend": camera.backend, "os_index": camera.os_index},
             "requested": {k: requested.get(k) for k in REQUESTED},
             "controls": controls, "exposure_step": None,
         }
-    return {FORMAT_FIELD: "capture_info", "format_version": FORMAT_VERSION,
-            "format_prerelease": FORMAT_PRERELEASE, "writer": take.writer, "take_uuid": take.take_uuid,
+    return {FORMAT_FIELD: "capture_info", "format_version": FORMAT_VERSION, "writer": take.writer, "take_uuid": take.take_uuid,
             "camera_configs": configs, "audio": None}
 
 
 def _privacy(take) -> list:
     """SFF-881: the private fields of the files that skellycam writes."""
-    fields = [{"file": take.info_name, "field": f"/camera_configs/{key}/device/os_name", "kind": "device_name"}
-              for camera, key in zip(take.cameras, take.keys) if camera.os_name is not None]
-    fields += [{"file": take.timing_path(label), "field": "utc_offset_min", "kind": "time_zone"}
-               for label in take.labels]
+    fields = [{"file": take.info_name, "field": f"/camera_configs/{f.key}/device/os_name", "kind": "device_name"}
+              for f in take.camera_files if f.camera.os_name is not None]
+    fields += [{"file": f.timing, "field": "utc_offset_min", "kind": "time_zone"} for f in take.camera_files]
     fields.append({"file": MANIFEST_NAME, "field": "/recording_name", "kind": "user_entered_name"})
     return fields
 
@@ -228,12 +227,13 @@ def summary(take, sidecars=None) -> dict:
     """SFF-728 with `missing` (F-1). `sidecars` is None in the state `recording`; at the end it holds,
     for each camera, (rows, stored_px)."""
     cameras = []
-    for position, (camera, label) in enumerate(zip(take.cameras, take.labels)):
-        item = {"camera_label": label, "user_name": None, "model": None, "stored_px": None,
+    for files in take.camera_files:
+        camera = files.camera
+        item = {"camera_label": files.label, "user_name": None, "model": None, "stored_px": None,
                 "display_rotation": camera.rotation_cw_deg, "nominal_fps": nominal_fps(*camera.nominal_rate),
                 "gaps": None, "filled": None, "missing": None, "exposure_us": exposure_us(camera)}
         if sidecars is not None:
-            rows, stored_px = sidecars[position]
+            rows, stored_px = sidecars[files.position]
             gaps, missing = counts(rows)
             filled = sum(1 for r in rows if r.flags & FILLED)
             item.update(stored_px=stored_px, gaps=gaps, filled=filled, missing=missing)
@@ -262,13 +262,11 @@ def manifest(take, existing, *, state, info_sha, warnings, summary_value) -> dic
     summary_value["processing_runs"] = old_summary.get("processing_runs") or []
     calibration = {c.get("camera_key"): c.get("calibration_camera") for c in existing.get("cameras", [])}
     value = {
-        FORMAT_FIELD: "recording_manifest", "format_version": FORMAT_VERSION,
-        "format_prerelease": FORMAT_PRERELEASE, "writer": take.writer, "take_uuid": take.take_uuid,
+        FORMAT_FIELD: "recording_manifest", "format_version": FORMAT_VERSION, "writer": take.writer, "take_uuid": take.take_uuid,
         "recording_name": take.rec, "purpose": "motion_capture", "state": state,
-        "cameras": [{"camera_key": key, "camera_label": label, "group_position": position,
-                     "video": take.video_path(label), "timing": take.timing_path(label),
-                     "calibration_camera": calibration.get(key)}
-                    for position, (key, label) in enumerate(zip(take.keys, take.labels))],
+        "cameras": [{"camera_key": f.key, "camera_label": f.label, "group_position": f.position,
+                     "video": f.video, "timing": f.timing, "calibration_camera": calibration.get(f.key)}
+                    for f in take.camera_files],
         "audio": None, "calibration": existing.get("calibration"), "files": files, "warnings": warnings,
         "privacy": {"fields": fields, "media_shows_people": True}, "summary": summary_value,
     }

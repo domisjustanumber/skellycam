@@ -72,7 +72,7 @@ depend on the lockstep gate [E].
 | What the ring gives the UI: newest lookup, untouched JPEG, rotation per frame, oversize count | [ring 6.6, 5.8] | Sections 3, 5 and 6. |
 | Ring recreation on a mode change; `closed` | [ring 7.4, 7.5] | Section 4.4. |
 | The interim relay | [ring 2.3, A4], [cap 5.8, U13] | 4b deletes it (section 2.3). |
-| Camera states and the status report | [cap 8.1, 8.4] | Section 6 uses them. The tile shows all eight states [A4]. |
+| Camera states and the status report | [cap 8.1, 8.4] | Section 6 uses them. The tile shows all nine states [A4] ([ADR-48PY](../decisions/entries/48PY-choices-of-the-server-contract-lane.md)). |
 | The shared tile and its decoder (ImageDecoder) | `specs/player.md` on branch `dom/player` [P6] | Section 11. |
 
 ### 1.5 Terms
@@ -684,10 +684,9 @@ reason to skip. The rings use `multiprocessing.shared_memory` on each system [ri
 
 ### 9.4 CI [P7] [agent 24]
 
-- The three jobs of `.github/workflows/capture.yml` (`capture-windows`, `capture-linux`,
-  `capture-macos`) add `skellycam/tests/preview` to their test selection.
-- The trigger paths add `specs/preview.md`. `skellycam/api/**` and `skellycam/tests/**` are already
-  in them.
+- The shard `capture` of `.github/workflows/test.yml` (Windows and Linux) and the job `capture-macos` of
+  `.github/workflows/capture.yml` (by hand) have `skellycam/tests/preview` in their test selection
+  [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
 - This change is a CI change. It goes in its own PR ([AGENTS.md](../AGENTS.md#6-git-rules)).
 
 ## 10. What 4b must do
@@ -727,7 +726,7 @@ reason to skip. The rings use `multiprocessing.shared_memory` on each system [ri
 - **A live source.** The preview feeds the tile from the camera messages. The tile must not need the
   take reader of the player.
 - **A frame rate text** for each camera, from `delivered_framerate` (6.2) [P4, A3].
-- **The camera state**, each of the eight states of [cap 8.1] [P4, A4].
+- **The camera state**, each of the nine states of [cap 8.1] [P4, A4] ([ADR-48PY](../decisions/entries/48PY-choices-of-the-server-contract-lane.md)).
 - **A flagged-frame mark that keeps the last image.** A header-only message gives a draw with no new
   image: the tile keeps the last image and shows the mark [P4].
 - **A rotation per frame**: the tile turns each image by its `rotation_cw_deg` when it draws [E].

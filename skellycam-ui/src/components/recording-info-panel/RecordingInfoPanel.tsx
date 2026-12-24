@@ -12,12 +12,9 @@ import {useServer} from "@/services/server/ServerContextProvider";
 import {getTimestampString} from "@/components/recording-info-panel/getTimestampString";
 import {RecordingCompleteDialog} from "@/components/recording-info-panel/RecordingCompleteDialog";
 import {RecordingPathModal} from "@/components/recording-info-panel/RecordingPathModal";
-import ButtonSm from "@/components/ui-components/ButtonSm";
-import TextSelector from "@/components/ui-components/TextSelector";
+import {ButtonSm, TextSelector} from '@skellycam/style';
 import { useTranslation } from "react-i18next";
-import { anyAdjusting } from "@/store/slices/cameras/exposure-row";
-import { selectCameras } from "@/store/slices/cameras/cameras-selectors";
-import { labelText } from "@/store/slices/cameras/camera-labels";
+import { anyAdjusting, labelText, selectCameras } from "@skellycam/cameras";
 import { takeErrorText } from "@/store/slices/recording/ended-take";
 
 interface RecordingOperation {
@@ -163,7 +160,7 @@ export const RecordingInfoPanel: React.FC = () => {
     <div className="main-side-actions flex flex-col gap-1 z-3">
         <div className="file-directory-group bg-middark br-2 p-1 flex flex-col gap-1 br-1 p-1 pb-2">
             <p className="text-nowrap text-left bg-md text-darkgray p-1">File directory</p>
-                <div className="button-sm-group gap-1 br-1 button items-center sm fit-content flex-inline text-left items-center text-black full-width" style={{pointerEvents: "none"}}>
+                <div className="recording-path-display button-sm-group gap-1 br-1 button items-center sm fit-content flex-inline text-left items-center text-black full-width">
                     <span className="icon icon-size-20 subfolder-icon" />
                     <p className="text-gray text-nowrap text md text-align-left flex flex-end">
                         {displayPath || "Set recording path"}
@@ -229,13 +226,13 @@ export const RecordingInfoPanel: React.FC = () => {
                     recordingStartTime={recordingStartTime}
                     disabled={(noCamerasConnected || adjusting) && !recordingInfo.isRecording}
                     tooltipText={recordingInfo.isRecording ? undefined : noCamerasConnected ? t('connectCamerasToRecord')
-                        : adjusting ? t('settingExposure') : undefined}
+                        : adjusting ? t('settingExposure', { ns: 'cameras' }) : undefined}
                     onClick={handleRecordButtonClick}
                 />
             </div>
             {startError && <p role="alert" className="text sm text-error">{labelText(startError, cameras)}</p>}
             {recordingInfo.endedTake && (
-                <p role="alert" className="text sm text-error" style={{ whiteSpace: 'normal' }}>
+                <p role="alert" className="text sm text-error text-wrap">
                     {t('takeEndedWithError', { error: takeErrorText(recordingInfo.endedTake, cameras) })}
                 </p>
             )}

@@ -1,6 +1,6 @@
 """The plan, the steps, the choice of the cameras and the caller rules of the auto focus step of certify
-(specs/certify.md 5.4.1, section 17): T-CERT-265 to T-CERT-270, T-CERT-278 to T-CERT-283, T-CERT-288 and
-T-CERT-299.
+(specs/certify.md 5.4.1, section 17): T-CERT-265 to T-CERT-270, T-CERT-278 to T-CERT-283, T-CERT-288,
+T-CERT-299 and T-CERT-394 to T-CERT-396.
 
 Each test uses fake sources (`skellycam/tests/capture/fake_source.py`) and the certify test seams only. No test opens
 a camera. A run gives the detection result and runs the session in a thread of the test process (`capture_app`:
@@ -22,12 +22,16 @@ import pytest
 
 from skellycam.tests.capture.capture_session import capture_app
 from skellycam.tests.capture.fake_source import FakeSourceFactory
-from skellycam.tests.certify.report_rules import assert_valid
+from skellycam.tests.certify.report_rules import camera_items, assert_valid
 from skellycam.tests.certify.test_certify import by_name, good, labels, paths, run_with
 
 RUN = importlib.import_module("skellycam.core.certify.run")
+SESSION_HOST = importlib.import_module("skellycam.core.certify.session_host")
+CHECK_ROWS = importlib.import_module("skellycam.core.certify.check_rows")
 SESSION = importlib.import_module("skellycam.core.certify.session")
+FOCUS = importlib.import_module("skellycam.core.certify.focus")
 CATALOG = importlib.import_module("skellycam.core.certify.catalog")
+IDENTITY = importlib.import_module("skellycam.core.camera.identity")
 FOCUS_ON = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 30))
 FOCUS_OFF = (("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, False, 30))
 AF, AUTOFOCUS = "auto-off:af", "control:autofocus"
@@ -38,7 +42,7 @@ RISK = ("The full run turns off the auto focus of each camera for a few seconds 
 
 @pytest.fixture(autouse=True)
 def media_foundation(monkeypatch):
-    monkeypatch.setattr(CATALOG, "system_backend", lambda: "media-foundation")
+    monkeypatch.setattr(IDENTITY, "system_backend", lambda: "media-foundation")
 
 
 def focus(**changes):
@@ -72,8 +76,8 @@ class Watch:
 
     def __init__(self, monkeypatch, manager=None):
         self.order, self.scans, self.facts, self.begins = [], [], [], []
-        done, begin, step_scan = SESSION.Session.done, SESSION.Session.begin, SESSION.Session.step_scan
-        well_formed = RUN._well_formed
+        done, begin, step_scan = SESSION.Session.done, SESSION.Session.begin, FOCUS.step_scan
+        well_formed = SESSION_HOST._well_formed
 
         def on_done(session, result):
             self.order.append(("done", result["name"]))
@@ -86,7 +90,7 @@ class Watch:
 
         def on_scan(session, unit, running):
             step_scan(session, unit, running)
-            self.scans.append((unit.label, session.status(unit).get("state"), session.focus_status(unit)))
+            self.scans.append((unit.label, session.status(unit).get("state"), FOCUS.focus_status(session, unit)))
 
         def on_event(event, rows):
             if isinstance(event, tuple) and len(event) == 2 and event[0] == "fact":
@@ -94,8 +98,8 @@ class Watch:
             return well_formed(event, rows)
         monkeypatch.setattr(SESSION.Session, "done", on_done)
         monkeypatch.setattr(SESSION.Session, "begin", on_begin)
-        monkeypatch.setattr(SESSION.Session, "step_scan", on_scan)
-        monkeypatch.setattr(RUN, "_well_formed", on_event)
+        monkeypatch.setattr(FOCUS, "step_scan", on_scan)
+        monkeypatch.setattr(SESSION_HOST, "_well_formed", on_event)
         if manager is not None:
             self.responses = []
             create = manager.create_or_update_camera_group
@@ -118,7 +122,8 @@ class Watch:
 
 
 def full_run(monkeypatch, tmp_path, scripts, devices=None, workers="thread", prepare=None):
-    with capture_app(monkeypatch, scripts, workers=workers) as app:
+    with capture_app(monkeypatch, scripts, workers=workers,
+                     warm_up_frames=20 if workers == "process" else None) as app:
         found = devices(app.factory.device_infos()) if devices else app.factory.device_infos()
         out = SimpleNamespace(labels=labels(found), ids=app.factory.camera_ids, app=app,
                               watch=Watch(monkeypatch, app.manager))
@@ -152,12 +157,12 @@ def test_t_cert_265_the_plan(monkeypatch, tmp_path, backend, level):
     """T-CERT-265: full on `media-foundation`: both focus checks for the first unit of each model only, after the take
     and clock rows and before `live-at-close`, the Kiyo Pro pair last; `total` counts them; `details.limits` and the
     risk sentence. Full on the OpenCV source of Linux and macOS, and quick: none of it."""
-    monkeypatch.setattr(CATALOG, "system_backend", lambda: backend)
+    monkeypatch.setattr(IDENTITY, "system_backend", lambda: backend)
     devices = plan_devices()
     options = {k: v for k, v in paths(tmp_path).items() if k != "recording_folder"}
     plan = RUN.plan(level, devices=devices, private_terms=(), **options)
     checks = plan["details"]["checks"]
-    kiyo, c922, second, c930e = [lab for lab, _ in CATALOG.camera_labels(devices, backend)]
+    kiyo, c922, second, c930e = [lab for lab, _, _ in IDENTITY.camera_units(devices, backend, ())]
     focus_rows = [n for n in checks if n.endswith(f":{AF}") or n.endswith(f":{AUTOFOCUS}")]
     if level == "quick" or backend != "media-foundation":
         assert focus_rows == [] and RISK not in plan["risks"] and "limits" not in plan["details"]
@@ -179,7 +184,7 @@ def test_t_cert_265_the_plan(monkeypatch, tmp_path, backend, level):
 def item_and_gate(out):
     model = out.labels[0].rsplit(".", 1)[0]
     gate = {n: (r["result"], r["reason"]) for n, r in out.checks.items() if n.startswith(f"{model}:gate")}
-    return [item["result"] for item in out.report["summary"]], gate
+    return [item["result"] for item in camera_items(out.report)], gate
 
 
 def without_step(out):
@@ -238,10 +243,10 @@ def test_t_cert_267_the_flag(monkeypatch, tmp_path, case, blurs, fault, flag):
 
 def test_t_cert_267_b_the_flag_at_the_ratio():
     """T-CERT-267 (b): B at exactly 0.8 of A, C equal to A, gives true (the rule of the flag, with no image)."""
-    assert SESSION.focus_read_true(1000.0, 800.0, 1000.0) is True
-    assert SESSION.focus_read_true(1000.0, 799.9, 1000.0) is False
-    assert SESSION.focus_read_true(1000.0, 900.0, 799.9) is None
-    assert SESSION.focus_read_true(1000.0, 900.0, None) is None
+    assert FOCUS.focus_read_true(1000.0, 800.0, 1000.0) is True
+    assert FOCUS.focus_read_true(1000.0, 799.9, 1000.0) is False
+    assert FOCUS.focus_read_true(1000.0, 900.0, 799.9) is None
+    assert FOCUS.focus_read_true(1000.0, 900.0, None) is None
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +329,7 @@ def test_t_cert_270_the_scene(monkeypatch, tmp_path, case, script, reason):
     `not-run` with the reason of the scene; `control:autofocus` holds `luma_mean` and `sharpness_auto` where step 1
     measured them; no focus set."""
     if case == "no-decode":
-        monkeypatch.setattr(SESSION, "gray_eighth", lambda payload: None)
+        monkeypatch.setattr(FOCUS, "gray_eighth", lambda payload: None)
     out = full_run(monkeypatch, tmp_path, [focus(**script)])
     label = out.labels[0]
     assert rows_of(out.report, label) == [("not-run", reason)] * 2
@@ -342,6 +347,7 @@ def test_t_cert_270_the_scene(monkeypatch, tmp_path, case, script, reason):
 # T-CERT-278 to T-CERT-282: the order, the cameras of the step, the value of the write
 # ---------------------------------------------------------------------------
 
+@pytest.mark.certify_slow
 def test_t_cert_278_one_camera_at_a_time_the_kiyo_pro_last(monkeypatch, tmp_path):
     """T-CERT-278: three models with focus auto on, the Kiyo Pro listed first: its focus sets come after the sets of
     each other camera; one camera at a time has focus off; no set while the step of another camera runs; no focus
@@ -393,7 +399,7 @@ def test_t_cert_279_cameras_that_failed_earlier(monkeypatch, tmp_path):
         out.logs_now = [out.app.factory.logs[cid] for cid in out.ids]
         out.logs_now[0].arm_hang()
         out.logs_now[1].arm()
-    status, step = SESSION.Session.status, SESSION.Session.focus_step
+    status, step = SESSION.Session.status, FOCUS.focus_step
 
     def slow_status(session, unit):
         found = status(session, unit)
@@ -405,7 +411,7 @@ def test_t_cert_279_cameras_that_failed_earlier(monkeypatch, tmp_path):
         session.in_step = True
         return await step(session)
     monkeypatch.setattr(SESSION.Session, "status", slow_status)
-    monkeypatch.setattr(SESSION.Session, "focus_step", in_step)
+    monkeypatch.setattr(FOCUS, "focus_step", in_step)
     slow = labels(FakeSourceFactory(scripts).device_infos())[3]
     out = full_run(monkeypatch, tmp_path, scripts, workers="process", prepare=until_taking(arm))
     hung, stalled, readback, slow = out.labels
@@ -452,7 +458,7 @@ def test_t_cert_281_the_value_of_the_write(monkeypatch, tmp_path):
     read after step 1. Case 2: the status gives 31 on a range with step 2: `focus_value` 32, the response has
     `control_value_clamped`, and `auto-off:af` `pass` with a read-back of 32."""
     def prepare(app, out):
-        measure = SESSION.Session.measure
+        measure = FOCUS.measure
         moved = []
 
         async def on_measure(session, unit):
@@ -460,7 +466,7 @@ def test_t_cert_281_the_value_of_the_write(monkeypatch, tmp_path):
                 moved.append(1)
                 app.factory.sources[out.ids[0]].drift(focus=34)
             return await measure(session, unit)
-        monkeypatch.setattr(SESSION.Session, "measure", on_measure)
+        monkeypatch.setattr(FOCUS, "measure", on_measure)
     scripts = [focus(),
                focus(controls=(("exposure", True, False, -6), ("gain", True, False, 0), ("focus", True, True, 31)),
                      control_ranges=(("focus", 0, 254, 2, 30, True),), product_id=7)]
@@ -499,14 +505,14 @@ def test_t_cert_282_step_5_after_a_read_back_that_stays_auto(monkeypatch, tmp_pa
 def test_t_cert_282_b_step_5_after_an_error_in_step_4(monkeypatch, tmp_path):
     """Safety property (b): an unexpected error in measure B, after the answered write: step 5 still sends
     `focus: "auto"` before the close, the caller gets `"on"`, and then the error ends the session [6NQA 7]."""
-    measure, calls = SESSION.Session.measure, []
+    measure, calls = FOCUS.measure, []
 
     async def failing(session, unit):
         calls.append(unit.label)
         if len(calls) == 2:  # measure A is call 1; measure B is call 2
             raise RuntimeError("an error in measure B")
         return await measure(session, unit)
-    monkeypatch.setattr(SESSION.Session, "measure", failing)
+    monkeypatch.setattr(FOCUS, "measure", failing)
 
     def prepare(app, out):
         close = app.manager.close_all_camera_groups
@@ -558,23 +564,25 @@ def test_t_cert_282_c_no_step_5_when_the_scan_after_the_write_raises(monkeypatch
     assert bool(focus_off) == (not out.watch.on(label))
 
 
+@pytest.mark.alone  # Q1584: each wait is just under its real limit
+@pytest.mark.certify_slow
 def test_t_cert_283_each_wait_just_under_its_limit(monkeypatch, tmp_path):
     """T-CERT-283: each frame wait and each apply just under its limit: the step ends within the sum of the limits
     plus 2 s, with no `timed-out`, and step 5 runs. The limits are scaled by 1/10 (0.5 s and 3.5 s) to keep the test
     short; the waits of 2.2 s and 1.1 s stay."""
-    monkeypatch.setattr(SESSION, "FOCUS_WAIT_S", 0.5)
-    monkeypatch.setattr(SESSION, "FOCUS_APPLY_LIMIT_S", 3.5)
+    monkeypatch.setattr(FOCUS, "FOCUS_WAIT_S", 0.5)
+    monkeypatch.setattr(FOCUS, "FOCUS_APPLY_LIMIT_S", 3.5)
     y, x = np.indices((60, 80))
     image = np.where((x // 4 + y // 4) % 2, 168, 88).astype(np.uint8)  # sharpness far above the floor
 
     async def slow_frames(session, unit, usable, most, limit_s=None):
         await asyncio.sleep(0.48)
         return [image] * usable
-    monkeypatch.setattr(SESSION.Session, "next_frames", slow_frames)
+    monkeypatch.setattr(FOCUS, "next_frames", slow_frames)
     times = {}
 
     def prepare(app, out):
-        create, focus_camera = app.manager.create_or_update_camera_group, SESSION.Session.focus_camera
+        create, focus_camera = app.manager.create_or_update_camera_group, FOCUS.focus_camera
 
         async def slow(configs, *args, **kwargs):
             if any(c.focus is not None for c in configs.values()):
@@ -588,9 +596,9 @@ def test_t_cert_283_each_wait_just_under_its_limit(monkeypatch, tmp_path):
                 return await focus_camera(session, unit, *names)
             finally:
                 times["end"] = time.monotonic()
-        monkeypatch.setattr(SESSION.Session, "focus_camera", timed)
+        monkeypatch.setattr(FOCUS, "focus_camera", timed)
     out = full_run(monkeypatch, tmp_path, [focus()], prepare=prepare)
-    limit = 5 * 0.5 + 2 * 3.5 + SESSION.FOCUS_READ_WAIT_S + SESSION.CONTROL_READ_S
+    limit = 5 * 0.5 + 2 * 3.5 + FOCUS.FOCUS_READ_WAIT_S + FOCUS.CONTROL_READ_S
     assert times["end"] - times["start"] <= limit + 2.0
     assert not [c for c in out.report["checks"] if c["reason"] == "timed-out"]
     assert out.watch.on(out.labels[0]) and rows_of(out.report, out.labels[0]) == [("pass", None)] * 2
@@ -601,8 +609,8 @@ def test_t_cert_283_the_deadline_grows_for_each_camera_of_the_step():
     deadline that passes in the window does not stop the run after `"on"`."""
     session = Scripted([("begin", "cam.0:auto-off:af"), ("wait", 0.6), ("fact", ("focus", ("cam.0", "on"))),
                         ("wait", 0.4), ("end", None)])
-    out = RUN._drive(session, {"cam.0:auto-off:af": None}, RUN._Progress(None, "full"), RUN._Stops(None, None),
-                     time.monotonic() + 0.3, "timed-out")
+    out = SESSION_HOST._drive(session, {"cam.0:auto-off:af": None}, RUN._Progress(None, "full"), RUN._Stops(None, None),
+                              time.monotonic() + 0.3, "timed-out")
     assert out.stop is None and session.acked == [True]
 
 
@@ -625,19 +633,19 @@ def test_t_cert_283_a_deadline_that_passes_just_before_the_begin():
     added time, and the time-out applies at once [6NQA 8]."""
     session = Scripted([("begin", "cam.0:auto-off:af"), ("wait", 1.0), ("end", None)])
     session.alive()
-    out = RUN._drive(session, {"cam.0:auto-off:af": None}, SlowProgress(0.4), RUN._Stops(None, None),
-                     time.monotonic() + 0.2, "timed-out")
+    out = SESSION_HOST._drive(session, {"cam.0:auto-off:af": None}, SlowProgress(0.4), RUN._Stops(None, None),
+                              time.monotonic() + 0.2, "timed-out")
     assert True not in session.acked and out.windows == set() and out.pending == []
     assert out.stop == "timed-out" and session.stops == ["grace"]
     rows = {"cam.0:auto-off:af": None}  # `_blame` does not blame the check that did not start [6NQA 9]
-    RUN._blame(rows, {}, out, [SimpleNamespace(label="cam.0", base=None)], None)
+    CHECK_ROWS._blame(rows, {}, out, [SimpleNamespace(label="cam.0", base=None)], None)
     assert out.current is None and rows["cam.0:auto-off:af"] is None  # `_fill` gives `not-run` `prior-check-failed`
 
 
 def test_t_cert_283_a_repeated_begin_adds_no_time(monkeypatch):
     """A second `begin` of the same `auto-off:af` does not grow the deadline again [6NQA 8]: with 0.5 s for each
     camera, the time-out comes 0.5 s after the first deadline, not 1 s after it."""
-    monkeypatch.setattr(RUN, "FOCUS_STEP_S", 0.5)
+    monkeypatch.setattr(SESSION_HOST, "FOCUS_STEP_S", 0.5)
     session, out = drive([("begin", "c:auto-off:af"), ("begin", "c:auto-off:af"), ("fact", ("focus", ("c", "on"))),
                           ("wait", 0.9), ("end", None)], limit=0.1)
     assert session.acked[:2] == [True, True]
@@ -693,8 +701,8 @@ def drive(script, cause=None, limit=None, rows=None):
     session.alive()
     stops = RUN._Stops(cause, None)
     names = rows or ["c:auto-off:af", "c:control:autofocus", "c:live-at-close", "d:auto-off:af"]
-    out = RUN._drive(session, {n: None for n in names}, RUN._Progress(None, "full"), stops,
-                     time.monotonic() + (limit or 60), "timed-out")
+    out = SESSION_HOST._drive(session, {n: None for n in names}, RUN._Progress(None, "full"), stops,
+                              time.monotonic() + (limit or 60), "timed-out")
     return session, out
 
 
@@ -704,9 +712,9 @@ def done(name):
 
 def test_t_cert_288_the_fact_is_well_formed():
     rows = {"x": None}
-    assert RUN._well_formed(("fact", ("focus", ("cam0", "on"))), rows)
+    assert SESSION_HOST._well_formed(("fact", ("focus", ("cam0", "on"))), rows)
     for item in (("cam0", "written"), ("cam0", "other"), "cam0"):
-        assert not RUN._well_formed(("fact", ("focus", item)), rows)
+        assert not SESSION_HOST._well_formed(("fact", ("focus", item)), rows)
 
 
 def test_t_cert_288_the_window_opens_before_the_answer_and_closes_at_on():
@@ -725,16 +733,28 @@ class Flag:
         return self.on
 
 
-def test_t_cert_288_a_cancel_in_a_window_with_no_refused_begin():
-    """In a window the stop stays `None`, a `done` row is kept, and the stop applies when the window is empty."""
+# alone, Q1584: the time-out case bounds the stop to 1 s of real time after "on"
+@pytest.mark.parametrize("cause", ["cancel", pytest.param("time-out", marks=pytest.mark.alone)])
+def test_t_cert_288_a_cause_in_a_window_with_no_refused_begin(monkeypatch, cause):
+    """In a window the stop stays `None` and a `done` row is kept. A time-out applies at `"on"`, when the window is
+    empty (5.4.1 item 4(a)), with `grace` (9.3.1 rule 10). A cancel stays held after `"on"` (9.3 [U CR29]): no stop
+    of the session, and the run stop is the cancel at the end."""
+    monkeypatch.setattr(SESSION_HOST, "FOCUS_STEP_S", 0.0)  # the time-out: the deadline passes in the window
     cancel = Flag()
-    session, out = drive([("begin", "c:auto-off:af"), ("until", lambda: cancel.on), ("wait", 0.5),
-                          done("c:auto-off:af"), ("wait", 0.5), ("fact", ("focus", ("c", "on"))), ("wait", 2.0),
-                          ("end", None)], cause=_SetAfter(cancel, 0.2))
-    assert out.stop == "cancelled" and session.stops[0] == "kill"
-    assert out.windows == set()
+    script = [("begin", "c:auto-off:af"), ("until", lambda: cancel.on), ("wait", 0.5), done("c:auto-off:af"),
+              ("wait", 0.5), ("fact", ("focus", ("c", "on"))), ("wait", 2.0), ("end", None)]
+    if cause == "cancel":
+        session, out = drive(script, cause=_SetAfter(cancel, 0.2))
+    else:
+        session, out = drive([("begin", "c:auto-off:af"), ("wait", 0.8)] + script[2:], limit=0.3)
     on_at = next(t for event, t in session.put_at if event == ("fact", ("focus", ("c", "on"))))
-    assert session.stop_at[0] > on_at  # the kill waits for "on"
+    assert out.windows == set() and not out.refused
+    assert out.current == "c:auto-off:af" and "c:auto-off:af" not in out.pending  # the done row was kept
+    if cause == "cancel":
+        assert out.stop == "cancelled" and session.stops == []
+    else:
+        assert out.stop == "timed-out" and session.stops == ["grace"]
+        assert on_at < session.stop_at[0] < on_at + 1.0  # the stop waits for "on", and comes at it
 
 
 class _SetAfter:
@@ -770,10 +790,10 @@ def rows_ok(out):
 
 
 def test_t_cert_288_the_limit_applies_the_held_stop(monkeypatch):
-    monkeypatch.setattr(RUN, "FOCUS_RESTORE_LIMIT_S", 0.5)
+    monkeypatch.setattr(SESSION_HOST, "FOCUS_RESTORE_LIMIT_S", 0.5)
     cancel = Flag()
     session, out = drive([("begin", "c:auto-off:af"), ("wait", 3.0), ("end", None)], cause=_SetAfter(cancel, 0.1))
-    assert out.stop == "cancelled" and session.stops and session.stops[0] == "kill"
+    assert out.stop == "cancelled" and session.stops and session.stops[0] == "grace"  # 9.3.1 rule 10: the fallback
     assert out.windows == {"c"}
 
 
@@ -783,13 +803,136 @@ def test_t_cert_288_running():
     units = [SimpleNamespace(label="c"), SimpleNamespace(label="d"), SimpleNamespace(label="e")]
 
     def driven(**values):
-        base = RUN._Driven(None, None, None, {}, [])
+        base = SESSION_HOST._Driven(None, None, None, {}, [])
         for key, value in values.items():
             setattr(base, key, value)
         return base
-    assert RUN._running(driven(windows={"c"}), units, ["c", "d"]) == {"c"}
-    assert RUN._running(driven(windows={"c"}, refused=True), units, ["c", "d"]) == {"c", "d"}
-    assert RUN._running(driven(refused=True, closing=True), units, ["c", "d"]) == {"c", "d"}
-    assert RUN._running(driven(closing=True, pending=["e:live-at-close"], windows={"c"}), units, ["c", "d", "e"]) == {
-        "c", "e"}
-    assert RUN._running(driven(refused=True, windows={"c"}, clean=True), units, ["c", "d"]) == set()
+    assert CHECK_ROWS._running(driven(windows={"c"}), units, ["c", "d"]) == {"c"}
+    assert CHECK_ROWS._running(driven(windows={"c"}, refused=True), units, ["c", "d"]) == {"c", "d"}
+    assert CHECK_ROWS._running(driven(refused=True, closing=True), units, ["c", "d"]) == {"c", "d"}
+    assert CHECK_ROWS._running(driven(closing=True, pending=["e:live-at-close"], windows={"c"}), units,
+                               ["c", "d", "e"]) == {"c", "e"}
+    assert CHECK_ROWS._running(driven(refused=True, windows={"c"}, clean=True), units, ["c", "d"]) == set()
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-406: a cancel or an abandon outside a window waits for the next check (9.3 [U CR29], ADR-BE76)
+# ---------------------------------------------------------------------------
+
+def _outside(cause, flag, delay=None, progress=None, script=None, rows=("c:opens", "c:rate", "c:live-at-close")):
+    """`_drive` with a scripted session that sends `begin("c:opens")`, its row, then (after the cause) the next
+    `begin`, `closing` and a clean `end`. The cause is a cancel or an abandon: `flag`, which turns on `delay` seconds
+    after the first read when `delay` is given."""
+    session = Scripted(script or [("begin", "c:opens"), done("c:opens"), ("until", lambda: flag.on), ("wait", 0.5),
+                                  ("begin", "c:rate"), ("wait", 0.3), ("fact", ("closing", None)), ("wait", 0.3),
+                                  ("end", None)])
+    session.alive()
+    trigger = flag if delay is None else _SetAfter(flag, delay)
+    stops = RUN._Stops(trigger, None) if cause == "cancel" else RUN._Stops(None, trigger)
+    out = SESSION_HOST._drive(session, {n: None for n in rows}, RUN._Progress(progress, "full"), stops,
+                              time.monotonic() + 60, "timed-out")
+    return session, out
+
+
+@pytest.mark.parametrize("cause", ["cancel", "abandon"])
+def test_t_cert_406_a_stop_outside_a_window_waits_for_the_next_begin(cause):
+    """(a) The cause comes between two checks: no stop of the session, the next `begin` gets `False` and is not in
+    `pending`, `refused` stays false (5.4.1 item 5: only a refusal in a window counts), and the run stop is the cause
+    at the clean end."""
+    flag, steps = Flag(), []
+    session, out = _outside(cause, flag, delay=0.2,
+                            progress=lambda message: steps.append((message.get("step") or {}).get("name")))
+    assert session.acked == [True, False] and session.stops == []
+    assert "c:rate" not in steps  # a held stop: the refused check is not named (no progress message)
+    assert out.refused is False and out.pending == [] and out.current == "c:opens"
+    assert out.stop == ("cancelled" if cause == "cancel" else "abandoned") and out.clean
+
+
+def test_t_cert_406_a_cancel_in_the_progress_call_of_a_begin():
+    """(b) The cancel comes in the progress call of the next `begin`: that `begin` gets `False`, `current` stays, no
+    stop of the session, and `refused` stays false."""
+    flag = Flag()
+
+    def progress(message):
+        if (message.get("step") or {}).get("name") == "c:rate":
+            flag.on = True
+    session, out = _outside("cancel", flag, progress=progress,
+                            script=[("begin", "c:opens"), done("c:opens"), ("begin", "c:rate"), ("wait", 0.5),
+                                    ("fact", ("closing", None)), ("wait", 0.3), ("end", None)])
+    assert session.acked == [True, False] and session.stops == []
+    assert out.refused is False and out.current == "c:opens" and out.pending == []
+    assert out.stop == "cancelled" and out.clean
+
+
+@pytest.mark.alone  # Q1584: a stop within 0.5 s of real time
+@pytest.mark.parametrize("budget", [None, "over-budget"])
+def test_t_cert_406_a_passed_deadline_ends_the_hold(budget):
+    """(c) M4: a cancel when the deadline has passed is not held: the stop is the cancel (a cancel wins over the end
+    of the budget), at once, with `grace`; the next `begin` gets no `True`."""
+    flag = Flag()
+    flag.on = True
+    session = Scripted([("wait", 1.0), ("begin", "c:rate"), ("wait", 0.3), ("end", None)])
+    session.alive()
+    t0 = time.monotonic()
+    out = SESSION_HOST._drive(session, {"c:opens": None, "c:rate": None}, RUN._Progress(None, "quick"),
+                              RUN._Stops(flag, None), t0 - 1.0, budget or "timed-out")
+    assert out.stop == "cancelled" and session.stops == ["grace"] and session.stop_at[0] - t0 < 0.5
+    assert True not in session.acked
+
+
+@pytest.mark.alone  # Q1584: a stop 0.5 s to 1.5 s of real time after the begin
+def test_t_cert_406_the_limit_applies_a_hold_outside_a_window(monkeypatch):
+    """(d) The session sends no `begin` and no `closing` after the cause: the hold ends at `FOCUS_RESTORE_LIMIT_S`
+    from the cause with `grace` (9.3.1 rule 10), and `refused` stays false."""
+    monkeypatch.setattr(SESSION_HOST, "FOCUS_RESTORE_LIMIT_S", 0.5)
+    flag = Flag()
+    session, out = _outside("cancel", flag, delay=0.1,
+                            script=[("begin", "c:opens"), done("c:opens"), ("wait", 2.5), ("end", None)])
+    (_, opens_at), *_ = session.put_at
+    assert out.stop == "cancelled" and session.stops == ["grace"]
+    assert 0.5 <= session.stop_at[0] - opens_at < 1.5 and out.refused is False
+
+
+# ---------------------------------------------------------------------------
+# T-CERT-394 to T-CERT-396: the held stops of `_drive` at the end of a quick budget, a crash and bad output
+# ---------------------------------------------------------------------------
+
+def test_t_cert_394_a_quick_budget_that_ends_in_the_close_waits_then_kills():
+    """T-CERT-394, 9.3 (the close of the group is never cut): the budget of quick ends after `closing`: the caller
+    kills nothing before the close limit, it kills at the limit (a quick stop is never `grace`), and the stop stays
+    `over-budget`."""
+    session = Scripted([("fact", ("closing", None)), ("wait", 4.0), ("end", None)])
+    session.alive()
+    out = SESSION_HOST._drive(session, {"c:live-at-close": None}, RUN._Progress(None, "quick"), RUN._Stops(None, None),
+                              time.monotonic() + 0.5, "over-budget", close_limit_s=1.5)
+    (_, closing_at), (_, end_at) = session.put_at
+    assert out.closing and out.stop == "over-budget"
+    assert session.stops == ["kill"], "no kill at the close limit"
+    assert session.stop_at[0] >= closing_at + 1.5, "the kill came before the close limit"
+    assert session.stop_at[0] < end_at
+
+
+@pytest.mark.parametrize("hold", ["window", "close"])
+def test_t_cert_395_a_crash_wins_over_a_held_stop(hold):
+    """T-CERT-395, 9.3 and 5.4.1 the caller item 6: the session ends with an error while the caller holds a cancel
+    (in a window of the auto focus step, or after `closing`): the stop is `crashed` with the class name of the error,
+    not the held cancel, and the caller sent no kill."""
+    start = ("begin", "c:auto-off:af") if hold == "window" else ("fact", ("closing", None))
+    cancel = Flag()
+    session, out = drive([start, ("until", lambda: cancel.on), ("wait", 0.5), ("end", "RuntimeError")],
+                         cause=_SetAfter(cancel, 0.1))
+    assert (out.stop, out.error) == ("crashed", "RuntimeError"), "the held stop won over the crash"
+    assert session.stops == []
+
+
+def test_t_cert_396_bad_output_in_a_window_stops_with_grace_at_once():
+    """T-CERT-396, 5.4.1 the caller item 8: output that is not a result in a window (a `focus` fact with an item that
+    is not `"on"`) ends `_drive` at once with a `grace` stop and `bad-output`, before the session ends. The label
+    stays in `windows`, which gives the notice `camera-focus-off` (`_run`), and `running` holds it, so phase G does
+    not open the camera."""
+    session, out = drive([("begin", "c:auto-off:af"), ("wait", 0.3), ("fact", ("focus", ("c", "written"))),
+                          ("wait", 3.0), ("end", None)])
+    assert out.stop == "bad-output" and session.stops == ["grace"], "no grace stop at the bad output"
+    assert len(session.put_at) == 2, "the stop waited for the end of the session"
+    assert out.windows == {"c"}, "the label left `windows`"
+    assert CHECK_ROWS._running(out, [SimpleNamespace(label="c"), SimpleNamespace(label="d")], []) == {"c"}

@@ -233,6 +233,9 @@ proven calls of the prototype [D7]. The layout [agent 1]:
 |---|---|
 | `skellycam/core/camera/capture/source.py` | `CaptureSource` protocol, `CapturedFrame`, `OpenedMode`, `ControlState`, `CaptureFailure` (section 4). No `comtypes` import. |
 | `skellycam/core/camera/capture/camera_loop.py` | The shared loop. It replaces `opencv/opencv_camera_loop.py`. Note, 2026-11-20: the old loop, its worker method and its own helpers are deleted ([ADR-037V](../decisions/entries/037V-completion-of-w8-the-phase-2-loop-and-its-tests.md)). |
+| `skellycam/core/camera/capture/take_sink.py` | `TakeSink`: the camera writer of a take for the loop (recorder.md section 10): the start, each frame and placeholder, the end with the last frame of the take, and `start_take_writer` ([ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)). |
+| `skellycam/core/camera/capture/controls.py` | The pure rules of focus and gain (11.5): `grid_value`, `far`, `clamped`, the log texts and `kept_focus_gain` ([ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)). |
+| `skellycam/core/camera/capture/loop_timings.py` | `LoopTimings`: the timing sets of the other writer instances of a camera process, the window reader and the window state ([`capture-timings.md`](capture-timings.md) 5.1, [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)). |
 | `skellycam/core/camera/capture/exposure_search.py` | The exposure search of [`camera-requests.md`](camera-requests.md) 1.3: the values, the choice, the flag `add_light`. Pure functions, with the frame feed of the loop. |
 | `skellycam/core/camera/capture/bounded.py` | The generic bounded call of 6.6, with no COM and with a limit argument ([`unix-capture.md`](unix-capture.md) 4.1). |
 | `skellycam/core/camera/capture/failure_codes.py` | The failure codes and their default by stage ([`unix-capture.md`](unix-capture.md) 4.1, 4.6.3). Pure. |
@@ -269,6 +272,18 @@ A source has four calls [D6]:
 The source also has `replaced_count` (an int): the frames that a newer frame replaced since the open
 [D26, D27]. The loop reads it at the first frame that the camera takes in the gate, and it reports
 the difference from then on (5.2) [agent 49].
+
+Each source states each member that the loop reads ([ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)): `name` (the status `source` and
+`device.backend` of a take, [`recorder.md`](recorder.md)), `searches` ([`camera-requests.md`](camera-requests.md) 1.7),
+`takes_focus_gain` (11.5.1), `counts_delivered_frames` (10.6), `timing_steps` (`()` for none,
+[`capture-timings.md`](capture-timings.md) 5.4), `retrieve_ns` (`None` until a frame gives it, 5.4),
+`exposure_range()`, `control_ranges()` (11.5.1) and `diagnostics()`. The loop reads each with no default.
+`CameraLoop._new_source` checks the members after the factory and before each driver call: a source that lacks one
+fails at the stage `open`, with no open, no control set and no close.
+No product function takes `CaptureSource` as a type annotation, and the Protocol is not runtime-checkable. Reason:
+beartype refuses at import the hint of a Protocol that is not runtime-checkable, and with `@runtime_checkable` it calls
+`isinstance`, which reads each property, at each call
+([ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md) item 3).
 
 `request` holds the requested width, height, rate (a value of -1 or 0 means "auto" [D16]), the
 format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 6.2).
@@ -308,7 +323,7 @@ the cameras.
 | Thread | Rule |
 |---|---|
 | Media Foundation callback thread (a work-queue thread of Media Foundation) | `OnReadSample` takes `arrival_ns` first. It copies the buffer into one `bytes` object, puts the frame in the waiting place, and issues the next `ReadSample` [proto mf.py `ReaderCallback`]. It does no file I/O, no logging per frame, no decode and no wait other than the waiting-place lock. It never raises into Media Foundation. |
-| Waiting place | One place per source, at most one frame. A new frame replaces a waiting frame, and the replaced frame counts in `replaced_count` [D26]. When the replaced frame carried a discontinuity, the frame that replaces it carries it too. Thus the next taken frame has the flag [D34] [agent 46]. A source error puts an error marker in the place. The marker wakes the loop at once, and `read_frame` raises `CaptureFailure` [agent 50]. When a frame waits, the marker waits behind it: `read_frame` gives the frame, and the next call raises at once. The marker never replaces a frame [agent 66]. The source uses the rules of `WaitingPlace` of the ring package (`skellycam/core/ipc/frame_ring/decode.py`), with these two additions [agent 4]. The put never waits longer than the time to take the lock [ring 8.3]. |
+| Waiting place | One place per source, at most one frame. A new frame replaces a waiting frame, and the replaced frame counts in `replaced_count` [D26]. When the replaced frame carried a discontinuity, the frame that replaces it carries it too. Thus the next taken frame has the flag [D34] [agent 46]. A source error puts an error marker in the place. The marker wakes the loop at once, and `read_frame` raises `CaptureFailure` [agent 50]. When a frame waits, the marker waits behind it: `read_frame` gives the frame, and the next call raises at once. The marker never replaces a frame [agent 66]. The source uses the rules of `WaitingPlace` of the decode stage (`skellycam/core/camera/capture/decode.py`), with these two additions [agent 4]. The put never waits longer than the time to take the lock [ring 8.3]. |
 | Camera loop thread | Waits only in `read_frame`, on the condition of the waiting place, with a timeout [ring 8.10]. It never polls in a loop without a block or a sleep of at least 1 ms. After the start-up, it never calls `set_controls` [U16]. |
 | Control thread | One thread for each camera process [U16]. From the end of the start-up, it reads the controls one time per second with `set_controls({})` (11.4), also during a take (21.6, Q811; it pauses during a take only for a camera model that certify shows it harms), and it applies each live control change (11.2). It sleeps between the reads, with no spin [ring 8.10]. It never waits on the gate. A hung control call blocks only this thread; the loop thread keeps taking frames until the camera process ends (6.6). During an exposure search, it does each set of the search, and it holds its read each second ([`camera-requests.md`](camera-requests.md) 1.3). |
 | Bounded-call workers | One short-lived thread per bounded call [proto bounded.py]. Each joins the multithreaded apartment (MTA) first [agent 43]. |
@@ -563,6 +578,14 @@ The camera is never opened by its index [D12].
 - Other cameras are not touched [D10].
 - A bounded call keeps its own COM reference. Thus a hung call never uses an object that the caller
   released [proto mf.py `ref`].
+- The log of a bounded call (`capture/bounded.py`): a hang writes an ERROR line, a call that raises writes a WARNING line
+  with its time, and a call that returns writes a DEBUG line with its time. One exception: the control read of each
+  second of 11.4 (`set_controls({})` of the control thread after its wait of 1 s) that returns in less than 100 ms
+  writes no line. The control thread makes that read inside `bounded.quiet_below(100)`, a flag of its own thread, so
+  the rule holds for each source that makes its control calls through `bounded.call`. A read of 100 ms or more keeps
+  its line. So does each one-off step, however quick: the open, the mode set, a control set of the start-up, a live
+  change of the user, the close with its control call. The read of each second gave 2951 of 6172 log
+  lines in 19 minutes of a live test [U Q1707] ([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)).
 
 ### 6.7 Errors: in use, device removed, stall
 
@@ -870,17 +893,20 @@ Rules of this spec:
    runs on [U Q1064] [13D4 8].
 9. Off Windows, `start` registers nothing, loads nothing, writes no WARNING line and returns false [13D4 9].
 10. A camera that is open and is unplugged: the server does nothing more than for an arrival. The camera
-    process finds the removal itself (6.7, "device removed"; 9.5, the stall watch) and goes `dead`. The UI
-    rescan then closes it, as a Detect does (Q1079 of
+    process finds the removal itself (6.7, "device removed"; 9.5, the stall watch) and goes `dead`. Changed on
+    2026-12-16: the UI rescan keeps a ticked camera of the group and closes it no more; the server keeps it `dead`
+    in the group until an unselect or a retry ([`camera-requests.md`](camera-requests.md) 1.8, the reopen after
+    an unplug) [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). Before, the rescan closed it (Q1079 of
     [ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)) [13D4 10].
 11. A camera that is plugged in again is the camera of its link (7.2): the same link gives the same
     `camera_id`. The link holds the device instance ID. A USB device with a serial number keeps one instance
     ID on each port; with no serial number, the PnP manager adds information about the parent, so the ID
     depends on the port (`IRP_MN_QUERY_ID`, below) [13D4 11] [NV on the test cameras]. A `dead` camera that is
-    plugged in again with the same link is the case of 8.3: its row went at the rescan that closed it, so it
-    comes back as a new row, unticked while cameras are open; a tick does not open it while the group lives,
-    because the group holds it in `removed_failed` (the answer names it in `camera_not_retried`); only "Update
-    Cameras" (`retry_camera_ids`) opens it [U Q1078]; after Close All and Connect it is a plain new open (11.3,
+    plugged in again with the same link while its row is still ticked opens again by one "Update Cameras" of the
+    UI (`retry_camera_ids`) [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md). A `dead` camera that the user unticked first is the case of 8.3: its
+    row went at a later detection, so it
+    comes back as a new row, unticked while cameras are open. A tick opens it, because its device left and came
+    back since its last open attempt: the server adds it to the retry list (8.3) [U Q1711] [ADR-7JZK](../decisions/entries/7JZK-decision-of-the-user-on-the-tick-after-a-replug-q1711.md). After Close All and Connect it is a plain new open (11.3,
     [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)) (T-CAP-183, T-REQ-145).
 12. One detection at a time: the endpoint takes `detect_lock` of the manager for each detection. A
     `new_only` request that finds `detected_changes` equal to `device_changes` (another client started a
@@ -914,8 +940,11 @@ Rules of this spec:
     camera with no such modes is listed with `modes_read` false and `needs_detect` true. Its modes are read only
     by a Detect or by "Update Cameras", and never while it is in `hung_camera_ids` (items 17, 19). The
     detection of an apply request uses the same hold (item 19) [U Q1158]. Thus a wedged Kiyo Pro that drops off
-    USB and comes back (its row and its stored modes went at the rescan that closed it) is not activated with no
-    action of the user [13D4 13]. Items 16 to 19 keep this sentence true for a camera whose mode read hung: a
+    USB and comes back is not activated with no action of the user [13D4 13]. A held camera with read modes that a
+    detection no longer lists keeps its stored row in `absent_held` of the manager while it is held, and each later
+    detection takes that row into its `known` (item 6). Thus a `dead` camera that is unplugged and plugged in again on
+    the same USB link gets its stored modes by a copy, with no `needs_detect` and no activation (the retest of
+    2026-12-16, T-CAP-344) [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md). Items 16 to 19 keep this sentence true for a camera whose mode read hung: a
     replug or a drop-off by itself only moves it into the hold of this item, and only an act of the user (a
     Detect or a tick) reads it [U Q1161].
 14. A new camera whose mode read fails in a `new_only` rescan: the same request reads it one more time after
@@ -931,7 +960,9 @@ Rules of this spec:
     passed its limit, the child gave no answer and was ended, or it crashed), the camera that the child was
     reading goes into `hung_camera_ids` of the manager. It stays there until a replug (item 18) or the end of the
     server process. The child names the link in its `alive` message before each mode read. An ordinary read
-    error is not a hang [13D4 19].
+    error is not a hang [13D4 19]. Only a certify run gives `progress` to the detection: it gets that link and the
+    child, so that the run can kill the child at its end (certify.md 2.4 [U Q1621]). A `kill` flag that the run sets
+    before the start of the child kills the child at its start.
     The same request then runs one more pass, with that camera in the hold, and answers HTTP 200, so the other
     cameras that came at the same moment are in the list at once [U Q1155]. The same rule applies to a first hang
     in a Detect (item 17) [U Q1163] and in the detection of an apply request (item 19) [K9S3 4]. The order in one
@@ -957,11 +988,15 @@ Rules of this spec:
     Open cameras: no detection reads a camera that is open [U Q1165]. The rest of this paragraph is the choice of
     the lane [31CX 6]. An open camera is a camera of a
     group whose status is not `failed` or `dead` (also one that starts), or a camera of `opening_camera_ids` of the
-    manager. A `failed` or `dead` camera of a group is not open: a Detect of the user reads it (item 13). The Detect
+    manager. A `failed` or `dead` camera of a group whose camera process or thread ended is not open: a Detect of the
+    user reads it (item 13). The Detect
     of the user passes the stored rows of the open cameras as `known` (no `known` when no camera is open), so the
     row of an open camera after a Detect is its stored row. An open camera with no stored modes is not read: its row
     has `modes_read` false and `needs_detect` false, because a Detect cannot read it while it is open; close it
-    first. The rescan, the automatic Detect and the detection of an apply request hold each camera of a group
+    first. A camera that still has a live camera process or thread is also open [U Q1614] [ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md): an
+    unselected camera whose process outlived its join, a `failed` or `dead` camera whose process still runs, and a
+    camera whose old process a restart could not end (8.3). That process can still hold the device. The camera stays
+    open until the process ends (T-CAP-335 to T-CAP-337). The rescan, the automatic Detect and the detection of an apply request hold each camera of a group
     already (items 13, 19). The hold of a pass is the state at the start of the pass: a camera that closes during
     the pass keeps its stored row in that pass, and the next detection reads it. An apply request (each camera
     change: a tick, an untick, an exposure, a mode) takes `detect_lock` also when it needs no detection, so it
@@ -1015,8 +1050,9 @@ Rules of this spec:
       when `retry_camera_ids` names it: an open activates the source and reads its native types (6.3), which
       is a mode read [U Q1160]. This includes a camera that hung in the detection of the same request. The
       camera stays closed with no process. The answer has a warning item of the kind `camera_hung` with the text
-      "Camera <id> stopped responding when its modes were read: it stays closed. Unplug it and plug it in again,
-      or restart SkellyCam." [K9S3 5]. The other cameras of the request open as usual. A request with no group
+      "Camera <id> stopped responding: it stays closed. Unplug it and plug it in again, or restart the app."
+      [K9S3 5] [U Q1617]. A camera also goes into `hung_camera_ids` through `hold_hung` after a check of certify
+      (host-api.md 6b, [ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)). The other cameras of the request open as usual. A request with no group
       that selects only hung cameras selects no camera: HTTP 422 (8.3) [K9S3 5]. No detection reads an open camera
       (item 17) [U Q1165], so an open camera never becomes hung. One path puts a camera in `hung_camera_ids` and in
       the configs of a group: a `failed` camera of a group that hangs in a Detect of the user. The request removes
@@ -1031,10 +1067,11 @@ Rules of this spec:
       [31CX 4]: the 409 checks come before the 422 content checks, `adopt_search_results` does not run for a
       request refused here, and the check of `closes` covers an existing group too. A record
       start refuses while `request_runs` is set (`_start_recording`), so no take can start while the request
-      waits. With no group, `creating` is set before the wait, as today, and no take can run. The request puts
-      the group (or the manager, for `creating`) into `flagged` in the same step that sets the flag, with no
-      `await` between them. Thus the `finally` of `create_or_update_camera_group` clears the flag on each exit:
-      a cancelled wait, a refusal, and an HTTP 500 after a second hang. A request refused here gets HTTP 409 with the text
+      waits. With no group, `creating` is set before the wait, as today, and no take can run. After its 409
+      check, the request sets the flag and registers its clear on the `ExitStack` `flags` in the same step, with
+      no `await` and no call that can raise between them. Thus the `ExitStack` of `create_or_update_camera_group`
+      clears the flag on each exit: a cancelled wait, a refusal, and an HTTP 500 after a second hang. A request
+      that this check refuses registers no clear, so it does not clear the flag of the request that runs. A request refused here gets HTTP 409 with the text
       "A recording runs or starts: no change is possible" (D36) and runs no detection. The content checks of 8.3
       (HTTP 422) stay after the detection, because they need its data.
     - A close while the request waits for the lock [K9S3 6]: the request records `closes` before it waits, for a
@@ -1131,6 +1168,9 @@ Evidence notes (read on learn.microsoft.com on 2026-12-02):
 | `waiting`, `adjusting`, `checking`, `too_slow`, `ready`, `recording` | a bounded call times out (a hang) | `dead`, stage `streaming`; the process ends hard (6.6) [agent 60]; a hung control call is on the control thread, so the loop does not stop before the hard end [U16] |
 | `starting`, `waiting`, `adjusting`, `failed`, `checking`, `too_slow`, `ready`, `dead` | unselect | removed from the group; an open camera is closed [D23] [agent 24] |
 
+In a start-up that does not fail, a camera goes from `starting` to `waiting` with no other state between them, also
+in a reopen during a check (10.2) [ADR-9K4F](../decisions/entries/9K4F-a-reopen-ends-the-rate-check.md).
+
 skellycam never moves a camera from `failed` or `dead` to `starting` by itself [D23]. A failed camera
 records its diagnostics, is marked, and is never revived (Kiyo Pro wedge rule) [D23].
 
@@ -1177,12 +1217,24 @@ A camera that dies while no recording runs is treated as a `failed` camera [U6].
   when it was unselected comes back to the group in that state, with its failure and no new process,
   when a request selects it again without it in `retry_camera_ids`. The answer names it as a camera left
   alone (`camera_failures` and `camera_not_retried`). Thus an unselect and a select never reopen a
-  wedged camera (8.2) [U Q1078] ([ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)). A camera that was never in the group joins through a spare place (11.3).
+  wedged camera (8.2) [U Q1078]. The one exception: the server adds to `retry_camera_ids` each camera that the
+  request selects, that is not in the running group, and that is a camera whose device left and came back since the last open attempt of the camera: a detection that completed did not list its device, or a device notice named its removal, and a later detection lists it again (`replugged_ids`, `camera-requests.md` 1.8)
+  [U Q1711] ([ADR-0YV1](../decisions/entries/0YV1-decisions-of-the-user-on-the-tick-to-open-choices.md)). A camera that was never in the group joins through a spare place (11.3).
 - For a camera in `ready`, `checking` or `too_slow`, a changed config is a live change or a reopen of
   that camera (11.2) [D31].
 - "Unselect" is `use_this_camera: false` for the camera in a request to `/camera/group/apply`. The
   group closes the camera and removes it from the gate and from the record check [agent 24]. A later
   request that selects it again starts it again [agent 87].
+  The unselect counts the camera as `failed` or `dead` at its unselect (the exception above) also when, after the
+  join of its process, its failure blocks (11.3) or its process still runs. It stores `dead` then. "Apply again"
+  never starts a second camera process while the old process of that camera still runs after its kill: the camera
+  becomes `failed` with the code `previous-process-alive` and stage `open` (as [`unix-capture.md`](unix-capture.md)
+  A-13). Its `later_failure` is `not-killed`, stage `close`, which blocks (11.3): the camera stays listed as wedged,
+  also when its first failure blocked and when the old process ends before the next close. The close of the group
+  reports the old process.
+  The old process is then no longer the process of the camera. Each later "apply again" of that camera is refused in
+  the same way while the old process runs
+  ([ADR-GN2W](../decisions/entries/GN2W-choices-of-the-memory-of-failed-cameras.md), proposed).
 - The main process first checks a request as a whole: the config values, the one-rate rule (7.5) and
   the states of this table. A camera of the group that the request does not name counts with its
   current config [agent 87]. A refused request gets 422 or 409 by the rule above. It changes
@@ -1247,7 +1299,8 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
 
 ### 9.1 Order [D20]
 
-1. Open (6.2).
+1. Open (6.2). The loop reads its stop flags and the heartbeat just before the open. After a stop it opens no camera
+   ([`certify.md`](certify.md) 9.3.2 rule 4).
 2. Choose the mode (6.3).
 3. Start the stream (6.4).
 4. Wait for the first frame (6.4).
@@ -1388,6 +1441,12 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 - On a source that does not count delivered frames (the OpenCV source), the check gives no verdict. It
   measures and logs the rate, and the camera goes to `ready` (10.6).
 - A new change while a check runs starts a new check [agent 27].
+- A reopen (a change of resolution, rate or format) ends the check. Each open clears the check of the open before it,
+  also a check that has no window yet. It also drops the result of a live change that the loop did not read yet, so
+  that this result starts no check. Thus no check counts frames of two opens, and no old deadline ends a read of the
+  warm-up. The checks of the new open judge the camera: the start-up check of 10.1 for a camera in `MANUAL`, and for
+  a camera in `AUTO` the exposure search of [`camera-requests.md`](camera-requests.md) 1.3b with the check of this
+  section after it [ADR-9K4F](../decisions/entries/9K4F-a-reopen-ends-the-rate-check.md).
 - A change can lower the frame rate for a moment while the camera adjusts [D31]. A frame that a camera
   drops after a change is normal, with no warning [D34]. It shows only in the `DISCONTINUITY` flag
   (4.2). `source_frame_number` counts delivered samples, so it has no gap for such a frame.
@@ -1456,8 +1515,8 @@ Q1044, Q1046).
   gate, the camera at 30.00 fps read 29.1 to 29.2 fps, and the camera at 29.2 fps read 28.6 fps; with a push
   source both read their own rate ([ADR-XJB0](../decisions/entries/XJB0-choices-of-the-slow-flag-lane.md)).
 - A source tells the loop which kind it is by the class attribute `counts_delivered_frames`:
-  `MediaFoundationSource` and the fake push source have `True`; `OpenCVSource` has `False`. A source with no
-  such attribute counts as `True`.
+  `MediaFoundationSource` and the fake push source have `True`; `OpenCVSource` has `False`. Each source states it:
+  a source with no such attribute fails its open (4.1, [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)).
 - On a source with `counts_delivered_frames` false, the loop gives no rate verdict after the start-up:
   - The check of 10.2 measures its window as before. It logs the line `Camera <id>: the rate check measures
     <rate> fps at <mode rate> fps; no rate verdict on this source`, sets `measured_fps` in the status, and the
@@ -1540,7 +1599,7 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
 - If a control is still in an auto mode when a recording starts, the recording starts, and the auto
   mode stays on [D37].
 - Step 3c ([ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): the
-  check of `CameraGroup._start_recording` (`camera_group.py`) covers exposure only today. It changes to exposure,
+  check of `GroupTake._start_recording` (`group_take.py`) covers exposure only today. It changes to exposure,
   gain and focus, with the texts `Camera a1b2: focus is in auto mode at the start of the recording` and `Camera
   a1b2: gain is in auto mode at the start of the recording`. It leaves out focus and gain of a camera whose status
   gives them `settable: false` (a source with `takes_focus_gain` false, 11.5.1): else each record start of an
@@ -1596,6 +1655,42 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   takes no part in the fall back to 30 fps of [req 2.4] and gets no `start_failure` text (the fifth review). A later apply treats the camera as each
   `failed` or `dead` camera (8.3): only `retry_camera_ids` starts it, in its place. The live state lists it with
   its status. The field and this form (one flag; the server memory) are [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
+- The memory of failed cameras
+  ([ADR-GN2W](../decisions/entries/GN2W-choices-of-the-memory-of-failed-cameras.md), proposed;
+  [`host-api.md`](host-api.md) 6a). Each entry is `camera_id -> (state, failure)`. Each failure that skellycam writes
+  has `camera_id`, `stage`, `reason` and `code`.
+  - A failure blocks when its `code` is in `CUT_CODES` (`camera-close-cut`, `not-killed`) or in `WEDGE_CODES`
+    (`stalled`, `hung`, `device-removed`, `process-ended`; `failure_codes.py`). The two codes of `CUT_CODES` are
+    codes of the memory, not codes of `CaptureFailure` ([`unix-capture.md`](unix-capture.md) 4.6.3): only the close
+    writes them, and only the carry and a tick put them into a status. Certify never carries, so no certify row
+    gets them.
+  - The close of the cameras writes the memory at its end, after the joins, also when a step of the close raises.
+    Thus a failure that a camera gets in its own close (a removed device, a hang in the restore) is in the memory.
+    This is also true for a failure that does not block, for example a restore error: a reopen with the carry then
+    keeps that camera failed until a retry names it.
+    The close copies each `failed` or `dead` camera of the group and each unselected camera that `removed_failed`
+    holds. It does not replace an entry that blocks.
+  - The failure of a status for the memory is its first failure when it blocks; else a later failure that blocks
+    (`later_failure`: the camera process writes it when a wedge code comes after its first failure); else `hung`
+    when the status has the hang flag; else the first failure.
+  - A camera process that ended with an exit code that is not 0, that the close did not cut and whose status has no
+    failure gets `("failed", <code process-ended, stage close>)`. When its status has the hang flag (the hard end of a
+    camera that hung in its close), it gets `hung` in place of `process-ended`.
+  - A camera process that the close ended by force gets `("failed", <code camera-close-cut, stage close>)`. A process
+    that still runs at the end of the close gets `not-killed`. This entry replaces the copied status. A thread
+    worker cannot be ended by force: one that ends after its stop flag counts as ended by force. After a close that
+    raised before its joins, each live process is `not-killed`, also the process of a healthy camera. Its entry
+    blocks until a Connect.
+  - A blocking entry keeps its camera closed on the automatic paths: the carry of a reopen, a tick and the
+    auto-apply. Only a retry that names the camera, or a Connect, opens it. A request that selects a remembered camera with a blocking entry and does not name it in
+    `retry_camera_ids` puts it into the running group failed, with no camera process: an unselected camera gets its
+    status back with the remembered failure (as 8.3), another camera takes a spare place. The answer names it
+    (`camera_not_retried`).
+  - What clears an entry: a create with no carry (Connect) clears the memory; a create with the carry clears the
+    entries that existed when it began, after it carried them, so that a raise in the carry keeps them. It keeps the
+    entry of a camera that `retry_camera_ids` names and the request does not select: the create does not open it. A
+    create with no carry clears each entry, also such an entry; an apply
+    clears the entry of each camera that it restarted. A Detect and a replug clear no entry.
 - The status (8.4) shows the same items in `warnings`, and `auto: true` for the control [agent 33].
 - The camera process also logs the text as a warning.
 - The capture info records it in `controls.<name>.auto` [D37].
@@ -1610,7 +1705,8 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   value [D30].
 - From 3a, the status reports exposure, gain and focus, read only. The control thread (4.3) reads them
   one time per second with `set_controls({})` [D30, U16] [agent 31]. Gain and focus are set through the config from 3c
-  [D43].
+  [D43]. The read stays at one time per second, and no new switch is built for it [U Q1710]
+  [[ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md)].
 - The read goes on during a take. On a build with no control monitor it also finds a change by another program
   (21.6, Q811). It pauses during a take only for a camera model that certify shows it harms (21.6).
 - The setting `SKELLYCAM_CONTROL_READ=0` turns this read off, as `SKELLYCAM_RESTORE_CONTROLS=0` turns off the
@@ -1636,11 +1732,11 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   The KS route of 6.8 applies to both. `CONTROLS` of `media_foundation/source.py` holds both today.
 - A control is present when its read gives `present: true`. Its range is (min, max, step, default, auto
   supported) of `GetRange`, read at the first read of the open (`_read_range`). The KS route gives no range.
-- The source gives the range of each control through the optional call `control_ranges()`: a dict from the
-  control name to `(min, max, step, default, auto_supported)`, or no key when the range is not known. The loop
-  uses `getattr`, as for `exposure_range()` [8KWZ 1].
-- A source says with the attribute `takes_focus_gain` (default true, read with `getattr`, as `searches`) that it
-  takes the focus and gain writes of this section. With `takes_focus_gain` false, the loop makes no focus write and
+- The source gives the range of each control through the call `control_ranges()`: a dict from the
+  control name to `(min, max, step, default, auto_supported)`, or no key when the range is not known [8KWZ 1]. Each
+  source has the call, as `exposure_range()`; the OpenCV source gives `{}` (4.1, [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)).
+- A source says with the attribute `takes_focus_gain` that it takes the focus and gain writes of this section. Each
+  source states it, as `searches` (4.1, [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)). With `takes_focus_gain` false, the loop makes no focus write and
   no gain write at the open, the search makes no gain step (as a camera with no gain control,
   [`camera-requests.md`](camera-requests.md) 1.3d), the restore names neither, and the status gives focus and gain
   with `settable: false`. A focus or gain value of a request for that camera is ignored, with one log line and no
@@ -2007,7 +2103,7 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
   not the lens position, and the image blurs (4 runs of 4: read 65 each time, read-back auto off 65, sharpness
   before/after 1612/524, 1374/557, 1554/561, 1543/565; each restore ok; no wedge). Linux and macOS: [NV].
 - Later work (ADR-GXE9 rule 7): the check of auto focus in the certify level `full` that flags a camera model
-  whose image blurs when auto focus goes off (Q1419) is specified in [`certify.md`](certify.md) 5.4.1, not built.
+  whose image blurs when auto focus goes off (Q1419) is specified in [`certify.md`](certify.md) 5.4.1, and built.
   It uses the live focus change and the request `focus: "auto"` of 11.5.4, not `af_off_ok`. Since 2026-12-09
   `af_off_ok` null has two meanings: focus absent, or no focus value in the config (no write asked, 11.5.2 item 5).
   The focus setting in a calibration process stays later work. Auto focus of the app stays a later item
@@ -2217,17 +2313,12 @@ and each set forces auto exposure.
 - A new workflow `.github/workflows/capture.yml` [agent 39], made on the pattern of
   `.github/workflows/ring-arm64.yml`: the same pinned actions (by full SHA), uv `0.13.7`, Python
   `3.13.18`, `permissions: contents: read`, a concurrency group.
-- Trigger: each push to `dom/native-jpeg` that changes `skellycam/core/camera/**`,
-  `skellycam/core/camera_group/**`, `skellycam/core/device_detection/**`,
-  `skellycam/core/recorders/**`, `skellycam/core/timestamps/**`, `skellycam/core/ipc/frame_ring/**`,
-  `skellycam/api/**`, `skellycam/tests/**`, `specs/windows-capture.md`, `specs/frame-ring.md`,
-  `pyproject.toml`, `uv.lock` or `.github/workflows/capture.yml`; and by hand [D47] [agent 39].
-- The three jobs run the same selection: `uv run pytest skellycam/tests/capture -m "not camera_hardware
+- Trigger: only by hand. The workflow has one job, `capture-macos`. `test.yml` runs the same tests on Windows and
+  Linux, in its shard `capture` [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
+- The selection is `uv run pytest skellycam/tests/capture skellycam/tests/preview -m "not camera_hardware
   and not capture_local"`. It holds the fake-source tests and the OpenCV-source tests [D47, U20].
-- Job `capture-windows` on the runner label `windows-2025` [agent 39]. It also loads the Media
-  Foundation module (T-CAP-46). The Windows-only tests of 16.1 run only in this job [U18].
-- Job `capture-linux` on the runner label `ubuntu-24.04` [agent 39]: install PortAudio as the arm64
-  job does, then run the selection [D47].
+- The Windows job of the shard `capture` of `test.yml` also loads the Media Foundation module (T-CAP-46). The
+  Windows-only tests of 16.1 run only in the Windows jobs of `test.yml` [U18].
 - Job `capture-macos` on the runner label `macos-15` (Apple Silicon) [U20] [agent 74]:
   `opencv-contrib-python` 5.1.0.95 has macOS wheels for macOS 15 and later only. The `sounddevice`
   wheel for macOS holds PortAudio, so the job has no install step for it. The job also runs the
@@ -2244,15 +2335,29 @@ and each set forces auto exposure.
   ([ADR-PA3A](../decisions/entries/PA3A-decision-of-the-user-on-the-test-workflow-on-dom-integration.md)). A push
   that changes only files under `decisions/`, `specs/`, `skellycam-docs/` or `skellycam-ui/` does not run it
   (`paths-ignore`). It also runs by hand. On a push, its test job runs on `ubuntu-24.04` and `windows-2025`; a pull
-  request and a run by hand add `macos-15`. The Linux job installs `libportaudio2=19.6.0-1.2build3`. Both pytest
-  steps leave out the marker `capture_local`. The main pytest step also leaves out the marker `sample_data`. The
-  full local run before a push runs these tests
-  ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md)). The job has
-  `fail-fast: false` and a time limit of 60 minutes
+  request and a run by hand add `macos-15`. The Linux job installs `libportaudio2=19.6.0-1.2build3`. All pytest
+  steps leave out the marker `capture_local`. The main pytest steps also leave out the marker `sample_data`
+  ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md)). The local set of
+  `AGENTS.md` section 3 runs these tests [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md). The job has
+  `fail-fast: false`
   ([ADR-QF7V](../decisions/entries/QF7V-choices-of-the-test-workflow-on-dom-integration.md)).
+- The shards [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md): the full tier of `test.yml` has one job for each shard and system. The shards are
+  `certify-focus` (the two files of the focus step), `certify`, `capture` (with `skellycam/tests/preview`) and
+  `rest`. The shard `rest` takes each test file that no other shard names. Each test file is in exactly one shard
+  (`tools/tests/test_workflows.py`). The pace step runs on a pull request into `main` or `development` and by hand.
+  It does not run on a push. The shard `rest` and the quick tier get skellyspecs for T-REC-37.
+- The time limits [ADR-9NRJ](../decisions/entries/9NRJ-time-limits-of-the-quick-tests-and-the-ci-jobs.md): `test.yml` sets `SKELLYCAM_QUICK_LIMIT_S` to 30. A test
+  with no slow marker that takes longer fails the run (`skellycam/tests/conftest.py`). The slow markers are those
+  that the quick set leaves out. Each test job has a time limit of 25 minutes.
+- The quick tier [ADR-FM2D](../decisions/entries/FM2D-ci-tiers-quick-on-a-pull-request-into-the-product-branch.md): each pull request into `dom/native-jpeg` runs `test.yml` on `ubuntu-24.04` and
+  `windows-2025` only. Its pytest step runs the quick set of `AGENTS.md` section 3 in place of the main pytest step,
+  and its pace step does not run. A pull request into `main` or `development` runs the full selection as above. The
+  last job of `test.yml`, `Tests gate`, runs always. It needs the test job and fails unless that job has the result
+  `success`. It also fails when the conclusion of a leg of the run attempt from the API is not `success` or
+  `skipped`, and it logs each result [ADR-CCQ2](../decisions/entries/CCQ2-the-ci-gates-list-the-good-results.md). A branch rule requires this one check, not the names of the matrix jobs.
 - The workflow `.github/workflows/frontend-typecheck.yml` runs the typecheck of the UI and of its test code. It
-  runs on each pull request to `main` or `development`, on each push to `dom/native-jpeg` that changes
-  `skellycam-ui/` or its own file, and by hand ([ADR-SE6K](../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
+  runs on each pull request to `main`, `development` or `dom/native-jpeg` [ADR-FM2D](../decisions/entries/FM2D-ci-tiers-quick-on-a-pull-request-into-the-product-branch.md), on each push to `dom/native-jpeg` that
+  changes `skellycam-ui/` or its own file, and by hand ([ADR-SE6K](../decisions/entries/SE6K-when-to-run-table-in-agents-md.md)).
   Its second step, `npx tsc -p tsconfig.tests.json --noEmit`, runs also when the first type check fails, when
   `npm ci` passed. The root `tsconfig.json` and its excludes do not change
   ([ADR-C47T](../decisions/entries/C47T-choices-of-the-ci-lane.md) item 3).
@@ -2269,7 +2374,11 @@ and each set forces auto exposure.
   source scripts: the native mode list; arrival times (also the generic-camera pattern on a 16 ms
   grid); control values (also a value that resets when the stream starts, as on the C930e); and faults
   (in use at open, a hang at a given call, device removed at frame k, a stall at frame k, a dropped
-  frame with discontinuity, a missing control).
+  frame with discontinuity, a missing control). On the real clock, `read_frame` of the fake first puts
+  each frame that is due, with its scheduled arrival time, and does this again when its take gives no
+  frame. Thus a delivery thread that wakes late (a slow timer of the OS) does not look like a slow
+  camera. A test that needs a slow camera sets it in its script (Q1657)
+  [ADR-KK62](../decisions/entries/KK62-choices-of-the-macos-fake-delivery-lane.md).
 - **hardware**: needs the cameras. It has the marker `camera_hardware` and runs only when the user says
   so, with `SKELLYCAM_HARDWARE=1` [D3] [agent 2]. One camera process opens each camera. On a Kiyo Pro
   fault, the test records the diagnostics, marks the camera dead and does not use it again in that run
@@ -2281,11 +2390,11 @@ and each set forces auto exposure.
 - **pace**: a test whose result depends on the pace of the machine or on a wall-clock limit. It has
   the marker `pace` (a decision of the user of 2026-11-23, Q619: "A red workflow should mean a real
   fault") [ADR-81RE](../decisions/entries/81RE-decisions-of-the-user-on-the-restore-file-the-take-rate-and-pace-tests.md).
-  On a real machine it runs strict, in the normal run. Each workflow of `.github/workflows/` runs the
+  On a real machine it runs strict, in the local set of `AGENTS.md` section 3 [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md). Each workflow of `.github/workflows/` runs the
   tests of its paths with `-m "not pace"` in its blocking step. The tests with the markers `ring_slow` and
   `capture_timing` stay in that blocking step on the hosted runners (Q884) [ADR-N2VE](../decisions/entries/N2VE-decisions-of-the-user-on-the-ci-triage-and-the-stall-watch-code.md). Then it runs `-m pace` in a step of its
   own with `continue-on-error: true` and `SKELLYCAM_PACE_MARGIN: "3"`: a failure there shows as a
-  failed step, and the workflow stays green. `skellycam/tests/pace.py` gives the margin (`margin()`,
+  failed step, and the workflow stays green. No push runs that step [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md). `skellycam/tests/pace.py` gives the margin (`margin()`,
   1 when the setting is not there). In a `pace` test, the tolerance of each bound (the part of the bound
   past its nominal value, for example 0.5 s of a bound of 5.5 s for a limit of 5 s) is the strict
   tolerance times the margin. The nominal value does not move: a limit of 5 s that ends at 4 s still
@@ -2297,7 +2406,9 @@ and each set forces auto exposure.
   answer, or wrong ring data) blocks [ADR-HQE5](../decisions/entries/HQE5-choices-of-fix-lane-4.md).
   The `pace` tests: the times of T-UNX-26, the sample-minus-arrival value of T-UNX-76, the close time of
   the hanging restore of F7, the writer p99 of T-RING-12 and of T-RING-23, the writer p99 after the reader
-  kill of T-RING-36 (Q960 [ADR-TG83](../decisions/entries/TG83-decision-of-the-user-on-the-t-ring-36-writer-p99.md)), and the rows of the gaps of
+  kill of T-RING-36 (Q960 [ADR-TG83](../decisions/entries/TG83-decision-of-the-user-on-the-t-ring-36-writer-p99.md)), the capture interval p99 of T-RING-38
+  (`test_t_ring_38_the_capture_interval_is_unchanged`) and the ratio of the decode medians of T-RING-44
+  (`test_t_ring_44_the_decode_is_at_most_1_3_times_slower`, Q1588, Q1594 [ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)), and the rows of the gaps of
   the slow stop (`test_a_slow_stop_has_a_gap_only_on_the_last_row`), and the `give` waits of the short stall of
   T-REC-STALL (`test_t_rec_stall_short_has_no_give_wait`, Q905 [ADR-P3EZ](../decisions/entries/P3EZ-decision-of-the-user-on-the-give-wait-check-of-the-short-stall-test.md)), and the waits, the read count and the log lines of the slow holder of the status locks
   (`test_a_live_but_slow_holder_waits_once_and_logs_one_line`, Q917 [ADR-N7ZR](../decisions/entries/N7ZR-decisions-of-the-user-on-the-test-workflow-and-the-slow-holder-test.md)). The `give` waits of T-REC-36
@@ -2320,10 +2431,12 @@ and each set forces auto exposure.
   mode that the product does not use, and a loop that gets no GIL for 2 s ends by the in-process rule (CI run
   45933928951, [evidence](../decisions/evidence/stall-watch-under-load-thread-20261127.md)). There the check "no
   camera ended" is the `pace` test `test_no_camera_ends_under_load_with_thread_workers` [U Q931]
-  [ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md). `ready` and more than 30 passes
-  stay blocking for each camera that did not end, and each loop must pass under the load (at least one pass).
-  Whether these two checks may move too is a question of
-  [ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) (proposed). T-CAP-110 (16.2) and the gate test
+  [ADR-6PJ2](../decisions/entries/6PJ2-decisions-of-the-user-on-q929-to-q941.md). The check of `ready` and the check
+  of more than 30 passes also move into that `pace` test, and a blocking check of at least one pass of each loop
+  under the load stays [U Q1401]
+  [ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) item 1. This test change is
+  not built (23.1): until then, `ready` and more than 30 passes stay blocking for each camera that did not end.
+  T-CAP-110 (16.2) and the gate test
   have no fixed count of rows (Q671): conditions replace the counts. The gate test waits for frame 300 of camera A
   with a loose time limit (100 s), not for 12 s, and the take must hold the gap of A. After frame 300 it waits for 30 ring
   frames of A, not for a source frame number: a ring frame of a take is one row, and a loop that waits lets the
@@ -2380,9 +2493,9 @@ Systems [U18, U20, U21]:
   test with no source factory that does not test a source (`TestExposureClamp` of
   `test_camera_group_manager.py`, `test_the_manager_adds_one_start_failure_warning`) does not set it: its
   detection stubs give `capture_modes=None`, so it starts no Quick Sync check [ADR-EK5S item 4].
-- The hardware tests T-CAP-51 to T-CAP-60 and T-CAP-88 run on Windows. T-CAP-92 to T-CAP-98 are their
-  counterparts with the OpenCV source on Linux and macOS [U21]. They are skipped on Windows, and they
-  run in phase 0 on the word of the user. 16.7 gives the state of each test on each system [U22].
+- The hardware tests T-CAP-51 to T-CAP-60 and T-CAP-88 run on Windows. T-CAP-92 to T-CAP-98 were their
+  counterparts with the OpenCV source on Linux and macOS [U21]. They are retired on 2026-11-20 (16.2), and their
+  test file is deleted [ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md). 16.7 gives the state of each test on each system [U22].
 
 Limits produced by the fake source:
 
@@ -2408,8 +2521,11 @@ Limits produced by the fake source:
   a script that shapes the start (`intervals_ms`, `rate_windows`, `rate=`, `burst`, `drop_before_frames`,
   `slow_period`), a script with a fault at a frame number or a clock time that can fall in frames 21 to 90 or the
   first 3 s (`stop_after_frame`, `removed_after_frame`, `cut_off_frames`, `discontinuity_frames`,
-  `exit_at="frame:N"`, `stop_at_s`, `align_ms`), a YUY2 or NV12 mode, or the tests of rule 9.2 and of the rate
-  check. The owner confirms the 5 s hang of T-CERT-151 (17.2 item 15).
+  `exit_at="frame:N"`, `stop_at_s`, `align_ms`), a YUY2 or NV12 mode, the tests of rule 9.2 and of the rate
+  check, or a field of the live changes (`live_set_delay_s`, `live_set_delays`, `live_set_faults`,
+  `rate_after_change`, `hold_after_change`, `hold_first_change`, `slow_period(at_next_set=True)`): the fake counts
+  a set as a live change only 90 frames after the read-back
+  [[ADR-29WR](../decisions/entries/29WR-the-20-frame-warm-up-in-the-certify-capture-and-server-tests.md), proposed]. The owner confirms the 5 s hang of T-CERT-151 (17.2 item 15).
 - The capture tests with the 20-frame warm-up [[ADR-F4TX](../decisions/entries/F4TX-lane-l7-shorter-fake-waits-of-the-capture-tests.md)]: T-CAP-40, T-CAP-82, T-CAP-110, T-CAP-109 `[starting]`,
   `test_record_stop_after_a_hang_then_close`, `test_apply_and_a_new_take_after_a_hard_end_during_a_take[hang]`,
   `test_t_unx_75_a_suspended_camera_process_ends_as_stalled`, `test_t_unx_75_waiting_pause_and_a_slow_reopen_trip_nothing`,
@@ -2419,13 +2535,21 @@ Limits produced by the fake source:
   tests with `OpenCVFakeFactory` (virtual clock). `test_hangs.py` has one `HANG_S = 1.5`. F9 runs the camera loop
   and the watch of the group on the virtual clock (`watch_on_the_clock`). `test_capture_reads.py` compares with
   `np.array_equal` first, and calls `np.testing.assert_array_equal` only on a fault.
+- These real-time tests (camera processes or a real clock) have the marker `capture_timing`, so that the quick set
+  leaves them out (Q1587, [ADR-EZA2](../decisions/entries/EZA2-decisions-of-the-user-on-the-quick-set-markers-and-four-test-fixes.md)): T-CAP-109 `[recording]`, T-CAP-181, T-CAP-184,
+  `test_apply_and_a_new_take_after_a_hard_end_during_a_take` (both cases), `test_record_stop_after_a_hang_then_close`,
+  `test_f10_a_failure_of_the_main_process_sets_fail_code` and `test_no_control_call_after_the_stop_of_the_control_thread`.
+- These capture tests also use the 20-frame warm-up [[ADR-29WR](../decisions/entries/29WR-the-20-frame-warm-up-in-the-certify-capture-and-server-tests.md), proposed]: T-CAP-181, T-CAP-184,
+  T-UNX-70 with PROCESS workers, F4, T-UNX-101 with the kill, T-CAP-49 and the PROCESS start after a video decode
+  (4.12). F10 keeps 90: `exit_at="frame:300"` sets its time.
 
 Switches of the hardware tests [agent 73]:
 
 - `SKELLYCAM_HARDWARE=1`: each hardware test runs; without it, each is skipped [agent 2].
 - `SKELLYCAM_HARDWARE_DARK=1`: T-CAP-55 runs; it needs a dark room. (T-CAP-96 is retired, item 10 of
   ADR-22EJ.)
-- `SKELLYCAM_HARDWARE_UNPLUG=1`: T-CAP-58 and T-CAP-95 run; they need a person who unplugs a camera.
+- `SKELLYCAM_HARDWARE_UNPLUG=1`: T-CAP-58 runs; it needs a person who unplugs a camera. (T-CAP-95 is retired,
+  item 10 of ADR-22EJ.)
 - `SKELLYCAM_HARDWARE_RESULTS`: the file of the recorded results (JSON lines). The default is a file
   in the temporary folder of the system. It is not in the repository.
 
@@ -2640,6 +2764,38 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-267 | 3a | fake | A stand-in group with A `too_slow`, F `failed`, H `failed` and in `hung_camera_ids`; the real `fall_back` with A, F and H as `slow`, then the real start of the fall back of the watch; the apply records its retry list. Prevents: a fall back that starts a hung camera, or a camera that no detection holds (review of the fix round, item 3). | The fall back inside an apply retries A and F, not H; the fall back of the watch retries no camera (7.6 items 17, 19; `camera-requests.md` 2.4a items 3, 5) [31CX 6]. |
 | T-CAP-268 | 3a | fake | A real `CameraGroupManager`; its `_create_and_start` makes a real `CameraGroup` (no IPC, no camera process) with A and H `failed`; then a Detect of the user whose first pass hangs on H; a removal of H; a second hang of H; `fall_back` with A and H after each step. Prevents: a group that does not see a later hang, because the manager rebinds the set or the group has its own set (review of the fix round, item 1). | The retry list is A, then A and H after the release, then A after the second hang (7.6 items 16, 18, 19) [31CX 6]. |
 | T-CAP-302 | 3a | fake | One fake camera in a PROCESS worker with `hang_at="set_controls"`, `hang_s` 1.5 s and `hold_first_change`. The main-process stall watch is off. A live exposure change holds the next read of the loop thread for 60 s. Then the periodic control read hangs on the control thread (6.6, 11.4) [ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) section 5, Q1288. | The control thread ends the process: the exit code is 1 within 15 s, and the loop thread makes no pass from the arm of the hang to the exit. The status has `hung` true and a failure with stage `streaming` and code `hung`. |
+| T-CAP-310 | 3a | fake | Two fakes are `ready`, with the full warm-up of 90 frames. A close takes 0.34 s and an open takes 0.35 s. The main-process stall watch runs on the virtual clock. A live exposure change of the first, then a change of its resolution 1.8 s after the set, while the window of the check is open (8.2, 10.2). | The states of the first are `starting`, then `waiting`, then `ready`, with no state between. `measured_fps` is empty, then the rate of the start-up check. The apply returns after `waiting`. The watch does not trip. The second camera keeps its frames during the reopen. |
+| T-CAP-311 | 3a | fake | One fake. A change of resolution comes (1) 0.2 s after the set of an exposure change, when the check has no window yet; (2) before the loop read the result of the exposure change; (3) as (1), and a result comes while the reopen stops the control thread (10.2). | As T-CAP-310 for the states and `measured_fps`, also in the 4 s after `ready`: no check of the old open decides. The config of the loop holds the new resolution. |
+| T-CAP-312 | 3a | fake | As T-CAP-310 with one fake and (1) a change of the rate from 30 to 60 fps; (2) a change of the format from MJPG to YUY2; (3) a change of the resolution in the check of a live change of the gain only (11.5.5). | As T-CAP-310 for the states, `measured_fps`, the apply and the watch. |
+| T-CAP-313 | 3a | fake | `CameraManager` with stand-in workers: one ends in the first join, one after the terminate, one after the kill, one never; an unselected worker and an old worker that a retry left; a camera `dead` with `stalled`. | The memory holds `camera-close-cut` for each worker that ended after the terminate or the kill, and `not-killed` for the one that never ends (also for a camera with two workers), in place of the copied `stalled`, also when the close raises (11.3). |
+| T-CAP-314 | 3a | fake | `close_all_camera_groups()` with a group whose close raises with a process that does not end; that process then ends, and a second close of the group runs; a cancel of the call while the close thread runs. | The memory holds `camera-close-cut` and `not-killed` after the first attempt, and the second attempt keeps `not-killed`; after the cancel, the close thread still writes the entry of the camera that it cut (11.3). |
+| T-CAP-315 | 3a | fake | A camera whose status becomes `dead` with `device-removed` (stage `close`) while the close joins its process. | The memory holds `device-removed` for it (11.3). |
+| T-CAP-316 | 3a | fake | The memory holds a blocking entry of a camera; its status is `failed` with `camera-in-use` at the close. A second camera has a non-blocking entry and a `dead` status. | The blocking entry stays; the non-blocking entry is replaced (11.3). |
+| T-CAP-317 | 3a | fake | `wedged_camera_ids()` with a memory entry of each blocking kind, non-blocking entries (one of a camera that is `dead` in the group), a `dead` camera of an open group, a carried camera, an unselected camera with a blocking failure, and names from the config, the detection and neither. | Each blocking camera is listed with its code and name; `camera-in-use`, `rate-low`, `state-unknown` and an unknown code are not, and the group status gives the code of a camera whose memory entry does not block; the default config name is never given (host-api.md 6a). |
+| T-CAP-318 | 3a | fake | A camera that stalls; a close of all groups; a Detect; a device notification; a Connect; a carry and a retry of the camera. | It is listed after the close, after the Detect and after the notification; not after the Connect; not after the retry opened it (host-api.md 6a). |
+| T-CAP-320 | 3a | fake | A group runs; a camera that is not in it, and an unselected camera, have a blocking memory entry; a tick of each with no `retry_camera_ids`; then a retry of each. | The tick puts each into the group `failed` with no camera process and no open; the answer names them (`camera_not_retried`); no spare is used for the unselected one; the entries stay. The retry opens each once and clears its entry (11.3). |
+| T-CAP-321 | 3a | fake | A reopen with `carry_failures` whose carry raises. | The memory keeps each entry; `request_runs` and `creating` are false; a close and a Connect then work (11.3). |
+| T-CAP-324 | 3a | fake | A group with a camera process, an unselected camera process and an old process that a retry left; `close_all_camera_groups()`. | When `camera_groups` is empty after the call, no worker of the group is alive (host-api.md 6a). |
+| T-CAP-325 | 3a | fake | A close in which the join, `orchestrator.close()` or `wait_for_recording_save` raises, with a camera `dead` with `stalled` and a live worker. | The close raises the first error; the memory holds `stalled` and `not-killed` (11.3). |
+| T-CAP-326 | 3a | fake | Workers that end in the first join with the exit code 3 and no failure, with 0, with 3 and a `camera-in-use` failure, and with 1 and the hang flag. | Only the first gets `process-ended`; the third keeps `camera-in-use`; the fourth gets `hung` (11.3). |
+| T-CAP-327 | 3a | fake | An unselect of a camera that becomes `dead` with `hung` during the join of its process, and of a camera whose process still runs after the join; then a tick of each. | Both are in `removed_failed` with `dead`; the close puts both into the memory; the tick keeps each failed with no new process (8.3). |
+| T-CAP-328 | 3a | fake | A fake that fails with `stream-error` and then hangs in its close. | The status keeps `stream-error` as its failure and has `later_failure` `hung`; the memory holds `hung` (11.3). |
+| T-CAP-329 | 3a | fake | An entry that a write replaces while a create with `carry_failures` waits for its start; another entry that existed at its start. | The replaced entry stays after the create; the other is cleared (11.3). |
+| T-CAP-330 | 3a | fake | THREAD workers: a thread that ends only after its stop flag at a close. | Its memory entry is `camera-close-cut` (11.3): a thread cannot end by force, so a thread that ends only after its stop flag counts as cut. |
+| T-CAP-331 | 3a | fake | "Apply again" of a camera whose old process still runs after its kill. | No new worker starts; the camera is `failed` with `previous-process-alive`, stage `open`, and `later_failure` `not-killed`; `wedged_camera_ids()` lists it; the close names the old process and the memory holds `not-killed`, also when the old process ends in the first join of the close (8.3, 11.3). |
+| T-CAP-332 | 3a | fake | A start that fails, whose teardown close raises with a process that does not end. | The group stays in `camera_groups`; `held_camera_ids()` holds its cameras; the start error goes to the caller (11.3). |
+| T-CAP-333 | 3a | fake | A create with `carry_failures` and `retry_camera_ids` that names a remembered camera that the request unselects, or does not name, then a tick of that camera with no retry; the same create with no carry (a Connect); a create with the carry that names and selects the camera in its retry list. | The carry create does not open it and its entry stays; `wedged_camera_ids()` lists it; the tick keeps it in its remembered state with no open. The Connect clears the memory. The create that selects it opens it once and clears its entry (11.3). |
+| T-CAP-334 | 3a | fake | A start that fails, whose teardown close raises (the group stays listed, T-CAP-332); then an apply to the group; then a close and a Connect. | The apply gets 409 with the text of a close that runs or failed ([`camera-requests.md`](camera-requests.md) 2.4a item 7), not the text of a change that runs; the close removes the group; the Connect works. |
+| T-CAP-335 | 3a | fake | A restart of A that 8.3 refuses, because the old process of A still runs; B is `dead` with no process. A Detect of the user, then the same after the old process of A ends. | The first Detect holds A and does not hold B (7.6 item 17); the second holds no camera. Catches: a Detect that reads the device that the old process of A still holds. |
+| T-CAP-336 | 3a | fake | An unselected camera A whose process outlives its join; B open. A Detect of the user, then the same after the process of A ends. | The first Detect holds A and B (7.6 item 17); the second holds only B. Catches: a Detect that reads the device that the process of the unselected A still holds [U Q1614]. |
+| T-CAP-337 | 3a | fake | A `dead` camera A whose own process still runs; B `dead` and carried, with no process. | `open_camera_ids()` holds A and not B; after the process of A ends it holds neither [U Q1614]. |
+| T-CAP-338 | 3a | fake | `hold_hung({A})` with A in `released_camera_ids`; an apply of A and B; a detection whose list does not hold A; an apply of A. | `hung_camera_ids` stays the same set object (each group holds it), and A is in it and not in `released_camera_ids`; the first apply does not open A and gives one `camera_hung` item with the text of 7.6 item 19; B opens; the detection moves A to `released_camera_ids` (7.6 item 18); the last apply opens A. |
+| T-CAP-339 | 3a | fake | `CameraGroup.update_camera_settings` with a camera that is not in the configs of the group. | HTTP 409 `RequestRefused`; no camera process starts and no spare place is taken. |
+| T-CAP-340 | 3a | fake | Windows only: the detection of 7.1 in its child with the `FakeDetectionBackend` of T-CAP-206 and a `progress` dict. (1) The caller kills `progress["child"]` while the mode read of B hangs. (2) `progress["kill"]` is set before the call. | (1) The call ends within 3 s with `process-ended` and `hung_camera_id` B, not at the bounded limit. (2) The child ends within 3 s of its start and reads no camera; the call names no camera (7.6 item 16, certify.md 2.4 [U Q1621]). |
+| T-CAP-341 | 3a | fake | Fake sources, PROCESS and THREAD workers. (a) An apply that makes a group is cancelled in the start loop of its group (its worker start is slowed), and no close follows. (b) The same, cancelled in `_await_settled`, after the rings are open. (c) THREAD workers: an apply is cancelled in the start loop, then a close of all groups runs at once, with no wait for the request (the order of the server end); the teardown close and that close overlap, in both orders of their ends. | (a), (b): the caller gets `CancelledError`; no group, framerate subscription, live worker or ring that a reader can attach is left (in (b) the group had rings); `creating` and `opening_camera_ids` are clear; the next apply gets 200 and its cameras are `ready`. (c): the close of all groups raises nothing, the teardown logs no close error, and no group or worker is left (camera-requests.md 2.4a item 7) [ADR-5XBK]. |
+| T-CAP-342 | 3a | fake | `_create_and_start` with a stand-in group whose `start` waits on an event, on one event loop. (a) The task is cancelled; the close raises `CamerasNotClosed`. (b) The task is cancelled, and cancelled again while the close waits on an event; then the close ends. (c) As (b), and the close raises. (d) One cancel; the close waits on an event. (e) As (b), and the teardown task is cancelled. (f) `start` raises `RuntimeError`; the close raises. | (a) The caller gets `CancelledError`; the group stays listed with `request_runs`, and `held_camera_ids()` holds its camera. (b) The caller gets `CancelledError` while the group is still listed; after the close the group and its subscription are gone. (c) The group stays listed; one close error is logged. (d) The caller is not done until the close ends. (e) The group stays listed; one close error is logged, and no other error. (f) The caller gets the `RuntimeError`, not the close error. The manager holds each teardown task until it ends (2.4a item 7) [ADR-5XBK]. |
+| T-CAP-343 | 3a | fake | A log capture. `_ControlThread` with a stand-in loop whose source reads through `bounded.call` at once, and a wait of 0.02 s; then, inside `quiet_below(100)`, a read of 120 ms; outside it, a quick control call and a quick `ActivateObject`; inside it, a control call that raises; then a quick control call. | No line for three or more reads of the thread; one DEBUG line with its time for the slow read; one line each for the quick control call (a start-up set or a live change) and the open; one WARNING line for the call that raises; one line for the last call (the block ended) (6.6) [U Q1707] [ADR-4XKF]. |
+| T-CAP-344 | 3a | fake | Added on 2026-12-16 (lane `camera-live-findings`), 7.6 item 13 [ADR-9SG6](../decisions/entries/9SG6-choices-of-the-fixes-of-the-replug-retest.md), through the router, the real detection and its child with a fake backend: a Detect reads four cameras; camera 0 is held as `dead`; a rescan with cameras 0 and 1 unplugged; then a rescan with both back on the same links. | The first rescan lists neither, and the manager keeps the row of camera 0 only (camera 1 is not held). The second reads only camera 1; camera 0 has its stored modes, `modes_read` true and no `needs_detect`; the kept row goes. |
 
 T-CAP-92 to T-CAP-104 come from the answers U21 and U23 of the user; their step is 3a. T-CAP-92 to
 T-CAP-98 are retired on 2026-11-20 (item 10 of ADR-22EJ); their rows stay for the record.
@@ -2650,6 +2806,16 @@ so that the new default `AUTO` does not change its result. `SLOW_REASON` of
 route in `skellycam/tests/capture/test_camera_control_contract.py` and `skellycam/tests/capture/test_camera_router.py`
 check the 404 of T-REQ-48 in place of the pause. T-CAP-114 comes with 5.9 (ADR-2SX2); its step is 3a. T-CAP-105 to
 T-CAP-113 come with the fixes of the review of the 3a code (W4 to W6, [ADR-6EKB](../decisions/entries/6EKB-choices-of-the-3a-review-fixes.md)); their step is 3a.
+T-CAP-313 to T-CAP-335, with no T-CAP-319, T-CAP-322 and T-CAP-323, come with the memory of failed cameras on
+2026-12-15 ([ADR-GN2W](../decisions/entries/GN2W-choices-of-the-memory-of-failed-cameras.md)); their step
+is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` and the gate of certify.md 2.5.1 on
+2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
+T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
+([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
+T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
+([ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md)); its step is 3a.
+T-CAP-310 to T-CAP-312 come with the rule of 10.2 that a reopen ends the check, on 2026-12-14
+([ADR-9K4F](../decisions/entries/9K4F-a-reopen-ends-the-rate-check.md)); their step is 3a.
 T-CAP-176 to T-CAP-178 come with 10.6 and 10.7 on 2026-12-01
 ([ADR-N5HR](../decisions/entries/N5HR-decisions-of-the-user-on-the-slow-flag-of-the-opencv-source.md)); their
 step is 3a, and the counts of 16.6 do not hold them.
@@ -2734,8 +2900,8 @@ its restore must pass (16.8, ADR-GXE9 rule 5). 11.5.7 gives the results of 2026-
 | D28 | T-CAP-07, T-CAP-59 |
 | D29 | T-CAP-41 |
 | D30 | T-CAP-42, T-CAP-77 |
-| D31 | T-CAP-30, T-CAP-90, T-CAP-279, T-CAP-282 |
-| D32 | T-CAP-31, T-CAP-57 |
+| D31 | T-CAP-30, T-CAP-90, T-CAP-279, T-CAP-282, T-CAP-310, T-CAP-312 |
+| D32 | T-CAP-31, T-CAP-57, T-CAP-310, T-CAP-311 |
 | D33 | T-CAP-32 |
 | D34 | T-CAP-11 |
 | D35 | T-CAP-41 |
@@ -2791,10 +2957,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 167 (167 / 140 / 140) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 182 (182 / 141 / 141) |
+| 3a | 199 (199 / 170 / 170) | 0 | 0 | 0 | 0 | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 214 (214 / 171 / 171) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 227 (226 / 199 / 199) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 262 (261 / 212 / 212) |
+| All | 259 (258 / 229 / 229) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 294 (293 / 242 / 242) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3125,9 +3291,41 @@ Reasons:
 | T-CAP-307 | runs | runs | runs |
 | T-CAP-308 | runs | runs | runs |
 | T-CAP-309 | runs | runs | runs |
+| T-CAP-310 | runs | runs | runs |
+| T-CAP-311 | runs | runs | runs |
+| T-CAP-312 | runs | runs | runs |
+| T-CAP-313 | runs | runs | runs |
+| T-CAP-314 | runs | runs | runs |
+| T-CAP-315 | runs | runs | runs |
+| T-CAP-316 | runs | runs | runs |
+| T-CAP-317 | runs | runs | runs |
+| T-CAP-318 | runs | runs | runs |
+| T-CAP-320 | runs | runs | runs |
+| T-CAP-321 | runs | runs | runs |
+| T-CAP-324 | runs | runs | runs |
+| T-CAP-325 | runs | runs | runs |
+| T-CAP-326 | runs | runs | runs |
+| T-CAP-327 | runs | runs | runs |
+| T-CAP-328 | runs | runs | runs |
+| T-CAP-329 | runs | runs | runs |
+| T-CAP-330 | runs | runs | runs |
+| T-CAP-331 | runs | runs | runs |
+| T-CAP-332 | runs | runs | runs |
+| T-CAP-333 | runs | runs | runs |
+| T-CAP-334 | runs | runs | runs |
+| T-CAP-335 | runs | runs | runs |
+| T-CAP-336 | runs | runs | runs |
+| T-CAP-337 | runs | runs | runs |
+| T-CAP-338 | runs | runs | runs |
+| T-CAP-339 | runs | runs | runs |
+| T-CAP-340 | runs | not applicable (h) | not applicable (h) |
+| T-CAP-341 | runs | runs | runs |
+| T-CAP-342 | runs | runs | runs |
+| T-CAP-343 | runs | runs | runs |
+| T-CAP-344 | runs | not applicable (h) | not applicable (h) |
 
-Short form: Windows runs 261 tests, Linux 212 and macOS 212 (16.6). 7 Windows hardware tests have a counterpart
-on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 10 tests
+Short form: Windows runs 293 tests, Linux 242 and macOS 242 (16.6). 7 Windows hardware tests have a counterpart
+on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
 ### 16.8 Tests of step 3c items 1 and 2 (focus and gain)
@@ -3390,7 +3588,7 @@ not fix. The body marks each one [agent n].
    `SKELLYCAM_HARDWARE=1`) and `capture_local` (the kind "local"); the run rules of T-CAP-43 and
    T-CAP-76.
 3. `set_controls({})` reads all controls, so the interface keeps the four calls of D6.
-4. The source uses the rules of `WaitingPlace` of the ring package for "newest wins" (D26), with two
+4. The source uses the rules of `WaitingPlace` of the decode stage for "newest wins" (D26), with two
    additions (items 46 and 50).
 5. Ring `frame_number` counts the frames that the loop takes; the OpenCV source count is its grab
    count; the gate count continues across a ring recreation; a camera that joins the gate again
@@ -4116,7 +4314,8 @@ side of these rules is the certify checks of section 20 of [`certify.md`](certif
   of 7.5 stays.
 - **The size in the UI [U Q888, Q889].** The one resolution control, in the camera settings box
   (`CameraGridSettingsModal`), offers only sizes at the floor: its presets are 640x480, 1280x720 and 1920x1080, and
-  it has no custom size [YQN1 5]. The custom size and its error line went with the deleted `CameraConfigResolution`,
+  it has no custom size [YQN1 5]. This is a fixed list. It is not the list of the sizes of the camera [U Q1509,
+  [ADR-M778](../decisions/entries/M778-decisions-of-the-user-of-2026-12-10-q1499-to-q1512.md)]. The custom size and its error line went with the deleted `CameraConfigResolution`,
   which no live control replaced [U Q1452, ADR-4E3A rule 7, ADR-KK0S]. When the chosen size is below 1280x720 (a width below 1280 or a height below
   720), a note under the control tells the user that hand and face tracking will be limited by the
   resolution. The note does not block the choice. Its English text is "Hand and face tracking will be
@@ -4443,3 +4642,23 @@ T-CAP-240 to T-CAP-242 start no child and use a virtual clock.
 Until 2026-12-02, T-CAP-156 (22.3) checked that the check of `request_runs` and its set have no wait between
 them, with a slow check in place of `quick_sync_works`. The tests of the detection child (T-CAP-23, T-CAP-24, T-CAP-48) check the
 detection through `in_child`.
+
+## 23. Not built, not verified, weak points
+
+This section holds open work that moved from [`decisions/open-work.md`](../decisions/open-work.md) and from decision
+entries. Each item that moved from `open-work.md` is word for word. Section 17.3 holds the known weak points.
+
+### 23.1 Not built
+
+- Q1401 ([ADR-9GHT](../decisions/entries/9GHT-choices-of-the-answers-lane-of-q929-to-q955.md) item 1): the check of
+  `ready` and the check of more than 30 passes of the blocking `[thread]` case of
+  `test_the_watch_ends_no_healthy_camera_under_load` move into the `pace` test
+  `test_no_camera_ends_under_load_with_thread_workers`, and a blocking check of at least one pass stays (16.1).
+
+### 23.2 Not verified
+
+- **Fix lane 7 follow-ups** ([ADR-R394](../decisions/entries/R394-choices-of-fix-lane-7.md)): macOS [NV]: the runner's
+  open-file limit, and that its errors came from this leak; a run of the macOS jobs by hand tells.
+- The two-phase test steps of CI on the `macos-15` runners (`-n auto`, 3 workers) are not verified [NV] until a macOS
+  run passes. A macOS run must still show the times and the failures of the macOS jobs with `-n auto`
+  ([ADR-766Q](../decisions/entries/766Q-two-phase-test-steps-in-ci.md) item 4).
