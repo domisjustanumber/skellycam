@@ -108,7 +108,7 @@ function Page() {
 /** T-REQ-208: the tool bar of the collapsed sidebar, with the recording of the store and a camera that streams. */
 function Toolbar() {
     const isRecording = useSelector((state: ReturnType<typeof store.getState>) => state.recording.isRecording);
-    return <CollapsedToolbar onToggleCollapse={() => {}} isRecording={isRecording} noCameras={false} onRecordClick={() => {}}/>;
+    return <CollapsedToolbar onToggleCollapse={() => {}} isRecording={isRecording} noCameras={false} countdown={null} onRecordClick={() => {}}/>;
 }
 
 /** The welcome dialog, opened and closed as AppContent.tsx does it. */
@@ -467,6 +467,7 @@ const cameraList = {
                 cameraList.stops++;
                 return answer(cameraList.stopAnswer);
             }
+            if (url.endsWith('/playback/recordings')) return answer([]);
             return url.includes('microphone') ? answer({microphones: {}}) : real(input, init);
         };
         const host = document.body.appendChild(document.createElement('div'));
@@ -479,12 +480,13 @@ const cameraList = {
         for (let i = 0; i < 1000 && !store.getState().connection.isConnected; i++) await sleep(10);
         if (!store.getState().connection.isConnected) throw new Error('the sidebar has no connection');
     },
-    /** T-REQ-274 to T-REQ-276: a live state through the socket of the sidebar, as `liveStatus`. `group`: more fields of the group. */
-    sidebarState(statuses: Record<string, Record<string, unknown>> = {}, group: Record<string, unknown> = {}): void {
+    /** T-REQ-274 to T-REQ-276: a live state through the socket of the sidebar, as `liveStatus`. `group`: more fields of the group;
+     * null: no group, as after a close of the cameras. */
+    sidebarState(statuses: Record<string, Record<string, unknown>> = {}, group: Record<string, unknown> | null = {}): void {
         const cams = store.getState().cameras.cameras;
         const configs = Object.fromEntries(cams.map(c => [c.id, c.desiredConfig]));
         const cameras = Object.fromEntries(cams.map(c => [c.id, {status: {state: 'ready', warnings: [], ...statuses[c.id]}}]));
-        FakeSocket.deliver({message_type: 'app_state', server_pid: 1, state: {camera_groups: {g: {
+        FakeSocket.deliver({message_type: 'app_state', server_pid: 1, state: {camera_groups: group === null ? {} : {g: {
             id: 'g', configs, cameras, alive: true, recording_in_progress: false, take_state: 'none', ended_take_summary: null, ...group}}}});
     },
 

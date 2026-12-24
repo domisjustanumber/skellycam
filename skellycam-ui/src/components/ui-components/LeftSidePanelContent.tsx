@@ -25,9 +25,10 @@ export const CollapsedToolbar: React.FC<{
     onToggleCollapse: () => void;
     isRecording: boolean;
     noCameras: boolean;
+    countdown: number | null;
     onRecordClick: () => void;
     onOpenWelcome?: () => void;
-}> = ({onToggleCollapse, isRecording, noCameras, onRecordClick, onOpenWelcome}) => {
+}> = ({onToggleCollapse, isRecording, noCameras, countdown, onRecordClick, onOpenWelcome}) => {
     const {t} = useTranslation();
     // as the record button of RecordingInfoPanel: no start while a camera searches its exposure (camera-requests.md 1.8)
     const adjusting = useAppSelector((state) => anyAdjusting(state.connection.cameraGroups));
@@ -59,9 +60,10 @@ export const CollapsedToolbar: React.FC<{
             <ButtonSm
                 className={`collapsed-start-recording-btn record-button-sm ${isRecording ? 'record-button-active' : 'record-button-idle'}`}
                 onClick={onRecordClick}
-                disabled={(noCameras || adjusting) && !isRecording}
+                disabled={(noCameras || adjusting || countdown !== null) && !isRecording}
                 tooltip={true}
-                tooltipText={isRecording ? t('stopRecording') : adjusting ? t('settingExposure', { ns: 'cameras' }) : t('startRecording')}
+                tooltipText={isRecording ? t('stopRecording') : adjusting ? t('settingExposure', { ns: 'cameras' })
+                    : countdown !== null ? t('startingIn', { countdown }) : t('startRecording')}
                 tooltipPosition="pos-right"
                 iconClass={isRecording ? 'close-icon' : 'record-icon'}
                 text=""
@@ -71,7 +73,8 @@ export const CollapsedToolbar: React.FC<{
                     icon="warning-icon"
                     onClick={onToggleCollapse}
                     tooltip={true}
-                    tooltipText={startWarnings.join(' ')}
+                    tooltipText={startWarnings.join('\n')}
+                    tooltipWide
                     tooltipPosition="pos-right"
                 />
             )}
@@ -92,6 +95,7 @@ export const LeftSidePanelContent: React.FC<LeftSidePanelContentProps> = ({isCol
     const noCameras = connectedCameraIds.length === 0;
     const [micDeviceIndex] = useState<number>(-1);
     const {ask, question} = useCorruptImagesQuestion();
+    const [countdown, setCountdown] = useState<number | null>(null);
 
     const handleCollapsedRecordClick = async (): Promise<void> => {
         if (isRecording) {
@@ -113,6 +117,7 @@ export const LeftSidePanelContent: React.FC<LeftSidePanelContentProps> = ({isCol
                     onToggleCollapse={onToggleCollapse}
                     isRecording={isRecording}
                     noCameras={noCameras}
+                    countdown={countdown}
                     onRecordClick={handleCollapsedRecordClick}
                     onOpenWelcome={onOpenWelcome}
                 />
@@ -169,7 +174,7 @@ export const LeftSidePanelContent: React.FC<LeftSidePanelContentProps> = ({isCol
                                 isToggled={!filterVirtualCameras}
                                 onToggle={() => dispatch(filterVirtualCamerasToggled())}
                             />
-                            <RecordingInfoPanel/>
+                            <RecordingInfoPanel countdown={countdown} setCountdown={setCountdown}/>
                         </>
                     )}
                 </div>

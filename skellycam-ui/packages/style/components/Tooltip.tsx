@@ -13,7 +13,7 @@ interface TooltipProps {
     size?: 'md' | 'bg';
     /** `mono` shows the text in --font-mono, for paths and numbers. */
     mono?: boolean;
-    /** Wide tooltips for long text, such as a path. */
+    /** Wide tooltips for long text, such as a path. Each "\n" of the text starts a line. */
     wide?: boolean;
     /** For aria-describedby on the anchor, when the tooltip explains a disabled control. */
     id?: string;

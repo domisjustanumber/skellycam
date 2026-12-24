@@ -472,7 +472,7 @@
   .tooltip-container.tooltip-surface:popover-open > * { animation: none; }
 }
 
-.tooltip-container.tooltip-surface.tooltip-wide { width: 270px; max-width: 90vw !important; }
+.tooltip-container.tooltip-surface.tooltip-wide { width: 270px; max-width: 90vw !important; white-space: pre-line; }
 .tooltip-break { white-space: normal; word-break: break-all; }
 .tooltip-container.tooltip-surface::backdrop { pointer-events: none; }
 

@@ -33,7 +33,7 @@ const collapsedButton = (page: Page) => sidebar(page).locator('button.collapsed-
 const question = (page: Page) => page.getByRole('dialog', {name: 'Record with corrupt images?'});
 const starts = (page: Page) => page.evaluate(() => window['camera-list'].starts.length);
 const stops = (page: Page) => page.evaluate(() => window['camera-list'].stops);
-const state = (page: Page, ids: string[] = [], group: Record<string, unknown> = {}) => page.evaluate(
+const state = (page: Page, ids: string[] = [], group: Record<string, unknown> | null = {}) => page.evaluate(
     ({statuses, group}) => window['camera-list'].sidebarState(statuses, group),
     {statuses: Object.fromEntries(ids.map(id => [id, {warnings: [corrupt(id)]}])), group});
 
@@ -145,6 +145,68 @@ test('T-REQ-274 the question comes before the countdown, and the countdown has n
     });
 });
 
+test('T-REQ-274 a double-click on each record button opens the question and starts nothing', async () => {
+    await withPage(async page => {
+        await openSidebar(page, ['cam1']);
+        for (const [name, button] of [['panel', panelButton(page)], ['collapsed', collapsedButton(page)]] as const) {
+            if (name === 'collapsed') await sidebar(page).getByRole('button', {name: 'Collapse sidebar'}).click();
+            await button.dblclick();
+            await page.waitForTimeout(300);
+            await expect(question(page), name).toBeVisible();
+            await page.mouse.click(5, 895);
+            await expect(question(page), `${name}: one click beside the dialog`).toHaveCount(0);
+        }
+        expect(await starts(page)).toBe(0);
+    });
+});
+
+test('T-REQ-274 the question closes when no camera is left and when a recording started elsewhere, and it starts nothing', async () => {
+    await withPage(async page => {
+        await openSidebar(page, ['cam1']);
+        for (const [name, group] of [['no camera', null], ['a recording', {recording_in_progress: true, take_state: 'recording'}]] as const) {
+            await panelButton(page).click();
+            await expect(question(page), name).toBeVisible();
+            await state(page, ['cam1'], group);
+            await expect(question(page), name).toHaveCount(0);
+            await state(page, ['cam1']);
+            await expect(panelButton(page)).toBeEnabled();
+            await expect(question(page), `${name}: it does not come back`).toHaveCount(0);
+        }
+        expect(await starts(page)).toBe(0);
+    });
+});
+
+test('T-REQ-274 the collapsed record button is disabled during the countdown, and the countdown ends with the panel', async () => {
+    test.setTimeout(60_000);
+    await withPage(async page => {
+        await openSidebar(page);
+        await sidebar(page).getByRole('button', {name: 'Recording Options'}).click();
+        const options = page.getByRole('dialog', {name: 'Recording Path & Settings'});
+        await options.getByText('Delay Start').click();
+        await options.getByRole('button', {name: 'Close Recording Path & Settings'}).click();
+
+        await panelButton(page).click();
+        await sidebar(page).getByRole('button', {name: 'Collapse sidebar'}).click();
+        await expect(collapsedButton(page)).toBeDisabled();
+        await page.evaluate(() => { location.hash = '#/playback'; });  // the recording panel goes, and its countdown with it
+        await expect(collapsedButton(page)).toBeEnabled();
+        await page.evaluate(() => { location.hash = '#/cameras'; });
+        await page.waitForTimeout(3500);
+        expect(await starts(page), 'no start after the panel went').toBe(0);
+
+        await sidebar(page).getByRole('button', {name: 'Expand sidebar'}).click();
+        await sidebar(page).getByRole('button', {name: 'Recording Options'}).click();
+        await options.getByText('Delay Start').click();
+        await options.getByRole('button', {name: 'Close Recording Path & Settings'}).click();
+        await panelButton(page).click();
+        await sidebar(page).getByRole('button', {name: 'Collapse sidebar'}).click();
+        await expect(collapsedButton(page)).toBeDisabled();
+        await expect.poll(() => starts(page), {timeout: 10_000}).toBe(1);
+        await state(page, [], {recording_in_progress: true, take_state: 'recording'});
+        await expect(collapsedButton(page), 'a stop is always possible').toBeEnabled();
+    });
+});
+
 test('T-REQ-275 the warnings of the start answer show beside each record button until the recording ends', async () => {
     test.setTimeout(60_000);
     await withPage(async page => {
@@ -162,6 +224,11 @@ test('T-REQ-275 the warnings of the start answer show beside each record button 
         await sidebar(page).getByRole('button', {name: 'Collapse sidebar'}).click();
         const icon = sidebar(page).getByRole('button', {name: lines.join(' ')});
         await expect(icon).toBeVisible();
+        await icon.hover();
+        const tooltip = icon.locator('.tooltip-container');
+        await expect(tooltip).toBeVisible();
+        expect(await tooltip.locator('p').innerText(), 'one line for each warning').toBe(lines.join('\n'));
+        expect((await tooltip.boundingBox())!.width, 'the wide tooltip wraps').toBeLessThan(300);
         await icon.click();
         await expect(callout, 'a click opens the sidebar').toHaveText(lines);
 

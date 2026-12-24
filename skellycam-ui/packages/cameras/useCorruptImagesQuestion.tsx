@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useStore } from 'react-redux';
+import React, { useEffect, useState } from 'react';
+import { useSelector, useStore } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { ButtonSm, Modal } from '@skellycam/style';
 import type { CamerasRoot } from './host-types.ts';
@@ -16,8 +16,9 @@ import { corruptCameraLabels } from './store/corrupt-images.ts';
  *     const onRecord = () => ask(() => startCountdownOrRecording());
  *     return <><button onClick={onRecord}/>{question}</>;
  *
- * `ask` calls `start` at once when no camera of the live state has the warning, else only after "Record anyway". So the
- * host asks before its countdown, and it does not ask again at the end of the countdown or for a stop.
+ * `ask` calls `start` at once when no camera of the live state has the warning, else only after "Record anyway". The
+ * question closes by itself when no camera is left or a recording starts elsewhere. So the host asks before its
+ * countdown, and it does not ask again at the end of the countdown or for a stop.
  */
 export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => void; question: React.ReactNode } {
     const { t } = useTranslation('cameras');
@@ -36,6 +37,12 @@ export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => voi
         if (asked?.opener instanceof HTMLElement) asked.opener.focus();
         setAsked(null);
     };
+    // no camera is left, or a recording started elsewhere: there is nothing more to ask
+    const canRecord = useSelector((state: CamerasRoot) => {
+        const live = host.live(state);
+        return !live.isRecording && live.cameraGroups.some(group => Object.keys(group.cameras).length > 0);
+    });
+    useEffect(() => { if (!canRecord) close(); }, [canRecord]);
 
     const question = asked && (
         <Modal

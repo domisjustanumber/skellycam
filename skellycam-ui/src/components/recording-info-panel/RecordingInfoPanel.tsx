@@ -22,7 +22,11 @@ interface RecordingOperation {
     timestamp: number;
 }
 
-export const RecordingInfoPanel: React.FC = () => {
+/** `countdown` is of the owner, so that the record button of the collapsed sidebar knows it too. */
+export const RecordingInfoPanel: React.FC<{
+    countdown: number | null;
+    setCountdown: (value: number | null) => void;
+}> = ({countdown, setCountdown}) => {
     const dispatch = useAppDispatch();
     const recordingInfo = useAppSelector((state) => state.recording);
     const cameras = useAppSelector(selectCameras);
@@ -35,7 +39,6 @@ export const RecordingInfoPanel: React.FC = () => {
     const [createSubfolder, setCreateSubfolder] = useState<boolean>(false);
     const [useDelayStart, setUseDelayStart] = useState<boolean>(false);
     const [delaySeconds, setDelaySeconds] = useState<number>(3);
-    const [countdown, setCountdown] = useState<number | null>(null);
     const [pendingOperation, setPendingOperation] = useState<RecordingOperation | null>(null);
     const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
     const [useTimestamp, setUseTimestamp] = useState<boolean>(true);
@@ -105,6 +108,7 @@ export const RecordingInfoPanel: React.FC = () => {
             setCountdown(null);
         }
     }, [countdown]);
+    useEffect(() => () => setCountdown(null), []);  // no countdown goes on without the panel
 
     const buildRecordingName = (): string => {
         const parts: string[] = [];
