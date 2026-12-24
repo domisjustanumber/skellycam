@@ -107,7 +107,7 @@ class ExposureSearch:
         self._a: tuple[int, int, float] | None = None  # (s_a, t_a, brightness of the 10th frame)
         self._deadline: int | None = None
         self._last: tuple[int, int] | None = None
-        self._good: tuple[int, int] | None = None  # the last good frame after frame a
+        self._good: tuple[int, int] | None = None  # the last good frame
         self._frames = RATE_FRAMES  # the intervals of the window from frame a: 60 for a repeat (1.3 item 2.7)
         self._first_fps: float | None = None  # the rate of the first window of a repeated value (1.3 item 2.7)
         self.gain_range, self.gain_before = gain_range, gain_before
@@ -172,7 +172,7 @@ class ExposureSearch:
         if self._a is None:
             mean = brightness() if sfn >= self._first + SETTLE_FRAMES - 1 else None
             if mean is not None:
-                self._a, self._good = (sfn, arrival_ns, float(mean)), None
+                self._a = (sfn, arrival_ns, float(mean))
                 self._deadline = early_deadline_ns(arrival_ns, self.mode_rate)
             return
         if not corrupt:
@@ -182,7 +182,7 @@ class ExposureSearch:
             self._trial(rate_check.measured_rate(self._a[0], self._a[1], sfn, arrival_ns), early=True)
         elif sfn >= end:
             self._trial(rate_check.measured_rate(
-                self._a[0], self._a[1], *rate_check.window_end(self._good, (sfn, arrival_ns), corrupt)))
+                self._a[0], self._a[1], *rate_check.window_end(self._a[0], self._good, (sfn, arrival_ns), corrupt)))
 
     def no_frame(self, now_ns: int) -> None:
         """No frame came by `now_ns` (the loop waited until `wake_ns`)."""

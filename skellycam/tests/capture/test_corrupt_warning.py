@@ -8,6 +8,7 @@ from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.corrupt_camera import corrupt_loop
 from skellycam.tests.capture.fake_source import FakeScript
+from skellycam.tests.capture_timings.loop_harness import end_take, start_take
 
 MS = 1_000_000
 TEXT = ("The USB connection is corrupting this camera's images. Plug it straight into the computer, or try another cable, "
@@ -58,7 +59,7 @@ def test_t_cap_351_a_camera_whose_images_all_fail_the_marks(flagged, warns, warn
     assert of_camera.warns(5000 * MS, warned) is warns
 
 
-@pytest.mark.parametrize("good_every_ms, warns", [(100, False), (49, True)])
+@pytest.mark.parametrize("good_every_ms, warns", [(100, False), (50, False), (49, True)])
 def test_t_cap_351_images_with_no_flag_need_more_than_half_good_images(good_every_ms, warns):
     of_camera = images({at: False for at in range(10, 5000, 50)}, 5000, good_every_ms)
     assert of_camera.warns(5000 * MS, warned=False) is warns
@@ -98,6 +99,16 @@ def warned_loop(monkeypatch, state="ready"):
     run_until(loop, source, 100)
     assert shown(loop) == [OTHER, item()]
     return loop, source
+
+
+def test_t_cap_351_the_warning_comes_during_a_recording(monkeypatch, tmp_path):
+    loop, source = corrupt_loop(monkeypatch, 30, 30, lambda n: "flagged" if n in (60, 90) else None)
+    run_until(loop, source, 30)
+    start_take(loop, tmp_path)
+    run_until(loop, source, 130)
+    during, writer = shown(loop), loop.take.writer
+    end_take(loop)  # before the checks: a writer that runs on holds the end of the test run
+    assert during == [item()] and writer is not None
 
 
 def test_t_cap_351_the_warning_goes_away_in_a_pause(monkeypatch):
