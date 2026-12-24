@@ -792,7 +792,71 @@ camera, so they stay [H5]:
       `abandoned()`, because it uses no camera and no Media Foundation.
     - The read sends no request to a hub or to a camera. A source that cannot tell a corrupt image makes no read.
     - The condition, the counts and the recording do not change.
+  - **Several cameras at the same moment** [U Q104, Q105, Q106, Q109]. When all cameras have a corrupt image at the same moment, the
+    computer is the likely cause. When all cameras of one USB hub have it, and not the others, the hub is the likely cause. The
+    item then has the key `cause` with the value `computer` or `hub`, and no key `behind_hub`. In each other case, it has no key
+    `cause`. The UI takes the words from `cause` (1.8d). The `text` of such an item is a short line for the log, and the UI does not
+    show it. The cause is supposed, not proven.
+    - **The computer.** All cameras of the group have the image. They are straight in the computer, or on two or more hubs, or
+      some are straight and some are on a hub.
+    - **The hub.** All cameras of one hub have the image, and the hub has two or more cameras of the group. The other cameras do not
+      all have it, or there is no other camera. The first hub below the computer counts: a hub in that hub is a part of it.
+    - One camera alone, and some of the cameras of a hub, keep the text and the rule of one camera alone.
+    - **The number of the hub.** `usb_place(...).hub` is 0 with no hub, and else a number for the port of the computer. A USB 3 hub is
+      two devices on two buses of Linux, one for each speed. The link `peer` of the port in sysfs joins them. The number is only to
+      compare the cameras of one computer. No log line, no file and no answer has it. On Windows, a camera on a hub has no number
+      until a check verifies one, so its place is not known.
+    - **An unknown place.** When the place of a camera is not known, no image is shared.
+    - **Shared image.** A window of time holds a corrupt image of each camera of the group, or of each camera of the hub, and these are two
+      or more cameras. All their corrupt images in the window are shared. The window is their longest frame period and 10 ms, because
+      one fault can show in images up to one period apart. That is 43 ms at 30 fps and 18 ms at 120 fps.
+    - **Which cameras count.** Each camera that was open at the time of the image, or that streamed in the 10 s before it. Thus the
+      other cameras do not become "all cameras" when one camera stops. A camera that joins counts from its open on, so it does not
+      change the text of an earlier moment. A source that cannot tell a corrupt image counts, and it has no corrupt image. So with
+      one such camera the computer gets no blame.
+    - **Which images count.** Only the images of "Which images count" above. For the text of a camera, only its images since its open
+      count. The other cameras still see its images from before.
+    - **On.** The camera compares its images first with all cameras, and then with the cameras of its hub. A text comes when the
+      last 10 s have two shared images of the camera that are 0.5 s or more apart, and no compared camera reaches this threshold with
+      the images that are not shared. When one does, this text does not come. Two bad cables have corrupt images at the
+      same moment by chance, and one very bad camera has one beside almost each image of another camera. The own faults of a
+      camera that is not on the hub do not take the text of the hub away.
+    - One moment of the hub and one of all cameras together give the text of the hub. When a camera reaches the threshold only with
+      its shared and its other images together, it gets the text of the shared ones. The own faults of a camera win only when they reach
+      the threshold alone, live and in the report.
+    - **Off.** The last 10 s have no shared image of the camera. One image that is not shared does not hold the text.
+    - **How the cameras compare.** Each camera process writes its times into `CameraStatus.corrupt_look`, a shared array with no lock, in
+      the look of about each second and at each open. It reads the arrays of the others in the same look, as `rate_slow`
+      ([cap 10.3]). The capture thread does nothing for it. The array has the time of the look, the frame period, the number of the
+      hub, the time of the open, the last look of the earlier open, and the newest 128 times. The time of the look is written last and
+      read first, and it is 100 ms behind the clock, because an image can be on its way into the list. A time that does not fit is not
+      known, and such an image is not shared. 128 times are 0.6 s at 200 fps, so a full array still reaches the threshold. A
+      camera with no corrupt image of its own does not read the arrays.
+    - **The wait.** An image that is not shared yet counts only when another camera looked past it and has no corrupt image near it, or
+      when each other camera looked past it, or after 3 s. An image that all cameras can still have does not yet count for the hub.
+      Thus with two or more cameras a text comes about 1 s later than with one, and 3 s later at most.
+    - The pure rule is in `corrupt.py`. The stop answer uses the same rule ([`recorder.md`](recorder.md) 8.2).
   - 1.8d gives what the UI shows for it.
+- `skipped_images`, with no `control` [U Q110]: all cameras skipped images at the same moment, and no image was corrupt. The `text` is a short
+  line for the log. A person can turn the screen off, or the computer can have too much work.
+  - **A skip.** The number of an image that the loop takes is not the next one. The loop compares two images in `_process`, in the preview
+    too. It does not compare across a pause of the loop, for example at the start of a recording, and not while a camera of
+    the gate is not `ready`.
+  - **A moment.** A window of the longest frame period and 10 ms holds a skip of each camera, and there are two or more cameras. Also, all
+    cameras had a late image then, or no camera had one. With all late, the images came late to the computer. With none late, the
+    loops did not take them in time. With one late camera or some, the gate made the others skip, so the moment does not count.
+    The difference of the rates is no moment: the slowest camera does not skip by it.
+  - **A late image.** It arrived half a frame period or more after its time. The 20 images before it and the measured period give its
+    time. The look calculates it from the arrivals of `CorruptImages`, and only for a skip. An arrival is there also when a newer image
+    replaced the image. An image that the driver lost makes the next one late.
+  - **On.** The last 10 s have two moments that are 0.5 s or more apart. **Off.** The last 10 s have none. The text does not come while the
+    camera has `corrupt_images` with `cause: computer`, which says the same and more.
+  - A moment counts when each camera took an image after its window. A camera that ended counts for 10 s more. A camera with a source
+    that cannot tell a corrupt image has no skip, so there is no moment.
+  - All cameras on one USB hub: the text comes too. Q111 is open: `SKIPPED_TEXT_ON_ONE_HUB` of `skipped.py` is the one line for it.
+  - The cameras compare through `CameraStatus.skip_look`, an array as `corrupt_look`, with the newest 64 skips. The pure rule is in `skipped.py`. The
+    capture thread does nothing for it, and the matching between the cameras does not change.
+  - Each loop also counts the moments of a take in `CameraStatus.take_skipped_moments`, for the stop answer ([`recorder.md`](recorder.md) 8.2).
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
@@ -1717,6 +1781,9 @@ or a size below 1280x720 takes the value of this section.
    | `control_changed_by_other` | Another program changed the exposure. Close it, then set the exposure again. (The same form for gain and focus.) |
    | `corrupt_images` (1.8d) | USB connection is corrupting the images. Try another cable, port or hub. |
    | `corrupt_images` with `behind_hub` (1.8d) | This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer. |
+   | `corrupt_images` with `cause: computer` (1.8d) | `corruptComputer` of 1.8d |
+   | `corrupt_images` with `cause: hub` (1.8d) | `corruptAllOnHub` of 1.8d |
+   | `skipped_images` (1.8d) | `skippedImages` of 1.8d |
 
    The name of the program comes from `GET /camera/holders`, only on Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4). The
    UI asks when a camera gets this failure (`CameraPrograms` of `host.tsx`), and drops the name when the camera opens again. It also
@@ -1757,8 +1824,23 @@ warning, or the counts of the stop answer ([`recorder.md`](recorder.md) 8.2).
 | After a recording, one image (`corruptImagesLost_one`) | {{camera}}: 1 image was corrupt and is lost. |
 | After a recording, more images (`corruptImagesLost_other`) | {{camera}}: {{count}} images were corrupt and are lost. |
 | After a recording, after the line of a camera behind a USB hub (`corruptImagesLostHub`) | It's connected through a USB hub. Plug it straight into the computer. |
+| `cause: computer`, in each place below (`corruptComputer`) | The computer could not keep up for a moment, and all cameras got a corrupt image. Use a lower frame rate or resolution to avoid black frames in recordings. |
+| `cause: hub`, in each place below (`corruptAllOnHub`) | All cameras on the USB hub got a corrupt image at the same moment. Plug them straight into the computer to avoid black frames in recordings. |
+| `skipped_images`, in each place below but the question (`skippedImages`) | The computer could not keep up for a moment. Keep the screen on, or use a lower frame rate or resolution. |
 
-The three texts after a recording are in the texts of the app. The other keys are in the texts of `@skellycam/cameras`.
+The three texts after a recording are in the texts of the app. The other keys are in the texts of `@skellycam/cameras`, and the app reads
+its three keys of several cameras there. So each text is in one place.
+
+**Several cameras at the same moment** [U Q104, Q105, Q109, Q110]. The UI chooses the key by `cause` and by the kind, not by the text of the server.
+A `cause` that the UI does not know gives the text of one camera alone.
+- The row of each such camera shows the text whole, as the text for a hub, and the same text as the tooltip. `skipped_images` comes after
+  `corrupt_images` and before the exposure message.
+- The question shows only the text, one time, with no other sentence. When another camera has the warning of one camera alone, the
+  sentences for that camera come too. They do not name the cameras with a `cause`. `skipped_images` alone asks no question.
+- Beside the record button, each text comes one time, with no camera label.
+- After a recording ([`recorder.md`](recorder.md) 8.2), each text comes one time below the lines of the cameras: `corruptComputer` when a camera has
+  `all_cameras` above 0, `corruptAllOnHub` when a camera has `hub_cameras` above 0, and `skippedImages` when `skipped_images` is true. The
+  advice about the hub after the line of a camera comes only when its `count` is more than its `all_cameras` and `hub_cameras` together.
 
 1. **The camera row** shows the short text in the warning colour, in the place that 1.8 gives. The short text has at most 90
    characters, so the row does not cut it. The tooltip has the full advice. The text for a camera behind a hub is longer. The row
@@ -1800,6 +1882,13 @@ The three texts after a recording are in the texts of the app. The other keys ar
 | T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. `cam1` failed with a long reason, with the warning still there. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. The failure text is cut at 90 characters. |
 | T-REQ-280 | ui-unit | `failureMessage` with the name of a program: `camera-in-use`, another code, an empty name, a name of 40 characters, `null`. | The name, and the text for `null`, are in the text of `camera-in-use` only, and never in the technical line. The longest text fits the row. |
 | T-REQ-281 | ui-browser | The page `fake-host` with `cameraHolders`: another failure; a camera in use by a program whose name has markup; a retry that fails again with no name; a retry whose answer has the same failure, with no other state between; an apply request for another camera; a new `server` object of the host; `null` in place of a name; a request that fails; a host with no `cameraHolders`. | One request for each failure. The row, the tile and the USB pop-up show the name as plain text. The store has no name. A retry drops the old name, and the screen asks again. The other apply request and the new object ask nothing. `null` gives "Still closing from before. Wait a moment, then retry." In each other case the text has no name. |
+| T-REQ-282 | fake, pure | "Several cameras at the same moment" of 1.5 (`corrupt.py`). The moments of a run of four cameras at 120 fps; the window at 30, 60, 120 and 200 fps and with two rates; one, some and all cameras; two hubs with two cameras each, one hub, one hub and a straight camera, one camera on a hub; two cameras with faults by chance for 10 min; a camera that reaches the threshold alone, on the hub and not on it; a moment of the hub and one of all cameras; a camera that ended, one that joins, one that opens again; an unknown place; a camera with its own JPEG form; a late and a missing look; the shared cells. | `all_cameras`: only when all cameras have it, and not all on one hub. `hub_cameras`: only when all cameras of one hub have it, and not all cameras on two or more places. Else the text of one camera alone. After a new open, the old images of a camera give it no text. A reader between two writes misses no time. |
+| T-REQ-283 | fake, virtual clock | Two to four real camera loops with the status of each other. All cameras with corrupt images at two moments; two of three; two hubs with two cameras each: all, one hub, one camera; one hub with all cameras; a loop that hangs; a camera that fails; one that starts; a source that cannot tell; an unknown place; an open. | The text of 1.5 and never another text before it, one log line for each camera. The text of the cable at most 2.3 s after the second image, and 4.3 s with a loop that hangs. The open publishes the look and the number of the hub before the first frame. |
+| T-REQ-284 | ui-unit | `causeKey`, `corruptCauseKeys` and `corruptCameraLabels` with each `cause`, an unknown one and `skipped_images`; `startWarningTexts` with such items; the three texts. | The key decides, not the text. Each text to the character, one time, with no camera label. |
+| T-REQ-285 | ui-browser | The page `camera-list`, two cameras with `cause: computer`, `cause: hub` and `skipped_images`: the rows, the question, the start answer, three stop answers; one more question with a camera that has the text of the cable. | The text whole in each row, and one time in each other place. No other sentence in the question, and no question for skipped images. The hub sentence only for a camera with an image of its own. |
+| T-REQ-286 | fake, pure | The live rule with one look each second and the rule of the stop answer on the same images. Nine fixed takes and 300 made-up takes, with straight cameras and two hubs, also with a camera that ends. | The report does not blame the computer, or a hub, when one of its cameras reaches the threshold alone, or had the text of one camera alone, at any time. It has each live text that this leaves. |
+| T-REQ-287 | fake, pure | The rule of `skipped_images` in 1.5 (`skipped.py`): all, none, one and some cameras with a late image; the window; the difference of the rates; a camera that did not pass the moment, one that ended; one hub; the threshold; the count of a take; a late image, a lost image and the 4 ms grid of the USB driver; a pause; the shared cells. | A moment only with all or none late. The text only with two moments in 10 s. One moment in 20 minutes gives none. |
+| T-REQ-288 | fake, virtual clock | Two and three real camera loops. All cameras skip at two moments, with all and with none late; one late camera; one moment; late images with no skip; a pause; a camera that is not `ready`; corrupt images too; a take. | The text for all cameras, at most 2.3 s after the second moment, and gone when 10 s have none. Else no text. With corrupt images, only the text of the computer. The take counts only its moments. |
 
 ### 1.9 Edge cases
 
@@ -3012,6 +3101,22 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 **Corrupt images in the UI (2026-12-23), 1.8d.**
 
 - [NV]: no real camera has shown the message, the question or the lines after a recording. The tests use fake live states and answers.
+- [NV] for "Several cameras at the same moment" and for `skipped_images` (1.5): the cause, and both rules on Windows. On Windows, only the images
+  with wrong marks are corrupt, with no flag of the driver. A camera on a hub has no known place there, so with one such camera each
+  camera keeps the text of one camera alone. On macOS, no source can tell a corrupt image, so none of these texts comes.
+- Weak point (1.5): on Linux, the two sides of a USB 3 hub in a port with no link `peer` count as two hubs. A dock that has its own USB
+  controller is not a hub of the computer, so its cameras count as straight.
+- Weak point (1.5): when all cameras of a hub reach the threshold at any time of a take, the report does not blame the computer for another
+  moment of that take. It then counts such a moment for the hub.
+- Weak point (`skipped_images`, 1.5): one late camera and a computer that is slow for one camera look the same, and no text comes. The moments of the
+  last 1 to 2 s of a take do not count, because no look comes after them.
+- Weak point (1.5): the live text and the report can differ. A corrupt image that a newer image replaced in the waiting place ([cap 4.3])
+  has no row. The live rule counts it, and the report does not know it. No such image was in the runs of 2026-12-24.
+- Weak point (1.5): with two or more cameras, a look can miss a pair of images that are 8 to 10 s apart, and 6 to 10 s apart when a
+  camera is silent. With one camera, it is 9 to 10 s.
+- Weak point (1.5): a full queue of the recorder can stop the looks of a camera for up to 10 s. The other cameras then wait 3 s for it.
+- Weak point (1.5): a short fault can miss a camera that sends nothing at that moment. That is more probable at a low rate. The text of one
+  camera alone then comes, or the text of the hub when only the cameras that are not on it are missed. "All cameras" means the cameras of one camera group.
 - Not built: a text on the tile of the camera. Only its row, the question and the dialog tell of corrupt images.
 - Not built: the question in FreeMoCap. It has its own record button, and it must call the same hook.
 - Weak point: the warnings of the start answer are only in the window that sent the start. After a reload, and in a second window,
