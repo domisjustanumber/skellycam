@@ -329,6 +329,7 @@ the cameras.
 | Control thread | One thread for each camera process [U16]. From the end of the start-up, it reads the controls one time per second with `set_controls({})` (11.4), also during a take (21.6, Q811; it pauses during a take only for a camera model that certify shows it harms), and it applies each live control change (11.2). It sleeps between the reads, with no spin [ring 8.10]. It never waits on the gate. A hung control call blocks only this thread; the loop thread keeps taking frames until the camera process ends (6.6). During an exposure search, it does each set of the search, and it holds its read each second ([`camera-requests.md`](camera-requests.md) 1.3). |
 | Bounded-call workers | One short-lived thread per bounded call [proto bounded.py]. Each joins the multithreaded apartment (MTA) first [agent 43]. |
 | Decode thread (BGR ring) | As [ring 8.2, 8.3]. |
+| Log thread | One for each camera process (4.5). Only this thread waits for the disk or the console of a log line. |
 
 No thread of the camera process spins [ring 8.10]. T-CAP-49 checks this on the shared loop [D48]. T-RING-31,
 the test of the phase 2 loop, is retired [W8].
@@ -340,6 +341,41 @@ the test of the phase 2 loop, is retired [W8].
 | `MediaFoundationSource` | Windows | Section 6. A push source: an async `IMFSourceReader` with an `IMFSourceReaderCallback` [proto mf.py]. |
 | `OpenCVSource` | Linux, macOS; Windows only while the setting of section 14.2 chooses it | A pull source. `read_frame` calls `grab()` and `retrieve()` and returns the BGR image. `replaced_count` stays 0. Section 14. |
 | `FakeSource` | all (tests) | A push source on its own thread with a scripted list of modes, arrival times, controls and faults (section 16.1). |
+
+### 4.5 The log lines of a camera process
+
+A log line must not hold up a thread of a camera process [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). A disk or a console can take 100 ms or
+more for one line, and a console can stop for good (a full pipe, or a person who selects text in a Windows console [NV]).
+
+1. In each camera process, one thread, the log thread, owns the handlers of skellylogs. Each other thread puts its line in
+   a queue in memory and goes on. The code is `skellycam/core/ipc/process_management/log_thread.py`. The main process, the
+   THREAD workers and the QuickCheck process have no log thread.
+2. The line gets its text, the text of its exception, its time and its thread at the call. The text comes before the lock
+   of the queue. `delta_t` is the time between two calls, not between two writes. Two things change for the reader. In the
+   log panel of the UI, `msg` is the finished text, and a traceback is only in `exc_text`. A log call whose arguments do
+   not fit its text gives a normal line with the error, and no "--- Logging error ---" on stderr.
+3. DEBUG and INFO lines are left out when 1000 lines wait. WARNING and above are left out when 2000 lines wait. One WARNING
+   line then gives the count: `<n> log lines left out: the log output was too slow`. It comes before the next line after
+   fewer than 500 lines wait, or at the end of the process.
+4. The log thread calls a handler only for a level that the handler takes. An error of a handler does not stop the thread
+   or the other handlers.
+5. The end of a camera process, in this order. The deadline is `DIAGNOSTICS_FLUSH_S` (1.0 s) from the start of item b; when
+   the loop had no source and item b does not run, it starts at item c.
+   - a. The take ends, then the camera closes (6.9, [`unix-capture.md`](unix-capture.md) 4.3.7).
+   - b. The process closes each queue to the main process that it wrote to, and waits for the messages until 0.2 s before
+     the deadline.
+   - c. It waits for each non-daemon thread with no limit, as Python does. Such a thread saves a take.
+   - d. It waits for the log thread until the deadline, and at least 0.2 s. The log thread writes each line that waits.
+   - e. When all lines are written, the process ends as usual. Else it waits for the results of the take and the configs
+     that are not in their pipe, and ends with `os._exit` and the same exit code.
+6. After item 5d, a line of any thread goes nowhere and does not wait. The handlers never go back to the other threads.
+7. At a hang (6.6), the process waits at most 1.0 s for the log thread, then ends hard. A second thread that also ends the
+   process waits for the same end.
+8. Lines that wait are lost in two cases. The main process logs the exit code in each case.
+   - The process ends with no Python code: a native crash, or a kill. That is a few milliseconds of lines, and seconds of
+     lines on a busy disk.
+   - The deadline of item 5 or the 1.0 s of item 7 runs out. A close of a V4L2 camera writes 11 or 12 lines. At 100 ms for
+     each line, the last ones can be lost.
 
 ## 5. The shared loop
 
@@ -568,7 +604,8 @@ The camera is never opened by its index [D12].
   first frame took 75 to 597 ms (same file, §2.1).
 - On a hang, the camera process first reports the failure (section 12) to the main process. Then it
   ends itself with `os._exit` and a non-zero exit code [D10, proto bounded.py] [agent 16]. It does not
-  call `MFShutdown` or `CoUninitialize`. It does not run the finalisation of the interpreter.
+  call `MFShutdown` or `CoUninitialize`. It does not run the finalisation of the interpreter. Between the report and the
+  end, it waits at most 1.0 s for its log lines (4.5 item 7) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md).
 - On a hang during a recording, the camera process reports, then ends at once. The main process
   completes its files after the process has ended ([`recorder.md`](recorder.md) 7.4) [R4, M5]. (Changed on 2026-11-20: the
   interim rule U12 is removed.)
@@ -2902,6 +2939,18 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-350 | 3a | fake | The shared loop on a virtual clock, with a source that sets `corrupt`. (1) The first or the end frame of the window of 10.1 and of 10.2 is split, and its first piece comes 0.9 of a period early: 29.3, 29.5 and 30.6 fps in a mode of 30; also with the frames that the loop kept. (2) At 29.5 fps, frame `s_a + 59` is split, or whole with the error flag. (3) The last 3 frames, each frame after the start, and each frame are corrupt. (4) A camera at 28 fps with corrupt images; an end frame 60 ms late that the loop takes after the deadline. (5) Uneven times and no corrupt image, at 30, 60, 120 and 200 fps. (6) The whole start in `MANUAL` and `AUTO` at these rates, with 0 % and 10 % split images, at the mode rate, 10 % above it and 5 % below it. (7) One good image 4 ms early or late, then only corrupt images; the last good frame just below and at half of the window; the first good frame at frame 45 and at frame 46 of the warm-up; a camera 5 % too fast or too slow with few good images. | (1) to (3): the camera passes, and the rate is that of the good frames of the rule. (4) `too_slow` at the same deadline. (5) The rate is equal to the bit to that of the first and the end frame. (6) Only a camera that is too fast fails with `rate-high`, and only one that is too slow with `rate-low`; the search keeps no value of the slow one. (7) The camera at its rate passes. Below half, the end frame ends the window. From frame 46 on, the first frame stays. The wrong rates fail. |
 | T-CAP-351 | 3a | fake | The warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5). (1) One corrupt image; two within 0.499 s, 0.5 s, 9.9 s and 10.1 s. (2) Each image fails the marks, with and with no error flag; images with no flag, with less than half, half and more than half good. (3) The loop on a virtual clock: two corrupt images 1 s apart, then good images; the same during a recording; a pause; a new open; an open that fails after "apply again"; a failure, also of the control thread while the warning comes; a source with `corrupt_images` `None`. | (1) On only for 0.5 s and 9.9 s. (2) With the flag, on. With no flag, on only when more than half are good. (3) On within 1.1 s, one log line, off 10 to 11.1 s after the last corrupt image. The open and the failure clear it, and each other item stays. `None` gives no warning. |
 | T-CAP-352 | 3a | fake | Through the app: two cameras, the second with the warnings `corrupt_images` and `add_light`. A record start, then a stop. | The start gets 200, and its `warnings` hold only the `corrupt_images` item of the second camera. The live state has the item one time, also after the stop. The log names the camera. |
+| T-CAP-353 | 3a | fake | Two fakes in PROCESS workers record; one delivers 60 fps, so that its loop writes the line of 10.8 each second. The console of the two processes stops until each camera has 120 more images. | Each camera takes these images and stays in `recording`. The fast camera wrote its line of 10.8 in that time. The camera at 30 fps replaces at most 10 images in that time (a stall of the old code replaces 75 or more). |
+| T-CAP-354 | 3a | unit | (1) A handler that waits for an event, and a line. (2) An exception whose text waits for an event, on one thread; a line of another thread. | (1) The log call returns before the event. (2) The second line returns before the event (4.5 item 2). |
+| T-CAP-355 | 3a | unit | The same lines through the handlers of skellylogs directly and through the log thread: arguments, a text with `%`, arguments that do not fit, an exception, two threads, a level that one handler does not take. The log thread is held until all lines wait. | The same text, order, time, thread and exception. `delta_t` is the time between the calls. |
+| T-CAP-356 | 3a | unit | A held handler. (1) 1010 DEBUG lines, then an ERROR line, then the end. (2) The same, then one more line after the queue is empty. (3) 2010 WARNING lines. | (1) and (2): the ERROR line is written, and one WARNING line gives 10 lines left out: at the end, and before the next line. (3) 10 lines left out. |
+| T-CAP-357 | 3a | fake | A guard: it also passes with no log thread. One fake in a PROCESS worker closes. (1) A fast console; (2) a console that takes 100 ms for each line; (3) as (2), with a source that cannot be created. | Each line is in the log file, also the last one. The exit code is 0, and the main process does not end the process by force. |
+| T-CAP-358 | 3a | fake | (1) A guard: it also passes with no log thread. A hang of the control read with a console that takes 100 ms for each line; the loop thread also ends the process. (2) unit: two threads wait for the end of a held log thread. | (1) The exit code is 1, and the line of the failure is in the log file. (2) Both waits end only after the last line is written. |
+| T-CAP-359 | 3a | fake | Two fakes in PROCESS workers record, and their console stops for good. (1) A close of the group in the take; (2) the stop flag of the group, then a close. | The result of each camera arrives. Each sidecar has its `# end` line, and each camera file has one block for each row. Each process ends by itself with exit code 0. (1) No `camera_dead` and no `camera-close-cut`. |
+| T-CAP-360 | 3a | process | A process with a full console pipe that nobody reads. Its target returns while the thread of a take writer runs; 1 s later the writer gets a write error. | Both files of the writer are closed, and the process ends by itself with exit code 0. |
+| T-CAP-361 | 3a | unit | A handler that waits for good; the wait for the end runs out; then a line of another thread. | The wait gives false within its limit. The line returns at once, and the handler does not get it on that thread. |
+| T-CAP-362 | 3a | unit | A filter that raises, a handler that raises and a console that is closed, each before a good handler; two lines. | The good handler gets both lines. |
+| T-CAP-363 | 3a | process | A target that raises `ValueError`, and one that raises `SystemExit(3)`; each with a good console, and with a full pipe that nobody reads. | The exit codes are 1 and 3, and each process ends by itself. With the good console, the log file has the traceback of the first, and the line "exiting uncleanly" of the second. |
+| T-CAP-364 | 3a | fake | A guard: it also passes with no log thread. Two fakes in PROCESS workers record with a console that takes 100 ms for each line; the control read of one hangs; then the stop of the recording. | The process of that camera ends with exit code 1. The main process completes its rows to the stop with `missing` rows, and writes the `# end` line. The other camera records on. |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2934,6 +2983,9 @@ T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-1
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
 T-CAP-350 to T-CAP-352 come with the corrupt images at the ends of a rate window (10.1, 10.2) and with their warning on
 2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); their step is 3a.
+T-CAP-353 to T-CAP-364 come with the log thread of 4.5 on 2026-12-24
+([ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md)); their file is
+`skellycam/tests/capture/test_log_thread.py`, and their step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
@@ -3081,10 +3133,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 204 (204 / 175 / 175) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 220 (220 / 177 / 177) |
+| 3a | 209 (209 / 180 / 180) | 0 | 0 | 2 (2 / 2 / 2) | 6 (6 / 6 / 6) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 232 (232 / 189 / 189) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 264 (263 / 234 / 234) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 300 (299 / 248 / 248) |
+| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 3 (3 / 3 / 3) | 7 (7 / 7 / 7) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 312 (311 / 260 / 260) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3455,8 +3507,20 @@ Reasons:
 | T-CAP-350 | runs | runs | runs |
 | T-CAP-351 | runs | runs | runs |
 | T-CAP-352 | runs | runs | runs |
+| T-CAP-353 | runs | runs | runs |
+| T-CAP-354 | runs | runs | runs |
+| T-CAP-355 | runs | runs | runs |
+| T-CAP-356 | runs | runs | runs |
+| T-CAP-357 | runs | runs | runs |
+| T-CAP-358 | runs | runs | runs |
+| T-CAP-359 | runs | runs | runs |
+| T-CAP-360 | runs | runs | runs |
+| T-CAP-361 | runs | runs | runs |
+| T-CAP-362 | runs | runs | runs |
+| T-CAP-363 | runs | runs | runs |
+| T-CAP-364 | runs | runs | runs |
 
-Short form: Windows runs 299 tests, Linux 248 and macOS 248 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 311 tests, Linux 260 and macOS 260 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 

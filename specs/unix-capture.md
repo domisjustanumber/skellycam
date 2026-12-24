@@ -1251,7 +1251,8 @@ it could give corrupt first frames. A start and a stop of the stream made the dr
    `REQBUFS` with `count = 0`. At the close the tries are 0.5 s and 1.5 s after `STREAMOFF` [GS8Q 1]; at the open they
    are at once, and 0.5 s and 1 s later. The main process waits 3.0 s for a camera process after the stop, and then
    ends it by force with the code `camera-close-cut`, which keeps the camera closed on the automatic paths
-   ([W 11.3]). Thus no try of the close can start 3 s after `STREAMOFF`: a healthy camera would get that code. The tries stop when the value is 0. Each call is bounded; a hang there is
+   ([W 11.3]). Thus no try of the close can start 3 s after `STREAMOFF`: a healthy camera would get that code. After the
+   last try, the messages and the log lines of the process share one wait of at most 1.0 s ([W 4.5] item 5) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). The tries stop when the value is 0. Each call is bounded; a hang there is
    a hang of the close or of the open. A refusal for USB bandwidth at the `STREAMON` of a try (the code
    `usb-bandwidth`, for example `ENOSPC`) does not end the tries. Each other error of a try ends the tries at that
    call. A try can
@@ -1874,6 +1875,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 | Waiting place, camera loop, control thread | as [W 4.3] [W U16] | as [W 4.3] |
 | Bounded-call workers | `capture/bounded.py` | the same |
 | Notifications | none | the `NSOperationQueue` of M-7 |
+| Log thread | as [W 4.5] | the same |
 
 No thread spins [W 4.3].
 
@@ -2728,6 +2730,8 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-217 | The real `/proc` with two other processes: one maps a file and one only holds a file open. No camera. | The first has its name, the second none. After their end, none. |
 | T-UNX-218 | A made `/proc` and made folders of desktop entries: `Exec` with a path, quotes, `env`, options, `flatpak`; a helper process; a script as the program; a symbolic link; an entry for a script; another case; two entries for one program; a web page of a browser; a user entry over a system entry; `NoDisplay`, `Hidden`, `TryExec`, another `Type`. | The `Name` of the one visible entry of the program, never a translation or the name of an action. In each other case the name of the system, unchanged. "SkellyCam" stays. |
 | T-UNX-219 | The same: a pipe, a folder, a broken link, bytes that are no UTF-8, a very long file, `Exec` with shell commands, a name with control characters; 300 entries with a limit; a read that hangs, two times; an error; a program that only holds the node open. | No wait and no command that runs. The name is clean and has at most 40 characters. At the limit, after a hang and after an error the name of the system stays. No second read starts during a hang. The entries are read only for the program that is shown. |
+| T-UNX-240 | `capture_timing`, not on Windows. (1) A real camera process with a fake source and a console that stops for good gets SIGTERM. (2) A process with a full console pipe gets SIGTERM while it waits for a thread that saves a take ([W 4.5] item 5c). | (1) The camera closes one time, and the process ends by itself with exit code 0. (2) The process ends by itself with exit code 0 after that thread. |
+| T-UNX-241 | `capture_timing`. T-UNX-140 with a console that stops for good before the close ([W 4.5] item 5). | As T-UNX-140: the tries of 0.5 s and 1.5 s and the wait for the log fit in the 3.0 s of the main process. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
 | T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
@@ -2889,7 +2893,7 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 86 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 178, 183, 184, 204 to 219) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 88 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 178, 183, 184, 204 to 219, 240, 241) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 6 (T-UNX-135, 137, 138, 142, 160, 170) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
