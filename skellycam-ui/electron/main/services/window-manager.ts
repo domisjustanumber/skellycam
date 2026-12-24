@@ -1,6 +1,7 @@
 // electron/main/services/window-manager.ts
 import { BrowserWindow, ipcMain, shell } from 'electron';
 import { LifecycleLogger } from './logger';
+import { keepScreenOn } from './keep-screen-on';
 import { APP_ENVIRONMENT } from '../index';
 import {APP_PATHS} from "../app-paths";
 
@@ -62,6 +63,7 @@ export class WindowManager {
 
         window.on('closed', () => {
             console.log('Window closed');
+            keepScreenOn(false);   // no page can end the block now (specs/recorder.md 9.5)
             this.mainWindow = null;
         });
 
@@ -105,6 +107,7 @@ export class WindowManager {
         // Handle crashes
         window.webContents.on('render-process-gone', (event, details) => {
             console.error('Renderer process gone:', details);
+            keepScreenOn(false);   // only a page that is loaded again asks again: not after `oom` or `killed` (specs/recorder.md 9.5)
             if (details.reason === 'crashed') {
                 window.reload();
             }

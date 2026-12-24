@@ -3,6 +3,7 @@ import { RecordingInfo, StopRecordingResponseSchema } from './recording-types';
 import { startRecording, stopRecording } from './recording-thunks';
 import { serverStateReceived, serverDisconnected } from '../connection/connection-slice';
 import { recordingAfterAppState } from './ended-take';
+import { withStartTime } from './start-time';
 
 const initialState: RecordingInfo = {
     isRecording: false,
@@ -39,7 +40,6 @@ export const recordingSlice = createSlice({
                 state.isRecording = true;
                 state.recordingName = action.meta.arg.recordingName;
                 state.recordingDirectory = action.meta.arg.recordingDirectory;
-                state.startedAt = new Date().toISOString();
                 state.duration = 0;
                 state.completionData = null;
                 state.endedTake = null;
@@ -70,6 +70,9 @@ export const recordingSlice = createSlice({
             });
     },
 });
+
+/** The reducer of the store: after each action, the start time follows `isRecording` (specs/recorder.md 9.6). */
+export const recordingReducer: typeof recordingSlice.reducer = (state, action) => withStartTime(recordingSlice.reducer(state, action));
 
 export const {
     recordingInfoUpdated,

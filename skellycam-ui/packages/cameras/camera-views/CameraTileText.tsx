@@ -8,8 +8,9 @@ const UPDATE_INTERVAL_MS = 250;
 
 /**
  * The texts at the bottom of a live tile. Left: the lines of the host above the camera. Right: the dropped frames above
- * the rate. It writes the text with no React render. Only a slow camera has an orange rate: it makes the app drop frames
- * of the other cameras, which then have an orange dropped count and a normal rate.
+ * the rate; a host can give 0 to hide them (SkellyCam: outside a recording). It writes the text with no React render. Only
+ * a slow camera has an orange rate: it makes the app drop frames of the other cameras, which then have an orange dropped
+ * count and a normal rate.
  */
 export const CameraTileText: React.FC<{
     camera: { id: string; index: number; name: string };
