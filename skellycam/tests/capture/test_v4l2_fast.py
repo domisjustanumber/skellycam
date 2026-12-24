@@ -973,15 +973,16 @@ def test_t_unx_224_only_a_loss_in_the_recording_counts(monkeypatch, tmp_path):
 def test_t_unx_224_a_black_image_stays_and_the_recording_goes(monkeypatch, tmp_path):
     """A recording can have 50 GB: with it, the next steps would be shorter or refused."""
     def black(data, number):
-        return with_comment(synthetic_jpeg(1280, 720, 0) if number == 80 else data, number)
+        return with_comment(synthetic_jpeg(1280, 720, 0) if number in (80, 110) else data, number)  # the app can skip one of them
     monkeypatch.setattr(FastFeeder, "IMAGES", {"2-2": black})
     problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", seconds=3.0)
     fast = kinds(lines, "fast take")[0]
-    assert any(text.startswith(f"{MAIN}: 1 images are black") for text in problems) and not fast["reliable"], (problems, fast)
-    assert any("1 images are black" in text for text in fast["reasons"]) and folders(tmp_path) == [], fast["reasons"]
+    count = fast["losses"][MAIN]["images"]["black"]
+    assert count in (1, 2) and any(text.startswith(f"{MAIN}: {count} images are black") for text in problems), (problems, fast)
+    assert not fast["reliable"] and any(f"{count} images are black" in text for text in fast["reasons"]) and folders(tmp_path) == [], fast["reasons"]
     kept = sorted((tmp_path / "kept" / fast["folder"] / "faulty").iterdir(), key=lambda path: path.stat().st_size)
-    assert len(kept) == 3 and all(path.name.startswith(MAIN) for path in kept), kept
-    assert [night_run.is_black(path.read_bytes()) for path in kept] == [True, False, False]
+    assert len(kept) == 3 * count and all(path.name.startswith(MAIN) for path in kept), kept
+    assert [night_run.is_black(path.read_bytes()) for path in kept] == [True] * count + [False] * 2 * count
 
 
 @pytest.mark.capture_timing
