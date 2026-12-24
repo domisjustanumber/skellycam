@@ -148,8 +148,11 @@ class WorkerRegistry:
         log_queue: multiprocessing.queues.Queue | None = None,
         daemon: bool = True,
         kwargs: dict | None = None,
+        own_log_thread: bool = False,
     ) -> ManagedWorker:
-        """Create a ManagedWorker (process or thread based on worker_mode), register it, and return it."""
+        """Create a ManagedWorker (process or thread based on worker_mode), register it, and return it.
+        `own_log_thread`: a process writes its log on a thread of its own (specs/windows-capture.md 4.5); a thread worker
+        uses the log of the main process."""
         if worker_mode == WorkerMode.PROCESS:
             worker: ManagedWorker = ManagedProcess(
                 target=target,
@@ -158,6 +161,7 @@ class WorkerRegistry:
                 log_queue=log_queue,
                 daemon=daemon,
                 kwargs=kwargs,
+                own_log_thread=own_log_thread,
             )
         elif worker_mode == WorkerMode.THREAD:
             worker = ManagedThread(

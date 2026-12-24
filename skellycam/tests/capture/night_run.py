@@ -471,7 +471,7 @@ def camera_time_errors(lines: list[dict], rows, start_ns: int) -> dict:
 
 
 def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: set, count, warned: bool, gap_warnings: int,
-                 seconds: float, lines=None, kind=None) -> tuple[dict, list[str]]:
+                 seconds: float, lines=None, kind=None, rate: float = RATE) -> tuple[dict, list[str]]:
     """(the facts, what is wrong) of one camera of a recording. `data`: its diagnostics after the close. `live`: its status
     after the stop. `count`: of the stop answer. `lines`: of its buffers, or None. `kind`: the kind of time that it must have."""
     read, start_ns = sidecar_check.read(timing), None
@@ -505,7 +505,7 @@ def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: s
         "the strict read of the CSV": read.bad_row is None and not read.torn_bytes and end is not None and end["rows"] == len(rows)
         and end["missing"] == len(lost),
         "it is `recording` to the stop": states == {"recording"},
-        "rows for 90 % of the time at 30 fps": len(rows) >= 0.9 * RATE * seconds,
+        f"rows for 90 % of the time at {rate:g} fps": len(rows) >= 0.9 * rate * seconds,
         "a time in the flags of each row, of one kind": not wrong_flags and data.get("ts_kind") in (
             (kind,) if kind else tuple(sidecar_check.TIME_KINDS)),
         # near a corrupt image the source can give no time
@@ -578,12 +578,12 @@ def with_no_meta(make, config):
 
 
 class NightRun(CorruptRun):
-    MORE_STARTS = 0
+    MORE_STARTS, TABLE, fps = 0, STEPS, RATE
     LOOKS, LEAST_SEEN = 5, 3  # N2: the starts of the camera on the hub until one has 3 corrupt images
 
     def __init__(self, app, system, cameras, files, part, *, folder, stick=None, seconds=None, blocks=None, look_s=LOOK_S,
                  settle_s=3.0, sample_s=10.0, tick_s=1.0, starts=5, load=Load, free=lambda folder: shutil.disk_usage(folder).free, **options):
-        self.step = STEPS[part]
+        self.step = self.TABLE[part]
         rounds = blocks or self.step.blocks or 1
         super().__init__(app, system, cameras, files, part, rounds=rounds, images=round(look_s * RATE * rounds), **options)
         self.folder, self.stick, self.seconds = Path(folder), stick, seconds or self.step.seconds
@@ -666,14 +666,8 @@ class NightRun(CorruptRun):
     def _start(self, names) -> dict:
         """One start, and why each camera is not `ready` after it."""
         self.start += 1
-        make = self.factory
-        if self.step.no_meta:
-            make = partial(with_no_meta, make)
-        if self.step.buffers:
-            labels = {camera.camera_id: camera.label for camera in self.cameras}
-            make = partial(recorded_source, make, self.buffers, labels, dict(part=self.part, run=self.utc, start=self.start, fps=RATE))
-        self.app.manager.source_factory = make
-        facts = self._request(f"start {self.start}", names, run=self.utc, start=self.start, fps=RATE)
+        self.app.manager.source_factory = self._make()
+        facts = self._request(f"start {self.start}", names, run=self.utc, start=self.start, fps=self.fps)
         time.sleep(self.settle_s)  # the check of the first 60 images, and the first fit of each clock
         self._check(names)
         down = {}
@@ -683,6 +677,16 @@ class NightRun(CorruptRun):
                 down[label] = dict(state=state, code=failure.get("code"), reason=self.files.named(failure.get("reason") or ""),
                                    bus=self._refused_by_the_bus(label, facts[label]["code"]))
         return down
+
+    def _make(self):
+        """The `source_factory` of one start."""
+        make = self.factory
+        if self.step.no_meta:
+            make = partial(with_no_meta, make)
+        if self.step.buffers:
+            labels = {camera.camera_id: camera.label for camera in self.cameras}
+            make = partial(recorded_source, make, self.buffers, labels, dict(part=self.part, run=self.utc, start=self.start, fps=RATE))
+        return make
 
     def _start_together(self) -> list[str]:
         """Start all cameras, then all but those that did not start, until each one is `ready`: a recording needs that. A
@@ -774,8 +778,8 @@ class NightRun(CorruptRun):
         except KeyboardInterrupt:
             raise EndedByPerson("a person ended the step in the checks of its files") from None
 
-    def _check_the_take(self) -> None:
-        """The checks of the recording. The files stay where they are."""
+    def _check_the_take(self) -> dict:
+        """The checks of the recording. Gives the facts of each camera. The files stay where they are."""
         from skellycam.tests.capture.capture_session import take_files, take_warnings
 
         take, group = self.take, self.closing[0]
@@ -791,7 +795,7 @@ class NightRun(CorruptRun):
                 *files[camera_id], data=group.diagnostics(camera_id) or {}, live=take["live"][label], states=take["states"][label],
                 count=counts.get(camera_id), warned=label in take["warned"], gap_warnings=len(gaps), seconds=take["seconds"],
                 lines=[line for line in buffers if line["camera"] == label] if self.step.buffers else None,
-                kind="driver" if self.step.no_meta else None)
+                kind="driver" if self.step.no_meta else None, rate=self.configs[label].framerate)
             problems += [f"{label}: not true: {what}" for what in wrong]
         rows = {label: found["rows"] for label, found in facts.items()}
         if len(set(rows.values())) != 1:
@@ -814,6 +818,7 @@ class NightRun(CorruptRun):
         self.files.record(part=self.part, kind="take", run=self.utc, folder=self.folder.name, seconds=round(take["seconds"], 1),
                           cameras=facts, memory=memory, player=player, hottest_c=self.busy.hottest if self.busy is not None else None,
                           load_ended_by=self.busy.too_hot if self.busy is not None else None)
+        return facts
 
     # ----- N5 -----
 

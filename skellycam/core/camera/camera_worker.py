@@ -176,6 +176,7 @@ class CameraWorker:
             target=camera_worker_method,
             name=f"Camera{config.camera_index}-{camera_id}-Worker",
             log_queue=ipc.pubsub.topics[TopicTypes.LOGS].publication,
+            own_log_thread=True,  # a log line must not hold up the camera loop (windows-capture.md 4.5)
             kwargs=dict(
                 camera_id=camera_id,
                 ipc=ipc,

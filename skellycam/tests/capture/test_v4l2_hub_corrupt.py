@@ -179,6 +179,10 @@ class CorruptFeeder(Feeder):
         self.period_ns, self.faults = round(1e9 / fps / speed), faults
         super().__init__(system, camera, **options)
 
+    @staticmethod
+    def image(data, number):
+        return data
+
     def _run(self):
         node, data = self.system.node(self.camera), synthetic_jpeg(WIDTH, HEIGHT)
         while not self.stop.is_set():
@@ -189,7 +193,7 @@ class CorruptFeeder(Feeder):
             while node.streaming and not self.stop.is_set():
                 buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns,
                                             start_ns=start + image * self.period_ns)[0]
-                buffer.data = data
+                buffer.data = self.image(data, image)
                 time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
                 buffers = faulty(buffer, self.faults(image))
                 if not self.paused.is_set():
@@ -200,6 +204,9 @@ class CorruptFeeder(Feeder):
 class StepFactory(HubFactory):
     """`faults`: camera port -> the faults of its images. `fast`: how many opens of the camera under test give images 20 %
     too fast. It can go to a camera process, which then makes its own fake."""
+
+    FEEDER = CorruptFeeder
+    speeds: dict = {}  # port -> how much faster the camera is than its asked rate
 
     def __init__(self, ports=None, faults=None, fast=0, devnum=7):
         self.ports, self.faults, self.fast = ports, faults or {}, fast
@@ -223,7 +230,7 @@ class StepFactory(HubFactory):
         speed = 1.2 if main and self.fast > 0 else 1.0
         self.fast -= main
         self.rates.append((camera.port, config.framerate))
-        self.feeders[config.camera_id] = CorruptFeeder(self.hub, camera, fps=config.framerate, speed=speed,
+        self.feeders[config.camera_id] = self.FEEDER(self.hub, camera, fps=config.framerate, speed=speed * self.speeds.get(camera.port, 1.0),
                                                        faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns)
         return source
 
