@@ -52,6 +52,8 @@ stays [NV] for each other system. What changes:
   [ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md).
   The mark is **[KR28 n]**. The bandwidth that the hub test measured is in
   [ADR-P1J7](../decisions/entries/P1J7-the-usb-2-bandwidth-of-one-port-on-the-hub-test.md). The mark is **[P1J7 n]**.
+- The line of the camera clock stays (4.3.9 item 3). The measured steps and errors (10.1) and the candidates are in
+  [ADR-Y81B](../decisions/entries/Y81B-the-line-of-the-camera-clock-stays.md). The mark is **[Y81B]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -2959,7 +2961,10 @@ for word.
 - **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): `stop_after_frame=200`
   tests that wait for `ready` have the risk of T-UNX-95.
 - **The line of the camera clock steps** (4.3.9 item 3): each new fit can move the line by a part of a millisecond,
-  so `sample_ns` can step between two frames. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
+  so `sample_ns` can step between two frames. [M] [Y81B]: the largest step was 0.68 ms (99 % of the 8,673 fits: 0.14 ms or less), and the
+  largest error of a stamp was 0.83 ms (99.9 %: 0.52 ms). These are numbers of one night: 30 minutes at 30 fps, five cameras. The reference is
+  the arrival times, so a constant error is not in them. Other rates and long runs of other models are [NV]. A line with no steps had the
+  same largest error, so the line stays. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
   which the product does not keep. A camera whose first USB transfer of a frame has one block gives a pair
   with a delay of 0 to 4 ms, so its line is less exact. Which models do this is [NV].
 - **A wrong clock value in a buffer that looks good** (4.3.9 item 3) [56DX]. None was in the block of the
