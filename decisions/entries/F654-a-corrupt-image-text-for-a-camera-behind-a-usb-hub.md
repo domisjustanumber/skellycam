@@ -6,7 +6,8 @@
 [`specs/camera-requests.md#91-not-built`](../../specs/camera-requests.md#91-not-built),
 [`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5),
 2026-12-24 (commit to dom/linux-ui-texts; was accepted, 2026-12-24 (user, Q91: "Q91 yes"; the supervisor asked the question and
-relayed the answer). Items 1 to 3 are of the user. The other items are choices of the agent).
+relayed the answer; Q96 yes, 2026-12-24, for the two sentences of item 9). Items 1 to 3 and those two sentences are of the user.
+The rest is the choice of the agent).
 
 ## Decision
 
@@ -29,7 +30,10 @@ detect when frames are getting corrupted due to a hub, so we can tell the user t
 7. **The field `behind_hub`** is in the warning item, and only when it is true. It is in each item of `corrupt_images` of the stop
    answer. No file of a recording has it. The UI reads the field and not the text.
 8. **The camera row shows the text whole.** It is longer than the limit of 90 characters, and a cut takes away what to do.
-9. **The question and the report** use the words of item 1 in shorter sentences. The question names only the cameras behind a hub.
+9. **The question and the report** use the words of item 1 in shorter sentences. The user accepted them (Q96): "<camera> is connected
+   through a USB hub. Plug it straight into the computer." In the report the line already starts with the name of the camera, so the
+   sentence starts with "It's". These parts are choices of the agent: the form for more cameras ("are connected", "Plug them"), and that
+   the question names only the cameras behind a hub.
 
 ## Reason
 
