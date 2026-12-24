@@ -139,8 +139,8 @@ class CameraGroupManager:
 
     def _restore_identities(self, camera_ids) -> dict:
         """4.7.1: the identity of the restore file of each camera. The entry of its file wins over the record in memory: a
-        certify run or another server can have written it later [ADR-WZB7]. For a new group and for a camera that joins a running group (windows-capture.md
-        11.3)."""
+        certify run or another server can have written it later [ADR-WZB7]. For a new group and for a camera that
+        joins a running group (windows-capture.md 11.3)."""
         if self.restore_store is None:
             return {}
         salt = restore_files.salt_of(self.restore_store)  # the main process only: a camera process gets its key
