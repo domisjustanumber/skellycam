@@ -1653,16 +1653,15 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
 - Changed on 2026-12-23 [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md): the warning comes only for a control that a
   person can change in the camera settings. It thus leaves out the exposure of a source that leaves the exposure to the
   camera (`searches` false in the status; OpenCV on Linux and macOS, [`camera-requests.md`](camera-requests.md) 1.7).
-  The text tells what to do, with the names of the settings box (T-REQ-277):
-  - focus: `Camera a1b2: focus is on automatic and can change during the recording. Set it to manual in the camera settings.`
-  - exposure and gain: `Camera a1b2: gain is on automatic and can change during the recording. Set "Exposure and gain" to manual in the camera settings.`
+  The text tells what to do, and it is the same for exposure, gain and focus (T-REQ-277): `Camera a1b2: focus is on automatic
+  and can change during the recording. Set it again in the camera settings.` It says "again", because the settings box can already show "Manual".
 - The warning is machine-readable [D37]. The response of the record start carries a `warnings` list
   [agent 33]:
 
   ```json
   {"started": true,
    "warnings": [{"kind": "auto_control", "camera_ids": ["a1b2"], "control": "exposure",
-                 "text": "Camera a1b2: exposure is on automatic and can change during the recording. Set \"Exposure and gain\" to manual in the camera settings."}]}
+                 "text": "Camera a1b2: exposure is on automatic and can change during the recording. Set it again in the camera settings."}]}
   ```
 
 - A camera with the warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5) does not refuse the start [U Q71].
