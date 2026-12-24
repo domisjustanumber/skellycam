@@ -10,6 +10,7 @@ import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 
 const ADVICE = "The USB connection is corrupting this camera's images. Plug it straight into the computer, or try another cable, port or hub.";
 const corrupt = (id: string) => ({kind: 'corrupt_images', camera_ids: [id], text: ADVICE});
+const AUTO_GAIN = 'gain is on automatic and can change during the recording. Set "Exposure and gain" to manual in the camera settings.';
 const CAM0 = 'Camera 0 · Logitech BRIO', CAM1 = 'Camera 1 · Razer Kiyo Pro';
 
 async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
@@ -212,8 +213,8 @@ test('T-REQ-275 the warnings of the start answer show beside each record button 
     await withPage(async page => {
         await openSidebar(page);
         await page.evaluate(warnings => { window['camera-list'].startAnswer = {started: true, warnings}; },
-            [corrupt('cam1'), {kind: 'auto_control', camera_ids: ['cam0'], control: 'gain', text: 'Camera cam0: gain is in auto mode at the start of the recording'}]);
-        const lines = [`${CAM1}: ${ADVICE}`, `${CAM0}: gain is in auto mode at the start of the recording`];
+            [corrupt('cam1'), {kind: 'auto_control', camera_ids: ['cam0'], control: 'gain', text: `Camera cam0: ${AUTO_GAIN}`}]);
+        const lines = [`${CAM1}: ${ADVICE}`, `${CAM0}: ${AUTO_GAIN}`];
         const callout = sidebar(page).locator('.record-group .callout-warning p');
         await panelButton(page).click();
         await expect(callout).toHaveText(lines);

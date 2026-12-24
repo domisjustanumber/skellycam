@@ -904,7 +904,8 @@ The rule for a camera whose source is OpenCV [Q11, K2]:
   system" (item 9 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)) and hides
   the mode choice and the link "Search again". The endpoint of 1.5 gives HTTP 422 for it. A config
   with `AUTO` opens with no search, and the state `adjusting` never comes. A new camera starts in
-  `AUTO` there too [G1]. The warning of [cap 11.3] comes at each record start (T-CAP-104).
+  `AUTO` there too [G1]. No record start gives `auto_control` for it, because a person
+  cannot change it (T-CAP-104) [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md).
 - The button for all cameras stays when at least one camera can search. It searches only those.
 
 What the OpenCV source can do:
@@ -1722,7 +1723,7 @@ The two texts after a recording are in the texts of the app. The other keys are 
    the countdown runs. A stop has no question. The menu item
    "Start Recording" and its shortcut only show the camera page, so they need no question. A start through the API gets no question.
 4. **The warnings of the start answer** ([cap 11.3]) show in a `Callout` below the record button of the panel, until the recording
-   ends. Each kind shows. The camera label leads a text that does not name its camera. The collapsed sidebar shows a warning icon
+   ends. Each kind shows; the text of `auto_control` is in [cap 11.3]. The camera label leads a text that does not name its camera. The collapsed sidebar shows a warning icon
    with the texts as its tooltip, one line for each, and a click on it opens the sidebar. An answer that the UI cannot read shows no warning, because
    the recording already runs.
 5. **After a recording**, the dialog "Recording Complete!" has one line for each camera whose count is above 0. A count of 0 or null
@@ -1736,6 +1737,7 @@ The two texts after a recording are in the texts of the app. The other keys are 
 | T-REQ-274 | ui-browser | The real sidebar (`LeftSidePanelContent`) on the page `camera-list` with a fake server, open and collapsed. A press with no warning; with a warning on one and on two cameras; each way to close the dialog; Enter on the record button; the warning ends while the dialog is open; a countdown, with a warning that comes during it, also in the collapsed sidebar, and with a change to the playback page. A double-click on each button. While the dialog is open, no group is left, or a recording runs. | With no warning, one start and no dialog. With a warning, the dialog names the cameras, "Cancel" has the focus, and no start and no countdown runs before the answer. Each way but "Record anyway" starts nothing. The countdown has no second question, and the collapsed button is disabled until it ends. It ends when the recording panel goes. The double-click opens the dialog and starts nothing. The dialog closes with the cameras and at the other recording, does not come back, and starts nothing. |
 | T-REQ-275 | ui-browser | The same page. The start answers with a `corrupt_images` item and an `auto_control` item; then a stop, and a start with no item. | The two texts show below the button, each with its camera one time, and as the tooltip of the icon of the collapsed sidebar, one line for each, less than 300 px wide. They go at the stop. |
 | T-REQ-276 | ui-browser | The same page. A stop answer with the counts 1, 3, 0 and null; a live state of a recording that an error ended, with a count of 2; a stop answer with no field. | One line for the counts 1 and 3, one for the count 2, and none for the others. The dialog opens for each answer. |
+| T-REQ-277 | fake | [cap 11.3] [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md). The fake reads auto on for exposure, focus and gain, with a value for each in the config. (1) A source that sets each control. (2) A source that sets none (`searches` and `takes_focus_gain` false). A record start. | (1) One `auto_control` item for each control, in the answer and in the status. (2) No item. In both, the status gives auto on for each control. |
 
 ### 1.9 Edge cases
 
@@ -1886,7 +1888,7 @@ Change to section 16.2:
 - T-CAP-55: "in `AUTO`, with the exposure search at the open" in place of "with auto exposure".
   T-CAP-96 is retired with T-CAP-92 to T-CAP-98 (item 10 of ADR-22EJ): no change.
 - T-CAP-104 case 1: on Windows the OpenCV source searches (1.7), so no `auto_control` comes; on Linux
-  and macOS the warning comes (1.7).
+  and macOS none comes since 2026-12-23, because a person cannot change the exposure there (1.7).
 - T-CAP-77: exposure leaves the test; it reads the auto focus only.
 - `skellycam/tests/capture/capture_hardware.py` `SLOW_REASON`: the new forms.
 

@@ -209,7 +209,8 @@ def test_t_cap_274_a_failed_focus_write_does_not_fail_the_open(monkeypatch, tmp_
         started = app.record_start(tmp_path)
         assert started.status_code == 200, started.text
         assert {"kind": "auto_control", "camera_ids": [camera_id], "control": "focus",
-                "text": f"Camera {camera_id}: focus is in auto mode at the start of the recording"} in started.json()["warnings"]
+                "text": f"Camera {camera_id}: focus is on automatic and can change during the recording. "
+                        "Set it to manual in the camera settings."} in started.json()["warnings"]
         assert app.record_stop().status_code == 200
         script.sticky_auto = ()  # the set works at the next open
         response = app.apply([app.config(camera_id, width=1920, height=1080, focus=30)])
@@ -1026,9 +1027,30 @@ def test_the_status_controls_of_the_record_start_check_skip_unsettable_focus(mon
         started = app.record_start(tmp_path)
         assert started.status_code == 200, started.text
         item = {"kind": "auto_control", "camera_ids": [camera_id], "control": "gain",
-                "text": f"Camera {camera_id}: gain is in auto mode at the start of the recording"}
+                "text": f"Camera {camera_id}: gain is on automatic and can change during the recording. "
+                        "Set \"Exposure and gain\" to manual in the camera settings."}
         assert started.json()["warnings"] == [item]
         assert any(item["text"] in message for message in logs.messages(logging.WARNING))
+        assert app.record_stop().status_code == 200
+
+
+@pytest.mark.parametrize("settable", [True, False])
+def test_t_req_277_the_auto_warning_comes_only_for_a_control_that_the_source_sets(monkeypatch, tmp_path, settable):
+    """T-REQ-277 (windows-capture.md 11.3): exposure, focus and gain read auto on, with a value for each in the config.
+    A source that sets them: one item for each. A source that sets none (as OpenCV on Linux and macOS: `searches` and
+    `takes_focus_gain` false): no item, and the status still gives auto on for each."""
+    script = FakeScript(controls=(("exposure", True, True, -6), ("gain", True, True, 12), ("focus", True, True, 30)),
+                        control_ranges=(FOCUS_RANGE, GAIN_RANGE), reports_auto=("exposure", "focus", "gain"),
+                        takes_focus_gain=settable)
+    monkeypatch.setattr(FakeSource, "searches", settable)
+    with capture_app(monkeypatch, [script]) as app:
+        camera_id = open_one(app, focus=30, gain=12)
+        started = app.record_start(tmp_path)
+        assert started.status_code == 200, started.text
+        found = [item for item in started.json()["warnings"] if item["kind"] == "auto_control"]
+        assert [item["control"] for item in found] == (["exposure", "focus", "gain"] if settable else [])
+        assert [item for item in app.status(camera_id)["warnings"] if item["kind"] == "auto_control"] == found
+        assert all(control["auto"] for control in app.status(camera_id)["controls"].values())
         assert app.record_stop().status_code == 200
 
 
