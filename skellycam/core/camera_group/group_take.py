@@ -36,9 +36,6 @@ TAKE_FORMATS = {"MJPG": "MJPG", "YUY2": "YUYV", "NV12": "NV12", "H264": "H264"}
 TAKE_START_LIMIT_S = 10.0  # each camera starts its writer within this time of the take spec
 MICROPHONE_REFUSED = "audio recording returns in step 5b; start again with no microphone"  # recorder.md 10 item 13
 WRITER = f"skellycam {__version__.lstrip('v')}"  # SFF-712
-# windows-capture.md 11.3: what a person does about `auto_control`, with the names of the settings box of the UI
-SET_TO_MANUAL = {"exposure": 'Set "Exposure and gain" to manual', "gain": 'Set "Exposure and gain" to manual',
-                 "focus": "Set it to manual"}
 RESULT_POLL_S = 0.1  # the step of the wait for the results of the cameras (8.1 step 4), as the watch of the group
 
 
@@ -155,7 +152,7 @@ class GroupTake:
                     and (info.get("searches") if name == "exposure" else controls[name].get("settable")) and name not in chosen]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
                           text=f"Camera {camera_id}: {name} is on automatic and can change during the recording. "
-                               f"{SET_TO_MANUAL[name]} in the camera settings.")
+                               "Set it again in the camera settings.")
                      for name in auto]
             status.set_warning_items(items)
             # camera-requests.md 1.5 [U Q71]: the camera has this warning now. It refuses no start, and it stays with its owner
