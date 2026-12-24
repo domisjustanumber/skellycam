@@ -5312,7 +5312,7 @@ exist:
 
 | Probe | Kind | What the product cannot see |
 |---|---|---|
-| `probe:camera-holders` (Linux) | system | The processes that hold the video nodes before any open (`/proc/*/fd`), as a fixed list `pipewire`, `wireplumber`, `other`. Certify then does not open a held camera, because `S_FMT` sends a PROBE to the camera before it returns `EBUSY`. |
+| `probe:camera-holders` (Linux) | system | Whether a process holds a video node before any open (`/proc/*/fd`). The report says only yes or no to "a system camera service holds the camera", and never the name of a program (Q53, [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md)). Certify then does not open a held camera, because `S_FMT` sends a PROBE to the camera before it returns `EBUSY`. |
 | `probe:<model>:<approach>[:<control>]` (macOS) | camera | The approaches for camera control and for the camera's own JPEG that the product does not use, or that the product may choose for a control (10.7). |
 | `probe:<model>:v4l2-*` (Linux), `probe:<model>:<approach>:take` (macOS) | camera | The other buffer methods and time sources of V4L2, and a take through each macOS frame route that works (10.9). |
 
@@ -6626,7 +6626,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-60 | Linux. A fake camera process that stays in an uninterruptible wait (a stand-in that ignores the kill). | `hung` with `numbers.unkillable` true; the camera state `replug`; the report returns within the limit. |
 | T-CERT-61 | Windows (fakes). `system:camera-apps` with a fake process list that holds two names of the allow-list and one other name. | Two booleans true, the others false; no process name outside the list is in the report. |
 | T-CERT-62 | 3 OS. `system:kernel` with fake diagnostics of the kernels 6.10, 6.12.81, 6.14 and 7.0. | The quirk numbers of 6.2 for each; on Windows and macOS no `system:kernel` row. |
-| T-CERT-63 | 3 OS. `probe:camera-holders` with a fake `/proc` where `pipewire` holds one node and another process holds a second. | `pipewire` and `other` true; certify does not open the held cameras; their checks `not-run` `camera-in-use`. |
+| T-CERT-63 | 3 OS. `probe:camera-holders` with a fake `/proc` where `pipewire` holds one node and another process holds a second. | Yes for the first camera and no for the second. No name of a program is in the report (Q53). Certify does not open the held cameras; their checks `not-run` `camera-in-use`. |
 | T-CERT-64 | 3 OS. `self:scale-3` and `self:scale-12` (Q624f) with fakes on the virtual clock. | `record-only` with the CPU numbers; no pass rule. |
 | T-CERT-65 | 3 OS. The check catalog of the certify code: each check that the code can emit, with its pass rule. | Each check has one pass rule or none (`record-only`); no check name is reused for two tests; each roll-up check `<model>:gate:<step>` and `<model>:gate` requires exactly the checks of 11.3, is `pass` only when each of them is `pass`, else `fail` `gate-check-failed` or `not-run` `gate-check-not-run`; `<model>:gate:no-hang` is an ordinary check with its own pass rule. |
 | T-CERT-66 | 3 OS. A model with a `verified` row for this OS key, backend and ABI, beside an unchecked model. | Quick runs no check of the verified model; its summary item is `skipped` with `reviewed` [C 2.7]; it counts as checked; with only the verified model, quick has `total` 0 and runs nothing, also no `self:hang-100ms`. |

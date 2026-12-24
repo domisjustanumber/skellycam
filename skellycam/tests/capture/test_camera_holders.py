@@ -55,7 +55,7 @@ class Proc:
         return folder
 
     def names(self, paths, **limits):
-        return holders.program_names(paths, proc=str(self.root), **limits)
+        return holders.program_names(paths, proc=str(self.root), dev=str(self.nodes), **limits)
 
 
 @pytest.fixture
@@ -133,6 +133,17 @@ def test_t_unx_211_a_program_of_another_user_gives_no_name(proc, monkeypatch):
     monkeypatch.setattr(holders.os, "listdir", refuse)
     assert proc.names({"a": camera}) == {}
     assert proc.names({"a": str(proc.nodes / "unplugged")}) == {}
+
+
+@linux_only
+def test_t_unx_211_a_file_outside_the_node_folder_is_not_followed(proc, monkeypatch):
+    """`stat` of a file on a network folder that does not answer waits with no limit."""
+    camera = proc.node()
+    proc.add(10, "obs", holds=["/mnt/dead-share/take.mkv", camera], maps=[camera])
+    seen, stat = [], os.stat
+    monkeypatch.setattr(holders.os, "stat", lambda path, **more: seen.append(str(path)) or stat(path, **more))
+    assert proc.names({"a": camera}) == {"a": "obs"}
+    assert [path for path in seen if "/fd/" in path] == [str(proc.root / "10" / "fd" / "4")]
 
 
 @linux_only
@@ -217,12 +228,15 @@ def test_t_unx_213_the_name_is_whole_clean_and_short(proc, comm, exe, name):
 
 @linux_only
 @pytest.mark.parametrize("parents, name", [
-    ([["/opt/SkellyCam/skellycam-server"]], "SkellyCam"),
+    ([["/opt/SkellyCam/skellycam_server"]], "SkellyCam"),
+    ([["/opt/SkellyCam/skellycam_server"], ["/opt/SkellyCam/skellycam"]], "SkellyCam"),
     ([["/venv/bin/python3", "/venv/bin/skellycam"]], "SkellyCam"),
     ([["python", "-m", "skellycam.run"]], "SkellyCam"),
     ([["python", "-c", "from multiprocessing.spawn import spawn_main"], ["python", "-X", "utf8", "-m", "skellycam"]], "SkellyCam"),
     ([["python", "-c", "x"], ["python", "-m", "freemocap"]], "FreeMoCap"),
     ([["python", "viewer.py", "--folder", "skellycam"]], "python3"),
+    ([["python", "skellycam_viewer.py"]], "python3"),
+    ([["python", "-m", "skellycam_tools"]], "python3"),
     ([["python", "/srv/x/skellycam/tools/viewer.py"]], "python3"),
     ([["ffplay", "x"], ["python", "-m", "skellycam"]], "python3"),  # a program that SkellyCam or a terminal in it started
     ([["python", "-c", "x"], ["code", "/srv/x/skellycam"]], "python3"),
@@ -236,12 +250,14 @@ def test_t_unx_214_another_skellycam_and_its_camera_processes_are_named_skellyca
 
 
 @linux_only
-def test_t_unx_214_this_server_is_named_skellycam(proc, monkeypatch):
+@pytest.mark.parametrize("server", [["python", "-m", "skellycam"], ["python", "host.py"], ["/opt/skellycam_server"]])
+def test_t_unx_214_a_process_of_this_server_gives_no_name(proc, monkeypatch, server):
+    """"Close SkellyCam" does not help a person who looks at SkellyCam."""
     camera = proc.node()
     proc.add(20, "python3", holds=[camera], maps=[camera], args=["python", "-c", "x"], parent=21)
-    proc.add(21, "python3", args=["python", "host.py"])
+    proc.add(21, "python3", args=server)
     monkeypatch.setattr(holders.os, "getpid", lambda: 21)
-    assert proc.names({"a": camera}) == {"a": "SkellyCam"}
+    assert proc.names({"a": camera}) == {}
 
 
 def failing(monkeypatch, code, reason):
@@ -261,9 +277,9 @@ def failing(monkeypatch, code, reason):
     monkeypatch.setattr(capture_session, "FakeSourceFactory", Factory)
 
 
-def asked(app) -> dict:
-    answer = app.client.get("/skellycam/camera/holders")
-    assert answer.status_code == 200, answer.text
+def asked(app, **headers) -> dict:
+    answer = app.client.get("/skellycam/camera/holders", headers=headers or {"host": "localhost:53117"})
+    assert answer.status_code == 200 and answer.headers["cache-control"] == "no-store", answer.text
     return answer.json()
 
 
@@ -288,6 +304,24 @@ def test_t_unx_215_a_look_only_for_a_camera_that_was_refused_as_busy_and_only_wh
         assert seen == [], "neither the detection nor the start looks"
         assert asked(app) == {"programs": {busy: "obs"} if looks else {}}
         assert seen == ([[busy]] if looks else [])
+
+
+@linux_only
+def test_t_unx_215_a_web_page_gets_no_name(monkeypatch):
+    """CORS lets each page read an answer of this server, so the route answers only its own screen and a local program."""
+    failing(monkeypatch, "camera-in-use", IN_USE_REASON)
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: dict.fromkeys(camera_ids, "obs"))
+    with capture_app(monkeypatch, [FakeScript()]) as app:
+        app.detect()
+        app.apply_all()
+        busy = app.factory.camera_ids[0]
+        app.wait_state(busy, "failed")
+        for headers in ({"origin": "http://127.0.0.1:7777"}, {"origin": "http://localhost:7777"},
+                        {"host": "localhost:53117"}, {"host": "127.0.0.1:53117"}, {"host": "[::1]:53117"}):
+            assert asked(app, **headers) == {"programs": {busy: "obs"}}, headers
+        for headers in ({"origin": "https://example.org"}, {"origin": "null"}, {"origin": "http://localhost:8080"}, {"origin": ""},
+                        {"origin": "http://127.0.0.1:7777.example.org"}, {"host": "example.org:53117"}, {"host": "localhost.example.org"}):
+            assert asked(app, **headers) == {"programs": {}}, headers
 
 
 @linux_only
@@ -316,6 +350,7 @@ def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp
     node = proc.node()
     proc.add(10, CANARY[:15], holds=[node], maps=[node], exe=f"/opt/{CANARY}")
     monkeypatch.setattr(holders, "PROC", str(proc.root))
+    monkeypatch.setattr(holders, "DEV", str(proc.nodes))
     monkeypatch.setattr(holders, "_nodes", lambda camera_ids: {camera_id: node for camera_id in camera_ids})
     takes = tmp_path / "takes"
     with capture_logs() as logs, capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
@@ -382,10 +417,10 @@ def test_t_unx_217_a_real_second_process(monkeypatch, tmp_path):
     try:
         for process in held:
             assert process.stdout.readline() == "ready\n"
-        assert holders.program_names(paths, limit_s=60.0) == {"a": "SkellyCam"}, "a Python process below this process"
+        assert holders.program_names(paths, dev=str(tmp_path), limit_s=60.0) == {}, "a process below this process"
         monkeypatch.setattr(holders.os, "getpid", lambda: 0)  # now this process is another program
-        assert holders.program_names(paths, limit_s=60.0) == {"a": "fake-streamer"}
+        assert holders.program_names(paths, dev=str(tmp_path), limit_s=60.0) == {"a": "fake-streamer"}
     finally:
         for process in held:
             process.communicate(timeout=30)
-    assert holders.program_names(paths, limit_s=60.0) == {}, "the program ended"
+    assert holders.program_names(paths, dev=str(tmp_path), limit_s=60.0) == {}, "the program ended"

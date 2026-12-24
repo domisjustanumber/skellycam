@@ -640,10 +640,26 @@ test('T-REQ-281 a camera in use by a program: the screen asks one time for each 
         await expect.poll(() => asked(page)).toBe(2);
         await expect(row(page, 1)).toContainText(UNNAMED);
 
+        // a retry with no other state between: the answer of the server has the same failure again (it samples its state each second)
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'obs'}));
+        await show(page, {cam1: 'starting'}, {});
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect(row(page, 1)).toContainText('In use by obs.');
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'zoom'}));
+        await page.evaluate(f => window['fake-host'].retry(['cam1'], f as never), {cam1: busy});
+        await expect(row(page, 1)).toContainText('In use by zoom.');
+        expect(await asked(page)).toBe(4);
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'cheese'}));
+        await page.evaluate(() => window['fake-host'].rerender());  // the host makes a new `server`
+        await page.evaluate(f => window['fake-host'].retry(['cam0'], f as never), {});  // an apply that did not send the camera
+        await idle(page);
+        await expect(row(page, 1)).toContainText('In use by zoom.');
+        expect(await asked(page)).toBe(4);
+
         await page.evaluate(() => window['fake-host'].programs(null));  // the request fails
         await show(page, {cam1: 'starting'}, {});
         await show(page, {cam1: 'failed'}, {cam1: busy});
-        await expect.poll(() => asked(page)).toBe(3);
+        await expect.poll(() => asked(page)).toBe(5);
         await expect(row(page, 1)).toContainText(UNNAMED);
     });
     await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2}, async page => {

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { CamerasDispatch, CamerasHost, CamerasRoot } from './host-types.ts';
 import type { CameraHoldersResponse } from './server-contract.ts';
@@ -25,27 +25,37 @@ export const useCameraPrograms = () => useContext(CameraProgramsContext);
 export const useCamerasDispatch = useDispatch.withTypes<CamerasDispatch>();
 export const useCamerasSelector = useSelector.withTypes<CamerasRoot>();
 
-/** Asks for the programs one time when a camera becomes `camera-in-use`. The names are private: only this state holds them, never
- * the store or the console (unix-capture.md 4.13.1 item 4). */
+/** Asks for the programs one time for each failure: when a camera becomes `camera-in-use`, and after each apply request that sent
+ * it, because the retry can fail with no other state between. The names are private: only this state holds them, never the store or
+ * the console (unix-capture.md 4.13.1 item 4). */
 const CameraPrograms: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { server } = useCamerasHost();
-    const inUse = useCamerasSelector(state => state.cameras.cameras.filter(camera => camera.failure?.code === 'camera-in-use')
-        .map(camera => camera.id).join('\n'));
-    const [programs, setPrograms] = useState<Programs>({});
+    const latest = useRef(server);  // a host can make a new `server` at each render: that is no new question
+    useEffect(() => { latest.current = server; }, [server]);
+    // one line for each failure: the end of the last apply request, then the camera ID
+    const failures = useCamerasSelector(({ cameras }) => cameras.cameras.filter(camera => camera.failure?.code === 'camera-in-use')
+        .map(camera => `${cameras.applyEnds[camera.id] ?? 0} ${camera.id}`).join('\n'));
+    const [names, setNames] = useState<Record<string, string>>({});  // the line of a failure -> the program
 
     useEffect(() => {
-        const ids = inUse.split('\n');
-        setPrograms(old => Object.fromEntries(Object.entries(old).filter(([id]) => ids.includes(id))));  // a retry drops its name
-        if (!inUse || !server.cameraHolders) return;
+        const lines = failures.split('\n');
+        setNames(old => Object.fromEntries(Object.entries(old).filter(([line]) => lines.includes(line))));  // a failure that ended
+        if (!failures) return;
         let current = true;
         const load = async () => {
-            const response = await server.cameraHolders?.();
-            const answer = response?.ok ? await response.json() as CameraHoldersResponse : null;
-            if (current && answer) setPrograms(answer.programs);
+            const response = await latest.current.cameraHolders?.();
+            if (!response?.ok) return;
+            const { programs } = await response.json() as CameraHoldersResponse;
+            if (current) setNames(Object.fromEntries(lines.map(line => [line, programs[cameraOf(line)]]).filter(([, name]) => name)));
         };
         load().catch(() => undefined);  // the text with no name stays
         return () => { current = false; };
-    }, [server, inUse]);
+    }, [failures]);
 
+    // only the lines of now: a name of the failure before is not shown
+    const programs = useMemo<Programs>(() => Object.fromEntries(failures.split('\n').filter(line => names[line])
+        .map(line => [cameraOf(line), names[line]])), [failures, names]);
     return <CameraProgramsContext.Provider value={programs}>{children}</CameraProgramsContext.Provider>;
 };
+
+const cameraOf = (line: string) => line.slice(line.indexOf(' ') + 1);

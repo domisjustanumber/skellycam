@@ -4217,8 +4217,8 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
   the settings of the camera with no stream. 21.6 tells how skellycam finds a change.
 - The name of a process is the file name of its image, with no folder: `OpenProcess` with
   `PROCESS_QUERY_LIMITED_INFORMATION`, then `QueryFullProcessImageNameW`, then the last part of the path [X 3].
-  The folder can hold the user name, so skellycam never keeps, shows or logs it. When a call fails, the name is
-  "another program".
+  The folder can hold the user name, so skellycam never keeps, shows or logs it. When a call fails, there is no
+  name.
 - With no monitor (a build before 1703, or a failed create), the source works as before this section: only the
   HRESULTs of 6.7 tell "in use". The diagnostics key `activity_monitor` is `false` [X 4].
 - [NV] that `OnActivitiesReport` comes again for each process that joins later. [S5] says only that it comes
@@ -4319,6 +4319,10 @@ A reader can then flag the frames of that interval. The format of skellyspecs mu
   a failure reason, a warning text, a 409 detail or a manifest. Not built: no code on Windows finds the name today. A build must
   use the way of Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4): the route `GET /camera/holders` gives the name to the
   screen, and nothing keeps it.
+- **The way of Linux is not enough for Windows.** It gives a name only for a camera that failed as `camera-in-use`, and it gives none
+  during a recording. 21.3 and 21.5 also need a name for the warnings `camera_attached` and `camera_shared` of a camera that streams,
+  also during a take. On Windows the monitor gives the process, so the route can answer from its last report with no look at the
+  other processes. The build of the Windows part must decide how the route and the UI ask for these cameras.
 - The warnings of the status (8.4) [X 12]: `camera_attached` ("Another program is attached to this camera and can change
   its settings. Quit it before a take."), `camera_shared` ("Another program also streams this camera.") and
   `control_changed_by_other` ("Another program changed <control>."). Their owners, storage and lifetimes go into

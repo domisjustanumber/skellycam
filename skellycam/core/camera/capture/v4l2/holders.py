@@ -18,12 +18,14 @@ from skellycam.core.camera.capture.v4l2.errors import IN_USE_REASON
 
 logger = logging.getLogger(__name__)
 PROC = "/proc"
+DEV = "/dev/"  # the folder of the camera nodes, also in a container
 SCAN_LIMIT_S = 1.0  # a pass takes about 10 ms for 300 processes; the screen shows the text with no name meanwhile
 LOOK_LIMIT_S = 3.0  # the wait for the look before, the pass and the read of sysfs; only a read that hangs takes so long
 COMM_CUT = 15  # the kernel keeps this many bytes of a name
 NAME_LIMIT = 40
 SERVICES = ("pipewire", "wireplumber")  # they give a camera to other programs, and a person does not close them
-OUR_APPS = {"skellycam": "SkellyCam", "freemocap": "FreeMoCap"}
+# the whole name of a program, or of the module or script that Python runs
+OUR_APPS = {"skellycam": "SkellyCam", "skellycam_server": "SkellyCam", "freemocap": "FreeMoCap"}
 PARENTS = 6  # a camera process is a few steps below its app
 _look = threading.Lock()  # one look at a time; a look that hangs keeps it, so that no second look hangs too
 
@@ -57,7 +59,7 @@ def _guarded(camera_ids: list) -> dict:
 
 
 def _look_up(camera_ids: list) -> dict:
-    return program_names(_nodes(camera_ids), proc=PROC, limit_s=SCAN_LIMIT_S)
+    return program_names(_nodes(camera_ids), proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
 
 
 def _nodes(camera_ids: list) -> dict:
@@ -69,7 +71,7 @@ def _nodes(camera_ids: list) -> dict:
     return {camera_id: camera.path for camera_id, camera in found.items() if camera is not None}
 
 
-def program_names(paths: dict, *, proc: str = PROC, limit_s: float = SCAN_LIMIT_S, clock=time.monotonic) -> dict:
+def program_names(paths: dict, *, proc: str = PROC, dev: str = DEV, limit_s: float = SCAN_LIMIT_S, clock=time.monotonic) -> dict:
     """The name for each `camera_id` of `paths` (`camera_id` -> node). A program has a name here only when it holds the node open
     AND maps it: a stream maps its buffers, and a program that only holds the node open does not use the camera. At `limit_s` the
     pass ends with what it found: a node has one stream, so a program that was found is the right one."""
@@ -85,8 +87,8 @@ def program_names(paths: dict, *, proc: str = PROC, limit_s: float = SCAN_LIMIT_
         if clock() > end:
             break
         try:
-            for camera_id in _streams(f"{proc}/{pid}", wanted, lambda: clock() > end):
-                name = _our_app(proc, pid) or _name(f"{proc}/{pid}")
+            for camera_id in _streams(f"{proc}/{pid}", dev, wanted, lambda: clock() > end):
+                name = _program(proc, pid)
                 if name not in SERVICES:
                     found[camera_id].add(name)
         except OSError:  # it ended, or it is of another user
@@ -99,13 +101,16 @@ def _identity(at) -> tuple:
     return ("device", at.st_rdev) if stat.S_ISCHR(at.st_mode) else ("file", at.st_dev, at.st_ino)
 
 
-def _streams(process: str, wanted: dict, is_late) -> set:
+def _streams(process: str, dev: str, wanted: dict, is_late) -> set:
     """The cameras of `wanted` that this process holds open and maps."""
     held = {}  # (device, inode) of a node -> its camera
     for number in os.listdir(f"{process}/fd"):
         if is_late():
             return set()
         try:
+            # `stat` waits on a file of a network folder that does not answer, so the text of the link comes first
+            if not os.readlink(f"{process}/fd/{number}").startswith(dev):
+                continue
             at = os.stat(f"{process}/fd/{number}")  # it follows the link and opens nothing
         except OSError:
             continue
@@ -141,34 +146,40 @@ def _name(process: str) -> str | None:
     return (name if len(name) <= NAME_LIMIT else f"{name[:NAME_LIMIT - 1]}…") or None
 
 
-def _our_app(proc: str, pid: str) -> str | None:
-    """"SkellyCam" for a process of this server or of another SkellyCam. A camera process is a Python process below its app, so
-    this goes up while the process is Python, and reads the program of the command line, never its other arguments."""
+def _program(proc: str, pid: str) -> str | None:
+    """The name of a program for the screen. A process of this server gives None: "close SkellyCam" does not help inside SkellyCam."""
+    line = list(_app_line(proc, pid))
+    if any(number == os.getpid() for number, _ in line):
+        return None
+    return next((app for _, app in line if app), None) or _name(f"{proc}/{pid}")
+
+
+def _app_line(proc: str, pid: str):
+    """This process and its parents, each as (pid, the name of our app or None), while they are Python or one of our apps. A camera
+    process is a Python process below its app. This reads the program of a command line, never its other arguments."""
     for _ in range(PARENTS):
         try:
             args = _read(f"{proc}/{pid}/cmdline").split("\0")
             parent = _read(f"{proc}/{pid}/stat").rpartition(")")[2].split()[1]
         except OSError:  # a parent that ended or that is of another user
-            return None
+            return
         program = os.path.basename(args[0]).lower()
         python = program.startswith("python")
-        for prefix, app in OUR_APPS.items():
-            if (_script(args) if python else program).startswith(prefix):
-                return app
-        if int(pid) == os.getpid():
-            return "SkellyCam"
-        if not python or parent in ("0", "1"):
-            return None
+        app = OUR_APPS.get(_script(args) if python else program)
+        if not python and app is None:
+            return
+        yield int(pid), app
+        if parent in ("0", "1"):
+            return
         pid = parent
-    return None
 
 
 def _script(args: list) -> str:
-    """The module or the script file that a Python command line runs, or ""."""
+    """The package or the script file that a Python command line runs, or ""."""
     rest = iter(args[1:])
     for arg in rest:
         if arg == "-m":
-            return next(rest, "").lower()
+            return next(rest, "").partition(".")[0].lower()
         if arg in ("-X", "-W"):
             next(rest, None)
         elif arg == "-c":

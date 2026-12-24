@@ -1718,9 +1718,11 @@ or a size below 1280x720 takes the value of this section.
    | `corrupt_images` with `behind_hub` (1.8d) | This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer. |
 
    The name of the program comes from `GET /camera/holders`, only on Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4). The
-   UI asks one time when a camera gets this failure (`CameraPrograms` of `host.tsx`), and drops the name when the camera opens again.
+   UI asks when a camera gets this failure (`CameraPrograms` of `host.tsx`), and drops the name when the camera opens again. It also
+   drops the name and asks again at the end of each apply request that sent the camera (`applyEnds`): the app state comes one time
+   each second, so a retry can fail again with no other state between.
    Until the answer, after an error and with a host that has no `cameraHolders`, the text has no name. The name is private: the UI
-   does not log it or put it into its store. The user has not seen the words of this row [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md).
+   does not log it or put it into its store. The user accepted the words of this row (Q97, 2026-12-24) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md).
 
    The tooltip of `no-access` also has the advice: Add your user to the group "video". Then log out and log in again. Only the
    Linux source gives this code, so the UI does not ask for the system. The user accepted the texts for `camera-in-use`,
@@ -1796,7 +1798,7 @@ The three texts after a recording are in the texts of the app. The other keys ar
 | T-REQ-278 | ui-unit | `corruptCameraLabels` for the cameras behind a hub: two groups; a camera with `behind_hub`, one whose text only speaks of a hub, one with another warning with that key, one with no row. The English texts for a hub. | Only the cameras whose `corrupt_images` has `behind_hub`. Each text of the table, to the character. |
 | T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. `cam1` failed with a long reason, with the warning still there. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. The failure text is cut at 90 characters. |
 | T-REQ-280 | ui-unit | `failureMessage` with the name of a program: `camera-in-use`, another code, an empty name, a name of 40 characters. | The name is in the text of `camera-in-use` only, and never in the technical line. The longest text fits the row. |
-| T-REQ-281 | ui-browser | The page `fake-host` with `cameraHolders`: another failure; a camera in use by a program whose name has markup; a retry that fails again with no name; a request that fails; a host with no `cameraHolders`. | One request for each failure. The row, the tile and the USB pop-up show the name as plain text. The store has no name. A retry drops the old name. In each other case the text has no name. |
+| T-REQ-281 | ui-browser | The page `fake-host` with `cameraHolders`: another failure; a camera in use by a program whose name has markup; a retry that fails again with no name; a retry whose answer has the same failure, with no other state between; an apply request for another camera; a new `server` object of the host; a request that fails; a host with no `cameraHolders`. | One request for each failure. The row, the tile and the USB pop-up show the name as plain text. The store has no name. A retry drops the old name, and the screen asks again. The other apply request and the new object ask nothing. In each other case the text has no name. |
 
 ### 1.9 Edge cases
 

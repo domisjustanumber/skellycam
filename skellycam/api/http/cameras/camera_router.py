@@ -2,8 +2,9 @@ import asyncio
 import functools
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictBool
 
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 camera_router = APIRouter(prefix="/camera", tags=["Cameras"])
 RETRY_AFTER_S = 2.0  # windows-capture.md 7.6 item 14: the one retry of a new camera whose mode read failed
 USB_TREE_IN_TAKE = "A recording runs: the USB connections are read after it ends"
+# unix-capture.md 4.13.1 item 4: the dev server of the UI; the packaged Electron app sends no origin
+UI_ORIGINS = ("http://127.0.0.1:7777", "http://localhost:7777")
 RESCAN_IN_TAKE = "A recording runs: the rescan waits until it ends"  # 7.6 item 15 (Q1062)
 
 
@@ -39,6 +42,16 @@ def _http_errors(endpoint):
             logger.error(f"Error in {request.url}: {type(e).__name__} - {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
     return route
+
+
+def _for_our_screen(request: Request) -> bool:
+    """False for a web page: CORS lets each page read an answer. "null" is the origin of a sandboxed page and of a file in a
+    browser. With no origin it is our packaged app, a local program, or a page whose host name leads to this computer: that
+    page has its own host."""
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return origin in UI_ORIGINS
+    return urlsplit(f"//{request.headers.get('host', '')}").hostname in ("localhost", "127.0.0.1", "::1")
 
 
 class NotNowModel(BaseModel):
@@ -212,9 +225,10 @@ async def usb_tree_endpoint(request: Request) -> UsbTreeResponse:
 
 @camera_router.get("/holders", summary="The program that uses each camera that was refused as in use, for the screen only")
 @_http_errors
-async def camera_holders_endpoint(request: Request) -> CameraHoldersResponse:
+async def camera_holders_endpoint(request: Request, response: Response) -> CameraHoldersResponse:
+    response.headers["Cache-Control"] = "no-store"  # else the browser part of the app can keep the answer in a file
     manager = get_or_create_camera_group_manager(app=request.app)
-    busy = [] if manager.recording() else manager.cameras_refused_as_busy()
+    busy = manager.cameras_refused_as_busy() if _for_our_screen(request) and not manager.recording() else []
     return CameraHoldersResponse(programs=await run_in_threadpool(programs_of, busy))
 
 

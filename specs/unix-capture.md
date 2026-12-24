@@ -2205,18 +2205,24 @@ before a take are those of [W 21.8].
      object, a status, a warning, `app_state` or a URL. The reason stays "in use by another program". The UI keeps the name in
      the state of a component, not in its store ([`camera-requests.md`](camera-requests.md) 1.8c item 6). The start text has no name,
      because it goes into the log.
+   - **Who can ask.** The CORS rule of the server lets each web page read an answer. Thus this route gives names only to port
+     7777 of this computer (the dev server of the UI), and to a request with no `Origin` whose `Host` is this computer. The packaged
+     UI is a `file://` page of Electron, and it sends no `Origin` (measured with Electron 45.3.4 on Linux). A page whose host name leads to
+     this computer sends no `Origin` too, but it has its own name in `Host`. Each other request gets
+     `{"programs": {}}`, also the origin `null`, which a sandboxed web page and a file in a browser have. The answer has
+     `Cache-Control: no-store`, so that the browser part of the app writes no file.
    - **When.** The server looks only for a camera whose failure now is an `EBUSY` of 4.3.6, never before an open or in the detection
      (Q768) [X 14]. The `camera-in-use` failure of a camera mode that changed during the start gives no look. A recording gives none.
-   - **What it reads.** The node comes from sysfs. The server reads the state of each entry of `/proc/<pid>/fd` and compares the
-     device number. It opens no camera node. This works only for the processes of the same user: the entries of other users need a
+   - **What it reads.** The node comes from sysfs. The server reads each link of `/proc/<pid>/fd`. For a link into `/dev/` it
+     compares the device number. It does not follow another link: a file of a network folder that does not answer would hold it. It opens no camera node. This works only for the processes of the same user: the entries of other users need a
      `PTRACE_MODE_READ_FSCREDS` check [S13].
    - **Who uses the camera.** A program that holds the node open and has it in `/proc/<pid>/maps`, because a stream maps its
      buffers. A program that only holds the node open gives no name. Two different names give none. `pipewire` and `wireplumber`
      give none: a person does not close them.
    - **The name.** `/proc/<pid>/comm`. The kernel cuts it at 15 bytes. Then the name is the file name of `/proc/<pid>/exe`, if that
-     starts with `comm`. A process of this server, or of another SkellyCam, is "SkellyCam" (FreeMoCap: "FreeMoCap"): the server
-     reads the program, the script or the module of the command line, also of its parents while they are Python. It never shows a
-     command line. Characters that do not print go out. The name has at most 40 characters.
+     starts with `comm`. A process of another SkellyCam is "SkellyCam" (FreeMoCap: "FreeMoCap"). The server compares the whole
+     name of the program, the script or the module of the command line, also of its parents while they are Python or SkellyCam. It
+     never shows a command line. A process of this server gives no name: "close SkellyCam" does not help inside SkellyCam. Characters that do not print go out. The name has at most 40 characters.
    - **Limits.** One pass takes at most 1 s for all cameras (`SCAN_LIMIT_S`). It is a bounded call with a limit of 3 s, not in a
      camera process. One look runs at a time, and the next one waits for it at most 1 s. A process that ends in the middle is passed over. After an error or a limit there
      is no name.
@@ -2650,11 +2656,11 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-208 | `capture_timing`, fake, through the app: two cameras with split images, only the second one behind a hub; a record start and a stop. | The live state, the start answer and the stop answer give each camera its own text and `behind_hub`. The start is not refused. |
 | T-UNX-209 | fake: a read of the USB place that hangs, in the loop and in a process of its own. | The open does not fail, and the text of before stays. The camera is not hung, `abandoned()` does not change, and the close restores while the read still hangs. The process ends with the exit code 0. |
 | T-UNX-210 | A made `/proc` and files as nodes: a program that holds and maps the node beside one that only holds it; only an idle holder, and an old mapping of a closed node; `pipewire` and `wireplumber`; two programs, and two processes of one program. | The program that maps the node has the name. An idle holder, an old mapping, a service and two different programs give none. |
-| T-UNX-211 | The same: a process that ended, one with no `maps`, one with a link to nothing, one of another user; a node that is gone. | Each is passed over, with no error. The name of the readable program is found, else none. |
+| T-UNX-211 | The same: a process that ended, one with no `maps`, one with a link to nothing, one of another user; a node that is gone; an open file outside `/dev/`. | Each is passed over, with no error. The name of the readable program is found, else none. The file outside `/dev/` is not followed. |
 | T-UNX-212 | The same: 2000 processes with a clock that moves; a read that hangs; a second question during a look. | The pass ends at `SCAN_LIMIT_S`. The hang gives no name after the limit, and a second look does not read. The second question also gets its answer. |
 | T-UNX-213 | The same: a cut `comm`, a deleted program, a script, control characters, bytes that are no UTF-8, a text direction mark, markup, a very long name. | The name is whole, has only characters that print, and has at most 40 characters. No such character left: no name. |
-| T-UNX-214 | The same: SkellyCam as a program, a script and a module, a camera process below it, FreeMoCap, this server; a program with `skellycam` in an argument or a folder; a program that SkellyCam started. | "SkellyCam", "FreeMoCap"; each other one has its own name. |
-| T-UNX-215 | fake, through the app: `camera-in-use` with each of its two reasons, two other codes, no group, a recording, another system. | A look only for the reason "in use by another program", and only when the route is called: none in the detection and the start. Each other case gives `{"programs": {}}`. |
+| T-UNX-214 | The same: SkellyCam as a program, a script and a module, a camera process below it, FreeMoCap, this server; a program with `skellycam` in an argument or a folder, or at the start of its name; a program that SkellyCam started. | "SkellyCam", "FreeMoCap"; a process of this server gives none; each other one has its own name. |
+| T-UNX-215 | fake, through the app: `camera-in-use` with each of its two reasons, two other codes, no group, a recording, another system; the origins of the UI, other origins, `null`, and no origin with this computer or another host in `Host`. | A look only for the reason "in use by another program", and only when the route is called: none in the detection and the start. Each other case gives `{"programs": {}}`, also each origin that is not of the UI. The answer has `no-store`. |
 | T-UNX-216 | fake, through the app with a made `/proc`: a program with a name that is nowhere else; an error whose text has the name; the code of the package. | The name is in the answer of the route. It is in no log line of any level, no `app_state`, status, apply, start or stop answer, and no file of a recording. An error logs only its type. Only the route uses the look, so certify and a crash report have no name. |
 | T-UNX-217 | The real `/proc` with two other processes: one maps a file and one only holds a file open. No camera. | The first has its name, the second none. After their end, none. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |

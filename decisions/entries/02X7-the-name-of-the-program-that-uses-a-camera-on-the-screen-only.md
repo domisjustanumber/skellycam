@@ -1,7 +1,8 @@
 # 02X7 — The name of the program that uses a camera, on the screen only
 
-**Status:** proposed, 2026-12-24 (the lane `dom/linux-ui-texts`). Items 1 and 2 are decisions of the user (Q53, 2026-12-23, and Q85,
-2026-12-24; the supervisor relayed the answers). The other items, and the words of item 3, are choices of the agent.
+**Status:** proposed, 2026-12-24 (the lane `dom/linux-ui-texts`). The user decided the rule of item 1 (Q53, 2026-12-23, and Q85,
+2026-12-24) and the text of item 3 (Q97, 2026-12-24: "Q97 yes. It would be nice to capitalize the process name correctly, but if we
+only get the lowercase name from the os, ok"). The supervisor relayed the answers. The rest is the choice of the agent.
 
 ## Decision
 
@@ -10,7 +11,8 @@
 2. **Linux is built.** Windows is not built. macOS does not change.
 3. **The text** of the camera row, the tile and the USB pop-up: "In use by {{program}}. Close that program, then retry." With no name,
    the text of before stays.
-4. **The name takes its own way.** The screen asks `GET /skellycam/camera/holders` one time when a camera fails as `camera-in-use`. The
+4. **The name takes its own way.** The screen asks `GET /skellycam/camera/holders` when a camera fails as `camera-in-use`, and
+   after each retry. The
    server looks, answers and keeps nothing. The name is in no failure object, status, queue, `app_state`, log line, URL or file. The UI
    keeps it in the state of a component, not in the store.
 5. **The start text has no name.** Each place of that text is a log, the log panel or an API answer that repeats a log line.
@@ -18,9 +20,12 @@
    A recording gives none.
 7. **A program has a name only when it holds the node open and maps it.** A stream maps its buffers. A program that only holds the
    node open does not use the camera. PipeWire and WirePlumber give no name, because a person does not close them.
-8. **SkellyCam and FreeMoCap** get their own names, also for their camera processes, which are Python processes.
+8. **SkellyCam and FreeMoCap** get their own names, also for their camera processes, which are Python processes. A process of this
+   server gives no name.
 9. **The name** is `comm`, or the file name of the program when the kernel cut `comm`. Characters that do not print go out, and the limit
    is 40 characters.
+10. **Only our own screen and a local program get an answer.** The CORS rule of the server lets each web page read it. The route checks
+    `Origin` and `Host`. The origin `null` gets no name, because a sandboxed web page has it.
 
 The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 4.13.1 item 4.
 
