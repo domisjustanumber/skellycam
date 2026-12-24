@@ -79,7 +79,7 @@ def test_t_unx_202_the_restore_key_is_that_of_the_camera_that_the_open_finds(tmp
     identities = manager._restore_identities([first, second])
     for camera_id, value in ((first, -4), (second, -6)):
         opened = detect.find(system, camera_id)  # the camera process finds the camera again (4.3.2 step 1)
-        assert manager.detected_cameras[camera_id].port_text == opened.port_text
+        assert manager.detected_cameras[camera_id].restore_text == opened.restore_text
         assert identities[camera_id]["key"] == keys[camera_id]
         assert manager.restore_records[camera_id]["before"]["exposure"] == [True, False, value]
 
@@ -97,7 +97,7 @@ def test_t_unx_202_the_three_scans_agree_and_the_port_text_is_never_sent():
         "v4l2:port:046d:085c:pci0000:00/14.0/usb2/1:1.0", "v4l2:port:1bcf:2cd1:pci0000:00/14.0/usb2/2.1:1.0",
         "v4l2:port:046d:085c:pci0000:00/14.0/usb2/3:1.0"]  # also with a serial: the restore key is the port (4.7.1)
     for info in rows(system).values():
-        assert info.port_text and "port_text" not in info.model_dump() and "pci0000" not in json.dumps(info.model_dump())
+        assert info.restore_text and "restore_text" not in info.model_dump() and "pci0000" not in json.dumps(info.model_dump())
 
 
 def test_t_unx_202_a_camera_that_is_not_on_usb_has_no_restore_key():
@@ -107,7 +107,7 @@ def test_t_unx_202_a_camera_that_is_not_on_usb_has_no_restore_key():
     found = rows(system)
     assert [info.id_input for info in found.values()] == ["v4l2:port:video6", "v4l2:port:vivid.0"]
     for info in found.values():
-        assert info.port_text is None and restore_store.identity_input(info) is None
+        assert info.restore_text is None and restore_store.identity_input(info) is None
         assert restore_store.identity(info, salt=bytes(32)) is None
 
 
@@ -116,9 +116,9 @@ def test_t_unx_202_a_row_of_the_last_detection_takes_the_port_text_of_this_one(m
     system = Tree((f"{XHCI}/usb1/1-1/1-1:1.0", dict(serial="A1234BCD")))
     monkeypatch.setattr(detect.capture_bounded, "in_child",
                         lambda stage, what, target, args, **kwargs: ("ok", detect.scan(system, args[0], probe=args[2])))
-    known = {info.camera_id: info.model_copy(update={"port_text": "old"}) for info in detect.detect_v4l2_cameras()}
+    known = {info.camera_id: info.model_copy(update={"restore_text": "old"}) for info in detect.detect_v4l2_cameras()}
     again = detect.detect_v4l2_cameras(known=known, hold=frozenset(known))
-    assert again[0].modes_read and again[0].port_text == "v4l2:port:046d:085c:pci0000:00/14.0/usb2/1:1.0"
+    assert again[0].modes_read and again[0].restore_text == "v4l2:port:046d:085c:pci0000:00/14.0/usb2/1:1.0#A1234BCD"
 
 
 def test_t_unx_197_the_port_text_of_a_laptop():

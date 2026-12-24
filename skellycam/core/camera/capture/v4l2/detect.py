@@ -45,7 +45,9 @@ class FoundCamera:
     id_input: str
     id_source: str  # "serial" or "id-path"
     has_serial: bool
-    port_text: str | None  # the USB port and the model (A-2), the input of the restore key (4.7.1); None: not on USB
+    port_text: str | None  # the USB port and the USB IDs (A-2); None: not on USB
+    # the port text and the serial text: the input of the restore key (4.7.1). It holds a serial number: never log it
+    restore_text: str | None = field(repr=False)
     virtual: bool
     meta_path: str | None  # the metadata node of the camera (4.3.9), or None
     usb_dir: str | None  # the sysfs folder of the USB device, for `usb_alt` (A-22)
@@ -161,6 +163,7 @@ def _found(item: dict, identity: dict) -> FoundCamera:
         path=node["path"], name=name, driver=driver, driver_version=answer["version"] if answer else None,
         vendor_id=node["vendor_id"], product_id=node["product_id"], id_input=id_input, id_source=id_source,
         has_serial=node["serial"] is not None, port_text=node["port_text"],
+        restore_text=node["port_text"] and f"{node['port_text']}#{node['serial'] or ''}",
         virtual=driver == LOOPBACK_DRIVER or node["usb_dir"] is None or "virtual" in name.lower(),
         meta_path=item["meta_path"], usb_dir=node["usb_dir"], usb_unit=node["usb_unit"],
         native=tuple(item["modes"]) if item["modes"] is not None else None, interval_types=item["kinds"],
@@ -369,10 +372,11 @@ def list_modes(system, v, handle) -> tuple[list, str | None]:
 class V4L2DeviceInfo(CameraDeviceInfo):
     """`path` is the capture node; `camera_id` is the hash of the identity input of A-2, which is never sent."""
     backend: str | None = "v4l2"
-    id_input: str = Field(default="", exclude=True)
+    id_input: str = Field(default="", exclude=True, repr=False)  # it can hold a serial number
     usb_dir: str = Field(default="", exclude=True)  # the sysfs folder of the USB device: its bus and its port
     usb_unit: str | None = Field(default=None, exclude=True)  # 4.3.1 step 9: the hold of a camera whose ID changes
-    port_text: str | None = Field(default=None, exclude=True)  # 4.7.1: the input of the restore key; None: not on USB
+    # 4.7.1: the input of the restore key; None: not on USB. It holds a serial number: it is not sent and not in `repr`
+    restore_text: str | None = Field(default=None, exclude=True, repr=False)
 
     @computed_field
     @property
@@ -439,7 +443,7 @@ def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=f
         if camera.native is None and modes and last is not None and last.modes_read and _same_camera(last, camera):
             # not opened: the row of the last detection
             cameras.append(last.model_copy(update={
-                "index": index, "port_text": camera.port_text, "usb_unit": camera.usb_unit}))
+                "index": index, "restore_text": camera.restore_text, "usb_unit": camera.usb_unit}))
             continue
         info = device_info(index, camera)
         info.needs_detect = known is not None and modes and camera.native is None
@@ -462,4 +466,4 @@ def device_info(index: int, camera: FoundCamera) -> V4L2DeviceInfo:
         supported_modes=supported_modes(native), capture_modes=capture_modes(native), virtual=camera.virtual,
         modes_read=camera.native is not None, id_source=camera.id_source, has_serial=camera.has_serial,
         id_input=camera.id_input, usb_dir=camera.usb_dir or "", usb_unit=camera.usb_unit,
-        port_text=camera.port_text)
+        restore_text=camera.restore_text)

@@ -1830,14 +1830,15 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Identity input.** The input of the key is the stable identity of the camera that the product has:
   the lower-case Media Foundation link on Windows ([W 7.2]: it holds the USB port, or the serial
   number), the AVFoundation unique ID on macOS (it begins with the USB location ID), and on Linux
-  the port text of A-2, also for a camera with a serial. The detection keeps it in its row (`port_text`), and the store
+  the port text of A-2 with the serial text of the camera, also when several cameras have that text. Thus two cameras of
+  one model that change sockets do not get the record of each other. The detection keeps the input in its row
+  (`restore_text`), and the store
   uses only that [4T9Q]. The store does not read sysfs through `/dev/video<n>`: after a replug, that number can be another
-  camera, and the camera would get the record of the other one. The port text is in no answer and in no message. A
+  camera, and the camera would get the record of the other one. The input is in no answer, no message, no log and no report. A
   `/dev/video<n>` path is never an input. A camera with no stable input (the index alone, the USB IDs with the index, a
   camera that is not on USB, a row of the OpenCV detection on Linux) has no file, and no entry is used for it. Thus on Linux
-  the key is the USB port and the model, not the
-  camera unit: a replug into the same port keeps the key, and the file of a port that is not used again
-  stays until the salt changes.
+  the key is the USB port, the model and the serial text: a replug into the same port keeps the key, and the file of a
+  port that is not used again stays until the salt changes.
 - **Key.** The key is the HMAC-SHA-256 (64 hex digits) of the identity input with the salt of the
   folder. The salt is 32 random bytes in the file `.salt` of the folder (hex). Thus the name of a file
   differs on each machine, and a serial number cannot be found from it by a search. The main process
@@ -1883,7 +1884,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   of that control at this open (when the source knows the range) drops that control from the record.
   A fault in the use of the record at the first read drops the whole record; it never fails the open.
 - **Two cameras of one model.** The identity input tells them apart: each input above holds the USB
-  port or the serial number. What is left is the case of 4.7: two cameras of one model with no serial
+  port. What is left is the case of 4.7: two cameras of one model with no serial
   number that change ports between two servers. A replug resets most cameras to their own values;
   then the value rule drops the entry.
 - **A damaged file.** A file that cannot be read, that is not JSON, or that has no valid record of
@@ -2348,7 +2349,7 @@ gives only the differences.
 
 | Feature | Rule | Linux | macOS |
 |---|---|---|---|
-| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is the port text of A-2 (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
+| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is the port text of A-2 and the serial text (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
 | Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
 | `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | members that each source states ([W 4.1], [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)) | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
 | Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority and the `EBUSY` rules (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
@@ -2722,6 +2723,7 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-232 | fake, the Detect endpoint with a real manager. (1) A camera with a shared serial hangs alone; an equal camera comes, then goes; then the camera is unplugged and comes back. (2) The equal camera comes between the hang and the second pass. (3) A released camera whose ID changes. A Detect of the user and a rescan. | (1) No detection opens it, its row is `hung` under each ID, and the set of the manager stays the same object; the replug releases it. (2) The second pass does not open it. (3) No rescan opens it; the Detect button does, and then nothing is held. |
 | T-UNX-233 | fake, as T-UNX-232: a camera in the memory of failed cameras; an equal camera comes, then goes; then a real replug, also with the row of the last detection kept. | No rescan opens it or tries again; no mark of a replug before the real one; the kept row has the new `usb_unit`. |
 | T-UNX-234 | fake, as T-UNX-232: a wedged camera of a closed group; an equal camera comes, then goes. The new `camera_id` already has an entry, which blocks or not. | It blocks under its new ID only, and an apply with a carry keeps it closed. The entry that blocks wins. The dict of the manager stays the same object. |
+| T-UNX-235 | fake sysfs: two cameras of one model with their own serial change sockets after a kill of the server, then change back. | No camera gets the record of the other one. Back in its socket, it gets its own. The serial is in no file name, file, log, answer or `repr`. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
 | T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
@@ -2826,7 +2828,7 @@ facts of macOS only.
 | T-UNX-95 | fake | A camera whose exposure the open set and whose loop then fails: with `rate-low` (the start-up rate check), with `not-ready`, and with `stalled` (the stall rule of [W 9.5]). | `rate-low` and `not-ready`: the close restores the "before" values, `restore_ok` true; `stalled`: no set at the close, `restore_ok` null (4.7) [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-96 | fake | A camera in auto -6 opens in MANUAL -7 with a restore folder; it stalls (no restore); its server goes (a new `CameraGroupManager` with the same folder and the same camera); the new server opens it and closes it. | The file `<key>.json` exists after the first set, with `version` 1, the USB IDs and no path; the second close restores auto -6; the file is gone (4.7.1) [ADR-HQE5](../decisions/entries/HQE5-choices-of-fix-lane-4.md). |
 | T-UNX-97 | fake | The file of a camera holds bytes that are not JSON; JSON of another `version`; a record of the right shape with a wrong type (`"set": {"exposure": [false, "-4"]}`), an unknown control name, and a "before" value outside the range of the camera; a file of a later `version`. | The open and the close have no error, and the camera is `ready`; one log line; a damaged file is removed and a later version stays; no restore of a value of the file (4.7.1). |
-| T-UNX-98 | fake | Two cameras of one model (the same USB IDs), each with its own entry of other "before" values; a new server opens both and closes them. An entry whose USB IDs differ from the camera with its key. The identity input of a Linux camera with and without a port text, and of a camera with no stable input. | Each camera restores its own "before" values; the entry with other USB IDs is dropped; the Linux input is the port text of the detection, never `/dev/video<n>`; a camera with no stable input has no file (4.7.1). |
+| T-UNX-98 | fake | Two cameras of one model (the same USB IDs), each with its own entry of other "before" values; a new server opens both and closes them. An entry whose USB IDs differ from the camera with its key. The identity input of a Linux camera with and without a port text, and of a camera with no stable input. | Each camera restores its own "before" values; the entry with other USB IDs is dropped; the Linux input is the `restore_text` of the detection, never `/dev/video<n>`; a camera with no stable input has no file (4.7.1). |
 | T-UNX-99 | fake | A camera whose entry is used; its close restores with no failure. | The file is gone after the close; a later group creates no file before a set (4.7.1). |
 | T-UNX-100 | fake | The camera reads a manual value two steps from the value of the entry at the open of the new server. | The entry is dropped: the file is gone, and the close does not set the "before" value of the entry (4.7, 4.7.1). |
 | T-UNX-101 | fake | The salt, the folder and the camera process: a salt that is missing or damaged; a temporary file of a process that does not run; a folder that cannot be written; the folder that the server of the app gets; a camera process (PROCESS workers) that writes its file and is then killed. | A new salt and no old entry used; the temporary file is removed; the open is `ready` with one log line; `get_or_create_camera_group_manager` gives `default_folder()`; the file of the killed process stays with the values of before (4.7.1). |

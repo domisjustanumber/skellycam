@@ -220,8 +220,8 @@ def test_t_unx_98_the_identity_input_is_stable_and_never_a_device_number():
     def device(path=None, index=0):
         return CameraDeviceInfo(index=index, name="Same", vendor_id=0x46D, product_id=0x85C, path=path)
 
-    def on_port(path, port_text):
-        return V4L2DeviceInfo(index=0, name="Same", vendor_id=0x46D, product_id=0x85C, path=path, port_text=port_text)
+    def on_port(path, text):
+        return V4L2DeviceInfo(index=0, name="Same", vendor_id=0x46D, product_id=0x85C, path=path, restore_text=text)
 
     link = r"\\?\USB#VID_046D&PID_085C#ABC#{GUID}\global"
     assert store.identity_input(device(link)) == link.lower()

@@ -115,7 +115,7 @@ def test_t_unx_203_an_open_that_finds_another_device_uses_no_record(rig, monkeyp
     keeper = SimpleNamespace(restore_record=dict, set_restore_record=lambda record: None, disown=lambda: disowned.append(1))
     monkeypatch.setitem(capture_source.RESTORE_RECORDS, r.camera_id, keeper)
     camera, = detect.scan(r.system, probe=False).cameras
-    text = detect.device_info(0, camera).port_text
+    text = detect.device_info(0, camera).restore_text
     r.system.push(r.camera, *r.frames(2))
     r.source.open(CaptureRequest(r.camera_id, 1280, 720, 30.0, device=OpenDevice(text if same else text + "x")))
     assert disowned == ([] if same else [1])
@@ -179,3 +179,26 @@ async def test_t_unx_234_a_blocking_entry_of_the_new_id_stays(served):  # noqa: 
         assert set(served.manager.closed_failures) == {both[0], "other"}
         state, failure = served.manager.closed_failures[both[0]]
         assert failure["code"] == "hung" and state == ("dead" if wins == "old entry" else "failed")
+
+
+def test_t_unx_235_two_cameras_with_a_serial_that_swap_sockets_keep_their_own_records(tmp_path, caplog):
+    """T-UNX-235: the port and the USB IDs are the same after the swap, so the key also has the serial text. The serial is
+    in no file, no name of a file, no log line, no answer and no `repr`."""
+    one, two = dict(serial="A1234BCD"), dict(serial="B5678EFG")
+    manager = real_manager()
+    manager.restore_store, manager.detected_cameras = tmp_path, rows(Tree((FIRST, one), (SECOND, two)))
+    first, second = manager.detected_cameras
+    keys = manager._restore_identities([first, second])
+    restore_store.write_entry(tmp_path, keys[first], RECORD)
+    swapped = Tree((FIRST, two), (SECOND, one))
+    manager = real_manager()  # the server was killed, and the sockets were swapped before the next start
+    manager.restore_store, manager.detected_cameras = tmp_path, rows(swapped)
+    after = manager._restore_identities([first, second])
+    assert not any(manager.restore_records.get(camera_id) for camera_id in (first, second))
+    assert len({ident["key"] for ident in (*keys.values(), *after.values())}) == 4
+    manager.detected_cameras = rows(Tree((FIRST, one), (SECOND, two)))
+    assert manager._restore_identities([first])[first] == keys[first] and manager.restore_records[first] == RECORD
+    seen = caplog.text + "".join(path.name + path.read_text() for path in tmp_path.iterdir())
+    for row in manager.detected_cameras.values():
+        seen += str(row.model_dump()) + repr(OpenDevice(row.restore_text)) + repr(manager._open_device(row.camera_id)) + repr(row)
+    assert "A1234BCD" not in seen and "B5678EFG" not in seen

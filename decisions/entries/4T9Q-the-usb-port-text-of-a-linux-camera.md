@@ -15,8 +15,8 @@
    no PCI bus number. When it cannot be read, the name of the interface folder is used, with one log line.
 3. **The two sides of a USB 3 socket are two ports.** The `peer` links are not used.
 4. **The model is in the text.** Another model in the same socket is another camera.
-5. **The restore key** ([`specs/unix-capture.md`](../../specs/unix-capture.md) 4.7.1) is the port text that the detection keeps in its
-   row. The store does not read sysfs again. This replaces the key input `v4l2:port:<interface folder>` of
+5. **The restore key** ([`specs/unix-capture.md`](../../specs/unix-capture.md) 4.7.1) is the port text with the serial text. The
+   detection keeps it in its row, and the store does not read sysfs again. A record in memory has the same owner check (4.7). This replaces the key input `v4l2:port:<interface folder>` of
    [ADR-HQE5](HQE5-choices-of-fix-lane-4.md).
 6. **The hold follows the USB device** (4.3.1 step 9). A held camera whose `camera_id` changes is not opened. The `devnum` is part of
    the check, so another camera in the same socket is not held by mistake.

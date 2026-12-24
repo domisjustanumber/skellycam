@@ -196,8 +196,8 @@ class V4L2Source:
         self._scan, camera, self._streams, self._parameters = self._call(
             "open", "the device list", find, timing="t_enumerate_ms")
         self._camera = camera
-        if request.device is not None and request.device.restore_text not in (None, camera.port_text):
-            self._restore.disown()  # the detection knew this `camera_id` as a camera on another port (4.7)
+        if request.device is not None and request.device.restore_text not in (None, camera.restore_text):
+            self._restore.disown()  # the detection knew this `camera_id` as another device (4.7)
         v = self._v = abi.build(system.abi())
 
         def open_node():  # step 2

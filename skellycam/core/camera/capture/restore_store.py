@@ -44,10 +44,10 @@ def _log_once(path: Path, kind: str, text: str) -> None:
 
 def identity_input(device) -> str | None:
     """The stable identity input of a detected camera (4.7.1), or None: the Media Foundation link, the AVFoundation
-    unique ID, or the Linux port text of the detection (`port_text`, A-2). Never `/dev/video<n>`, the index or the USB
+    unique ID, or the port and serial text of the Linux detection (`restore_text`). Never `/dev/video<n>`, the index or the USB
     IDs with the index. It reads no sysfs: `/dev/video<n>` can be another camera since the detection."""
-    if getattr(device, "port_text", None):
-        return device.port_text
+    if getattr(device, "restore_text", None):
+        return device.restore_text
     path = getattr(device, "path", None)
     if not path:
         return None
