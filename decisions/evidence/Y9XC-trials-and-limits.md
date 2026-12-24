@@ -17,13 +17,27 @@ driver lost no image. No image was corrupt, black, broken or repeated.
 | T5A: 720p120, 3 cameras | 57 | 1 to 2.2 of 8,400 for each camera (0.03 %) | not reliable |
 | T5B: 720p200, the Global Shutter | 10 | 4 of 12,000 (0.03 %) | not reliable |
 
-- The clock data can cost images at 115 MB/s. One pair of trials does not prove it [NV]. The long F4 and F5 run with no clock data.
+- The clock data can cost images at 115 MB/s. One pair of trials does not prove it [NV]. The take with no clock
+  data also skipped images. A row costs about 4 to 6 µs for each image [M].
 - The limit of 2 images does not change with the length, so it is strict for a long run. The summary also gives the share.
 - The transfers of the USB driver take a part of the time. A transfer has [at most 32
   packets](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1807-L1813)
   (`UVC_MAX_PACKETS`), and these cameras have one packet each 125 µs (`bInterval` 1). So the app gets data each 4 ms. In the trials 92
-  to 99 % of the times between two arrivals are within 0.25 ms of a multiple of 4 ms (the script below) [M]. At 200 fps, images thus arrive 4 or 8 ms
-  apart, not 5.
+  to 99 % of the times between two arrivals are within 0.25 ms of a multiple of 4 ms (the script below) [M]. At 200 fps,
+  images thus arrive 4 or 8 ms apart, not 5.
+
+## The supposed causes of the skipped images
+
+- **T4, the write of a log line [NV].** The camera loop itself writes the line "N frames dropped up to row ..." (`_log_drops`), at most
+  one time each second. The three large skips of the first take, 6 to 12 images each, begin after such a line. If the write waits for
+  the disk, the camera is late, and each camera skips images. The recording used the same disk with 115 MB/s.
+- In T4 the log file of the app was in a tmpfs already: the test puts it in `/tmp`. So there only the write to the file with the output
+  of the test, on the disk of the recording, can be the suspect. A trial with this file in memory must show it.
+- In normal use the log file of the app is in the home folder, on a disk. Whether that write can stall in the same way is a
+  supposition [NV]. The trial does not show it.
+- **T5B, late images.** At six moments, images of the cameras of both apps came late at the same time, within 0.02 s: 11 to 26 ms after
+  the image before [M]. At two of them, the next image of the Global Shutter came in under 1 ms, so one image replaced the other. The
+  origin is not known [NV].
 
 ## The limits
 
@@ -43,7 +57,7 @@ the same at a faster rate, so the limit is at least one period and 25 ms: 50 ms 
 uses the stamps: they tell when the camera gave the image. The arrival also has the wait of the USB transfer and of the computer. In
 the trials the longest time is 1.05 periods by the stamps, and 25.7 ms at 120 fps and 15.5 ms at 200 fps by the arrival [M].
 
-The timers of item 12 cost 2.0 to 2.1 µs for each image, and 4.4 to 4.6 µs with a row (100,000 and 20,000 calls, 3 times, an
+The timers of item 12 cost 2.5 µs for each image, and 5.0 to 5.1 µs with a row (100,000 and 20,000 calls, 3 times, an
 empty loop, the same script) [M].
 
 The largest difference is 0.51 %, and the limit is two times that. In the trials both AR0234 gave 59.94 fps of 60 and 120.08 fps of

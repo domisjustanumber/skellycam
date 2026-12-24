@@ -171,7 +171,7 @@ def test_t_unx_222_the_cameras_of_each_step(tmp_path):
     write(tmp_path / "r.jsonl", trial(), trial("T2", cameras=[GLOBAL, MAIN], clock=False))
     assert checked(tmp_path, "F1")[1]["seconds"] == 1800
     found, facts = checked(tmp_path, "F2")
-    assert [camera.label for camera in found.cameras] == [GLOBAL, MAIN] and facts["clock"] is False
+    assert [camera.label for camera in found.cameras] == [GLOBAL, MAIN] and facts["clock"], "each long run has the clock data"
     assert set(found.neighbours) == {"2-4", "1-1", "1-5"} and facts["left_out"] == [SECOND, OV]
 
 
@@ -369,8 +369,9 @@ def test_t_unx_223_the_steps_of_a_slow_pass(monkeypatch, tmp_path):
     now = {}
     loop = SimpleNamespace(gate_total_ns=0, read_total_ns=0, ring_writer=SimpleNamespace(write=lambda: spend(now.get("ring", 0))),
                            take=SimpleNamespace(give=lambda: spend(now.get("recorder", 0))),
+                           _log_drops=lambda: spend(now.get("log", 0)),
                            _publish_diagnostics=lambda: spend(now.get("diagnostics", 0)), _check_updates=lambda: spend(now.get("updates", 0)))
-    loop._process = lambda frame: (loop.take.give(), loop.ring_writer.write(), spend(now.get("other", 0)))
+    loop._process = lambda frame: (loop.take.give(), loop.ring_writer.write(), loop._log_drops(), spend(now.get("other", 0)))
     data = fast_run.PassData(loop, tmp_path / "p.bin", 1e9 / 120)
     source = SimpleNamespace(set_controls=lambda values: spend(now["control"]))
     data.watch_controls(source)
@@ -393,18 +394,18 @@ def test_t_unx_223_the_steps_of_a_slow_pass(monkeypatch, tmp_path):
     one(2, camera=1, recorder=10, ring=1)
     one(3, gate=12, camera=1)
     one(4, camera=2, control=11)
-    one(5, camera=20)
+    one(5, camera=20, log=15)
     for number in range(6, 200):
         one(number, gate=8, other=0.45)  # a camera that waits for a slower one: 1.4 % over its period
     data.file.close(time.monotonic() + 5)
     rows = fast_run.read_passes(tmp_path / "p.bin")
     assert [row["number"] for row in rows] == [2, 3, 4, 5], "an image in time has a row"
     assert rows[0]["recorder"] == 10000 and rows[0]["ring"] == 1000 and rows[0]["total"] == 12000 and rows[1]["gate"] == 12000, rows
-    assert rows[2]["beside"] == rows[2]["other"] == 11000 and rows[0]["beside"] == 0 and rows[3]["camera"] == 20000, rows
+    assert rows[2]["beside"] == rows[2]["other"] == 11000 and rows[0]["beside"] == 0 and rows[3]["log"] == 15000 and rows[3]["other"] == 0, rows
     span = [SimpleNamespace(source_frame_number=number, arrival_ns=number * 8_000_000) for number in range(1, 7)]  # the CSV has its own zero
     facts = fast_run.pass_facts(tmp_path / "p.bin", span)
     assert facts["slow"] == 4 and facts["by_step"] == dict(recorder=1, gate=1, other=1, camera=1), facts
-    assert facts["longest"][0] == [0.032, 20.0, "camera", 20.0, 0.0], facts
+    assert facts["longest"][0] == [0.032, 35.0, "camera", 20.0, 0.0], facts
     assert fast_run.pass_facts(tmp_path / "p.bin", span[:3])["slow"] == 2, "a pass after the recording counts"
     with (tmp_path / "p.bin").open("ab") as file:
         file.write(b"half")  # the process ended in a write
@@ -416,7 +417,7 @@ def test_t_unx_223_both_files_of_a_camera_share_one_second_at_the_close(monkeypa
     """The main process waits 3 s for a camera process, then it ends it by force: a slow disk must not use up that time."""
     monkeypatch.setattr(fast_run.RowFile, "_write", lambda self: time.sleep(6))
     loop = SimpleNamespace(gate_total_ns=0, read_total_ns=0, ring_writer=SimpleNamespace(write=None), take=SimpleNamespace(give=None),
-                           _publish_diagnostics=None, _check_updates=None, _process=None)
+                           _publish_diagnostics=None, _check_updates=None, _log_drops=None, _process=None)
     monkeypatch.setattr(fast_run, "loop_of_this_call", lambda: loop)
     closed = []
     stamps = SimpleNamespace(model=SimpleNamespace(add=None, rejected=0, pairs=[]), add_meta=None, _parts={})
@@ -652,7 +653,7 @@ def test_t_unx_224_lost_images_in_the_trial_give_a_trial_with_no_clock_data(monk
     write(tmp_path / "r.jsonl", dict(part="T5A", kind="ready", number=1))
     answer(tmp_path / "r-b.jsonl", "ready", tmp_path / "r.jsonl", dict(part="T5A", kind="recording", number=1))
     _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", on_run=lose, name="r-b.jsonl")  # F5: no second trial beside the other app
-    assert len(factory.rates) == 1 and kinds(lines, "trial")[0]["clock"] is False, (factory.rates, lines)
+    assert len(factory.rates) == 1 and kinds(lines, "trial")[0]["clock"] is True, (factory.rates, lines)
 
 
 @pytest.mark.capture_timing
@@ -854,6 +855,7 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path, last):
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("step, where", [("camera", ("skellycam.core.camera.capture.v4l2.source.V4L2Source", "read_frame")),
                                          ("recorder", ("skellycam.core.camera.capture.take_sink.TakeSink", "give")),
+                                         ("log", ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_log_drops")),
                                          ("ring", ("skellycam.core.ipc.frame_ring.writer.FrameRingWriter", "write")),
                                          ("updates", ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_check_updates"))])
 def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp_path, step, where):

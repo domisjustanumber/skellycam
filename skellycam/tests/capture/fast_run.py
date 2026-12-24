@@ -18,7 +18,7 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
   200 fps, the USB controller refuses each change of the bandwidth of another camera. A camera that stops can damage an image of each
   other one, so both recordings end before the first camera stops. When F5A ends with an error after its cameras started, it writes
   `leaving` and waits until the Global Shutter stopped.
-- **T1 to T5B are trials of 60 s.** A long run takes its cameras, its length and the use of the clock data from its trial.
+- **T1 to T5B are trials of 60 s.** A long run takes its cameras and its length from its trial.
 - **The length** is 30 minutes, or what the disk holds with `KEEP_GB` free. When that is under 15 minutes, the run has two parts of
   that length. Each part has its checks and its delete, and the result says "2 x N min, not continuous". Two parts of less than
   7.5 minutes do not start.
@@ -204,7 +204,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
             raise Refused(f"step {step} needs a good trial of the other app, in {peer.name}")
         mb_s = trial["mb_s"] + (beside["mb_s"] if beside else 0)
         labels = [label for label in labels if label in trial["cameras"]]
-        facts |= dict(seconds=round(length_of(mb_s, free_gb)), clock=trial["clock"], mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
+        facts |= dict(seconds=round(length_of(mb_s, free_gb)), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if facts["seconds"] < LEAST_S:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
@@ -338,8 +338,8 @@ class ClockData:
 
 # ----- the slow passes of the camera loop, in the camera process -----
 
-STEPS_OF_A_PASS = ("gate", "camera", "recorder", "ring", "diagnostics", "updates", "other")
-PASS_ROW = struct.Struct("<Iq9i")  # the number of the image, the end in ns, in us: the time, each step, the control calls beside it
+STEPS_OF_A_PASS = ("gate", "camera", "recorder", "ring", "log", "diagnostics", "updates", "other")
+PASS_ROW = struct.Struct("<Iq10i")  # the number of the image, the end in ns, in us: the time, each step, the control calls beside it
 
 
 class PassData:
@@ -356,6 +356,7 @@ class PassData:
         loop._process, loop.take.give = self.process, self.timed("recorder", self._give)
         loop._publish_diagnostics = self.timed("diagnostics", self._diagnostics)
         loop._check_updates = self.timed("updates", self._updates)
+        loop._log_drops = self.timed("log", loop._log_drops)  # its line can wait for the disk
         self.writer = None
         self.file.path.touch()  # no file: not measured
 
@@ -766,11 +767,12 @@ class FastRun(NightRun):
         self._record(names)
 
     def _second_trial(self) -> bool:
-        """A trial that lost images runs again with no clock data. In F5, only the long run then has none."""
-        if self.first is None or not self.first["whole"] or not self.first["lost"]:
+        """A trial that lost images runs again with no clock data, to compare the two. F5 has one trial. Each long run has the clock data:
+        it holds the arrival of an image that the app replaced."""
+        if self.peer is not None or self.first is None or not self.first["whole"] or not self.first["lost"]:
             return False
         self.clock = False
-        return self.peer is None
+        return True
 
     def _second_part(self) -> bool:
         if self.parts < 2:

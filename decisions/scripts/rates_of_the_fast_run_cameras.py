@@ -7,7 +7,8 @@ between two images.
 
 The first folder has one folder for each recording (`N4-<time>/take/synchronized_videos/*.csv`), all at 30 fps. The second one has the
 folders of the camera study with `L-RATE.json` and `L-SOAK.json`. The third one has the CSV files of the trials: how many times between
-two arrivals are within 0.25 ms of a multiple of 4 ms. The last line is the cost of the timers of `PassData`. It opens no camera.
+two arrivals are within 0.25 ms of a multiple of 4 ms. Its clock data gives the late images of T5: [s of the clock of the computer, ms
+after the image before, ms to the next image]. The last line is the cost of the timers of `PassData`. It opens no camera.
 """
 import json
 import sys
@@ -17,7 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from skellycam.tests.capture.fast_run import PLANS, PassData, losses, stalls
+from skellycam.tests.capture.fast_run import PLANS, PassData, losses, read_clock, stalls
 from skellycam.tests.take_recorder import sidecar_check
 
 NAMES = {"32e4:5234": "Global Shutter", "1bcf:2cd1": "OV9281"}
@@ -46,8 +47,9 @@ def arrivals(path: Path, fps: float) -> str:
 def cost_us(period_ns: float | None, count: int) -> float:
     """One pass of an empty loop. `period_ns`: None with no timers, 0 for a row each time."""
     loop = SimpleNamespace(gate_total_ns=0, read_total_ns=0, ring_writer=SimpleNamespace(write=lambda: None),
-                           take=SimpleNamespace(give=lambda: None), _publish_diagnostics=lambda: None, _check_updates=lambda: None)
-    loop._process = lambda frame: (loop.take.give(), loop.ring_writer.write())
+                           take=SimpleNamespace(give=lambda: None), _log_drops=lambda: None,
+                           _publish_diagnostics=lambda: None, _check_updates=lambda: None)
+    loop._process = lambda frame: (loop.take.give(), loop.ring_writer.write(), loop._log_drops())
     with tempfile.TemporaryDirectory() as folder:
         data = PassData(loop, Path(folder) / "passes", period_ns) if period_ns is not None else None
         frame, began = SimpleNamespace(source_frame_number=1), time.perf_counter_ns()
@@ -79,6 +81,11 @@ def main(night: Path, study: Path, trials: Path) -> None:
     for path in sorted(trials.rglob("*.csv")):
         step = path.relative_to(trials).parts[0].split("-")[0]
         print(f"{step} {path.stem}: {arrivals(path, PLANS[step[1:]].fps)}")
+    for path in sorted(trials.glob("T5*/clock-*.bin")):
+        times, limit = [row[1] for row in read_clock(path)], 1e9 / PLANS[path.parent.name.split("-")[0][1:]].fps + 6e6
+        print(f"{path.parent.name[:3]} {path.stem}: late", [
+            (round(b / 1e9, 2), round((b - a) / 1e6, 1), round((c - b) / 1e6, 2)) for a, b, c in zip(times, times[1:], times[2:])
+            if b - a > limit])
     for _ in range(3):
         plain = cost_us(None, 100_000)
         print(f"timers {cost_us(1e12, 100_000) - plain:.1f} us, with a row {cost_us(0.0, 20_000) - plain:.1f} us")
