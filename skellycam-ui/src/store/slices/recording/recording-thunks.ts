@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { RootState } from '@/store/types';
 import {serverUrls} from "@/services";
 import { backendFetch } from '@/services/electron-ipc/backend-fetch';
-import { RecordingCompletionData, StopRecordingResponseSchema } from './recording-types';
+import { RecordingCompletionData, StartWarning, startWarningsOf, StopRecordingResponseSchema } from './recording-types';
 import { errorDetail } from '@skellycam/cameras';
 
 const RecordStartRequestSchema = z.object({
@@ -19,7 +19,7 @@ interface StartRecordingParams {
 }
 
 export const startRecording = createAsyncThunk<
-    void,
+    StartWarning[],
     StartRecordingParams,
     { state: RootState }
 >(
@@ -43,6 +43,7 @@ export const startRecording = createAsyncThunk<
             // the server gives the reason in `detail` (for example the 422 for a microphone)
             throw new Error(`Failed to start recording: ${errorDetail(await response.json().catch(() => null), response.statusText)}`);
         }
+        return startWarningsOf(await response.json().catch(() => null));
     }
 );
 

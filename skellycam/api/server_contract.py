@@ -257,8 +257,7 @@ class StopRecordingResponse(TypedDict):
     framerate_stats: StatsSummary
     frame_duration_stats: StatsSummary
     inter_camera_grab_range_ms_stats: StatsSummary
-    # each answer of the server has it; it becomes required when the zod schema of the UI has it (ADR-86DB)
-    corrupt_images: NotRequired[list[CorruptImageCount]]
+    corrupt_images: list[CorruptImageCount]
 
 
 @with_config(CLOSED)

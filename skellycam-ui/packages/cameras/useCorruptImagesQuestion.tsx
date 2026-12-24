@@ -1,0 +1,55 @@
+import React, { useState } from 'react';
+import { useStore } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import { ButtonSm, Modal } from '@skellycam/style';
+import type { CamerasRoot } from './host-types.ts';
+import { useCamerasHost } from './host.tsx';
+import { selectCameras } from './store/cameras-selectors.ts';
+import { corruptCameraLabels } from './store/corrupt-images.ts';
+
+/**
+ * The question before a recording with corrupt images (camera-requests.md 1.8d), for each record button of a host.
+ *
+ * A host calls it in the component of its record button, below `CamerasHostProvider`:
+ *
+ *     const { ask, question } = useCorruptImagesQuestion();
+ *     const onRecord = () => ask(() => startCountdownOrRecording());
+ *     return <><button onClick={onRecord}/>{question}</>;
+ *
+ * `ask` calls `start` at once when no camera of the live state has the warning, else only after "Record anyway". So the
+ * host asks before its countdown, and it does not ask again at the end of the countdown or for a stop.
+ */
+export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => void; question: React.ReactNode } {
+    const { t } = useTranslation('cameras');
+    const host = useCamerasHost();
+    const store = useStore<CamerasRoot>();
+    // the cameras at the press: the dialog stays as it is when the warning ends
+    const [asked, setAsked] = useState<{ cameras: string; start: () => unknown; opener: Element | null } | null>(null);
+
+    const ask = (start: () => unknown): void => {
+        const state = store.getState();
+        const labels = corruptCameraLabels(host.live(state).cameraGroups, selectCameras(state));
+        if (labels.length === 0) start();
+        else setAsked({ cameras: labels.join(', '), start, opener: document.activeElement });
+    };
+    const close = (): void => {
+        if (asked?.opener instanceof HTMLElement) asked.opener.focus();
+        setAsked(null);
+    };
+
+    const question = asked && (
+        <Modal
+            open
+            onClose={close}
+            title={t('corruptQuestionTitle')}
+            size="sm"
+            footer={<>
+                <ButtonSm text={t('cancel')} buttonType="secondary" textColor="text-white" onClick={close} autoFocus/>
+                <ButtonSm text={t('recordAnyway')} className="primary accent" onClick={() => { close(); asked.start(); }}/>
+            </>}
+        >
+            <p className="text sm text-gray">{t('corruptQuestion', { cameras: asked.cameras })}</p>
+        </Modal>
+    );
+    return { ask, question };
+}

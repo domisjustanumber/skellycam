@@ -8,7 +8,10 @@ import {useServer} from "@/services/server/ServerContextProvider";
 import {RecordingInfoPanel} from "@/components/recording-info-panel/RecordingInfoPanel";
 import {getTimestampString} from "@/components/recording-info-panel/getTimestampString";
 import {ServerConnectionStatus} from "@/components/ServerConnectionStatus";
-import {anyAdjusting, CameraConfigSidebarPanel, filterVirtualCamerasToggled, selectFilterVirtualCameras} from "@skellycam/cameras";
+import {
+    anyAdjusting, CameraConfigSidebarPanel, filterVirtualCamerasToggled, selectCameras, selectFilterVirtualCameras, useCorruptImagesQuestion,
+} from "@skellycam/cameras";
+import {startWarningTexts} from "@/store/slices/recording/ended-take";
 import {PlaybackSidebarPanel} from "@/components/playback-sidebar/PlaybackSidebarPanel";
 import {ButtonSm, IconButton, ToggleComponent} from '@skellycam/style';
 
@@ -28,6 +31,8 @@ export const CollapsedToolbar: React.FC<{
     const {t} = useTranslation();
     // as the record button of RecordingInfoPanel: no start while a camera searches its exposure (camera-requests.md 1.8)
     const adjusting = useAppSelector((state) => anyAdjusting(state.connection.cameraGroups));
+    const recording = useAppSelector((state) => state.recording);
+    const startWarnings = startWarningTexts(recording, useAppSelector(selectCameras));
 
     return (
         <div className="collapsed-sidebar items-center flex flex-col items-center w-full h-full pt-1 gap-1"       >
@@ -61,6 +66,15 @@ export const CollapsedToolbar: React.FC<{
                 iconClass={isRecording ? 'close-icon' : 'record-icon'}
                 text=""
             />
+            {startWarnings.length > 0 && (  // the open sidebar has room for the texts (camera-requests.md 1.8d)
+                <IconButton
+                    icon="warning-icon"
+                    onClick={onToggleCollapse}
+                    tooltip={true}
+                    tooltipText={startWarnings.join(' ')}
+                    tooltipPosition="pos-right"
+                />
+            )}
         </div>
     );
 };
@@ -77,22 +91,23 @@ export const LeftSidePanelContent: React.FC<LeftSidePanelContentProps> = ({isCol
     const {connectedCameraIds} = useServer();
     const noCameras = connectedCameraIds.length === 0;
     const [micDeviceIndex] = useState<number>(-1);
+    const {ask, question} = useCorruptImagesQuestion();
 
     const handleCollapsedRecordClick = async (): Promise<void> => {
         if (isRecording) {
             await dispatch(stopRecording()).unwrap();
         } else {
-            const recordingName = getTimestampString();
-            await dispatch(startRecording({
-                recordingName,
+            ask(() => dispatch(startRecording({
+                recordingName: getTimestampString(),
                 recordingDirectory: recordingInfo.recordingDirectory,
                 micDeviceIndex,
-            })).unwrap();
+            })).unwrap());
         }
     };
 
     return (
         <>
+            {question}
             {isCollapsed && (
                 <CollapsedToolbar
                     onToggleCollapse={onToggleCollapse}

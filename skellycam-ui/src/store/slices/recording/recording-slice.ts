@@ -13,6 +13,7 @@ const initialState: RecordingInfo = {
     completionData: null,
     takeStates: {},
     endedTake: null,
+    startWarnings: [],
 };
 
 export const recordingSlice = createSlice({
@@ -42,6 +43,7 @@ export const recordingSlice = createSlice({
                 state.duration = 0;
                 state.completionData = null;
                 state.endedTake = null;
+                state.startWarnings = action.payload;
             })
             .addCase(stopRecording.fulfilled, (state, action) => {
                 state.isRecording = false;
@@ -49,6 +51,7 @@ export const recordingSlice = createSlice({
                 state.startedAt = null;
                 state.duration = 0;
                 state.completionData = action.payload ?? null;
+                state.startWarnings = [];
             })
             // Reconcile recording state from the authoritative server snapshot.
             .addCase(serverStateReceived, (state, action) => {
@@ -63,6 +66,7 @@ export const recordingSlice = createSlice({
                 state.recordingName = null;
                 state.startedAt = null;
                 state.duration = 0;
+                state.startWarnings = [];
             });
     },
 });

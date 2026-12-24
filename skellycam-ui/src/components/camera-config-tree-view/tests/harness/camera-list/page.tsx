@@ -1,4 +1,4 @@
-// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-172, T-REQ-174 to T-REQ-177, T-REQ-181, T-REQ-193 to T-REQ-198, T-REQ-205 to T-REQ-208, T-REQ-210 to T-REQ-212
+// The harness page `camera-list` of the ui-browser tests T-REQ-101, T-REQ-102, T-REQ-105 to T-REQ-109, T-REQ-114, T-REQ-115, T-REQ-128 to T-REQ-130, T-REQ-142 to T-REQ-144, T-REQ-148, T-REQ-150, T-REQ-151, T-REQ-156 to T-REQ-159, T-REQ-172, T-REQ-174 to T-REQ-177, T-REQ-181, T-REQ-193 to T-REQ-198, T-REQ-205 to T-REQ-208, T-REQ-210 to T-REQ-212, T-REQ-273 to T-REQ-276
 // (specs/camera-requests.md 0, 1.8, 2.10, 3.9). It mounts the real CameraConfigSidebarPanel in the sidebar of the app (the same panel group, sizes and
 // classes as BasePanelLayout.tsx), with fake detected cameras in the store of the app. It mounts no server
 // connection: the provider never connects. The tests call `window['camera-list']`.
@@ -17,7 +17,7 @@ import {ServerContextProvider} from '@/services/server/ServerContextProvider';
 import {serverUrls} from '@/services/server/server-helpers/server-urls';
 import {RecordingGuardProvider} from '@/components/RecordingGuardProvider';
 import {SidebarPanel} from '@/layout/SidebarPanel';
-import {CollapsedToolbar} from '@/components/ui-components/LeftSidePanelContent';
+import {CollapsedToolbar, LeftSidePanelContent} from '@/components/ui-components/LeftSidePanelContent';
 import {PromptTooltip} from '@skellycam/style';
 import {WelcomeModal} from '@/components/ui-components/WelcomeModal';
 import {RecordingCompleteDialog} from '@/components/recording-info-panel/RecordingCompleteDialog';
@@ -115,6 +115,31 @@ function Toolbar() {
 function Welcome() {
     const [open, setOpen] = useState(true);
     return <WelcomeModal open={open} onClose={() => setOpen(false)}/>;
+}
+
+/** T-REQ-274: the socket of the fake server. It opens at once, and `deliver` gives the page a message. */
+class FakeSocket {
+    static readonly OPEN = 1;
+    static last: FakeSocket | null = null;
+    readyState = 1;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: {data: string}) => void) | null = null;
+    onclose: (() => void) | null = null;
+    constructor() {
+        FakeSocket.last = this;
+        setTimeout(() => this.onopen?.());
+    }
+    send(): void {}
+    close(): void {}
+    static deliver(message: unknown): void {
+        FakeSocket.last!.onmessage!({data: JSON.stringify(message)});
+    }
+}
+
+/** T-REQ-274: the sidebar of the app with its two record buttons; the collapse buttons work as in BasePanelLayout.tsx. */
+function Sidebar() {
+    const [collapsed, setCollapsed] = useState(false);
+    return <LeftSidePanelContent isCollapsed={collapsed} onToggleCollapse={() => setCollapsed(now => !now)}/>;
 }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -385,7 +410,7 @@ const cameraList = {
     },
     /** T-REQ-148: the answer of a start (`running` true) or of a stop request of a recording, with no live state. */
     recordingAnswer(running: boolean): void {
-        store.dispatch(running ? startRecording.fulfilled(undefined, 'camera-list-start', {recordingName: 'take', recordingDirectory: 'recordings'})
+        store.dispatch(running ? startRecording.fulfilled([], 'camera-list-start', {recordingName: 'take', recordingDirectory: 'recordings'})
             : stopRecording.fulfilled(null, 'camera-list-stop', undefined));
     },
     /** T-REQ-126: the websocket to the server is lost (serverDisconnected), as at a reload or a server restart. */
@@ -417,6 +442,50 @@ const cameraList = {
         document.body.appendChild(host);
         flushSync(() => ReactDOM.createRoot(host).render(
             <Provider store={store}><ServerContextProvider><RecordingGuardProvider><Toolbar/></RecordingGuardProvider></ServerContextProvider></Provider>));
+    },
+
+    /** T-REQ-274 to T-REQ-276: the real sidebar in `#record-sidebar`, with a fake server: a socket, and a start and a stop
+     * request that answer with `startAnswer` and `stopAnswer`. The bodies of the start requests are in `starts`. Call it
+     * after `start`, then `sidebarState`. */
+    starts: [] as {recording_name: string; recording_directory: string}[],
+    stops: 0,
+    startAnswer: {started: true, warnings: []} as unknown,
+    stopAnswer: [] as unknown,
+    async recordSidebar(): Promise<void> {
+        localStorage.setItem('skellycam:serverHost', JSON.stringify('no-server.invalid'));  // never the port of the product
+        localStorage.setItem('skellycam:serverPort', '9');
+        window.WebSocket = FakeSocket as unknown as typeof WebSocket;
+        const real = window.fetch.bind(window);
+        const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}}));
+        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = String(input);
+            if (url.endsWith('/record/start')) {
+                cameraList.starts.push(JSON.parse(String(init?.body)));
+                return answer(cameraList.startAnswer);
+            }
+            if (url.endsWith('/record/stop')) {
+                cameraList.stops++;
+                return answer(cameraList.stopAnswer);
+            }
+            return url.includes('microphone') ? answer({microphones: {}}) : real(input, init);
+        };
+        const host = document.body.appendChild(document.createElement('div'));
+        host.id = 'record-sidebar';
+        host.style.cssText = 'position: fixed; right: 16px; top: 16px; width: 360px; height: 860px;';
+        flushSync(() => ReactDOM.createRoot(host).render(
+            <Provider store={store}><ServerContextProvider><CamerasHostProvider host={camerasHost}><RecordingGuardProvider><HashRouter>
+                <Sidebar/></HashRouter></RecordingGuardProvider></CamerasHostProvider></ServerContextProvider></Provider>));
+        // the first connect of the status box runs before the provider has its connection; its timer connects later
+        for (let i = 0; i < 1000 && !store.getState().connection.isConnected; i++) await sleep(10);
+        if (!store.getState().connection.isConnected) throw new Error('the sidebar has no connection');
+    },
+    /** T-REQ-274 to T-REQ-276: a live state through the socket of the sidebar, as `liveStatus`. `group`: more fields of the group. */
+    sidebarState(statuses: Record<string, Record<string, unknown>> = {}, group: Record<string, unknown> = {}): void {
+        const cams = store.getState().cameras.cameras;
+        const configs = Object.fromEntries(cams.map(c => [c.id, c.desiredConfig]));
+        const cameras = Object.fromEntries(cams.map(c => [c.id, {status: {state: 'ready', warnings: [], ...statuses[c.id]}}]));
+        FakeSocket.deliver({message_type: 'app_state', server_pid: 1, state: {camera_groups: {g: {
+            id: 'g', configs, cameras, alive: true, recording_in_progress: false, take_state: 'none', ended_take_summary: null, ...group}}}});
     },
 
     /** T-REQ-129: the sidebar at `size` percent of the window, as a drag of the handle leaves it (the minimum of SidebarPanel applies). */

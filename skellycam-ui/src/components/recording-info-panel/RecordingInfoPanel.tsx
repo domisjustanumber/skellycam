@@ -12,10 +12,10 @@ import {useServer} from "@/services/server/ServerContextProvider";
 import {getTimestampString} from "@/components/recording-info-panel/getTimestampString";
 import {RecordingCompleteDialog} from "@/components/recording-info-panel/RecordingCompleteDialog";
 import {RecordingPathModal} from "@/components/recording-info-panel/RecordingPathModal";
-import {ButtonSm, TextSelector} from '@skellycam/style';
+import {ButtonSm, Callout, TextSelector} from '@skellycam/style';
 import { useTranslation } from "react-i18next";
-import { anyAdjusting, labelText, selectCameras } from "@skellycam/cameras";
-import { takeErrorText } from "@/store/slices/recording/ended-take";
+import { anyAdjusting, labelText, selectCameras, useCorruptImagesQuestion } from "@skellycam/cameras";
+import { startWarningTexts, takeErrorText } from "@/store/slices/recording/ended-take";
 
 interface RecordingOperation {
     type: 'start' | 'stop';
@@ -29,6 +29,8 @@ export const RecordingInfoPanel: React.FC = () => {
     // No recording can start while a camera runs its exposure search (camera-requests.md 1.3b) [G2, B14]
     const adjusting = useAppSelector((state) => anyAdjusting(state.connection.cameraGroups));
     const { t } = useTranslation();
+    const { ask, question } = useCorruptImagesQuestion();
+    const startWarnings = startWarningTexts(recordingInfo, cameras);
 
     const [createSubfolder, setCreateSubfolder] = useState<boolean>(false);
     const [useDelayStart, setUseDelayStart] = useState<boolean>(false);
@@ -143,10 +145,9 @@ export const RecordingInfoPanel: React.FC = () => {
                 setPendingOperation(null);
                 throw error;
             }
-        } else if (useDelayStart) {
-            setCountdown(delaySeconds);
         } else {
-            await handleStartRecording();
+            // the question comes before the countdown, and only here (camera-requests.md 1.8d)
+            ask(() => useDelayStart ? setCountdown(delaySeconds) : handleStartRecording());
         }
     };
 
@@ -230,6 +231,10 @@ export const RecordingInfoPanel: React.FC = () => {
                     onClick={handleRecordButtonClick}
                 />
             </div>
+            {question}
+            {startWarnings.length > 0 && (
+                <Callout tone="warning">{startWarnings.map(text => <p key={text}>{text}</p>)}</Callout>
+            )}
             {startError && <p role="alert" className="text sm text-error">{labelText(startError, cameras)}</p>}
             {recordingInfo.endedTake && (
                 <p role="alert" className="text sm text-error text-wrap">

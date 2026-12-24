@@ -34,11 +34,23 @@ export function endedTakeNotice(previous: Record<string, GroupTakeState> | null,
     return null;
 }
 
-/** The error line of the notice with the camera label of 1.8; the label leads when the text does not name the camera. */
-export function takeErrorText(notice: EndedTakeNotice, cameras: { id: string; index: number; name: string }[]): string {
-    const text = labelText(notice.takeError, cameras);
-    const camera = cameras.find(cam => cam.id === notice.cameraId);
+interface LabelledCamera { id: string; index: number; name: string }
+
+/** A text of the server with the camera label of 1.8; the label leads when the text does not name the camera. */
+export function withCameraLabel(serverText: string, cameraId: string | null | undefined, cameras: LabelledCamera[]): string {
+    const text = labelText(serverText, cameras);
+    const camera = cameras.find(cam => cam.id === cameraId);
     return camera && !text.includes(cameraLabel(camera)) ? `${cameraLabel(camera)}: ${text}` : text;
+}
+
+/** The error line of the notice. */
+export const takeErrorText = (notice: EndedTakeNotice, cameras: LabelledCamera[]): string =>
+    withCameraLabel(notice.takeError, notice.cameraId, cameras);
+
+/** The warnings of the start answer of the recording that runs, for both record buttons (camera-requests.md 1.8d). */
+export function startWarningTexts(recording: { isRecording: boolean; startWarnings: { camera_ids: string[]; text: string }[] },
+                                  cameras: LabelledCamera[]): string[] {
+    return recording.isRecording ? recording.startWarnings.map(item => withCameraLabel(item.text, item.camera_ids[0], cameras)) : [];
 }
 
 /** The changes of the recording slice for one app state; the slice assigns them. parseSummary checks the stop fields. */
@@ -48,7 +60,7 @@ export function recordingAfterAppState<C>(
     parseSummary: (summary: unknown) => C | null,
 ): {
     isRecording: boolean; takeStates: Record<string, GroupTakeState>; endedTake?: EndedTakeNotice | null;
-    recordingName?: null; startedAt?: null; duration?: number; completionData?: C | null;
+    recordingName?: null; startedAt?: null; duration?: number; completionData?: C | null; startWarnings?: [];
 } {
     const takeStates = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, {
         take_state: group.take_state,
@@ -61,10 +73,14 @@ export function recordingAfterAppState<C>(
     const notice = endedTakeNotice(recording.takeStates, groups);
     if (notice) {
         return { isRecording: false, takeStates, endedTake: notice, recordingName: null, startedAt: null, duration: 0,
-            completionData: parseSummary(notice.summary) };
+            completionData: parseSummary(notice.summary), startWarnings: [] };
     }
     const ended = recording.endedTake;
-    // The line goes at a new take, at the stop request of 8.2, or when the group closes
-    return ended && groups[ended.groupId]?.take_state !== 'ended_with_error'
-        ? { isRecording, takeStates, endedTake: null } : { isRecording, takeStates };
+    return {
+        isRecording, takeStates,
+        // The line goes at a new take, at the stop request of 8.2, or when the group closes
+        ...(ended && groups[ended.groupId]?.take_state !== 'ended_with_error' ? { endedTake: null } : {}),
+        // Another client ended the recording. Not by isRecording alone: a live state from before the start can come late
+        ...(!isRecording && Object.values(recording.takeStates).some(group => group.take_state === 'recording') ? { startWarnings: [] } : {}),
+    };
 }
