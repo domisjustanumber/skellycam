@@ -26,7 +26,7 @@ export const StopRecordingResponseSchema = z.object({
     frame_duration_stats: StatsSummarySchema,
     inter_camera_grab_range_ms_stats: StatsSummarySchema,
     // recorder.md 8.2; an older server that the UI connects to does not send it
-    corrupt_images: z.array(z.object({ camera_id: z.string(), count: z.number().nullable() })).default([]),
+    corrupt_images: z.array(z.object({ camera_id: z.string(), count: z.number().nullable(), behind_hub: z.boolean().default(false) })).default([]),
 });
 
 export type RecordingCompletionData = z.infer<typeof StopRecordingResponseSchema>;

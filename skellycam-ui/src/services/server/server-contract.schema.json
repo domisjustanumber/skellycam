@@ -874,11 +874,15 @@
               "type": "null"
             }
           ]
+        },
+        "behind_hub": {
+          "type": "boolean"
         }
       },
       "required": [
         "camera_id",
-        "count"
+        "count",
+        "behind_hub"
       ],
       "title": "CorruptImageCount",
       "type": "object"
@@ -1168,6 +1172,9 @@
         },
         "value": {
           "type": "integer"
+        },
+        "behind_hub": {
+          "type": "boolean"
         },
         "text": {
           "type": "string"

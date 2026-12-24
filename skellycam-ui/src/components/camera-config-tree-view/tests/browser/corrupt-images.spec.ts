@@ -1,4 +1,4 @@
-// ui-browser tests T-REQ-273 to T-REQ-276 (specs/camera-requests.md 1.8d): the corrupt images of a camera in its row, in
+// ui-browser tests T-REQ-273 to T-REQ-276 and T-REQ-279 (specs/camera-requests.md 1.8d): the corrupt images of a camera in its row, in
 // the question before a recording, beside the record button and in the dialog after a recording. The harness page
 // `camera-list` with the real sidebar of the app (both record buttons) and a fake server.
 import {expect, test} from '@playwright/test';
@@ -10,6 +10,9 @@ import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
 
 const ADVICE = "The USB connection is corrupting this camera's images. Plug it straight into the computer, or try another cable, port or hub.";
 const corrupt = (id: string) => ({kind: 'corrupt_images', camera_ids: [id], text: ADVICE});
+const HUB_ADVICE = "This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer.";
+const behindHub = (id: string) => ({kind: 'corrupt_images', camera_ids: [id], text: HUB_ADVICE, behind_hub: true});
+const HUB_LOST = "It's connected through a USB hub. Plug it straight into the computer.";
 const AUTO_GAIN = 'gain is on automatic and can change during the recording. Set it again in the camera settings.';
 const CAM0 = 'Camera 0 · Logitech BRIO', CAM1 = 'Camera 1 · Razer Kiyo Pro';
 
@@ -275,5 +278,53 @@ test('T-REQ-276 the dialog after a recording has one line for each camera that l
         await state(page, [], {take_state: 'ended_with_error', ended_take_summary: {take_error: 'disk full', camera_id: null,
             summary: {...summary, recording_path: 'recordings/other', corrupt_images: [{camera_id: 'cam1', count: 2}]}}});
         await expect(lines, 'a recording that an error ended').toHaveText([`${CAM1}: 2 images were corrupt and are lost.`]);
+    });
+});
+
+test('T-REQ-279 each camera gets the advice of its own place: the row, the question, the start answer and the end of a recording', async () => {
+    test.setTimeout(60_000);
+    const blank = {median: null, mean: null, std: null, min: null, max: null};
+    await withPage(async page => {
+        const message = (n: number) => page.locator('.camera-item-row').nth(n).locator('.camera-message');
+        await page.evaluate(s => window['camera-list'].liveStatus(s), {cam0: {warnings: [corrupt('cam0')]}, cam1: {warnings: [behindHub('cam1')]}});
+        await expect(message(0)).toHaveText('USB connection is corrupting the images. Try another cable, port or hub.');
+        await expect(message(0)).toHaveAttribute('title', ADVICE);
+        await expect(message(1), 'whole, with no cut').toHaveText(HUB_ADVICE);
+        await expect(message(1)).toHaveClass(/text-warning/);
+        await expect(message(1)).toHaveAttribute('title', HUB_ADVICE);
+
+        await openSidebar(page);
+        const places = (items: ReturnType<typeof corrupt>[]) => page.evaluate(
+            statuses => window['camera-list'].sidebarState(statuses, {}), Object.fromEntries(items.map(item => [item.camera_ids[0], {warnings: [item]}])));
+        const facts = (names: string) => `The USB connection corrupted images from ${names} in the last 10 seconds. `
+            + 'SkellyCam does not save corrupt images. The recording has a black frame in place of each one.';
+        const body = question(page).locator('.modal-body p');
+        for (const [items, texts] of [
+            [[corrupt('cam0')], [facts(CAM0)]],
+            [[corrupt('cam0'), behindHub('cam1')], [facts(`${CAM0}, ${CAM1}`), `${CAM1} is connected through a USB hub. Plug it straight into the computer.`]],
+            [[behindHub('cam0'), behindHub('cam1')], [facts(`${CAM0}, ${CAM1}`), `${CAM0}, ${CAM1} are connected through a USB hub. Plug them straight into the computer.`]],
+        ] as const) {
+            await places([...items]);
+            await panelButton(page).click();
+            await expect(body).toHaveText([...texts]);
+            await question(page).getByRole('button', {name: 'Cancel'}).click();
+        }
+
+        await places([]);
+        await page.evaluate(answers => Object.assign(window['camera-list'], answers), {
+            startAnswer: {started: true, warnings: [corrupt('cam0'), behindHub('cam1')]},
+            stopAnswer: [{
+                recording_name: 'take', recording_path: 'recordings/take', number_of_cameras: 4, number_of_frames: 90, total_duration_sec: 3,
+                mean_framerate: 30, mean_inter_camera_sync_ms: 1, framerate_stats: blank, frame_duration_stats: blank, inter_camera_grab_range_ms_stats: blank,
+                corrupt_images: [{camera_id: 'cam0', count: 1, behind_hub: false}, {camera_id: 'cam1', count: 3, behind_hub: true},
+                    {camera_id: 'cam2', count: 0, behind_hub: true}],
+            }],
+        });
+        await panelButton(page).click();
+        await expect(sidebar(page).locator('.record-group .callout-warning p')).toHaveText([`${CAM0}: ${ADVICE}`, `${CAM1}: ${HUB_ADVICE}`]);
+        await state(page, [], {recording_in_progress: true, take_state: 'recording'});
+        await panelButton(page).click();
+        await expect(page.getByRole('dialog', {name: 'Recording Complete!'}).locator('.callout-warning p')).toHaveText(
+            [`${CAM0}: 1 image was corrupt and is lost.`, `${CAM1}: 3 images were corrupt and are lost. ${HUB_LOST}`]);
     });
 });

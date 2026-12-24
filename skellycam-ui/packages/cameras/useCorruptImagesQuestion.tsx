@@ -25,13 +25,14 @@ export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => voi
     const host = useCamerasHost();
     const store = useStore<CamerasRoot>();
     // the cameras at the press: the dialog stays as it is when the warning ends
-    const [asked, setAsked] = useState<{ cameras: string; start: () => unknown; opener: Element | null } | null>(null);
+    const [asked, setAsked] = useState<{ cameras: string; behindHub: string[]; start: () => unknown; opener: Element | null } | null>(null);
 
     const ask = (start: () => unknown): void => {
         const state = store.getState();
-        const labels = corruptCameraLabels(host.live(state).cameraGroups, selectCameras(state));
+        const groups = host.live(state).cameraGroups, cameras = selectCameras(state);
+        const labels = corruptCameraLabels(groups, cameras);
         if (labels.length === 0) start();
-        else setAsked({ cameras: labels.join(', '), start, opener: document.activeElement });
+        else setAsked({ cameras: labels.join(', '), behindHub: corruptCameraLabels(groups, cameras, true), start, opener: document.activeElement });
     };
     const close = (): void => {
         if (asked?.opener instanceof HTMLElement) asked.opener.focus();
@@ -56,6 +57,9 @@ export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => voi
             </>}
         >
             <p className="text sm text-gray">{t('corruptQuestion', { cameras: asked.cameras })}</p>
+            {asked.behindHub.length > 0 && (
+                <p className="text sm text-gray">{t('corruptQuestionHub', { cameras: asked.behindHub.join(', '), count: asked.behindHub.length })}</p>
+            )}
         </Modal>
     );
     return { ask, question };

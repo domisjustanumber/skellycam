@@ -42,6 +42,7 @@ class GroupWarning(TypedDict):
     control: NotRequired[str]
     asked: NotRequired[int]  # `control_value_clamped`, `exposure_clamped`: the value of the request
     value: NotRequired[int]  # and the value that the camera got
+    behind_hub: NotRequired[bool]  # `corrupt_images`: true for a camera behind a USB hub, else the key is absent
     text: str
 
 
@@ -241,6 +242,7 @@ class CorruptImageCount(TypedDict):
     """The corrupt images of one camera in a recording; null when its source cannot tell (recorder.md 8.2)."""
     camera_id: str
     count: int | None
+    behind_hub: bool
 
 
 @with_config(CLOSED)

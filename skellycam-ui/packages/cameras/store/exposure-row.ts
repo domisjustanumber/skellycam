@@ -19,6 +19,7 @@ interface WarningItem {
     asked?: number;  // `exposure_clamped`, `control_value_clamped`: the value of the request and the value set
     value?: number;
     control?: string | null;
+    behind_hub?: boolean;  // `corrupt_images`: the camera is behind a USB hub (1.5)
 }
 
 /** The status of one camera in the live state (CameraStatus.serialize() of the server, windows-capture.md 8.4). */

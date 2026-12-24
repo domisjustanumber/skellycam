@@ -109,8 +109,9 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const corrupt = warnings.find(item => item.kind === CORRUPT_IMAGES);  // before the exposure message (1.8d)
     // The one message of the row, by priority (ADR-8Y9N): a problem is orange, a state is gray. Each text shares this line,
     // so a tick, an open and a warning change no row height.
-    const message: { text: string; problem: boolean; title?: string } | null =
+    const message: { text: string; problem: boolean; title?: string; whole?: boolean } | null =
         blocked ? { text: t(blocked === 'rate' ? 'noRateMode' : 'noRateAtSize', { fps: fpsText(camera.desiredConfig.framerate), size: shortSizeText(size) }), problem: false }
+        : corrupt?.behind_hub ? { text: t('corruptImagesHub'), problem: true, title: labelText(corrupt.text ?? '', cameras), whole: true }
         : corrupt ? { text: t('corruptImages'), problem: true, title: labelText(corrupt.text ?? '', cameras) }
         : exposureKey ? { text: t(exposureKey, { fps: +modeRate.toFixed(2), measured: server?.measured_fps?.toFixed(1) ?? '?', ...clampedExposure }), problem: PROBLEM_KEYS.has(exposureKey), title: tooltipOfKey(exposureKey) }
         : slowRate ? { text: t(slowKey(modeRate), { fps: +modeRate.toFixed(2), measured: slowRate }), problem: true, title: tooltipOfKey(slowKey(modeRate)) }
@@ -119,7 +120,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
         : note ? { text: t(note), problem: false, title: hung ? t('cameraHungHelp') : undefined }
         : null;
     const fullText = failed ? t(failure.key, failure.values) : message?.text ?? '';
-    const shownText = rowMessage(fullText);
+    const shownText = message?.whole && !failed ? fullText : rowMessage(fullText);  // a cut would take the advice away (1.8d)
     // the tooltip of a failure: its technical reason and what the user can do
     const tooltip = failed ? [failure.technical && t('cameraFailedRow', failure.technical), HELP_KEYS.has(failure.key) && t(`${failure.key}Help`, failure.values),
                               failure.key === 'usbBandwidth' && controllerText,
