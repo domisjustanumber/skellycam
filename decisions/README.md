@@ -53,6 +53,7 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
+| [02X7](entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md) | The name of the program that uses a camera is on the screen only (Q53, Q85): its own route, no log, no file; built for Linux | `skellycam.core.camera.capture.v4l2` | proposed |
 | [SR04](entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) | One pin of skellyspecs for all suites, at the commit that allows the flag bits 32 and 64; the adapter gives the kind of `sample_ns` | none | proposed |
 | [945Z](entries/945Z-one-format-version-in-the-recorder-and-the-player.md) | One `format_version` `2.0.0-alpha.1` in the recorder; the player reads major 2, also in the manifest and the capture info, and no take with `2.0` | none | proposed |
 | [TE47](entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md) | Suites of skellyspecs through adapters, the pins in `pyproject.toml`; `certify-templates.yml` goes; T-REC-37 fails in CI with no pinned commit | none | proposed |
@@ -104,7 +105,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
 | [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 | [56DX](entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) | Corrupt buffers do not feed the camera clock model of V4L2; a pair more than 40 ms late is not used | `skellycam.core.camera.capture` | proposed |
-| [V39H](entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md) | A camera that the USB bus refused gets its own start text by its code, on Linux and Windows; new words for other texts, for the user to decide | `skellycam.core.camera_group` | proposed |
+| [A3FW](entries/A3FW-no-change-of-the-open-order-for-a-killed-camera-process.md) | Q87, Q90: no change of the open order: a killed process already releases the video first (T-UNX-183, T-UNX-184); no second check of the controls | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

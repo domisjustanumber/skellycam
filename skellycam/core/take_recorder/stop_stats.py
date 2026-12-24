@@ -63,9 +63,10 @@ def _per_frame(rows_per_camera):
 def corrupt_images(cameras, rows_per_camera) -> list[dict]:
     """The field `corrupt_images` (8.2) [86DB]: the corrupt images of each `TakeCamera` in the take. A corrupt image has
     a `missing` row with a source frame number; a row of a camera that died has none (7.3). None: the source cannot tell,
-    or the sidecar could not be read."""
+    or the sidecar could not be read. `behind_hub`: the camera was behind a USB hub at its open."""
     return [{"camera_id": camera.camera_id, "count": None if rows is None or not camera.sees_corrupt else
-             sum(1 for r in rows if r.flags & MISSING and r.source_frame_number is not None)}
+             sum(1 for r in rows if r.flags & MISSING and r.source_frame_number is not None),
+             "behind_hub": camera.behind_hub}
             for camera, rows in zip(cameras, rows_per_camera)]
 
 

@@ -125,8 +125,10 @@ test('T-PRV-65: a failure with no text of its own, and a rate failure without th
 
 test('T-REQ-236: failureMessage gives each failure code its one text, to the character, and its reason for the tooltip', () => {
     const texts: Record<string, string> = {
-        'camera-in-use': 'In use by another program.',
-        stalled: 'Images stopped sending.',
+        'camera-in-use': 'In use by another program. Close that program, then retry.',
+        'no-access': 'No permission to use this camera.',
+        stalled: 'Camera stopped sending images. Unplug it and plug it in again.',
+        'open-failed': 'Camera could not start. Unplug it and plug it in again.',
         'device-removed': 'Camera unplugged.',
         'not-found': 'Camera not found.',
         'usb-bandwidth': 'USB port out of bandwidth. Try another PC port.',
@@ -146,6 +148,12 @@ test('T-REQ-236: failureMessage gives each failure code its one text, to the cha
     }
     assert.deepEqual(shownFailure({ stage: 'rate check', code: 'rate-high', reason: 'too fast', declared_fps: 30, measured_fps: 40.04 }),
         ['Camera is too fast: 40.0 fps instead of 30.', 'Failed rate check: too fast.']);
+    // stream-error: the V4L2 source names a fault of the stream; each other reason can be a fault of the program
+    for (const reason of ['stream error (EIO)', 'stream error (POLLERR)']) {
+        assert.deepEqual(shownFailure({ stage: 'streaming', code: 'stream-error', reason }),
+            ['USB connection to this camera failed. Try another cable, port or hub.', `Failed streaming: ${reason}.`]);
+    }
+    assert.equal(shownFailure({ stage: 'streaming', code: 'stream-error', reason: 'KeyError: 7' })[0], 'Camera failed: KeyError: 7.');
     // below-floor has two causes: no usable size, or a usable size with no usable rate
     assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode of 1280x720 or more' })[0], 'Resolution too low. Needs 720p and up.');
     assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode at 30 fps' })[0], 'No 30 fps mode. Try a lower resolution.');
@@ -153,8 +161,9 @@ test('T-REQ-236: failureMessage gives each failure code its one text, to the cha
     assert.deepEqual(shownFailure(undefined, 'dead'), ['Camera stopped unexpectedly.', undefined]);
     assert.deepEqual(shownFailure(undefined, 'failed'), ['Failed', undefined]);
     // the texts with more advice in the tooltip
-    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth']);
+    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'cameraIsSlowHighRate', 'cameraNoAccess', 'usbBandwidth']);
     assert.equal(en.usbBandwidthHelp, 'The cameras that share this port need more data than it can carry. A lower resolution may also help. If another port does not help, try one on another controller.');
+    assert.equal(en.cameraNoAccessHelp, 'Add your user to the group "video". Then log out and log in again.');
     assert.equal(en.cameraHungHelp, 'Unplug it and plug it in again, or restart the app.');
 });
 
@@ -162,4 +171,21 @@ test('T-REQ-237: a message under a camera has 90 characters or less; a longer te
     assert.equal(rowMessage('a'.repeat(90)), 'a'.repeat(90));
     assert.equal(rowMessage('a'.repeat(91)), `${'a'.repeat(89)}…`);
     assert.equal(rowMessage(`${'a'.repeat(88)} ${'b'.repeat(9)}`), `${'a'.repeat(88)}…`, 'no space before the "…"');
+});
+
+test('T-REQ-280: the name of the program that uses the camera is in the text of camera-in-use only, as plain text, and fits the row', () => {
+    const failure = { stage: 'open', code: 'camera-in-use', reason: 'in use by another program' };
+    const text = (program: string | null | undefined, code = failure.code) => {
+        const { key, values, technical } = failureMessage({ ...failure, code }, 'failed', cameras, program);
+        assert.deepEqual(technical, { stage: 'open', reason: 'in use by another program.' }, 'no name in the technical line');
+        return say(key, values);
+    };
+    assert.equal(text('obs'), 'In use by obs. Close that program, then retry.');
+    assert.equal(text(undefined), 'In use by another program. Close that program, then retry.');
+    assert.equal(text(''), 'In use by another program. Close that program, then retry.');
+    assert.equal(text(null), 'Still closing from before. Wait a moment, then retry.', 'a process of an earlier SkellyCam');
+    assert.equal(text(null, 'no-access'), 'No permission to use this camera.');
+    assert.equal(text('obs', 'no-access'), 'No permission to use this camera.');
+    const longest = text('p'.repeat(40));  // NAME_LIMIT of holders.py
+    assert.equal(rowMessage(longest), longest);
 });

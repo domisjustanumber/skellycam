@@ -4,7 +4,7 @@ The explanation is composed once, after the failure, from facts available then: 
 failure object of each camera (specs/windows-capture.md section 12), a fresh camera detection (each camera's USB
 connection, and requested cameras that are no longer detected) and, on Windows, the USB devices the system
 reported surprise-removed during the start (Kernel-PnP event 1010, "surprise removed as it is reported as missing
-on the bus"). It is given only where it adds a cause to the reasons of section 12: a camera that the USB bus refused,
+on the bus"). It is given only where it adds a cause to the reasons of section 12: a camera with a text for its code,
 a USB reset, a camera that sends no frames, or a camera that does not open. Other reasons (a rate check, no such mode)
 already say what to do.
 """
@@ -18,6 +18,21 @@ logger = logging.getLogger(__name__)
 
 NO_FRAMES_STAGES = {"start stream", "first frame", "warm-up"}
 CANNOT_OPEN_STAGES = {"open"}
+# "Why" and "What to try" of a code, in their order (camera-requests.md 1.5): such a text follows the code of a camera, not
+# its stage. `first-frame-timeout` only on Linux: there a camera that another program uses fails before its first image.
+CODE_TEXTS = {
+    "usb-bandwidth": (
+        "The USB connection has no room for {named}. All cameras on one USB port of the computer share what that port can "
+        "carry, also through a hub.",
+        "Plug {it} into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A "
+        "lower resolution or frame rate can also help."),
+    "no-access": (
+        "Your user has no permission to use {named}.",
+        'Add your user to the group "video". Then log out and log in again.'),
+    "first-frame-timeout": (
+        "{Named} opened but sent no image.",
+        "Unplug {it} and plug it in again. If that does not help, try another cable or USB port."),
+}
 
 
 def usb_disconnects_since(start: datetime) -> int | None:
@@ -54,9 +69,9 @@ def explain_start_failure(failures: dict, configs: dict, detected: list | None,
     # camera vanished, which an empty detection shows).
     compare = detected is not None and (not detected or any(camera_id in present for camera_id in requested_ids))
     missing = [camera_id for camera_id in requested_ids if compare and camera_id not in present]
-    # the text of a refused camera follows its code, not its stage (camera-requests.md 1.5)
-    refused = [camera_id for camera_id, failure in failures.items() if failure.get("code") == "usb-bandwidth"]
-    stages = {failure["stage"] for camera_id, failure in failures.items() if camera_id not in refused}
+    by_code = {code: failed for code in CODE_TEXTS if code != "first-frame-timeout" or platform.system() == "Linux"
+               if (failed := [camera_id for camera_id, failure in failures.items() if failure.get("code") == code])}
+    stages = {failure["stage"] for failure in failures.values() if failure.get("code") not in by_code}
 
     happened = [f"Camera {failure['camera_id']} failed during {failure['stage']}: {failure['reason']}".rstrip(". ")
                 + "." for failure in failures.values()]
@@ -66,13 +81,11 @@ def explain_start_failure(failures: dict, configs: dict, detected: list | None,
         happened.append(f"Not detected after the failure: {', '.join(missing)}.")
 
     whys, advice = [], []
-    if refused:
-        named = f"camera {refused[0]}" if len(refused) == 1 else f"cameras {', '.join(refused[:-1])} and {refused[-1]}"
-        whys.append(f"The USB connection has no room for {named}. All cameras on one USB port of the computer share "
-                    "what that port can carry, also through a hub.")
-        advice.append(f"Plug {'it' if len(refused) == 1 else 'each of them'} into another USB port of the computer, not "
-                      "into the same hub. Or use fewer cameras on that port. A lower resolution or frame rate can also "
-                      "help.")
+    for code, failed in by_code.items():
+        why, what_to_try = CODE_TEXTS[code]
+        named = f"camera {failed[0]}" if len(failed) == 1 else f"cameras {', '.join(failed[:-1])} and {failed[-1]}"
+        whys.append(why.format(named=named, Named="C" + named[1:]))
+        advice.append(what_to_try.format(it="it" if len(failed) == 1 else "each of them"))
     if usb_disconnects or missing:
         whys.append("USB devices disconnecting while cameras start means the USB controller reset. That happens when "
                     "the cameras together request more data than the USB connection can carry. The data each camera "

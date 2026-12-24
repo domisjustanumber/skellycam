@@ -622,7 +622,7 @@ def test_t_unx_168_corrupt_images_do_not_move_the_time_of_the_good_ones(rig):
                                           ("no-pts", "no-pts"), ("one-block", "pts-one-block"),
                                           ("milliseconds", "pts-scale"),
                                           ("milliseconds-near", "pts-scale")])
-def test_t_unx_129_the_kind_driver(rig, case, reason):
+def test_t_unx_129_the_kind_driver(rig, caplog, case, reason):
     r = rig(no_meta() if case == "no-node" else None)
     if case == "busy":
         r.system.fail("S_FMT", errno.EBUSY, r.camera, meta=True)
@@ -643,6 +643,9 @@ def test_t_unx_129_the_kind_driver(rig, case, reason):
         None if frame.sample_ns == NO_SAMPLE_NS else "driver" for frame in frames]  # T-UNX-139: None before the decision
     if case == "busy":
         assert data["meta_node"] is False and list(r.system.handles.values()) == [r.system.node(r.camera)]
+    assert [line for line in caplog.messages if "time" in line] == ([
+        f"Camera {r.camera_id} does not give its own image times. SkellyCam uses the times of the computer. You do not "
+        "need to do anything. (in use by another program)"] if case == "busy" else [])
     if case in ("no-node", "busy"):
         assert all(frame.sample_ns != NO_SAMPLE_NS for frame in frames)  # the kind is known from the open
 

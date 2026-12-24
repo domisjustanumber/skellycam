@@ -777,6 +777,21 @@ camera, so they stay [H5]:
   - The loop looks about each second, also in a pause and during a recording. The warning stops nothing. The log gets one line
     when it comes.
   - A source that cannot tell a corrupt image (`corrupt_images` is `None`, [cap 4.1]) gives no warning. That is OpenCV.
+  - **Behind a USB hub** [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md). The text is then
+    `This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer.` (Q91), and
+    the item has `behind_hub: true`. For each other camera, and when the place is not known, the text above stays and the item
+    has no key `behind_hub`. A client must read the key and not the text.
+    - The camera is behind a hub when `usb_place(...).hub_depth` (`usb_connection.py`) is 1 or more. The root hub of the
+      computer does not count on any system.
+    - The text says only what is known: the images are corrupt, and a hub is there. It does not say that the hub is the cause.
+    - The camera process reads the place one time at each open, after the open and before the first frame of the loop. Thus no
+      frame waits for the read. After a person moves the camera, its next open gives the right text.
+    - The read is a bounded call ([cap 6.6]) with a limit of 1 s (`USB_PLACE_LIMIT_S`). It asks the system only for what the system
+      already knows, so a slow answer is a fault, and the open has 15 s in all. After a hang, the place is not known and the
+      text above stays. The camera is not hung: the open goes on, the close restores, and the call does not count in
+      `abandoned()`, because it uses no camera and no Media Foundation.
+    - The read sends no request to a hub or to a camera. A source that cannot tell a corrupt image makes no read.
+    - The condition, the counts and the recording do not change.
   - 1.8d gives what the UI shows for it.
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
@@ -811,20 +826,23 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
 - `start_failure` is one warning item of the apply response (`camera_ids`, `text`), and the server also logs it.
   A USB reset has its own text: Windows reports a USB device disconnection during the start, or a camera is not
   detected after the failure. Else the stages `start stream`, `first frame` and `warm-up` give the "no frames"
-  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. A camera with the code
-  `usb-bandwidth` does not count for these stages: it has its own text (the next item). The device list after
+  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. A camera with a
+  text for its code (the next item) does not count for these stages. The device list after
   the failure activates no camera, and the USB links come from the detection before the start. The failure
   objects of [cap 12] do not change. The UI does not show the item [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 10].
   The log panel of the app shows the line of the log.
-- **The text for `usb-bandwidth`** (2026-12-24) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md). The text follows the code and not the stage, on Linux and on Windows. It
-  comes first in "Why" and "What to try". When a USB reset or the failure of another camera also has a text, that text comes after
-  it. For one camera:
-  - Why: "The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that port can
-    carry, also through a hub."
-  - What to try: "Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A
-    lower resolution or frame rate can also help."
+- **The texts for three codes** (2026-12-24) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md). Such a text follows the code and not the stage. These texts
+  come first in "Why" and "What to try", in the order of this table. When a USB reset or the failure of another camera also has a
+  text, that text comes after them.
 
-  For more cameras, the first text names each of them ("cameras 1b2b and 891e"), and the second starts with "Plug each of them".
+  | Code | Why | What to try |
+  |---|---|---|
+  | `usb-bandwidth` | The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that port can carry, also through a hub. | Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A lower resolution or frame rate can also help. |
+  | `no-access` (only Linux gives it) | Your user has no permission to use camera 891e. | Add your user to the group "video". Then log out and log in again. |
+  | `first-frame-timeout`, on Linux only | Camera 891e opened but sent no image. | Unplug it and plug it in again. If that does not help, try another cable or USB port. |
+
+  For more cameras with one code, the text names each of them ("cameras 1b2b and 891e"), and "Plug it" or "Unplug it" becomes
+  "Plug each of them" or "Unplug each of them". On Windows, `first-frame-timeout` keeps the "no frames" text.
 - The array `CameraStatus.warnings` keeps its job: the items of the recording that runs, written by
   the main process at the record start and cleared at the stop [cap 8.4, 11.3].
 - `serialize()` joins the three arrays into the one list `warnings`. A record start, a stop and
@@ -1657,8 +1675,9 @@ or a size below 1280x720 takes the value of this section.
    - The exposure slider has the range of the camera, up to the longest exposure of the rate (2.4).
 5. **"Copy to N others"** applies the settings to the other cameras at once, with one request. It does not copy focus and
    gain. The buttons "Update Settings" and, for focus, "Auto" are gone.
-6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row and the tile. The row shows the
-   text with at most 90 characters. The tooltip has the stage with the technical reason, then more advice, then the retry
+6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row, the tile and the pop-up "USB connections" (3.8).
+   The row shows the text with at most 90 characters. The one exception is the text for a camera behind a USB hub (1.8d), which it
+   shows whole. The tooltip has the stage with the technical reason, then more advice, then the retry
    hint.
 
    | Case (failure code, or state) | Text |
@@ -1668,8 +1687,12 @@ or a size below 1280x720 takes the value of this section.
    | A camera with no mode at the chosen rate (2.5) | No 60 fps mode |
    | A camera with no mode at the rate at its picked size (2.5) | No 60 fps at 1080p |
    | `rate-high` | Camera is too fast: 31.4 fps instead of 30. |
-   | `camera-in-use` | In use by another program. |
-   | `stalled` | Images stopped sending. |
+   | `camera-in-use` | In use by another program. Close that program, then retry. |
+   | `camera-in-use`, and the name of the program is known | In use by OBS Studio. Close that program, then retry. |
+   | `camera-in-use`, and a camera process of a SkellyCam that ended still has the camera (Q99) | Still closing from before. Wait a moment, then retry. |
+   | `no-access` | No permission to use this camera. |
+   | `stalled` | Camera stopped sending images. Unplug it and plug it in again. |
+   | `stream-error` whose reason starts with "stream error" (the V4L2 source) | USB connection to this camera failed. Try another cable, port or hub. |
    | `device-removed` | Camera unplugged. |
    | `not-found` | Camera not found. |
    | `usb-bandwidth` | USB port out of bandwidth. Try another PC port. |
@@ -1683,15 +1706,30 @@ or a size below 1280x720 takes the value of this section.
    | `previous-process-alive`, `not-killed` | Did not close properly. Restart the app. |
    | `disk-stall` | Disk is too slow to record this camera. |
    | `control-failed` | Camera refused its settings. |
-   | each other code | Camera failed: <reason> |
+   | `open-failed` | Camera could not start. Unplug it and plug it in again. |
+   | each other code, and each other `stream-error` | Camera failed: <reason> |
    | the search failed, and the camera is not slow | No working exposure. Try adding light. |
    | `add_light` | Image is dark. Try adding light. |
    | `exposure_clamped` | Exposure -2 not supported. Set to -5. |
    | `control_value_clamped` | Focus 300 not supported. Focus set to 250. (The same form for gain.) |
    | `control_change_failed`, `gain_search_failed` | Could not set the focus. / Could not set the gain. |
    | `no_manual_exposure` | No manual exposure on this camera. |
-   | `control_changed_by_other` | Another program changed the exposure. (The same form for gain and focus.) |
+   | `control_changed_by_other` | Another program changed the exposure. Close it, then set the exposure again. (The same form for gain and focus.) |
    | `corrupt_images` (1.8d) | USB connection is corrupting the images. Try another cable, port or hub. |
+   | `corrupt_images` with `behind_hub` (1.8d) | This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer. |
+
+   The name of the program comes from `GET /camera/holders`, only on Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4). The
+   UI asks when a camera gets this failure (`CameraPrograms` of `host.tsx`), and drops the name when the camera opens again. It also
+   drops the name and asks again at the end of each apply request that sent the camera (`applyEnds`): the app state comes one time
+   each second, so a retry can fail again with no other state between.
+   Until the answer, after an error and with a host that has no `cameraHolders`, the text has no name. The name is private: the UI
+   does not log it or put it into its store. The user accepted the words of this row (Q97, 2026-12-24) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md).
+
+   The tooltip of `no-access` also has the advice: Add your user to the group "video". Then log out and log in again. Only the
+   Linux source gives this code, so the UI does not ask for the system. The user accepted the texts for `camera-in-use`,
+   `no-access`, `stalled`, `stream-error`, `open-failed` and `control_changed_by_other` on 2026-12-24 (Q86) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).
+   A `stream-error` with another reason can be a fault of the program and not of the USB connection. It keeps
+   "Camera failed: <reason>". This is so for each `stream-error` of Windows, and for a V4L2 error other than `EIO` and `POLLERR`.
 
 7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
    slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A
@@ -1709,22 +1747,29 @@ warning, or the counts of the stop answer ([`recorder.md`](recorder.md) 8.2).
 | Place | Text |
 |---|---|
 | The message line of the camera row (`corruptImages`) | USB connection is corrupting the images. Try another cable, port or hub. |
+| The same line for a camera behind a USB hub (`corruptImagesHub`) | This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer. |
 | The tooltip of that line, and the warning beside the record button | The text of the warning (1.5) |
 | The question, title (`corruptQuestionTitle`) | Record with corrupt images? |
 | The question, text (`corruptQuestion`) | The USB connection corrupted images from {{cameras}} in the last 10 seconds. SkellyCam does not save corrupt images. The recording has a black frame in place of each one. |
+| The question, one more paragraph for one camera behind a USB hub (`corruptQuestionHub_one`) | {{cameras}} is connected through a USB hub. Plug it straight into the computer. |
+| The same for more cameras (`corruptQuestionHub_other`) | {{cameras}} are connected through a USB hub. Plug them straight into the computer. |
 | The question, buttons (`recordAnyway`, `cancel`) | Record anyway / Cancel |
 | After a recording, one image (`corruptImagesLost_one`) | {{camera}}: 1 image was corrupt and is lost. |
 | After a recording, more images (`corruptImagesLost_other`) | {{camera}}: {{count}} images were corrupt and are lost. |
+| After a recording, after the line of a camera behind a USB hub (`corruptImagesLostHub`) | It's connected through a USB hub. Plug it straight into the computer. |
 
-The two texts after a recording are in the texts of the app. The other keys are in the texts of `@skellycam/cameras`.
+The three texts after a recording are in the texts of the app. The other keys are in the texts of `@skellycam/cameras`.
 
 1. **The camera row** shows the short text in the warning colour, in the place that 1.8 gives. The short text has at most 90
-   characters, so the row does not cut it. The tooltip has the full advice.
+   characters, so the row does not cut it. The tooltip has the full advice. The text for a camera behind a hub is longer. The row
+   shows it whole and wraps it, because a cut would take away what to do [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md).
 2. **The question.** The hook `useCorruptImagesQuestion` of `@skellycam/cameras` is the one place of the question.
    - It gives `ask(start)` and `question`. The host renders `question` one time, and its record button calls `ask(start)`.
    - `ask` reads the live state. When no camera has the warning, it calls `start` at once. Else it opens the dialog.
    - "Record anyway" calls `start`. "Cancel", Escape, the close button and a click beside the dialog start nothing.
    - The dialog names each camera that has the warning at the press, with its label (1.8). A camera with no row shows its ID.
+   - With one or more cameras behind a USB hub, a second paragraph names only these cameras and gives the advice for them. It uses
+     `behind_hub` of the warning.
    - The dialog stays when the warning ends or changes while it is open, and each answer works.
    - The dialog closes by itself when no camera is left, or when a recording starts elsewhere. Then nothing starts.
    - A double-click on the record button opens the dialog. Its second click does not close the dialog.
@@ -1738,7 +1783,9 @@ The two texts after a recording are in the texts of the app. The other keys are 
    with the texts as its tooltip, one line for each, and a click on it opens the sidebar. An answer that the UI cannot read shows no warning, because
    the recording already runs.
 5. **After a recording**, the dialog "Recording Complete!" has one line for each camera whose count is above 0. A count of 0 or null
-   gives no line. A recording that an error ended shows the same lines, from its kept summary (8.4).
+   gives no line. A recording that an error ended shows the same lines, from its kept summary (8.4). The line of a camera with
+   `behind_hub` in the stop answer ([`recorder.md`](recorder.md) 8.2) also has the advice about the hub. One lost image is enough
+   for it, while the warning of 1.5 needs two. This is on purpose: the sentence is true, and the user wants to advise against hubs.
 
 | ID | Kind | Set-up | Pass criterion |
 |---|---|---|---|
@@ -1749,6 +1796,10 @@ The two texts after a recording are in the texts of the app. The other keys are 
 | T-REQ-275 | ui-browser | The same page. The start answers with a `corrupt_images` item and an `auto_control` item; then a stop, and a start with no item. | The two texts show below the button, each with its camera one time, and as the tooltip of the icon of the collapsed sidebar, one line for each, less than 300 px wide. They go at the stop. |
 | T-REQ-276 | ui-browser | The same page. A stop answer with the counts 1, 3, 0 and null; a live state of a recording that an error ended, with a count of 2; a stop answer with no field. | One line for the counts 1 and 3, one for the count 2, and none for the others. The dialog opens for each answer. |
 | T-REQ-277 | fake | [cap 11.3] [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md). The fake reads auto on for exposure, focus and gain, with a value for each in the config. (1) A source that sets each control. (2) A source that sets none (`searches` and `takes_focus_gain` false). A record start. | (1) One `auto_control` item for each control, in the answer and in the status. (2) No item. In both, the status gives auto on for each control. |
+| T-REQ-278 | ui-unit | `corruptCameraLabels` for the cameras behind a hub: two groups; a camera with `behind_hub`, one whose text only speaks of a hub, one with another warning with that key, one with no row. The English texts for a hub. | Only the cameras whose `corrupt_images` has `behind_hub`. Each text of the table, to the character. |
+| T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. `cam1` failed with a long reason, with the warning still there. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. The failure text is cut at 90 characters. |
+| T-REQ-280 | ui-unit | `failureMessage` with the name of a program: `camera-in-use`, another code, an empty name, a name of 40 characters, `null`. | The name, and the text for `null`, are in the text of `camera-in-use` only, and never in the technical line. The longest text fits the row. |
+| T-REQ-281 | ui-browser | The page `fake-host` with `cameraHolders`: another failure; a camera in use by a program whose name has markup; a retry that fails again with no name; a retry whose answer has the same failure, with no other state between; an apply request for another camera; a new `server` object of the host; `null` in place of a name; a request that fails; a host with no `cameraHolders`. | One request for each failure. The row, the tile and the USB pop-up show the name as plain text. The store has no name. A retry drops the old name, and the screen asks again. The other apply request and the new object ask nothing. `null` gives "Still closing from before. Wait a moment, then retry." In each other case the text has no name. |
 
 ### 1.9 Edge cases
 
@@ -2967,6 +3018,26 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   only the camera row shows the warning.
 - Weak point: `start_recording_all_groups` answers `started: true` also with no camera group. When the cameras go away during a
   countdown, the UI thus shows a recording that does not exist. The server does not refuse such a start.
+
+**The texts of a failed camera (2026-12-24), 1.5 and 1.8c [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).** Some texts can be untrue or can give advice that does not help. Each needs more than new words.
+
+- Weak point: `usb-bandwidth` with `ENOMEM`, or with `EIO` from a broken descriptor (A-15 of [`unix-capture.md`](unix-capture.md)), is no full port.
+  It needs a code of its own.
+- Weak point: on Windows, `0xC00D3704` gives "in use by another program", and the cause can be the bandwidth. The words of [cap 21.4]
+  item 4 are not built. They come with the exclusive access.
+- Weak point: the text of a USB reset also comes when a person unplugged one requested camera. The app cannot tell the two cases
+  apart.
+- Weak point: `open-failed` is the default code of each stage before streaming (`default_code` of `failure_codes.py`). Thus the row
+  text "Camera could not start. Unplug it and plug it in again." also shows for causes that a replug does not repair: two devices
+  with one `camera_id`, a program exception during the start, each exception of an OpenCV open, and `E_ACCESSDENIED` on Windows.
+  Only the tooltip gives the cause.
+- Weak point: the program cannot tell an external hub from a hub in a laptop, a monitor, a dock, the computer itself or the camera itself [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md).
+  Some computers have such a hub between the controller and their own ports, and some cameras have a hub for their other parts.
+  The text of 1.5 then asks for a thing that is not
+  possible, or that the person already did. A dock with a USB controller of its own does not count as a hub.
+- Not verified [NV]: the hub depth of a real camera on Windows and on macOS, and the time of that read on Windows. On macOS, no source
+  gives the warning today.
+- Not built: a text for a camera that gets the time stamps of the driver after its first images (`no-pts`, `no-fit`).
 
 **The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**
 

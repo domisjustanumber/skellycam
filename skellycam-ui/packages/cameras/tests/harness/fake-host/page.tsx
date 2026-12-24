@@ -15,7 +15,7 @@ import '@skellycam/style/styles.css';
 import '../../../camera.css';
 import en from '../../../locales/en-english.json';
 import {
-    CameraConfigSidebarPanel, CameraViewsGrid, CamerasHostProvider, CamerasViewSettingsOverlay, createCamerasReducer, detectCameras, displayPauseToggled, filterVirtualCamerasToggled,
+    CameraConfigSidebarPanel, CameraViewsGrid, CamerasHostProvider, CamerasViewSettingsOverlay, camerasConnectOrUpdate, createCamerasReducer, detectCameras, displayPauseToggled, filterVirtualCamerasToggled,
     selectError, selectFilterVirtualCameras, startCameraListeners, USER_DETECT,
 } from '../../../index.ts';
 import type {CameraFailure, CameraStateName, UsbNode} from '../../../server-contract.ts';
@@ -38,6 +38,7 @@ export interface StartOptions {
     rates?: boolean;        // the host gives tileRate: the values of rate()
     usb?: Record<string, UsbController>;  // the USB controller of each camera that the fake server detects
     usbTree?: boolean;      // the host gives usbTree: the nodes of usbNodes(); without it there is no USB pop-up
+    holders?: boolean;      // the host gives cameraHolders: the names of programs()
 }
 
 // The actions of the host: other names and other payloads than the actions of SkellyCam
@@ -72,6 +73,9 @@ let detected: {camera_id: string; index: number; name: string; virtual: boolean;
 const rates: Record<string, TileRate> = {};
 const tileRate = (cameraId: string) => rates[cameraId] ?? null;
 let usbNodes: UsbNode[] | null = [];
+let programs: Record<string, string | null> | null = {};
+let applyFailures: Record<string, CameraFailure> | null = null;  // of retry()
+let rerender = () => {};
 
 let labelOff = false;
 const tiles = new Map<string, Tile>();
@@ -130,13 +134,19 @@ const fakeHost = {
                     calls.push({route: 'apply', body});
                     const configs = Object.fromEntries(Object.entries((body as {camera_configs: Record<string, {use_this_camera: boolean}>}).camera_configs)
                         .filter(([, config]) => config.use_this_camera));
-                    return answer({camera_configs: configs, camera_failures: {}, warnings: []});
+                    // the answer of a real server has each camera of the group; the other tests send each camera
+                    const group = Object.fromEntries(state().cameras.cameras.map(camera => [camera.id, camera.desiredConfig]));
+                    return answer({camera_configs: applyFailures ? group : configs, camera_failures: applyFailures ?? {}, warnings: []});
                 },
                 searchExposure: async cameraIds => { calls.push({route: 'exposure', body: cameraIds}); return answer({camera_configs: {}, results: {}, warnings: []}); },
                 closeAll: async () => { calls.push({route: 'closeAll'}); return answer({}); },
                 ...(options.usbTree ? {usbTree: async () => {
                     calls.push({route: 'usb'});
                     return usbNodes ? answer({nodes: usbNodes}) : {...answer({}), ok: false, status: 500};
+                }} : {}),
+                ...(options.holders ? {cameraHolders: async () => {
+                    calls.push({route: 'holders'});
+                    return programs ? answer({programs}) : {...answer({}), ok: false, status: 500};
                 }} : {}),
             },
             live: root => {
@@ -157,9 +167,10 @@ const fakeHost = {
         };
         store = makeStore(host);
         if (options.blocked !== undefined) store.dispatch(blockSet(options.blocked));
-        flushSync(() => ReactDOM.createRoot(document.getElementById('root')!).render(
+        const root = ReactDOM.createRoot(document.getElementById('root')!);
+        const render = (given: CamerasHost) => flushSync(() => root.render(
             <Provider store={store!}>
-                <CamerasHostProvider host={host}>
+                <CamerasHostProvider host={given}>
                     <div style={{display: 'flex', height: '100vh'}}>
                         <div id="list" style={{width: 420, height: '100%', overflow: 'hidden'}}>
                             <CameraConfigSidebarPanel/>
@@ -171,6 +182,18 @@ const fakeHost = {
                     </div>
                 </CamerasHostProvider>
             </Provider>));
+        render(host);
+        rerender = () => render({...host, server: {...host.server}});
+    },
+    /** The host renders again with a new host object and a new server object, as a host with no `useMemo` does. */
+    rerender: () => rerender(),
+
+    /** "Update Cameras" for `ids`, which are failed: a real apply request. The answer gives each failure of `failures`. */
+    async retry(ids: string[], failures: Record<string, CameraFailure>): Promise<void> {
+        applyFailures = failures;
+        const configs = Object.fromEntries(state().cameras.cameras.filter(c => ids.includes(c.id)).map(c => [c.id, c.desiredConfig]));
+        await dispatch(camerasConnectOrUpdate({configs, retry: ids}));
+        applyFailures = null;
     },
 
     /** A Detect of the user through the real thunk. */
@@ -213,6 +236,9 @@ const fakeHost = {
     rate: (cameraId: string, value: TileRate) => { rates[cameraId] = value; },
     /** The answer of the USB route from now on (with `usbTree`); null: it answers 500. */
     usbNodes: (nodes: UsbNode[] | null) => { usbNodes = nodes; },
+    /** The answer of the holders route from now on (with `holders`); null: it answers 500. */
+    programs: (names: Record<string, string | null> | null) => { programs = names; },
+    store: () => state(),
     record: (on: boolean) => { store!.dispatch(recordingSet(on)); },
     toggleFilter: () => { dispatch(filterVirtualCamerasToggled()); },
     filterOn: () => selectFilterVirtualCameras(state()),

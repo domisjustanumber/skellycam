@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 from skellycam.core.camera.capture.media_foundation import errors as windows_errors
+from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.core.camera.capture.v4l2 import errors as linux_errors
 from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera_group import camera_group_manager as manager_module
@@ -129,6 +130,58 @@ def test_t_unx_176_a_camera_in_use_at_the_start_of_the_stream_keeps_its_text():
     assert (busy.code, busy.stage) == ("camera-in-use", "start stream")
     why, advice = explained(refused("891e", busy))
     assert "in use by another program" in why and "Close other programs" in advice and "no room" not in why
+
+
+def no_access():
+    return linux_errors.failure(OSError(errno.EACCES, "refused"), "open")
+
+
+def no_image():
+    return CaptureFailure("first frame", "no frame in 5 s", code="first-frame-timeout")
+
+
+CODE_TEXTS = [
+    (no_access, "Your user has no permission to use camera 891e.",
+     'Add your user to the group "video". Then log out and log in again.'),
+    (no_image, "Camera 891e opened but sent no image.",
+     "Unplug it and plug it in again. If that does not help, try another cable or USB port.")]
+
+
+@pytest.fixture
+def on_linux(monkeypatch):
+    monkeypatch.setattr(start_failure.platform, "system", lambda: "Linux")
+
+
+@pytest.mark.parametrize("made, why, advice", CODE_TEXTS, ids=["no-access", "first-frame-timeout"])
+def test_t_unx_178_no_access_and_no_first_image_get_the_text_of_their_code(on_linux, made, why, advice):
+    """T-UNX-178: the texts of camera-requests.md 1.5 on Linux, for one camera and for two."""
+    assert explained(refused("891e", made())) == (f"Why: {why}", f"What to try: {advice}")
+    both = "cameras 1b2b and 891e"
+    assert explained(refused("1b2b", made()) | refused("891e", made())) == (
+        f"Why: {why.replace('camera 891e', both).replace('Camera 891e', both.capitalize())}",
+        f"What to try: {advice.replace('Unplug it', 'Unplug each of them')}")
+
+
+def test_t_unx_178_the_texts_of_the_codes_come_in_one_order_and_then_the_other_texts(on_linux):
+    (_, access_why, access_advice), (_, image_why, image_advice) = CODE_TEXTS
+    image_why = image_why.replace("891e", "a272")
+    room = refused("1b2b", streamon(errno.ENOSPC))
+    assert explained(refused("a272", no_image()) | refused("891e", no_access()) | room) == (
+        f"{NO_ROOM.replace('891e', '1b2b')} {access_why} {image_why}", f"{MAKE_ROOM} {access_advice} {image_advice}")
+    silent = failure("1b2b", "warm-up", "not ready in 15 s")
+    why, advice = explained(silent)
+    assert explained(silent | refused("891e", no_access())) == (
+        f"Why: {access_why} {why.removeprefix('Why: ')}", f"What to try: {access_advice} {advice.removeprefix('What to try: ')}")
+    why, advice = explained(silent, missing=("1b2b",))
+    assert explained(refused("a272", no_image()), missing=("1b2b",)) == (
+        f"Why: {image_why} {why.removeprefix('Why: ')}", f"What to try: {image_advice} {advice.removeprefix('What to try: ')}")
+
+
+def test_t_unx_178_on_windows_a_camera_with_no_first_image_keeps_its_text(monkeypatch):
+    monkeypatch.setattr(start_failure.platform, "system", lambda: "Windows")
+    why, advice = explained(refused("891e", no_image()))
+    assert why.startswith("Why: A camera that opens but sends no frames is usually in use by another program")
+    assert advice.startswith("What to try: Close other programs")
 
 
 def test_ids_that_are_not_detection_ids_do_not_read_as_missing_cameras():

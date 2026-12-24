@@ -67,6 +67,7 @@ from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_setup_failure import CameraSetupFailure
 from skellycam.core.camera_group.camera_status import SEARCHABLE_STATES
+from skellycam.core.device_detection.usb_connection import UsbPlace, usb_place
 from skellycam.core.ipc.frame_ring import (
     ERROR_FLAGS,
     FrameFlag,
@@ -99,6 +100,11 @@ DIAGNOSTICS_FLUSH_S = 1.0  # the longest wait of a camera process for its close 
 SEARCH_WARNINGS = ("add_light", "exposure_search_failed", "gain_search_failed")  # 1.5: they clear at the next search
 CORRUPT_IMAGES_TEXT = ("The USB connection is corrupting this camera's images. Plug it straight into the computer, or try "
                        "another cable, port or hub.")  # camera-requests.md 1.5
+CORRUPT_IMAGES_HUB_TEXT = ("This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight "
+                           "into the computer.")  # 1.5 [U Q91]
+# 1.5: the read asks the system for what it knows, so a slow answer is a fault. The open has 15 s in all (READY_LIMIT_NS), and
+# a text is not worth more of it
+USB_PLACE_LIMIT_S = 1.0
 HELD_FIELDS = ("exposure_mode", "exposure", "exposure_found_at_fps", "gain")  # the held values of 1.3a and 1.3d item 9
 # [GEH0]: the reply of the last set of a search comes within the limit of a bounded call (6.6) and a margin
 FINAL_SET_LIMIT_NS = round((BOUNDED_CALL_LIMIT_S + 1.0) * 1e9)
@@ -124,6 +130,15 @@ def camera_loop(source_factory: Callable, config: CameraConfig, ipc: CameraGroup
                recording_info_subscription).run()
 
 
+def read_usb_place(device_path: str) -> UsbPlace:
+    """camera-requests.md 1.5: `usb_place` within USB_PLACE_LIMIT_S. A hang gives an unknown place, and it is no hang of the
+    camera: the source has no part in this call, so the open goes on and the close restores."""
+    try:
+        return bounded.call("open", "the USB place", lambda: usb_place(device_path), limit_s=USB_PLACE_LIMIT_S, counted=False)
+    except CaptureFailure:
+        return UsbPlace()
+
+
 def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
     """A change of resolution or rate reopens the camera (D31). Each other change is live (11.2)."""
     return ((requested.resolution, requested.capture_fourcc, requested.bgr_ring)
@@ -135,6 +150,7 @@ class CameraLoop:
     encoder = None  # the JPEG encoder of a YUY2 or NV12 open (13.2); a class default for a loop that a test builds
     _warnings_lock = threading.Lock()  # the loop and the control thread both write `camera_warnings`; one per process
     corrupt_warned = False  # the warning `corrupt_images` is on (camera-requests.md 1.5)
+    behind_hub = False  # one USB hub or more is between the camera and the computer, read at each open (1.5)
     control_stuck = False  # a control call still ran after the wait of the stop: no close of this loop restores (11.5.3)
 
     def __init__(self, source_factory, config, ipc, orchestrator, update_sub, shm_sub, recording_sub):
@@ -366,6 +382,9 @@ class CameraLoop:
         # check that can end this start, so that the close restores focus and gain
         self.stage = "set controls"
         readback = self.source.set_controls({})
+        # at the open, so that no pass of the loop waits for it; not for a source with no such warning (macOS runs `ioreg`).
+        # Before `last_arrival`, so that a slow read takes no time of the stall watch
+        self.behind_hub = self.source.corrupt_images is not None and (read_usb_place(opened.device_path).hub_depth or 0) > 0
         self.last_arrival, self.last_number = perf_counter_ns(), -1
         self.recent_frames.clear()  # the source frame numbers start again at each open
         self.take_log.clear()
@@ -382,7 +401,7 @@ class CameraLoop:
         opencv = self.source.name == "opencv"
         self.status.update_info(mode=dict(width=opened.width, height=opened.height, fps_num=opened.fps_num,
                                           fps_den=opened.fps_den, format=opened.format),
-                                jpeg_encoder="cv2" if opencv else None)
+                                jpeg_encoder="cv2" if opencv else None, behind_hub=self.behind_hub)
         # 13.2: a YUY2 or NV12 frame of a native source is encoded here; the OpenCV source gives BGR (14.1)
         self.raw_format = opened.format if opened.format in RAW_FORMATS and not opencv else None
         if self.raw_format and config.capture_fourcc == "MJPG":  # 22.2 [Q807, N72V 2]
@@ -647,10 +666,12 @@ class CameraLoop:
 
     def _warn_corrupt_images(self, on: bool) -> None:
         self.corrupt_warned = on
+        text = CORRUPT_IMAGES_HUB_TEXT if self.behind_hub else CORRUPT_IMAGES_TEXT
+        hub = dict(behind_hub=True) if self.behind_hub else {}
         self._replace_warnings(("corrupt_images",), [
-            dict(kind="corrupt_images", camera_ids=[self.camera_id], text=CORRUPT_IMAGES_TEXT)] if on else [])
+            dict(kind="corrupt_images", camera_ids=[self.camera_id], text=text, **hub)] if on else [])
         if on:
-            logger.warning(f"Camera {self.camera_id}: {CORRUPT_IMAGES_TEXT}")
+            logger.warning(f"Camera {self.camera_id}: {text}")
 
     def _wait_pass(self) -> None:
         """`waiting` (9.4): keep the stream, take no frame to the rings, join the gate with the others."""

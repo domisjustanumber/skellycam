@@ -262,7 +262,7 @@ class GroupTake:
                            # the recording format has no word for CAMERA; `controls` gives the auto flag of the camera
                            exposure_mode="manual" if config.exposure_mode == "MANUAL" else "auto"),
             controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")},
-            sees_corrupt=bool(info.get("sees_corrupt")))
+            sees_corrupt=bool(info.get("sees_corrupt")), behind_hub=bool(info.get("behind_hub")))
 
     async def _await_writers(self) -> None:
         """Wait, paused, until each live camera of the take started its writer: row 0 is then one agreed group

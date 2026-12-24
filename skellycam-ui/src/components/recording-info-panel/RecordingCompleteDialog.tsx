@@ -131,7 +131,10 @@ export const RecordingCompleteDialog: React.FC = () => {
             {lost.length > 0 && (
                 <Callout tone="warning">
                     {lost.map(item => (
-                        <p key={item.camera_id}>{t('corruptImagesLost', { camera: cameraLabelOf(item.camera_id, cameras), count: item.count! })}</p>
+                        <p key={item.camera_id}>
+                            {t('corruptImagesLost', { camera: cameraLabelOf(item.camera_id, cameras), count: item.count! })}
+                            {item.behind_hub && ` ${t('corruptImagesLostHub')}`}
+                        </p>
                     ))}
                 </Callout>
             )}

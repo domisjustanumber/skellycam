@@ -505,7 +505,7 @@ test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with 
             'Full hubUSB 3.0Out of bandwidth', 'Cam 0 · Camera 0USB 3.0', 'Cam 1 · Camera 1USB 3.0USB port out of bandwidth. Try another PC port.', '2 free ports',
             'Inner hubUSB 2.0', '1 free port',
             'Other hubUSB 3.0', '4 free ports',
-            'Cam 2 · Camera 2USB 2.0In use by another program.', '3 free ports',
+            'Cam 2 · Camera 2USB 2.0In use by another program. Close that program, then retry.', '3 free ports',
             'Controller 2ASMedia xHCI', 'KeyboardUSB 1.0', 'Unknown deviceWindows cannot read this device. Plug it in again.',
         ]);
         const depth = (text: string) => nodes.filter({hasText: text}).evaluate(e => {
@@ -602,5 +602,75 @@ test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a
         await live('ready');
         await page.waitForTimeout(300);
         expect(await reads(), 'no read with no figure').toBe(4);
+    });
+});
+
+test('T-REQ-281 a camera in use by a program: the screen asks one time for each failure, and the row, the tile and the USB pop-up name the program as plain text; with no name, no route or an error the text of before stays', async () => {
+    const NAMED = 'In use by <b>obs</b> $t(x). Close that program, then retry.', UNNAMED = 'In use by another program. Close that program, then retry.';
+    const busy = {stage: 'open', code: 'camera-in-use', reason: 'in use by another program'};
+    const show = (page: Page, states: Record<string, string>, failures: Record<string, object>) => page.evaluate(([s, f]) =>
+        window['fake-host'].liveState(['cam0', 'cam1'], null, s as never, f as never), [states, failures] as const);
+    const row = (page: Page, i: number) => page.locator('.camera-item-row').nth(i);
+    const asked = (page: Page) => page.evaluate(() => window['fake-host'].calls.filter(call => call.route === 'holders').length);
+    const start = async (page: Page) => { await page.evaluate(() => window['fake-host'].detect()); await idle(page); };
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2, usb: USB, usbTree: true, holders: true}, async page => {
+        await page.evaluate(nodes => window['fake-host'].usbNodes(nodes), [usbNode('controller', {name: 'Intel xHCI', number: 1, children: [usbCamera('cam1')]})]);
+        await page.evaluate(() => window['fake-host'].programs({cam1: '<b>obs</b> $t(x)'}));
+        await start(page);
+        await show(page, {cam0: 'failed'}, {cam0: {stage: 'open', code: 'no-access', reason: 'no access'}});
+        await expect(row(page, 0)).toContainText('No permission to use this camera.');
+        expect(await asked(page), 'another failure asks nothing').toBe(0);
+
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect(row(page, 1)).toContainText(NAMED);
+        await expect(page.locator('#grid').getByText(NAMED)).toBeVisible();
+        for (let i = 0; i < 3; i++) await show(page, {cam1: 'failed'}, {cam1: {...busy}});  // each server state has new objects
+        await page.getByRole('button', {name: 'Controller 1'}).first().click();
+        await expect(page.getByRole('dialog', {name: 'USB connections'})).toContainText(NAMED);
+        await page.keyboard.press('Escape');
+        expect(await asked(page)).toBe(1);
+        expect(JSON.stringify(await page.evaluate(() => window['fake-host'].store())), 'the name is not in the store').not.toContain('obs</b>');
+
+        // a retry that fails again: the old name goes, and the screen asks again
+        await page.evaluate(() => window['fake-host'].programs({}));
+        await show(page, {cam1: 'starting'}, {});
+        await expect(row(page, 1)).not.toContainText('In use by');
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect(row(page, 1)).toContainText(UNNAMED);
+        await expect.poll(() => asked(page)).toBe(2);
+        await expect(row(page, 1)).toContainText(UNNAMED);
+
+        // a retry with no other state between: the answer of the server has the same failure again (it samples its state each second)
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'obs'}));
+        await show(page, {cam1: 'starting'}, {});
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect(row(page, 1)).toContainText('In use by obs.');
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'zoom'}));
+        await page.evaluate(f => window['fake-host'].retry(['cam1'], f as never), {cam1: busy});
+        await expect(row(page, 1)).toContainText('In use by zoom.');
+        expect(await asked(page)).toBe(4);
+        await page.evaluate(() => window['fake-host'].programs({cam1: 'cheese'}));
+        await page.evaluate(() => window['fake-host'].rerender());  // the host makes a new `server`
+        await page.evaluate(f => window['fake-host'].retry(['cam0'], f as never), {});  // an apply that did not send the camera
+        await idle(page);
+        await expect(row(page, 1)).toContainText('In use by zoom.');
+        expect(await asked(page)).toBe(4);
+
+        // a process of an earlier SkellyCam still has the camera
+        await page.evaluate(() => window['fake-host'].programs({cam1: null}));
+        await page.evaluate(f => window['fake-host'].retry(['cam1'], f as never), {cam1: busy});
+        await expect(row(page, 1)).toContainText('Still closing from before. Wait a moment, then retry.');
+        expect(await asked(page)).toBe(5);
+
+        await page.evaluate(() => window['fake-host'].programs(null));  // the request fails
+        await show(page, {cam1: 'starting'}, {});
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect.poll(() => asked(page)).toBe(6);
+        await expect(row(page, 1)).toContainText(UNNAMED);
+    });
+    await withPage({settingsKey: 'freemocap-camera-settings', cameras: 2}, async page => {
+        await start(page);
+        await show(page, {cam1: 'failed'}, {cam1: busy});
+        await expect(row(page, 1), 'a host with no such call').toContainText(UNNAMED);
     });
 });

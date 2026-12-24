@@ -469,6 +469,29 @@
       "title": "CameraGroupState",
       "type": "object"
     },
+    "CameraHoldersResponse": {
+      "description": "Private (unix-capture.md 4.13.1 item 4, Q53): for the screen only. Do not log it or write it to a file.",
+      "properties": {
+        "programs": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "programs"
+      ],
+      "title": "CameraHoldersResponse",
+      "type": "object"
+    },
     "CameraProcessState": {
       "additionalProperties": false,
       "description": "One camera of a group (`CameraState` of camera_worker.py).",
@@ -874,11 +897,15 @@
               "type": "null"
             }
           ]
+        },
+        "behind_hub": {
+          "type": "boolean"
         }
       },
       "required": [
         "camera_id",
-        "count"
+        "count",
+        "behind_hub"
       ],
       "title": "CorruptImageCount",
       "type": "object"
@@ -1168,6 +1195,9 @@
         },
         "value": {
           "type": "integer"
+        },
+        "behind_hub": {
+          "type": "boolean"
         },
         "text": {
           "type": "string"
@@ -1785,6 +1815,9 @@
     "usb_response": {
       "$ref": "#/$defs/UsbTreeResponse"
     },
+    "holders_response": {
+      "$ref": "#/$defs/CameraHoldersResponse"
+    },
     "create_camera_group_response": {
       "$ref": "#/$defs/CreateCameraGroupResponse"
     },
@@ -1809,6 +1842,7 @@
     "capture_timings_message",
     "detect_response",
     "usb_response",
+    "holders_response",
     "create_camera_group_response",
     "exposure_search_response",
     "capture_timings_switch",

@@ -48,10 +48,15 @@ stays [NV] for each other system. What changes:
 - The two runs on the real cameras for the corrupt images and for the merge gate are in
   [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
   [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
+- The release order of a killed camera process, and the controls after a USB reset, need no change of the code (4.3.7, A-20). The
+  words of the user and the reasons are in
+  [ADR-A3FW](../decisions/entries/A3FW-no-change-of-the-open-order-for-a-killed-camera-process.md) (proposed). The mark is **[A3FW]**.
 - The answers of the user of 2026-12-23 that no other entry holds are in
   [ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md).
   The mark is **[KR28 n]**. The bandwidth that the hub test measured is in
   [ADR-P1J7](../decisions/entries/P1J7-the-usb-2-bandwidth-of-one-port-on-the-hub-test.md). The mark is **[P1J7 n]**.
+- The line of the camera clock stays (4.3.9 item 3). The measured steps and errors (10.1) and the candidates are in
+  [ADR-Y81B](../decisions/entries/Y81B-the-line-of-the-camera-clock-stays.md). The mark is **[Y81B]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -344,7 +349,11 @@ A lost packet [sets the error flag and starts no buffer](https://github.com/torv
 When a frame ends with no end mark, the driver
 [reads the same header two times](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1543-L1549)
 [before it stores the bit](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1243-L1272).
-Thus `sequence` has a gap of 1 there and no frame is lost [NV]. A buffer can also end
+Thus on plain 7.0 `sequence` has a gap of 1 there and no frame is lost [NV]. The commit
+[f078966ca1fb](https://github.com/torvalds/linux/commit/f078966ca1fb1b3865d8e6bbe2705cfd277fc637) removes this false gap.
+The commit [2f24ac8dd879](https://github.com/torvalds/linux/commit/2f24ac8dd87983a55f0498898f34a5f2b735b802) puts a gap
+at the correct image. The changelog of the Ubuntu kernel package lists the two under 7.0.0-38.38, so the Ubuntu kernel
+7.0.0-48.48 has them [A3FW]. The source works with both kinds of kernel. A buffer can also end
 [because it is full](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1335-L1341);
 it then has the error flag. So a second buffer of one frame with no gap needs two things: the end of the first
 buffer (an end mark or a full buffer) and a new frame bit.
@@ -493,8 +502,16 @@ read. The status reports the log2 value (an int [W 8.4]); the diagnostics hold t
 - Certify: `<label>:settings-stick:image-effect` (`no-image-effect`).
 
 **A-20. Controls hold while the stream runs.** The source sets the controls after the first frame
-[W D20] and keeps the node open and streaming. A camera can lose its controls after an autosuspend
-when no file holds it [R xplat §2.6] [K24] [NV for the release]. The source never sets a control on a
+[W D20] and keeps the node open and streaming. Read in the kernel source, release 7.0 [A3FW]: an open file does not keep
+the camera awake, but a stream does
+([the code](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_queue.c#L178-L206)).
+Only [some calls](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_v4l2.c#L1204-L1230)
+wake it. The first of them in an open is `S_FMT`. A camera that was idle can get a USB reset there, and lose its
+controls. uvcvideo then
+[writes the controls again](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_ctrl.c#L2966-L2994)
+that were changed since the plug-in. The source reads and sets the controls after the first frame, so after such a reset.
+The stream then keeps the camera awake until `STREAMOFF`. Thus the source makes no second check of the controls. When the
+write of uvcvideo fails, a value can be wrong (10.1). The source never sets a control on a
 camera that does not stream; the restore of 4.7 runs before `STREAMOFF` [A].
 - Confidence: medium.
 - Diagnostics: `<control>_before`, `<control>_value`.
@@ -955,7 +972,9 @@ Each step is a bounded call (A-13). The 15 s ready limit of [W 9.3] applies.
 7. Set up the metadata node (4.3.9): `open()`, `VIDIOC_QUERYCAP` (the node must have `V4L2_CAP_META_CAPTURE`: the
    scan found it by its `index` only), `S_FMT` with `V4L2_BUF_TYPE_META_CAPTURE` and `UVCH`, `REQBUFS` with
    the count of A-11, `QUERYBUF`, `mmap` and `QBUF` of each buffer, `STREAMON`. A camera with no metadata node skips this
-   step. A failure of this step closes the metadata node and does not fail the open.
+   step. A failure of this step closes the metadata node and does not fail the open. One log line tells of it: "Camera <id> does
+   not give its own image times. SkellyCam uses the times of the computer. You do not need to do anything. (<reason>)"
+   [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).
 
    7a. Take the RECORD priority (4.13.1 item 2). Then read `G_FMT` and `G_PARM` again: another program can change the mode
    until this step. A changed mode gives `camera-in-use`, stage `set mode`, `busy_call` `g-fmt`, and the reason "another
@@ -1100,6 +1119,29 @@ Each step is bounded; a hung step stops the close and the process ends hard [W 6
 6. `close()` the video node.
 7. The metadata node, when it is open: `STREAMOFF`, `munmap` of each buffer, `REQBUFS` with `count = 0`, `close()`.
    A failure of one of these calls is logged; the close goes on. A hung call is a hang of the close.
+
+**The video stops before the metadata node** [A3FW]. uvcvideo 7.0 takes the first metadata buffer under a lock and
+[uses it after the lock](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1722-L1737).
+A stop of the metadata stream
+[does not wait for the video transfers](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_queue.c#L211-L218).
+Thus a metadata stop during the video can give back a buffer that the driver still uses. No crash from it was seen here.
+
+**A killed process has the same order** [A3FW]. The kernel releases the node that has the highest file number first:
+
+- The kernel [closes the numbers upward](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/fs/file.c#L484-L501), and the last number of
+  a file [queues its release](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/fs/file_table.c#L519-L547).
+- The queue [runs the newest release first](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/kernel/task_work.c#L53-L78).
+
+The order of the two `open()` calls thus does not decide it. The safe order rests on two facts:
+
+1. The `mmap` of Python
+   [copies the file number](https://github.com/python/cpython/blob/0d4bd512fc429e3d4eacdd113c975e161f21644d/Modules/mmapmodule.c#L1660-L1669),
+   unless it gets `trackfd=False`. The Python version is pinned. Thus each buffer map holds one number.
+2. The source maps the metadata buffers at step 7 of the open and the video buffers at step 8. Thus the video has the highest
+   number while it streams.
+
+T-UNX-183 and T-UNX-184 guard this. A change of one of the two facts must keep the highest number of the video above each
+number of the metadata node. The cases with the other order are in 10.1.
 
 A failed call of the close does not replace the `fail_code` and the `fail_stage` of an earlier failure of the open in
 the diagnostics; it adds to `failed_calls` [S48M 9]. The one exception is a hang of the close (10.1).
@@ -2174,6 +2216,8 @@ before a take are those of [W 21.8].
    - The source does not take it from a driver other than `uvcvideo`, or on a USB device with more than one VideoStreaming
      interface. There, the lock of one stream would refuse the open of the other stream [YJ9T 2]. One log line gives the
      reason. An `ENODEV` of `S_PRIORITY` (an unplug) fails the open.
+   - The log line of an open with no lock is: "Camera <id>: another program can change its settings while SkellyCam uses it. Close
+     other camera programs. (<reason>)" [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).
    - The kernel ends the priority at the last release of the file: at the close, at a failed open, and when the camera
      process ends for any reason. After a hang, the lock stays until the camera process ends.
 3. **Control events** (not built: the user decided on 2026-12-23 to have no control events, Q52 [YJ9T 6]).
@@ -2194,21 +2238,63 @@ before a take are those of [W 21.8].
    gets `EBUSY` at `S_CTRL` and `S_EXT_CTRLS` [S12], so such events are expected to be zero. The ones that remain come
    from the gap of item 5, or from a fact that is not verified [NV]. The source does not set
    `V4L2_EVENT_SUB_FL_ALLOW_FEEDBACK` [S15, NV: the meaning of the flag is cited from memory].
-4. **Names** (not built. The user decided on 2026-12-23 that the names are shown only on the screen, and never go into a
-   log, a recording or a report, Q53 [YJ9T 6]).
-   At an in-use failure, the source names the holder (Q786, Q768): it reads the links of
-   `/proc/*/fd` that point to the node of the camera, and `/proc/<pid>/comm` of each such process. This works only
-   for the processes of the same user: the links of other users need a `PTRACE_MODE_READ_FSCREDS` check [S13].
-   With no name, the reason is "in use by another program". The source reads `/proc` only after an in-use failure,
-   never before an open (Q768) [X 14].
+4. **Names** (`v4l2/holders.py`, [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md)). The screen shows the name of the program that uses the camera. The name never goes into
+   a log, a recording or a report (Q53).
+   - **The way of the name.** After a failure with the code `camera-in-use`, the UI asks `GET /skellycam/camera/holders` one time. The
+     answer is `{"programs": {"<camera_id>": "<name>"}}`. The server keeps no name and logs none. The name is not in the failure
+     object, a status, a warning, `app_state` or a URL. The reason stays "in use by another program". The UI keeps the name in
+     the state of a component, not in its store ([`camera-requests.md`](camera-requests.md) 1.8c item 6). The start text has no name,
+     because it goes into the log.
+   - **Who can ask.** The CORS rule of the server lets each web page read an answer. Thus this route gives names only to port
+     7777 of this computer (the dev server of the UI), and to a request with no `Origin` whose `Host` is this computer. The packaged
+     UI is a `file://` page of Electron, and it sends no `Origin` (measured with Electron 45.3.4 on Linux). A page whose host name leads to
+     this computer sends no `Origin` too, but it has its own name in `Host`. Each other request gets
+     `{"programs": {}}`, also the origin `null`, which a sandboxed web page and a file in a browser have. The answer has
+     `Cache-Control: no-store`, so that the browser part of the app writes no file.
+   - **When.** The server looks only for a camera whose failure now is an `EBUSY` of 4.3.6, never before an open or in the detection
+     (Q768) [X 14]. The `camera-in-use` failure of a camera mode that changed during the start gives no look. A recording gives none.
+   - **What it reads.** The node comes from sysfs. The server reads each link of `/proc/<pid>/fd`. For a link into `/dev/` it
+     compares the device number. It does not follow another link: a file of a network folder that does not answer would hold it. It opens no camera node. This works only for the processes of the same user: the entries of other users need a
+     `PTRACE_MODE_READ_FSCREDS` check [S13].
+   - **Who uses the camera.** A program that holds the node open and has it in `/proc/<pid>/maps`, because a stream maps its
+     buffers. A program that only holds the node open gives no name. Two different names give none. `pipewire` and `wireplumber`
+     give none: a person does not close them.
+   - **The name for a person** (`v4l2/desktop_names.py`, Q97). When exactly one name of the visible desktop entries belongs to the
+     program, the screen shows it: "OBS Studio" for `obs`. The program is the name of the system (next item), else the file name of
+     `/proc/<pid>/exe`, which finds a helper process. The program of an entry is the file name in `Exec`, after `env` and its
+     variables, or `--command` of `flatpak`. The case of the letters must be the same. An entry whose `Exec` has a file as an
+     argument (`python3 viewer.py`) does not count, and no entry with `--app-id=` or `--app=`: it is a web page in a browser. An entry is not visible with `NoDisplay`, `Hidden` or a `TryExec` that is not
+     there. The folders are `XDG_DATA_HOME` and `XDG_DATA_DIRS`; an entry hides one with its file name in a later folder. The name
+     is the plain `Name`, not a translation. A file above 65536 characters is not read. Nothing of an entry runs. With no entry,
+     two names or the end of the limit, the name of the system stays as it is.
+   - **The name of the system.** `/proc/<pid>/comm`. The kernel cuts it at 15 bytes. Then the name is the file name of `/proc/<pid>/exe`, if that
+     starts with `comm`. A process of another SkellyCam is "SkellyCam" (FreeMoCap: "FreeMoCap"). The server compares the whole
+     name of the program, the script or the module of the command line, also of its parents while they are Python or SkellyCam. It
+     never shows a command line. A process of this server gives no name: "close SkellyCam" does not help inside SkellyCam.
+     The server knows itself by its process ID, because a host can have any name.
+   - **A camera process whose server ended** (Q99), for example after a crash of the server and a new start. The answer has `null` in
+     place of a name, and the screen shows "Still closing from before. Wait a moment, then retry." Such a process maps a frame ring, and
+     the name of a ring has the process ID of its server ([`frame-ring.md`](frame-ring.md)). The process closes when no process has
+     this ID. The parent process is no sign, because a process with no parent can go to a user service. When the server lives, it is
+     another SkellyCam, and it keeps its name. In another space of process IDs (a container) the ID says nothing, so the program keeps
+     its name. A process that has no ring yet also keeps its name.
+     - "Wait a moment" is true: the process ends by itself. It sees no heartbeat for 10 s ([`recorder.md`](recorder.md) 9). Then it
+       finishes its take, which stops after 10 s with no progress of the writer ([`recorder.md`](recorder.md) 5.3). Then it closes the camera with
+       bounded calls, and a hang ends the process ([W 6.6]). A long take makes the wait longer.
+     - An older process of this server gives no name. A retry ends it first, or fails with `previous-process-alive`.
+   - Characters that do not print go out. The name has at most 40 characters.
+   - **Limits.** One pass takes at most 1 s for all cameras (`SCAN_LIMIT_S`). The read of the desktop entries is a bounded call of its own
+     with 0.5 s (`ENTRIES_LIMIT_S`): after it, the name of the system stays. The look is a bounded call with a limit of 3 s, not in a
+     camera process. One look runs at a time, and the next one waits for it at most 1 s. A process that ends in the middle is passed over. After an error or a limit there
+     is no name.
 5. **The gap** (Q786). The raw extension-unit call `UVCIOC_CTRL_QUERY` gets no priority check [S10], and it gives no
    `V4L2_EVENT_CTRL` event [NV: inferred]. Thus a vendor tool can change an extension-unit control during a take,
    and skellycam does not see it.
 6. **Mid-take.** No other handle can start a second stream while the source owns the queue [S9]. Thus on Linux only
    a control change can happen during a take.
 7. Diagnostics keys [X 15]: `priority_record` (true when `S_PRIORITY` RECORD succeeded, false when the open goes on with no
-   lock or gets `EBUSY`, null before step 7a and on a device with more than one video stream). Not built, with items 3 and 4: `ctrl_events_other` (the
-   count of control events from other handles), `holder_names` (the count of named holders; never the names).
+   lock or gets `EBUSY`, null before step 7a and on a device with more than one video stream). Not built, with item 3: `ctrl_events_other` (the
+   count of control events from other handles). The names of item 4 have no key.
 8. **The camera time stamps come first** [37MS 11]. When the source has no RECORD priority and the open goes on, the camera
    is not `camera-in-use`. The app then only warns when another program changes the exposure, the gain or the focus
    [YJ9T 4]. No other control is read, so a change of the white balance, for example, gives no warning.
@@ -2367,10 +2453,10 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 2. Removed: the start order of a group by USB reservation (4.3.10 item 4). The user wanted it only if the hub test shows that the
    order changes how many cameras run. The test shows no such change (10.2) [KR28 2]. The merge gate does not ask for it.
 3. The UI texts (lane L8), with the start text for `usb-bandwidth` [KR28 3]. A text that needs a result of a certify run comes with step 5.
-   The start text is built on 2026-12-24 ([req 1.5], [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md)).
-   That entry also proposes new words for other texts of the app. The user has not decided them.
+   The start texts ([req 1.5]), the texts of the camera row ([req 1.8c] item 6) and two log lines (4.3.2 step 7, 4.13.1 item 2) are
+   built on 2026-12-24 (Q86, [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md)).
 4. The exclusive access (4.13.1). The RECORD priority is built on 2026-12-23 ([ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)).
-   The names of the holders on the screen (Q53) and the checks on a real camera (10.3) are not done.
+   The names of the programs on the screen (Q53) are built on 2026-12-24 ([ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md)). The checks on a real camera (10.3) are not done.
 5. The certify work, with the switch that turns Linux capture on after a passed run: the lanes L0, L1, L4 and L10,
    and the rest of L9. The user: "do the certify tests last, once we've figured out what works and what doesn't and
    what we want to actually certify." The user decides at the start of this step what certify checks on Linux
@@ -2599,7 +2685,7 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-126 | `meta.py`: a buffer with blocks that have a PTS and an SCR, a PTS only, neither; three blocks with `ns` values some microseconds apart, then two blocks 4 ms later; a buffer that ends inside a block; an empty buffer. | The values of each block; the clock pair is the last block of the first group; the blocks before the cut; no error. |
 | T-UNX-127 | `clock.py`: pairs of a clock of 48 MHz with a delay of 0 to 4 ms; a wrap of the 32-bit counter; fewer than 30 pairs; a span under 1 s; a new fit each second. | Not ready before 30 pairs and 1 s; the rate within 50 ppm after 10 s; a converted stamp within 0.5 ms of the true time and never later than a pair of the window; the wrap gives no step; at most 2048 pairs; a pair 50 ms before the line is not used and is counted, and 30 such pairs start the model again. |
 | T-UNX-128 | `V4L2Source` over a fake camera with a metadata node: the PTS of the first block is that of the frame before; 120 frames. | The kind `camera`; `NO_SAMPLE_NS` before the first fit; then `sample_ns` from the last PTS of the frame, joined by `sequence`; one frame with a PTS earlier than the window gets `NO_SAMPLE_NS` and `pts_out_of_window` 1, a frame with no metadata buffer gets `pts_missing` 1, and the next frame has a stamp; a clock of 300 MHz, whose counter wraps each 14.3 s, for 600 frames: each frame after the first fit has its stamp; a metadata buffer with the error flag counts in `meta_flagged`, and its frame gets `NO_SAMPLE_NS`; the keys of 4.3.9 item 7. |
-| T-UNX-129 | The kind `driver`: no metadata node; `EBUSY` at the `S_FMT` of the metadata node; no block in the buffers; one block for each frame, with the PTS of the frame before (`pts-one-block`, and no frame gets a camera stamp), also after one good frame; each buffer with the error flag (`meta-flagged`); 5 fps (`no-fit`); a restart of the stream before the decision (the 5 s start again); a PTS in milliseconds with an SCR at 30 MHz; the same with the SCR 0.4 s before its wrap at the first fit. | The camera opens in each case; `ts_kind` `driver` with the reason of 4.3.9; `sample_ns` is the buffer time; no frame has a converted stamp. |
+| T-UNX-129 | The kind `driver`: no metadata node; `EBUSY` at the `S_FMT` of the metadata node; no block in the buffers; one block for each frame, with the PTS of the frame before (`pts-one-block`, and no frame gets a camera stamp), also after one good frame; each buffer with the error flag (`meta-flagged`); 5 fps (`no-fit`); a restart of the stream before the decision (the 5 s start again); a PTS in milliseconds with an SCR at 30 MHz; the same with the SCR 0.4 s before its wrap at the first fit. | The camera opens in each case; `ts_kind` `driver` with the reason of 4.3.9; `sample_ns` is the buffer time; no frame has a converted stamp. Only the `EBUSY` gives the log line of 4.3.2 step 7. |
 | T-UNX-130 | The first buffer of each start, with the error flag and a `sequence` of 0; then a close and a second open. | The first buffer of each start is not delivered; `source_frame_number` 0 is the second buffer; no `sequence` gap is counted for it; `first_frames_dropped` 1 in each open. A later buffer with a lower `sequence` is dropped too, the next frame has no `discontinuity`, and the sample time stays. |
 | T-UNX-131 | `exposure_dynamic_framerate`: listed with the value 1; listed with 0; not listed; the set fails. | One set to 0 after the first frame and after the first control read, in the first case only; no set at the close; a failed set does not fail the open, and `dynamic_framerate_off` is false. |
 | T-UNX-132 | A gain of -5 and a gain above the maximum given to `set_controls`; a read-back that gives the old value one time. | `control-failed` and no `S_EXT_CTRLS` for the two values; one more read after 50 ms, and its value is the result; a read-back that agrees gets no second read. |
@@ -2623,9 +2709,28 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-175 | Linux only: the reader of the USB stick on a folder. | The file is open for reading only and with `O_DIRECT`. No file changes, and no text has a file name. |
 | T-UNX-176 | pure: the text of [req 1.5] for `usb-bandwidth`, with the failure of each errno of 4.3.6 at `STREAMON` and with the failure of Windows for `0x800718CF`, also at another stage. Two refused cameras. A refused camera with a camera that sends no frames, with one whose rate check failed, and with a USB reset. `camera-in-use` at `STREAMON`. | The two texts to the character, with each refused camera one time, and nothing about another program. The text of the other camera or of the reset comes after them, unchanged. The rate check adds nothing. `camera-in-use` keeps the "no frames" text. |
 | T-UNX-177 | fake, through the app: as T-UNX-141, the first `STREAMON` of one of three cameras gives `ENOSPC`; then the retry. | The answer of the apply has one `start_failure` item for that camera, with the text of T-UNX-176. The status of that camera has the same text, and the two others have none. After the retry the item is gone. |
+| T-UNX-178 | pure: the start texts of [req 1.5] for `no-access` and `first-frame-timeout`, on Linux; for one and for two cameras; together with `usb-bandwidth`, with a camera of another failure and with a USB reset. `first-frame-timeout` on Windows. | The texts to the character, in the order of the table, and nothing about another program. The other text comes after them, unchanged. Windows keeps the "no frames" text. |
 | T-UNX-179 | Linux only, as T-UNX-180 and T-UNX-181: two cameras add lines to one file. fake sysfs: the check before T-UNX-220. A camera that is absent, in another port, another model or at USB 2 speed; a stream of another camera; a stop; a results file with a session. | Each wrong case is refused, and no node is opened. |
 | T-UNX-180 | pure: the order and the analysis of T-UNX-220. A clear effect in each direction, none, a drift, too few blocks; a start with a camera that did not run, or with a second camera that streamed at the wrong time. | The order is balanced and mixed. A drift gives an effect in at most 7 of 100 sessions. A block with a wrong start does not count, and the summary names why. |
 | T-UNX-181 | `capture_timing`, fake, through the app: a block of T-UNX-220, also with real camera processes; the time limit; a false "too fast" one time and each time; a stall of each camera; Ctrl-C with both cameras. | In B, the second camera streams before the open and after the close of the camera under test. No other camera is opened. After a stall, both cameras close and no session starts. |
+| T-UNX-183 | Linux only, fake: the real `V4L2Source`. Each node is also a plain file, with real file numbers and real maps. The process is killed (SIGKILL) after each call at which the two streams run: in the open, while the camera streams, and in the two bandwidth tries of the close. `inotify` shows the release order. Then the same with two wrong variants: maps with `trackfd=False`, and a metadata node that is mapped after the video. | The video is released before the metadata node (4.3.7). The one exception is the `STREAMON` of each bandwidth try, with the reason of 10.1. Each wrong variant gives the wrong order at each kill, so the test finds it. |
+| T-UNX-184 | Linux only, fake: the kills of T-UNX-183, with the file numbers of `/proc/<pid>/fd` just before each kill. | While the camera streams, the highest number of the video is above the highest number of the metadata node. In each variant, the node with the highest number is released first. |
+| T-UNX-204 | fake, virtual clock: the warning `corrupt_images` of [req 1.5] after an open with a hub depth of 0, `None`, 1 and 2 [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md). | 0 and `None`: the text of before, with no key `behind_hub`. 1 and 2: the text about the hub, with `behind_hub` true. The log has the same text one time. |
+| T-UNX-205 | fake, virtual clock: a camera behind a hub, then a new open on a port of the computer. | Each warning has the text of its open. The place is read one time at each open, and no time while the loop runs. |
+| T-UNX-206 | fake: the open of a source whose `corrupt_images` is `None`. | No read of the place. |
+| T-UNX-207 | fake: `usb_place` with the data of Linux (a sysfs tree; not on Windows), Windows (device instance IDs) and macOS (location IDs), each with 0, 1 and 2 hubs. | The text about the hub only with 1 and 2 hubs: the root hub does not count. |
+| T-UNX-208 | `capture_timing`, fake, through the app: two cameras with split images, only the second one behind a hub; a record start and a stop. | The live state, the start answer and the stop answer give each camera its own text and `behind_hub`. The start is not refused. |
+| T-UNX-209 | fake: a read of the USB place that hangs, in the loop and in a process of its own. | The open does not fail, and the text of before stays. The camera is not hung, `abandoned()` does not change, and the close restores while the read still hangs. The process ends with the exit code 0. |
+| T-UNX-210 | A made `/proc` and files as nodes: a program that holds and maps the node beside one that only holds it; only an idle holder, and an old mapping of a closed node; `pipewire` and `wireplumber`; two programs, and two processes of one program. | The program that maps the node has the name. An idle holder, an old mapping, a service and two different programs give none. |
+| T-UNX-211 | The same: a process that ended, one with no `maps`, one with a link to nothing, one of another user; a node that is gone; an open file outside `/dev/`. | Each is passed over, with no error. The name of the readable program is found, else none. The file outside `/dev/` is not followed. |
+| T-UNX-212 | The same: 2000 processes with a clock that moves; a read that hangs; a second question during a look. | The pass ends at `SCAN_LIMIT_S`. The hang gives no name after the limit, and a second look does not read. The second question also gets its answer. |
+| T-UNX-213 | The same: a cut `comm`, a deleted program, a script, control characters, bytes that are no UTF-8, a text direction mark, markup, a very long name. | The name is whole, has only characters that print, and has at most 40 characters. No such character left: no name. |
+| T-UNX-214 | The same: SkellyCam as a program, a script and a module, a camera process below it, FreeMoCap, this server, also with another name; a program with `skellycam` in an argument or a folder, or at the start of its name; a program that SkellyCam started. A camera process, from source and packaged, whose ring has the ID of a server that ended, that lives, or of another space of IDs; other rings and no ring; the ring name of the product; an own process that closes beside a program that streams; the route. | "SkellyCam", "FreeMoCap"; a process of this server gives none; each other one has its own name. `null` only when the server of the ring ended. Beside an own process, the program has its name. |
+| T-UNX-215 | fake, through the app: `camera-in-use` with each of its two reasons, two other codes, no group, a recording, another system; the origins of the UI, other origins, `null`, and no origin with this computer or another host in `Host`. | A look only for the reason "in use by another program", and only when the route is called: none in the detection and the start. Each other case gives `{"programs": {}}`, also each origin that is not of the UI. The answer has `no-store`. |
+| T-UNX-216 | fake, through the app with a made `/proc`: a program with a name that is nowhere else; an error whose text has the name; the code of the package. | The name is in the answer of the route. It is in no log line of any level, no `app_state`, status, apply, start or stop answer, and no file of a recording. An error logs only its type. Only the route uses the look, so certify and a crash report have no name. |
+| T-UNX-217 | The real `/proc` with two other processes: one maps a file and one only holds a file open. No camera. | The first has its name, the second none. After their end, none. |
+| T-UNX-218 | A made `/proc` and made folders of desktop entries: `Exec` with a path, quotes, `env`, options, `flatpak`; a helper process; a script as the program; a symbolic link; an entry for a script; another case; two entries for one program; a web page of a browser; a user entry over a system entry; `NoDisplay`, `Hidden`, `TryExec`, another `Type`. | The `Name` of the one visible entry of the program, never a translation or the name of an action. In each other case the name of the system, unchanged. "SkellyCam" stays. |
+| T-UNX-219 | The same: a pipe, a folder, a broken link, bytes that are no UTF-8, a very long file, `Exec` with shell commands, a name with control characters; 300 entries with a limit; a read that hangs, two times; an error; a program that only holds the node open. | No wait and no command that runs. The name is clean and has at most 40 characters. At the limit, after a hang and after an error the name of the system stays. No second read starts during a hang. The entries are read only for the program that is shown. |
 | T-UNX-220 | `camera_hardware`, Linux only. The test with the second camera [YJR8]: is the share of corrupt images of the AR0234 on the hub lower while the other AR0234 streams straight in the laptop? 12 blocks of 4 starts of 10 s in about 20 min, each camera at 1280x720 and 30 fps. | No pass or fail of the cause. The docstring of `second_camera_run.py` states the analysis before the run: "lower", "higher", "not shown" or "too few blocks". A dead camera, a kept reservation or a control that is not back stops the run. |
 | T-UNX-221 | `camera_hardware`, Linux only. The long fast runs [Y9XC]: recordings of up to 30 min of the OV9281, the AR0234 DCXIN, the Global Shutter and the AR0234 DECXIN, straight in the laptop ports 1 to 4 in this order, at 60 and 120 fps at 720p and at 1080p, and with the Global Shutter at 200 fps in an app of its own. A trial of 60 s comes before each one. | The docstring of `fast_run.py` states what "reliable" means before the run. A loss is a result. After its checks a recording is deleted and its timing files stay. A run that the disk cannot hold for 15 min has two parts, "not continuous". |
 | T-UNX-222 | Linux only, as T-UNX-223 and T-UNX-224: the run reads sysfs. fake sysfs: the check before each step of T-UNX-221. A camera that is absent, in another port or at USB 2 speed; no trial; a full or a slow disk; a stream of another camera; a stop, also in the results of the other app; the two apps. | Each wrong case is refused, and no node is opened. The length keeps 25 GB free. Under 15 min the run has two parts, and under 7.5 min each it is refused. |
@@ -2792,7 +2897,7 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 67 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 177) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 86 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 178, 183, 184, 204 to 219) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 6 (T-UNX-135, 137, 138, 142, 160, 170) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
@@ -2814,11 +2919,11 @@ Accepted on 2026-11-25, with 4.13 (Q813). The counts of 6.8 do not hold these te
 |---|---|---|---|
 | T-UNX-102 | fake | Linux: an open with and with no metadata node. Another program takes RECORD before the open, or just before step 7a; it has buffers before the open; it changes the size or the rate just before step 7a. `S_PRIORITY` hangs. | One `S_PRIORITY` on the video node, after the `STREAMON` of the metadata node and before `REQBUFS(n)`, then `G_FMT` and `G_PARM`; `priority_record` true; `ts_kind` `camera` with the metadata node. RECORD of another program just before step 7a: `camera-in-use`, stage `open`, `busy_call` `s-priority`, also after the `REQBUFS(0)` of the close gets `EBUSY`. RECORD or buffers of another program before the open: `camera-in-use`, `busy_call` `reqbufs`, and no `S_FMT`. A changed mode: the failure of step 7a. A hang: `hung`. No `STREAMON` of the video node in each failure, and each handle is closed. |
 | T-UNX-143 | fake | Linux: the lock while the camera is open, and its end. Another handle on each node sends each call with a priority check; the source sets its controls. A close with and with no bandwidth tries, a failed open, a hang of the close, and a killed process; then an open again. | Each call of the other handles gets `EBUSY`, also for a control that SkellyCam does not offer, and no value changes. The own sets, the read of each second, the camera stamps, the restore and the tries work. The lock ends at the close, at the failed open and at the end of the process. After a hang it stays until the process ends. The next open passes. |
-| T-UNX-144 | fake | Linux: `S_PRIORITY` gives `ENOTTY` or `EINVAL`; a driver that is not `uvcvideo`; a USB device with two video streams, and an open of the two; an unplug at `S_PRIORITY`. | The open passes with no failure and with the metadata node; `priority_record` false, and null for the two streams; one log line with the reason. No `S_PRIORITY` for the other driver and for the two streams, and the two streams run at the same time. The unplug fails the open, with no line about the lock. |
+| T-UNX-144 | fake | Linux: `S_PRIORITY` gives `ENOTTY` or `EINVAL`; a driver that is not `uvcvideo`; a USB device with two video streams, and an open of the two; an unplug at `S_PRIORITY`. | The open passes with no failure and with the metadata node; `priority_record` false, and null for the two streams; one log line of 4.13.1 item 2 with the reason. No `S_PRIORITY` for the other driver and for the two streams, and the two streams run at the same time. The unplug fails the open, with no line about the lock. |
 | T-UNX-145 | fake | The warning with no lock (4.13.1 item 8), on the loop: changes of the value and of the auto flag; own sets, also one that fails; a failed read; a value that moves at each of 100 reads; then through the app, with `priority_record` false, true and null, an exposure search, and a reopen after a change. | One `control_changed_by_other` and one log line for each control that another program changes. None for a value in auto, for a gain in auto exposure, for an own set, for the search, for a failed read and the good read after it, after the reopen, and with `priority_record` true or null. |
 | T-UNX-146 | fake, through the app | Linux: one camera with the lock, and one whose `S_PRIORITY` gives `ENOTTY`. Another handle sets the gain of each. Then a live change of the exposure. | With the lock: `EBUSY`, the gain stays, and no warning. With no lock: the value changes, and the status has one `control_changed_by_other` for the gain. The live change passes in the two cases, and each camera stays `ready`. |
 | T-UNX-103 | fake | Not built (Q52). Linux: a take of 10 s. At 4 s the fake gives a value event of `V4L2_CID_EXPOSURE_ABSOLUTE` (manual) as from another handle. Also: a flags-only event of gain after an own set of gain; an own set of `V4L2_CID_EXPOSURE_AUTO`, with the value and flags event on `V4L2_CID_EXPOSURE_ABSOLUTE` 50 ms later; a value event of focus while focus is in auto (a device auto update). | One subscription for each listed control, after `STREAMON`, with no `ALLOW_FEEDBACK` flag; one `control_changed_by_other` warning and one `camera_control_changed` mark at the row after 4 s; the other three events give no warning and no mark; `ctrl_events_other` is 1. |
-| T-UNX-104 | fake | Not built, and the reason text of (1) does not agree with Q53. Linux: `EBUSY` at `REQBUFS(0)`, with a fake `/proc`: (1) one process of the same user holds the node, `comm` `obs`; (2) the link cannot be read (another user). | (1) the reason "in use by obs. Quit it and try again"; (2) "in use by another program". In both cases `/proc` is read only after the failure, never before the open. |
+| T-UNX-104 | fake | Replaced by T-UNX-210 to 219: the reason has no name (Q53) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md). | - |
 | T-UNX-105 | fake | macOS: `isInUseByAnotherApplication` is true before the open. | `camera-in-use`, stage `open`; no `deviceInputWithDevice_error_` call. |
 | T-UNX-106 | fake | macOS: the configuration lock: (1) the source opens, streams 5 s and closes; (2) `lockForConfiguration` fails with -11817. | (1) one `lockForConfiguration` before `startRunning`, no `unlockForConfiguration` until the close, then the unlock after the restore; `config_locked` true while open. (2) `camera-in-use`, `busy_call` `lock-config`. |
 | T-UNX-107 | fake | macOS: a take of 10 s; the in-use flag goes true at 3 s and false at 6 s. | The take records to the stop; one `camera_shared` warning; one `camera_shared` mark with the rows of 3 s to 6 s and `by=another program`; `in_use_flag_changes` is 2. |
@@ -2962,7 +3067,10 @@ for word.
 - **Fix lane 5 follow-ups** ([ADR-DC43](../decisions/entries/DC43-choices-of-fix-lane-5.md)): `stop_after_frame=200`
   tests that wait for `ready` have the risk of T-UNX-95.
 - **The line of the camera clock steps** (4.3.9 item 3): each new fit can move the line by a part of a millisecond,
-  so `sample_ns` can step between two frames. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
+  so `sample_ns` can step between two frames. [M] [Y81B]: the largest step was 0.68 ms (99 % of the 8,673 fits: 0.14 ms or less), and the
+  largest error of a stamp was 0.83 ms (99.9 %: 0.52 ms). These are numbers of one night: 30 minutes at 30 fps, five cameras. The reference is
+  the arrival times, so a constant error is not in them. Other rates and long runs of other models are [NV]. A line with no steps had the
+  same largest error, so the line stays. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
   which the product does not keep. A camera whose first USB transfer of a frame has one block gives a pair
   with a delay of 0 to 4 ms, so its line is less exact. Which models do this is [NV].
 - **A wrong clock value in a buffer that looks good** (4.3.9 item 3) [56DX]. None was in the block of the
@@ -3045,6 +3153,26 @@ for word.
     node for each VideoStreaming interface
     ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_driver.c#L168-L180)),
     so the count of these interfaces finds each such device.
+- **A killed process can release the metadata node before the video** (4.3.7) [A3FW]. The fault of the driver is then
+  possible. No crash was seen. The cases:
+  - After the metadata maps and before the video maps, as many lower file numbers become free as the video has buffers (at
+    least 8). The video maps then take these numbers.
+  - An error that is no `CaptureFailure` ends the close after the end of the capture thread and before the `STREAMOFF`. The
+    two streams then still run, and Python can free the video maps before the process ends.
+  - A kill in a bandwidth try of the close (4.3.10). The video maps are closed there. By reading of the kernel source this does
+    no harm. The `STREAMOFF` before the try
+    [ends each video transfer](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1849-L1873),
+    and such an end
+    [empties the metadata queue](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/media/usb/uvc/uvc_video.c#L1708-L1717).
+    The capture thread has ended, so no `QBUF` fills it again. The driver then has no metadata buffer to use in a try. The queue
+    stays full only when all five transfers wait for their copy work at the moment of the `STREAMOFF` [NV].
+- **The controls after a USB reset at the open** (A-20) [A3FW]. When the write of uvcvideo after the reset fails, `S_FMT` still
+  passes
+  ([the code](https://github.com/torvalds/linux/blob/028ef9c96e96197026887c0f092424679298aae8/drivers/usb/core/driver.c#L1576-L1577)).
+  uvcvideo then answers a read of the exposure mode, the gain, auto focus and the dynamic frame rate from its memory, unless
+  the camera declares that the control changes by itself. Thus a second read does not find the fault. The exposure is safe,
+  because each open writes its mode and its value. The gain, auto focus and the dynamic frame rate are written only when the
+  read differs, so they can stay wrong. No failed write was seen.
 - **The record of a focus set** (4.7): auto focus can move the lens by more than one step between the read of the source and
   the first call. A kill after that call and before the next write of the record then leaves auto focus off for good.
 - **The warning with no lock** (4.13.1 item 8) [YJ9T 4]: only the exposure, the gain and the
@@ -3065,7 +3193,8 @@ for word.
   ([the evidence](../decisions/evidence/V9AG-corrupt-images-on-the-usb-hub.md)). The driver then reads image bytes as the
   header. Thus the flags, the PTS and the SCR of that packet are wrong, and the image is split, cut or only flagged. When
   the first packet with image data loses its header, the first buffer of the image has the PTS of the image before.
-- **The count of corrupt images can be one too high** (4.3.3 step 6). The kernel sets the error flag before its check of
+- **The count of corrupt images can be one too high** (4.3.3 step 6), on a kernel without the commit f078966ca1fb (A-10).
+  The kernel sets the error flag before its check of
   the frame bit
   ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_video.c#L1194)).
   Thus the rest of a cut image can mark the buffer of the next image, which is whole. That image is not
@@ -3091,8 +3220,10 @@ for word.
 
 The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
-- **Two parts of the exclusive access on Linux**: the control events (4.13.1 item 3; the user wants none, Q52) and the
-  names of the programs that hold a camera (item 4; only on the screen, Q53) [YJ9T 6].
+- **One part of the exclusive access on Linux**: the control events (4.13.1 item 3; the user wants none, Q52) [YJ9T 6].
+- **Weak points of the names** (4.13.1 item 4) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md). A program of another user gives no name. A program that reads frames with no
+  mapping (`read()` or DMABUF) gives none, and also a program that gets the camera through PipeWire. A Python program has the name
+  of its interpreter. [NV]: a real camera that a real program streams.
 - **The take mark `camera_control_changed`** for a change that 4.13.1 item 8 finds during a take. The warning is there.
 - **The start order of a group by USB reservation** (4.3.10 item 4) [KR28 2]. The user wanted it only if the hub test shows that the
   order changes how many cameras run. [M]: with two OV9281 and one C922 behind one hub, two cameras ran in each of the six

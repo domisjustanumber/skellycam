@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, with_config
 from pydantic.json_schema import GenerateJsonSchema
 
 from skellycam.api.http.cameras.camera_router import (
+    CameraHoldersResponse,
     CaptureTimingsSwitch,
     DetectedCamerasResponse,
     UsbTreeResponse,
@@ -42,6 +43,7 @@ class GroupWarning(TypedDict):
     control: NotRequired[str]
     asked: NotRequired[int]  # `control_value_clamped`, `exposure_clamped`: the value of the request
     value: NotRequired[int]  # and the value that the camera got
+    behind_hub: NotRequired[bool]  # `corrupt_images`: true for a camera behind a USB hub, else the key is absent
     text: str
 
 
@@ -241,6 +243,7 @@ class CorruptImageCount(TypedDict):
     """The corrupt images of one camera in a recording; null when its source cannot tell (recorder.md 8.2)."""
     camera_id: str
     count: int | None
+    behind_hub: bool
 
 
 @with_config(CLOSED)
@@ -279,6 +282,7 @@ class ServerContract(BaseModel):
     capture_timings_message: CaptureTimingsMessage
     detect_response: DetectedCamerasResponse
     usb_response: UsbTreeResponse
+    holders_response: CameraHoldersResponse
     create_camera_group_response: CreateCameraGroupResponse
     exposure_search_response: ExposureSearchResponse
     capture_timings_switch: CaptureTimingsSwitch

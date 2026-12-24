@@ -126,6 +126,8 @@ export interface CamerasState {
     ringNote: string[] | null;  // the cameras of each warning ring_not_closed since the server was found [ADR-W5TP]
     loadingIds: string[];  // the request ids of the apply requests and detections that run (loadingStarted, loadingEnded)
     applyingIds: string[];  // the cameras of the apply request that runs: their box shows "Applying…" (1.8a)
+    // the apply requests that ended, for each camera that they sent: a new failure can look the same as the one before
+    applyEnds: Record<string, number>;
     // the applied configs of the settings request that runs: a refusal or a lost server puts them back (1.8a)
     applyRestore: { requestId: string; configs: Record<string, CameraConfig> } | null;
     closeCount: number;  // one more at each close of all cameras
