@@ -24,6 +24,7 @@ The installer is self-contained — it bundles both the SkellyCam server and the
 - The `.AppImage` may need to be made executable: `chmod +x SkellyCam-*.AppImage`
 - Audio recording requires PortAudio: `sudo apt install portaudio19-dev`
 - With the native capture of Linux (`SKELLYCAM_LINUX_CAPTURE=v4l2`), SkellyCam locks the settings of most cameras while it has them open. Set each setting that SkellyCam does not offer, for example the white balance, before you open the camera.
+- Chromium sets most settings of a camera to their defaults when it opens the camera. Thus the exposure of a camera can be different after a browser used it. While SkellyCam has the camera open, the lock of the settings refuses such a change.
 
 ## Install from Source
 
