@@ -72,14 +72,17 @@ Terms:
    control. Its heartbeat keeps the control.
 3. The camera processes talk to the broker over a `multiprocessing.connection.Listener` on `127.0.0.1`, on a port
    that the system chooses, with a random key of 32 bytes [A]. The server puts the address and the key in the
-   environment of each camera process that it starts (`SKELLYCAM_GIGE_BROKER`).
-4. Each call to the broker has a time limit of 5 s, as `BOUNDED_CALL_LIMIT_S` [A].
+   environment of each camera process that it starts (`SKELLYCAM_GIGE_BROKER`). `SKELLYCAM_GIGE_CAMERAS` gives the
+   camera ID of each source that a detection found. An ID stays in it until the broker ends, also after its device is
+   lost [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
+4. Each call to the broker has a time limit of 5 s, as `BOUNDED_CALL_LIMIT_S` [A]. The connection with its key
+   exchange has the same limit. The broker does each key exchange in the thread of its connection, so a client that
+   does not answer holds no other client [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 3.2 Calls
 
 | Call | From | Does |
 |---|---|---|
-| `owns(camera_id)` | camera process | true when the camera ID is a source of a known device |
 | `open(camera_id, request)` | GigE source | sets the mode, the controls and the chunks of the source; runs the packet size test; answers the opened mode, the packet size, the tick frequency and the chunk map |
 | `start(camera_id, stream_port)` | GigE source | writes the destination of the stream channel; starts the acquisition of the source; answers the clock fit |
 | `set_controls(camera_id, changes)` | GigE source | sets exposure and gain (section 7); answers the control state |
@@ -87,6 +90,9 @@ Terms:
 | `status(camera_id)` | GigE source | answers `streaming`, `lost` or `device-lost` (section 5.3) |
 | `close(camera_id)` | GigE source | stops the acquisition of the source; writes port 0 to its stream channel |
 | `diagnostics(camera_id)` | GigE source | answers the broker keys of section 10 |
+
+`fit` and `diagnostics` ask the device nothing and wait for no other call. A lost control packet holds each other call
+of the device for up to some seconds [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 A failure of a call answers a `CaptureFailure` with a stage, a reason and a code of unix-capture.md 4.6.3: `not-found`
 (no source has the camera ID), `camera-in-use` (the device refused control), `no-mode` (the device refused the mode),
@@ -119,12 +125,20 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
    test lowers the size by bisection until a test packet arrives. The test runs on a short stream of the same channel
    in the broker, before the destination of step 5 is written.
 2. The packet size of each source is in the diagnostics (`gige_packet_size`).
+3. The test holds each other control call of the device for up to 3.3 s. So the broker does it one time while it holds
+   control of the device, at the open of the first source. It writes the result to the channel of each later source
+   [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md). A test that gives an error runs again at the next open, and then a source that streams can lose
+   frames.
 
 ### 3.5 Release
 
-1. At the close of the last source of a device, the broker stops the heartbeat and releases control.
-2. At the shutdown of the server, the broker stops each acquisition and releases each device.
+1. At the close of the last source of a device, the broker stops the heartbeat and releases control. A source counts as
+   open from its `open`, before its `start`.
+2. At the shutdown of the server, after the close of the camera groups, the broker stops each acquisition and releases
+   each device. The shutdown waits for this for 3 s at the most [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 3. When the server ends hard, the device drops the control after its heartbeat time-out.
+4. When the connection of a camera process ends with no `close`, the broker closes each source that this connection
+   opened. A source that a newer connection opened again stays open, also after a late `start` or `close` of the old one [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 3.6 Packet that opens the firewall
 
@@ -154,11 +168,12 @@ packet from each stream socket to the port in `GevSCSP`, the port that the chann
    or removes typed addresses. The server does not keep a change after it stops [A].
 5. A detection asks each typed address and, when the discovery is on, sends the broadcast. A device that does not
    answer in 500 ms gives no camera. A device whose sources cannot be read gives no camera, and the other devices
-   still give theirs [A].
+   still give theirs [A]. A detection of a known device and an open of its sources wait for each other: the detection
+   takes the control of an idle device for a short time.
 6. Certify does not use the GigE discovery: certify checks USB cameras only [A].
-7. A camera process asks the broker `owns` at each open of a source (3.2). When the broker answers true, the
-   process makes a GigE source. When the broker is not in its environment or does not answer, the camera opens as a
-   USB camera [A].
+7. A camera process makes a GigE source when `SKELLYCAM_GIGE_CAMERAS` (3.1) holds its camera ID, and else a USB source.
+   So a USB camera never waits for the broker. A GigE camera whose broker does not answer fails at its open. It never
+   opens as a USB camera [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 4.2 Camera of a source [U 8]
 
@@ -209,18 +224,31 @@ A thread of the GigE source takes each frame from the stream. For each frame:
    one adds to `gige_frames_lost`.
 5. `sample_ns`, `exposure_us` and `ts_source`: section 6.4.
 6. The frame goes to the waiting place [W 4.3].
+7. A frame whose payload type is not JPEG ends the camera with the failure `no-native-jpeg` (section 9).
+8. An error in the thread ends the camera with a failure that gives the error.
+
+This thread and the camera loop call the broker for nothing while the camera streams. A second thread with its own
+connection asks for the fit, the diagnostics and the status [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 The stream gives only complete frames. A frame that is not complete after the resends is lost, and it shows as a gap
 of the block IDs.
 
 ### 5.3 Lost source and reconnect
 
-1. When no frame comes for 2 s, the GigE source asks the broker for the status of the source
-   (`BridgeCameraStatus` when the XML has it) [A].
-2. A source that the bridge reports as lost gives the failure `device-removed` with the fact `gige_lost: "source"`. The camera process then follows the
-   reconnect of each other camera [W 11]. The other sources of the device continue.
-3. A device that does not answer gives the failure `device-removed` with the fact `gige_lost: "device"`. The broker drops the device. The next detection
-   finds it again.
+1. When no frame comes for 1 s, the GigE source asks the broker for the status of the source (`BridgeCameraStatus` when
+   the XML has it), and again each 0.5 s, because the bridge can start its camera again. At 2 s with no frame it gives the failure, before the camera loop gives its `stalled` [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
+2. A source that the bridge reports as lost gives the failure `device-removed` with the fact `gige_lost: "source"`. The
+   camera process then follows the reconnect of each other camera [W 11]. The other sources of the device continue.
+3. A device that does not answer, or has not answered at 2 s, gives the failure `device-removed` with the fact
+   `gige_lost: "device"`. The broker drops the device. The next detection finds it again. A broker that is gone gives
+   the same failure.
+   An open that waits for a dropped device, or for a broker that stops, fails and takes no control.
+4. A source that the bridge reports as `Streaming` or `Ready`, with no frame, gives the `stalled` of the camera loop. The
+   bridge reports `Ready` until its camera started.
+5. When the source is `Ready`, the broker also writes a value of the stream channel that is there already. A refused
+   write shows that the control is lost, for example after a restart of the bridge. The broker then releases the device
+   and keeps it, so the next open takes the control again. The failure is as in item 3.
+6. An error of the status of one source, from a device that answers, gives item 2 for this source only.
 
 ## 6. Time
 
@@ -235,6 +263,8 @@ Each time stamp of a GigE frame is on the clock of `time.perf_counter_ns()`, as 
 2. The sample is the pair (device ticks, `(t0 + t1) / 2`) with the round trip `t1 - t0`.
 3. A burst is 20 samples, 5 ms apart. The broker keeps the 5 samples of the burst with the shortest round trip [A].
 4. The broker takes one burst at the first open of a source of the device, and then one burst each 2 s [A].
+5. The first latch that fails ends its burst. One thread takes the bursts of all devices, so a silent device must not
+   hold it [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 6.3 Fit
 
@@ -244,19 +274,25 @@ Each time stamp of a GigE frame is on the clock of `time.perf_counter_ns()`, as 
    round trips moves a free slope more than the drift of a crystal does.
 3. Each fit has its residuals (the median and the largest absolute value, in ns) and the round trips of its samples
    (the median and the largest). They are in the diagnostics (section 10).
-4. The GigE source asks for the newest fit each 2 s. A fit is a small tuple of numbers.
+4. The GigE source asks for the newest fit each 1 s. A fit is a small tuple of numbers.
+5. A burst shows a jump of the device clock when its median distance from the fit is more than 1 ms, plus the median
+   round trips of the burst and of the fit, plus 500 ppm of the time since the last sample. Then the broker forgets the
+   older samples, starts a new fit, writes a warning to the log and counts the jump (`gige_clock_jumps`). A burst with a
+   jump inside it is not used [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 6.4 Time stamps of a frame
 
 1. `sample_ns` is the device time stamp of the frame (the chunk `ChunkTimestamp`, else the time stamp of the leader)
    converted with the fit: the start of the exposure [U 3].
-2. `exposure_us` is the value of the chunk `ChunkExposureTime`, rounded to a whole µs, or 0 when the frame has no
-   such chunk.
+2. `exposure_us` is the value of the chunk `ChunkExposureTime`, rounded to a whole µs. It is 0 when the frame has no such
+   chunk, or a value that is not a number, is negative or does not fit in the u32 of the ring.
 3. `ts_source` is the time stamp source of the frame for the ring (section 8.2). It is the chunk
    `ChunkBridgeTimestampSource` plus one, or 1 when the frame has a device time stamp and no such chunk [A]. A chunk
    value that 8.2 does not know gives 0.
 4. Mid-exposure is `sample_ns + exposure_us x 500`. A reader computes it from the ring (section 8).
 5. A frame that comes before the first fit gives `sample_ns` = `NO_SAMPLE_NS` [ring 3.4].
+6. A `sample_ns` more than 5 ms after the arrival of the frame, or more than 2 s before it, cannot be true. The frame
+   gives `NO_SAMPLE_NS`, and `gige_samples_rejected` counts it [ADR-W85D](../decisions/entries/W85D-choices-of-the-gige-receiver-review-fixes.md).
 
 ### 6.5 Record of the sync
 
@@ -314,10 +350,10 @@ computes mid-exposure from `sample_ns` and the ring.
 ## 9. Paths kept open
 
 1. H.264: the GigE source takes the format of the frame from the payload type. A frame of payload type 0x0008 has
-   the format `H264`. The ring and the recorder refuse it until phase 3.
+   the format `H264`. Until phase 3, item 2 refuses it.
 2. Uncompressed formats: a source whose `ImageCompressionMode` is not JPEG gives frames of payload type 0x0001. The
-   GigE source can give them as an array with the format of their pixel format. The first PR refuses them with the
-   failure `format_not_supported`.
+   GigE source can give them as an array with the format of their pixel format. The first PR refuses each frame that is
+   not JPEG with the failure `no-native-jpeg`.
 3. Triggers: the broker holds the only control channel of the device, so action commands go through it.
 
 ## 10. Diagnostics
@@ -337,8 +373,10 @@ The GigE source fills the source keys of [W 4.6] that apply (`backend` is `gige`
 | `gige_fit_residual_p50_ns`, `gige_fit_residual_max_ns` | section 6.3 |
 | `gige_rtt_p50_ns`, `gige_rtt_max_ns` | section 6.3 |
 | `gige_sync_method`, `gige_sync_error_ns` | section 6.5 |
+| `gige_clock_jumps` | section 6.3 item 5 |
+| `gige_samples_rejected` | section 6.4 item 6 |
 | `gige_ptp_status`, `gige_ptp_locked`, `gige_ptp_losses`, `gige_ptp_lost_ns` | section 6.5 item 3, only for a device with PTP. The last one holds the newest 100 host times |
-| `gige_bridge_frames_dropped` | `BridgeFramesDropped` of the source, when the XML has it |
+| `gige_bridge_frames_dropped` | `BridgeFramesDropped` of the source at the last burst, when the XML has it |
 
 ## 11. Tests
 
@@ -367,11 +405,28 @@ leave out packets or blocks and set the camera status of a source.
 | T-GIGE-15 | discovery is off by default; a typed address finds the fake |
 | T-GIGE-16 (local) | the replay program of the bridge sends two sources, and the receiver loses no frame (only on a machine of the user: marker `gige_local`, and `SKELLYCAM_GIGE_BRIDGE` names the program) [A] |
 | T-GIGE-17 | a payload packet that the first send leaves out comes back with a packet resend, and no frame is lost |
-| T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s |
+| T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s, through the camera loop |
 | T-GIGE-19 | the diagnostics give the sync method and the estimated error |
 | T-GIGE-20 | a source with the status `Absent` gives no camera, and the other source keeps its number |
 | T-GIGE-22 | one packet from the socket of the packet size test and one from the stream socket reach the port in `GevSCSP` |
 | T-GIGE-21 | the broker latches the PTP data before each read, never writes `PtpEnable`, and keeps the time of each loss |
+| T-GIGE-23 | the close of one source leaves a source that is between `open` and `start` |
+| T-GIGE-24 | the end of a connection with no `close` stops its source and releases the device; it leaves a source that a newer connection opened |
+| T-GIGE-25 | the stop of the broker, and the shutdown of the server after its camera groups, release the device |
+| T-GIGE-26 | on a path that drops large packets, the open of a second source does not stop the first; two opens at the same time both pass |
+| T-GIGE-27 | a control call that waits costs no frame and does not hold the diagnostics |
+| T-GIGE-28 | a silent device gives `device-removed` with `gige_lost` "device" through the camera loop, and the broker drops it |
+| T-GIGE-29 | an exposure that is not a number, negative or too large gives 0; an error in the read thread reaches the camera loop |
+| T-GIGE-30 | a frame that is not JPEG gives `no-native-jpeg` |
+| T-GIGE-31 | a jump of the device clock starts a new fit; no frame gets a time of the old clock; drift and slow answers are no jump |
+| T-GIGE-32 | a silent client holds no other client; a broker that does not answer fails the open in the limit |
+| T-GIGE-33 | 24 camera processes can connect at the same time |
+| T-GIGE-34 | the settings endpoints change the discovery and refuse a bad address with 422 |
+| T-GIGE-35 | the detection of the user and of an apply give the GigE cameras; a take of two of them in real camera processes has `exposure_us` and `ts_source` in the ring |
+| T-GIGE-37 | an open that waits for a dropped device or a stopped broker takes no control; a late drop leaves a device that was found again |
+| T-GIGE-38 | a lost control gives `gige_lost` "device", and the camera opens again; `Ready` with the control is not lost; an error of one source leaves the others |
+| T-GIGE-39 | a detection does not disturb an open |
+| T-GIGE-36 | a USB camera never asks the broker; a GigE camera never opens as a USB camera |
 
 ## 12. Not built, not verified, weak points
 
@@ -394,8 +449,18 @@ leave out packets or blocks and set the camera status of a source.
 
 ### 12.3 Weak points
 
-1. One broker in the server process: a hang of a GVCP call blocks each source of that device for up to 5 s.
-2. The GigE source takes the clock fit every 2 s. A frame between two fits uses the older fit.
+1. One broker in the server process: a hang of a GVCP call blocks each other control call of that device for up to 5 s.
+   The frames continue.
+2. The GigE source takes the clock fit every 1 s. A frame between two fits uses the older fit.
+3. A jump of the device clock back by less than 2 s, or on by less than the age of a frame plus 5 ms, gives wrong times
+   until the next fit, for up to 3 s. The jump is then in the log and in the diagnostics.
+4. A camera process that starts before a detection found its device opens the camera ID as a USB camera, which fails.
+5. The packet size of a device stays while a source of it is open. When the path then changes to a smaller packet,
+   frames get lost until each source is closed.
+6. On a path that drops large packets, two opens at the same time took 3.5 s in a probe on the loopback, and 4.8 s with
+   4 ms for each control command. A slower network can go over the limit of 5 s.
+7. A dropped device stays in the camera list of the user interface. An open then gives `not-found` until the next
+   detection.
 
 ### 12.4 Choices of the agent
 

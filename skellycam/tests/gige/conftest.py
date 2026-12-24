@@ -24,9 +24,10 @@ def fake() -> Iterator[FakeBridge]:
 
 @pytest.fixture
 def broker(vg, monkeypatch):
-    from skellycam.core.camera.capture.gige.broker import ENV, GigeBroker
+    from skellycam.core.camera.capture.gige.broker import CAMERAS_ENV, ENV, GigeBroker
 
-    monkeypatch.delenv(ENV, raising=False)
+    for name in (ENV, CAMERAS_ENV):
+        monkeypatch.delenv(name, raising=False)
     gige_broker = GigeBroker()
     gige_broker.start()
     try:

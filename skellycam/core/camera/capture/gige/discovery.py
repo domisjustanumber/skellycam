@@ -14,7 +14,7 @@ from skellycam.core.camera.capture.gige.broker import (
     BACKEND,
     GigeBroker,
     GigeSourceInfo,
-    broker_env_present,
+    is_gige_camera,
     probe_device,
 )
 from skellycam.core.camera.capture.modes import CaptureMode
@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 DISCOVERY_ENV = "SKELLYCAM_GIGE_DISCOVERY"
 ADDRESSES_ENV = "SKELLYCAM_GIGE_ADDRESSES"
 GVCP_PORT = 3956
+STOP_LIMIT_S = 3.0
 DISCOVERY_TIMEOUT_MS = 500
 INDEX_BASE = 1000  # a GigE camera has no OpenCV index; this keeps its index apart from the USB cameras [A]
 BACKEND_NAME = "GigE Vision"
@@ -102,12 +103,20 @@ def remove_address(text: str) -> None:
 
 def reset() -> None:
     """For tests: forget the settings and stop the broker."""
-    global _broker
     with _lock:
         _state.clear()
+    stop_broker()
+
+
+def stop_broker() -> None:
+    """3.5 item 2, at the shutdown of the server. A silent device does not hold the shutdown over the limit."""
+    global _broker
+    with _lock:
         broker, _broker = _broker, None
     if broker is not None:
-        broker.stop()
+        thread = threading.Thread(target=broker.stop, name="gige-broker-stop", daemon=True)
+        thread.start()
+        thread.join(STOP_LIMIT_S)
 
 
 def gige_broker() -> GigeBroker:
@@ -223,23 +232,9 @@ def with_gige(detect):
 
 
 def capture_source_for(config):
-    """The GigE source of a camera process, or None (3.2 `owns`). Only a process with the broker in its environment
-    asks the broker. A broker that does not answer gives None: the camera then opens as a USB camera."""
-    if not broker_env_present():
-        return None
-    from skellycam.core.camera.capture.gige.broker import BrokerClient
-    from skellycam.core.camera.capture.source import CaptureFailure
-
-    try:
-        client = BrokerClient()
-        try:
-            owned = client.call("owns", camera_id=config.camera_id)
-        finally:
-            client.close()
-    except (CaptureFailure, OSError, EOFError) as error:
-        logger.warning(f"Camera {config.camera_id}: the GigE broker did not answer: {error}")
-        return None
-    if not owned:
+    """The GigE source of a camera process, or None for a camera that no GigE detection found (3.2). A GigE camera whose
+    broker does not answer fails at its open; it never opens as a USB camera."""
+    if not is_gige_camera(config.camera_id):
         return None
     from skellycam.core.camera.capture.gige.source import GigESource
     return GigESource(config.camera_id)

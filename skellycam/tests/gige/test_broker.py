@@ -80,11 +80,6 @@ def test_each_loss_of_the_ptp_lock_has_its_time():
     assert camera.calls == ["PtpDataSetLatch", "PtpStatus", "PtpServoStatus"] * 6
 
 
-def test_the_broker_owns_only_its_cameras(sources, broker):
-    assert broker.owns(sources[0].camera_id)
-    assert not broker.owns("ffff")
-
-
 def test_close_stops_the_source_and_the_last_close_releases_control(sources, broker, fake):
     """T-GIGE-13."""
     first, second = sources
@@ -150,7 +145,7 @@ def test_the_clock_fit_maps_the_device_time_to_the_host_clock(sources, broker, f
 def test_a_client_reaches_the_broker_with_the_key_of_the_environment(sources, broker):
     client = BrokerClient()
     try:
-        assert client.call("owns", camera_id=sources[0].camera_id) is True
+        assert client.call("diagnostics", camera_id=sources[0].camera_id)["gige_source"] == 0
     finally:
         client.close()
 
@@ -163,4 +158,4 @@ def test_a_client_with_a_wrong_key_is_refused(sources, broker, monkeypatch):
     host, port, _ = os.environ[ENV].split(":")
     with pytest.raises(Exception):
         client = BrokerClient(f"{host}:{port}:{'00' * 16}")
-        client.call("owns", camera_id=sources[0].camera_id)
+        client.call("fit", camera_id=sources[0].camera_id)

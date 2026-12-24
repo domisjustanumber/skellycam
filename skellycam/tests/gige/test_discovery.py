@@ -5,13 +5,13 @@ import sys
 import pytest
 
 from skellycam.core.camera.capture.gige import discovery
-from skellycam.core.camera.capture.gige.broker import ENV, camera_id_of
+from skellycam.core.camera.capture.gige.broker import CAMERAS_ENV, ENV, camera_id_of
 
 
 @pytest.fixture
 def clean(monkeypatch):
     """No broker and no discovery settings before and after each test."""
-    for name in (ENV, discovery.DISCOVERY_ENV, discovery.ADDRESSES_ENV):
+    for name in (ENV, CAMERAS_ENV, discovery.DISCOVERY_ENV, discovery.ADDRESSES_ENV):
         monkeypatch.delenv(name, raising=False)
     discovery.reset()
     yield monkeypatch
@@ -73,7 +73,7 @@ def test_the_detection_adds_the_gige_rows_to_the_usb_rows(typed):
 
 
 def test_a_source_of_a_known_device_gets_the_gige_source(typed):
-    """3.2 `owns`: the camera process asks the broker which source to make."""
+    """3.2: the environment of a camera process gives the camera IDs of the GigE sources."""
     from skellycam.core.camera.camera_worker import create_capture_source
     from skellycam.core.camera.capture.gige.source import GigESource
     from skellycam.core.camera.config.camera_config import CameraConfig

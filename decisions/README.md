@@ -88,6 +88,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
 | [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 | [XD5D](entries/XD5D-choices-of-the-gige-receiver-update.md) | GigE receiver update: 3-bit `ts_source` with the CSI frame start, the sync record, PTP is only read, an absent source is no camera | `skellycam.core.camera.capture` | proposed |
+| [W85D](entries/W85D-choices-of-the-gige-receiver-review-fixes.md) | GigE review fixes: a source ends with its connection, one packet size test for each device, no broker call in the frame path, a clock jump starts a new fit | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

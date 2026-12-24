@@ -21,6 +21,7 @@ from skellycam.api.middleware.cors import cors
 from skellycam.api.routers import SKELLYCAM_ROUTERS
 from skellycam.api.server_constants import APP_URL
 from skellycam.certify_app.quick_check_router import camera_starts_admitted
+from skellycam.core.camera.capture.gige import discovery as gige_discovery
 from skellycam.core.camera_group.camera_group_manager import (close_camera_groups_before_exit,
                                                             get_or_create_camera_group_manager)
 from skellycam.core.device_detection.device_notifications import DeviceNotifier
@@ -89,6 +90,7 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # specs/certify.md 22.3 item 7: a check that runs is killed first; its cameras restore by themselves
         await certify_checks.stop(checks_task)
         await close_camera_groups_before_exit()
+        await asyncio.to_thread(gige_discovery.stop_broker)  # specs/gige-capture.md 3.5 item 2: after its cameras
 
         # Then set the flag — __main__ owns the WorkerRegistry and calls shutdown_all()
         app.state.global_kill_flag.value = True

@@ -12,6 +12,8 @@ BURST_KEEP = 5
 BURST_PERIOD_S = 2.0  # 6.2 item 4
 WINDOW_NS = 60_000_000_000  # 6.3 item 1
 MIN_SLOPE_SPAN_NS = 10_000_000_000  # 6.3 item 2
+JUMP_FLOOR_NS = 1_000_000  # 6.3 item 5
+JUMP_DRIFT = 500e-6  # 6.3 item 5: past each real crystal
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class ClockModel:
         self._window_ns = window_ns
         self._samples: deque[LatchSample] = deque()
         self._bursts = 0
+        self.jumps = 0
         self.fit: ClockFit | None = None
 
     @property
@@ -88,6 +91,12 @@ class ClockModel:
         kept = keep_best(burst)
         if not kept:
             return self.fit
+        offsets = [s.host_ns - s.device_ns for s in kept]
+        if max(offsets) - min(offsets) > JUMP_FLOOR_NS + max(s.rtt_ns for s in kept):
+            return self.fit  # the clock jumped inside the burst: the next burst shows the jump
+        if self._jumped(kept):
+            self.jumps += 1
+            self._samples.clear()
         self._bursts += 1
         self._samples.extend(kept)
         newest = self._samples[-1].host_ns
@@ -97,8 +106,18 @@ class ClockModel:
         self.fit = fit_line(list(self._samples), slope_free=span >= MIN_SLOPE_SPAN_NS)
         return self.fit
 
+    def _jumped(self, burst: list[LatchSample]) -> bool:
+        """6.3 item 5: the burst is further from the fit than the drift since the last burst and its round trips
+        explain. A new fit for no reason costs little: it is as good as the first fit of an open."""
+        if self.fit is None or not self._samples:
+            return False
+        off = _median([s.host_ns - self.fit.to_host_ns(s.device_ns) for s in burst])
+        idle_ns = burst[0].host_ns - self._samples[-1].host_ns
+        rtt_ns = _median([s.rtt_ns for s in burst]) + self.fit.rtt_median_ns
+        return abs(off) > JUMP_FLOOR_NS + rtt_ns + idle_ns * JUMP_DRIFT
+
     def reset(self) -> None:
-        """A device time reset or a jump of the device clock: forget the window."""
+        """A new connection to the device: forget the window."""
         self._samples.clear()
         self._bursts = 0
         self.fit = None
