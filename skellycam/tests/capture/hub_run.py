@@ -38,7 +38,7 @@ from skellycam.tests.capture.capture_hardware import first_read_ran
 
 TEST = "T-UNX-142"
 HARDWARE_TESTS = ("test_t_unx_142_the_hub_run", "test_t_unx_160_the_corrupt_run", "test_t_unx_170_the_night",
-                  "test_t_unx_178_the_second_camera")
+                  "test_t_unx_220_the_second_camera")
 LEAST, MOST = 2, 6  # cameras of a set; the parts C and D need 3
 WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")

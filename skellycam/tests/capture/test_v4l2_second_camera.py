@@ -1,13 +1,13 @@
-r"""T-UNX-178 to 181 (specs/unix-capture.md 6.3): is the share of corrupt images of the AR0234 on the hub lower while a
+r"""T-UNX-220 and T-UNX-179 to 181 (specs/unix-capture.md 6.3): is the share of corrupt images of the AR0234 on the hub lower while a
 second USB 3 camera streams?
 
-T-UNX-178 is the run on the real cameras, and `second_camera_run.py` states its plan and its analysis. The other tests run the
+T-UNX-220 is the run on the real cameras, and `second_camera_run.py` states its plan and its analysis. The other tests run the
 same code on the V4L2 fake, and need no camera and no checkout of skellyspecs.
 
-T-UNX-178 has the marker `camera_hardware`: it runs only with `SKELLYCAM_HARDWARE=1`, on the word of the user:
+T-UNX-220 has the marker `camera_hardware`: it runs only with `SKELLYCAM_HARDWARE=1`, on the word of the user:
 
     SKELLYCAM_HARDWARE=1 SKELLYCAM_HARDWARE_RESULTS=<folder>/results.jsonl systemd-inhibit --what=idle:sleep \
-        uv run pytest -s skellycam/tests/capture/test_v4l2_second_camera.py::test_t_unx_178_the_second_camera
+        uv run pytest -s skellycam/tests/capture/test_v4l2_second_camera.py::test_t_unx_220_the_second_camera
 
 Use a new results file for each session, on a disk and outside each git repository. After a stop no session starts with the same
 file. SIGTERM to the pytest process closes the cameras and sets the controls back, as Ctrl-C. Give it 60 s before a SIGKILL.
@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the run runs on
 
 
 @pytest.mark.camera_hardware
-def test_t_unx_178_the_second_camera(monkeypatch, request):
+def test_t_unx_220_the_second_camera(monkeypatch, request):
     from skellycam.core.camera.capture.v4l2.device import V4L2System
 
     try:

@@ -1,4 +1,4 @@
-"""The run T-UNX-178 (specs/unix-capture.md 6.3): is the share of corrupt images of the AR0234 on the hub lower while a
+"""The run T-UNX-220 (specs/unix-capture.md 6.3): is the share of corrupt images of the AR0234 on the hub lower while a
 second USB 3 camera streams? `test_v4l2_second_camera.py` tells how to run it. `CorruptRun` of `hub_corrupt_run.py` starts,
 watches and closes the cameras, and records the buffers as in N5 of `night_run.py`.
 
@@ -44,7 +44,7 @@ from skellycam.tests.capture.hub_run import (
     RATE, HubCamera, HubSet, Watch, _alt_paths, _hubs_of, _reserved_mbit_s, refuse_after_a_stop, refuse_when_in_use, run_part)
 from skellycam.tests.capture.night_run import SECOND, entries_of
 
-TEST, PART = "T-UNX-178", "S1"
+TEST, PART = "T-UNX-220", "S1"
 PLACES = {MAIN: ("DCXIN Camera", "2-2.4"), SECOND: ("DECXIN Camera", "2-4")}  # the name and the USB port
 BLOCKS, LEAST_BLOCKS, SEED = 12, 8, 178
 LOOK_S = 10.0

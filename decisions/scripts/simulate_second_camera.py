@@ -1,4 +1,4 @@
-# script-purpose: local-study (the chances of T-UNX-178, from the starts of N5 of T-UNX-170; it opens no camera)
+# script-purpose: local-study (the chances of T-UNX-220, from the starts of N5 of T-UNX-170; it opens no camera)
 """The simulated chances of the test with the second camera (docstring of `second_camera_run.py`). Python 3.13.18.
 
     uv run python decisions/scripts/simulate_second_camera.py <results>.jsonl

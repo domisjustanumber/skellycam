@@ -7,7 +7,7 @@
 1. The user approved this test (Q83 of that session, not a Q number of this log, 2026-12-24): about 20 minutes of short starts at 720
    lines and 30 fps, that change between the AR0234 on the hub alone (A) and the same camera with the other AR0234 straight in the
    laptop (B). No other camera, no other mode and no system setting.
-2. It is T-UNX-178 ([6.3](../../specs/unix-capture.md#63-linux-fake-tests-step-7a)). The docstring of
+2. It is T-UNX-220 ([6.3](../../specs/unix-capture.md#63-linux-fake-tests-step-7a)). The docstring of
    `skellycam/tests/capture/second_camera_run.py` states the plan and the analysis, before the run:
    - 12 blocks of 4 starts; each two blocks are one ABBA and one BAAB, in a fixed random order;
    - one start is the unit, and the exact chance of the block differences is the test, at 0.05;
