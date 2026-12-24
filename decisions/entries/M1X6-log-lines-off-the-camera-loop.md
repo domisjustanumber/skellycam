@@ -39,7 +39,7 @@ The rules in full are in [`specs/windows-capture.md`](../../specs/windows-captur
 
 ## Evidence
 
-**Measured with real cameras** (Linux, four cameras at 1080p and 120 fps, 2026-12-24, with the code before this change). The tool is
+**Measured with real cameras, the cause** (Linux, four cameras at 1080p and 120 fps, 2026-12-24, with the code before this change). The tool is
 `skellycam/tests/capture/fast_run.py` of the branch `dom/hub-corrupt-run`; this branch does not have it.
 
 - In one take, the step `log` of the loop took 92.5 ms and 52.8 ms in one camera, and 22.7 ms in another. Each camera skipped 13
@@ -51,8 +51,25 @@ The rules in full are in [`specs/windows-capture.md`](../../specs/windows-captur
 | On the disk of the video | one minute each | 22 and 6 in the first two takes; 13 in one of two later takes, 0 in the other |
 | In memory | 25 min, in two halves | 0 in one half, at most 1 in the other |
 
-- This shows where the stall comes from. It does not prove this change: the change has not run on real cameras. Other skips of
-  that day came from the dark screen of the laptop, which is another subject.
+- Other skips of that day came from the dark screen of the laptop, another subject.
+
+**Measured with real cameras, this change** (Linux, 2026-12-24, 16:04 to 16:12). Four sessions of the step T4, with the code
+before and after this change in turn. A take has 60 s: three cameras at 1080p and one at 720p, at 120 fps, 116 MB/s.
+The standard output and the log file of the app were on the disk of the video. The screen was off. A first take that is not
+reliable gets a second one. The numbers come from
+[`compare_log_step_on_cameras.py`](../scripts/compare_log_step_on_cameras.py), which gives the commands.
+
+| Take | Code | Skipped images for each camera that its rate does not explain | Longest step `log` of a slow pass |
+|---|---|---|---|
+| 1 | before | 0 | 0.5 ms |
+| 2 | after | at most 1 | 0.15 ms |
+| 3, first take | before | 4 | 41.3 ms in one camera, 27.8 ms in another |
+| 3, second take | before | 10 to 11 | 97.5 ms in one camera, 43.0 ms in another |
+| 4 | after | 0 | 0.33 ms |
+
+- No take had a corrupt image or an image that the driver lost.
+- These are few takes: three before and two after. One take before the change also had no stall, so the two good takes alone do
+  not prove the change. The tests with a stuck console support it.
 
 **Measured with fake cameras** (Linux, `skellycam/tests/capture/test_log_thread.py`, 2026-12-24, one run of each test):
 
@@ -64,7 +81,7 @@ The rules in full are in [`specs/windows-capture.md`](../../specs/windows-captur
 
 **Supposed, not measured:** the log file in the home folder can cause the same stall in normal use, when the disk is busy.
 
-**Not verified:** the new code with real cameras; Windows and macOS; a console that stops because a person selects text in it.
+**Not verified:** more and longer takes with real cameras; Windows and macOS; a console that stops because a person selects text in it.
 
 ## Alternatives rejected
 

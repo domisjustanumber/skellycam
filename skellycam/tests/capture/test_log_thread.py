@@ -1,4 +1,4 @@
-"""T-CAP-353 to T-CAP-365 (specs/windows-capture.md 4.5), T-UNX-240 and T-UNX-241 (specs/unix-capture.md): a log line does
+"""T-CAP-353 to T-CAP-366 (specs/windows-capture.md 4.5), T-UNX-240 and T-UNX-241 (specs/unix-capture.md): a log line does
 not hold up a thread of a camera process, and the process ends in time with its last lines.
 
 The tests through the app run PROCESS workers in real time. Their factory changes the console handler of skellylogs in the
@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -701,3 +702,19 @@ def test_t_cap_362_an_error_of_a_handler_does_not_stop_the_log(logs, monkeypatch
     finally:
         with contextlib.suppress(OSError):  # the close writes the text that the pipe refused
             closed_console.close()
+
+
+@pytest.mark.parametrize("flush_s, wait_s", [(None, 1.0), (0.0, 1.0), (0.3, 0.7), (0.8, 0.2), (5.0, 0.2)])
+def test_t_cap_366_the_messages_and_the_lines_share_one_deadline(monkeypatch, flush_s, wait_s):
+    """`flush_s`: how long the messages took after `begin_end`; None: the loop had no source, so there was no flush."""
+    log_thread = product(LOG_THREAD)
+    now, waits = [100.0], []
+    monkeypatch.setattr(log_thread, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(log_thread, "threading", SimpleNamespace(enumerate=lambda: []))  # not the threads of pytest
+    monkeypatch.setattr(log_thread, "_current", SimpleNamespace(finish=lambda limit_s: waits.append(limit_s) or True))
+    monkeypatch.setattr(log_thread, "_end_by", None)
+    if flush_s is not None:
+        assert log_thread.begin_end() == pytest.approx(100.8)
+        now[0] += flush_s
+    log_thread.end_process(0)
+    assert waits == [pytest.approx(wait_s)]
