@@ -1,7 +1,12 @@
 # F654 — A text of its own for corrupt images of a camera behind a USB hub
 
-**Status:** accepted, 2026-12-24 (user, Q91: "Q91 yes"; the supervisor asked the question and relayed the answer. Items 1 to 3 are of the
-user. The other items are choices of the agent).
+**Status:** absorbed into [`specs/camera-requests.md#15-api`](../../specs/camera-requests.md#15-api),
+[`specs/camera-requests.md#18c-the-live-view-of-2026-12-18`](../../specs/camera-requests.md#18c-the-live-view-of-2026-12-18),
+[`specs/camera-requests.md#18d-corrupt-images-in-the-ui`](../../specs/camera-requests.md#18d-corrupt-images-in-the-ui),
+[`specs/camera-requests.md#91-not-built`](../../specs/camera-requests.md#91-not-built),
+[`specs/recorder.md#82-the-stop-response-r5`](../../specs/recorder.md#82-the-stop-response-r5),
+2026-12-24 (commit to dom/linux-ui-texts; was accepted, 2026-12-24 (user, Q91: "Q91 yes"; the supervisor asked the question and
+relayed the answer). Items 1 to 3 are of the user. The other items are choices of the agent).
 
 ## Decision
 
