@@ -2523,12 +2523,14 @@ This is the diagram of [L5], built on 2026-12-18 [ADR-Y1K9](../decisions/entries
     that device shares its link. The two halves of a USB 3 hub are two devices, so they are two domains. The node of the
     device on the PC port has `limit_bps`, and each other node has null there. For a hub, `reserved_bps` and
     `largest_bps` are the sums of the cameras behind it. A hub that is not on a PC port has no figure.
-  - **The limits are not measured** [NV]: 9 Mbit/s at 12 Mbit/s, 330 at 480 Mbit/s, 3600 at 5 Gbit/s, 8700 at 10 Gbit/s
-    and 17000 at 20 Gbit/s. The UI writes "about". The value for USB 2 is an upper bound by the table of the kernel: that
+  - **The limits**: 9 Mbit/s at 12 Mbit/s, 330 at 480 Mbit/s, 3600 at 5 Gbit/s, 8700 at 10 Gbit/s
+    and 17000 at 20 Gbit/s. The UI writes "about". Only the limit of USB 2 has a measurement, on one laptop: a port
+    accepted 311 Mbit/s and refused 369, so 330 fits ([ADR-P1J7](../decisions/entries/P1J7-the-usb-2-bandwidth-of-one-port-on-the-hub-test.md)). Each other limit, and
+    each other computer, is [NV]. The value for USB 2 is an upper bound by the table of the kernel: that
     table also counts 26 blocks for each packet, and the figures of the cameras leave them out. Thus the table can refuse a
     set below 330: a C922 at the alternate setting 9 (127) with an OV9281 at 10 (184) is 311, but it needs 1346
-    blocks, and the table has 1285 ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)). The controller decides, and nothing here is measured: it can also accept a set above the limit.
-  - **The texts.** A camera shows "Reserves 184 Mbit/s now, 196 at most", or "Reserves up to 196 Mbit/s when it runs" when
+    blocks, and the table has 1285 ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)). The controller decides. The controller of that laptop accepted this set.
+  - **The texts.** The user accepted them on 2026-12-23 ([ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md) item 4). A camera shows "Reserves 184 Mbit/s now, 196 at most", or "Reserves up to 196 Mbit/s when it runs" when
     it reserves nothing. A camera with no isochronous endpoint (`largest_bps` 0) shows no such line. A camera on a PC port
     also shows "This PC port has about 330 Mbit/s". A hub on a PC port shows
     "Cameras here reserve 184 of about 330 Mbit/s", and the text of the port when no camera behind it can reserve
@@ -2940,8 +2942,8 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   which is 75 ms at 200 fps. A camera whose set takes longer can give frames of an old exposure to the check.
 - Weak point: the waiting place of a camera holds one frame (4.3 of `windows-capture.md`). At 120 fps Windows can give the
   frames in groups of two. In some runs with two cameras, the gate then loses frames of both cameras, also in a take. Each
-  such row has the flag `gap`, and the UI shows the count of dropped frames. The user decides about the design that pairs by time
-  ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
+  such row has the flag `gap`, and the UI shows the count of dropped frames. The matching stays by count until it gets a session of
+  its own ([cap 5.3]). A proposed design pairs by time ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
 - The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
   outside a recording stays open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
 
@@ -2957,7 +2959,8 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 
 **The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**
 
-- [NV]: the limit of a PC port (3.8). A test with two or more USB 2 cameras behind one hub gives the real value.
+- [NV]: the limit of a PC port (3.8), but for USB 2 on one laptop. There it is between 311 and 369 Mbit/s
+  ([ADR-P1J7](../decisions/entries/P1J7-the-usb-2-bandwidth-of-one-port-on-the-hub-test.md)).
 - Not built: the narrower link of a USB 3 hub behind another USB 3 hub. The pop-up shows only the link of the PC port.
 - Weak point: the limit counts the cameras only. An audio device or another device that reserves bandwidth is not in the
   figure of the port.
