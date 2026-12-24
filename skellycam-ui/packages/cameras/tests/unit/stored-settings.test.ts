@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { configureStore } from '@reduxjs/toolkit';
 import type { CamerasDispatch, CamerasHost } from '../../host-types.ts';
-import { createCamerasReducer } from '../../store/cameras-slice.ts';
+import { createCamerasReducer, identicalCamerasNoteClosed } from '../../store/cameras-slice.ts';
 import { detectCameras } from '../../store/cameras-thunks.ts';
 import { selectCameras, selectError } from '../../store/cameras-selectors.ts';
 import { USER_DETECT } from '../../store/camera-updates.ts';
@@ -24,8 +24,10 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 const good = { selected: false, desiredConfig: { exposure_mode: 'MANUAL', exposure: -9 }, focusRule: 2 };
 
-async function detect(ids: string[], later: { camera_id: string; previous_camera_id?: string }[] = []) {
-    let rows: { camera_id: string; previous_camera_id?: string }[] = ids.length ? ids.map(id => ({ camera_id: id })) : later;
+type DetectedRow = { camera_id: string; previous_camera_id?: string; previous_camera_reason?: string | null };
+
+async function detect(ids: string[], later: DetectedRow[] = []) {
+    let rows: DetectedRow[] = ids.length ? ids.map(id => ({ camera_id: id })) : later;
     const answer = (json: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => json });
     const host: CamerasHost = {
         server: {
@@ -46,7 +48,7 @@ async function detect(ids: string[], later: { camera_id: string; previous_camera
         rows = later;
         result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
     }
-    return { result, state: store.getState() };
+    return { result, state: store.getState(), store };
 }
 
 test('a stored entry with no desiredConfig is skipped: the good entry loads, and the store is not wiped', () => {
@@ -77,6 +79,28 @@ test('T-UNX-238: the settings of a camera follow it to its new ID, from the list
         assert.deepEqual([moved.selected, moved.desiredConfig.exposure, moved.desiredConfig.camera_id, moved.actualConfig.camera_id], [false, -9, 'new', 'new']);
         assert.notEqual(twin.desiredConfig.exposure, -9, 'the equal camera has the defaults');
         assert.equal(selectCameras(state).length, 2);
+    }
+});
+
+test('T-UNX-238: the note about two identical cameras is due one time: not after it is closed, at the next detect or after a restart', async () => {
+    const now = [{ camera_id: 'new', previous_camera_id: 'old', previous_camera_reason: 'equal-camera' }, { camera_id: 'twin' }];
+    storage.clear();
+    const first = await detect(['old'], now);
+    assert.equal(first.state.cameras.identicalCamerasNote, true);
+    first.store.dispatch(identicalCamerasNoteClosed());
+    assert.equal(first.store.getState().cameras.identicalCamerasNote, false);
+    await (first.store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
+    assert.equal(first.store.getState().cameras.identicalCamerasNote, false, 'the server still gives the ID before');
+    // the listener of the app stores the settings of each listed camera (camera-listeners.ts)
+    storage.set(KEY, JSON.stringify({ new: good, twin: good }));
+    assert.equal((await detect([], now)).state.cameras.identicalCamerasNote, false, 'a restart of the app');
+});
+
+test('T-UNX-238: no note for another change of an ID, and none for cameras that are new', async () => {
+    for (const later of [[{ camera_id: 'new', previous_camera_id: 'old', previous_camera_reason: null }], [{ camera_id: 'new' }, { camera_id: 'twin' }]]) {
+        storage.clear();
+        storage.set(KEY, JSON.stringify({ old: good }));
+        assert.equal((await detect([], later)).state.cameras.identicalCamerasNote, false);
     }
 });
 

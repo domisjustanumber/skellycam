@@ -297,6 +297,17 @@
           ],
           "default": null
         },
+        "previous_camera_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "hung": {
           "default": false,
           "type": "boolean"
@@ -376,6 +387,7 @@
         "modes_read",
         "needs_detect",
         "previous_camera_id",
+        "previous_camera_reason",
         "hung",
         "usb_link",
         "usb_controller",

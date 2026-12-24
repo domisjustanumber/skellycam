@@ -50,6 +50,8 @@ class CameraDeviceInfo(BaseModel):
     needs_detect: bool = False  # windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
     # unix-capture.md 4.3.1 step 9: the `camera_id` that this device had in the detection before, when it is another one now
     previous_camera_id: str | None = None
+    # "equal-camera": two identical cameras were seen, so this one is now known by its USB port (Q101); None: another reason
+    previous_camera_reason: str | None = None
     hung: bool = False  # 7.6 item 16: its mode read hung in this server process; no rescan or Detect reads it
     usb_link: str = "unknown"  # "USB 3", "USB 2", "USB 1" or "unknown"
     usb_controller: UsbController | None = None  # Windows only; None: not known

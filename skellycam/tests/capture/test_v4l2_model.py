@@ -274,9 +274,24 @@ async def test_t_unx_238_the_id_changes_at_the_close_and_the_row_names_the_old_o
     for _ in range(2):
         closed = {row.path: row for row in (await listed(remembered)).values()}
         assert closed["/dev/video0"].camera_id != a and closed["/dev/video0"].previous_camera_id == a
-        assert closed["/dev/video2"].previous_camera_id is None
+        assert closed["/dev/video0"].previous_camera_reason == "equal-camera"
+        assert closed["/dev/video2"].previous_camera_id is None and closed["/dev/video2"].previous_camera_reason is None
     remembered.system.plug(remembered.system.cameras[0], FIRST, devnum="7")
     assert not any(row.previous_camera_id for row in (await listed(remembered)).values())
+
+
+async def test_t_unx_238_the_reason_of_a_new_id_is_only_two_identical_cameras(remembered):
+    """T-UNX-238 [Q101]: two variants with one serial text go from the serial to the model: not identical, and not known by
+    their ports. Two identical cameras at the first detection have no ID before."""
+    colour, mono = dict(COLOUR, serial="20200316"), dict(MONO, serial="20200316")
+    remembered.system = Tree((FIRST, colour))
+    a, = await listed(remembered)
+    remembered.system = Tree((FIRST, colour), (SECOND, mono))
+    row = next(row for row in (await listed(remembered)).values() if row.path == "/dev/video0")
+    assert (row.previous_camera_id, row.previous_camera_reason, row.id_source) == (a, None, "model")
+    remembered.manager.detected_cameras = {}
+    remembered.system = Tree((FIRST, TWIN), (SECOND, TWIN))
+    assert not any(row.previous_camera_reason for row in (await listed(remembered)).values())
 
 
 async def test_t_unx_238_each_detection_gets_the_memory_and_the_pins(remembered, monkeypatch):

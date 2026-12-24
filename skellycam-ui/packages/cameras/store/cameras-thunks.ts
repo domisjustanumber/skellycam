@@ -79,7 +79,8 @@ export const detectCameras = createAsyncThunk<
             const cameraId = serverCamera.camera_id;
             // The same device had another ID in the detection before: its settings go to the new one (unix-capture.md 4.3.1 step 9)
             const previousId = serverCamera.previous_camera_id ?? '';
-            const existing = existingCameras.find(cam => cam.id === cameraId) ?? existingCameras.find(cam => cam.id === previousId);
+            const own = existingCameras.find(cam => cam.id === cameraId);
+            const existing = own ?? existingCameras.find(cam => cam.id === previousId);
             const saved = prunedPersisted[cameraId] ?? persisted[previousId];
 
             const defaultConfig = createDefaultCameraConfig(
@@ -108,6 +109,8 @@ export const detectCameras = createAsyncThunk<
                 desiredConfig,
                 ...(live[cameraId] ?? NOT_IN_GROUP),
                 selected,
+                // one time: from now on the list and the store have settings under the new ID (Q101)
+                nowKnownByPort: serverCamera.previous_camera_reason === 'equal-camera' && !own && !(cameraId in prunedPersisted),
                 autoResolution: existing ? existing.autoResolution : !saved || storedAutoResolution(saved),
                 rateTookTick: existing?.rateTookTick,
                 deviceInfo: {

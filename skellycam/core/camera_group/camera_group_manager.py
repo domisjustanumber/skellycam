@@ -774,8 +774,14 @@ class CameraGroupManager:
         before = {_usb_unit(row): row for row in self.detected_cameras.values() if _usb_unit(row)}
         for camera in cameras:
             row = before.get(_usb_unit(camera))
-            if row is not None:
-                camera.previous_camera_id = (row.previous_camera_id if row.camera_id == camera.camera_id else row.camera_id)
+            if row is None:
+                continue
+            if row.camera_id == camera.camera_id:
+                camera.previous_camera_id, camera.previous_camera_reason = row.previous_camera_id, row.previous_camera_reason
+            else:
+                camera.previous_camera_id = row.camera_id
+                if camera.id_source == "id-path" and row.id_source != "id-path":
+                    camera.previous_camera_reason = "equal-camera"
 
     def _follow_new_ids(self, cameras: list) -> None:
         """unix-capture.md 4.3.1 step 9: a camera with a serial text gets another `camera_id` when an equal camera comes

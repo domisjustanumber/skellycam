@@ -2,13 +2,13 @@ import { USER_DETECT } from "../store/camera-updates.ts";
 import React, { useEffect, useCallback, useId, useState } from 'react';
 import { useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
 import { camerasConnectOrUpdate, closeCameras, detectCameras, pickFrameRate, retryCameras, searchExposure } from '../store/cameras-thunks.ts';
-import { displayPauseToggled, cameraErrorCleared } from '../store/cameras-slice.ts';
+import { displayPauseToggled, cameraErrorCleared, identicalCamerasNoteClosed } from '../store/cameras-slice.ts';
 import { startCameraRequests } from '../store/camera-listeners.ts';
 import { selectCameras, selectConnectedCameras, selectError, selectIsLoading, selectIsPaused } from '../store/cameras-selectors.ts';
 import { CameraTreeItem } from './CameraTreeItem.tsx';
 import { NoCamerasPlaceholder } from './NoCamerasPlaceholder.tsx';
 import { useTranslation } from 'react-i18next';
-import {ButtonSm, IconButton, NameDropdownSelector} from '@skellycam/style';
+import {ButtonSm, Callout, IconButton, NameDropdownSelector} from '@skellycam/style';
 import { pendingCameraChanges } from '../store/camera-updates.ts';
 import { cameraLabel, labelText } from '../store/camera-labels.ts';
 import { searchBlocked } from '../store/exposure-row.ts';
@@ -61,6 +61,7 @@ export const CameraConfigSidebarPanel: React.FC = () => {
 
     const noSpareNote = useAppSelector((state) => state.cameras.noSpareNote);
     const ringNote = useAppSelector((state) => state.cameras.ringNote);
+    const identicalCamerasNote = useAppSelector((state) => state.cameras.identicalCamerasNote);
     // the tick requests and the rescan go while the list is shown (camera-requests.md 1.8)
     useEffect(() => dispatch(startCameraRequests()), [dispatch]);
 
@@ -239,6 +240,13 @@ export const CameraConfigSidebarPanel: React.FC = () => {
             </div>
             {cameraError && (
                 <p role="alert" className="text sm text-error p-1 text-wrap">{labelText(cameraError, cameras)}</p>
+            )}
+
+            {/* Shown once, after a recording (unix-capture.md 4.3.1 step 9, Q101) */}
+            {identicalCamerasNote && !isRecording && (
+                <Callout tone="warning" onDismiss={() => dispatch(identicalCamerasNoteClosed())}>
+                    <p>{t('identicalCameras')}</p>
+                </Callout>
             )}
 
             {/* Camera list: only it scrolls (a scroll box shrinks in the panel of fixed height); the header and the lines
