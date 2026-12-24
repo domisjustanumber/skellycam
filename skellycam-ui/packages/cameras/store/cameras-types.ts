@@ -93,6 +93,7 @@ export interface Camera {
     selected: boolean;              // UI selection state
     autoResolution?: boolean;       // false: the user chose the size; else the largest size at the rate (frame-rates.ts)
     rateTookTick?: boolean;         // a pick of a rate that the camera cannot use took its tick: it comes back at a rate that it can use
+    nowKnownByPort?: boolean;       // this detection gave it a new ID, because an identical camera was seen (Q101)
     failure?: CameraFailure;        // The server failure object while connectionStatus is 'error' (camera-state.ts)
     inGroup?: boolean;              // The server's camera group has this camera (any state)
     state?: string;                 // The server state of the camera, e.g. 'too_slow' (camera-state.ts)
@@ -124,6 +125,7 @@ export interface CamerasState {
     selectionAnswered: Record<string, boolean>;  // the last answer for each camera, until a live state agrees
     noSpareNote: string[] | null;  // the line of a reopen of all cameras, with the failed cameras it left closed
     ringNote: string[] | null;  // the cameras of each warning ring_not_closed since the server was found [ADR-W5TP]
+    identicalCamerasNote: boolean;  // the note that two identical cameras are told apart by USB port, until it is closed (Q101)
     loadingIds: string[];  // the request ids of the apply requests and detections that run (loadingStarted, loadingEnded)
     applyingIds: string[];  // the cameras of the apply request that runs: their box shows "Applying…" (1.8a)
     // the apply requests that ended, for each camera that they sent: a new failure can look the same as the one before
@@ -166,6 +168,9 @@ export interface DetectCamerasResponse {
         supported_modes?: { width: number; height: number; framerates: number[] }[];
         needs_detect?: boolean;     // windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
         hung?: boolean;             // windows-capture.md 7.6 item 16: its mode read hung in this server process
+        // unix-capture.md 4.3.1 step 9: the ID before; the reason 'equal-camera': two identical cameras were seen (Q101)
+        previous_camera_id?: string | null;
+        previous_camera_reason?: string | null;
     }>;
 }
 

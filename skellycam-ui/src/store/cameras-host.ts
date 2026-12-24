@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
+import { useStore } from 'react-redux';
 import type { CamerasHost } from '@skellycam/cameras';
 import { backendFetch } from '@/services/electron-ipc/backend-fetch';
 import { serverUrls } from '@/services/server/server-helpers/server-urls';
 import { useServer } from '@/services/server/ServerContextProvider';
 import { useRecordingGuard } from '@/components/RecordingGuardProvider';
+import { tileRateOf } from './slices/connection/tile-rate';
 import type { RootState } from './types';
 
 const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -25,7 +27,9 @@ export const camerasHost: CamerasHost = {
     usePreview: () => {
         const { setTile, getTileTimings, getFramerateStore, connectedCameraIds, gridCameraIds, isConnected } = useServer();
         // one function for the life of the provider: the timers of the tiles and the rows start again for a new one
-        const tileRate = useCallback((cameraId: string) => getFramerateStore().tileRate(cameraId), [getFramerateStore]);
+        const store = useStore<RootState>();
+        const tileRate = useCallback((cameraId: string) => tileRateOf(getFramerateStore().tileRate(cameraId),
+            store.getState().connection.cameraGroups, cameraId), [getFramerateStore, store]);
         return { setTile, tileTimings: getTileTimings, tileRate, connectedCameraIds, gridCameraIds, isConnected };
     },
     useGuard: () => useRecordingGuard(),

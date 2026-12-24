@@ -41,23 +41,24 @@ def refused_as_busy(failure: dict | None) -> bool:
     return bool(failure) and failure.get("code") == "camera-in-use" and failure.get("reason") == IN_USE_REASON
 
 
-def programs_of(camera_ids: list) -> dict:
+def programs_of(camera_ids: list, identity: dict | None = None) -> dict:
     """`camera_id` -> the name of the program that uses the camera, or None for a camera process whose SkellyCam server ended: it
-    closes by itself. No entry: not known. It never raises."""
+    closes by itself. No entry: not known. It never raises. `identity`: the `identity_options` of the manager, so that the look
+    finds the node of this camera and not of an identical one (A-2)."""
     if not camera_ids or sys.platform != "linux":
         return {}
     try:
-        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids), limit_s=LOOK_LIMIT_S,
+        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids, identity or {}), limit_s=LOOK_LIMIT_S,
                             counted=False)
     except CaptureFailure:
         return {}
 
 
-def _guarded(camera_ids: list) -> dict:
+def _guarded(camera_ids: list, identity: dict) -> dict:
     if not _look.acquire(timeout=SCAN_LIMIT_S):  # the look before this one hangs
         return {}
     try:
-        return _look_up(camera_ids)
+        return _look_up(camera_ids, **identity)
     except Exception as error:  # the text of an error can hold a name: only its type goes to the log
         logger.warning(f"The look for the program that uses a camera failed: {type(error).__name__}")
         return {}
@@ -65,16 +66,16 @@ def _guarded(camera_ids: list) -> dict:
         _look.release()
 
 
-def _look_up(camera_ids: list) -> dict:
-    return program_names(_nodes(camera_ids), proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
+def _look_up(camera_ids: list, **identity) -> dict:
+    return program_names(_nodes(camera_ids, **identity), proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
 
 
-def _nodes(camera_ids: list) -> dict:
+def _nodes(camera_ids: list, **identity) -> dict:
     """`camera_id` -> the path of its node, from sysfs only."""
     from skellycam.core.camera.capture.v4l2 import detect
 
     system = detect.real_system()
-    found = {camera_id: detect.find(system, camera_id) for camera_id in camera_ids}
+    found = {camera_id: detect.find(system, camera_id, **identity) for camera_id in camera_ids}
     return {camera_id: camera.path for camera_id, camera in found.items() if camera is not None}
 
 

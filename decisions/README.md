@@ -53,6 +53,7 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
+| [PYJ0](entries/PYJ0-the-screen-stays-on-during-a-recording.md) | The screen stays on and does not lock during a recording (Q102, Q103): `powerSaveBlocker` of the Electron app, from the live state; no block for the API alone | `skellycam_ui` | proposed |
 | [02X7](entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md) | The name of the program that uses a camera is on the screen only (Q53, Q85): its own route, no log, no file; built for Linux | `skellycam.core.camera.capture.v4l2` | proposed |
 | [M1X6](entries/M1X6-log-lines-off-the-camera-loop.md) | One log thread in each camera process owns the log handlers; a slow or stuck output never holds up the camera loop or the close | `skellycam.core.ipc` | proposed |
 | [SR04](entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) | One pin of skellyspecs for all suites, at the commit that allows the flag bits 32 and 64; the adapter gives the kind of `sample_ns` | none | proposed |
@@ -108,6 +109,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 | [56DX](entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) | Corrupt buffers do not feed the camera clock model of V4L2; a pair more than 40 ms late is not used | `skellycam.core.camera.capture` | proposed |
 | [A3FW](entries/A3FW-no-change-of-the-open-order-for-a-killed-camera-process.md) | Q87, Q90: no change of the open order: a killed process already releases the video first (T-UNX-183, T-UNX-184); no second check of the controls | `skellycam.core.camera.capture` | proposed |
+| [4T9Q](entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) | A Linux camera is known by its serial, else its model, else its USB port with no bus number; a memory of equal cameras; restore key and hold follow (Q88, Q98) | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

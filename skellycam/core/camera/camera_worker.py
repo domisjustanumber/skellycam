@@ -107,6 +107,7 @@ def camera_worker_method(
     source_factory: Callable | None = None,
     restore_store=None,
     restore_identity: dict | None = None,
+    open_device: "source.OpenDevice | None" = None,
 ) -> None:
     """The target of each camera process (section 3): the shared loop with the chosen source."""
     logger.trace(f"Camera {camera_id} worker started")
@@ -118,11 +119,20 @@ def camera_worker_method(
     # 4.7.1 [HQE5]: each write of the record also writes the restore file of the camera (an empty record removes it)
 
     def set_restore_record(record: dict) -> None:
-        status.set_restore_record(record)
-        restore_store_module.write_entry(restore_store, restore_identity, record)
+        if not keeper.other_device:
+            status.set_restore_record(record)
+            restore_store_module.write_entry(restore_store, restore_identity, record)
 
-    keeper = SimpleNamespace(restore_record=status.restore_record, set_restore_record=set_restore_record)
+    def disown() -> None:
+        """4.7 [4T9Q]: the open found another device than the detection. The record and its file are of the detected one:
+        this process uses neither. It still restores what it changes."""
+        keeper.other_device = True
+        status.set_restore_record({})
+
+    keeper = SimpleNamespace(restore_record=status.restore_record, set_restore_record=set_restore_record, disown=disown,
+                             other_device=False)
     source.RESTORE_RECORDS[camera_id] = keeper
+    source.OPEN_DEVICES[camera_id] = open_device
     try:
         with media_foundation_process(source_factory is None and select_capture_source() == "media_foundation"):
             camera_loop(source_factory or create_capture_source, config, ipc, orchestrator, update_camera_settings_subscription, shm_subscription,
@@ -130,6 +140,7 @@ def camera_worker_method(
     finally:
         if source.RESTORE_RECORDS.get(camera_id) is keeper:  # THREAD workers share the dict: not a later run's
             del source.RESTORE_RECORDS[camera_id]
+            source.OPEN_DEVICES.pop(camera_id, None)
         status.signal_closing()
         status.closed.value = True
         logger.debug(f"Camera {camera_id} process completed")
@@ -166,6 +177,7 @@ class CameraWorker:
         source_factory: Callable | None = None,
         restore_store=None,
         restore_identity: dict | None = None,
+        open_device: "source.OpenDevice | None" = None,
     ) -> "CameraWorker":
         status = orchestrator.camera_statuses[camera_id]
         worker = worker_registry.create_worker(
@@ -188,6 +200,7 @@ class CameraWorker:
                 source_factory=source_factory,
                 restore_store=restore_store,
                 restore_identity=restore_identity,
+                open_device=open_device,
             ),
         )
         worker.protect_recording(status.recording_in_progress, status.writer_progress_at)

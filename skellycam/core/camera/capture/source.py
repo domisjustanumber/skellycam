@@ -9,7 +9,7 @@ import logging
 import os
 import threading
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Protocol, get_protocol_members
 
@@ -49,6 +49,17 @@ class OpenedMode:
     os_range: str | None = None  # YUY2, NV12: the range flag of the OS, "limited" or "full"; None: not set (13.3)
 
 
+@dataclass
+class OpenDevice:
+    """unix-capture.md 4.3.2 step 1 [4T9Q]: what the last detection knows about the device of an open. The main process
+    makes it for each start of a camera process. It never goes to a message, a log or a report."""
+    restore_text: str | None = field(default=None, repr=False)  # the input of the restore key (4.7.1); None: not known
+    usb_unit: str | None = None  # the plug-in of the row (4.3.1 step 9): this device wins; None: not known
+    shared: frozenset = field(default=frozenset(), repr=False)  # the memory of equal cameras (A-2)
+    texts: dict = field(default_factory=dict, repr=False)  # `usb_unit` -> its USB texts (4.3.1 step 10): not read again
+    opened: bool = False  # this camera process opened `usb_unit`: a reopen finds only that one
+
+
 @dataclass(frozen=True)
 class CaptureRequest:
     """A framerate of -1 or 0 means "auto" (7.5)."""
@@ -57,6 +68,7 @@ class CaptureRequest:
     height: int
     framerate: float
     capture_fourcc: str = "MJPG"
+    device: OpenDevice | None = None
 
 
 @dataclass(frozen=True)
@@ -241,6 +253,7 @@ RESTORE_SETTING = "SKELLYCAM_RESTORE_CONTROLS"  # "0" turns the restore off, for
 # camera process. The restore of a reopen also puts `kept_before` on the keeper (memory only, windows-capture.md
 # 11.5.3 item 6) [8KWZ 37].
 RESTORE_RECORDS: dict = {}
+OPEN_DEVICES: dict = {}  # camera_id -> the `OpenDevice` of this camera process, for the request of each open
 RESTORE_ORDER = ("focus", "gain", "exposure")  # windows-capture.md 11.5.3 item 4: the auto exposure flag is the last set
 
 
@@ -296,6 +309,12 @@ class ControlRestore:
         if kept:
             self._keeper.kept_before = None  # a later open of this process uses the record and its value match
         self._save()
+
+    def disown(self) -> None:
+        """4.7 [4T9Q]: the record is of another device than the one that is open: this open uses and writes no record."""
+        disown = getattr(self._keeper, "disown", None)
+        if disown is not None:
+            disown()
 
     def _take_record(self, record: dict, kept: dict, state: ControlState, steps: dict, ranges: dict) -> None:
         # An earlier open got no restore (4.7) [NYT6]: a control whose read holds the value of `set` or of `ask` (with

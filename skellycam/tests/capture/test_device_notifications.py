@@ -961,7 +961,7 @@ class StandInGroup:
         self.configs, self.request_runs, self.take, self.take_busy = {}, False, None, False
         self._closing = False  # as `CameraGroup`: the busy check reads it (camera-requests.md 2.4a item 7)
         self.cameras = types.SimpleNamespace(orchestrator=types.SimpleNamespace(camera_statuses={}),
-                                             removed_statuses={}, removed_failed={}, restore_identities={},
+                                             removed_statuses={}, removed_failed={}, restore_identities={}, foreign_records=set(), open_devices={},
                                              lost_workers=[], camera_workers={}, removed_workers={})
         self.fail_open, self.hold_open = set(), None
 

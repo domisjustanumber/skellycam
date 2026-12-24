@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from skellycam.core.camera.capture.v4l2 import abi
+from skellycam.core.camera_group import camera_group_manager as manager_module
 from skellycam.core.device_detection.usb_connection import UsbPlace
 from skellycam.tests.capture.capture_session import (
     CaptureApp, RingWatcher, Spies, StateWatcher, capture_logs, digest, product, ready_app_steps, ring_exists, sfn_gaps,
@@ -374,7 +375,8 @@ def test_t_unx_141_the_bus_refuses_one_camera_of_a_group(monkeypatch):
 
 def test_t_unx_177_the_app_says_that_the_usb_port_is_full(monkeypatch):
     """T-UNX-177: the answer of the apply and the status of the refused camera say that the USB connection has no room, and
-    nothing about another program. The next apply of the user ends the text."""
+    nothing about another program. The next apply of the user ends the text. The list of cameras for that text knows the
+    memory of equal cameras (T-UNX-238), so its IDs are those of the group."""
     with v4l2_app(monkeypatch, V4L2AppFactory(count=3, prepare=refuse_the_first_stream)) as app:
         app.detect()
         *good, refused = app.factory.camera_ids
@@ -382,7 +384,11 @@ def test_t_unx_177_the_app_says_that_the_usb_port_is_full(monkeypatch):
 
         def start_texts(warnings):
             return [(item["camera_ids"], item["text"]) for item in warnings if item["kind"] == "start_failure"]
+        lists, listing = [], manager_module.detect_available_cameras
+        monkeypatch.setattr(manager_module, "detect_available_cameras", lambda **options: lists.append(options) or listing(**options))
+        app.manager.identity_memory.add(["a" * 64])
         response = app.apply(configs)
+        assert lists and all(options["shared"] == {"a" * 64} for options in lists)
         assert response.status_code == 200, response.text
         [(named, text)] = start_texts(response.json()["warnings"])
         assert named == [refused] and f"The USB connection has no room for camera {refused}." in text, text

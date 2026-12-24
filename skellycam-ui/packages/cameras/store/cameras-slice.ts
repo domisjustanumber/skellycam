@@ -57,6 +57,7 @@ const initialState: CamerasState = {
     selectionAnswered: {},
     noSpareNote: null,
     ringNote: null,
+    identicalCamerasNote: false,
     loadingIds: [],
     applyingIds: [],
     applyEnds: {},
@@ -119,6 +120,9 @@ const reducers = {
         // The camera list shows `error`; a new selection, Detect or Close makes it stale
         cameraErrorCleared(state: CamerasState) {
             state.error = null;
+        },
+        identicalCamerasNoteClosed(state: CamerasState) {
+            state.identicalCamerasNote = false;
         },
         // On: the virtual rows go at once, with no request (they have no tick and no settings). Off: one detect lists them.
         filterVirtualCamerasToggled(state: CamerasState) {
@@ -218,6 +222,7 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 const sendNow = pendingAfterDetect([...detected, ...kept], [...new Set(groupIds)]);
                 state.selectionPending = [...new Set([...state.selectionPending, ...sendNow])];
                 state.noSpareNote = null;
+                if (action.payload.some(cam => cam.nowKnownByPort)) state.identicalCamerasNote = true;
                 // one rate also for a new camera (2.8); a tick made while the detection ran stays (1.8)
                 const next = [...keepTicks(detected, state.cameras), ...kept];
                 state.cameras = camerasAtRate(next, chosenRate(state.cameras.length > 0 ? state.cameras : next), false);
@@ -395,6 +400,7 @@ export function createCamerasReducer(host: CamerasMatchers, storageKeys: Pick<Ca
 export const {
     displayPauseToggled,
     cameraErrorCleared,
+    identicalCamerasNoteClosed,
     filterVirtualCamerasToggled,
     cameraSelectionToggled,
     selectionSettled,

@@ -41,7 +41,6 @@ export const RecordingInfoPanel: React.FC<{
     const [useDelayStart, setUseDelayStart] = useState<boolean>(false);
     const [delaySeconds, setDelaySeconds] = useState<number>(3);
     const [pendingOperation, setPendingOperation] = useState<RecordingOperation | null>(null);
-    const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
     const [useTimestamp, setUseTimestamp] = useState<boolean>(true);
     const [useIncrement, setUseIncrement] = useState<boolean>(false);
     const [currentIncrement, setCurrentIncrement] = useState<number>(1);
@@ -75,8 +74,6 @@ export const RecordingInfoPanel: React.FC<{
             const wasStopping = pendingOperation.type === 'stop';
             if ((wasStarting && isNowRecording) || (wasStopping && !isNowRecording)) {
                 setPendingOperation(null);
-                if (wasStarting && isNowRecording) setRecordingStartTime(Date.now());
-                else if (wasStopping && !isNowRecording) setRecordingStartTime(null);
             }
             if (Date.now() - pendingOperation.timestamp > 5000) {
                 console.error(`Recording ${pendingOperation.type} timed out`);
@@ -84,10 +81,6 @@ export const RecordingInfoPanel: React.FC<{
             }
         }
     }, [recordingInfo.isRecording, pendingOperation]);
-
-    useEffect(() => {
-        if (recordingInfo.isRecording && !recordingStartTime) setRecordingStartTime(Date.now());
-    }, []);
 
     useEffect(() => {
         if (recordingInfo?.recordingDirectory?.startsWith("~") && isElectron && api) {
@@ -229,7 +222,7 @@ export const RecordingInfoPanel: React.FC<{
                     isRecording={recordingInfo.isRecording}
                     isPending={pendingOperation !== null}
                     countdown={countdown}
-                    recordingStartTime={recordingStartTime}
+                    recordingStartTime={recordingInfo.startedAt ? Date.parse(recordingInfo.startedAt) : null}
                     disabled={(noCamerasConnected || adjusting) && !recordingInfo.isRecording}
                     tooltipText={recordingInfo.isRecording ? undefined : noCamerasConnected ? t('connectCamerasToRecord')
                         : adjusting ? t('settingExposure', { ns: 'cameras' }) : undefined}

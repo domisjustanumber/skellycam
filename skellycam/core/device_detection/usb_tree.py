@@ -17,10 +17,12 @@ import struct
 import uuid
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from skellycam.core.camera.capture.bounded import read_each
 from skellycam.core.device_detection.usb_bandwidth import UsbReservation, device_reservation, port_limit
 from skellycam.core.device_detection.usb_connection import (
     BUS_REPORTED_DEVICE_DESC, CM_DRP_ADDRESS, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX,
@@ -40,6 +42,7 @@ HUB_IDS = ("USB\\USB20_HUB", "USB\\USB30_HUB", "USB\\CLASS_09")
 PORT_IS_USER_CONNECTABLE = 0x1
 USB_200, USB_300 = 0x2, 0x4  # USB_PROTOCOLS
 NO_DEVICE, DEVICE_CONNECTED = 0, 1  # USB_CONNECTION_STATUS; each higher value is a device that failed
+NAMES_LIMIT_S = 2.0  # Linux: the names of all devices together
 DEPTH_LIMIT = 8  # USB allows five hubs in a row
 
 
@@ -447,11 +450,12 @@ def _linux_controllers(read_ports: bool = True) -> list[Device]:
         for root in sorted(roots[controller], key=lambda item: _speed_code(item)[0]):
             offsets[root.name], home[root.name] = count, controller.name
             count += int(_read(root / "maxchild") or 0)
+    names = _linux_names() if read_ports else {}  # the detection needs no name of a device
     controllers = []
     for controller in sorted(roots, key=lambda item: item.name):
         ports, children = [], []
         for root in sorted(roots[controller], key=lambda item: offsets[item.name]):
-            hub = _linux_device(root, 0, offsets, home, read_ports)
+            hub = _linux_device(root, 0, offsets, home, names, read_ports)
             ports += hub.ports or []
             children += hub.children
         root_hub = Device(instance=_linux_instance(f"{controller.name} root"), name="Root hub", port=0,
@@ -461,13 +465,25 @@ def _linux_controllers(read_ports: bool = True) -> list[Device]:
     return controllers
 
 
-def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str, str], read_ports: bool,
-                  depth: int = 0) -> Device:
+def _linux_names() -> dict[Path, str]:
+    """The name of each device but the root hubs. A read of a name waits for the lock of its device, so one stuck device
+    costs only its own name (unix-capture.md 4.3.1 step 10)."""
+    folders = [link.resolve() for link in (SYSFS / "bus" / "usb" / "devices").glob("[0-9]*") if ":" not in link.name]
+    found = read_each({folder: partial(_linux_name, folder) for folder in folders}, NAMES_LIMIT_S)
+    return {folder: name for folder, name in found.items() if name}
+
+
+def _linux_name(folder: Path) -> str | None:
+    return _read(folder / "product") or _read(folder / "manufacturer")
+
+
+def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str, str], names: dict[Path, str],
+                  read_ports: bool, depth: int = 0) -> Device:
     name = real.name
     root = name in offsets
     offset = offsets.get(name, 0)
     interfaces = [item for item in real.glob(f"{'[0-9]*' if root else name}:*") if item.is_dir()]
-    label = _read(real / "product") or _read(real / "manufacturer") or (
+    label = names.get(real) or (
         f"USB device {_read(real / 'idVendor') or '?'}:{_read(real / 'idProduct') or '?'}")
     # the detection needs no bandwidth, and it must stay short (`read_ports` False)
     limit_bps = port_limit(_link_rate(real)) if read_ports and depth == 1 else None
@@ -479,7 +495,7 @@ def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str
     prefix = f"{name[3:]}-" if root else f"{name}."
     below = {int(item.name[len(prefix):]): item for item in real.iterdir()
              if item.name.startswith(prefix) and item.name[len(prefix):].isdigit() and item.is_dir()}
-    children = [_linux_device(below[number], number + offset, offsets, home, read_ports, depth + 1)
+    children = [_linux_device(below[number], number + offset, offsets, home, names, read_ports, depth + 1)
                 for number in sorted(below)]
     ports = []
     superspeed_hub = _speed_code(real)[1]

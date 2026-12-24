@@ -69,7 +69,8 @@ const slotCalls: string[] = [];
 const rowEndCalls: string[] = [];
 const rowEndClicks: string[] = [];
 let virtualDevice = false;
-let detected: {camera_id: string; index: number; name: string; virtual: boolean; usb_link: string; supported_modes: unknown[]; usb_controller?: UsbController}[] = [];
+let detected: {camera_id: string; index: number; name: string; virtual: boolean; usb_link: string; supported_modes: unknown[]; usb_controller?: UsbController;
+    previous_camera_id?: string; previous_camera_reason?: string}[] = [];
 const rates: Record<string, TileRate> = {};
 const tileRate = (cameraId: string) => rates[cameraId] ?? null;
 let usbNodes: UsbNode[] | null = [];
@@ -222,6 +223,11 @@ const fakeHost = {
         const index = Number(cameraId.replace('cam', ''));
         detected = [...detected, {camera_id: cameraId, index, name: `Camera ${index}`, virtual: false, usb_link: 'USB 3', supported_modes: []}]
             .sort((a, b) => a.index - b.index);
+    },
+    /** T-UNX-238: from now on the fake server gives `from` the ID `to`, because an identical camera came. */
+    rename: (from: string, to: string) => {
+        detected = detected.map(c => c.camera_id === from
+            ? {...c, camera_id: to, previous_camera_id: from, previous_camera_reason: 'equal-camera'} : c);
     },
     pause: () => { dispatch(displayPauseToggled()); },
     /** One update of the tile of `cameraId` with a label and no image; gives the overlay that the tile drew. */

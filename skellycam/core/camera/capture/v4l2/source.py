@@ -22,7 +22,7 @@ from skellycam.core.camera.capture.corrupt import CorruptImages, ImageJoin, Part
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.modes import choose_mode, mode_fraction, rates_equal
 from skellycam.core.camera.capture.source import (
-    AUTO_FOCUS_IS_OFF, FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace,
+    AUTO_FOCUS_IS_OFF, FIRST_FRAME_TIMEOUT_S, CapturedFrame, CaptureFailure, CaptureRequest, CaptureWaitingPlace, OpenDevice,
     ControlRestore, ControlSetting, ControlState, ControlValue, FrameLog, OpenedMode, empty_diagnostics)
 from skellycam.core.camera.capture.v4l2 import abi, detect, errors
 from skellycam.core.camera.capture.v4l2.device import OPEN_FLAGS, POLLERR, POLLHUP, POLLIN, POLLNVAL, ioctl
@@ -175,19 +175,22 @@ class V4L2Source:
     def _open(self, request: CaptureRequest) -> OpenedMode:
         self._reset(request)
         system = self._system
+        device = request.device if request.device is not None else OpenDevice()
+        pins = {device.usb_unit: request.camera_id} if device.usb_unit else {}
 
         def find():  # step 1: from sysfs only. An open never opens the node of another camera: that call can wait
             # for the lock of a camera that starts, and it would touch a camera that the user must replug
             try:
-                found = detect.scan(system, probe=False)
+                found = detect.scan(system, probe=False, shared=device.shared, pins=pins, texts=device.texts)
             except ValueError as error:  # two cameras with one `camera_id` [W D13]
                 raise CaptureFailure("open", str(error)) from None
             except CaptureFailure as failure:
                 raise CaptureFailure("open", failure.reason) from None
             keep = [camera for camera in found.cameras if camera.camera_id == request.camera_id]
             if not keep:  # a capture node with an odd `index`: the scan with no open does not list it
-                keep = [camera for camera in [detect.find(system, request.camera_id)] if camera is not None]
-            if not keep:
+                keep = [camera for camera in [
+                    detect.find(system, request.camera_id, device.shared, pins, device.texts)] if camera is not None]
+            if not keep or device.opened and keep[0].usb_unit != device.usb_unit:  # an equal camera is not this one
                 raise CaptureFailure("open", "camera not found", code="not-found")
             streams = _streaming_interfaces(system, keep[0].usb_dir)
             parameters = {name: system.read_text(f"{system.sys_root}/module/uvcvideo/parameters/{name}")
@@ -196,6 +199,9 @@ class V4L2Source:
         self._scan, camera, self._streams, self._parameters = self._call(
             "open", "the device list", find, timing="t_enumerate_ms")
         self._camera = camera
+        device.usb_unit, device.opened = camera.usb_unit, True
+        if device.restore_text not in (None, camera.restore_text):
+            self._restore.disown()  # the detection knew this `camera_id` as another device (4.7)
         v = self._v = abi.build(system.abi())
 
         def open_node():  # step 2

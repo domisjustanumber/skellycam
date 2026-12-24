@@ -136,6 +136,7 @@
   "corruptQuestion": "The USB connection corrupted images from {{cameras}} in the last 10 seconds. SkellyCam does not save corrupt images. The recording has a black frame in place of each one.",
   "corruptQuestionHub_one": "{{cameras}} is connected through a USB hub. Plug it straight into the computer.",
   "corruptQuestionHub_other": "{{cameras}} are connected through a USB hub. Plug them straight into the computer.",
+  "identicalCameras": "Two identical cameras are connected, so SkellyCam now tells them apart by USB port. Calibrate again, and keep each camera in its port.",
   "recordAnyway": "Record anyway",
   "autoSetExposureAll": "Auto-set exposure (all cameras)",
   "frameRate": "Frame rate",
