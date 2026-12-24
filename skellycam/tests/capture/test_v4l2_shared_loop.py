@@ -9,6 +9,7 @@ import errno
 import re
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -509,6 +510,23 @@ def distances(rows, shown, late):
 
 
 WAIT = [None] * 12
+TAKES = 3
+
+
+def take_on_time(monkeypatch, tmp_path, make, faults, images):
+    """`rows_of_a_take` with a new factory of `make`. At 30 fps no image may be late. When the second camera, which has no
+    fault, lost an image after the first 10 rows, the machine was late: the take is not judged, and a new one comes, at
+    most `TAKES` in all. A take with no such loss is the last one, so a test judges it with no second chance."""
+    lost = []
+    for number in range(TAKES):
+        factory, folder = make(), tmp_path / str(number)
+        folder.mkdir()
+        rows, shown = rows_of_a_take(monkeypatch, folder, factory, faults, images)
+        lost.append(replaced_images(rows[1][10:]))
+        if factory.fps != 30 or lost[-1] == 0:
+            return rows, shown
+    pytest.fail(f"no take was judged: the camera with no fault lost {lost} images in {TAKES} takes. The machine was late "
+                f"each time, or the other camera delays it")
 
 
 @pytest.mark.alone  # Q1584: at 30 fps no image may be 33 ms late in real time
@@ -518,12 +536,61 @@ def test_t_unx_151_a_corrupt_image_is_one_missing_row(monkeypatch, tmp_path, fps
     """A split image, a cut one, two split ones, and a split and a cut one: six corrupt images, and the good rows of
     the two cameras keep their distance."""
     faults = ["split", *WAIT, "cut", *WAIT, "split", "split", *WAIT, "split", "cut"]
-    factory = FaultFactory(fps, (0, phase))
-    rows, shown = rows_of_a_take(monkeypatch, tmp_path, factory, (faults, ()), 75)
+    rows, shown = take_on_time(monkeypatch, tmp_path, lambda: FaultFactory(fps, (0, phase)), (faults, ()), 75)
     found, missing = distances(rows, shown, late=fps == 120), len(missing_rows(rows[0]))
     replaced = replaced_images(rows[0]) if fps == 120 else 0
     assert 6 - replaced <= missing <= 6 and not missing_rows(rows[1]), (missing, replaced, found)
     assert len(set(found)) == 1, found
+
+
+class LateFactory(FaultFactory):
+    """The loop of the second camera stands still for 50 ms one time, from 5 ms after an image came, when the faults of the
+    first camera begin. The next image then replaces the one that waits."""
+
+    late = True
+
+    def __call__(self, config):
+        source = super().__call__(config)
+        if config.camera_id == self.camera_ids[1]:
+            read, period = source.read_frame, self.period_ns(1)
+
+            def read_frame(timeout_s):
+                first = self.feeders.get(self.camera_ids[0])
+                if self.late and first is not None and getattr(first, "faults", None):
+                    self.late = False
+                    to_the_image = (round(self.phases[1] * period) - time.perf_counter_ns()) % period
+                    time.sleep(to_the_image / 1e9 + 0.055)
+                return read(timeout_s)
+            source.read_frame = read_frame
+        return source
+
+
+@pytest.mark.alone  # Q1584: as above
+def test_t_unx_151_a_take_with_a_late_machine_is_not_judged(monkeypatch, tmp_path):
+    factories = [FaultFactory(30, (0, 0.3)), LateFactory(30, (0, 0.3))]  # the late one is the first take
+    late = factories[1]
+    rows, shown = take_on_time(monkeypatch, tmp_path, factories.pop, (["split", *WAIT, "cut"], ()), 30)
+    assert not late.late and factories == [], "the late take was judged"
+    assert len(missing_rows(rows[0])) == 2 and len(set(distances(rows, shown, late=False))) == 1
+
+
+@pytest.mark.parametrize("lost, takes", [([0], 1), ([1, 0], 2), ([2, 1, 0], 3), ([1, 1, 1], None)])
+def test_t_unx_151_at_most_three_takes(monkeypatch, tmp_path, lost, takes):
+    """Pure. `lost`: the images that the camera with no fault lost in each take."""
+    made = []
+
+    def rows_of(monkeypatch, folder, factory, faults, images):
+        numbers = [*range(5), *range(7, 27)]  # a loss in the first 10 rows does not count
+        numbers[-1] += lost[len(made) - 1]
+        return [None, [SimpleNamespace(source_frame_number=number) for number in numbers]], len(made)
+    monkeypatch.setitem(globals(), "rows_of_a_take", rows_of)
+    arguments = (monkeypatch, tmp_path, lambda: made.append(1) or SimpleNamespace(fps=30), (), 0)
+    if takes is None:
+        with pytest.raises(pytest.fail.Exception, match=r"no take was judged: .* lost \[1, 1, 1\] images in 3 takes"):
+            take_on_time(*arguments)
+    else:
+        assert take_on_time(*arguments)[1] == takes
+    assert len(made) == (takes or 3)
 
 
 @pytest.mark.alone  # Q1584: as above
@@ -531,8 +598,7 @@ def test_t_unx_151_a_corrupt_image_is_one_missing_row(monkeypatch, tmp_path, fps
 def test_t_unx_151_a_split_image_of_a_camera_that_is_behind(monkeypatch, tmp_path, fps):
     """The driver dropped an image of the second camera, so the images of the first one wait. Then the first camera has a
     split image: its first piece can replace one good image that waits (strict at 30 fps)."""
-    factory = FaultFactory(fps, (0, 0.72))
-    rows, shown = rows_of_a_take(monkeypatch, tmp_path, factory, ([*WAIT, "split"], ["lost"]), 45)
+    rows, shown = take_on_time(monkeypatch, tmp_path, lambda: FaultFactory(fps, (0, 0.72)), ([*WAIT, "split"], ["lost"]), 45)
     found, lost = distances(rows, shown, late=fps == 120), replaced_images(rows[0])
     behind = found[0] - 1  # the second camera is one image further since its dropped image
     assert set(found) == {found[0], behind}, found
@@ -543,8 +609,8 @@ def test_t_unx_151_a_split_image_of_a_camera_that_is_behind(monkeypatch, tmp_pat
 @pytest.mark.parametrize("fps", [30, 120])
 def test_t_unx_151_an_image_that_the_driver_dropped(monkeypatch, tmp_path, fps):
     """The known behaviour with `nodrop=0`, not a wish: no row tells the dropped image, and the camera is one row further."""
-    factory = FaultFactory(fps, (0, 0.3))
-    found = distances(*rows_of_a_take(monkeypatch, tmp_path, factory, (["lost"], ()), 30), late=fps == 120)
+    take = take_on_time(monkeypatch, tmp_path, lambda: FaultFactory(fps, (0, 0.3)), (["lost"], ()), 30)
+    found = distances(*take, late=fps == 120)
     at = found.index(found[-1])
     assert found == [found[0]] * at + [found[0] + 1] * (len(found) - at) and 0 < at, found
 
