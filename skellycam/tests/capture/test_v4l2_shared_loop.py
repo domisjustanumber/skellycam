@@ -651,8 +651,9 @@ def test_t_rec_61_the_warning_and_the_count_of_a_camera_with_split_images(monkey
         time.sleep(1.5)
         summary = app.record_stop().json()[0]
         missing = missing_rows(take_rows(tmp_path, first))
-    assert summary["corrupt_images"] == [{"camera_id": first, "count": len(missing), "behind_hub": False},
-                                         {"camera_id": second, "count": 0, "behind_hub": False}]
+    assert summary["corrupt_images"] == [{"camera_id": first, "count": len(missing), "behind_hub": False,
+                                          "all_cameras": 0, "hub_cameras": 0},
+                                         {"camera_id": second, "count": 0, "behind_hub": False, "all_cameras": 0, "hub_cameras": 0}]
     assert 1 <= len(missing) <= 3 and all(None not in (row.source_frame_number, row.arrival_ns) for row in missing)
 
 
@@ -663,10 +664,11 @@ def test_t_unx_208_each_camera_gets_the_text_of_its_own_place(monkeypatch, tmp_p
     first, second = factory.camera_ids
     with v4l2_app(monkeypatch, factory) as app:
         monkeypatch.setattr(product("skellycam.core.camera.capture.camera_loop"), "usb_place",
-                            lambda path: UsbPlace(None, {"/dev/video0": 0, "/dev/video2": 1}[path]))
+                            lambda path: UsbPlace(None, *{"/dev/video0": (0, 0), "/dev/video2": (1, 1)}[path]))
         ready_app_steps(app)
-        for camera_id in (first, second):
-            factory.feeders[camera_id].faults = ["split", *WAIT, *WAIT, *WAIT, "split"]
+        # 6 images apart: at the same moment, both cameras would get the text of the computer (camera-requests.md 1.5)
+        factory.feeders[first].faults = ["split", *WAIT, *WAIT, *WAIT, "split"]
+        factory.feeders[second].faults = [*[None] * 6, "split", *WAIT, *WAIT, *WAIT, "split"]
         app.wait(lambda: app.status(first)["warnings"] and app.status(second)["warnings"], "the two warnings come")
         live = {camera_id: app.status(camera_id)["warnings"] for camera_id in (first, second)}
         started = app.record_start(tmp_path)

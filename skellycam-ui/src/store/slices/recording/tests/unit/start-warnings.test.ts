@@ -1,8 +1,8 @@
 // Run: node --experimental-strip-types --test src/store/slices/recording/tests/unit/start-warnings.test.ts
-// T-REQ-272 (specs/camera-requests.md 1.8d item 4): the warnings of the start answer.
+// T-REQ-272 and T-REQ-284 (specs/camera-requests.md 1.8d item 4): the warnings of the start answer.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordingAfterAppState, withCameraLabel } from '../../ended-take.ts';
+import { recordingAfterAppState, startWarningTexts, withCameraLabel } from '../../ended-take.ts';
 import { startWarningsOf } from '../../recording-types.ts';
 
 const cameras = [{ id: 'a1b2', index: 2, name: 'Logitech C922' }];
@@ -33,4 +33,13 @@ test('T-REQ-272: the warnings stay at a live state from before the start, and go
     assert.deepEqual(after('recording', 'none').startWarnings, []);
     const ended = { g: { recording_in_progress: false, take_state: 'ended_with_error', ended_take_summary: { take_error: 'x', camera_id: null, summary: null } } };
     assert.deepEqual(recordingAfterAppState({ takeStates: { g: { take_state: 'recording' } }, endedTake: null }, ended, () => null).startWarnings, []);
+});
+
+test('T-REQ-284: a text of several cameras comes one time, from its key, and with no camera label', () => {
+    const together = (id: string, cause?: string) => ({ kind: cause ? 'corrupt_images' : 'skipped_images', camera_ids: [id], text: 'for the log', ...(cause && { cause }) });
+    const startWarnings = startWarningsOf({ started: true, warnings: [
+        together('a1b2', 'computer'), auto, together('c3d4', 'computer'), together('c3d4', 'hub'), together('a1b2'), together('c3d4')] });
+    assert.deepEqual(startWarningTexts({ isRecording: true, startWarnings }, cameras, key => `[${key}]`),
+        ['[corruptComputer]', 'Camera 2 · Logitech C922: gain is on automatic and can change during the recording. Set it again in the camera settings.',
+         '[corruptAllOnHub]', '[skippedImages]']);
 });
