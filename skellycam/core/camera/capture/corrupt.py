@@ -25,7 +25,8 @@ class CorruptImages:
 
     def __init__(self):
         self.count = self.pieces = 0
-        self._good = self._odd = 0  # the good images, and the corrupt ones with no error flag, since the open
+        # since the open: the good images, and the corrupt ones with no error flag in any buffer
+        self._good = self._odd = 0
         self._recent = deque()  # (arrival, corrupt, the error flag of the driver) of each image
 
     def add_image(self, arrival_ns: int, corrupt: bool, flagged: bool) -> None:
@@ -38,7 +39,8 @@ class CorruptImages:
 
     def flag_last(self) -> None:
         """A later buffer of the last image has the error flag."""
-        arrival_ns, corrupt, _ = self._recent[-1]
+        arrival_ns, corrupt, flagged = self._recent[-1]
+        self._odd -= corrupt and not flagged
         self._recent[-1] = (arrival_ns, corrupt, True)
 
     def add_frame(self, arrival_ns: int, payload: bytes) -> None:

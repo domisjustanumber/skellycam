@@ -551,6 +551,27 @@ def test_t_unx_128_the_time_stamp_of_the_camera(rig):
     assert all(row[2] == (row[3] - 4 * MS) // 1000 * 1000 for row in data["frame_log"])
 
 
+def test_t_unx_168_a_camera_with_its_own_jpeg_form(rig):
+    """No image has an end mark, and the first one has the error flag and a random clock pair. The others feed the clock
+    model, because the camera has its own JPEG form (4.3.9 item 3). The flagged one does not."""
+    r = rig()
+    images = r.frames(62)
+    for image in images:
+        image.data = image.data[:-2]
+    images[1].flags |= abi.BUF_FLAG_ERROR  # `images[0]` is the first buffer of the start: the source drops it
+    images[1].meta_flags |= abi.BUF_FLAG_ERROR  # as the driver does for an image with the flag (4.3.9 item 2)
+    images[1].meta = meta_block(images[1].stamp_ns + 100_000, 0, 1, (123_456_789, 0)) * 2
+    r.open(first=images[:2])
+    frames = [r.first] + r.take(images[2:])
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"], data["clock_pairs_rejected"]) == ("camera", "fit", 0)
+    assert all(frame.corrupt for frame in frames) and frames[0].driver_error
+    first = next(index for index, frame in enumerate(frames) if frame.sample_ns != NO_SAMPLE_NS)
+    assert first == 32  # the first pair is that of image 1, and 31 periods of 33.3 ms are the first span of 1 s or more
+    for frame in frames[first:]:
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < MS, frame.source_frame_number
+
+
 def test_t_unx_128_the_wrap_of_the_camera_clock(rig):
     r = rig()
     r.open(first=r.frames(2, rate_hz=300e6))

@@ -133,10 +133,11 @@ def test_t_unx_166_each_form_before_the_first_fit(form):
 
 
 def test_t_unx_166_a_camera_with_its_own_jpeg_form_keeps_its_time():
-    """Each image has a start mark and no end mark, and no error flag: the images are not cut, the camera has its own
-    form. Its pairs feed the model as before. An image with the error flag still does not."""
+    """Each image but the first has a start mark and no end mark, and no error flag: the images are not cut, the camera
+    has its own form. Its pairs feed the model as before: one image that looks good does not end that. An image with
+    the error flag still does not feed it."""
     frames = frames_of(30, 20)
-    forms = dict.fromkeys(range(len(frames)), "s")
+    forms = dict.fromkeys(range(1, len(frames)), "s")
     plain, _ = run(frames, {})
     model, _ = run(frames, forms)
     assert (model.kind, model.pts_frames, model.pts_missing) == ("camera", plain.pts_frames, plain.pts_missing)
@@ -152,6 +153,17 @@ def test_t_unx_166_many_flagged_images_are_not_an_own_form():
     forms = {number: "se!" for number in range(1, 40) if number % 3} | {33: "sx", 36: "sx"}
     model, good = run(frames_of(30, 12), forms)
     check(model, good, forms, 30)
+
+
+def test_t_unx_166_the_flag_of_a_later_piece_is_a_flag_of_the_image():
+    """A split image whose later piece has the error flag is no sign of an own JPEG form, and it counts one time."""
+    join, rng = ImageJoin(), random.Random(1)
+    seen = []
+    for frame, form in zip(frames_of(30, 1), ("se", "s !x !x e", "s")):
+        for payload, _, flagged, arrival in buffers_of(form, frame, rng):
+            join.add(payload, arrival, flagged)
+        seen.append(join.images.own_form)
+    assert seen == [False, False, True]  # 1 good; then 0 with only a fault of the marks; then 1 of them
 
 
 def test_t_unx_166_a_full_metadata_buffer_of_a_good_image_feeds_the_model():
@@ -216,8 +228,14 @@ def test_t_unx_167_a_clock_that_jumps_starts_the_model_again(seconds):
     assert model.ready and model.rejected == 29
     add_all(model, pairs(1, first=329, jump=jump))
     assert not model.ready and model.rejected == 30
-    add_all(model, pairs(40, first=330, jump=jump))
-    assert model.ready and abs(error_ns(model, 369, jump=jump)) < MS
+    at = 330
+    while not model.ready:
+        add_all(model, pairs(1, first=at, jump=jump))
+        at += 1
+        assert at < 370
+    assert abs(error_ns(model, at, jump=jump)) < MS
+    add_all(model, pairs(1, first=at, jump=jump - round(5 * RATE)))  # the count in a row began again too
+    assert model.ready and model.rejected == 31
 
 
 def test_t_unx_167_early_and_late_pairs_count_together():
