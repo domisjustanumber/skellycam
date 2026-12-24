@@ -34,7 +34,8 @@ export const RecordingInfoPanel: React.FC<{
     const adjusting = useAppSelector((state) => anyAdjusting(state.connection.cameraGroups));
     const { t } = useTranslation();
     const { ask, question } = useCorruptImagesQuestion();
-    const startWarnings = startWarningTexts(recordingInfo, cameras);
+    const { t: ofCameras } = useTranslation('cameras');
+    const startWarnings = startWarningTexts(recordingInfo, cameras, ofCameras);
 
     const [createSubfolder, setCreateSubfolder] = useState<boolean>(false);
     const [useDelayStart, setUseDelayStart] = useState<boolean>(false);

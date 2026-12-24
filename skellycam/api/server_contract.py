@@ -31,7 +31,8 @@ CLOSED = ConfigDict(extra="forbid")
 type WarningKind = Literal[
     "add_light", "auto_control", "camera_hung", "camera_not_retried", "cameras_left_out", "control_change_failed",
     "control_changed_by_other", "control_value_clamped", "corrupt_images", "exposure_clamped", "exposure_search_failed",
-    "gain_search_failed", "mixed_rate", "no_manual_exposure", "ring_not_closed", "start_failure"]
+    "gain_search_failed", "mixed_rate", "no_manual_exposure", "ring_not_closed", "skipped_images",
+    "start_failure"]
 type TakeStateName = Literal["none", "recording", "ended_with_error"]
 
 
@@ -44,6 +45,7 @@ class GroupWarning(TypedDict):
     asked: NotRequired[int]  # `control_value_clamped`, `exposure_clamped`: the value of the request
     value: NotRequired[int]  # and the value that the camera got
     behind_hub: NotRequired[bool]  # `corrupt_images`: true for a camera behind a USB hub, else the key is absent
+    cause: NotRequired[Literal["computer", "hub"]]  # `corrupt_images`: all cameras, or all of one USB hub, at the same moment
     text: str
 
 
@@ -244,6 +246,8 @@ class CorruptImageCount(TypedDict):
     camera_id: str
     count: int | None
     behind_hub: bool
+    all_cameras: int
+    hub_cameras: int
 
 
 @with_config(CLOSED)
@@ -261,6 +265,7 @@ class StopRecordingResponse(TypedDict):
     frame_duration_stats: StatsSummary
     inter_camera_grab_range_ms_stats: StatsSummary
     corrupt_images: list[CorruptImageCount]
+    skipped_images: bool
 
 
 @with_config(CLOSED)

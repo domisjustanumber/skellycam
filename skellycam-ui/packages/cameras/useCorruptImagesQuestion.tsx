@@ -5,7 +5,7 @@ import { ButtonSm, Modal } from '@skellycam/style';
 import type { CamerasRoot } from './host-types.ts';
 import { useCamerasHost } from './host.tsx';
 import { selectCameras } from './store/cameras-selectors.ts';
-import { corruptCameraLabels } from './store/corrupt-images.ts';
+import { corruptCameraLabels, corruptCauseKeys } from './store/corrupt-images.ts';
 
 /**
  * The question before a recording with corrupt images (camera-requests.md 1.8d), for each record button of a host.
@@ -25,14 +25,14 @@ export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => voi
     const host = useCamerasHost();
     const store = useStore<CamerasRoot>();
     // the cameras at the press: the dialog stays as it is when the warning ends
-    const [asked, setAsked] = useState<{ cameras: string; behindHub: string[]; start: () => unknown; opener: Element | null } | null>(null);
+    const [asked, setAsked] = useState<{ causes: string[]; cameras: string; behindHub: string[]; start: () => unknown; opener: Element | null } | null>(null);
 
     const ask = (start: () => unknown): void => {
         const state = store.getState();
         const groups = host.live(state).cameraGroups, cameras = selectCameras(state);
-        const labels = corruptCameraLabels(groups, cameras);
-        if (labels.length === 0) start();
-        else setAsked({ cameras: labels.join(', '), behindHub: corruptCameraLabels(groups, cameras, true), start, opener: document.activeElement });
+        const causes = corruptCauseKeys(groups), labels = corruptCameraLabels(groups, cameras);
+        if (causes.length + labels.length === 0) start();
+        else setAsked({ causes, cameras: labels.join(', '), behindHub: corruptCameraLabels(groups, cameras, true), start, opener: document.activeElement });
     };
     const close = (): void => {
         if (asked?.opener instanceof HTMLElement) asked.opener.focus();
@@ -56,7 +56,8 @@ export function useCorruptImagesQuestion(): { ask: (start: () => unknown) => voi
                 <ButtonSm text={t('recordAnyway')} className="primary accent" onClick={() => { close(); asked.start(); }}/>
             </>}
         >
-            <p className="text sm text-gray">{t('corruptQuestion', { cameras: asked.cameras })}</p>
+            {asked.causes.map(key => <p key={key} className="text sm text-gray">{t(key)}</p>)}
+            {asked.cameras && <p className="text sm text-gray">{t('corruptQuestion', { cameras: asked.cameras })}</p>}
             {asked.behindHub.length > 0 && (
                 <p className="text sm text-gray">{t('corruptQuestionHub', { cameras: asked.behindHub.join(', '), count: asked.behindHub.length })}</p>
             )}

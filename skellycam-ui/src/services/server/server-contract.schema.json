@@ -900,12 +900,20 @@
         },
         "behind_hub": {
           "type": "boolean"
+        },
+        "all_cameras": {
+          "type": "integer"
+        },
+        "hub_cameras": {
+          "type": "integer"
         }
       },
       "required": [
         "camera_id",
         "count",
-        "behind_hub"
+        "behind_hub",
+        "all_cameras",
+        "hub_cameras"
       ],
       "title": "CorruptImageCount",
       "type": "object"
@@ -1199,6 +1207,13 @@
         "behind_hub": {
           "type": "boolean"
         },
+        "cause": {
+          "enum": [
+            "computer",
+            "hub"
+          ],
+          "type": "string"
+        },
         "text": {
           "type": "string"
         }
@@ -1469,6 +1484,9 @@
             "$ref": "#/$defs/CorruptImageCount"
           },
           "type": "array"
+        },
+        "skipped_images": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1482,7 +1500,8 @@
         "framerate_stats",
         "frame_duration_stats",
         "inter_camera_grab_range_ms_stats",
-        "corrupt_images"
+        "corrupt_images",
+        "skipped_images"
       ],
       "title": "StopRecordingResponse",
       "type": "object"
@@ -1743,6 +1762,7 @@
         "mixed_rate",
         "no_manual_exposure",
         "ring_not_closed",
+        "skipped_images",
         "start_failure"
       ],
       "type": "string"

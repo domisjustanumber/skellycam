@@ -20,6 +20,7 @@ interface WarningItem {
     value?: number;
     control?: string | null;
     behind_hub?: boolean;  // `corrupt_images`: the camera is behind a USB hub (1.5)
+    cause?: string;  // `corrupt_images`: "computer" or "hub", when several cameras have it at the same moment (1.5)
 }
 
 /** The status of one camera in the live state (CameraStatus.serialize() of the server, windows-capture.md 8.4). */

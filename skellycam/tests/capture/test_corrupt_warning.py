@@ -3,7 +3,7 @@ it stays, and the answer of a record start. The loop runs on a virtual clock, wi
 
 import pytest
 
-from skellycam.core.camera.capture.corrupt import CorruptImages
+from skellycam.core.camera.capture.corrupt import CorruptImages, CorruptText
 from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.corrupt_camera import corrupt_loop
@@ -124,7 +124,7 @@ def test_t_cap_351_a_new_open_clears_the_warning(monkeypatch):
     loop, source = warned_loop(monkeypatch)
     source.fault = lambda n: None
     loop._start_up()
-    assert shown(loop) == [OTHER] and not loop.corrupt_warned
+    assert shown(loop) == [OTHER] and loop.corrupt_shown is CorruptText.NONE
     run_until(loop, source, 200)
     assert shown(loop) == [OTHER]
 

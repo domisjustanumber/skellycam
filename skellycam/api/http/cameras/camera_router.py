@@ -152,6 +152,8 @@ class CorruptImageCount(BaseModel):
     camera_id: CameraIdString
     count: int | None  # null: the source of the camera cannot tell
     behind_hub: bool = False  # one USB hub or more is between the camera and the computer
+    all_cameras: int = 0  # of `count`, the images that all cameras have at the same moment (camera-requests.md 1.5)
+    hub_cameras: int = 0  # of `count`, the images that all cameras of its USB hub have at the same moment
 
 
 class StopRecordingResponse(BaseModel):
@@ -172,6 +174,8 @@ class StopRecordingResponse(BaseModel):
     inter_camera_grab_range_ms_stats: StatsSummary
     corrupt_images: list[CorruptImageCount] = Field(default_factory=list, description=(
         "For each camera, the corrupt images in the recording. Each one is a black frame"))
+    skipped_images: bool = Field(default=False, description=(
+        "All cameras skipped images at the same moment, two times or more in the recording"))
 
 
 @camera_router.post("/detect", summary="Detect available camera devices")

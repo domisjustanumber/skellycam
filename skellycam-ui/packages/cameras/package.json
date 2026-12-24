@@ -6,6 +6,7 @@
   "exports": {
     ".": "./index.ts",
     "./camera.css": "./camera.css",
+    "./corrupt-images": "./store/corrupt-images.ts",
     "./labels": "./store/camera-labels.ts",
     "./locales": "./locales.ts",
     "./locales/en-english.json": "./locales/en-english.json"
