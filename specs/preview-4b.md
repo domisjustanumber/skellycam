@@ -844,8 +844,8 @@ The rules come from [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-o
   technical reason and more advice. A short tile scrolls the box.
 - **The texts at the bottom.** `CameraTileText` draws them in the DOM, in JetBrains Mono, and reads its values four times a
   second with no React render. At the left: the lines of the host (`lines`), then the label `Cam <n> · <name>`, cut with
-  "…" when it does not fit. At the right: `<n> dropped` when frames were dropped, then `<rate> fps`, or `-- fps` with no
-  rate.
+  "…" when it does not fit. At the right: `<n> dropped` when frames were dropped (in SkellyCam only during
+  a recording, [4a 6.4]), then `<rate> fps`, or `-- fps` with no rate.
 - **Orange.** The rate is orange only while the server says that the camera is slow (`rate_warning`, [4a 6.4]). The
   dropped count is orange. A slow camera makes the app drop frames of the other cameras. Those cameras then have an
   orange dropped count and a normal rate, so the slow camera is clear.
@@ -1414,6 +1414,12 @@ order [Q5, Q7].
 
 **T-PRV-85** (unit). `FramerateStore.tileRate` and the skipped frames of each camera (5.8). The same file.
 
+**T-PRV-90** (unit). The dropped count of a tile only during a recording ([4a 6.4]).
+
+- File: `skellycam-ui/src/store/slices/connection/tests/unit/tile-rate.test.ts`.
+- Pass: no count in the preview, after the stop, with no live state and for a recording of another group; the count during
+  a recording; the rate and `slow` do not change.
+
 **T-PRV-86** (unit). The tile option `mono` ([player 8.4]): the canvas font is JetBrains Mono with it, and Inter without it.
 
 **T-PRV-79** (unit). The start box (5.6) [ADR-4XKF](../decisions/entries/4XKF-decisions-of-the-user-on-the-live-test-findings-q1705-to-q1707.md).
@@ -1687,9 +1693,10 @@ The next two component tests are in the same file. Each one tests a later reques
 **T-PRV-87** (component). The texts of a live tile (5.11).
 
 - File: `skellycam-ui/packages/cameras/tests/browser/` or the preview page of the app, as T-PRV-43.
-- Steps: `framerate_update` with a normal camera, a slow camera and a camera with dropped frames.
-- Pass: the camera is at the left and the rate at the right, with the dropped frames above it; only the slow rate and the
-  dropped count are orange.
+- Steps: `framerate_update` with a normal camera, a slow camera and a camera with dropped frames; then a live state with a
+  recording, and one without it.
+- Pass: the camera is at the left and the rate at the right, with the dropped frames above it only during the recording;
+  only the slow rate and the dropped count are orange.
 
 **T-PRV-88** (component). The frame rate viewer scrolls inside its box (5.8).
 
@@ -1732,7 +1739,7 @@ the rotation of the tile, and T-PRV-36 tests that the rotation reaches the tile.
 | ID | Windows | Linux | macOS |
 |---|---|---|---|
 | T-PRV-25 to T-PRV-31, T-PRV-74, T-PRV-75 | runs | runs | runs |
-| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-71, T-PRV-72, T-PRV-76, T-PRV-77, T-PRV-79, T-PRV-84 to T-PRV-86 | runs | runs | runs |
+| T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-71, T-PRV-72, T-PRV-76, T-PRV-77, T-PRV-79, T-PRV-84 to T-PRV-86, T-PRV-90 | runs | runs | runs |
 | T-PRV-43, T-PRV-44, T-PRV-47, T-PRV-48, T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62, T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78, T-PRV-80, T-PRV-87, T-PRV-88 | runs | runs, under `xvfb-run` | runs |
 | T-PRV-49 | runs | not run: no one has verified that a hidden window under `xvfb-run` stops `requestAnimationFrame` [NV] [Q885] | not run: the same for the macOS runner [NV] |
 | T-PRV-51, T-PRV-52 | runs (test machine, by hand) | owed | owed |
@@ -1789,9 +1796,9 @@ The test writer checks each name and path on `dom/integration` first [S].
 - Python: T-PRV-25 (tool), T-PRV-26 to T-PRV-28 (ws), T-PRV-29 (capture-fake), T-PRV-30 (search),
   T-PRV-31 (doc), T-PRV-74 (tool), T-PRV-75 (unit): 9.
 - UI: T-PRV-32 to T-PRV-42, T-PRV-53, T-PRV-56 to T-PRV-58, T-PRV-63, T-PRV-65, T-PRV-71, T-PRV-72,
-  T-PRV-76, T-PRV-77, T-PRV-79 and T-PRV-84 to T-PRV-86 (unit): 25. T-PRV-43, T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62,
+  T-PRV-76, T-PRV-77, T-PRV-79, T-PRV-84 to T-PRV-86 and T-PRV-90 (unit): 26. T-PRV-43, T-PRV-44, T-PRV-47 to T-PRV-50, T-PRV-55, T-PRV-59 to T-PRV-62,
   T-PRV-64, T-PRV-67, T-PRV-73, T-PRV-78, T-PRV-80, T-PRV-87 and T-PRV-88 (component): 18.
-- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 50. T-PRV-45 and T-PRV-46 are cut.
+- Benchmarks: T-PRV-51 and T-PRV-52: 2. Total: 51. T-PRV-45 and T-PRV-46 are cut.
 - Changed tests of the player: T-PLAY-35, T-PLAY-37, T-PLAY-44 (7.6). Changed test of the demo
   commits: `camera-labels.test.ts` (7.6).
 - The npm script `test:player:unit` adds the globs

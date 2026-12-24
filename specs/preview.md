@@ -481,6 +481,11 @@ camera for a display. The relay uses it, and a host with its own websocket, for 
 - `dropped_count` is the number of frames that came and that the app did not keep: in the window, or in a take since its
   first frame (`take_replaced_count`). A slow disk also shows in it, because a full recorder queue holds the capture loop.
   A frame that is lost before the app, for example on USB, shows as a lower rate.
+- The tile of SkellyCam shows `dropped_count` only while a recording runs (Q113,
+  [ADR-GS04](../decisions/entries/GS04-the-dropped-count-of-a-tile-only-in-a-recording.md)): the group of the camera has
+  `recording_in_progress` in the live state, whoever started the recording. In the preview, the count of the window comes
+  and goes. The rate and its orange colour show at all times. `tileRateOf` of
+  `skellycam-ui/src/store/slices/connection/tile-rate.ts` gives this rule to the tile. Another host decides for itself.
 - `rate_warning` is true when the rate is more than 3 % below the rate of the opened mode (`is_slow`, the limit of the
   rate check). It needs 1 s of frames [ADR-793T](../decisions/entries/793T-choices-of-the-live-view-work.md). It comes only for a camera in `ready` or `too_slow`. The frames of an opening
   and of a search do not count.
