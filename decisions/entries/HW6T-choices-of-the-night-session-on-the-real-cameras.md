@@ -7,9 +7,16 @@
 1. **Six steps, T-UNX-170** ([6.3](../../specs/unix-capture.md#63-linux-fake-tests-step-7a)), each one command, with no person at
    the computer. The user approved the six tests and the full load (2026-12-23). The docstring of `test_v4l2_night.py` gives the
    steps.
-2. **"Each camera that starts"**: the run starts all cameras. A camera that the USB bus refuses stays out. Each other camera
-   gets one more start. Then the recording has the cameras that are `ready`, because a recording needs that.
-3. **A stop ends the night, a problem does not.** The stop rule is that of T-UNX-142.
+2. **"Each camera that starts"**: the run starts all cameras, and the recording has the cameras that are `ready`.
+   - A camera that the USB bus refuses (`ENOSPC`) stays out of the step.
+   - A camera with a wrong rate, or that is not `ready`, gets one more start in the step.
+   - A camera that is `failed` with another code is out for the rest of the night. No later start or step opens it: the results
+     file holds its port. A step that needs it does not start.
+3. **A stop ends the night, a problem does not.** The stop rule is that of T-UNX-142, with these changes:
+   - The failure of item 2 is a problem when the camera gave the result of its close, its controls are back and no USB
+     reservation stays. The codes of a hang, of a close by force and `previous-process-alive` are still a stop.
+   - A record request that fails and a USB stick that does not answer end only the step. The cameras close with all checks.
+   - An error of the checks of the files is a problem: it comes after the last close.
 4. **Room on the disk**: 5 MB/s for each camera, and 25 GB stay free. No step deletes a file.
 5. **The time of the camera** (N2) is compared with a straight line of the driver time over the PTS. The constant difference of
    the two is reported, and an error of more than 2 ms from it is a problem.
@@ -27,7 +34,8 @@
 
    With only the steps that had few corrupt images, 40 blocks see a half in 65 % and a third in 96 %.
 8. **The load** (N6) is one busy process for each processor. It ends with the step, when the parent ends, and when the
-   processor is at 97 C for 20 s. A temperature that cannot be read counts as hot.
+   processor is at 97 C, or another thermal zone is within 5 C of its critical trip, for 20 s. A temperature of the processor that
+   cannot be read counts as hot.
 
 ## Reason
 

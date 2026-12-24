@@ -381,6 +381,7 @@ def closed_at_the_end(app, files):
     """Give the app; at each end, also at a failure, Ctrl-C or SIGTERM, close it and leave no child process. Raises
     `Stopped` when a child still runs."""
     def stop(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # `timeout` and `uv` can each send one: a second must not cut the close
         raise KeyboardInterrupt("SIGTERM")
 
     old = signal.signal(signal.SIGTERM, stop) if threading.current_thread() is threading.main_thread() else None

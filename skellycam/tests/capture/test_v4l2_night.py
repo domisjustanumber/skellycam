@@ -26,12 +26,18 @@ and no step deletes a file. A step does not start when less than 25 GB would sta
 
 - The Razer Kiyo Pro, the generic camera and each unknown camera stay closed. `SKELLYCAM_HARDWARE_HOLD` holds more cameras.
 - A camera that the USB bus refuses stays out of the recording, and the others go on. The results name it.
+- A camera that fails in another way (for example no first frame) is out for the rest of the night: no later step of this
+  results file opens it, and a step that needs it does not start. The others go on.
 - After a stop (a dead camera, a kept USB reservation, a control that is not back) no later step starts. The docstring of
   `test_v4l2_hub.py` tells how a person clears it. A step with only problems does not stop the night.
+- SIGTERM to the pytest process ends the recording, closes the cameras and sets the controls back, as Ctrl-C. A second one does
+  nothing. Give it 60 s before a SIGKILL: after a SIGKILL no later step starts.
 - N5 needs the stick mounted read-only. It opens the largest file for reading only, and no text has its name.
-- N6 ends the load after a failure too, and when the processor is at 97 C for 20 s.
+- N6 ends the load after a failure too, and when the processor is at 97 C, or another thermal zone is within 5 C of its critical
+  trip, for 20 s.
 """
 
+import errno
 import json
 import os
 import signal
@@ -46,18 +52,20 @@ import pytest
 
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.v4l2 import detect
+from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.tests.capture import capture_hardware, hub_run, night_run
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.hub_corrupt_run import MAIN, paths_of_step
 from skellycam.tests.capture.hub_run import EndedByPerson, Files, Refused, Stopped
-from skellycam.tests.capture.night_run import SECOND, STEPS, TEST, Load, Stick
+from skellycam.tests.capture.night_run import SECOND, STEPS, TEST, Load, StepEnds, Stick
 from skellycam.tests.capture.test_v4l2_hub import (
     AR0234, C922, DCXIN, GENERIC, KIYO, OTHER, OV9281, kinds, own_children)  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptHub, StepFactory, read, some
 from skellycam.tests.capture.test_v4l2_shared_loop import v4l2_app
 from skellycam.tests.take_recorder.sidecar_check import Row
 
+COOL = partial(Load, count=1, temperature=lambda: 50.0, zones=lambda: [])
 ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="the night runs on Linux")
 
 
@@ -86,7 +94,7 @@ def run_on_the_cameras(monkeypatch, files, step):
         found, facts = night_run.check_step(system, files.results, step, held)
         if STEPS[step].blocks:
             stick = Stick(night_run.stick_on(found.hub))
-    except (Refused, Stopped) as reason:
+    except (Refused, StepEnds) as reason:
         files.record(part=step, kind="refused", reason=str(reason))
         pytest.fail(f"the step does not start, and it opened no camera: {reason}")
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
@@ -291,7 +299,7 @@ def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="t
                 on_run(run)
         problems = night_run.run_step(app, factory.hub, found, facts, files, step, on_run=started, kernel=lambda since: [], **{
             **dict(seconds=3.0, look_s=1.0, settle_s=0.5, sample_s=0.5, gap_s=0.0, limit_s=20.0, free_s=0.5, **MUCH,
-                   load=partial(Load, count=1, temperature=lambda: 50.0)), **options})
+                   load=COOL), **options})
     assert not any(node.streaming for node in factory.hub.nodes.values()) and factory.hub.handles == {}, "a node is open"
     assert {rate for _, rate in factory.rates} <= {30.0} and not {"4-3", "3-6"} & {port for port, _ in factory.rates}
     return problems, read(results), factory
@@ -353,7 +361,7 @@ def test_t_unx_173_ctrl_c_in_a_recording_ends_all_of_it(monkeypatch, tmp_path):
     loads = []
 
     def load(files):
-        loads.append(Load(files, count=1, temperature=lambda: 50.0))
+        loads.append(COOL(files))
         return loads[-1]
 
     def press(run):
@@ -375,10 +383,11 @@ def test_t_unx_173_ctrl_c_in_a_recording_ends_all_of_it(monkeypatch, tmp_path):
 
 @ON_LINUX
 @pytest.mark.capture_timing
-def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path):
-    """The answer of the stop, the memory and the free disk space."""
+@pytest.mark.parametrize("step", ["N3", "N4"])
+def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path, step):
+    """The answer of the stop, the memory (only N4 has a limit) and the free disk space."""
     def wrong(run):
-        stop, free, used = run.app.record_stop, [112e9] * 2, [100.0]
+        stop, free, used = run.app.record_stop, [112e9] * 6, [100.0]
 
         def changed():
             answer = stop()
@@ -389,10 +398,11 @@ def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path):
         run.free = lambda folder: free.pop() if free else 1e9
         monkeypatch.setattr(night_run, "memory_mb", lambda names, skip=(): dict(main=used.append(used[-1] + 300) or used[-1]))
         run.sample_s = 0.0
-    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N3", on_run=wrong, seconds=30.0)
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, step, on_run=wrong, seconds=30.0)
     assert any("less than 25 GB are free" in text for text in problems), problems
     assert any("the count of the stop answer" in text for text in problems), problems
-    assert kinds(lines, "take")[0]["seconds"] < 10
+    assert kinds(lines, "take")[0]["seconds"] < 10 and kinds(lines, "take")[0]["memory"]["more_mb"] > 100
+    assert any("more memory" in text for text in problems) is (step == "N4"), problems
 
 
 @ON_LINUX
@@ -412,7 +422,7 @@ def test_t_unx_173_a_camera_that_stalls_ends_the_recording_and_the_night(monkeyp
         monkeypatch.setattr(run.app, "record_start", started)
 
     def load(files):
-        loads.append(Load(files, count=1, temperature=lambda: 50.0))
+        loads.append(COOL(files))
         return loads[-1]
     with pytest.raises(Stopped, match="is dead: stalled"):
         dry_night(monkeypatch, tmp_path, "N6", factory, on_run=stall, seconds=30.0, load=load)
@@ -422,6 +432,187 @@ def test_t_unx_173_a_camera_that_stalls_ends_the_recording_and_the_night(monkeyp
     assert "record: the stop gave" in paths_of_step(tmp_path / "r.jsonl", "N6")[0].read_text()
     with pytest.raises(Refused, match="part N6 stopped"):
         checked(tmp_path, "N1")
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("step", ["N3", "N5"])
+def test_t_unx_173_an_error_of_the_checks_is_a_problem_and_no_stop(monkeypatch, tmp_path, step):
+    def broken(*_, **__):
+        raise KeyError("rows of the file")
+    monkeypatch.setattr(night_run, "check_camera", broken)
+    monkeypatch.setattr("skellycam.tests.capture.hub_corrupt_run.lines_of", broken)
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, step, blocks=1, stick=NoStick())
+    assert problems == ["the checks failed: KeyError: 'rows of the file'"], problems
+    assert not kinds(lines, "stopped") and kinds(lines, "end")[0]["problems"] == problems and checked(tmp_path, "N4")
+
+
+def failing(call, number, port="4-1.4", times=99):
+    """(the factory, `on_run`) of a camera whose `call` fails. It starts after the detection. "no frames": no call fails."""
+    factory = StepFactory(PORTS, {})
+    camera = next(camera for camera in factory.hub.cameras if camera.port == port)
+
+    def on_run(run):
+        make = factory.__call__
+
+        def paused(config):
+            source = make(config)
+            if config.camera_id == factory.camera_ids[factory.hub.cameras.index(camera)]:
+                factory.feeders[config.camera_id].paused.set()
+            return source
+        if call == "no frames":
+            run.factory = paused
+        else:
+            detected = run.detect
+            run.detect = lambda: (detected(), factory.hub.fail(call, number, camera, times=times))
+    return factory, on_run
+
+
+KINDS = [("STREAMON", errno.EIO, "usb-bandwidth"), ("STREAMON", errno.ENOMEM, "usb-bandwidth"), ("S_FMT", errno.EIO, "open-failed"),
+         ("no frames", 0, "first-frame-timeout")]
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("call, number, code", KINDS)
+def test_t_unx_173_a_camera_that_fails_is_out_for_the_night(monkeypatch, tmp_path, call, number, code):
+    factory, on_run = failing(call, number)
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", factory, on_run=on_run)
+    out, = kinds(lines, "out for the night")
+    assert (out["camera"], out["port"], out["code"]) == (MAIN, "4-1.4", code), out
+    assert [port for port, _ in factory.rates].count("4-1.4") == 1, "the camera opened again"
+    assert len(problems) == 1 and f"{MAIN} is out for the night: {code}" in problems[0], problems
+    assert MAIN not in kinds(lines, "take")[0]["cameras"] and len(kinds(lines, "take")[0]["cameras"]) == 5
+    found, facts = checked(tmp_path, "N4")  # the later steps
+    assert "4-1.4" not in found.allowed and len(found.cameras) == 5, found.allowed
+    assert f"{MAIN} is out for the night: {code} in step N1" == facts["closed_cameras"]["4-1.4"]
+    for step in ("N2", "N5"):
+        with pytest.raises(Refused, match=f"step {step} needs {MAIN}.*out for the night"):
+            checked(tmp_path, step)
+    assert checked(tmp_path, "N3")
+    Files(tmp_path / "r.jsonl", test=TEST).record(kind="cleared")
+    assert len(checked(tmp_path, "N4")[0].cameras) == 6
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("step", ["N2", "N3", "N5", "N6"])
+def test_t_unx_173_a_step_ends_when_its_camera_is_out(monkeypatch, tmp_path, step):
+    port = "3-1.2" if step == "N3" else "4-1.4"
+    factory, on_run = failing("STREAMON", errno.EIO, port)
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, step, factory, on_run=on_run, blocks=2 if step == "N5" else None, stick=NoStick())
+    assert [opened for opened, _ in factory.rates].count(port) == 1 and not kinds(lines, "stopped"), factory.rates
+    if step == "N6":
+        assert len(kinds(lines, "take")[0]["cameras"]) == 5 and len(kinds(lines, "request")) == 6 and len(problems) == 1, problems
+    else:
+        assert not kinds(lines, "take") and any(f"step {step} ended: it " in text for text in problems), problems
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("break_it, text", [
+    ("the restore", "the restore of the controls of main-AR0234 failed"), ("no restore", "gave no result of the restore"),
+    ("no close", "gave no result of its close"), ("the reservation", "main-AR0234 has the alternate setting"),
+    ("cut", "the close ended a camera by force"), ("wedge", "is failed: hung"), ("alive", "is failed: previous-process-alive")])
+def test_t_unx_173_a_camera_that_fails_and_is_not_well_closed_is_a_stop(monkeypatch, tmp_path, break_it, text):
+    factory, on_run = failing("STREAMON", errno.EIO)
+
+    def broken(run):
+        on_run(run)
+        real, status = CameraGroup.diagnostics, run.app.status
+        ours = run.by_label[MAIN].camera_id
+        changes = {"the restore": dict(restore_ok=False), "no restore": dict(restore_ok=None, gain_before_auto=1),
+                   "no close": dict(t_close_ms=None)}.get(break_it, {})
+        monkeypatch.setattr(CameraGroup, "diagnostics", lambda group, camera_id: {
+            **real(group, camera_id), **(changes if camera_id == ours and real(group, camera_id) else {})})
+        if break_it == "the reservation":
+            read_text, path = factory.hub.read_text, run.by_label[MAIN].alt_path
+            monkeypatch.setattr(factory.hub, "read_text", lambda name: "8" if name == path and factory.rates else read_text(name))
+        elif break_it == "cut":
+            memory = dict(code="camera-close-cut")
+            monkeypatch.setattr(run, "_memory", lambda: {MAIN: (0, memory)})
+        elif break_it in ("wedge", "alive"):
+            code = dict(wedge="hung", alive="previous-process-alive")[break_it]
+            monkeypatch.setattr(run.app, "status", lambda camera_id: {**status(camera_id), **(
+                dict(failure=dict(code=code, reason="x")) if status(camera_id).get("failure") else {})})
+    with pytest.raises(Stopped, match=text):
+        dry_night(monkeypatch, tmp_path, "N1", factory, on_run=broken)
+    assert [port for port, _ in factory.rates].count("4-1.4") == 1
+    with pytest.raises(Refused, match="part N1 stopped"):
+        checked(tmp_path, "N3")
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("which", ["record_start", "record_stop"])
+def test_t_unx_173_a_record_request_that_fails_ends_only_the_step(monkeypatch, tmp_path, which):
+    def refuse(run):
+        real = getattr(run.app, which)
+        monkeypatch.setattr(run.app, which, lambda *args: (real(*args) if which == "record_stop" else None,
+                                                           SimpleNamespace(status_code=500, text="no"))[1])
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N3", on_run=refuse)
+    assert problems == [f"step N3 ended: the record {which[7:]} gave 500: no"] and not kinds(lines, "stopped"), problems
+    assert all(one["restore_ok"] for one in kinds(lines, "close")[-1]["cameras"].values()) and checked(tmp_path, "N4")
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+def test_t_unx_173_sigterm_two_times_in_a_recording(monkeypatch, tmp_path, own_children):  # noqa: F811
+    """With a real camera process: the second signal comes in the close after the first one."""
+    def press(run):
+        start, close = run.app.record_start, run._close
+
+        def started(folder):
+            threading.Timer(1.0, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
+            monkeypatch.setattr(run, "_close", lambda: (signal.raise_signal(signal.SIGTERM), close()))
+            return start(folder)
+        monkeypatch.setattr(run.app, "record_start", started)
+    with pytest.raises(EndedByPerson):
+        dry_night(monkeypatch, tmp_path, "N3", on_run=press, seconds=30.0, workers="process")
+    lines = read(tmp_path / "r.jsonl")
+    closed = kinds(lines, "close")[-1]["cameras"]["C922"]
+    assert closed["restore_ok"] and closed["usb_alt_left"] == 0 and not kinds(lines, "stopped"), lines
+    manifest = json.loads(next(tmp_path.glob("N3-*/take/recording_manifest.json")).read_text())
+    assert manifest["state"] == "finished" and checked(tmp_path, "N1")
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+def test_t_unx_173_a_signal_in_the_checks_of_the_files_is_no_stop(monkeypatch, tmp_path):
+    monkeypatch.setattr(night_run, "check_camera", lambda *_, **__: signal.raise_signal(signal.SIGTERM))
+    with pytest.raises(EndedByPerson):
+        dry_night(monkeypatch, tmp_path, "N3")
+    assert not kinds(read(tmp_path / "r.jsonl"), "stopped") and checked(tmp_path, "N4")
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+def test_t_unx_173_a_stick_that_hangs_ends_only_n5(monkeypatch, tmp_path):
+    """The reader is a real process that a signal stops: it gives no answer, as a read that hangs."""
+    mount = tmp_path / "stick"
+    mount.mkdir()
+    (mount / "large").write_bytes(b"x" * (2 << 20))
+    stick = Stick(str(mount), answer_s=1.0)
+
+    def hang(run):
+        arm = run._arm
+        monkeypatch.setattr(run, "_arm", lambda *args: (os.kill(stick.process.pid, signal.SIGSTOP), arm(*args)))
+    try:
+        problems, lines, factory = dry_night(monkeypatch, tmp_path, "N5", on_run=hang, blocks=2, stick=stick)
+    finally:
+        stick.close()
+    assert problems == ["step N5 ended: the reader of the USB stick does not answer"] and len(factory.rates) == 1, problems
+    assert all(one["restore_ok"] for one in kinds(lines, "close")[0]["cameras"].values()) and checked(tmp_path, "N6")
+    with pytest.raises(StepEnds, match="the reader of the USB stick ended"):
+        stick.set(0)
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+def test_t_unx_173_no_camera_time_near_the_corrupt_images_is_a_problem(monkeypatch, tmp_path):
+    monkeypatch.setattr(night_run, "camera_time_errors", lambda *_: dict(images=0))
+    problems, _, _ = dry_night(monkeypatch, tmp_path, "N2")
+    assert problems == [f"{MAIN} had corrupt images, but too few good images near them to check its camera time"], problems
 
 
 @ON_LINUX
@@ -462,15 +653,39 @@ def test_t_unx_174_the_load_stops_when_the_processor_is_hot(tmp_path):
         def temperature(heat=heat, reads=reads):
             reads.append(1)
             return heat[len(reads) % len(heat)]
-        with Load(files, temperature, count=2, hot_s=0.5, period_s=0.05) as load:
+        with Load(files, temperature, count=2, hot_s=0.5, period_s=0.05, zones=lambda: []) as load:
             assert all(process.poll() is None for process in load.processes)
             end = time.monotonic() + (20 if stops else 1.5)
             while not load.too_hot and time.monotonic() < end:
                 time.sleep(0.02)
-            assert load.too_hot is stops, heat
+            assert bool(load.too_hot) is stops, heat
             assert all((process.poll() is None) is not stops for process in load.processes), heat
         assert all(process.poll() is not None for process in load.processes)
     assert files.log_path.read_text().count("load: stopped, because") == 2
+
+
+def test_t_unx_174_a_board_sensor_near_its_critical_trip_ends_the_load(tmp_path):
+    for number, (name, now, trips) in enumerate((
+            ("x86_pkg_temp", 70000, {}), ("SEN2", 89000, dict(critical=95000)), ("TSKN", 90050, dict(passive=60000, critical=95050)),
+            ("bad", 50000, dict(critical=-274000)), ("wifi", None, dict(critical=100000)))):
+        zone = tmp_path / f"thermal_zone{number}"
+        zone.mkdir()
+        (zone / "type").write_text(f"{name}\n")
+        if now is not None:
+            (zone / "temp").write_text(f"{now}\n")
+        for index, (kind, limit) in enumerate(trips.items()):
+            (zone / f"trip_point_{index}_type").write_text(f"{kind}\n")
+            (zone / f"trip_point_{index}_temp").write_text(f"{limit}\n")
+    text = "the zone TSKN at 90.05 C (critical at 95.05 C)"
+    assert night_run.zones_near_a_trip(str(tmp_path)) == [text]
+    files = Files(tmp_path / "r.jsonl", test=TEST)
+    with Load(files, lambda: 70.0, count=1, hot_s=0.2, period_s=0.05,
+              zones=partial(night_run.zones_near_a_trip, str(tmp_path))) as load:
+        end = time.monotonic() + 20
+        while not load.too_hot and time.monotonic() < end:
+            time.sleep(0.02)
+        assert load.too_hot == text and load.processes[0].poll() is not None
+    assert text in files.log_path.read_text()
 
 
 def test_t_unx_174_the_load_ends_after_an_error(tmp_path):
@@ -509,5 +724,5 @@ def test_t_unx_175_the_stick_is_only_read(tmp_path):
     assert stick.process.poll() is not None
     with pytest.raises(Refused, match="no file of 1 MB"):
         Stick(str(tmp_path / "none"))
-    with pytest.raises(Stopped, match="does not answer"):
+    with pytest.raises(StepEnds, match="does not answer"):
         stick._answer()

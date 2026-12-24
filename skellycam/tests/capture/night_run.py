@@ -30,13 +30,15 @@ from functools import partial
 from itertools import permutations
 from pathlib import Path
 
+from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.core.camera.capture.v4l2.clock import _signed
 from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, held_by_name, port_and_id
 from skellycam.tests.capture.hub_corrupt_run import (
     MAIN, CorruptRun, lines_of, merged, name_of, paths_of_step, recorded_source)
 from skellycam.tests.capture.hub_run import (
-    RATE, HubCamera, HubSet, Stopped, _alt_paths, _hubs_of, _reserved_mbit_s, refuse_after_a_stop, refuse_when_in_use, run_part)
+    RATE, EndedByPerson, HubCamera, HubSet, Stopped, _alt_paths, _hubs_of, _reserved_mbit_s, refuse_after_a_stop,
+    refuse_when_in_use, run_part)
 from skellycam.tests.take_recorder import sidecar_check
 
 TEST = "T-UNX-170"
@@ -49,6 +51,7 @@ WINDOW_NS = 200_000_000  # recorder.md 7.8: a `sample_ns` is at most this long b
 TIME_LIMIT_MS = 2.0  # of a camera time near a corrupt image
 MEMORY_LIMIT_MB = 100.0
 HOT_C, HOT_S = 97.0, 20.0
+NEAR_A_TRIP_C = 5.0  # another thermal zone this near its critical trip is hot too: there the computer turns itself off
 ARMS = {"alone": 0, "small reads": 4096, "large reads": 65536}  # bytes of one read of the stick each `READ_EACH_S`
 READ_EACH_S = 0.002
 
@@ -62,6 +65,7 @@ class Step:
     no_meta: bool = False
     formats: bool = False  # the checks of skellyspecs read each file as a whole: only for a short recording
     load: bool = False
+    memory: bool = False  # the rule of `MEMORY_LIMIT_MB`: a short recording says nothing about it
     blocks: int = 0  # of N5: one start of each arm
 
 
@@ -69,16 +73,33 @@ STEPS = {
     "N1": Step("a recording of 30 s with each camera that starts", "all", 30.0, formats=True),
     "N2": Step("a recording of 5 min with the two AR0234, one of them on the hub", f"{MAIN} {SECOND}", 300.0, buffers=True),
     "N3": Step("a recording of 30 s of the C922 with no metadata node", "C922", 30.0, no_meta=True, formats=True),
-    "N4": Step("a recording of 30 min with each camera that starts", "all", 1800.0),
+    "N4": Step("a recording of 30 min with each camera that starts", "all", 1800.0, memory=True),
     "N5": Step("120 short starts of the AR0234 on the hub, with and without reads of the USB stick", MAIN, blocks=40),
     "N6": Step("5 starts and a recording of 5 min with the processor fully loaded", "all", 300.0, load=True)}
 LOOK_S, STICK_LIMIT_S = 10.0, 42 * 60.0
 
 
+class StepEnds(Exception):
+    """The step cannot go on, and no camera needs help: a problem. The cameras close as always, and the next step can start."""
+
+
 # ----- before the first open: sysfs only -----
 
-def set_of_night(system, step: str, held_names=()) -> tuple[HubSet, dict]:
-    """(the cameras that the step opens, {port: why a camera stays closed}). Raises `Refused`. It opens no node."""
+def out_of_the_night(results: Path) -> dict:
+    """{port: why} of each camera that failed in an earlier step and must not open again. A line `cleared` ends it."""
+    out = {}
+    for line in Path(results).read_text(encoding="utf-8").splitlines() if Path(results).exists() else ():
+        entry = json.loads(line) if line.strip() else {}
+        if entry.get("kind") == "cleared":
+            out = {}
+        elif entry.get("kind") == "out for the night":
+            out[entry["port"]] = f"{entry['camera']} is out for the night: {entry['code']} in step {entry['part']}"
+    return out
+
+
+def set_of_night(system, step: str, held_names=(), out=None) -> tuple[HubSet, dict]:
+    """(the cameras that the step opens, {port: why a camera stays closed}). `out`: of `out_of_the_night`. Raises `Refused`.
+    It opens no node."""
     wanted, found, left, cameras = STEPS[step].cameras, [], {}, detect.scan(system, probe=False).cameras
     held = held_by_name(cameras, held_names)
     for camera in cameras:
@@ -91,6 +112,7 @@ def set_of_night(system, step: str, held_names=()) -> tuple[HubSet, dict]:
         if model == "AR0234":  # two cameras of one model with one serial text: only the name tells them apart
             label = MAIN if name.startswith("DCXIN") else SECOND
         why = (f"{EXCLUDED[usb_id]}: never opened" if usb_id in EXCLUDED else "held" if camera.path in held else
+               out[port] if out and port in out else
                f"{usb_id} is not a known model" if model is None else
                f"it has {len(paths)} VideoStreaming interfaces" if len(paths) != 1 else
                "not in this step" if wanted != "all" and label not in wanted.split() else None)
@@ -143,7 +165,7 @@ def check_step(system, results: Path, step: str, held_names=(), proc: str = "/pr
     if step not in STEPS:
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
     refuse_after_a_stop(results, TEST)
-    found, left = set_of_night(system, step, held_names)
+    found, left = set_of_night(system, step, held_names, out_of_the_night(results))
     refuse_when_in_use(system, found, proc)
     if STEPS[step].load and package_temperature() is None:
         raise Refused(f"step {step} needs the temperature of the processor, and sysfs does not give it")
@@ -160,15 +182,29 @@ def package_temperature(root: str = "/sys/class/thermal") -> float | None:
     return None
 
 
+def zones_near_a_trip(root: str = "/sys/class/thermal") -> list[str]:
+    """Each thermal zone, for example a sensor of the board, that is within `NEAR_A_TRIP_C` of its critical trip."""
+    found = []
+    for trip in sorted(Path(root).glob("thermal_zone*/trip_point_*_type")):
+        with suppress(OSError, ValueError):
+            if trip.read_text().strip() == "critical":
+                limit = int(trip.with_name(trip.name.replace("_type", "_temp")).read_text()) / 1000
+                now = int((trip.parent / "temp").read_text()) / 1000
+                if 0 < limit <= now + NEAR_A_TRIP_C:
+                    found.append(f"the zone {(trip.parent / 'type').read_text().strip()} at {now:g} C (critical at {limit:g} C)")
+    return found
+
+
 class Load:
-    """One busy process for each processor, until `end`, until the parent ends, or until the package is at `hot_c` for
-    `hot_s`. A temperature that cannot be read counts as hot."""
+    """One busy process for each processor, until `end`, until the parent ends, or until the package is at `hot_c` or another
+    zone is near its critical trip for `hot_s`. A temperature of the package that cannot be read counts as hot."""
     BUSY = "import os, sys\nwhile os.getppid() == int(sys.argv[1]):\n    for _ in range(1_000_000): pass\n"
 
-    def __init__(self, files, temperature=package_temperature, count=None, hot_c=HOT_C, hot_s=HOT_S, period_s=1.0):
+    def __init__(self, files, temperature=package_temperature, count=None, hot_c=HOT_C, hot_s=HOT_S, period_s=1.0,
+                 zones=zones_near_a_trip):
         self.files, self.temperature, self.count = files, temperature, count or os.cpu_count()
-        self.hot_c, self.hot_s, self.period_s = hot_c, hot_s, period_s
-        self.processes, self.hottest, self.too_hot = [], None, False
+        self.hot_c, self.hot_s, self.period_s, self.zones = hot_c, hot_s, period_s, zones
+        self.processes, self.hottest, self.too_hot = [], None, None  # `too_hot`: what ended the load
         self._stop, self._thread = threading.Event(), None
 
     def __enter__(self):
@@ -192,14 +228,15 @@ class Load:
                 now = None
             if now is not None:
                 self.hottest = max(now, self.hottest or now)
-            if now is not None and now < self.hot_c:
+            hot = ([] if now is not None and now < self.hot_c else [f"the processor at {now} C"]) + self.zones()
+            if not hot:
                 since = None
                 continue
             since = time.monotonic() if since is None else since
             if time.monotonic() - since >= self.hot_s:
-                self.too_hot = True
+                self.too_hot = ", ".join(hot)
                 self.end()
-                self.files.log(f"load: stopped, because the processor was at {now} C for {self.hot_s:g} s")
+                self.files.log(f"load: stopped, because it was hot for {self.hot_s:g} s: {self.too_hot}")
                 return
 
     def end(self) -> None:
@@ -279,7 +316,8 @@ class Stick:
     def __init__(self, mount: str, answer_s: float = 20.0):
         self.answer_s = answer_s
         self.process = subprocess.Popen([sys.executable, "-m", "skellycam.tests.capture.night_run", "--read-stick", mount],
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                        stderr=subprocess.DEVNULL)  # a reader that hangs must not hold the output of the step
         self.facts = self._answer()
         if self.facts.get("error"):
             self.close()
@@ -288,13 +326,16 @@ class Stick:
     def _answer(self) -> dict:
         if not select.select([self.process.stdout], [], [], self.answer_s)[0] or not (line := self.process.stdout.readline()):
             self.close()
-            raise Stopped("the reader of the USB stick does not answer")
+            raise StepEnds("the reader of the USB stick does not answer")
         return json.loads(line)
 
     def set(self, size: int) -> dict:
         """Read `size` bytes at each time from now on. Gives the facts of the reads until now."""
-        self.process.stdin.write(f"{size}\n")
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(f"{size}\n")
+            self.process.stdin.flush()
+        except OSError as error:
+            raise StepEnds(f"the reader of the USB stick ended: {type(error).__name__}") from error
         return self._answer()
 
     def close(self) -> None:
@@ -525,6 +566,7 @@ class NightRun(CorruptRun):
         self.folder, self.stick, self.seconds = Path(folder), stick, seconds or self.step.seconds
         self.look_s, self.settle_s, self.sample_s, self.load, self.free = look_s, settle_s, sample_s, load, free
         self.take, self.began, self.busy = None, time.monotonic(), None
+        self.over, self.out = False, set()  # `out`: the cameras that failed, and must not open again in this night
 
     def _no_mode(self, camera) -> None:
         if self.step.cameras != "all":
@@ -534,7 +576,45 @@ class NightRun(CorruptRun):
         del self.by_label[camera.label]
 
     def _steps(self):
-        return self._stick_block if self.step.blocks else self._recording
+        return self._round
+
+    def _round(self, part, number):
+        if self.over:
+            return
+        try:
+            (self._stick_block if self.step.blocks else self._recording)(part, number)
+        except StepEnds as why:  # `run` then closes the cameras, with all its checks
+            self.over = True
+            self.problems.append(self.files.named(f"step {part} ended: {why}"))
+            self.files.log(self.problems[-1])
+
+    def _close(self) -> None:
+        super()._close()
+        for label in self.out & self.used:
+            if (self.closing[0].diagnostics(self.by_label[label].camera_id) or {}).get("t_close_ms") is None:
+                raise Stopped(f"{label} failed, and it gave no result of its close")
+
+    def _names(self) -> list[str]:
+        return [label for label in self.by_label if label not in self.out]
+
+    def _check(self, labels) -> None:
+        """A camera that failed, and that neither hangs nor had a close by force, is out for the rest of the night: a problem,
+        and no stop. The next `_close` still stops the night when its restore is not good or its reservation stays."""
+        super()._check([label for label in labels if not self._is_out(label)])
+
+    def _is_out(self, label) -> bool:
+        code = self._code(label)
+        if (self._state(label) != "failed" or code in (None, "rate-high", "rate-low", "previous-process-alive", *WEDGE_CODES, *CUT_CODES)
+                or self._refused_by_the_bus(label, code)):
+            return False
+        if label not in self.out:
+            camera, failure = self.by_label[label], self.app.status(self.by_label[label].camera_id).get("failure") or {}
+            reason = self.files.named(failure.get("reason") or "")
+            self.out.add(label)
+            self.files.record(part=self.part, kind="out for the night", camera=label, port=camera.port, usb_id=camera.usb_id,
+                              start=self.start, code=code, reason=reason, errno=self.errnos.get(label))
+            self.problems.append(f"{label} is out for the night: {code} ({reason})")
+        return True
 
     # ----- the recordings -----
 
@@ -542,7 +622,7 @@ class NightRun(CorruptRun):
         with (self.load(self.files) if self.step.load else nullcontext()) as self.busy:
             if self.step.load:
                 for _ in range(5):  # a false "too fast" at a start is a problem that `_check` writes
-                    self._start(list(self.by_label))
+                    self._start(self._names())
                     self._again()
             names = self._start_together()
             if self.step.buffers:
@@ -578,22 +658,24 @@ class NightRun(CorruptRun):
     def _start_together(self) -> list[str]:
         """Start all cameras, then all but those that did not start, until each one is `ready`: a recording needs that. A
         camera that the USB bus refuses stays out. Each other one gets one more try."""
-        names, tries = list(self.by_label), Counter()
+        names, tries = self._names(), Counter()
         while True:
+            if not names:
+                raise StepEnds("no camera started")
             down = self._start(names)
             if not down:
                 return names
             tries.update(list(down))
-            out = [label for label, why in down.items() if why["bus"] or tries[label] > 1]
+            out = [label for label, why in down.items() if why["bus"] or tries[label] > 1 or label in self.out]
             self.files.record(part=self.part, kind="left out", start=self.start, cameras=down, for_good=out)
             self.files.log(f"not started: {down}; left out: {', '.join(out) or 'none'}")
             self.problems += [f"{label}: the refusal of the USB bus has no text" for label in out
                               if down[label]["bus"] and not down[label]["reason"]]
             self.problems += [f"{label} did not start: {down[label]}" for label in out
-                              if not down[label]["bus"] or self.step.cameras != "all"]
+                              if label not in self.out and (not down[label]["bus"] or self.step.cameras != "all")]
+            if out and self.step.cameras != "all":
+                raise StepEnds(f"it did not run, because it needs {', '.join(out)}")
             names = [label for label in names if label not in out]
-            if not names:
-                raise Stopped("no camera started")
             self._again()
 
     def _until_corrupt(self, names) -> list[str]:
@@ -611,7 +693,7 @@ class NightRun(CorruptRun):
         self.files.log(f"record: start, {self.seconds:g} s with {', '.join(names)}")
         response = self.app.record_start(self.folder)
         if response.status_code != 200:
-            raise Stopped(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
+            raise StepEnds(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
         began, states, warned, samples, logged = time.monotonic(), {label: set() for label in names}, set(), [], 0.0
         skip = [process.pid for process in self.busy.processes] if self.busy is not None else ()
         try:
@@ -622,6 +704,9 @@ class NightRun(CorruptRun):
                     if any(item["kind"] == "corrupt_images" for item in status["warnings"] or []):
                         warned.add(label)
                 self._check(names)
+                if self.out & set(names):  # its close and its restore are checked now, not at the end of the time
+                    self.problems.append(f"the recording ended after {now:.0f} s, because a camera failed")
+                    break
                 if not samples or now - samples[-1][0] >= self.sample_s:
                     samples.append((now, memory_mb(self._processes(), skip)))
                 if now >= logged:
@@ -638,7 +723,7 @@ class NightRun(CorruptRun):
             response = self.app.record_stop()
             self.files.log(f"record: the stop gave {response.status_code}")
         if response.status_code != 200:
-            raise Stopped(f"the record stop gave {response.status_code}: {self.files.named(response.text[:300])}")
+            raise StepEnds(f"the record stop gave {response.status_code}: {self.files.named(response.text[:300])}")
         live = {label: self.app.status(self.by_label[label].camera_id) for label in names}
         self.take = dict(names=names, states=states, warned=warned, samples=samples, seconds=seconds,
                          answer=response.json()[0], live=live)
@@ -649,14 +734,24 @@ class NightRun(CorruptRun):
         return {child.pid: self.files.named(child.name) for child in multiprocessing.active_children()}
 
     def _after(self) -> None:
-        """After the close: the checks of the recording. The files stay where they are."""
-        if self.take is None:
-            return super()._after()
+        """After the last close, which found each camera good. Thus an error of the checks is a problem, and no stop."""
+        try:
+            if self.take is not None:
+                self._check_the_take()
+            elif self.step.blocks:
+                super()._after()
+        except Exception as error:  # noqa: BLE001 - see above
+            self.problems.append(self.files.named(f"the checks failed: {type(error).__name__}: {error}"))
+        except KeyboardInterrupt:
+            raise EndedByPerson("a person ended the step in the checks of its files") from None
+
+    def _check_the_take(self) -> None:
+        """The checks of the recording. The files stay where they are."""
         from skellycam.tests.capture.capture_session import take_files, take_warnings
 
         take, group = self.take, self.closing[0]
         counts = {item["camera_id"]: item["count"] for item in take["answer"]["corrupt_images"]}
-        files, facts, problems = take_files(self.folder), {}, []
+        files, facts, problems = take_files(self.folder), {}, self.problems  # an error in a later check loses none
         buffers = [line for line in lines_of(self.buffers) if (line["run"], line["start"], line["kind"]) == (
             self.utc, self.start, "buffer")] if self.step.buffers else []
         self.files.log("read the recording")
@@ -674,6 +769,8 @@ class NightRun(CorruptRun):
             problems.append(f"the cameras have different counts of rows: {rows}")
         if self.step.buffers and not facts[MAIN]["corrupt"]:
             problems.append(f"{MAIN} had no corrupt image, so the recording does not show what the step is for")
+        elif self.step.buffers and not facts[MAIN]["camera_time"]["images"]:
+            problems.append(f"{MAIN} had corrupt images, but too few good images near them to check its camera time")
         player = player_reads(self.folder / "take")
         # the order of the take is that of the camera index, as in the request
         order = sorted(take["names"], key=lambda label: self.configs[label].camera_index)
@@ -681,13 +778,13 @@ class NightRun(CorruptRun):
         if self.step.formats:
             problems += [self.files.named(text) for text in format_problems(self.folder / "take", self.folder)]
         memory = memory_change(take["samples"])
-        if memory is not None and memory["more_mb"] > MEMORY_LIMIT_MB:
+        if self.step.memory and memory is not None and memory["more_mb"] > MEMORY_LIMIT_MB:
             problems.append(f"the processes use {memory['more_mb']:g} MB more memory at the end")
         if self.busy is not None and self.busy.too_hot:
-            problems.append("the load stopped before the end of the recording, because the processor was too hot")
+            problems.append(f"the load stopped before the end of the recording, because it was too hot: {self.busy.too_hot}")
         self.files.record(part=self.part, kind="take", run=self.utc, folder=self.folder.name, seconds=round(take["seconds"], 1),
-                          cameras=facts, memory=memory, player=player, hottest_c=self.busy.hottest if self.busy is not None else None)
-        self.problems += problems
+                          cameras=facts, memory=memory, player=player, hottest_c=self.busy.hottest if self.busy is not None else None,
+                          load_ended_by=self.busy.too_hot if self.busy is not None else None)
 
     # ----- N5 -----
 
@@ -699,13 +796,13 @@ class NightRun(CorruptRun):
             if self.used:
                 self._again()
             self.stick.set(ARMS[arm])
-            try:
-                self._arm(part, number)
-            finally:
-                reads = self.stick.set(0)
+            self._arm(part, number)
+            reads = self.stick.set(0)
             self.files.record(part=part, kind="arm", block=number, arm=arm, run=self.utc, start=self.start, reads=reads)
             if reads["error"] or bool(reads["reads"]) != bool(ARMS[arm]):
                 self.problems.append(f"block {number}, {arm}: the reads of the stick are not as asked: {reads}")
+            if self.out:
+                raise StepEnds(f"it needs {', '.join(self.out)}")
 
 
 def run_step(app, system, found: HubSet, facts: dict, files, step: str, stick=None, **options) -> list[str]:
@@ -773,6 +870,8 @@ def markdown(results: Path) -> str:
                        f"{entry['hottest_c']} C; folder {entry['folder']}")
             out += [f"- {part}, {label}, camera time near a corrupt image: {one['camera_time']}"
                     for label, one in entry["cameras"].items() if one.get("camera_time")]
+        elif kind == "out for the night":
+            out.append(f"- {part}, {entry['camera']} at {entry['port']} is out for the night: {entry['code']} ({entry['reason']})")
         elif kind in ("stopped", "refused", "ended by a person"):
             out.append(f"- {part} {kind}: {entry['reason']}")
         elif kind == "end":
