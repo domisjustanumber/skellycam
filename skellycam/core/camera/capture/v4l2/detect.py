@@ -55,7 +55,7 @@ class FoundCamera:
     id_source: str  # "serial", "model" or "id-path"
     has_serial: bool  # a serial of its own, not only a version
     port_text: str | None  # the USB port and the USB IDs (A-2); None: not on USB
-    # the port text and the serial text: the input of the restore key (4.7.1). It holds a serial number: never log it
+    # the port text, the serial text and the model hash: the input of the restore key (4.7.1). It holds a serial number: never log it
     restore_text: str | None = field(repr=False)
     virtual: bool
     meta_path: str | None  # the metadata node of the camera (4.3.9), or None
@@ -145,7 +145,7 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=froz
         logger.warning("Two cameras report the same serial number or the same data: " + ", ".join(twice)
                        + ". SkellyCam tells them apart by their USB port.")
     for item in raw:
-        if item["node"]["no_names"]:
+        if item["node"]["no_names"] and identity[item["node"]["name"]].source == "id-path":
             logger.warning(f"The names of {item['node']['name']} could not be read when it was plugged in. Until it is "
                            f"plugged in again, SkellyCam knows it by its USB port.")
         if item["node"]["no_place"]:
@@ -179,15 +179,13 @@ def find(system, camera_id: str, shared=frozenset(), pins: dict | None = None,
 def _found(item: dict, identity: dict) -> FoundCamera:
     node, answer = item["node"], item["answer"]
     who = identity[node["name"]]
-    # the data of the unit: its serial, else its model, so that two variants with one serial text are two (4.7.1)
-    unit = node["unit_serial"] or node["model"] or node["serial"] or ""
     name = answer["card"] if answer else (node["sysfs_name"] or node["name"])
     driver = answer["driver"] if answer else None
     return FoundCamera(
         path=node["path"], name=name, driver=driver, driver_version=answer["version"] if answer else None,
         vendor_id=node["vendor_id"], product_id=node["product_id"], id_input=who.text, id_source=who.source,
         has_serial=node["unit_serial"] is not None, port_text=node["port_text"],
-        restore_text=node["port_text"] and f"{node['port_text']}#{unit}",
+        restore_text=node["port_text"] and f"{node['port_text']}#{node['serial'] or ''}#{node['model'] or ''}",
         virtual=driver == LOOPBACK_DRIVER or node["usb_dir"] is None or "virtual" in name.lower(),
         meta_path=item["meta_path"], usb_dir=node["usb_dir"], usb_unit=node["usb_unit"],
         native=tuple(item["modes"]) if item["modes"] is not None else None, interval_types=item["kinds"],
@@ -204,6 +202,8 @@ def _sysfs_nodes(system, texts: dict | None = None) -> list:
         node["serial"] = node["texts"] and node["texts"][0] or None
         if node["serial"] and not VERSION_SERIAL.fullmatch(node["serial"]):
             node["unit_serial"] = node["serial"]
+        if node["texts"]:
+            _read_model(node)
     return nodes
 
 
@@ -327,20 +327,24 @@ def _serial_input(node: dict) -> str | None:
 
 
 def _model_input(node: dict) -> str | None:
-    """The model text (A-2): the hash of what the camera says about itself, or None: no descriptors, or a name that the
-    kernel could not read at the plug-in (`node["no_names"]`). It holds nothing that depends on the port or the bus."""
-    if node["vendor_id"] is None or node["product_id"] is None or node["serial"] is None and not MODEL_WITHOUT_SERIAL:
+    """The model text (A-2), or None. It holds nothing that depends on the port or the bus."""
+    if node["model"] is None or node["serial"] is None and not MODEL_WITHOUT_SERIAL:
         return None
+    return f"v4l2:model:{node['vendor_id']:04x}:{node['product_id']:04x}:{node['model']}:{_tail(node)}"
+
+
+def _read_model(node: dict) -> None:
+    """`node["model"]`: the hash of what the camera says about itself. It stays None with no USB IDs, with no descriptors,
+    and with a name that the kernel could not read at the plug-in (`node["no_names"]`)."""
     raw, (serial, *names) = node["descriptors"], node["texts"]
     controls = _control_descriptors(raw, _tail(node).split(":")[0].rpartition(".")[2])
-    if not controls:
-        return None
+    if not controls or node["vendor_id"] is None or node["product_id"] is None:
+        return
     names.append(serial)
     if any(number and name is None for number, name in zip(raw[14:17], names)):  # iManufacturer, iProduct, iSerialNumber
         node["no_names"] = True
-        return None
-    fields = node["model"] = _hash(json.dumps([raw[12:14].hex(), *names, controls]))  # 12: bcdDevice
-    return f"v4l2:model:{node['vendor_id']:04x}:{node['product_id']:04x}:{fields}:{_tail(node)}"
+        return
+    node["model"] = _hash(json.dumps([raw[12:14].hex(), *names, controls]))  # 12: bcdDevice
 
 
 def _control_descriptors(raw: bytes, interface: str) -> list[str]:

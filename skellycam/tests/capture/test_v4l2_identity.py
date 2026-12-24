@@ -116,7 +116,7 @@ def test_t_unx_202_a_row_of_the_last_detection_takes_the_port_text_of_this_one(m
                         lambda stage, what, target, args, **kwargs: ("ok", detect.scan(system, args[0], probe=args[2])))
     known = {info.camera_id: info.model_copy(update={"restore_text": "old"}) for info in detect.detect_v4l2_cameras()}
     again = detect.detect_v4l2_cameras(known=known, hold=frozenset(known))
-    assert again[0].modes_read and again[0].restore_text == "v4l2:port:046d:085c:pci0000:00/14.0/usb2/1:1.0#A1234BCD"
+    assert again[0].modes_read and again[0].restore_text == "v4l2:port:046d:085c:pci0000:00/14.0/usb2/1:1.0#A1234BCD#"
 
 
 def test_t_unx_197_the_port_text_of_a_laptop():

@@ -76,6 +76,8 @@ def test_t_unx_236_a_camera_with_its_own_serial_has_nothing_added():
         camera, = found((FIRST, dict(COLOUR, serial=serial, names=("x", None), descriptors=usb_descriptors(bcd="0300"))))
         assert (camera.id_input, camera.id_source, camera.has_serial) == (
             f"v4l2:serial:1bcf:2d50:{serial}:1.0", "serial", True)
+    pair = found((FIRST, dict(TWIN, serial="A1")), (SECOND, dict(TWIN, serial="B1")))
+    assert [(camera.id_source, camera.equal) for camera in pair] == [("serial", ())] * 2, "nothing goes to the memory"
     for serial in ("01.00.00", "01.00.000", "1.0", "0000", "0"):
         camera, = found((FIRST, dict(COLOUR, serial=serial)))
         assert (camera.id_source, camera.has_serial) == ("model", False), serial
@@ -92,6 +94,9 @@ def test_t_unx_236_a_name_that_the_kernel_could_not_read_gives_the_port(caplog, 
     assert camera.id_source == "id-path"
     line, = [record.getMessage() for record in caplog.records]
     assert "video0" in line and "could not be read" in line and "DECXIN" not in line
+    caplog.clear()
+    system = Tree((FIRST, dict(COLOUR, serial="A1234BCD", names=(None, None))))
+    assert detect.scan(system).cameras[0].id_source == "serial" and not caplog.records, "its serial is enough"
 
 
 @pytest.mark.parametrize("raw", [None, b"", COLOUR["descriptors"][:18], b"\x00" * 60, COLOUR["descriptors"][:20] + b"\x01"])
@@ -108,13 +113,16 @@ def test_t_unx_236_the_choice_for_a_camera_with_no_serial_is_in_one_place(monkey
 
 
 def test_t_unx_236_two_variants_that_swap_sockets_do_not_share_a_restore_key():
-    """T-UNX-236: the port, the USB IDs and the serial text are equal, so the restore input has the model too. A camera with
-    its own serial has only that, so its input does not change when an equal text comes."""
-    for one, two in ((COLOUR, MONO), (dict(COLOUR, serial="A1"), dict(COLOUR, serial="B1"))):
+    """T-UNX-236: the port, the USB IDs and the serial text are equal, so the restore input has the model too: also
+    with one shared serial text. The input of a camera does not change when an equal camera comes."""
+    shared = dict(serial="20200316")
+    for one, two in ((COLOUR, MONO), ({**COLOUR, **shared}, {**MONO, **shared}),
+                     (dict(COLOUR, serial="A1"), dict(COLOUR, serial="B1"))):
         first, second = found((FIRST, one))[0], found((FIRST, two))[0]
         assert first.port_text == second.port_text and first.restore_text != second.restore_text
-    alone, (_, second) = found((FIRST, dict(TWIN, serial="A1")))[0], found((SECOND, TWIN), (FIRST, dict(TWIN, serial="A1")))
-    assert alone.restore_text == second.restore_text
+    for camera in (TWIN, {**TWIN, **shared}):
+        alone, (_, second) = found((FIRST, camera))[0], found((SECOND, camera), (FIRST, camera))
+        assert alone.camera_id != second.camera_id and alone.restore_text == second.restore_text
 
 
 # ---------------------------------------------------------------------------

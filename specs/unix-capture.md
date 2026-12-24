@@ -286,7 +286,8 @@ The `/dev/v4l/by-id` names collide for identical cameras with no serial [R xplat
 - Source: sysfs layout [R naming/README.md, unit-tested on a fake tree only]. [M]: two cameras of one model
   reported the same serial text, and only the port told them apart; the port inputs and the serial input of a third
   camera stayed the same over a port swap and a restart. The `/dev/videoN` numbers followed the order of plugging in.
-  The texts are checked on one laptop with one controller (seven cameras, seven IDs). [NV]: a dock, an added card,
+  The texts are checked on one laptop with one controller (seven cameras, seven IDs). [M]: one AR0234 went from a hub socket to
+  a port of the laptop, both at 5 Gbit/s, and kept its ID (model text). The IDs of the five other cameras stayed the same. [NV]: a dock, an added card,
   two controllers, an ARM board, and the model text of one camera at two USB speeds.
   Confidence: medium.
 - If false: no USB IDs (label `nousb-nousb`), or two cameras collide (refused [W D13]).
@@ -1869,14 +1870,14 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Identity input.** The input of the key is the stable identity of the camera that the product has:
   the lower-case Media Foundation link on Windows ([W 7.2]: it holds the USB port, or the serial
   number), the AVFoundation unique ID on macOS (it begins with the USB location ID), and on Linux
-  the port text of A-2 with the serial text of the camera, also when several cameras have that text. Thus two cameras of
-  one model that change sockets do not get the record of each other. The detection keeps the input in its row
+  the port text of A-2 with the serial text and the model hash of the camera, whatever level its ID has. Thus two cameras that
+  a serial or a model tells apart do not get the record of each other when they change sockets. The detection keeps the input in its row
   (`restore_text`), and the store
   uses only that [4T9Q]. The store does not read sysfs through `/dev/video<n>`: after a replug, that number can be another
   camera, and the camera would get the record of the other one. The input is in no answer, no message, no log and no report. A
   `/dev/video<n>` path is never an input. A camera with no stable input (the index alone, the USB IDs with the index, a
   camera that is not on USB, a row of the OpenCV detection on Linux) has no file, and no entry is used for it. Thus on Linux
-  the key is the USB port, the model and the serial text: a replug into the same port keeps the key, and the file of a
+  the key is the USB port, the serial text and the model hash: a replug into the same port keeps the key, and the file of a
   port that is not used again stays until the salt changes.
 - **Key.** The key is the HMAC-SHA-256 (64 hex digits) of the identity input with the salt of the
   folder. The salt is 32 random bytes in the file `.salt` of the folder (hex). Thus the name of a file
@@ -2388,7 +2389,7 @@ gives only the differences.
 
 | Feature | Rule | Linux | macOS |
 |---|---|---|---|
-| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is the port text of A-2 and the serial text (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
+| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is the port text of A-2, the serial text and the model hash (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
 | Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
 | `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | members that each source states ([W 4.1], [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)) | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
 | Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority and the `EBUSY` rules (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
