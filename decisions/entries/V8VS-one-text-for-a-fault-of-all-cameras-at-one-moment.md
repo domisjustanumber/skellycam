@@ -56,6 +56,9 @@ and relayed the answers. The other items are choices of the agent, after six rev
 | F4 (four cameras at 120 fps, 25 min) | The text of the computer for 9 to 10 s in each part, never the text of the cable. In the report 2 and 3 images of each camera. |
 | F4 with made-up places | One hub: the text of the hub. Two hubs: of the computer. An unknown place: of the cable. |
 | Two bad cables, 10 min, 5 rates, 5 seeds | Up to 136 matches by chance. No text and no report blames the computer. |
+| One bad cable, 0.2 to 3 own faults a second, beside 1 to 3 cameras with 0.03, 20 takes of 10 min each | False text of the computer: at most 0.07 % of the time beside one camera, 0 beside two or three. No report. |
+| The same with a moment of all cameras each 10 s | The others have the text for 39 to 40 % of the time beside two or three. One camera alone has it for 3 to 42 %: beside a very bad cable, the match can be chance. |
+| One look of four cameras at 200 fps | At most 2.8 ms. A period is 5 ms. |
 | Skipped images, 16 runs | Two trials of 1 minute get the live text and the report. F5A gets the report only. F2 and F4 have one moment and no text. 11 runs have none. |
 
 The tests are T-REQ-282 to T-REQ-288, T-REC-62 and T-REC-63.

@@ -3140,6 +3140,8 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 - Weak point (1.5): a text of the computer or the hub that shows needs no new proof, so chance matches can prolong it. After two true
   moments, beside a camera that became very bad, a camera with a few own faults showed it for 1 to 8 % of the later time in a simulation. The
   report does not have this fault.
+- Weak point (1.5): after a new open of a bad camera, the window of the chance begins at that open, so its own faults from before do not count. In one
+  simulated case, a false text of the computer or the hub came in 32 of 1000 runs, and in 18 with a window of 10 s.
 - Weak point (1.5): with no own faults known yet, two matches by chance give the text of the computer. With one own fault a second on each of two
   cameras, that was 174 of 2500 starts, for about 2 s each.
 - Weak point (1.5): with very many corrupt images, the stop answer is slower: about 2 s for 20 minutes of four cameras at 120 fps, when
