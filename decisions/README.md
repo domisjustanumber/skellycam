@@ -53,6 +53,7 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
+| [PYJ0](entries/PYJ0-the-screen-stays-on-during-a-recording.md) | The screen stays on and does not lock during a recording (Q102, Q103): `powerSaveBlocker` of the Electron app, from the live state; no block for the API alone | `skellycam_ui` | proposed |
 | [02X7](entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md) | The name of the program that uses a camera is on the screen only (Q53, Q85): its own route, no log, no file; built for Linux | `skellycam.core.camera.capture.v4l2` | proposed |
 | [SR04](entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) | One pin of skellyspecs for all suites, at the commit that allows the flag bits 32 and 64; the adapter gives the kind of `sample_ns` | none | proposed |
 | [945Z](entries/945Z-one-format-version-in-the-recorder-and-the-player.md) | One `format_version` `2.0.0-alpha.1` in the recorder; the player reads major 2, also in the manifest and the capture info, and no take with `2.0` | none | proposed |
