@@ -15,7 +15,7 @@ from skellycam.core.camera.capture.corrupt import APART_NS, SPAN_NS, SPREAD_NS, 
 LOG_TEXT = "all cameras skipped images at the same moment"  # as `corrupt.LOG_TEXTS`
 EARLIER = 20  # the images before an image that give the time at which it is due
 SKIPPED_TEXT_ON_ONE_HUB = True  # the user decided it (Q111); False gives no text when all cameras are on one USB hub
-TAKEN, PERIOD, HUB, SKIPS = range(4)  # the cells of a published look; a skip is 2 x its time, plus 1 when an image was late
+TAKEN, PERIOD, HUB, SINCE, SKIPS = range(5)  # the cells of a published look; a skip is 2 x its time, plus 1 when an image was late
 MANY_SKIPS = 32  # a limit for the work of a look: with more in 10 s, a camera publishes only the largest skip of each slot
 SLOT_NS = 331_000_000  # of the clock that all cameras share. 32 slots are more than 10 s. No multiple of a frame period, so that
 # the border of the slots does not fall between the same images of the cameras each time
@@ -45,6 +45,7 @@ class SkipLook:
     taken_ns: int  # each skip up to here is in `skips`; 0 for a camera that never gave an image
     period_ns: int
     hub: int | None
+    since_ns: int = 0  # the first open: the camera does not count for a moment before it
 
 
 class SkippedImages:
@@ -53,6 +54,7 @@ class SkippedImages:
     def __init__(self, earlier: SkipLook | None = None):
         """`earlier`: the look of the open before. Its skips stay, so that a late camera that opens again still explains them."""
         self.taken_ns = earlier.taken_ns if earlier else 0  # the arrival of the last image that the loop took
+        self.since_ns = earlier.since_ns if earlier else 0
         self._number = None  # of the last image, or None when the next one is not compared
         self._open = deque()  # (time, lost images) of each skip that `look` did not judge yet
         skips = earlier.skips if earlier else ()
@@ -60,6 +62,12 @@ class SkippedImages:
         self._of_slots = deque(skips, maxlen=MANY_SKIPS)  # the one of each slot that lost the most images
         self._slot, self._lost = -1, 0  # of the last one in `_of_slots`
         self._dropped_ns = 0  # the last skip that is not in `_newest`
+
+    def open(self, opened_ns: int) -> None:
+        """The camera counts for the others from its first open on, also before its first image."""
+        if not self.taken_ns:
+            self.since_ns = opened_ns
+        self.taken_ns = opened_ns
 
     def add(self, number: int, arrival_ns: int, compare: bool) -> None:
         """Each image that the loop takes. `compare`: each camera in the gate is `ready`."""
@@ -101,7 +109,7 @@ class SkippedImages:
 
 
 def write_skips(cells: Cells, skips: Sequence[tuple[int, bool]], taken_ns: int, period_ns: int,
-                hub: int | None) -> None:
+                hub: int | None, since_ns: int = 0) -> None:
     """Publish in shared cells with no lock, as `corrupt.write_look`: a skip keeps its cell, and TAKEN is written last."""
     new = {2 * at_ns + late for at_ns, late in skips[-(len(cells) - SKIPS):]}
     free = [i for i in range(SKIPS, len(cells)) if cells[i] not in new]
@@ -110,13 +118,14 @@ def write_skips(cells: Cells, skips: Sequence[tuple[int, bool]], taken_ns: int, 
         cells[i] = value
     cells[PERIOD] = period_ns
     cells[HUB] = 0 if hub is None else hub + 1
+    cells[SINCE] = since_ns
     cells[TAKEN] = taken_ns
 
 
 def read_skips(cells: Cells) -> SkipLook:
     taken_ns, hub, period_ns = cells[TAKEN], cells[HUB], cells[PERIOD]
     return SkipLook([(value // 2, bool(value % 2)) for value in sorted(cells[SKIPS:]) if value], taken_ns, period_ns,
-                    hub - 1 if hub else None)
+                    hub - 1 if hub else None, cells[SINCE])
 
 
 def moments(looks: Sequence[SkipLook]) -> list[int]:
@@ -125,7 +134,8 @@ def moments(looks: Sequence[SkipLook]) -> list[int]:
     found: list[int] = []
     times = [[at_ns for at_ns, _ in look.skips] for look in looks]
     for start_ns in sorted(set().union(*times)):
-        places = [i for i, look in enumerate(looks) if 0 < look.taken_ns and look.taken_ns >= start_ns - SPAN_NS]
+        places = [i for i, look in enumerate(looks) if 0 < look.taken_ns and look.taken_ns >= start_ns - SPAN_NS
+                  and look.since_ns <= start_ns + look.period_ns + SPREAD_NS]
         members = [looks[i] for i in places]
         if len(members) < 2 or not SKIPPED_TEXT_ON_ONE_HUB and len({look.hub for look in members}) == 1 and members[0].hub:
             continue

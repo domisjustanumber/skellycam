@@ -319,6 +319,21 @@ def test_t_req_288_a_camera_that_just_opened_counts_before_its_first_image(monke
     assert group.texts()[:2] == [[], []]
 
 
+def test_t_req_288_a_camera_that_is_added_leaves_the_text_of_the_others(monkeypatch):
+    """It was not there at their moments."""
+    monkeypatch.setattr(camera_loop, "usb_place", lambda path: UsbPlace(None, 0, 0))
+    group = SkipGroup(monkeypatch, (), (), ())
+    new = group.runs.pop()
+    group.until(6.5)
+    assert [items[-1] for items in group.texts()[:2]] == [[skipped_item()]] * 2
+    new._start_up()
+    new.status.set_state("ready")
+    for loop in group.loops:
+        loop.next_diagnostics_ns = 0
+        loop._pass()
+    assert [loop.status.serialize()["warnings"] for loop in group.loops] == [[skipped_item()], [skipped_item()], []]
+
+
 def test_t_req_288_a_camera_that_opens_again_does_not_show_its_old_text(monkeypatch):
     """The person just set the lower rate that the text asks for. The others keep the text."""
     monkeypatch.setattr(camera_loop, "usb_place", lambda path: UsbPlace(None, 0, 0))

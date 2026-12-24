@@ -320,7 +320,8 @@ def _proven(looks: Sequence[Look], text: CorruptText, me: int, bad: set[int], sh
         if not moments or t - moments[-1] >= APART_NS:
             moments.append(t)
     for end, t in enumerate(moments):
-        since_ns = max(t - SPAN_NS, known_ns, full_ns)
+        # soon after an open, the window is shorter than 10 s
+        since_ns = max(t - SPAN_NS, known_ns, full_ns, *(looks[i].opened_ns for i in bad if looks[i].opened_ns <= t))
         first, last = bisect_left(others, since_ns), bisect_right(others, t) - 1
         start = bisect_left(moments, t - SPAN_NS)
         c = (covered[last] - covered[first] + around) / max(t - since_ns, 1) if last >= first else 0.0

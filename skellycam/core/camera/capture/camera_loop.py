@@ -413,7 +413,7 @@ class CameraLoop:
         self.recent_frames.clear()  # the source frame numbers start again at each open
         self.image_check_failed = False
         self.skipped = SkippedImages(read_skips(self.status.skip_look))  # a new process has the skips of the old one too
-        self.skipped.taken_ns = self.opened_ns  # it counts for the others from its open on, also before its first image
+        self.skipped.open(self.opened_ns)
         self.take_log.clear()
         # 10.2 [ADR-9K4F]: a reopen ends the check, also one whose live change the loop did not read yet. An old deadline
         # set `too_slow` inside the warm-up, and the stall watch then ended a healthy camera
@@ -704,7 +704,7 @@ class CameraLoop:
         times, arrivals = ((), ()) if images is None else (images.counted(now), images.arrivals())
         write_look(self.status.corrupt_look, now, times, period_ns, self.hub, self.opened_ns)
         skips, taken_ns, measured_ns = self.skipped.look(arrivals)
-        write_skips(self.status.skip_look, skips, taken_ns, measured_ns or period_ns, self.hub)
+        write_skips(self.status.skip_look, skips, taken_ns, measured_ns or period_ns, self.hub, self.skipped.since_ns)
         return bool(times), bool(skips)
 
     def _watch_images(self, now: int) -> None:

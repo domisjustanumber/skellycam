@@ -94,6 +94,22 @@ def test_t_req_282_a_match_with_a_bad_cable_counts_only_when_chance_is_under_0_0
     assert shared_counts(looks) == [0, len(moments) if expected is COMPUTER else 0]
 
 
+def test_t_req_282_soon_after_the_open_the_window_of_the_chance_is_short():
+    """Three images of a bad camera in the first 1.9 s are often, and not 3 in 10 s. A take begins the same way."""
+    for opened_s, expected in ((0, CAMERA), (-100, COMPUTER)):
+        looks = [look(0.25, 0.75, 1, 1.4, 1.9, opened_s=opened_s), look(1, 1.9, opened_s=opened_s)]
+        assert texts(looks, 2.5) == [CAMERA, expected] and shared_counts(looks) == [0, 2 if expected is COMPUTER else 0]
+
+
+def test_t_req_282_chance_is_judged_only_with_the_images_that_are_known():
+    """A full look has the newest 128 images: here 30 a second of 4.3 s. What came before is not known, and not clean."""
+    bad = [6 + n / 30 for n in range(128)]
+    looks = [look(*bad, fps=200), look(*bad[:128:16], fps=200)]
+    assert texts(looks, 10.3) == [CAMERA, CAMERA]
+    looks = [look(1.2, 1.9, 3, 4), look(1.2, 1.9)]
+    assert texts(looks, 5) == [CAMERA, COMPUTER] and texts(looks, 11.1) == [CAMERA, CAMERA], "too old for a first proof"
+
+
 DENSE = [n / 10 for n in range(5, 60)]  # one very bad cable: each image of another camera has one of these near it
 
 
@@ -594,9 +610,9 @@ def test_t_req_283_an_error_in_the_rule_ends_no_camera(monkeypatch, caplog, brok
 
 
 def test_t_req_283_a_bad_cable_beside_moments_of_all_cameras(monkeypatch):
-    """Camera 0 has two images of its own before the two moments of both cameras (Q114)."""
-    group = Group(monkeypatch, (20, 40, 59, 119), (59, 119))
-    group.until(9)
+    """Camera 0 has two images of its own before the two moments of both cameras, at 8 and 10 s (Q114)."""
+    group = Group(monkeypatch, (200, 220, 239, 299), (239, 299))
+    group.until(14)
     assert group.texts() == [[[cable()]], [[of_computer()]]]
 
 

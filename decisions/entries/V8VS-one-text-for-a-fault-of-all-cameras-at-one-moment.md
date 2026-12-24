@@ -1,7 +1,7 @@
 # V8VS — One text when all cameras get a corrupt image, or skip images, at the same moment
 
 **Status:** proposed, 2026-12-24 (items 1 to 4 are of the user: Q104 to Q111 and Q114, 2026-12-24. The supervisor asked the questions
-and relayed the answers. The other items are choices of the agent, after five reviews).
+and relayed the answers. The other items are choices of the agent, after six reviews).
 
 ## Decision
 
@@ -21,7 +21,7 @@ and relayed the answers. The other items are choices of the agent, after five re
 5. **The same moment** is a window of the longest frame period and 10 ms. First all cameras are compared, then the cameras of each hub.
 6. **What is not chance.** Two or more cameras with no own faults that match each other are enough. With one, `c ** k` must be less than
    0.001: `c` is the share of the last 10 s in which an image would match an own image of the bad camera, and `k` is the number of
-   moments, two or more. A hub has the same rule.
+   moments, two or more. The same rule for the cameras of one hub, with the text of the hub, is also a choice of the agent.
 7. **The live text and the report use one rule.**
 8. **The place** is the camera loop, in its look of each second. Each camera process writes its images into shared cells with no
    lock. The capture thread and the matching between cameras do not change.
