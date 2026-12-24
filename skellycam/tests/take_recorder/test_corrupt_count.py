@@ -19,18 +19,19 @@ def rows(*kinds):
     return out
 
 
-def camera(camera_id, sees_corrupt=True):
-    return SimpleNamespace(camera_id=camera_id, sees_corrupt=sees_corrupt)
+def camera(camera_id, sees_corrupt=True, behind_hub=False):
+    return SimpleNamespace(camera_id=camera_id, sees_corrupt=sees_corrupt, behind_hub=behind_hub)
 
 
 def test_t_rec_61_the_count_is_the_missing_rows_with_a_source_frame_number():
     count = rec_module("stop_stats").corrupt_images
-    cameras = [camera("a"), camera("b"), camera("c"), camera("d", sees_corrupt=False), camera("e")]
+    cameras = [camera("a", behind_hub=True), camera("b"), camera("c"), camera("d", sees_corrupt=False), camera("e")]
     of_cameras = [rows("good", "corrupt", "gap", "corrupt"), rows("good", "corrupt", "dead", "dead"),
                   rows("good", "good", "good", "gap"), rows("good", "good", "good", "good"), None]
     assert count(cameras, of_cameras) == [
-        {"camera_id": "a", "count": 2}, {"camera_id": "b", "count": 1}, {"camera_id": "c", "count": 0},
-        {"camera_id": "d", "count": None}, {"camera_id": "e", "count": None}]
+        {"camera_id": "a", "count": 2, "behind_hub": True}, {"camera_id": "b", "count": 1, "behind_hub": False},
+        {"camera_id": "c", "count": 0, "behind_hub": False}, {"camera_id": "d", "count": None, "behind_hub": False},
+        {"camera_id": "e", "count": None, "behind_hub": False}]
 
 
 def test_t_rec_61_a_source_that_cannot_tell_gives_null_over_http(monkeypatch, tmp_path):
@@ -39,13 +40,13 @@ def test_t_rec_61_a_source_that_cannot_tell_gives_null_over_http(monkeypatch, tm
         ready_app_steps(app)
         assert app.record_start(tmp_path).status_code == 200
         summary = app.record_stop().json()[0]
-    assert summary["corrupt_images"] == [{"camera_id": camera_id, "count": None} for camera_id in app.factory.camera_ids]
+    assert summary["corrupt_images"] == [{"camera_id": camera_id, "count": None, "behind_hub": False} for camera_id in app.factory.camera_ids]
 
 
 def test_t_rec_61_the_kept_summary_of_an_error_end_has_the_field(monkeypatch, tmp_path):
     with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
         app.directory = tmp_path
         end_by_a_stall(monkeypatch, app)
-        expected = [{"camera_id": camera_id, "count": None} for camera_id in app.factory.camera_ids]
+        expected = [{"camera_id": camera_id, "count": None, "behind_hub": False} for camera_id in app.factory.camera_ids]
         assert live_state(app)["ended_take_summary"]["summary"]["corrupt_images"] == expected
         assert app.record_stop().json()[0]["corrupt_images"] == expected

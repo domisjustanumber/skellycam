@@ -259,6 +259,7 @@ export interface GroupWarning {
   control?: string;
   asked?: number;
   value?: number;
+  behind_hub?: boolean;
   text: string;
 }
 /**
@@ -580,4 +581,5 @@ export interface StatsSummary {
 export interface CorruptImageCount {
   camera_id: string;
   count: number | null;
+  behind_hub: boolean;
 }

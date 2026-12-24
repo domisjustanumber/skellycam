@@ -45,11 +45,12 @@ def abandoned() -> int:
 
 
 def call(stage: str, what: str, function, on_late=None, *, limit_s: float = DEFAULT_LIMIT_S,
-         in_worker=contextlib.nullcontext):
+         in_worker=contextlib.nullcontext, counted: bool = True):
     """Return `function()`, or raise its exception, or raise a hung `CaptureFailure` after `limit_s`.
 
     `on_late(value)` runs on the worker when `function` returns after the caller gave up, for
-    example to shut down a source that came too late (6.2 step 3).
+    example to shut down a source that came too late (6.2 step 3). `counted` False: a hang does not count in
+    `abandoned()`. Only for a call that uses no camera and no Media Foundation, whose hang is no hang of the camera.
     """
     global _abandoned
     done = threading.Event()
@@ -79,7 +80,7 @@ def call(stage: str, what: str, function, on_late=None, *, limit_s: float = DEFA
         if "result" not in box:
             box["gave up"] = True
             with _lock:
-                _abandoned += 1
+                _abandoned += counted
             logger.error(f"{stage}: {what}: no return in {ms:.1f} ms (hung)")
             raise CaptureFailure(stage, f"{what} did not return in {limit_s:g} s", hung=True)
     kind, value = box.pop("result")

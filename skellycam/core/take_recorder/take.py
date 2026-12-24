@@ -41,6 +41,7 @@ class TakeCamera:
     requested: dict
     controls: dict  # {"exposure": (log2 seconds, auto), "gain": (value, auto), "focus": (value, auto)}
     sees_corrupt: bool = False  # false: the source cannot tell a corrupt image (8.2)
+    behind_hub: bool = False  # for the stop answer only (8.2): no file of the take holds it
 
 
 @dataclass(frozen=True)
