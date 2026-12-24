@@ -4,11 +4,14 @@ import type {CamerasDispatch, CamerasMatchers, CamerasRoot} from "@skellycam/cam
 import {recordingSlice} from "./slices/recording/recording-slice";
 import {connectionSlice, serverDisconnected, serverStateReceived} from "./slices/connection/connection-slice";
 import {stopRecording} from "./slices/recording/recording-thunks";
+import {sendRecordingToScreen} from "./slices/recording/keep-screen-on";
 import {themeSlice} from "./slices/theme/theme-slice";
 import {videosSlice} from "./slices/videos/videos-slice";
 import {settingsSlice} from "./slices/settings/settings-slice";
 import {listener} from "./listener";
 import {camerasHost} from "./cameras-host";
+import {isElectron} from "@/services/electron-ipc/electron-ipc";
+import {electronIpcClient} from "@/services/electron-ipc/electron-ipc-client";
 
 // typed here: the type of stopRecording comes from the type of this store
 const camerasMatchers: CamerasMatchers = {
@@ -27,3 +30,8 @@ export const store = configureStore({
     middleware: getDefaultMiddleware => getDefaultMiddleware({thunk: {extraArgument: {cameras: camerasHost}}}).prepend(listener.middleware),
 });
 startCameraListeners(listener.startListening.withTypes<CamerasRoot, CamerasDispatch>());
+
+// The client logs an error of the call itself. A plain browser has no way to keep the screen on (specs/recorder.md 9.5).
+sendRecordingToScreen(store, on => {
+    if (isElectron()) electronIpcClient.screen.keepOn.mutate(on).catch(() => {});
+});

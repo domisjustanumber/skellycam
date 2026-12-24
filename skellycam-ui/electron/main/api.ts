@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
 import { APP_PATHS } from './app-paths';
+import { keepScreenOn } from './services/keep-screen-on';
 import type { TakeHandler } from '@skellycam/player/main';
 
 // The take handler of the player remembers each folder that the user picks in the dialog (specs/player.md 5.3)
@@ -84,6 +85,13 @@ export const api = t.router({
 
         getProcessInfo: t.procedure
             .query(() => PythonServer.getProcessInfo()),
+    }),
+
+    // The screen stays on during a recording (specs/recorder.md 9.5)
+    screen: t.router({
+        keepOn: t.procedure
+            .input(z.boolean())
+            .mutation(({ input }) => keepScreenOn(input)),
     }),
 
     // File System Operations
