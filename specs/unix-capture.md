@@ -1477,10 +1477,10 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   failure, or a first read that drops each control of the record. The main process removes the file
   of each entry that it drops at a read, and each temporary file whose process does not run (a kill
   between the write and the replace). Phase G of certify removes the file of a camera whose controls it
-  found good or set back ([`certify.md`](certify.md) 8.3) [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
+  found good or set back ([`certify.md`](certify.md) 8.3) [U Q1697, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
 - **Read (the main process).** At each group creation, the main process reads the file of each camera
   of the request. A valid entry wins over the record in memory, because a certify run or another server can have written it
-  later. With no valid entry, the record in memory stays in use: the write of the file can have failed [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
+  later. With no valid entry, the record in memory stays in use: the write of the file can have failed [U Q1697, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
   It uses the entry only when the camera of the
   detection result with that key has the `vendor_id` and the `product_id` of the entry (detection
   refuses two equal `camera_id` values). Else it drops the entry. A camera that is not in the
@@ -1508,7 +1508,8 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Two servers.** One file for each camera, and a camera is open in one server at a time. The atomic
   replace keeps each file whole. The last writer wins. The same holds for a server and a certify run, also of
   SkellyCam and FreeMoCap, which use one folder. An open that fails because another program holds the camera changes
-  no file: the camera loop reads the controls only after a good open. What is left [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]:
+  no file: the camera loop reads the controls only after a good open. What is left [U Q1697, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)] for the
+  first limit, [P] for the two others:
   - A write that failed leaves an older file, and that file wins over the newer record in memory. When the camera process
     also ends with no restore and with no later good write, the value rule can drop the entry, and the "before" value is lost.
   - A retry of a failed camera in a group that runs uses the record of that group and reads no file. When another server

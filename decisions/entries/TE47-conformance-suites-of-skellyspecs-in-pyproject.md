@@ -1,7 +1,14 @@
 # TE47 — The conformance suites of skellyspecs run from `pyproject.toml`
 
-**Status:** proposed, 2026-12-23 (the user approved the direction; an agent chose the details). It
-carries out skellyspecs ADR-GWF3, which is also proposed.
+**Status:** absorbed into
+[`specs/recorder.md#123-conformance-check-against-skellyspecs`](../../specs/recorder.md#123-conformance-check-against-skellyspecs),
+[`specs/certify.md#310-the-new-certification-checks-format-1130-alpha3-u-new-checks-q2-to-q10-p`](../../specs/certify.md#310-the-new-certification-checks-format-1130-alpha3-u-new-checks-q2-to-q10-p),
+[`specs/recorder.md#0-how-to-read-this-spec`](../../specs/recorder.md#0-how-to-read-this-spec),
+[`specs/player.md#0-how-to-read-this-spec`](../../specs/player.md#0-how-to-read-this-spec),
+[`pyproject.toml`](../../pyproject.toml),
+[`skellycam/tests/take_recorder/test_skellyspecs.py`](../../skellycam/tests/take_recorder/test_skellyspecs.py),
+2026-12-23 (commit to dom/fix-batch; was accepted, 2026-12-23 (user, Q1699 of
+[ADR-WK9X](WK9X-decisions-of-the-user-on-q1694-to-q1699.md))). It carries out skellyspecs ADR-GWF3.
 
 ## Decision
 

@@ -52,8 +52,6 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
-| [945Z](entries/945Z-one-format-version-in-the-recorder-and-the-player.md) | One `format_version` `2.0.0-alpha.1` in the recorder; the player reads major 2, also in the manifest and the capture info, and no take with `2.0` | none | proposed |
-| [TE47](entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md) | Suites of skellyspecs through adapters, the pins in `pyproject.toml`; `certify-templates.yml` goes; T-REC-37 fails in CI with no pinned commit | none | proposed |
 | [AT04](entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) | Spec `specs/unix-capture.md`, tests T-UNX: stdlib V4L2, PyObjC 13.0, identity, exposure map, controls, JPEG fallback, failure codes, diagnostics | `skellycam.core.camera.capture` | proposed |
 | [0XH1](entries/0XH1-the-ui-offers-no-60-fps-for-now.md) | The UI offers no 60 fps for now: one switch `OFFER_60`, 30 fps in each request, no reason text; the server keeps 60 fps | `skellycam_ui` | proposed |
 | [FS8V](entries/FS8V-choices-of-the-phase-7-spec-update.md) | Phase 7 spec: system turn-on, failures, quick list, full-run alternatives (phase P), build order | `skellycam.core.camera.capture` | proposed |
@@ -84,9 +82,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
-| [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
-| [WZB7](entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md) | Restore record of a certify run: phase G removes the file; no set of a control with no known value; a valid file wins over the memory; notices stay | `certify` | proposed |
-| [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

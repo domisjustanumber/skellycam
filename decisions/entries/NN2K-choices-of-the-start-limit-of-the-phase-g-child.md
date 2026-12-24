@@ -1,7 +1,13 @@
 # NN2K — Choices of the start limit of the phase G child
 
-**Status:** proposed, 2026-12-23 (agent, lane "recheck ready after load": the design of item 7 of
-[ADR-AF6J](AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)).
+**Status:** absorbed into
+[`specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4`](../../specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4),
+[`specs/certify.md#83-phase-g-re-check-u-a`](../../specs/certify.md#83-phase-g-re-check-u-a),
+[`specs/certify.md#17-test-list-of-the-certify-code`](../../specs/certify.md#17-test-list-of-the-certify-code),
+[`skellycam/tests/certify/test_certify_focus_stops.py`](../../skellycam/tests/certify/test_certify_focus_stops.py),
+2026-12-23 (commit to dom/fix-batch; was accepted, 2026-12-23 (user, Q1699 of
+[ADR-WK9X](WK9X-decisions-of-the-user-on-q1694-to-q1699.md))). It is the design of item 7 of
+[ADR-AF6J](AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md).
 
 ## Decision
 

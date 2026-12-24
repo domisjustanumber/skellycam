@@ -3318,8 +3318,13 @@ Status: built on `dom/shared-ui-package` by the merge of fork PR 4. The user ans
    writes no window.
 10. **The templates** [U Q10]. `certify-templates.toml` is at format `skellycertify.templates/1.0.0-alpha.2` and has
     an entry for each code of skellycam. The suite `certify-reports` of
-    `skellycam/tests/take_recorder/test_skellyspecs.py` runs the checker of skellyspecs at the pinned commit
-    ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
+    `skellycam/tests/take_recorder/test_skellyspecs.py` runs the checker of skellyspecs at the default pin
+    of `[tool.skellyspecs]`, in the CI jobs of T-REC-37 ([`recorder.md`](recorder.md) 12.3) [U Q1699, [ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)].
+    It replaces the workflow `certify-templates.yml`. The adapter `skellycam/tests/certify/skellyspecs_adapter.py` reads
+    the codes from `skellycam/REASON_CODES.md`. It gives a quick report and a full report, which the real run code makes
+    with the fake cameras of the certify tests. `pyproject.toml` declares `reads` `[1]` for the certify report: the report
+    store (`skellycam/certify_app/report_store.py`) takes each version of major 1 and refuses each other major. It declares
+    no `reads` for the template file (23.1).
 11. **The time of quick** [P]. The two JPEG encode rows need about 4 s, so the budget of quick is 34 s, not 30 s.
 12. **The copy script** [U, 2026-12-14]. SkellyCam copies the shared certify code from FreeMoCap with a copy script.
     This branch builds only the checks of skellycam (items 3 to 6). Item 2 is marked to drop when the copy
@@ -4294,14 +4299,16 @@ this rule replaces the rule above in quick.
 The restore record on disk [U Q608, Q1686]: the product and a certify run keep the restore record of the camera settings
 on disk (9.5), so the next use of a camera restores what this run could not. The rule of `camera-not-restored`
 does not change for it. Phase G restores a camera outside the record. Thus the child of phase G removes the file of a camera that is
-`healthy` or `restored`, while it has the camera open, so that no other program writes the file then [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]. Else a person who later
+`healthy` or `restored`, while it has the camera open, so that no other program writes the file then [U Q1697, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]. Else a person who later
 sets, in another program, exactly the value of the check would lose that value at the next close of SkellyCam. After
 `not-restored` or `replug`, or when a control is readable only in the "before" values or only now, the file stays. A control
-with no known "before" value (manual with no value: the camera did not have it) is never set. The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
+with no known "before" value (manual with no value: the camera did not have it) is never set. A control that was in auto
+goes back to auto, also with no value [U Q1697, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]. Only a source that keeps the record restores at the next use:
+today Media Foundation, on Windows (9.3.1 rule 13). The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
 
 The phase also runs after a crash of an earlier phase, with its own limit of 20 s for each camera
 [A]. The limit of a camera starts at the `ready` of its phase G child. The start of the child has its own limit of
-15 s before it (9.3.1 rule 7.4) [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md); for the 20 s after a crash or a time-out P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. After a cancel, the session closes its camera group with the restore of the product (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)):
+15 s before it (9.3.1 rule 7.4) [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md); for the 20 s after a crash or a time-out U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. After a cancel, the session closes its camera group with the restore of the product (9.3 [U CR29], [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)):
 the end is clean, so phase G opens no camera, and the close facts give the cleanup rows. Only after a stop that is not
 clean (a `grace` stop at the limit of the hold, or a cancel after the deadline, 9.3) does the rule of the user apply [ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md): phase G re-checks only the cameras that the run touched
 (opened) and that had no step running, with a plain open of at most 5 s for each camera (from `ready`), and it sets a control back when it differs
@@ -4321,6 +4328,8 @@ the person what to do [C 3.8]. Thus:
   "Camera <name>: a setting is not as it was before the run. Open the camera in SkellyCam and set it
   again."
 - The app shows each notice at the end of the run, also when the person does not send the report.
+- The texts of `camera-not-restored` and `camera-focus-off` do not name the restore at the next use of the camera. They
+  stay as they are: they are still true, and no run with a real camera has shown that restore yet (23.1) [U Q1696, [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
 - During the run, the progress message shows only the running check [C 2.3]. It cannot carry the
   message.
 
@@ -4552,7 +4561,8 @@ Status: proposed, built. A camera-safety lane: a design review reads this text b
 runs the mutations of rule 16. The owner decided on 2026-12-08 (Q1351, [ADR-BRH4](../decisions/entries/BRH4-ctrl-c-and-the-child-processes-of-a-certify-run.md)): this fix is its own camera-safety lane with
 a design review and mutation runs, and it merges before the command `skellycam certify`. Each rule below is a
 proposed choice of the agent (ADR-BRH4), except a rule marked [U Qn]: an answer of the owner of 2026-12-08. The tests are T-CERT-248 to T-CERT-261 and T-CERT-578 to T-CERT-581 (section 17).
-The start limit and the later `ready` of rule 7 come from [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md) and [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md).
+The start limit and the later `ready` of rule 7 come from [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md) and [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md). The user
+accepted the choices of ADR-NN2K on 2026-12-23 [U Q1699].
 
 **The fault today.** A console Ctrl-C (Windows: `CTRL_C_EVENT`; Ctrl-Break: `CTRL_BREAK_EVENT`) reaches each process
 that is attached to the console. On Linux and macOS the terminal sends `SIGINT` to each process of the foreground
@@ -4636,25 +4646,25 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    2. The phase G child sets the ignore. Then it loads each module that it needs: `phase_g.py`, `camera_worker.py`, the
       config and request classes, and in the product the Media Foundation source with its modules. It builds the
       `CameraConfig` and the `CaptureRequest`. Then it sends `ready`, just before the camera opens [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. The exact
-      place is before `media_foundation_process` (`MFStartup`) and before the source factory [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: the first calls
+      place is before `media_foundation_process` (`MFStartup`) and before the source factory [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: the first calls
       that can touch a camera. The import of `comtypes` starts COM before `ready`; COM alone touches no camera.
       No module loads between `ready` and the open of the source. Thus the limit of the camera holds no loading, and a camera that a
       child can have touched never looks untouched.
    3. The caller starts a new child for the camera only when the sentinel of the old child shows its end and no
-      `ready` and no answer came from it. It reads the sentinel before the pipe [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: a child that sends `ready` and
+      `ready` and no answer came from it. It reads the sentinel before the pipe [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]: a child that sends `ready` and
       ends between the two reads then never gives a second child for a camera that was touched. It never starts a child
       again after a time-out of a wait.
    4. The limits. The start has a limit of 15 s (`RECHECK_START_LIMIT_S`), until a `ready` [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)]. It holds for all
-      the children of the camera together, from the start of the first child [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. At `ready` the limit of the
-      camera starts: the full 5 s after a cancel [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)], and 20 s after a crash or a time-out (8.3) [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      the children of the camera together, from the start of the first child [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. At `ready` the limit of the
+      camera starts: the full 5 s after a cancel [U [ADR-AF6J](../decisions/entries/AF6J-decisions-of-the-user-on-q1680-to-q1685-and-the-phase-g-start.md)], and 20 s after a crash or a time-out (8.3) [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
       - At the start limit the caller kills a child that still lives. The result is `not-restored`
         (`camera-not-restored` with its notice), never `replug`: no child touched the camera.
       - At the limit of the camera the caller kills the child. The result is `replug`: the child touched the camera,
         and the camera can be wedged. An end after `ready` with no answer gives `replug` too.
       - After the kill at a limit the caller reads the pipe until it is empty, because the child can have sent a message
-        between the last read and the kill. An answer there is the result. Only a `ready` there gives `replug` [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+        between the last read and the kill. An answer there is the result. Only a `ready` there gives `replug` [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
       - An error before `ready`, for example in an import, touched no camera. The child answers `not-restored`, not
-        `replug`, and the caller starts no new child: the same error would come again [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+        `replug`, and the caller starts no new child: the same error would come again [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
       - After an answer the caller waits 1 s (`ANSWER_END_S`) for the end of the child, and then kills it when it still
         lives: the child is not a daemon, so the exit of the caller would wait for it with no limit.
    5. What holds: after a cancel, each camera that phase G may open (8.3) gets a restore within its limits, and a
@@ -4676,12 +4686,12 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
    2. Phase G and the re-check of the OpenCV block: on a `BaseException` in its wait, `_recheck` waits for the child
       up to the rest of the limit of the camera, and only then kills it. Before `ready` it waits up to the rest of the
       start limit and the whole limit of the camera, because the child can still get ready and open the camera. At `ready` it sets the new
-      limit before it notes the `ready`, so an interrupt between the two never shortens the wait [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. Today its `finally` waits 1 s (`join(1.0)`)
+      limit before it notes the `ready`, so an interrupt between the two never shortens the wait [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)]. Today its `finally` waits 1 s (`join(1.0)`)
       and then calls `kill_tree`, so a child that ignores the signal can die in its set or its read-back of the
       controls. A second Ctrl-C ends that wait. The child is then not killed: it is not a daemon and ignores the
       signal, so it ends by itself, and `multiprocessing` joins it at the exit of the caller. The caller has then
       closed its end of the pipe. A `ready` that the child cannot send for that reason does not stop the child: it
-      still sets the controls back and closes the camera [P [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
+      still sets the controls back and closes the camera [U Q1699, [ADR-NN2K](../decisions/entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md)].
    3. The OpenCV block: `_opencv_camera` has a `try`/`finally`. With rule 1 the probe child (not a daemon) would
       sweep on, and the exit of the caller would wait for it with no limit, because `multiprocessing` joins each
       non-daemon child at the exit. At an exception the `finally` sends the halt of 10.8 and waits up to `GRACE_S`
@@ -4711,7 +4721,7 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     a process that is stuck in a driver call (9.3). A cancel by the person in the running app does not use that
     constant: `CheckManager.refresh()` polls the end of the job with no limit. An exit of the app and a death
     of the backend do not wait at all (9.3.2) [U [ADR-DH4A](../decisions/entries/DH4A-a-close-of-the-app-kills-the-check-at-once.md)]. Only `CheckJob.end()`
-    uses the constant: the end of a job that gave its result.
+    uses the constant: the end of a job that gave its result. The constant stays, because a test of FreeMoCap imports it [U Q1699, [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
     Request: the skellyspecs contract 2.4 ("It must kill the child process of that check with its process
     tree", and "the running check ... `not-run` `cancelled`") must allow this wait.
 11. **Linux and macOS.** Rules 1 to 10 apply with `SIGINT` only; the platform has no `SIGBREAK`. `SIGQUIT` (Ctrl-\)
@@ -4805,18 +4815,22 @@ in that thread.
 **Status: built on 2026-12-23.** No real camera ran it yet [NV]. The rules replace the wait of the app at its exit.
 Names: the *main process* is the child of the backend that runs `certify()` (`CheckJob`). The *session child* (2.1) is
 its child, and the camera processes are children of the session child. The tests are T-CERT-582 to T-CERT-604. The user
-decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
+decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each other part is a choice of the agent that the user accepted
+on 2026-12-23 [U Q1694, Q1695, Q1699, [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)].
+
+**What counts as a close of the app [U Q1694].** "Stop server", a restart and a death of the backend follow the same rules
+as a close. A restart also needs the cameras free in a few seconds. The Cancel button of the check does not count (rule 9).
 
 1. **The close kills the main process at once [U].** `CheckManager.shutdown()` calls `CheckJob.kill()`. It makes
    no cancel and gives no grace.
-   - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [P]. It never kills the
+   - While the part of skellycam can run (`CheckJob.cameras`), it kills only the main process [U Q1699]. It never kills the
      tree: a kill of a camera process can come in the middle of a restore.
    - In each other part no process holds a camera. It lists the children, kills the main process, then kills the
-     children [P]: a main process that lives could start a new child in the kill of the others. `CheckJob.end()` uses the
+     children [U Q1699]: a main process that lives could start a new child in the kill of the others. `CheckJob.end()` uses the
      same order. A child that starts in the short time between the list and the kill is missed. It holds no camera.
-   - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [P]. An error of
+   - It reads the waiting progress messages first, so that `CheckJob.cameras` knows the newest package [U Q1699]. An error of
      that read, or of the list, does not skip the kill.
-2. **The app does not wait for the cameras [U].** The close has two short waits [P], about 2 s in the worst case:
+2. **The app does not wait for the cameras [U].** The close has two short waits [U Q1699], about 2 s in the worst case:
    - `KILL_JOIN_SECONDS` (1 s) at most, for the end of the killed main process. A kill takes some milliseconds, and the
      wait also collects the process. When the OS does not end it in that time, the close logs one line and goes on.
    - `crash_record.remove()` tries again for 1 s when another program holds the file open.
@@ -4827,14 +4841,14 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    The close makes no `terminate_gracefully()` (up to 8 s), and `WorkerRegistry.forget()` takes the process out of the
    wait of `shutdown_all()`. `end_check()` calls only `shutdown()`: no cancel, no `refresh()` and no wait of its own. `camera_close_seconds` is always `None`, so FreeMoCap
    shows no box and adds nothing to its kill timer. The property stays, because FreeMoCap reads it.
-   The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [P]. After
+   The refresh loop calls `refresh()` in a daemon thread of its own, not in the thread pool of the event loop [U Q1699]. After
    a crash of a check, `refresh()` can run a device list of up to 20 s (`camera_ids_for_labels`, 22.6 item 6), and
    `asyncio.run()` waits for each thread of that pool. An exit can thus cut a `refresh()` that reaps a check. So it
    removes the crash record of a check that ended before it waits for the process of the check.
-3. **The death of the backend [P].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
+3. **The death of the backend [U Q1694].** `watch` in the main process sees it within 0.2 s. In the part of skellycam the
    main process then ends at once with `os._exit(1)`: it sets no `abandon` for that part, waits for nothing and kills no
    child. In each other part the grace of 5 s and `_end_orphan` stay.
-4. **The session child sets the kill flag and ends at once [P].** `_watch_caller` waits for the death of the caller. Then
+4. **The session child sets the kill flag and ends at once [U Q1699].** `_watch_caller` waits for the death of the caller. Then
    it makes two steps: `kill.value = True` and `os._exit(3)`. It closes, joins, terminates and deletes nothing, and it
    writes no log line between them. This replaces the close of the group, and `CALLER_GONE_CLOSE_S` goes.
    - **No code of the session child can then end a camera process.** Three places end one: `CameraManager.close()` (also
@@ -4857,7 +4871,7 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
      `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
      in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
      read before the open must include the heartbeat.
-5. **No other child stays behind [P].** `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
+5. **No other child stays behind [U Q1699].** `bounded.end_with_caller(after_s)` starts a daemon thread. The thread waits
    for the death of the parent process, then `after_s`, then while an optional `busy()` is true, then it calls
    `os._exit(1)`. In a process with no parent
    (`multiprocessing.parent_process()` is `None`) it does nothing and starts no thread.
@@ -4883,14 +4897,14 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
    | The report of the run, also of its ended checks | Lost [U Q1687, [ADR-2XFK](../decisions/entries/2XFK-decisions-of-the-user-on-q1686-to-q1693.md)]. `shutdown()` removes the crash record, so the next start makes no report of it. A main process that crashed before the close keeps its record, and the next start reports that crash (with no exit code). After a death of the backend the record stays, and the next start writes the interrupted report (9.8) |
    | The record of checked models | No row, as after a cancel (2.5 [U Q1702]) |
    | The controls of an open camera | Restored by the close of its camera process, also in a window of the auto focus step (5.4.1) |
-   | The controls of a camera whose process hangs in a driver call, or was killed before its close | Phase G does not run, so a control stays changed, and no notice names the camera. The restore record stays on disk (9.5), and the next use of the camera in SkellyCam or FreeMoCap restores the control [U Q1686, [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)] |
+   | The controls of a camera whose process hangs in a driver call, or was killed before its close | Phase G does not run, so a control stays changed, and no notice names the camera. The restore record stays on disk (9.5), and the next use of the camera in SkellyCam or FreeMoCap restores the control, only on Windows today (9.3.1 rule 13) [U Q1686, [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)] |
    | The controls of the cameras that phase G or the OpenCV block did not reach | Phase G: as the row above. The OpenCV block: a real loss when its probe child did not restore the camera (a hang). That child writes no restore record, so the exposure stays changed until the person sets it or replugs the camera |
    | An installer update just after the close | It stops each process under the install folder about 1.3 s after the close. A camera process that is then still in its open or its restore loses the restore. The next use of the camera restores it, as above |
    | `certify.lock` | The OS frees it at the kill |
    | The shared memory of the frame ring | Freed with the last process that maps it (Windows); by the `resource_tracker` [NV] (Linux, macOS) |
-   | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7) |
+   | The work folder (9.5) | It holds camera images, and it stays. The server deletes it after its next start, or the next run deletes it (rule 7). When the app never starts again, it stays [U Q1695] |
 
-7. **The server deletes old work folders after its start [P].** `certify_checks.start()` starts a daemon thread. After
+7. **The server deletes old work folders after its start [U Q1695].** `certify_checks.start()` starts a daemon thread. After
    `WORK_QUIET_S` (60 s) it calls `run.delete_old_work_folders()` with the recording folder of the app. `api` imports no certify code, so the
    thread runs `certify_values.sweep_work_folders()`.
    - It takes `certify.lock` with no wait, and only when it has a folder to delete. A run that starts while the pass
@@ -4908,7 +4922,8 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
 8. **The next start of the app.** The cameras are free when the camera processes end. A camera that is still in its close
    gives `camera-in-use`, as for each other program that holds it. A child that is left holds no port. The Electron part
    of SkellyCam waits for the event `exit` of the backend, not for its pipes.
-9. **A cancel by the person in the running app does not change** [P]: it waits for the restore (9.3).
+9. **A cancel by the person in the running app does not change** [U Q1694]: it waits for the restore (9.3). The person still
+   uses the app, so the cameras must be back to normal first.
 
 ### 9.4 Privacy and camera names [U, A]
 
@@ -5121,7 +5136,7 @@ package:
   `.skellycam-certify`. It deletes nothing else. A folder that changed in the last 60 s stays (9.3.2 rule 7).
 - One run at a time [U] [ADR-X8XE](../decisions/entries/X8XE-choices-of-the-certify-review-fixes-and-format-1-6-0.md). A run holds the OS file lock of `certify.lock` beside `camera_checks.json` in the
   skellycam base folder for its whole time. A run waits up to `LOCK_WAIT_S` (2 s) for the lock, because the server can
-  hold it to delete an old work folder (9.3.2 rule 7) [P [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]. A stop in that wait gives `not-run` `cancelled`. After it, a second run is refused as in 9.7, with `cameras-busy`, and makes no
+  hold it to delete an old work folder (9.3.2 rule 7) [U Q1699, [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)]. A stop in that wait gives `not-run` `cancelled`. After it, a second run is refused as in 9.7, with `cameras-busy`, and makes no
   work folder. The OS frees the lock when the process ends. Another error of the lock file refuses the run with
   the class name of the error.
 - The work folder can outlive a caller that died. It then holds the take, which is a recording of real frames.
@@ -6902,7 +6917,7 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-367 | 3 OS, fakes [U Q1604; host-api.md 6b]. A stored detection with one camera of model M and two of model N, a fresh device list with a second camera of M, a label of a model in neither list, a `nousb` label and a virtual camera. | A label of M gives both cameras of M; a label of N both of N; the absent model each camera of its USB id; `nousb` each camera with no USB id; `None` each camera that is not virtual. |
 | T-CERT-368 | 3 OS, no camera [U Q1604, Q1616; 2.4]. `run()` with a stand-in session: a `camera-wedged` unit, a `stalled` unit, a unit whose close did not end, a unit whose restore failed, a healthy unit; a cancel with one unit in its open and one with a step running; a stop `timed-out`; a raise during the session; an OpenCV probe that a cancel stops: killed, and ended by itself after its halt (10.8). | `wedged_out` holds exactly the cameras that 2.4 names: not the healthy unit and not the unit whose restore failed; after the time-out and after the raise, each camera of each selected model; the killed probe: its camera, with `camera-not-restored`; the probe that ended by itself: no camera and no cleanup row; the raise goes on to the caller; no `camera_id` in the report, the record or a progress message. |
 | T-CERT-369 | 3 OS, fakes [2.5.1 item 2]. `create_and_start_camera_group` with a marked unchecked fake and the switch on. | It raises the 409 of item 4 and makes no group. |
-| T-CERT-370 | 3 OS, no camera [U Q1621; 2.4, 9.3]. `run()` with a stand-in detection child that reads the modes of one camera, or reads none, at a cancel, an abandon or the end of the budget (the stop comes when the stand-in reads, so a slow machine does not change the case); a child that the kill ends and one that it does not end; the same with `wedged_out` None; a refused run whose device list still runs; a `KeyboardInterrupt` in the kill step after a hang that names a camera; a child still in its start at the cancel; an `alive` link that comes only after the kill; an answer with devices at the kill. | The child is killed once, after `cleaning-up`; `wedged_out` holds only the camera of the read (none with no read), also when the kill does not end the child; the run returns within 5 s; no ID in the report. With `wedged_out` None and in the refused run, no kill and no ID. After the interrupt, `wedged_out` holds the named camera. The child in its start dies there and reads no camera; the late `alive` link is held; the answer at the kill holds nothing. |
+| T-CERT-370 | 3 OS, no camera [U Q1621; 2.4, 9.3]. `run()` with a stand-in detection child that reads the modes of one camera, or reads none, at a cancel, an abandon or the end of the budget (the stop comes when the stand-in reads, so a slow machine does not change the case; for the end of the budget, the clock of `run.py` jumps past the budget at that moment); a child that the kill ends and one that it does not end; the same with `wedged_out` None; a refused run whose device list still runs; a `KeyboardInterrupt` in the kill step after a hang that names a camera; a child still in its start at the cancel; an `alive` link that comes only after the kill; an answer with devices at the kill. | The row `detect` is `not-run` `over-budget` at the end of the budget, else `cancelled`. The child is killed once, after `cleaning-up`; `wedged_out` holds only the camera of the read (none with no read), also when the kill does not end the child; the run returns within 5 s; no ID in the report. With `wedged_out` None and in the refused run, no kill and no ID. After the interrupt, `wedged_out` holds the named camera. The child in its start dies there and reads no camera; the late `alive` link is held; the answer at the kill holds nothing. |
 | T-CERT-371 | 3 OS, no camera [U Q1628; 2.5.1 item 1, 22.6]. A relay address (22.7 item 9). The lifespan of the app with a worker registry; then with no registry. | In the lifespan with a registry, `ask_unchecked` of the manager of the server is `True`; after its end it is `False`. With no registry it stays `False`. |
 | T-CERT-372 | 3 OS, fakes [U Q1628; 2.5.1 items 3 to 5, 22.6]. The SkellyCam app with the real camera group manager, its check manager made by `certify_checks.start`, a marked fake of an unchecked model, and a stand-in for the open. An apply; then the apply with `unchecked` `"not-now"` and the model. | The first apply gets 409 `camera-unchecked` with the camera, and nothing opens. The second passes the gate, and the set holds the model. After `stop`, the switch is `False`. |
 | T-CERT-373 | 3 OS, no camera [U Q1628; 2.4, 22.2 `jobs`]. The quick job and the full job with a stand-in certify that adds a camera to `wedged_out`, and returns or raises. | `camera_end["wedged_ids"]` holds the camera in each case; after the raise, `stopped_badly` is true. Certify and the `PackageRun` get the same set; two jobs get two sets. |
@@ -7997,6 +8012,10 @@ Each item is word for word. An item that names another source came from that sou
   `<label>:firmware-text` (the [NV] firmware read on each system); `name_usb` and `details.cameras` (T-CERT-95);
   T-CERT-146 needs the contract file in the tests.
 - 3.10 item 5: the `codec` item of Quick Sync (it needs `host.gpus`).
+- `template_texts()` reads the template files of other packages and does not check their version. It must refuse
+  each major other than 1. Then add `reads = [1]` ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
+- New texts for `camera-not-restored` and `camera-focus-off` (8.3): on Windows, SkellyCam puts the setting back at the
+  next use of the camera. This waits until a run with a real camera shows that restore (23.2) [U Q1696, [ADR-WK9X](../decisions/entries/WK9X-decisions-of-the-user-on-q1694-to-q1699.md)].
 - The H.264 codec checks of 3.6.2 ([ADR-G01A](../decisions/entries/G01A-choices-of-the-h264-codec-checks.md)):
   a `codec` item and the GPU model of a row (both need `host.gpus`); B-frames in the long-GOP mode and in the clip;
   the decode in the page of the app (`player-legacy-decode`); the V4L2 M2M encoder and decoder (`h264_v4l2m2m`, for

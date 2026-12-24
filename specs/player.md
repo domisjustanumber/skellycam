@@ -802,7 +802,8 @@ browser); a drive that is not connected on Linux and macOS.
   `cameras[].video` and `cameras[].timing`. It checks that each path names a file of the snapshot and
   that the two files are a device pair (6.4) [SFF-730].
 - It uses the manifest only for the take whose `take_uuid` it holds [SFF-867], and only when its
-  `format_version` is valid and has the major 2 (6.5) [SFF-708] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
+  `format_version` is valid and has the major 2 (6.5) [SFF-708]
+  [U Q1698, [ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)].
 - It reads the warnings `camera_dead` with `last_frame` [M8] (7.3). It adds the code of each warning
   of the manifest to `take.warnings` of the state, for example `camera_file_short` and `take_error`
   (T-PLAY-71) ([ADR-1ACK](../decisions/entries/1ACK-corrections-and-choices-of-the-6a-player-code.md)).
@@ -817,7 +818,8 @@ browser); a drive that is not connected on Linux and macOS.
 
 When the manifest is missing, is not valid JSON, is not a manifest of this format, has a
 `format_version` that is not valid or has another major than 2, or holds another
-`take_uuid`, the reader rebuilds the links by a scan of the media folder [SFF-731, SFF-867]. The take
+`take_uuid`, the reader rebuilds the links by a scan of the media folder [SFF-731, SFF-867]
+[U Q1698 for the version, [ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)]. The take
 member `manifest` is `missing` only when the file does not exist, else `invalid` [SFF-867]. Each
 rebuild gives the take warning `manifest_missing` [SFF-731].
 
@@ -858,7 +860,9 @@ The rebuild needs `<rec>` only to find the folder files [SFF-868]. The player re
 - `format_version` is the text of one SemVer version: `major.minor.patch`, with no other tag than
   `-alpha.N` and with no build metadata. Each number is an integer from 0 to 65,535 [SFF-707]. Each
   other text is a value in a wrong form, so the file is `invalid` with `bad_metadata` [SFF-748], also
-  the text `2.0` that skellycam wrote before 2026-12-23 ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)).
+  the text `2.0` that skellycam wrote before 2026-12-23. The user decided on that day that the player does not read
+  these old takes [U Q1699, [ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)]. This does not change the recordings of FreeMoCap v1
+  ([`player-legacy.md`](player-legacy.md)).
 - A `major` other than 2 makes the file `unsupported_version` [SFF-708]. Each `minor`, each `patch`
   and each `alpha.N` of major 2 reads normally: the reader ignores unknown header keys, unknown columns
   and unknown flag bits [SFF-709].
@@ -1399,7 +1403,8 @@ overlay [SFF-737].
     no capture info, and each camera shows `camera_label`. A change of the file after the open changes no
     label.
   - **The file.** The reader uses the file only when it is a JSON object with `skellyspecs`
-    `capture_info`, a valid `format_version` with the major 2 (6.5), the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
+    `capture_info`, a valid `format_version` with the major 2 (6.5) [U Q1698, [ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)],
+    the `take_uuid` of the take and an object `camera_configs`. A file that is missing, that
     is larger than 16 MiB, whose read fails, that does not parse or that fails this check gives
     `camera_label` on each camera. The reader checks no other member: the checks of SFF-803 belong to the
     full reader result of 6c [L2].

@@ -1,8 +1,13 @@
 # T66A — Choices of the quick close of the app during a check
 
-**Status:** proposed, 2026-12-23 (agent, lane "recheck ready after load": the design of
-[ADR-DH4A](DH4A-a-close-of-the-app-kills-the-check-at-once.md)). The user accepted two parts, marked [2XFK]
-([ADR-2XFK](2XFK-decisions-of-the-user-on-q1686-to-q1693.md)).
+**Status:** absorbed into
+[`specs/certify.md#932-the-close-of-the-app-during-a-check-u-adr-dh4a`](../../specs/certify.md#932-the-close-of-the-app-during-a-check-u-adr-dh4a),
+[`specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4`](../../specs/certify.md#931-ctrl-c-and-the-child-processes-of-a-run-brh4),
+[`specs/certify.md#95-cleanup-a`](../../specs/certify.md#95-cleanup-a),
+[`specs/certify.md#225-build-1-the-live-view-the-lock-and-the-records-p`](../../specs/certify.md#225-build-1-the-live-view-the-lock-and-the-records-p),
+2026-12-23 (commit to dom/fix-batch; was accepted, 2026-12-23 (user, Q1694, Q1695 and Q1699 of
+[ADR-WK9X](WK9X-decisions-of-the-user-on-q1694-to-q1699.md))). It is the design of [ADR-DH4A](DH4A-a-close-of-the-app-kills-the-check-at-once.md). The
+parts marked [2XFK] were accepted before ([ADR-2XFK](2XFK-decisions-of-the-user-on-q1686-to-q1693.md)).
 
 ## Decision
 

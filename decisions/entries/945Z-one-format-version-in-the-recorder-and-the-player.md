@@ -1,6 +1,15 @@
 # 945Z — One `format_version` in the recorder and the player
 
-**Status:** proposed, 2026-12-23 (the user approved the direction; an agent chose the details).
+**Status:** absorbed into
+[`specs/recorder.md#65-the-timing-sidecar-csv`](../../specs/recorder.md#65-the-timing-sidecar-csv),
+[`specs/recorder.md#66-the-manifest`](../../specs/recorder.md#66-the-manifest),
+[`specs/recorder.md#67-the-capture-info-json`](../../specs/recorder.md#67-the-capture-info-json),
+[`specs/player.md#62-the-manifest`](../../specs/player.md#62-the-manifest),
+[`specs/player.md#63-no-manifest-or-a-manifest-that-the-reader-cannot-use`](../../specs/player.md#63-no-manifest-or-a-manifest-that-the-reader-cannot-use),
+[`specs/player.md#65-the-sidecar-header-and-the-column-line`](../../specs/player.md#65-the-sidecar-header-and-the-column-line),
+[`specs/player.md#84-the-label-and-the-overlay-e6-agent-24`](../../specs/player.md#84-the-label-and-the-overlay-e6-agent-24),
+2026-12-23 (commit to dom/fix-batch; was accepted, 2026-12-23 (user, Q1698 and Q1699 of
+[ADR-WK9X](WK9X-decisions-of-the-user-on-q1694-to-q1699.md))).
 
 ## Decision
 

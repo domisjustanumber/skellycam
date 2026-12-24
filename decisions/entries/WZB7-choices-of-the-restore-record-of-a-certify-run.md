@@ -1,6 +1,10 @@
 # WZB7 — Choices of the restore record of a certify run
 
-**Status:** proposed, 2026-12-23 (agent; built on `dom/fix-batch`). The decision of the user is
+**Status:** absorbed into
+[`specs/certify.md#83-phase-g-re-check-u-a`](../../specs/certify.md#83-phase-g-re-check-u-a),
+[`specs/unix-capture.md#471-the-restore-record-on-disk-u-q608`](../../specs/unix-capture.md#471-the-restore-record-on-disk-u-q608),
+2026-12-23 (commit to dom/fix-batch; was accepted, 2026-12-23 (user, Q1696 and Q1697 of
+[ADR-WK9X](WK9X-decisions-of-the-user-on-q1694-to-q1699.md))). The decision of the user is
 [ADR-3SRH](3SRH-a-restore-record-on-disk-for-a-certify-run.md).
 
 ## Decision

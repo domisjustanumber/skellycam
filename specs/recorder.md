@@ -599,7 +599,7 @@ frame,source_frame_number,arrival_ns,sample_ns,flags,byte_offset,byte_size,crc32
 
 | Key | 5a value |
 |---|---|
-| `format_version` | `2.0.0-alpha.1`: the text of one SemVer version [SFF-707, SFF-710] ([ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)). The files hold no `format_prerelease`. |
+| `format_version` | `2.0.0-alpha.1`: the text of one SemVer version [SFF-707, SFF-710] [U Q1699, [ADR-945Z](../decisions/entries/945Z-one-format-version-in-the-recorder-and-the-player.md)]. The files hold no `format_prerelease`. |
 | `writer` | `skellycam <version>`; the version from `importlib.metadata` [SFF-712]. |
 | `take_uuid` | `uuid.uuid4().hex` [SFF-703]. The same in each file of the take [SFF-749]. |
 | `take_start_host_ns`, `take_start_utc_ns` | `perf_counter_ns()`, then `time_ns()` at once after it, in `start_take`, before the first frame [SFF-774]. The camera processes stamp `arrival_ns` with the same clock [D28]. On Windows (QPC) and Linux (`CLOCK_MONOTONIC`) it is one clock for the whole machine; on macOS this is [NV]. |
@@ -1619,12 +1619,18 @@ Each test of the kinds unit and process uses at least two cameras unless it says
   `camera_stopped(index, reason)` marks a dead camera for `finish` (7.3). The reader functions
   `camera_lost_at` and `short_file_counts` are not in the adapter: it has no reader.
 - T-REC-37 is the suite `recording-files` of `skellycam/tests/take_recorder/test_skellyspecs.py`
-  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)). It runs the tests of skellyspecs at the `commit` of that suite in
+  [U Q1699, [ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)]. It runs the tests of skellyspecs at the `commit` of that suite in
   `[tool.skellyspecs]` of `pyproject.toml`, and only the test functions that use the fixture `writer`
   and not `reader` (`sff_select.py`). In CI, a missing commit is a failure. The process is in the
   `implementer-guide.md` of skellyspecs. `sff_expected.toml` holds each row of
   the table below, also each pass. A row that applies to no test is a failure. Thus T-REC-37 finds a passing test
   that goes from the suite.
+- `[tool.skellyspecs]` of `pyproject.toml` holds each pin: one default pin, and a pin of its own for a suite that needs
+  one. No other file holds a pin of a suite. The suite `recording-files` has an older pin (15.3). `[[tool.skellyspecs.format]]`
+  declares the version of each format that skellycam writes and the majors that it reads. `test_format_versions` checks
+  these declarations.
+- In CI, `test.yml` (the shard `rest` and the quick tier) and `recorder.yml` get the pinned commits with
+  `test_skellyspecs.py fetch`. When this step fails, the job fails.
 - The expected results are written by hand here, each with its reason [review S9]. They are not taken
   from a run. A result that differs is a failure of T-REC-37:
 
@@ -1845,6 +1851,11 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
   [R11, C6DE D2]. The data supports 3 s on one NVMe drive only. Nothing measured chooses 10 s.
 - The research numbers come from one machine with one NVMe drive [M `RU/results/EVIDENCE_INDEX.md`
   §1].
+- The suite `recording-files` stays at its older pin. At `5112d65a`, the 4 tests `test_sft_742_golden_part` of the
+  annotated videos are skipped, because FreeMoCap writes these files and skellycam does not. A move of this pin needs
+  a row with the outcome `skip` in `sff_expected.toml`, or a change of `sff_select.py` ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
+- No tracked test opens a take of the real recorder in the real player reader. The planned TypeScript adapter must close it
+  ([ADR-TE47](../decisions/entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md)).
 
 ### 15.4 Contradictions found
 
