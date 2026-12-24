@@ -348,7 +348,8 @@ class ImageCounts:
                     longest_ms_with_no_mark=round(self.longest_ms_with_no_mark, 1), images_with_a_pts=len(self._numbers),
                     numbers_too_many=too_many, images_with_no_number=too_few,
                     camera_fps=round(images * 1e9 / span_ns, 3) if span_ns > 0 else None,
-                    seconds=round((self.last_ns - self.first_ns) / 1e9, 3) if self.first_ns is not None else 0.0)
+                    seconds=round((self.last_ns - self.first_ns) / 1e9, 3) if self.first_ns is not None else 0.0,
+                    first_arrival_ns=self.first_ns, last_arrival_ns=self.last_ns)
 
 
 class Recorder:
@@ -517,7 +518,7 @@ class CorruptRun(HubRun):
         """After the last close: is the record of the buffers complete?"""
         ended = {(line["start"], line["camera"]) for line in lines_of(self.buffers)
                  if line["run"] == self.utc and line.get("final")}
-        lost = {(start, label) for start in self.streamed for label in self.by_label} - ended
+        lost = set(self.streamed) - ended
         if not self.streamed:
             self.problems.append(f"step {self.part}: {NO_START}: {'; '.join(sorted(self.reasons))}")
         elif lost:
@@ -538,7 +539,7 @@ class CorruptRun(HubRun):
             down = {label: f"{label} is {self._state(label)}: {fact['code']} ({fact['reason']})"
                     for label, fact in facts.items() if self._state(label) not in ("ready", "too_slow")}
             if not down:
-                self.streamed.append(self.start)
+                self.streamed += [(self.start, label) for label in self.by_label]
                 self._stream(fps)
                 return
             self.reasons |= set(down.values())
@@ -558,15 +559,15 @@ class CorruptRun(HubRun):
     def _stream(self, fps) -> None:
         """Let the cameras run, and note each change of the warning. A look at a status sends nothing to a camera."""
         seconds = self.images / self.rounds / fps
-        began, warned, changes, all_ran = time.monotonic(), dict.fromkeys(self.by_label, False), [], True
+        began, warned, changes, all_ran = time.monotonic(), dict.fromkeys(self.used, False), [], True
         while (now := time.monotonic() - began) < seconds:
-            for label in self.by_label:
+            for label in sorted(self.used):
                 on = any(item["kind"] == "corrupt_images"
                          for item in self.app.status(self.by_label[label].camera_id)["warnings"] or [])
                 if on != warned[label]:
                     warned[label] = on
                     changes.append([round(now, 1), label, "on" if on else "off"])
-            if any(self._state(label) not in ("ready", "too_slow") for label in self.by_label):
+            if any(self._state(label) not in ("ready", "too_slow") for label in self.used):
                 all_ran = False
                 break
             time.sleep(min(self.SAMPLE_S, max(seconds - now, 0)))
