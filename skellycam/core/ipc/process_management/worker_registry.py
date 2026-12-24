@@ -234,6 +234,10 @@ class WorkerRegistry:
         self._reap_all()
         logger.info("WorkerRegistry: all workers shut down")
 
+    def forget(self, worker: ManagedWorker) -> None:
+        """Leave a killed worker to the OS: `shutdown_all` does not wait for it."""
+        self._workers = [item for item in self._workers if item is not worker]
+
     def remove_dead(self) -> list[ManagedWorker]:
         """Remove and reap dead workers from the registry."""
         dead = [w for w in self._workers if not w.is_alive()]

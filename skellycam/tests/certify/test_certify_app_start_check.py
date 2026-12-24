@@ -393,6 +393,28 @@ def test_t_cert_517_a_run_with_a_cancelled_row_writes_no_record(base):
     assert not start_check.record_path().exists() and start_check.start_check_needed()
 
 
+def _camera_busy(level, progress, cancel, **options):
+    return {"checks": [{"name": "detect", "result": "not-run", "reason": "cameras-busy"}],
+            "evidence": {"reasons": ["cameras-busy"]}}
+
+
+def test_t_cert_604_a_run_with_busy_cameras_writes_no_record_and_does_not_lock_again(base):
+    """T-CERT-604 (22.5 items 2 and 4): another certify run held the lock, so no camera was checked. The next start of the
+    app asks again. This session stays open, so the person is not asked in a loop while the other run goes on."""
+    manager = _manager(own_pass)
+    manager.camera_certify, manager.certify = _camera_busy, _tracker_pass
+    try:
+        _run_to_end(manager)
+        assert [(row.package, row.result, row.reason) for row in manager.start_results] == [
+            ("skellycam", "not-run", "cameras-busy"), ("camapp", "pass", None), ("skellytracker", "pass", None)]
+        manager.status_changed()
+        manager.refresh()  # a status read after the run: the check is still needed, but it does not lock
+        assert not manager.shared_state(()).start_required
+        assert not start_check.record_path().exists() and start_check.start_check_needed()
+    finally:
+        manager.shutdown()
+
+
 @pytest.mark.parametrize(("camera", "own", "first"), [(camera_quick, own_until_cancelled, ("skellycam", "fail", CAMERA_FAIL)),
                                                       (camera_until_cancelled, own_pass, ("skellycam", "not-run", "cancelled"))])
 def test_t_cert_518_a_cancelled_start_check_keeps_the_ui_grey_and_skips_the_later_packages(base, camera, own, first):

@@ -121,8 +121,13 @@ def start_check_needed(*, full: bool = False) -> bool:
     return _has_checks()
 
 
+# The reasons of a row that make no record, so the next start asks again. `cameras-busy`: another certify run held the
+# lock, and no camera was checked. Such a start check still opens the app for this session (`CheckManager.start_released`).
+NOT_FINISHED = frozenset({"cancelled", "cameras-busy"})
+
+
 def record_finished(results) -> None:
-    """Keep a start check that ended with no `cancelled` row, or whose check child crashed: this platform, each row's
+    """Keep a start check that ended with no row in `NOT_FINISHED`, or whose check child crashed: this platform, each row's
     `(package, result, reason)` and, as a fact only, the version set. It replaces the record before it. An unwritable
     data folder loses only the record."""
     path = record_path()
@@ -242,8 +247,8 @@ def run_start_check(progress, cancel, packages: Sequence[PackageRun], only_camer
     """Each package's quick check in turn; `("start", ((package, result, reason), ...), camera_end)`, and a row of a
     package with `cameras` also has `((), outcome, cameras)` when the dialog shows its cameras (`camera_presentation`).
     `camera_end`: the wedged cameras of the camera part (`_run_camera_part`). A module that raises is `error` with the
-    exception class name; after a cancel each later module is `not-run` with `cancelled`. A run with no `cancelled` row
-    is recorded at its end (`record_finished`), whatever its results. `only_cameras` ("Check now" of an unchecked camera
+    exception class name; after a cancel each later module is `not-run` with `cancelled`. A run with no row in
+    `NOT_FINISHED` is recorded at its end (`record_finished`), whatever its results. `only_cameras` ("Check now" of an unchecked camera
     model): only the camera part runs, and the run writes no record, because a record replaces the one before it."""
     results, camera_end = [], _camera_end()
     packages = [package for package in packages if package.cameras or not only_cameras]
@@ -260,7 +265,7 @@ def run_start_check(progress, cancel, packages: Sequence[PackageRun], only_camer
         except Exception as error:  # noqa: BLE001 - the class name only: an error text can hold a path
             logger.exception("%s's quick check raised", package.name)
             results.append((package.name, "error", type(error).__name__))
-    if not only_cameras and all(row[2] != "cancelled" for row in results):  # a finished run, whatever its results
+    if not only_cameras and all(row[2] not in NOT_FINISHED for row in results):  # finished, whatever its results
         record_finished(results)
     return "start", tuple(results), camera_end
 
