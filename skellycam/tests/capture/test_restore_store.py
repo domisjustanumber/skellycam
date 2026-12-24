@@ -209,39 +209,32 @@ def test_t_unx_98_two_cameras_of_one_model_keep_their_own_entries(monkeypatch, t
     assert not list(tmp_path.glob("*.json"))
 
 
-def test_t_unx_98_the_identity_input_is_stable_and_never_a_device_number(tmp_path):
-    """T-UNX-98 (4.7.1): a Media Foundation link gives its lower-case form; a Linux `/dev/video<n>` gives the USB
-    interface of its sysfs folder (a fake tree), so two numbers of one port give one key; a Linux path with no sysfs
-    folder, an OpenCV index and the USB IDs with the index give no input, so no file and no entry."""
-    import os
-
+def test_t_unx_98_the_identity_input_is_stable_and_never_a_device_number():
+    """T-UNX-98 (4.7.1): a Media Foundation link gives its lower-case form; a V4L2 camera gives the port text of its
+    detection, also on another `/dev/video<n>`; a `/dev/video<n>` with no port text, an OpenCV index and the USB IDs with
+    the index give no input, so no file and no entry. T-UNX-202 tests the port text of the detection."""
     store = product(STORE_MODULE)
+    from skellycam.core.camera.capture.v4l2.detect import V4L2DeviceInfo
     from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo
 
     def device(path=None, index=0):
         return CameraDeviceInfo(index=index, name="Same", vendor_id=0x46D, product_id=0x85C, path=path)
 
+    def on_port(path, port_text):
+        return V4L2DeviceInfo(index=0, name="Same", vendor_id=0x46D, product_id=0x85C, path=path, port_text=port_text)
+
     link = r"\\?\USB#VID_046D&PID_085C#ABC#{GUID}\global"
     assert store.identity_input(device(link)) == link.lower()
     assert store.identity_input(device("opencv-index-0")) is None and store.identity_input(device()) is None
-    assert store.identity_input(device("/dev/video0"), tmp_path / "no sysfs") is None
-    if sys.platform == "win32":
-        return  # a sysfs folder name holds ":", which Windows refuses; the Linux job and WSL run the rest
-    sys_root = tmp_path / "sys"
-    interface = sys_root / "devices" / "pci0000:00" / "usb1" / "1-2" / "1-2.3" / "1-2.3:1.0"
-    interface.mkdir(parents=True)
-    for number in (0, 4):
-        node = sys_root / "class" / "video4linux" / f"video{number}"
-        node.mkdir(parents=True)
-        os.symlink(interface, node / "device", target_is_directory=True)
-    assert store.identity_input(device("/dev/video0"), sys_root) == "v4l2:port:1-2.3:1.0"
-    assert store.identity_input(device("/dev/video4"), sys_root) == "v4l2:port:1-2.3:1.0"
-    assert store.identity_input(device("/dev/video9"), sys_root) is None
+    assert store.identity_input(device("/dev/video0")) is None  # the OpenCV detection, whose source restores nothing
+    assert store.identity_input(on_port("/dev/video0", None)) is None
+    assert store.identity_input(on_port("/dev/video0", "v4l2:port:a")) == "v4l2:port:a"
     salt = bytes(32)
-    first = store.identity(device("/dev/video0"), salt=salt, sys_root=sys_root)
-    assert first == store.identity(device("/dev/video4"), salt=salt, sys_root=sys_root)
-    assert store.identity(device("/dev/video9"), salt=salt, sys_root=sys_root) is None
-    assert store.identity(device("/dev/video0"), salt=bytes([1]) * 32, sys_root=sys_root)["key"] != first["key"]
+    first = store.identity(on_port("/dev/video0", "v4l2:port:a"), salt=salt)
+    assert first == store.identity(on_port("/dev/video4", "v4l2:port:a"), salt=salt)
+    assert store.identity(on_port("/dev/video0", None), salt=salt) is None
+    assert store.identity(on_port("/dev/video0", "v4l2:port:b"), salt=salt)["key"] != first["key"]
+    assert store.identity(on_port("/dev/video0", "v4l2:port:a"), salt=bytes([1]) * 32)["key"] != first["key"]
 
 
 def test_t_unx_99_the_entry_is_removed_after_a_restore(monkeypatch, tmp_path):

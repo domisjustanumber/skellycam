@@ -14,6 +14,8 @@ from skellycam.core.camera.capture.v4l2 import abi, detect
 from skellycam.tests.capture import fake_v4l2
 from skellycam.tests.capture.fake_v4l2 import MJPG, YUYV, FakeCamera, FakeV4L2System
 
+PORT = "v4l2:port:046d:085c:pci0000:00/14.0/usb2"  # the port text of the fake (A-2)
+
 
 def tree() -> tuple[FakeV4L2System, list[FakeCamera]]:
     cameras = [FakeCamera(0, card="C922 Pro Stream Webcam", serial="ABC12345", port="3-1"),
@@ -69,7 +71,8 @@ def test_t_unx_07_the_inputs_of_the_camera_id():
     system, cameras = tree()
     found = detect.scan(system).cameras
     assert found[0].id_input == "v4l2:serial:046d:085c:ABC12345:1.0"
-    assert (found[1].id_input, found[2].id_input) == ("v4l2:port:3-2:1.0", "v4l2:port:3-3.1:1.0")
+    assert (found[1].id_input, found[2].id_input) == ("v4l2:port:32e4:9281:pci0000:00/14.0/usb2/2:1.0",
+                                                       "v4l2:port:32e4:9281:pci0000:00/14.0/usb2/3.1:1.0")
     assert found[3].id_input == "v4l2:port:video6"  # no USB device
     assert len({camera.camera_id for camera in found}) == 5
     alone = detect.scan(FakeV4L2System(cameras[0])).cameras[0]
@@ -86,8 +89,7 @@ def test_t_unx_08_one_serial_text_on_two_cameras_and_a_forced_collision(caplog, 
             FakeCamera(4, card="Other", serial="XYZ", port="3-3")]
     with caplog.at_level(logging.WARNING):
         found = detect.scan(FakeV4L2System(*pair)).cameras
-    assert [camera.id_input for camera in found] == ["v4l2:port:3-1:1.0", "v4l2:port:3-2:1.0",
-                                                     "v4l2:serial:046d:085c:XYZ:1.0"]
+    assert [camera.id_input for camera in found] == [f"{PORT}/1:1.0", f"{PORT}/2:1.0", "v4l2:serial:046d:085c:XYZ:1.0"]
     assert [camera.id_source for camera in found] == ["id-path", "id-path", "serial"]
     assert [camera.has_serial for camera in found] == [True, True, True]
     assert "same serial number" in caplog.text and "video0, video2" in caplog.text and "20200316" not in caplog.text
@@ -114,7 +116,7 @@ def test_t_unx_09_the_detection_child_ends_after_a_hang(monkeypatch):
         detect.detect_v4l2_cameras(factory=fake_v4l2.hanging_system)
     assert raised.value.hung and raised.value.code == "hung" and raised.value.stage == "detection"
     # [W 7.6 item 16]: the failure names the camera of the hang, so that the manager holds it at the next detection
-    assert raised.value.hung_camera_id == detect.camera_id_of("v4l2:port:3-2:1.0")
+    assert raised.value.hung_camera_id == detect.camera_id_of(f"{PORT}/2:1.0")
     found = detect.detect_v4l2_cameras(factory=fake_v4l2.hanging_system, hold=frozenset({raised.value.hung_camera_id}))
     assert [(info.path, info.modes_read) for info in found] == [("/dev/video0", True), ("/dev/video2", False)]
     # with `modes` False the scan opens no node, so a node that hangs does not stop it
@@ -189,18 +191,18 @@ def test_t_unx_136_a_held_camera_keeps_the_modes_of_the_last_detection():
     unknown = detect.detect_v4l2_cameras(factory=fake_v4l2.two_camera_system, known={},
                                          hold=frozenset({first[1].camera_id}))
     assert (unknown[1].modes_read, unknown[1].needs_detect, unknown[0].needs_detect) == (False, True, False)
-    # another model on the same port has the same `camera_id` (no serial) and the same node: not the old row
+    # another model on the same port and the same node is another camera (T-UNX-230): not the old row, and not held
     moved = detect.detect_v4l2_cameras(factory=fake_v4l2.other_model_system, known=known,
                                        hold=frozenset({first[1].camera_id}))
-    assert moved[1].camera_id == first[1].camera_id and moved[1].vendor_id == 0x2222
-    assert (moved[1].modes_read, moved[1].needs_detect, moved[1].supported_modes) == (False, True, [])
+    assert moved[1].camera_id != first[1].camera_id and moved[1].vendor_id == 0x2222
+    assert (moved[1].modes_read, moved[1].needs_detect) == (True, False)
 
 
 def test_t_unx_136_a_hang_at_a_metadata_node_names_its_camera(monkeypatch):
     monkeypatch.setattr(detect, "STEP_LIMIT_S", 3.0)
     with pytest.raises(CaptureFailure) as raised:
         detect.detect_v4l2_cameras(factory=fake_v4l2.hanging_meta_system)
-    assert raised.value.hung_camera_id == detect.camera_id_of("v4l2:port:3-2:1.0")  # the camera, not its second node
+    assert raised.value.hung_camera_id == detect.camera_id_of(f"{PORT}/2:1.0")  # the camera, not its second node
 
 
 def test_t_unx_136_two_capture_nodes_of_one_device_are_two_cameras():

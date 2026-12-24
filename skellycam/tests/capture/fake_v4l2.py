@@ -198,6 +198,7 @@ class FakeV4L2System:
         self.advance_on_timeout = False
         self.extra_dev_names = ["null", "video", "videosomething", "media0"]
         self.set_parameters(nodrop="1", clock="CLOCK_MONOTONIC", hwtimestamps="0")
+        self.files[f"{USB_ROOT}/speed"] = "480"  # the root hub (A-2)
         for camera in self.cameras:
             self._add(camera)
 

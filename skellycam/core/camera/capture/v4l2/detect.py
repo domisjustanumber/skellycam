@@ -28,6 +28,10 @@ CALL_LIMIT_S = BOUNDED_CALL_LIMIT_S  # each call of the detection child
 STEP_LIMIT_S = BOUNDED_CALL_LIMIT_S + 2.0  # the main process waits this long for each message of the child
 RANGE_RATES = (Fraction(30000, 1001), Fraction(30), Fraction(60))  # A-4: the rates that a rate range gives
 LOOPBACK_DRIVER = "v4l2 loopback"  # A-3
+# A-2: the interface folder below `/sys/devices/`: the controller, the root hub, the port chain and the interface
+USB_PATH = re.compile(r"(?P<controller>.+)/usb(?P<bus>\d+)/(?:.+/)?(?P=bus)-(?P<chain>\d+(?:\.\d+)*):(?P<interface>\d+\.\d+)")
+PCI_ADDRESS = re.compile(r"[0-9a-f]{4,}:[0-9a-f]{2}:(?P<place>[0-9a-f]{2}\.[0-7])")
+VERSION_SERIAL = re.compile(r"[0-9]+(?:\.[0-9]+)+|0+")  # A-2: a version, or only zeros: not the serial of one unit
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,7 @@ class FoundCamera:
     id_input: str
     id_source: str  # "serial" or "id-path"
     has_serial: bool
+    port_text: str | None  # the USB port and the model (A-2), the input of the restore key (4.7.1); None: not on USB
     virtual: bool
     meta_path: str | None  # the metadata node of the camera (4.3.9), or None
     usb_dir: str | None  # the sysfs folder of the USB device, for `usb_alt` (A-22)
@@ -119,6 +124,10 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True) -> Scan:
     if twice:  # a firmware fault: two cameras with one serial text; both use the port (A-2)
         logger.warning("Two cameras report the same serial number: " + ", ".join(twice)
                        + ". SkellyCam tells them apart by their USB port.")
+    for item in raw:
+        if item["node"]["no_place"]:
+            logger.warning(f"The USB port of {item['node']['name']} is known by its bus number only "
+                           f"({item['node']['no_place']}). Its settings can be lost after a restart of the computer.")
     seen: dict[str, str] = {}
     for item in raw:
         camera = _found(item, identity)
@@ -151,7 +160,7 @@ def _found(item: dict, identity: dict) -> FoundCamera:
     return FoundCamera(
         path=node["path"], name=name, driver=driver, driver_version=answer["version"] if answer else None,
         vendor_id=node["vendor_id"], product_id=node["product_id"], id_input=id_input, id_source=id_source,
-        has_serial=node["serial"] is not None,
+        has_serial=node["serial"] is not None, port_text=node["port_text"],
         virtual=driver == LOOPBACK_DRIVER or node["usb_dir"] is None or "virtual" in name.lower(),
         meta_path=item["meta_path"], usb_dir=node["usb_dir"],
         native=tuple(item["modes"]) if item["modes"] is not None else None, interval_types=item["kinds"],
@@ -199,16 +208,48 @@ def _sysfs_node(system, name: str) -> dict:
         text = usb(key)
         return int(text, 16) if text and re.fullmatch(r"[0-9a-fA-F]{4}", text) else None
 
-    return dict(name=name, path=f"{system.dev_root}/{name}", index=int(index) if index and index.isdigit() else 0,
+    node = dict(name=name, path=f"{system.dev_root}/{name}", index=int(index) if index and index.isdigit() else 0,
                 sysfs_name=system.read_text(f"{base}/name"), device=device, usb_dir=usb_dir,
-                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=usb("serial") or None)
+                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=_unit_serial(usb("serial")),
+                port_text=None, no_place=None)
+    if usb_dir is not None:
+        place, node["no_place"] = _usb_place(system, device)
+        model = ":".join("none" if usb_id is None else f"{usb_id:04x}" for usb_id in (node["vendor_id"], node["product_id"]))
+        node["port_text"] = f"v4l2:port:{model}:{_with_index(node, place or os.path.basename(device))}"
+    return node
+
+
+def _unit_serial(text: str | None) -> str | None:
+    """The serial of one unit (A-2), or None. A firmware can give its version as the serial (`01.00.00`): each unit has
+    the same text, so it is no serial."""
+    return None if not text or VERSION_SERIAL.fullmatch(text) else text
+
+
+def _usb_place(system, device: str) -> tuple[str | None, str | None]:
+    """(the place of the interface folder `device`, None), or (None, why it is not known) (A-2). The place is the path of
+    the controller with no PCI bus number, the kind of the root hub, the port chain and the interface. It has no number
+    that the start order of the controllers gives."""
+    root = f"{system.sys_root}/devices/"
+    found = USB_PATH.fullmatch(device.removeprefix(root)) if device.startswith(root) else None
+    if found is None:
+        return None, "unknown folder"
+    try:
+        speed = float(system.read_text(f"{root}{found['controller']}/usb{found['bus']}/speed") or "")
+    except ValueError:
+        return None, "no speed of the root hub"
+    folders = (PCI_ADDRESS.fullmatch(folder) or folder for folder in found["controller"].split("/"))
+    controller = "/".join(folder if isinstance(folder, str) else folder["place"] for folder in folders)
+    return f"{controller}/{'usb3' if speed >= 5000 else 'usb2'}/{found['chain']}:{found['interface']}", None
+
+
+def _with_index(node: dict, text: str) -> str:
+    """A node with an `index` above 0 adds its `index`: each node of one device has the same interface folder."""
+    return f"{text}:{node['index']}" if node["index"] else text
 
 
 def _interface(node: dict) -> str:
-    """The name of the interface folder, for example `3-1.4:1.0` (bus, port chain, configuration, interface). A
-    node with an `index` above 0 adds its `index`: each node of one device has the same interface folder."""
-    name = os.path.basename(node["device"]) if node["device"] else node["name"]
-    return f"{name}:{node['index']}" if node["index"] else name
+    """The name of the interface folder, for example `3-1.4:1.0` (bus, port chain, configuration, interface)."""
+    return _with_index(node, os.path.basename(node["device"]) if node["device"] else node["name"])
 
 
 def _serial_input(node: dict) -> str | None:
@@ -219,7 +260,8 @@ def _serial_input(node: dict) -> str | None:
 
 
 def _port_input(node: dict) -> str:
-    return f"v4l2:port:{_interface(node)}"
+    """The port text. A node that is not on USB has none (4.7.1): its input is its device or its name."""
+    return node["port_text"] or f"v4l2:port:{_interface(node)}"
 
 
 def _identities(nodes: list) -> dict:
@@ -334,6 +376,7 @@ class V4L2DeviceInfo(CameraDeviceInfo):
     backend: str | None = "v4l2"
     id_input: str = Field(default="", exclude=True)
     usb_dir: str = Field(default="", exclude=True)  # the sysfs folder of the USB device: its bus and its port
+    port_text: str | None = Field(default=None, exclude=True)  # 4.7.1: the input of the restore key; None: not on USB
 
     @computed_field
     @property
@@ -398,7 +441,8 @@ def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=f
     for index, camera in enumerate(found.cameras):
         last = (known or {}).get(camera.camera_id)
         if camera.native is None and modes and last is not None and last.modes_read and _same_camera(last, camera):
-            cameras.append(last.model_copy(update={"index": index}))  # not opened: the row of the last detection
+            # not opened: the row of the last detection
+            cameras.append(last.model_copy(update={"index": index, "port_text": camera.port_text}))
             continue
         info = device_info(index, camera)
         info.needs_detect = known is not None and modes and camera.native is None
@@ -407,9 +451,8 @@ def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=f
 
 
 def _same_camera(last, camera: FoundCamera) -> bool:
-    """A row of the last detection is of this camera: the same node, the same model and the same USB port. Another
-    model on the port of a camera with no serial has the same `camera_id`, and a camera on another port can have
-    another USB speed and thus other modes."""
+    """A row of the last detection is of this camera: the same node, the same model and the same USB port. A camera with
+    a serial has the same `camera_id` on another port, and it can have another USB speed and thus other modes there."""
     return (last.path == camera.path and (last.vendor_id, last.product_id) == (camera.vendor_id, camera.product_id)
             and getattr(last, "usb_dir", None) == (camera.usb_dir or ""))
 
@@ -421,4 +464,4 @@ def device_info(index: int, camera: FoundCamera) -> V4L2DeviceInfo:
         index=index, name=camera.name, vendor_id=camera.vendor_id, product_id=camera.product_id, path=camera.path,
         supported_modes=supported_modes(native), capture_modes=capture_modes(native), virtual=camera.virtual,
         modes_read=camera.native is not None, id_source=camera.id_source, has_serial=camera.has_serial,
-        id_input=camera.id_input, usb_dir=camera.usb_dir or "")
+        id_input=camera.id_input, usb_dir=camera.usb_dir or "", port_text=camera.port_text)
