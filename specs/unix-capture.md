@@ -2586,6 +2586,9 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
 | T-UNX-151 | `capture_timing`, `alone`: two cameras through the app and a recording, at 30 and 120 fps. One camera has a split image, a cut image, two split images, a split and a cut one; then a camera that is behind gets a split image; then an image that the driver dropped (`nodrop=0`); then a camera that is 1 % fast. | One corrupt image is one `missing` row, and the good rows of the two cameras keep their distance in images. A camera that is behind loses at most one good image and is not further behind. The recorded JPEG names its image. At 120 fps, an image that a busy machine replaced does not count: its number tells it. At 30 fps, no image may be replaced for this reason. For the same reason, the test checks "at most one good image" only at 30 fps, not at 120 fps. A dropped image moves the camera by one row: this is the known behaviour, not a wish. The 1 % fast camera stays within two periods. A row where the other camera lost an image, because the machine was late, does not count. |
 | T-UNX-152 | `capture_timing`: one camera at 30 fps with 10 % split images, in Manual and in Auto. | The start-up check and the opening check pass: it is not refused as too fast. |
+| T-UNX-155 | fake, `alone`, real processes ([cert 9.3.2] rule 4). The main process of a quick check is killed: in the take, when the video file has images; before the open; in the open, between the start of the metadata node and the RECORD priority; and in the start, after the set of the exposure. In the last three cases the camera process waits until the session child is gone. In the last case the exposure was manual before the open. | The session child ends within 3 s. The camera process ends by itself, with a normal exit. Its camera closes less than 9 s after the kill, so the kill flag ended it and not the heartbeat. Before the open: no node is opened. Else the controls are as before the open, no node streams, no handle is open, and another program can take the RECORD priority. In the take: the camera process ends its files first, and the CSV file has its `# end` line. On Linux the camera process has its own descriptor of the shared values after the end of the session child. |
+| T-UNX-156 | fake: a stop that comes while the loop makes its source, before the open ([cert 9.3.2] rule 4). The stop is the kill flag, the flag of the group, the flag of the camera, or a lost heartbeat. | The V4L2 source sends no call to a node, also not in its close. The loop ends. Only the lost heartbeat gives a failure, with its reason. Without the read of the stop just before the open, this test fails. |
+| T-UNX-157 | fake: a stop in a reopen of the V4L2 source, after focus 60 and a manual gain ([W 11.5.3] item 6). The stop comes before the close of the old stream, at the end of that close, or in the new open. | Before the close, and at its end: no node is opened again. Before the close, and in the new open: the exposure mode, auto focus and auto gain are as before the first open, and the record is empty. At the end of the close: auto focus and auto gain stay off, and the record names both. No handle stays open. |
 | T-UNX-139 | fake: the V4L2 source, and a take through the app with a scripted source. The kind of time in a recording ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md): an open with metadata, an open with no metadata node, and a take whose frames have the kind `camera`, `driver`, no sample time, or a sample time with no kind. | Each frame has the `ts_kind` of its time in `sample_source`: None before the decision, then `camera` or `driver`. Each row of the sidecar has the flag 32 for `camera`, 64 for `driver`, and neither for no sample time and for a time with no kind. No line `# sample_time`. |
 | T-UNX-137 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. It does not start when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` is set: only T-UNX-135 opens the Razer Kiyo Pro. The recording proof [73SV 6]: each real camera that is plugged in and not held, in one group through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`, at 1280x720 and 30 fps. A camera that is not `ready` is recorded in the result; the group is then closed and applied again with the cameras that were `ready`. Then a recording of 60 s (`SKELLYCAM_HARDWARE_RECORD_S`) into the folder `SKELLYCAM_HARDWARE_RECORD_DIR`, the stop, and the close of the group. | Each camera of the recording is `recording` to the stop. Its sidecar has no `missing` row, and its diagnostics have no `sequence` gap. The gaps of `source_frame_number` in its sidecar are not more than its `replaced_count` [W 2.1]: the gate of the group takes the frames at the rate of the slowest camera, so a faster camera has replaced frames. With the kind `camera`, each row has a `sample_ns`, but for at most `pts_missing` + `pts_out_of_window` rows. With the kind `driver`, the reason is one of 4.3.9 and each row has a `sample_ns`. Each row with a `sample_ns` has the flag of the `ts_kind` of the camera (32 or 64, [recorder.md](recorder.md) 7.8), and each other row has neither. The restore passed, and `usb_alt_left` is 0. The test records the result of each camera. |
 | T-UNX-135 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. With `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` (its USB id), it opens the Razer Kiyo Pro only, at 1280x720 and 30 fps [37MS 7]. One real camera through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`: the native detection, an apply at the first mode, 3 s of frames. | `backend` `v4l2`; the state `ready` or `too_slow`; the format MJPG with no JPEG encoder; the exposure control present and manual. It records the status. |
@@ -2736,7 +2739,7 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 54 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 161 to 165) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 57 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 165) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 5 (T-UNX-135, 137, 138, 142, 160) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
@@ -2954,6 +2957,13 @@ for word.
 - **A close during an open** (4.3.2) [GS8Q 3]: the source does not read the stop in `open()`. The process first ends the
   open: up to 1 s for its tries and up to 5 s for the first frame. The close comes after that. A healthy camera with
   a slow first frame can then get `camera-close-cut`.
+  - The loop reads the stop just before `open()` ([cert 9.3.2] rule 4). The first step of `open()` is the device list, which
+    opens no node. A stop that comes in that step does not prevent the open of the node. The step has a limit of 5 s
+    (A-13).
+  - At a quick close of the app during a check, no process ends the camera process by force. It ends its open, restores
+    the controls and closes the camera (T-UNX-155).
+- **A disk that never returns a write in a take**: the writer thread of a take is no daemon thread. The camera process can
+  then stay after its camera is closed, and no limit ends it when the main process is gone.
 - **The second read-back of 4.3.5** adds 50 ms to each set on a camera whose read-back differs, also in the
   exposure search.
 - **The RECORD priority** (4.13.1) [YJ9T 1]:
@@ -2997,6 +3007,12 @@ for word.
   a gap in `sequence` or the PTS as a sign for the first weak point of a split image (10.1); a `missing` row for
   each image that `nodrop=0` drops; the join on Windows (first the counts of the certify report); the first piece held
   back until the image is complete; a count of corrupt images in the recording files.
+
+- **The restore after a kill of a camera process during a check** (4.7.1). A certify run gives no folder to its
+  `CameraGroupManager`, so its restore record is only in memory. When the camera process of a check is killed or hangs, and
+  the app closes, the changed controls of that camera stay changed. No notice names the camera, and the next open does not
+  repair it ([cert 9.3.2] rule 6). [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) proposes a
+  record on disk. Its test T-CERT-598 is not written.
 
 The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
@@ -3049,6 +3065,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   false warning came in 60 s of auto and 60 s of manual
   ([the evidence](../decisions/evidence/YJ9T-lock-check-on-a-real-camera.md)). [NV]: each other model; what a browser
   (Chromium) shows while the app has the camera (Q54).
+- **The quick close of the app during a check** ([cert 9.3.2]). T-UNX-155 and T-UNX-156 ran on the V4L2 fake, on Linux only.
+  [NV]: a real camera, and macOS.
 - **The two calls of a focus set** (A-17). The source with the two calls set a manual focus on one C922 while its auto focus
   was on, and the restore gave auto focus back. [NV]: whether each other model refuses a focus value while its auto focus
   is on; how a camera answers when auto focus goes back after a failed value; a kill between the two calls (4.7), which

@@ -594,7 +594,7 @@ LINK = "\\\\?\\usb#vid_feed&pid_0001&mi_00#7&1a2b3c4d&0&0000#{e5323777-f976-4f5b
 
 
 def hang_run(monkeypatch, tmp_path, held, level="quick", named=True, hang_s=0.0, reading=True, kills=None,
-             unkillable=False, listed=(), events=None, busy=False, start_s=0.0, at_kill="end", log=None, **options):
+             unkillable=False, listed=(), events=None, busy=False, start_s=0.0, at_kill="end", log=None, at_read=None, **options):
     """`run()` with a stand-in for its own detection. With `hang_s` 0 the detection ends at once with a hang that names
     camera 3e2f (or no camera). Else its stand-in child reads the modes of `LINK` (or reads no camera) until
     `kill_tree` ends it (not with `unkillable`) or for `hang_s`; a child that a kill ends names `LINK`, as
@@ -602,8 +602,9 @@ def hang_run(monkeypatch, tmp_path, held, level="quick", named=True, hang_s=0.0,
     `kill_tree`, and `events` gets "kill" in the order of the progress messages. `start_s`: the child is still in its
     start for this long, and a `progress["kill"]` set before its end kills it there, as `in_child` does; `log` gets
     "killed at its start" or "read". `at_kill`: "late-alive", the `alive` link of the read comes 0.3 s after the kill
-    (a message that the reader had not read yet); "devices", the answer with the devices comes at the kill. Returns the
-    report, or the error that the run raised."""
+    (a message that the reader had not read yet); "devices", the answer with the devices comes at the kill. `at_read` is
+    called when the stand-in child reads: a stop from it always finds the child, on each machine. Returns the report, or
+    the error that the run raised."""
     import itertools
     import threading
 
@@ -631,6 +632,8 @@ def hang_run(monkeypatch, tmp_path, held, level="quick", named=True, hang_s=0.0,
             raise CaptureFailure("detection", "the detection process did not answer in 7 s", code="hung")
         progress["alive"] = LINK if reading and modes and at_kill != "late-alive" else None
         log_.append("read")
+        if at_read is not None:
+            at_read()
         if not child.ended.wait(hang_s):
             return []
         if at_kill == "devices":
@@ -701,20 +704,28 @@ def test_t_cert_368_a_detection_hang_stays_held_after_an_abandon_or_a_raise(monk
     assert held == {"3e2f"}
 
 
-def stop_soon(seconds=0.2):
+def stop_at_read(stop="cancel") -> dict:
+    """The options of `hang_run()` for a cancel or an abandon that comes when the detection reads."""
     import threading
 
-    stop = threading.Event()
-    timer = threading.Timer(seconds, stop.set)
-    timer.daemon = True
-    timer.start()
-    return stop
+    event = threading.Event()
+    return {stop: event, "at_read": event.set}
 
 
-def stop_options(stop) -> dict:
-    """The options of `run()` for a stop that comes while the detection still reads: a cancel, an abandon or the end
-    of the budget of quick."""
-    return dict(cancel={"cancel": stop_soon()}, abandon={"abandon": stop_soon()}, budget={"budget_s": 0.2})[stop]
+def budget_ends_at_read(monkeypatch) -> dict:
+    """The options of `hang_run()` for a budget of quick that ends when the detection reads: the clock of `run.py` then
+    jumps past it."""
+    budget_s, offset = 10.0, [0.0]  # less than the limit of the detection (20 s), so that the budget ends it
+
+    class Clock:
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def monotonic(self):
+            return time.monotonic() + offset[0]
+
+    monkeypatch.setattr(run, "time", Clock())
+    return {"budget_s": budget_s, "at_read": lambda: offset.__setitem__(0, budget_s)}
 
 
 @pytest.mark.parametrize("unkillable", [False, True], ids=["killed", "kill-does-not-end-it"])
@@ -730,10 +741,13 @@ def test_t_cert_370_a_stop_during_a_mode_read_kills_the_detection_and_holds_only
 
     held, kills, events = set(), [], []
     other = _camera("other", vendor_id=0xFEED, product_id=2)
+    options = budget_ends_at_read(monkeypatch) if stop == "budget" else stop_at_read(stop)
     t0 = time.monotonic()
     report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, reading=reading, kills=kills, unkillable=unkillable,
-                      listed=[other], events=events, **stop_options(stop))
+                      listed=[other], events=events, **options)
     assert isinstance(report, dict), report
+    row = next(c for c in report["checks"] if c["name"] == "detect")
+    assert (row["result"], row["reason"]) == ("not-run", "over-budget" if stop == "budget" else "cancelled"), row
     assert time.monotonic() - t0 < 5.0, "the run waits for the read"
     assert kills == [4000]
     assert held == ({detect.camera_id_of(LINK)} if reading else set())
@@ -744,8 +758,12 @@ def test_t_cert_370_a_stop_during_a_mode_read_kills_the_detection_and_holds_only
 def test_t_cert_370_a_child_still_in_its_start_at_the_end_of_the_run_is_killed_there(monkeypatch, tmp_path):
     """T-CERT-370, 2.4 [U Q1621] (review L-b 1): a cancel while the child of the detection is still in its start (no
     `progress["child"]` yet) sets `progress["kill"]`, so the child dies at its start and reads no camera."""
+    import threading
+
     held, kills, log = set(), [], []
-    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, kills=kills, start_s=2.0, log=log, cancel=stop_soon())
+    cancel = threading.Event()
+    threading.Timer(0.2, cancel.set).start()
+    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, kills=kills, start_s=2.0, log=log, cancel=cancel)
     assert isinstance(report, dict), report
     deadline = time.monotonic() + 10
     while not log and time.monotonic() < deadline:
@@ -760,7 +778,7 @@ def test_t_cert_370_an_alive_link_that_comes_after_the_kill_is_held(monkeypatch,
     from skellycam.core.camera.capture.media_foundation import detect
 
     held = set()
-    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, at_kill="late-alive", cancel=stop_soon())
+    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, at_kill="late-alive", **stop_at_read())
     assert isinstance(report, dict), report
     assert held == {detect.camera_id_of(LINK)}
 
@@ -769,7 +787,7 @@ def test_t_cert_370_a_detection_that_answers_at_the_kill_holds_nothing(monkeypat
     """T-CERT-370, 2.4 [U Q1621] (review L-b 3): the answer with the devices comes at the kill; the detection ended, so
     the camera of its last `alive` link is not held."""
     held, kills = set(), []
-    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, at_kill="devices", kills=kills, cancel=stop_soon())
+    report = hang_run(monkeypatch, tmp_path, held, hang_s=30.0, at_kill="devices", kills=kills, **stop_at_read())
     assert isinstance(report, dict), report
     assert (kills, held) == ([4000], set())
 
@@ -778,7 +796,7 @@ def test_t_cert_370_a_run_with_no_wedged_out_has_no_kill_step(monkeypatch, tmp_p
     """T-CERT-370, 2.4 (review L4): with `wedged_out` None the run neither kills its detection nor waits for it."""
     kills = []
     t0 = time.monotonic()
-    report = hang_run(monkeypatch, tmp_path, None, hang_s=30.0, kills=kills, cancel=stop_soon())
+    report = hang_run(monkeypatch, tmp_path, None, hang_s=30.0, kills=kills, **stop_at_read())
     assert isinstance(report, dict), report
     assert time.monotonic() - t0 < 5.0
     assert kills == []
@@ -788,7 +806,7 @@ def test_t_cert_370_a_refused_run_kills_and_holds_nothing_of_its_device_list(mon
     """T-CERT-370, 2.4 (review L2): a run that a group of this process refuses runs a detection with no modes; at a
     cancel during that list, nothing is killed and nothing is held."""
     held, kills = set(), []
-    report = hang_run(monkeypatch, tmp_path, held, hang_s=1.0, kills=kills, busy=True, cancel=stop_soon())
+    report = hang_run(monkeypatch, tmp_path, held, hang_s=1.0, kills=kills, busy=True, **stop_at_read())
     assert isinstance(report, dict), report
     assert (kills, held) == ([], set())
 
@@ -816,7 +834,7 @@ def test_t_cert_390_an_interrupt_in_the_cleaning_up_message_still_kills_the_dete
             raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        hang_run(monkeypatch, tmp_path, held, hang_s=30.0, kills=kills, cancel=stop_soon(), progress=progress)
+        hang_run(monkeypatch, tmp_path, held, hang_s=30.0, kills=kills, progress=progress, **stop_at_read())
     assert kills == [4000]
     assert held == {detect.camera_id_of(LINK)}
 

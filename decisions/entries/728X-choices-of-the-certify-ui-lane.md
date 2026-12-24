@@ -24,9 +24,10 @@ is [ADR-VE43](VE43-the-two-certify-folders-are-a-pulled-copy-of-freemocap.md).
    and for good while that read raises. The refresh loop makes the first read about 0.5 s after the start.
 5. **The refresh loop.** The lifespan calls `refresh()` each 0.5 s. A failure is logged, and the loop goes on. It
    does not set the kill flag, because a fault of the certify status must not stop the camera app.
-6. **`end_check()`** cancels, waits for the job to end through `refresh()` (at most `CAMERA_CANCEL_GRACE_SECONDS`),
-   then calls `shutdown()`. It runs before the camera close and before the kill flag. It never raises: it logs an
-   error of each step. A read of the `certification` field that raises gives `null` and one log line.
+6. **`end_check()`** calls `shutdown()`, with no cancel and no wait for the cameras
+   ([ADR-DH4A](DH4A-a-close-of-the-app-kills-the-check-at-once.md) replaced both here). It runs before
+   the camera close and before the kill flag. It never raises: it logs an error of each step. A read of the
+   `certification` field that raises gives `null` and one log line.
 7. **The hold `detect`** while a Detect holds the lock of the camera group manager.
 8. **The hold texts** [U Q1607] "the live view (press Close all cameras to turn it off)" and "a recording (press
    Stop Recording first)". They name the labels of the SkellyCam UI, as freemocap names its Close button.

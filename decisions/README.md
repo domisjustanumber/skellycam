@@ -85,7 +85,6 @@ These entries wait for a decision of the user. Section is the section or area of
 | [7HHJ](entries/7HHJ-choices-of-the-new-certification-checks.md) | New certify checks: USB controller item rule, no Quick Sync codec item, `disk-full`, log window scope, quick 34 s, copy-script marks, `raised` | `certify` | proposed |
 | [G01A](entries/G01A-choices-of-the-h264-codec-checks.md) | H.264 codec checks: eight full-only `record-only` row kinds from a safe list of the wheel, the last rows, a 180 s limit, a stream search, a child kill | `certify` | proposed |
 | [HP1T](entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md) | Design of 7KYE: one more stop read at the end of the camera part, the flag `restored`, the mark rule after a raise, no contract request | `certify` | proposed |
-| [5S2D](entries/5S2D-choices-of-the-va-driver-rule-for-the-quick-sync-rate-rows.md) | Q1674: the VA driver rule for the 12 rows `system:quick-sync-rate:...` (not `system:quick-sync`, Windows only), where the wheel has `mjpeg_qsv` | `certify` | proposed |
 | [793T](entries/793T-choices-of-the-live-view-work.md) | Choices of the live view work: no `auto_control` for `CAMERA`, 1 s for the slow flag, no hub request in a detection, the copy at once, an upright camera | none | proposed |
 | [G4C0](entries/G4C0-choices-of-the-build-of-rates-above-30-fps.md) | Choices of the build of rates above 30 fps: class tolerance, the count of open changes in the opening check, the exposure limit, one request for a pick | `skellycam.core.camera.capture` | proposed |
 | [00WR](entries/00WR-pair-the-waiting-frames-by-time.md) | Keep the count gate, and let a late camera skip a frame so that the pairs are near in time (design) | `skellycam.core.camera.capture` | proposed |
@@ -98,6 +97,9 @@ These entries wait for a decision of the user. Section is the section or area of
 | [V9AG](entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) | The run on the real USB hub for the cause of the corrupt images: ten steps with plug moves, 3900 images each (T-UNX-160) | `skellycam.tests.capture` | proposed |
 | [2DZE](entries/2DZE-a-reopen-holds-the-test-clock.md) | A reopen holds the virtual test clock from the begin of its start-up, as the first start does (T-CAP-311) | `skellycam.core.camera.capture` | proposed |
 | [P5JT](entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md) | macOS CI: a step turns the timer coalescing off (timed waits end 44 ms late); certify sends the time with `closing` | `ci` | proposed |
+| [3SRH](entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) | A certify run keeps the restore record of its session cameras on disk; it waits for the user (Q1686) and changes Q1468 | `certify` | proposed |
+| [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
+| [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

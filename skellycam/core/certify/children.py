@@ -7,6 +7,7 @@ plain data and the source factory (rule 7.1): the start window before the first 
 of each child is in `session_host.py`, `phase_g.py` or `opencv_block.py`, which the target imports after the ignore.
 """
 
+import contextlib
 import signal
 
 
@@ -24,13 +25,22 @@ def _session_child(events, acks, units, work, level, unix, source_factory) -> No
 
 
 def _recheck_child(source_factory, camera_id, index, base, before, sender) -> None:
-    """The phase G child of one camera (8.3): `ready` before the first call of the source factory (rule 7.2), then
-    the state, or `replug` when the open or a control call fails."""
+    """The phase G child of one camera (8.3): `ready` after the loading and before the first call that can touch a
+    camera (rule 7.2), then the state, or `replug` when the open or a control call fails. An error before `ready`
+    touched no camera: `not-restored`."""
     _ignore_ctrl_c()
-    sender.send("ready")
     try:
+        from skellycam.core.camera.capture import bounded
         from skellycam.core.certify import phase_g
-        sender.send(phase_g.recheck_in_child(source_factory, camera_id, index, base, before))
+        bounded.end_with_caller(phase_g.RECHECK_CRASH_LIMIT_S)
+        work = phase_g.recheck_in_child(source_factory, camera_id, index, base, before)
+    except BaseException:
+        sender.send("not-restored")
+        return
+    with contextlib.suppress(OSError):  # rule 9.2: a second Ctrl-C closed the pipe; the camera still gets its restore
+        sender.send("ready")
+    try:
+        sender.send(work())
     except BaseException:
         sender.send("replug")
 
@@ -38,5 +48,7 @@ def _recheck_child(source_factory, camera_id, index, base, before, sender) -> No
 def _opencv_child(factory, camera_id, index, base, kind, backend, sender, halt) -> None:
     """The probe child of one camera of the OpenCV block (10.8). `halt`: the read end of the halt pipe (9.3)."""
     _ignore_ctrl_c()
-    from skellycam.core.certify import opencv_block
+    from skellycam.core.camera.capture import bounded
+    from skellycam.core.certify import opencv_block, session_host
+    bounded.end_with_caller(session_host.GRACE_S)
     opencv_block.opencv_in_child(factory, camera_id, index, base, kind, backend, sender, halt)
