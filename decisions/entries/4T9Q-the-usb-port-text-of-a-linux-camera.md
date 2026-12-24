@@ -32,7 +32,9 @@
    check (4.7). This replaces the key input `v4l2:port:<interface folder>` of [ADR-HQE5](HQE5-choices-of-fix-lane-4.md).
 10. **The hold follows the USB device** (4.3.1 step 9). A held camera whose `camera_id` changes is not opened. The `devnum` is part of
    the check, so another camera in the same socket is not held by mistake. The memory of failed cameras follows too.
-11. **No migration.** The `camera_id` of each camera with no serial, or with a serial that another camera shares, changes one time.
+11. **A stuck USB device costs only its camera** (4.3.1 step 10). The names and the serial are read one time for each plug-in, with a
+   thread for each device and one limit of 2 s. An unknown camera whose texts do not come is not listed for that scan.
+12. **No migration.** The `camera_id` of each camera with no serial, or with a serial that another camera shares, changes one time.
 
 ## Reason
 
@@ -48,12 +50,17 @@
 - Item 9: with two equal cameras that were plugged in again in the other order, and no new detection, the old store gave each camera
   the key of the other one. After a kill of the server, each would get the control values of the other.
 - Item 10: a serial text can be shared. The ID of such a camera changes when an equal camera comes or goes.
+- Item 11: the reads wait for the lock of the USB device. One stuck camera with a serial failed each detection.
 
 ## Evidence
 
 Sysfs of one laptop, read on 2026-12-24 with no open of a camera: seven cameras, seven IDs. The USB bus numbers were the same in all
 19 starts in its journal, so a change of them was not seen. The tests T-UNX-197 to 203 and T-UNX-230 to 239 use a fake sysfs. Not
 verified: a dock, an added card, two controllers, an ARM board, and the model text of one camera at two USB speeds.
+
+The two OV9281 gave the same identity and equal values in all 26 controls of their extension units: `calbench identify` 0.1.0a1 of
+skellycalibrations, 3 reads of each camera on 2026-12-24, GET requests only. So nothing that they report tells them apart, and they
+keep the port text.
 
 ## Alternatives rejected
 
@@ -64,4 +71,3 @@ verified: a dock, an added card, two controllers, an ARM board, and the model te
   model tells them apart, so the port would tie their settings to a socket without need.
 - **The endpoints, the frame sizes or the firmware text in the model hash.** They can change with the USB speed or need a request
   to the camera.
-- **A search by one level (`find` by serial, model or port).** No code needs it.

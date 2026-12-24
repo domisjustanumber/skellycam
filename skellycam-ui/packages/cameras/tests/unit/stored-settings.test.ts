@@ -25,7 +25,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 const good = { selected: false, desiredConfig: { exposure_mode: 'MANUAL', exposure: -9 }, focusRule: 2 };
 
 async function detect(ids: string[], later: { camera_id: string; previous_camera_id?: string }[] = []) {
-    let rows: { camera_id: string; previous_camera_id?: string }[] = ids.map(id => ({ camera_id: id }));
+    let rows: { camera_id: string; previous_camera_id?: string }[] = ids.length ? ids.map(id => ({ camera_id: id })) : later;
     const answer = (json: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => json });
     const host: CamerasHost = {
         server: {
@@ -42,7 +42,7 @@ async function detect(ids: string[], later: { camera_id: string; previous_camera
         middleware: getDefault => getDefault({ thunk: { extraArgument: { cameras: host } } }),
     });
     let result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
-    if (later.length) {
+    if (ids.length && later.length) {
         rows = later;
         result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
     }

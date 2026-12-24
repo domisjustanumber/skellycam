@@ -5,10 +5,10 @@ mode of the folder only on POSIX.
 
 import logging
 import os
-import types
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
 
 from skellycam.core.camera import identity_memory
 from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest, OpenDevice
@@ -17,6 +17,7 @@ from skellycam.core.camera.identity_memory import IdentityMemory
 from skellycam.core.camera_group import camera_group_manager as manager_module
 from skellycam.system import default_paths
 from skellycam.tests.capture.fake_v4l2 import usb_descriptors
+from skellycam.tests.capture.test_device_notifications import real_manager
 from skellycam.tests.capture.test_v4l2_hold import FIRST, SECOND, listed, opened, served  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_identity import XHCI, Tree, ids, rows
 
@@ -70,12 +71,9 @@ def test_t_unx_236_each_field_makes_another_camera(change):
 
 
 def test_t_unx_236_a_camera_with_its_own_serial_has_nothing_added():
-    """T-UNX-236: a real serial is the whole identity, and the scan reads no name and no descriptor of that camera. A text
-    that looks like a version, or only zeros, is no serial of one unit."""
+    """T-UNX-236: a real serial is the whole identity: other names and descriptors change nothing. A text that looks like a version, or only zeros, is no serial of one unit."""
     for serial in ("A1234BCD", "200901010001", "20200316", "1", "0001", "v1.0", "1.0a", "1.", "1..2"):
-        system = Tree((FIRST, dict(COLOUR, serial=serial)))
-        system.read_bytes = None  # a read of the descriptors raises
-        camera, = detect.scan(system).cameras
+        camera, = found((FIRST, dict(COLOUR, serial=serial, names=("x", None), descriptors=usb_descriptors(bcd="0300"))))
         assert (camera.id_input, camera.id_source, camera.has_serial) == (
             f"v4l2:serial:1bcf:2d50:{serial}:1.0", "serial", True)
     for serial in ("01.00.00", "01.00.000", "1.0", "0000", "0"):
@@ -107,24 +105,6 @@ def test_t_unx_236_the_choice_for_a_camera_with_no_serial_is_in_one_place(monkey
     assert sources((FIRST, C930E), (SECOND, COLOUR)) == ["model", "model"]
     monkeypatch.setattr(detect, "MODEL_WITHOUT_SERIAL", False)
     assert sources((FIRST, C930E), (SECOND, COLOUR)) == ["id-path", "model"]
-
-
-def test_t_unx_236_a_device_is_read_one_time_and_inside_a_bounded_call():
-    """T-UNX-236: a read of a name can wait for the lock of the USB device."""
-    system, reads, calls = Tree((FIRST, COLOUR)), [], []
-    read_text, inside = system.read_text, []
-    system.read_text = lambda path: (reads.append((path.rsplit("/", 1)[1], bool(inside))), read_text(path))[1]
-
-    def call(what, function, camera=None):
-        calls.append(what)
-        inside.append(1)
-        try:
-            return function()
-        finally:
-            inside.pop()
-    detect.scan(system, call=call)
-    names = [item for item in reads if item[0] in ("manufacturer", "product")]
-    assert sorted(names) == [("manufacturer", True), ("product", True)] and "the sysfs names" in calls
 
 
 def test_t_unx_236_two_variants_that_swap_sockets_do_not_share_a_restore_key():
@@ -204,11 +184,11 @@ def test_t_unx_237_the_log_line_of_equal_cameras_comes_one_time(caplog):
 def remembered(served, monkeypatch):  # noqa: F811
     """`served`, and each detection gets what the manager gives it. `ask(camera_ids)`: a group with these cameras."""
     monkeypatch.setattr(served.router, "detect_available_cameras", lambda *, known, hold, modes=True, shared=frozenset(),
-                        pins=None, **_: detect.detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold),
-                                                                   shared=shared, pins=pins))
+                        pins=None, texts=None, **_: detect.detect_v4l2_cameras(
+                            modes=modes, known=known, hold=frozenset(hold), shared=shared, pins=pins, texts=texts))
 
     def group(*camera_ids, state="ready"):
-        statuses = {camera_id: SimpleNamespace(state=state) for camera_id in camera_ids}
+        statuses = {camera_id: SimpleNamespace(state=state, recording_in_progress=SimpleNamespace(value=False)) for camera_id in camera_ids}
         served.manager.camera_groups["group"] = SimpleNamespace(configs={}, take_busy=False, cameras=SimpleNamespace(
             orchestrator=SimpleNamespace(camera_statuses=statuses), removed_statuses={}, removed_failed={}, lost_workers=[],
             camera_workers={}, removed_workers={}))
@@ -218,10 +198,10 @@ def remembered(served, monkeypatch):  # noqa: F811
 
 def try_open(system, camera_id, device, monkeypatch):
     """The path of the node that the open of a camera process finds, or its failure code."""
-    monkeypatch.setattr(source, "perf_counter_ns", system.clock)
-    monkeypatch.setattr(source, "sleep", system.sleep)
-    monkeypatch.setattr(system, "open", lambda path, flags: (_ for _ in ()).throw(CaptureFailure("open", path, code="path")))
-    with pytest.raises(CaptureFailure) as raised:
+    with monkeypatch.context() as patch, pytest.raises(CaptureFailure) as raised:
+        patch.setattr(source, "perf_counter_ns", system.clock)
+        patch.setattr(source, "sleep", system.sleep)
+        patch.setattr(system, "open", lambda path, flags: (_ for _ in ()).throw(CaptureFailure("open", path, code="path")))
         source.V4L2Source(system).open(CaptureRequest(camera_id, 1280, 720, 30.0, device=device))
     return raised.value.reason if raised.value.code == "path" else raised.value.code
 
@@ -305,7 +285,7 @@ async def test_t_unx_238_each_detection_gets_the_memory_and_the_pins(remembered,
     assert set(want["shared"]) == equal(TWIN, TWIN) and list(want["pins"].values()) == [a]
     monkeypatch.setattr(manager_module, "detect_available_cameras", lambda **options: seen.append(options) or [])
     manager.camera_ids_for_labels(None)
-    assert {name: seen[0][name] for name in ("shared", "pins")} == want
+    assert {name: seen[0][name] for name in ("shared", "pins", "texts")} == want
 
 
 # ---------------------------------------------------------------------------
@@ -347,10 +327,12 @@ def test_t_unx_239_only_the_server_of_the_app_has_the_folder(tmp_path, monkeypat
     """T-UNX-239: `camera_identity` in the data folder of the app. Each other manager has no folder."""
     monkeypatch.setattr(default_paths, "get_default_skellycam_base_folder_path", lambda: str(tmp_path))
     monkeypatch.setattr(manager_module, "_CAMERA_GROUP_MANAGER", None)
-    app = types.SimpleNamespace(state=types.SimpleNamespace(global_kill_flag=None, worker_registry=None))
+    other = real_manager()
+    app = FastAPI()
+    app.state.global_kill_flag, app.state.worker_registry = other.global_kill_flag, other.worker_registry
     manager = manager_module.get_or_create_camera_group_manager(app)
     assert manager.identity_memory.folder == tmp_path / "camera_identity" and not manager.identity_memory.folder.exists()
-    assert manager_module.CameraGroupManager(global_kill_flag=None, worker_registry=None).identity_memory.folder is None
+    assert other.identity_memory.folder is None
 
 
 async def test_t_unx_239_a_hash_is_in_no_answer_and_in_no_repr(remembered, tmp_path):

@@ -94,6 +94,9 @@ class CameraGroupManager:
     released_camera_ids: set = field(default_factory=set)  # 7.6 item 18: a hung camera that was unplugged; still held
     # unix-capture.md 4.3.1 step 9: camera_id -> the `usb_unit` of its last row or of its hang, for the hold
     usb_units: dict = field(default_factory=dict)
+    # unix-capture.md 4.3.1 step 10: `usb_unit` -> its USB texts, so that a scan reads each device one time. A serial number is
+    # in them: never log them
+    usb_texts: dict = field(default_factory=dict, repr=False)
     # unix-capture.md A-2: only the server of the app gives it a folder
     identity_memory: IdentityMemory = field(default_factory=IdentityMemory)
     opening_camera_ids: set = field(default_factory=set)  # 7.6 item 17 [31CX 6]: the cameras that an apply opens now
@@ -175,7 +178,7 @@ class CameraGroupManager:
         text = restore_files.identity_input(self.detected_cameras.get(camera_id))
         unit = _usb_unit(self.detected_cameras.get(camera_id)) or self.usb_units.get(camera_id)
         return OpenDevice(restore_text=text or self.restore_owners.get(camera_id), usb_unit=unit,
-                          shared=self.identity_memory.shared())
+                          shared=self.identity_memory.shared(), texts=dict(self.usb_texts))
 
     def _prepare_starts(self, cameras, camera_configs: CameraConfigs, retry) -> None:
         """Before an apply to a running group: the restore record, the key of its file and the `OpenDevice` of each camera
@@ -730,6 +733,7 @@ class CameraGroupManager:
                 hung = True
                 continue
             self.identity_memory.add({text for camera in cameras for text in getattr(camera, "equal", ())})
+            self.usb_texts.update({_usb_unit(camera): camera.usb_texts for camera in cameras if _usb_unit(camera)})
             if retry_after_s is not None and not retried and any(
                     camera.needs_detect and hold.isdisjoint((camera.camera_id, _usb_unit(camera))) for camera in cameras):
                 retried = True
@@ -744,6 +748,8 @@ class CameraGroupManager:
         held = self.held_camera_ids()
         self.usb_units = {camera_id: unit for camera_id, unit in self.usb_units.items() if camera_id in held}
         self.usb_units.update({camera.camera_id: _usb_unit(camera) for camera in cameras if _usb_unit(camera)})
+        units = set(self.usb_units.values())
+        self.usb_texts = {unit: texts for unit, texts in self.usb_texts.items() if unit in units}
         if not hold_all:  # a Detect read it: an act of the user (item 18)
             self.released_camera_ids -= {camera.camera_id for camera in cameras if camera.modes_read}
         for camera in cameras:
@@ -752,13 +758,14 @@ class CameraGroupManager:
         return cameras
 
     def identity_options(self) -> dict:
-        """unix-capture.md A-2: `shared` and `pins` of each detection. A camera of a group keeps its `camera_id` until the
+        """unix-capture.md A-2: `shared`, `pins` and `texts` of each detection. A camera of a group keeps its `camera_id` until the
         group closes. Each is left out when it is empty: only Linux has them."""
         kept = set(self.opening_camera_ids)
         for group in list(self.camera_groups.values()):
             kept |= set(group.cameras.orchestrator.camera_statuses) | set(group.cameras.removed_statuses)
         options = dict(shared=self.identity_memory.shared(),
-                       pins={self.usb_units[camera_id]: camera_id for camera_id in kept if camera_id in self.usb_units})
+                       pins={self.usb_units[camera_id]: camera_id for camera_id in kept if camera_id in self.usb_units},
+                       texts=dict(self.usb_texts))
         return {name: value for name, value in options.items() if value}
 
     def _note_previous_ids(self, cameras: list) -> None:
@@ -804,6 +811,7 @@ class CameraGroupManager:
             self.hold_hung({camera_id})
             if getattr(error, "hung_usb_unit", None):
                 self.usb_units[camera_id] = error.hung_usb_unit
+                self.usb_texts[error.hung_usb_unit] = error.hung_usb_texts
         return camera_id
 
     def hold_hung(self, camera_ids) -> None:

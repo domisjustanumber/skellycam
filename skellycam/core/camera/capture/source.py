@@ -56,6 +56,7 @@ class OpenDevice:
     restore_text: str | None = field(default=None, repr=False)  # the input of the restore key (4.7.1); None: not known
     usb_unit: str | None = None  # the plug-in of the row (4.3.1 step 9): this device wins; None: not known
     shared: frozenset = field(default=frozenset(), repr=False)  # the memory of equal cameras (A-2)
+    texts: dict = field(default_factory=dict, repr=False)  # `usb_unit` -> its USB texts (4.3.1 step 10): not read again
     opened: bool = False  # this camera process opened `usb_unit`: a reopen finds only that one
 
 

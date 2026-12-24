@@ -12,6 +12,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 from fractions import Fraction
 
@@ -26,6 +28,8 @@ from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceI
 
 logger = logging.getLogger(__name__)
 CALL_LIMIT_S = BOUNDED_CALL_LIMIT_S  # each call of the detection child
+TEXT_LIMIT_S = 2.0  # the names and the serials of all USB devices of one scan (4.3.1 step 10)
+TEXT_KEYS = ("serial", "manufacturer", "product")
 STEP_LIMIT_S = BOUNDED_CALL_LIMIT_S + 2.0  # the main process waits this long for each message of the child
 RANGE_RATES = (Fraction(30000, 1001), Fraction(30), Fraction(60))  # A-4: the rates that a rate range gives
 LOOPBACK_DRIVER = "v4l2 loopback"  # A-3
@@ -61,6 +65,7 @@ class FoundCamera:
     interval_types: str | None  # "discrete", "stepwise" or "mixed"
     access: str  # "seat-acl", "video-group", "root" or "none" (A-16)
     equal: tuple = ()  # the hashes of its identity texts that another camera of the scan has too (A-2)
+    usb_texts: tuple | None = field(default=None, repr=False)  # `_read_texts`: the main process gives them to the next scan
 
     @property
     def camera_id(self) -> str:
@@ -83,21 +88,27 @@ def _direct(what, function, camera=None):
     return function()
 
 
-def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=frozenset(), pins: dict | None = None) -> Scan:
+def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=frozenset(), pins: dict | None = None,
+         texts: dict | None = None) -> Scan:
     """The cameras of the system (4.3.1). `call(what, function, camera)` runs each call that can block; the default
-    runs it at once. `camera` is the (`camera_id`, `usb_unit`) of a call on a node, so that a hang has its camera. A
+    runs it at once. `camera` is the (`camera_id`, `usb_unit`, texts) of a call on a node, so that a hang has its camera. A
     camera whose `camera_id` or `usb_unit` is in `hold` is not opened, and its metadata node is not opened. With `probe`
     False no node is opened: the list comes from sysfs only (each capture node of uvcvideo has an even `index`), with no
     name of the driver and no modes. The `camera_id` of a node is the same in both forms. `shared` and `pins`: see
-    `_identities`. Raises `CaptureFailure` (stage
-    `detection`) on a system that native capture refuses (A-23), and `ValueError` when two cameras have one `camera_id`."""
+    `_identities`; `texts`: see `_read_texts`. A camera whose texts cannot be read is not in the result. Raises
+    `CaptureFailure` (stage `detection`) on a system that native capture refuses (A-23), and `ValueError` when two cameras have one `camera_id`."""
     refused = v4l2_abi.refusal(system.abi(), system.kernel_release())
     if refused is not None:
         raise CaptureFailure("detection", f"native capture does not run on this system ({refused})")
     v = v4l2_abi.build(system.abi())
-    nodes = call("the sysfs data", lambda: _sysfs_nodes(system))
+    nodes = call("the sysfs data", lambda: _sysfs_nodes(system, texts))
     result = Scan(nodes_seen=len(nodes))
-    identity = call("the sysfs names", lambda: _identities(system, nodes, shared, pins))
+    stuck = [node["name"] for node in nodes if node["texts"] is None and not node["index"] % 2]
+    if stuck:
+        logger.warning(f"The USB data of {', '.join(stuck)} could not be read, so SkellyCam does not list that camera now. "
+                       "Unplug it, plug it in again, and click Detect.")
+        nodes = _readable(nodes)
+    identity = _identities(nodes, shared, pins)
     access = _access(system)
     answers = {}
     cameras = {node["name"]: (camera_id_of(identity[node["name"]].text), node["usb_unit"]) for node in nodes}
@@ -106,7 +117,7 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=froz
         held = not hold.isdisjoint(cameras[node["name"]] + (cameras[before["name"]] if before is not None else ()))
         if probe and not held:
             # a hang at a metadata node has the camera of its capture node: the hold of that camera stops both
-            owner = cameras[before["name"] if before is not None else node["name"]]
+            owner = (*cameras[before["name"] if before is not None else node["name"]], node["texts"])
             answers[node["name"]] = call(f"QUERYCAP of {node['name']}",
                                          lambda node=node: _querycap(system, v, node["path"]), owner)
     raw = []
@@ -126,7 +137,7 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=froz
         modes, kinds = (None, None)
         if answer is not None:
             modes, kinds = call(f"the mode list of {node['name']}", lambda node=node: _modes(system, v, node["path"]),
-                                cameras[node["name"]])
+                                (*cameras[node["name"]], node["texts"]))
         raw.append(dict(node=node, answer=answer, modes=modes, kinds=kinds, access=node_access,
                         meta_path=_meta_path(node, nodes, answers)))
     twice = [item["node"]["name"] for item in raw if not shared.issuperset(identity[item["node"]["name"]].equal)]
@@ -151,11 +162,12 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True, shared=froz
     return result
 
 
-def find(system, camera_id: str, shared=frozenset(), pins: dict | None = None) -> FoundCamera | None:
+def find(system, camera_id: str, shared=frozenset(), pins: dict | None = None,
+         texts: dict | None = None) -> FoundCamera | None:
     """The node of a `camera_id`, from sysfs only (4.3.2 step 1): no node is opened. A node with an odd `index` can
     match too: the open reads what the node is. `scan` then gave it its `camera_id` after a `QUERYCAP`."""
-    nodes = _sysfs_nodes(system)
-    identity = _identities(system, nodes, shared, pins)
+    nodes = _readable(_sysfs_nodes(system, texts))
+    identity = _identities(nodes, shared, pins)
     access = _access(system)
     for node in nodes:
         if camera_id_of(identity[node["name"]].text) == camera_id:
@@ -179,12 +191,49 @@ def _found(item: dict, identity: dict) -> FoundCamera:
         virtual=driver == LOOPBACK_DRIVER or node["usb_dir"] is None or "virtual" in name.lower(),
         meta_path=item["meta_path"], usb_dir=node["usb_dir"], usb_unit=node["usb_unit"],
         native=tuple(item["modes"]) if item["modes"] is not None else None, interval_types=item["kinds"],
-        access=item["access"], equal=who.equal)
+        access=item["access"], equal=who.equal, usb_texts=node["texts"])
 
 
-def _sysfs_nodes(system) -> list:
+def _sysfs_nodes(system, texts: dict | None = None) -> list:
     names = sorted((n for n in system.listdir(system.dev_root) if re.fullmatch(r"video\d+", n)), key=lambda n: int(n[5:]))
-    return [_sysfs_node(system, name) for name in names]
+    nodes = [_sysfs_node(system, name) for name in names]
+    read = _read_texts(system, {node["usb_unit"].rpartition("#")[0]: node["usb_dir"] for node in nodes if node["usb_dir"]}, texts)
+    for node in nodes:
+        if node["usb_dir"]:
+            node["texts"] = read.get(node["usb_unit"].rpartition("#")[0])
+        node["serial"] = node["texts"] and node["texts"][0] or None
+        if node["serial"] and not VERSION_SERIAL.fullmatch(node["serial"]):
+            node["unit_serial"] = node["serial"]
+    return nodes
+
+
+def _readable(nodes: list) -> list:
+    return [node for node in nodes if node["texts"] is not None]
+
+
+def _read_texts(system, folders: dict, texts: dict | None) -> dict:
+    """USB device (its `usb_unit` with no `index`) -> its `TEXT_KEYS`, None for a text that it does not have. A device
+    whose texts could not be read is not in it.
+
+    The kernel read the texts at the plug-in, so a device that the main process knows (`texts`: `usb_unit` -> its texts)
+    is not read again. A read waits for the lock of the USB device, so each device has its own thread, and all of them
+    have one limit: a device that keeps its lock costs only itself. Such a wait ends with the process (4.3.1 step 10)."""
+    known = {unit.rpartition("#")[0]: value for unit, value in (texts or {}).items()}
+    out = {device: known[device] for device in folders if device in known}
+
+    def read(device, folder):
+        there = [system.exists(f"{folder}/{key}") for key in TEXT_KEYS]
+        found = tuple(system.read_text(f"{folder}/{key}") if one else None for key, one in zip(TEXT_KEYS, there))
+        if not any(one and text is None for one, text in zip(there, found)):  # else a read failed: not "no text"
+            out[device] = found
+    threads = [threading.Thread(target=read, args=item, name="USB texts", daemon=True)
+               for item in folders.items() if item[0] not in known]
+    deadline = time.monotonic() + TEXT_LIMIT_S
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return dict(out)  # a thread that ends later does not change it
 
 
 def _node_before(node: dict, nodes: list) -> dict | None:
@@ -225,10 +274,8 @@ def _sysfs_node(system, name: str) -> dict:
 
     node = dict(name=name, path=f"{system.dev_root}/{name}", index=int(index) if index and index.isdigit() else 0,
                 sysfs_name=system.read_text(f"{base}/name"), device=device, usb_dir=usb_dir,
-                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=usb("serial") or None,
-                unit_serial=None, model=None, no_names=False, port_text=None, no_place=None, usb_unit=None)
-    if node["serial"] is not None and not VERSION_SERIAL.fullmatch(node["serial"]):
-        node["unit_serial"] = node["serial"]
+                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), texts=(None,) * 3, serial=None,
+                descriptors=usb_dir and system.read_bytes(f"{usb_dir}/descriptors") or b"", unit_serial=None, model=None, no_names=False, port_text=None, no_place=None, usb_unit=None)
     if usb_dir is not None:
         node["usb_unit"] = f"{usb_dir}#{usb('devnum')}#{node['index']}"  # each plug-in gives a new `devnum`
         place, node["no_place"] = _usb_place(system, device)
@@ -279,22 +326,16 @@ def _serial_input(node: dict) -> str | None:
     return f"v4l2:serial:{node['vendor_id']:04x}:{node['product_id']:04x}:{node['unit_serial']}:{_tail(node)}"
 
 
-def _model_input(system, node: dict, read: dict) -> str | None:
+def _model_input(node: dict) -> str | None:
     """The model text (A-2): the hash of what the camera says about itself, or None: no descriptors, or a name that the
-    kernel could not read at the plug-in (`node["no_names"]`). It holds nothing that depends on the port or the bus. The
-    read of a name waits for the lock of the USB device, so only a camera that needs this text has these reads. `read`:
-    sysfs folder of a USB device -> what this scan read, so that a camera with several nodes is read one time."""
+    kernel could not read at the plug-in (`node["no_names"]`). It holds nothing that depends on the port or the bus."""
     if node["vendor_id"] is None or node["product_id"] is None or node["serial"] is None and not MODEL_WITHOUT_SERIAL:
         return None
-    folder = node["usb_dir"]
-    if folder not in read:
-        read[folder] = (system.read_bytes(f"{folder}/descriptors") or b"",
-                        *(system.read_text(f"{folder}/{key}") for key in ("manufacturer", "product")))
-    raw, *names = read[folder]
+    raw, (serial, *names) = node["descriptors"], node["texts"]
     controls = _control_descriptors(raw, _tail(node).split(":")[0].rpartition(".")[2])
     if not controls:
         return None
-    names.append(node["serial"])
+    names.append(serial)
     if any(number and name is None for number, name in zip(raw[14:17], names)):  # iManufacturer, iProduct, iSerialNumber
         node["no_names"] = True
         return None
@@ -328,13 +369,13 @@ class _Identity:
     equal: tuple = ()  # the hashes of the texts that another camera of this scan has too
 
 
-def _identities(system, nodes: list, shared=frozenset(), pins: dict | None = None) -> dict:
+def _identities(nodes: list, shared=frozenset(), pins: dict | None = None) -> dict:
     """node name -> its `_Identity` (A-2): the first of the serial text, the model text and the port text that is there,
     that no other camera of this scan has, and that is not in `shared` (the hashes of the memory of equal cameras).
-    `pins`: `usb_unit` -> the `camera_id` that this camera keeps, when one of its texts gives it. It opens no node."""
+    `pins`: `usb_unit` -> the `camera_id` that this camera keeps, when one of its texts gives it."""
     texts, equal = {node["name"]: [] for node in nodes}, {node["name"]: [] for node in nodes}
-    left, read = nodes, {}
-    for source, text_of in (("serial", _serial_input), ("model", lambda node: _model_input(system, node, read))):
+    left = nodes
+    for source, text_of in (("serial", _serial_input), ("model", _model_input)):
         found = {node["name"]: text_of(node) for node in left}
         every = list(found.values())
         for name, text in found.items():
@@ -454,6 +495,8 @@ class V4L2DeviceInfo(CameraDeviceInfo):
     usb_dir: str = Field(default="", exclude=True)  # the sysfs folder of the USB device: its bus and its port
     usb_unit: str | None = Field(default=None, exclude=True)  # 4.3.1 step 9: the hold of a camera whose ID changes
     equal: tuple = Field(default=(), exclude=True, repr=False)  # A-2: for the memory of equal cameras
+    # 4.3.1 step 10: the next scan does not read them again. They hold a serial number: not sent and not in `repr`
+    usb_texts: tuple | None = Field(default=None, exclude=True, repr=False)
     # 4.7.1: the input of the restore key; None: not on USB. It holds a serial number: it is not sent and not in `repr`
     restore_text: str | None = Field(default=None, exclude=True, repr=False)
 
@@ -469,7 +512,7 @@ def real_system():
     return V4L2System()
 
 
-def _detect_in_child(hold, factory, probe, shared, pins, sender) -> None:
+def _detect_in_child(hold, factory, probe, shared, pins, texts, sender) -> None:
     """The detection child: each call bounded; after a hang, report and end hard (4.3.1, [W 7.1])."""
     try:
         sender.send(("alive", None))
@@ -480,7 +523,7 @@ def _detect_in_child(hold, factory, probe, shared, pins, sender) -> None:
             result = capture_bounded.call("detection", what, function, limit_s=CALL_LIMIT_S)
             sender.send(("alive", None))  # not after a failure: the main process reads the camera of the hang
             return result
-        sender.send(("ok", scan(system, hold, call, probe, shared, pins)))
+        sender.send(("ok", scan(system, hold, call, probe, shared, pins, texts)))
     except CaptureFailure as failure:
         sender.send(("failed", failure))
         if failure.hung:
@@ -492,26 +535,26 @@ def _detect_in_child(hold, factory, probe, shared, pins, sender) -> None:
 
 def _hung_camera(failure, camera):
     """[W 7.6 item 16]: a child that hung or ended during a call on a node names that camera in `hung_camera_id`, and in
-    `hung_usb_unit` (4.3.1 step 9). The manager then holds it, and the next detection does not open it."""
+    `hung_usb_unit` (4.3.1 step 9), with its texts in `hung_usb_texts`. The manager then holds it, and the next detection does not open it."""
     if camera and (getattr(failure, "hung", False) or getattr(failure, "code", None) in ("hung", "process-ended")):
-        failure.hung_camera_id, failure.hung_usb_unit = camera
+        failure.hung_camera_id, failure.hung_usb_unit, failure.hung_usb_texts = camera
     return failure
 
 
 def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=frozenset(), factory=None,
-                        shared=frozenset(), pins: dict | None = None) -> list[V4L2DeviceInfo]:
+                        shared=frozenset(), pins: dict | None = None, texts: dict | None = None) -> list[V4L2DeviceInfo]:
     """4.3.1: the V4L2 cameras, from a scan in a short-lived `spawn` child. With `modes` False the scan opens no node
     (`modes_read` False). A camera of `hold` (its `camera_id` or its `usb_unit`) is not opened. `known` (the last detection
     result, by `camera_id`): a camera of it that this scan did not open keeps its row with its modes; with `known`, a
     camera with no modes after the detection has `needs_detect` [W 7.6 items 6, 13, 14]. `factory` makes the system in the
     child (default: `real_system`; a test gives a function of a module that makes a fake). Raises `CaptureFailure` (stage
     `detection`) after a hang, with the camera of the hang in `hung_camera_id`, or on a system that native capture refuses, and
-    `ValueError` when two cameras have one `camera_id`. `shared` and `pins`: see `_identities`."""
+    `ValueError` when two cameras have one `camera_id`. `shared` and `pins`: see `_identities`; `texts`: see `_read_texts`."""
     progress = {}
     try:
         kind, found = capture_bounded.in_child("detection", "the detection process", _detect_in_child,
                                                (frozenset(hold), factory or real_system, modes, frozenset(shared),
-                                                dict(pins or {})), limit_s=STEP_LIMIT_S,
+                                                dict(pins or {}), dict(texts or {})), limit_s=STEP_LIMIT_S,
                                                name="skellycam detection", times=progress)
     except CaptureFailure as failure:
         raise _hung_camera(failure, progress.get("alive")) from None
@@ -524,7 +567,7 @@ def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=f
             # not opened: the row of the last detection
             cameras.append(last.model_copy(update={
                 "index": index, "restore_text": camera.restore_text, "usb_unit": camera.usb_unit,
-                "equal": camera.equal}))
+                "equal": camera.equal, "usb_texts": camera.usb_texts}))
             continue
         info = device_info(index, camera)
         info.needs_detect = known is not None and modes and camera.native is None
@@ -547,4 +590,5 @@ def device_info(index: int, camera: FoundCamera) -> V4L2DeviceInfo:
         supported_modes=supported_modes(native), capture_modes=capture_modes(native), virtual=camera.virtual,
         modes_read=camera.native is not None, id_source=camera.id_source, has_serial=camera.has_serial,
         id_input=camera.id_input, usb_dir=camera.usb_dir or "", usb_unit=camera.usb_unit, equal=camera.equal,
+        usb_texts=camera.usb_texts,
         restore_text=camera.restore_text)

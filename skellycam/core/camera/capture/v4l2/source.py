@@ -181,14 +181,15 @@ class V4L2Source:
         def find():  # step 1: from sysfs only. An open never opens the node of another camera: that call can wait
             # for the lock of a camera that starts, and it would touch a camera that the user must replug
             try:
-                found = detect.scan(system, probe=False, shared=device.shared, pins=pins)
+                found = detect.scan(system, probe=False, shared=device.shared, pins=pins, texts=device.texts)
             except ValueError as error:  # two cameras with one `camera_id` [W D13]
                 raise CaptureFailure("open", str(error)) from None
             except CaptureFailure as failure:
                 raise CaptureFailure("open", failure.reason) from None
             keep = [camera for camera in found.cameras if camera.camera_id == request.camera_id]
             if not keep:  # a capture node with an odd `index`: the scan with no open does not list it
-                keep = [camera for camera in [detect.find(system, request.camera_id, device.shared, pins)] if camera is not None]
+                keep = [camera for camera in [
+                    detect.find(system, request.camera_id, device.shared, pins, device.texts)] if camera is not None]
             if not keep or device.opened and keep[0].usb_unit != device.usb_unit:  # an equal camera is not this one
                 raise CaptureFailure("open", "camera not found", code="not-found")
             streams = _streaming_interfaces(system, keep[0].usb_dir)

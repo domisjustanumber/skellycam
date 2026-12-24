@@ -5,6 +5,7 @@ The rows come from the real scan on a fake sysfs. No camera. Each system.
 
 import copy
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -13,15 +14,22 @@ from skellycam.core.camera.camera_manager import CameraManager
 from skellycam.core.camera.capture import restore_store, source as capture_source
 from skellycam.core.camera.capture.source import CaptureRequest, OpenDevice
 from skellycam.core.camera.capture.v4l2 import abi, detect
+from skellycam.core.camera.config.camera_config import CameraConfig
+from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_status import CameraStatus
+from skellycam.core.ipc.pubsub.pubsub_manager import TopicSubscriptionQueue
 from skellycam.tests.capture.fake_v4l2 import FakeCamera
 from skellycam.tests.capture.test_device_notifications import real_manager
+from skellycam.tests.capture.test_failed_camera_memory import ipc
 from skellycam.tests.capture.test_v4l2_hold import EQUAL, FIRST, SECOND, listed, served  # noqa: F401 - `served` is a fixture
 from skellycam.tests.capture.test_v4l2_identity import AR0234, Tree, rows
 from skellycam.tests.capture.test_v4l2_source import rig  # noqa: F401 - a fixture
 
 RECORD = {"names": ["exposure"], "before": {"exposure": [True, True, -5]}, "set": {"exposure": [False, -7]}}
-ANY = SimpleNamespace(use_this_camera=True)
+
+
+def configs(*camera_ids) -> dict:
+    return {camera_id: CameraConfig(camera_id=camera_id) for camera_id in camera_ids}
 
 
 def owned(tmp_path=None):
@@ -81,14 +89,14 @@ def test_t_unx_203_a_retry_gives_the_record_only_to_the_same_device(monkeypatch,
     started = []
     monkeypatch.setattr(CameraManager, "_create_worker", lambda self, camera_id, config: started.append(
         (self.restore_identities[camera_id]["key"], self.open_devices[camera_id])) or SimpleNamespace(start=lambda: None))
-    statuses = SimpleNamespace(camera_statuses={} if unselected else {camera_id: status})
-    cameras = CameraManager(ipc=None, camera_workers={}, orchestrator=statuses, restore_records=manager.restore_records,
+    statuses = CameraOrchestrator.from_statuses({} if unselected else {camera_id: status})
+    cameras = CameraManager(ipc=ipc(), camera_workers={}, orchestrator=statuses, restore_records=manager.restore_records,
                             removed_statuses={camera_id: status} if unselected else {})
     manager.detected_cameras = rows(Tree((place, EQUAL)))
     row = manager.detected_cameras[camera_id]
-    manager._prepare_starts(cameras, {camera_id: ANY}, () if unselected else (camera_id,))
+    manager._prepare_starts(cameras, configs(camera_id), () if unselected else (camera_id,))
     assert status.restore_record() == RECORD, "the old process can still write it: the change is after its join"
-    cameras.restart_camera(camera_id, None)
+    cameras.restart_camera(camera_id, configs(camera_id)[camera_id])
     assert status.restore_record() == (RECORD if kept else {})
     (key, device), = started
     assert key == restore_store.identity(row, tmp_path)["key"]
@@ -98,11 +106,11 @@ def test_t_unx_203_a_retry_gives_the_record_only_to_the_same_device(monkeypatch,
 def test_t_unx_203_an_apply_does_not_touch_the_record_of_a_camera_that_runs():
     """T-UNX-203: only a camera that the request can start: not a running one, and not one with no row."""
     manager, camera_id = owned()
-    cameras = CameraManager(ipc=None, camera_workers={}, orchestrator=SimpleNamespace(
-        camera_statuses={camera_id: CameraStatus(), "gone": CameraStatus()}), restore_records=manager.restore_records,
+    cameras = CameraManager(ipc=ipc(), camera_workers={}, orchestrator=CameraOrchestrator.from_statuses(
+        {camera_id: CameraStatus(), "gone": CameraStatus()}), restore_records=manager.restore_records,
         restore_identities={"gone": {"key": "kept"}})
     manager.detected_cameras = rows(Tree((SECOND, EQUAL)))
-    manager._prepare_starts(cameras, {camera_id: ANY, "gone": ANY}, ("gone",))
+    manager._prepare_starts(cameras, configs(camera_id, "gone"), ("gone",))
     assert not cameras.foreign_records and manager.restore_records[camera_id] == RECORD
     assert cameras.restore_identities == {"gone": {"key": "kept"}}
 
@@ -136,8 +144,9 @@ def test_t_unx_203_a_camera_process_that_disowns_its_record_writes_none(monkeypa
         keeper.set_restore_record({**RECORD, "set": {"exposure": [False, -3]}})
         keeper.set_restore_record({})
     monkeypatch.setattr(camera_worker, "camera_loop", loop)
-    camera_worker.camera_worker_method("cam", None, None, SimpleNamespace(camera_statuses={"cam": status}), None, None, None,
-                                       source_factory=object(), restore_store=tmp_path, restore_identity=ident,
+    monkeypatch.setattr(camera_worker, "logger", Mock())
+    camera_worker.camera_worker_method("cam", CameraConfig(camera_id="cam"), ipc(), CameraOrchestrator.from_statuses(
+                                           {"cam": status}), *[Mock(spec=TopicSubscriptionQueue)] * 3, restore_store=tmp_path, restore_identity=ident,
                                        open_device=device)
     assert status.restore_record() == {} and "cam" not in capture_source.OPEN_DEVICES
     assert '"exposure": [false, -7]' in restore_store.entry_path(tmp_path, ident["key"]).read_text()

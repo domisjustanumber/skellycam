@@ -467,7 +467,9 @@ def _linux_device(real: Path, port: int, offsets: dict[str, int], home: dict[str
     root = name in offsets
     offset = offsets.get(name, 0)
     interfaces = [item for item in real.glob(f"{'[0-9]*' if root else name}:*") if item.is_dir()]
-    label = _read(real / "product") or _read(real / "manufacturer") or (
+    # The detection needs no name of a device (`read_ports` False). A read of one waits for the lock of that device, so one
+    # stuck device would stop each detection (unix-capture.md 4.3.1 step 10)
+    label = (read_ports and (_read(real / "product") or _read(real / "manufacturer"))) or (
         f"USB device {_read(real / 'idVendor') or '?'}:{_read(real / 'idProduct') or '?'}")
     # the detection needs no bandwidth, and it must stay short (`read_ports` False)
     limit_bps = port_limit(_link_rate(real)) if read_ports and depth == 1 else None

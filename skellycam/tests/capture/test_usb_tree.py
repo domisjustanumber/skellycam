@@ -276,9 +276,11 @@ def test_t_req_267_a_second_controller_and_names_on_linux(laptop, monkeypatch):
 
 @MADE_SYSFS
 def test_t_req_267_no_ports_for_the_detection_and_no_tree_after_an_error_on_linux(laptop, monkeypatch):
-    """`read_ports` False gives the devices with no port, as on Windows. An error gives an empty list."""
+    """`read_ports` False gives the devices with no port, as on Windows, and with no name of their own: a name can wait for
+    the lock of a stuck device (T-UNX-231). An error gives an empty list."""
     hub = tree.usb_controllers(read_ports=False)[0].children[0]
-    assert hub.ports == [] and [child.name for child in hub.children] == ["Camera A", "USB Hub", "Webcam", "Camera C"]
+    assert hub.ports == [] and len(hub.children) == 4
+    assert all(child.name.startswith("USB device ") for child in hub.children)
     assert hub.children[1].ports == []
     monkeypatch.setattr(tree, "_linux_controllers", lambda read_ports: 1 / 0)
     assert tree.usb_controllers() == []

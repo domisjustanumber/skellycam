@@ -118,7 +118,7 @@ def _add_usb_links(cameras: list[CameraDeviceInfo]) -> list[CameraDeviceInfo]:
 def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virtual:bool=True,
                              modes: bool = True, known: dict | None = None,
                              hold: frozenset | set = frozenset(), shared=frozenset(),
-                             pins: dict | None = None) -> list[CameraDeviceInfo]:
+                             pins: dict | None = None, texts: dict | None = None) -> list[CameraDeviceInfo]:
     """
     Detects available cameras using the cv2_enumerate_cameras package.
     Returns a list of CameraInfo objects for each detected camera.
@@ -128,7 +128,7 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
     `modes` False no USB link is looked up either: the caller (the check after a failed start) uses the links of the
     detection before. `known` (the last detection result, by `camera_id`): on Windows, a camera of it whose modes were
     read is not activated again; its modes come from it (windows-capture.md 7.6 item 6, Q1060). A camera of `hold` is
-    not activated (7.6 item 13). `shared` and `pins`: only for the native detection of Linux (unix-capture.md A-2).
+    not activated (7.6 item 13). `shared`, `pins` and `texts`: only for the native detection of Linux (unix-capture.md A-2).
     """
     if platform.system() == "Windows":
         # Windows only, and it can load comtypes (U18): import it only here.
@@ -145,7 +145,8 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
             # unix-capture.md 4.3.1 and 4.9 (the first build): the native detection. With `modes` False it opens no
             # node. A camera of `hold` is not opened.
             from skellycam.core.camera.capture.v4l2.detect import detect_v4l2_cameras
-            cameras = detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold), shared=shared, pins=pins)
+            cameras = detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold), shared=shared, pins=pins,
+                                   texts=texts)
             return _add_usb_links(cameras) if modes else cameras
     if backend_id is None:
         backend = determine_opencv_camera_backend()
