@@ -721,7 +721,8 @@ def test_t_unx_224_a_black_image_keeps_the_recording(monkeypatch, tmp_path):
     problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", seconds=3.0)
     fast = kinds(lines, "fast take")[0]
     assert any(text.startswith(f"{MAIN}: 1 images are black") for text in problems) and not fast["reliable"], (problems, fast)
-    assert any("1 images are black" in text for text in fast["reasons"]) and len(folders(tmp_path)) == 1 and not kinds(lines, "deleted")
+    assert any("1 images are black" in text for text in fast["reasons"]) and not kinds(lines, "deleted")
+    assert fast["folder"] in folders(tmp_path)
 
 
 @pytest.mark.capture_timing
