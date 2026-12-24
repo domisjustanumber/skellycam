@@ -17,6 +17,7 @@ import {ServerContextProvider} from '@/services/server/ServerContextProvider';
 import {serverUrls} from '@/services/server/server-helpers/server-urls';
 import {RecordingGuardProvider} from '@/components/RecordingGuardProvider';
 import {SidebarPanel} from '@/layout/SidebarPanel';
+import {PlaybackContextProvider} from '@/contexts/PlaybackContext';
 import {CollapsedToolbar, LeftSidePanelContent} from '@/components/ui-components/LeftSidePanelContent';
 import {PromptTooltip} from '@skellycam/style';
 import {WelcomeModal} from '@/components/ui-components/WelcomeModal';
@@ -475,7 +476,7 @@ const cameraList = {
         host.style.cssText = 'position: fixed; right: 16px; top: 16px; width: 360px; height: 860px;';
         flushSync(() => ReactDOM.createRoot(host).render(
             <Provider store={store}><ServerContextProvider><CamerasHostProvider host={camerasHost}><RecordingGuardProvider><HashRouter>
-                <Sidebar/></HashRouter></RecordingGuardProvider></CamerasHostProvider></ServerContextProvider></Provider>));
+                <PlaybackContextProvider><Sidebar/></PlaybackContextProvider></HashRouter></RecordingGuardProvider></CamerasHostProvider></ServerContextProvider></Provider>));
         // the first connect of the status box runs before the provider has its connection; its timer connects later
         for (let i = 0; i < 1000 && !store.getState().connection.isConnected; i++) await sleep(10);
         if (!store.getState().connection.isConnected) throw new Error('the sidebar has no connection');
