@@ -90,6 +90,8 @@ class CameraGroupManager:
     detect_lock: object = field(default_factory=asyncio.Lock)  # 7.6 item 12: one detection at a time
     hung_camera_ids: set = field(default_factory=set)  # 7.6 item 16: a mode read hung; for the life of the server
     released_camera_ids: set = field(default_factory=set)  # 7.6 item 18: a hung camera that was unplugged; still held
+    # unix-capture.md 4.3.1 step 9: camera_id -> the `usb_unit` of its last row or of its hang, for the hold
+    usb_units: dict = field(default_factory=dict)
     opening_camera_ids: set = field(default_factory=set)  # 7.6 item 17 [31CX 6]: the cameras that an apply opens now
     # certify.md 2.5.1 [U Q1603, Q1615]: the gate of an unchecked model. A host sets it only when its screen shows the
     # pop-up; the certify session child keeps False
@@ -673,6 +675,7 @@ class CameraGroupManager:
         hung = retried = False
         while True:
             hold = self.held_camera_ids() if hold_all else self.hung_camera_ids | self.open_camera_ids()
+            hold = hold | {self.usb_units[camera_id] for camera_id in hold if camera_id in self.usb_units}
             if not hold_all:
                 known = {camera_id: camera for camera_id, camera in self.detected_cameras.items()
                          if camera_id in hold - self.hung_camera_ids} or None
@@ -689,14 +692,18 @@ class CameraGroupManager:
                 hung = True
                 continue
             if retry_after_s is not None and not retried and any(
-                    camera.needs_detect and camera.camera_id not in hold for camera in cameras):
+                    camera.needs_detect and hold.isdisjoint((camera.camera_id, _usb_unit(camera))) for camera in cameras):
                 retried = True
                 await asyncio.sleep(retry_after_s)
                 known = {camera.camera_id: camera for camera in cameras}
                 continue
             break
+        self._follow_new_ids(cameras)
         self._release(self.hung_camera_ids - {camera.camera_id for camera in cameras})
         self._note_replugs(cameras)
+        held = self.held_camera_ids()
+        self.usb_units = {camera_id: unit for camera_id, unit in self.usb_units.items() if camera_id in held}
+        self.usb_units.update({camera.camera_id: _usb_unit(camera) for camera in cameras if _usb_unit(camera)})
         if not hold_all:  # a Detect read it: an act of the user (item 18)
             self.released_camera_ids -= {camera.camera_id for camera in cameras if camera.modes_read}
         for camera in cameras:
@@ -704,13 +711,24 @@ class CameraGroupManager:
             camera.needs_detect = camera.needs_detect and hold_all  # item 17: a Detect cannot read an open camera
         return cameras
 
+    def _follow_new_ids(self, cameras: list) -> None:
+        """unix-capture.md 4.3.1 step 9: a camera with a serial text gets another `camera_id` when an equal camera comes
+        or goes. A hung or released camera that is still the same `usb_unit` stays that under its new `camera_id`. In
+        place: each group holds the same set (T-CAP-268)."""
+        new_ids = {_usb_unit(camera): camera.camera_id for camera in cameras if _usb_unit(camera)}
+        for camera_ids in (self.hung_camera_ids, self.released_camera_ids):
+            moved = {camera_id: new_ids[self.usb_units[camera_id]] for camera_id in camera_ids
+                     if self.usb_units.get(camera_id) in new_ids}
+            camera_ids.difference_update(moved)
+            camera_ids.update(moved.values())
+
     def _note_replugs(self, cameras: list) -> None:
         """camera-requests.md 1.8 [U Q1711]: after a detection that completed, a real camera of the last result that it
         does not list is gone; a gone camera that it lists is replugged. A held camera is listed, so a camera that never
-        left USB gets no mark; a detection that raised marks nothing."""
-        listed = {camera.camera_id for camera in cameras}
+        left USB gets no mark, also one with a new `camera_id`; a detection that raised marks nothing."""
+        listed, units = {camera.camera_id for camera in cameras}, {_usb_unit(camera) for camera in cameras} - {None}
         self.gone_ids |= {camera_id for camera_id, camera in self.detected_cameras.items()
-                          if camera_id not in listed and not camera.virtual}
+                          if camera_id not in listed and not camera.virtual and _usb_unit(camera) not in units}
         self.replugged_ids |= self.gone_ids & listed
         self.gone_ids -= listed
 
@@ -719,6 +737,8 @@ class CameraGroupManager:
         camera_id = getattr(error, "hung_camera_id", None)
         if camera_id:
             self.hold_hung({camera_id})
+            if getattr(error, "hung_usb_unit", None):
+                self.usb_units[camera_id] = error.hung_usb_unit
         return camera_id
 
     def hold_hung(self, camera_ids) -> None:
@@ -801,6 +821,11 @@ class CameraGroupManager:
 
 
 _CAMERA_GROUP_MANAGER: CameraGroupManager | None = None
+
+
+def _usb_unit(device) -> str | None:
+    """unix-capture.md 4.3.1 step 9: only a V4L2 camera on USB has one."""
+    return getattr(device, "usb_unit", None)
 
 
 def _unchecked(device) -> bool:

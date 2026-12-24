@@ -50,6 +50,7 @@ class FoundCamera:
     virtual: bool
     meta_path: str | None  # the metadata node of the camera (4.3.9), or None
     usb_dir: str | None  # the sysfs folder of the USB device, for `usb_alt` (A-22)
+    usb_unit: str | None  # this node until it is unplugged (4.3.1 step 9); None: not on USB
     native: tuple | None  # the MJPG modes; None: not read
     interval_types: str | None  # "discrete", "stepwise" or "mixed"
     access: str  # "seat-acl", "video-group", "root" or "none" (A-16)
@@ -71,17 +72,17 @@ def camera_id_of(id_input: str) -> str:
     return format(int.from_bytes(hashlib.sha256(id_input.encode()).digest()[:2], "big"), "04x")
 
 
-def _direct(what, function, camera_id=None):
+def _direct(what, function, camera=None):
     return function()
 
 
 def scan(system, hold=frozenset(), call=_direct, probe: bool = True) -> Scan:
-    """The cameras of the system (4.3.1). `call(what, function, camera_id)` runs each call that can block; the default
-    runs it at once. `camera_id` is the camera of a call on a node, so that a hang has its camera. A camera whose
-    `camera_id` is in `hold` is not opened, and its metadata node is not opened. With `probe` False no node is opened:
-    the list comes from sysfs only (each capture node of uvcvideo has an even `index`), with no name of the driver
-    and no modes. The `camera_id` of a node is the same in both forms. Raises `CaptureFailure` (stage `detection`) on
-    a system that native capture refuses (A-23), and `ValueError` when two cameras have one `camera_id`."""
+    """The cameras of the system (4.3.1). `call(what, function, camera)` runs each call that can block; the default
+    runs it at once. `camera` is the (`camera_id`, `usb_unit`) of a call on a node, so that a hang has its camera. A
+    camera whose `camera_id` or `usb_unit` is in `hold` is not opened, and its metadata node is not opened. With `probe`
+    False no node is opened: the list comes from sysfs only (each capture node of uvcvideo has an even `index`), with no
+    name of the driver and no modes. The `camera_id` of a node is the same in both forms. Raises `CaptureFailure` (stage
+    `detection`) on a system that native capture refuses (A-23), and `ValueError` when two cameras have one `camera_id`."""
     refused = v4l2_abi.refusal(system.abi(), system.kernel_release())
     if refused is not None:
         raise CaptureFailure("detection", f"native capture does not run on this system ({refused})")
@@ -91,13 +92,13 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True) -> Scan:
     identity = _identities(nodes)
     access = _access(system)
     answers = {}
+    cameras = {node["name"]: (camera_id_of(identity[node["name"]][0]), node["usb_unit"]) for node in nodes}
     for node in nodes:
-        camera_id = camera_id_of(identity[node["name"]][0])
         before = _node_before(node, nodes)  # the capture node of a metadata node of uvcvideo
-        held = camera_id in hold or (before is not None and camera_id_of(identity[before["name"]][0]) in hold)
+        held = not hold.isdisjoint(cameras[node["name"]] + (cameras[before["name"]] if before is not None else ()))
         if probe and not held:
             # a hang at a metadata node has the camera of its capture node: the hold of that camera stops both
-            owner = camera_id_of(identity[before["name"]][0]) if before is not None else camera_id
+            owner = cameras[before["name"] if before is not None else node["name"]]
             answers[node["name"]] = call(f"QUERYCAP of {node['name']}",
                                          lambda node=node: _querycap(system, v, node["path"]), owner)
     raw = []
@@ -117,7 +118,7 @@ def scan(system, hold=frozenset(), call=_direct, probe: bool = True) -> Scan:
         modes, kinds = (None, None)
         if answer is not None:
             modes, kinds = call(f"the mode list of {node['name']}", lambda node=node: _modes(system, v, node["path"]),
-                                camera_id_of(identity[node["name"]][0]))
+                                cameras[node["name"]])
         raw.append(dict(node=node, answer=answer, modes=modes, kinds=kinds, access=node_access,
                         meta_path=_meta_path(node, nodes, answers)))
     twice = [item["node"]["name"] for item in raw if identity[item["node"]["name"]][2]]
@@ -162,7 +163,7 @@ def _found(item: dict, identity: dict) -> FoundCamera:
         vendor_id=node["vendor_id"], product_id=node["product_id"], id_input=id_input, id_source=id_source,
         has_serial=node["serial"] is not None, port_text=node["port_text"],
         virtual=driver == LOOPBACK_DRIVER or node["usb_dir"] is None or "virtual" in name.lower(),
-        meta_path=item["meta_path"], usb_dir=node["usb_dir"],
+        meta_path=item["meta_path"], usb_dir=node["usb_dir"], usb_unit=node["usb_unit"],
         native=tuple(item["modes"]) if item["modes"] is not None else None, interval_types=item["kinds"],
         access=item["access"])
 
@@ -211,8 +212,9 @@ def _sysfs_node(system, name: str) -> dict:
     node = dict(name=name, path=f"{system.dev_root}/{name}", index=int(index) if index and index.isdigit() else 0,
                 sysfs_name=system.read_text(f"{base}/name"), device=device, usb_dir=usb_dir,
                 vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=_unit_serial(usb("serial")),
-                port_text=None, no_place=None)
+                port_text=None, no_place=None, usb_unit=None)
     if usb_dir is not None:
+        node["usb_unit"] = f"{usb_dir}#{usb('devnum')}#{node['index']}"  # each plug-in gives a new `devnum`
         place, node["no_place"] = _usb_place(system, device)
         model = ":".join("none" if usb_id is None else f"{usb_id:04x}" for usb_id in (node["vendor_id"], node["product_id"]))
         node["port_text"] = f"v4l2:port:{model}:{_with_index(node, place or os.path.basename(device))}"
@@ -376,6 +378,7 @@ class V4L2DeviceInfo(CameraDeviceInfo):
     backend: str | None = "v4l2"
     id_input: str = Field(default="", exclude=True)
     usb_dir: str = Field(default="", exclude=True)  # the sysfs folder of the USB device: its bus and its port
+    usb_unit: str | None = Field(default=None, exclude=True)  # 4.3.1 step 9: the hold of a camera whose ID changes
     port_text: str | None = Field(default=None, exclude=True)  # 4.7.1: the input of the restore key; None: not on USB
 
     @computed_field
@@ -396,8 +399,8 @@ def _detect_in_child(hold, factory, probe, sender) -> None:
         sender.send(("alive", None))
         system = factory()
 
-        def call(what, function, camera_id=None):
-            sender.send(("alive", camera_id))  # [W 7.6 item 16]: a hang from here on is the hang of this camera
+        def call(what, function, camera=None):
+            sender.send(("alive", camera))  # [W 7.6 item 16]: a hang from here on is the hang of this camera
             result = capture_bounded.call("detection", what, function, limit_s=CALL_LIMIT_S)
             sender.send(("alive", None))  # not after a failure: the main process reads the camera of the hang
             return result
@@ -411,22 +414,22 @@ def _detect_in_child(hold, factory, probe, sender) -> None:
                      else CaptureFailure("detection", f"{type(error).__name__}: {error}")))
 
 
-def _hung_camera(failure, camera_id):
-    """[W 7.6 item 16]: a child that hung or ended during a call on a node names that camera in `hung_camera_id`.
-    The manager then holds it, and the next detection does not open it."""
-    if camera_id and (getattr(failure, "hung", False) or getattr(failure, "code", None) in ("hung", "process-ended")):
-        failure.hung_camera_id = camera_id
+def _hung_camera(failure, camera):
+    """[W 7.6 item 16]: a child that hung or ended during a call on a node names that camera in `hung_camera_id`, and in
+    `hung_usb_unit` (4.3.1 step 9). The manager then holds it, and the next detection does not open it."""
+    if camera and (getattr(failure, "hung", False) or getattr(failure, "code", None) in ("hung", "process-ended")):
+        failure.hung_camera_id, failure.hung_usb_unit = camera
     return failure
 
 
 def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=frozenset(),
                         factory=None) -> list[V4L2DeviceInfo]:
     """4.3.1: the V4L2 cameras, from a scan in a short-lived `spawn` child. With `modes` False the scan opens no node
-    (`modes_read` False). A camera of `hold` is not opened. `known` (the last detection result, by `camera_id`): a
-    camera of it that this scan did not open keeps its row with its modes; with `known`, a camera with no modes after
-    the detection has `needs_detect` [W 7.6 items 6, 13, 14]. `factory` makes the system in the child (default:
-    `real_system`; a test gives a function of a module that makes a fake). Raises `CaptureFailure` (stage `detection`)
-    after a hang, with the camera of the hang in `hung_camera_id`, or on a system that native capture refuses, and
+    (`modes_read` False). A camera of `hold` (its `camera_id` or its `usb_unit`) is not opened. `known` (the last detection
+    result, by `camera_id`): a camera of it that this scan did not open keeps its row with its modes; with `known`, a
+    camera with no modes after the detection has `needs_detect` [W 7.6 items 6, 13, 14]. `factory` makes the system in the
+    child (default: `real_system`; a test gives a function of a module that makes a fake). Raises `CaptureFailure` (stage
+    `detection`) after a hang, with the camera of the hang in `hung_camera_id`, or on a system that native capture refuses, and
     `ValueError` when two cameras have one `camera_id`."""
     progress = {}
     try:
@@ -442,7 +445,8 @@ def detect_v4l2_cameras(*, modes: bool = True, known: dict | None = None, hold=f
         last = (known or {}).get(camera.camera_id)
         if camera.native is None and modes and last is not None and last.modes_read and _same_camera(last, camera):
             # not opened: the row of the last detection
-            cameras.append(last.model_copy(update={"index": index, "port_text": camera.port_text}))
+            cameras.append(last.model_copy(update={
+                "index": index, "port_text": camera.port_text, "usb_unit": camera.usb_unit}))
             continue
         info = device_info(index, camera)
         info.needs_detect = known is not None and modes and camera.native is None
@@ -464,4 +468,5 @@ def device_info(index: int, camera: FoundCamera) -> V4L2DeviceInfo:
         index=index, name=camera.name, vendor_id=camera.vendor_id, product_id=camera.product_id, path=camera.path,
         supported_modes=supported_modes(native), capture_modes=capture_modes(native), virtual=camera.virtual,
         modes_read=camera.native is not None, id_source=camera.id_source, has_serial=camera.has_serial,
-        id_input=camera.id_input, usb_dir=camera.usb_dir or "", port_text=camera.port_text)
+        id_input=camera.id_input, usb_dir=camera.usb_dir or "", usb_unit=camera.usb_unit,
+        port_text=camera.port_text)

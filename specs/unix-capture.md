@@ -45,7 +45,8 @@ stays [NV] for each other system. What changes:
   The mark is **[D1VF n]**.
 - A corrupt buffer does not feed the clock model of the camera (4.3.9 item 3). The choices of the agent are in
   [ADR-56DX](../decisions/entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) (proposed). The mark is **[56DX]**.
-- The port text of a camera with no serial (A-2, 4.7.1), and the version that is no serial are in [ADR-4T9Q](../decisions/entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) (proposed). The mark is **[4T9Q]**.
+- The port text of a camera with no serial (A-2, 4.7.1), the version that is no serial, and the hold of a camera whose ID
+  changes are in [ADR-4T9Q](../decisions/entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) (proposed). The mark is **[4T9Q]**.
 - The two runs on the real cameras for the corrupt images and for the merge gate are in
   [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
   [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
@@ -960,6 +961,14 @@ In a short-lived `spawn` child, each call bounded, as on Windows [W 7.1, A]:
 8. **The camera of a hang** [W 7.6 item 16] [S48M 4]. Before each call on a node, the child tells the main process the
    `camera_id` of that node; for a metadata node, the `camera_id` of its capture node. A hang or an end of the child during that call gives a `CaptureFailure` with
    `hung_camera_id`. The manager then holds that camera, and the next detection does not open it.
+9. **The hold also follows the USB device** [4T9Q]. The `camera_id` of a camera with a serial text changes when an equal
+   camera comes or goes (A-2). So each row has a `usb_unit`: the sysfs folder of the USB device, its `devnum` and the `index`
+   of the node. Each plug-in gives a new `devnum`. It is in no answer. A failure of step 8 also has `hung_usb_unit`. For each
+   camera that it holds, the manager keeps the last `usb_unit` and puts it into `hold` beside the `camera_id`. The scan opens
+   no node of a camera whose `camera_id` or `usb_unit` is in `hold`. When a camera that hung, or that was released [W 7.6 item
+   18], is listed with the same `usb_unit` and a new `camera_id`, the new one takes the place of the old one in the set. Thus
+   its row has `hung`, and an apply does not open it. A camera that is listed under another `camera_id` did not leave USB, so it
+   gets no mark of a replug ([req 1.8]). A real replug gives another `usb_unit`, and the rules of [W 7.6 item 18] apply.
 
 #### 4.3.2 Open
 
@@ -2661,6 +2670,9 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-202 | fake sysfs. (1) Two equal cameras are plugged in again in the other order, and a group starts with no new detection. (2) The scan, the scan with no open and `find`. (3) A camera that is not on USB. (4) A row that stays from the last detection. | (1) Each camera gets the record of its own port. (2) One port text, no node opened by the last two, and the text is not in the row that is sent. (3) No port text and no restore key. (4) It has the port text of this scan. |
 | T-UNX-203 | fake sysfs: 8 version texts and 17 serials, each alone, and each version also beside an equal camera. | A version gives `id-path`, `has_serial` false and one ID alone and beside the other. Each other text gives `serial`. |
 | T-UNX-230 | fake sysfs: another model in the same socket (another product, another vendor, no readable vendor). | Another ID and another restore key. |
+| T-UNX-231 | fake: a scan with a `usb_unit` in `hold`, then after a replug; a device with two capture nodes. The real detection child with a hang at the capture node and at the metadata node. T-UNX-231 to 233 are in `test_v4l2_hold.py`. | Neither node of the held camera is opened; after the replug they are; the other capture node is not held. The failure has the `camera_id` and the `usb_unit` of the camera. |
+| T-UNX-232 | fake, the Detect endpoint with a real manager. (1) A camera with a shared serial hangs alone; an equal camera comes, then goes; then the camera is unplugged and comes back. (2) The equal camera comes between the hang and the second pass. (3) A released camera whose ID changes. A Detect of the user and a rescan. | (1) No detection opens it, its row is `hung` under each ID, and the set of the manager stays the same object; the replug releases it. (2) The second pass does not open it. (3) No rescan opens it; the Detect button does, and then nothing is held. |
+| T-UNX-233 | fake, as T-UNX-232: a camera in the memory of failed cameras; an equal camera comes, then goes; then a real replug, also with the row of the last detection kept. | No rescan opens it or tries again; no mark of a replug before the real one; the kept row has the new `usb_unit`. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
 | T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
@@ -3014,7 +3026,8 @@ for word.
 - **A shared serial that does not look like a version** (A-2) [4T9Q], for example `20200316` on each unit, is seen only when
   two such cameras are plugged in. Alone, each of them has one and the same ID, so camera 2 gets the settings of camera 1.
   When the second one comes or goes, the ID of the first changes: the UI drops its settings, and a camera of an open group
-  shows under two IDs. A failed camera can then be opened under its new ID.
+  shows under two IDs. No detection opens a held camera then (4.3.1 step 9). But an apply can open a failed camera (not a
+  hung one) under its new ID.
 - **`camera_id` has 16 bits** (4.2 item 9). For 7 cameras, the chance that two have one ID is about 1 in 3000. Detection then
   refuses the whole list.
 - **Two equal cameras with no serial that change sockets** (A-2) [4T9Q] change their IDs too. Each gets the settings and the

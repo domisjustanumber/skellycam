@@ -20,7 +20,9 @@
 6. **The restore key** ([`specs/unix-capture.md`](../../specs/unix-capture.md) 4.7.1) is the port text that the detection keeps in its
    row. The store does not read sysfs again. This replaces the key input `v4l2:port:<interface folder>` of
    [ADR-HQE5](HQE5-choices-of-fix-lane-4.md).
-7. **No migration.** The `camera_id` of each camera with no serial, or with a version, changes one time.
+7. **The hold follows the USB device** (4.3.1 step 9). A held camera whose `camera_id` changes is not opened. The `devnum` is part of
+   the check, so another camera in the same socket is not held by mistake.
+8. **No migration.** The `camera_id` of each camera with no serial, or with a version, changes one time.
 
 ## Reason
 
@@ -33,14 +35,16 @@
   fault only while both were plugged in. Alone, each of the two had the same ID, so the settings went from one to the other.
 - Item 6: with two equal cameras that were plugged in again in the other order, and no new detection, the old store gave each camera
   the key of the other one. After a kill of the server, each would get the control values of the other.
+- Item 7: a serial text that does not look like a version can still be shared, so an ID can still change.
 
 ## Evidence
 
 Sysfs of one laptop, read on 2026-12-24 with no open of a camera: seven cameras, seven IDs. The USB bus numbers were the same in all
-19 starts in its journal, so a change of them was not seen. The tests T-UNX-197 to 203 and T-UNX-230 use a fake sysfs. Not
+19 starts in its journal, so a change of them was not seen. The tests T-UNX-197 to 203 and T-UNX-230 to 233 use a fake sysfs. Not
 verified: a dock, an added card, two controllers and an ARM board.
 
 ## Alternatives rejected
 
 - **The PCI address of the controller**, as `ID_PATH` of udev has it. It holds a PCI bus number, which can change behind a bridge.
 - **The firmware path of the controller**, as libcamera does. A controller on a card or in a dock can have none of its own.
+- **The hold by the sysfs folder alone.** Another camera in the same socket would show as a camera that hung.
