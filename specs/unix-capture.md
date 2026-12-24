@@ -48,6 +48,10 @@ stays [NV] for each other system. What changes:
 - The two runs on the real cameras for the corrupt images and for the merge gate are in
   [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
   [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
+- The answers of the user of 2026-12-23 that no other entry holds are in
+  [ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md).
+  The mark is **[KR28 n]**. The bandwidth that the hub test measured is in
+  [ADR-P1J7](../decisions/entries/P1J7-the-usb-2-bandwidth-of-one-port-on-the-hub-test.md). The mark is **[P1J7 n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -405,7 +409,8 @@ caught there; `S_FMT` then returns `EBUSY` after its PROBE. `EBUSY` at any open 
 **A-15. A USB bandwidth refusal fails `STREAMON`.** uvcvideo returns `EIO` when no alternate setting is
 fast enough [K8]. A refusal of the host controller at `usb_set_interface` or at the URB submit comes
 back as it is [K8]; the research names `ENOSPC` and `ENOMEM` [R xplat §2.6 G-BW], and `EFBIG` is
-possible at the submit [NV for each]. `EIO` also comes from a broken bulk descriptor [K8]. The source
+possible at the submit [NV for each]. [M]: `ENOSPC` came for a second OV9281 behind one hub, in each try
+[P1J7 5]. `EIO` also comes from a broken bulk descriptor [K8]. The source
 maps `EIO`, `ENOSPC`, `ENOMEM` and `EFBIG` at `STREAMON` to the code `usb-bandwidth` with the reason
 "USB bandwidth refused, or a device error (errno <name>)" [A].
 - Confidence: medium.
@@ -1218,8 +1223,9 @@ it could give corrupt first frames. A start and a stop of the stream made the dr
    close).
 3. A reservation that stays is logged one time and counted in `usb_alt_left` (the alternate setting that stayed, or
    0). It fails neither the close nor the open.
-4. The order of a group by USB reservation (start the camera with the largest reservation last, and stop it first)
-   is not built (10.2). It is step 2 of 4.15.1.
+4. **No order in a group.** All cameras of a group get the stop at the same time, and no camera waits for another. The rule
+   "stop the camera with the largest reservation first" is gone [KR28 1]. All cameras also start at the same time. A start order
+   by USB reservation is not built (10.2) [KR28 2].
 
 ### 4.4 The AVFoundation source (step 7b)
 
@@ -2355,8 +2361,9 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 
 1. The reserved bandwidth in the "USB connections" pop-up ([req 3.8]). Built on 2026-12-23
    ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)).
-2. The start order of a group by USB reservation (4.3.10 item 4).
-3. The UI texts (lane L8). A text that needs a result of a certify run comes with step 5.
+2. The start order of a group by USB reservation (4.3.10 item 4). The user decided on 2026-12-23 that it stays not built until a
+   measurement shows a need (10.2) [KR28 2].
+3. The UI texts (lane L8), with the start text for `usb-bandwidth` (10.2) [KR28 3]. A text that needs a result of a certify run comes with step 5.
 4. The exclusive access (4.13.1). The RECORD priority is built on 2026-12-23 ([ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)).
    The names of the holders on the screen (Q53) and the checks on a real camera (10.3) are not done.
 5. The certify work, with the switch that turns Linux capture on after a passed run: the lanes L0, L1, L4 and L10,
@@ -3046,6 +3053,9 @@ for word.
   ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_video.c#L1194)).
   Thus the rest of a cut image can mark the buffer of the next image, which is whole. That image is not
   saved, as before.
+- **OpenCV on macOS saves a corrupt image as a good one** [KR28 5]. OpenCV decodes each image and the product encodes it again, so
+  nothing shows the fault, and no warning comes. The user accepts this as a known limit. It ends with the AVFoundation
+  source (4.4).
 - **A corrupt image can replace a good image that waits** in the waiting place [W 4.3], when the camera is behind. The
   first piece of a split image comes early, so this is more frequent there. At most one good image is lost.
 
@@ -3067,8 +3077,16 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 - **Two parts of the exclusive access on Linux**: the control events (4.13.1 item 3; the user wants none, Q52) and the
   names of the programs that hold a camera (item 4; only on the screen, Q53) [YJ9T 6].
 - **The take mark `camera_control_changed`** for a change that 4.13.1 item 8 finds during a take. The warning is there.
-- **The order of a group by USB reservation** (4.3.10 item 4). Until then, an open can fail with `usb-bandwidth`
-  while a camera with a large reservation streams, and the next open tries again.
+- **The start order of a group by USB reservation** (4.3.10 item 4) [KR28 2]. It is built only when one of these is measured:
+  - on one hub, one order gives more running cameras than another. [M]: with two OV9281 and one C922 behind one hub, two cameras
+    ran in each of the six orders [P1J7 3];
+  - a group that the one-rate rule allows starts in one order and gets `usb-bandwidth` in another.
+
+  An open can fail with `usb-bandwidth` while a camera with a large reservation streams. The next open tries again.
+- **The start text for `usb-bandwidth`**, also on Windows [KR28 3]. The warning `start_failure` says that a camera with no frames
+  "is usually in use by another program, or its USB connection cannot carry the requested resolution and frame rate". It says so
+  also when the USB bus refused the camera, because it follows the stage `start stream` and not the code (`NO_FRAMES_STAGES` in
+  `camera_start_failure.py`). The text must follow the code. It comes with the UI texts (4.15.1 step 3), as a change of its own.
 - **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
   stopped the frames, with no error; the value 0 brought them back. The source does not read or set this control,
   so such a camera gives `first-frame-timeout` with no reason.
@@ -3130,13 +3148,12 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   `pts-one-block`: whether it can have the camera time is [NV]. With two or more cameras, each mode
   that is not 1280x720 at 30 fps is [NV].
 - The bandwidth test [73SV 7] is T-UNX-138. No test forces a smaller USB reservation: that needs a driver setting
-  change. On the laptop, the bus refused no camera: six cameras at 1280x720 and 30 fps, and three cameras at 120
+  change. In that test, the bus refused no camera: six cameras at 1280x720 and 30 fps, and three cameras at 120
   fps with two of them at 1920x1200
-  ([the evidence](../decisions/evidence/73SV-bandwidth-test-of-the-linux-v4l2-source.md)). Thus the code
-  `usb-bandwidth` is [NV] on a real camera.
-- The parts A1 to A3, B1 and B2 of the hub test T-UNX-142 ran on real cameras on 2026-12-23, and B2 stopped in its
-  last round. The parts C to F did not run. Thus these are [NV]: whether the order of the starts changes how many
-  cameras run, and whether a retry passes after an unselect.
+  ([the evidence](../decisions/evidence/73SV-bandwidth-test-of-the-linux-v4l2-source.md)).
+- The hub test T-UNX-142 ran on real cameras on 2026-12-23, with two OV9281 and one C922 behind one hub. B2 stopped in its last
+  round. The bus refused one OV9281 with `usb-bandwidth`, in each order of the starts. A retry passed when the rest fitted [M] [P1J7].
+  [NV]: each other hub, controller and set of cameras; the exact limit of a USB 2 port, which is between 311 and 369 Mbit/s here.
 - **The cause of the corrupt images** [V9AG]. T-UNX-160 ran one time, with one AR0234 and one hub. It shows that packets lose
   their header. Reads of a USB stick in the hub did not stop it, so the idea of a hub link that sleeps is not supported [HW6T]. These are
   [NV]: which part loses it and why; whether another camera at USB 3 speed that streams lowers the share, as the runs suggest;
@@ -3145,8 +3162,9 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 - In B2, the AR0234 at USB 3 speed gave more frames than its mode rate in 4 of 5 starts, and one start failed with
   `rate-high`. It also had corrupt frames, and no `sequence` gap in the 4 rounds that were read. The cause is [NV]. Part
   F1 records the rows of these buffers.
-- The tries of the close at 0.5 s and 1.5 s [GS8Q 1] ran on the fake only: no close of the hub test needed a try.
-  T-UNX-138 must run again with them.
+- The tries of the close at 0.5 s and 1.5 s [GS8Q 1]: no close of the hub test needed one. In the night, 22 of the 187 closes of a
+  camera made one try, and no reservation stayed [M] [P1J7]. The second try is [NV] on a real camera. T-UNX-138 must run again with
+  the tries.
 - A recording through the app (T-UNX-137) ran with five cameras for 60 s, two times
   ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). T-UNX-170 recorded seven cameras for 30
   minutes, the C922 with its metadata node hidden (`no-meta-node`) and the C930e (`pts-one-block`), both with the driver time [M] [HW6T].

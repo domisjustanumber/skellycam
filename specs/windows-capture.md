@@ -405,7 +405,9 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
   ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) items 2 and 4).
 - Frames with the same group frame (before 2026-12-02: "the same number", ADR-7YBD) can be up to almost two frame
   periods apart in time when no frame is lost ([ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) corrects "about one"), because the gate pairs frames by count and not by the nearest time; a later stage of the work on the gate addresses this
-  ([ADR-WWR1](../decisions/entries/WWR1-decision-of-the-user-on-frames-with-the-same-number.md), Q719). The interim relay sends the newest frame of each camera on its own (5.8) [U13].
+  ([ADR-WWR1](../decisions/entries/WWR1-decision-of-the-user-on-frames-with-the-same-number.md), Q719). The user decided on 2026-12-23
+  that the matching stays by count, on each system, until it gets a session of its own at a time that the user names. Until then
+  the product only collects the additional time stamps (5.4) ([ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md) item 6). The interim relay sends the newest frame of each camera on its own (5.8) [U13].
 - `source_frame_number` in the ring is the running count of the source (4.2) [D27].
 - The gate count (`frame_count` of the camera status, and the frame number of the old frame record)
   continues across a ring recreation, as `check_for_new_config` does today [agent 5].
@@ -1973,6 +1975,9 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
        [M [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)].
      - V4L2 on Linux: 0.15 s or less on four camera models [M]. A source that waits for a camera that keeps its USB bandwidth can
        add up to 1.5 s.
+   - The user accepted two cases for now ([ADR-KR28](../decisions/entries/KR28-answers-of-the-user-of-2026-12-23-on-the-linux-camera-work.md)
+     item 7). Focus and gain can stay in manual after a stop in the close of the old stream, and after a new open that fails. In
+     these cases the next open repairs only a camera whose value did not move (the next item).
    - The limit of the repair: the value match of item 5 applies. The next open repairs a control only when the camera still
      reads the kept state: the same auto flag, and a value not more than one step away (4.7.1). When the camera moved its gain or
      focus after the end of the reopen, the next open drops that control from the record. The camera then stays in
