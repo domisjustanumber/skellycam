@@ -34,7 +34,7 @@ SkellyCam gives each camera an ID. It uses the ID to find the saved settings and
 
 - **Some IDs change one time.** When you turn on the native capture for the first time, each camera gets a new ID. If you used it before this update, only a camera with no serial number of its own gets one.
 - **Set up a camera with a new ID again.** None of its saved settings move to the new ID: its selection, resolution, exposure and other settings go back to the defaults. An earlier calibration does not match the camera any more. Calibrate again.
-- **You can use another USB port** for a camera with its own serial number, or for the only camera of its model. It keeps its ID and its settings. Plug it in again before you detect cameras or start SkellyCam. If SkellyCam looks for cameras while one is unplugged, it deletes the saved settings of that camera.
+- **You can use another USB port** for a camera with its own serial number, or for the only camera of its model. It keeps its ID and its settings. SkellyCam also keeps the settings of a camera that is not connected. It keeps them for the 50 cameras that it saw last.
 - **Keep two identical cameras in their ports.** When they have no serial numbers of their own, SkellyCam knows each one by its USB port, from the first time that it sees them together. If you exchange them, each one gets the settings and the calibration of the other.
 
 When this changes the ID of a camera while SkellyCam runs, you see this message one time: "Two identical cameras are connected, so SkellyCam now tells them apart by USB port. Calibrate again, and keep each camera in its port."
