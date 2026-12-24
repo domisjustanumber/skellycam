@@ -26,7 +26,7 @@ detect when frames are getting corrupted due to a hub, so we can tell the user t
 4. **The rule**: `hub_depth` of `usb_place` is 1 or more. With 0, or when it is not known, the text of before stays.
 5. **The text does not say that the hub is the cause.** The program knows only that the images are corrupt and that a hub is there.
 6. **One read at each open**, in the camera process, after the open and before the first frame of the loop. A source that cannot
-   tell a corrupt image makes no read.
+   tell a corrupt image makes no read. The read has a limit of 1 s. A hang gives an unknown place, and it does not fail the open.
 7. **The field `behind_hub`** is in the warning item, and only when it is true. It is in each item of `corrupt_images` of the stop
    answer. No file of a recording has it. The UI reads the field and not the text.
 8. **The camera row shows the text whole.** It is longer than the limit of 90 characters, and a cut takes away what to do.
@@ -43,15 +43,14 @@ detect when frames are getting corrupted due to a hub, so we can tell the user t
 
 ## Consequences
 
-- The program cannot tell an external hub from a hub in a laptop, a monitor, a dock or the computer. The text can then ask for a thing
+- The program cannot tell an external hub from a hub in a laptop, a monitor, a dock, the computer or the camera. The text can then ask for a thing
   that is not possible.
 - A camera that a person moves without a new open keeps its text. A move of the plug ends the stream, so each move gives a new open.
 
 ## Evidence
 
-- T-UNX-204 to T-UNX-208, T-REC-61, T-REQ-278 and T-REQ-279.
-- `usb_place` on 14 video nodes of the Linux development machine, 2026-12-24, one read each with no open of a camera: 0.25 to 0.39 ms,
-  with `time.perf_counter`. The depth was 0 or 1. Not measured on Windows.
+- T-UNX-204 to T-UNX-209, T-REC-61, T-REQ-278 and T-REQ-279.
+- The time of the read is not measured on Windows. The limit of item 6 does not depend on it.
 
 ## Alternatives rejected
 

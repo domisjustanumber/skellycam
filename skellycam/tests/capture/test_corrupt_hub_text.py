@@ -1,13 +1,16 @@
-"""T-UNX-204 to T-UNX-208: the warning `corrupt_images` of a camera behind a USB hub (specs/camera-requests.md 1.5). The loop
+"""T-UNX-204 to T-UNX-207 and T-UNX-209: the warning `corrupt_images` of a camera behind a USB hub (specs/camera-requests.md 1.5). The loop
 runs on a virtual clock, with the source of `corrupt_camera.py`. No camera."""
 
 import plistlib
+import subprocess
+import sys
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from skellycam.core.camera.capture import camera_loop
+from skellycam.core.camera.capture import bounded, camera_loop
 from skellycam.core.device_detection import usb_connection
 from skellycam.core.device_detection.usb_connection import UsbPlace
 from skellycam.tests.capture.corrupt_camera import corrupt_loop
@@ -123,3 +126,43 @@ def test_t_unx_207_the_root_hub_does_not_count_on_each_system(monkeypatch, tmp_p
     run_until(loop, source, 170)
     assert shown(loop) == [item(hubs > 0)]
 
+
+
+def test_t_unx_209_a_place_read_that_hangs_does_not_fail_the_open(monkeypatch):
+    """The text of before stays, the camera is not hung, and its close runs in full while the read still hangs."""
+    monkeypatch.setattr(camera_loop, "USB_PLACE_LIMIT_S", 0.1)
+    release, reading, before = threading.Event(), threading.Event(), bounded.abandoned()
+
+    def hang(path):
+        reading.set()
+        release.wait(30)
+        return UsbPlace(None, 1)
+
+    try:
+        loop, source = opened_loop(monkeypatch, hang)
+        assert reading.is_set() and not loop.failed and not loop.hung.is_set()
+        run_until(loop, source, 170)
+        assert shown(loop) == [item(False)]
+        assert bounded.abandoned() == before, "else a camera process on Windows leaves out `MFShutdown` (6.1)"
+        closes = []
+        monkeypatch.setattr(source, "close", lambda **arguments: closes.append(arguments), raising=False)
+        monkeypatch.setattr(loop, "hard_end", lambda: closes.append("hard end"))
+        monkeypatch.setattr(loop, "_stop_control", lambda: None)
+        loop._end(hung=False)
+        assert closes == [dict(restore=True)] and loop.status.closed.value
+    finally:
+        release.set()
+
+
+HANGING_PROCESS = """
+import threading
+from skellycam.core.camera.capture import camera_loop
+camera_loop.USB_PLACE_LIMIT_S = 0.1
+camera_loop.usb_place = lambda path: threading.Event().wait()
+print("depth", camera_loop.read_usb_place("fake").hub_depth, flush=True)
+"""
+
+
+def test_t_unx_209_a_hung_place_read_does_not_hold_the_end_of_the_process():
+    done = subprocess.run([sys.executable, "-c", HANGING_PROCESS], capture_output=True, text=True, timeout=60)  # else TimeoutExpired
+    assert done.returncode == 0 and "depth None" in done.stdout, done.stderr

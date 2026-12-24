@@ -67,7 +67,7 @@ from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_setup_failure import CameraSetupFailure
 from skellycam.core.camera_group.camera_status import SEARCHABLE_STATES
-from skellycam.core.device_detection.usb_connection import usb_place
+from skellycam.core.device_detection.usb_connection import UsbPlace, usb_place
 from skellycam.core.ipc.frame_ring import (
     ERROR_FLAGS,
     FrameFlag,
@@ -102,6 +102,9 @@ CORRUPT_IMAGES_TEXT = ("The USB connection is corrupting this camera's images. P
                        "another cable, port or hub.")  # camera-requests.md 1.5
 CORRUPT_IMAGES_HUB_TEXT = ("This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight "
                            "into the computer.")  # 1.5 [U Q91]
+# 1.5: the read asks the system for what it knows, so a slow answer is a fault. The open has 15 s in all (READY_LIMIT_NS), and
+# a text is not worth more of it
+USB_PLACE_LIMIT_S = 1.0
 HELD_FIELDS = ("exposure_mode", "exposure", "exposure_found_at_fps", "gain")  # the held values of 1.3a and 1.3d item 9
 # [GEH0]: the reply of the last set of a search comes within the limit of a bounded call (6.6) and a margin
 FINAL_SET_LIMIT_NS = round((BOUNDED_CALL_LIMIT_S + 1.0) * 1e9)
@@ -125,6 +128,15 @@ def camera_loop(source_factory: Callable, config: CameraConfig, ipc: CameraGroup
     """
     CameraLoop(source_factory, config, ipc, orchestrator, update_camera_settings_subscription, shm_subscription,
                recording_info_subscription).run()
+
+
+def read_usb_place(device_path: str) -> UsbPlace:
+    """camera-requests.md 1.5: `usb_place` within USB_PLACE_LIMIT_S. A hang gives an unknown place, and it is no hang of the
+    camera: the source has no part in this call, so the open goes on and the close restores."""
+    try:
+        return bounded.call("open", "the USB place", lambda: usb_place(device_path), limit_s=USB_PLACE_LIMIT_S, counted=False)
+    except CaptureFailure:
+        return UsbPlace()
 
 
 def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
@@ -370,6 +382,9 @@ class CameraLoop:
         # check that can end this start, so that the close restores focus and gain
         self.stage = "set controls"
         readback = self.source.set_controls({})
+        # at the open, so that no pass of the loop waits for it; not for a source with no such warning (macOS runs `ioreg`).
+        # Before `last_arrival`, so that a slow read takes no time of the stall watch
+        self.behind_hub = self.source.corrupt_images is not None and (read_usb_place(opened.device_path).hub_depth or 0) > 0
         self.last_arrival, self.last_number = perf_counter_ns(), -1
         self.recent_frames.clear()  # the source frame numbers start again at each open
         self.take_log.clear()
@@ -384,8 +399,6 @@ class CameraLoop:
         # D22; with no reported rate (OpenCV), the requested rate and 30 for "auto" (ADR-PDD3 W2)
         self.reference_rate = rate or (config.framerate if config.framerate > 0 else rate_check.AUTO_REFERENCE_FPS)
         opencv = self.source.name == "opencv"
-        # at the open, so that no pass of the loop waits for it; not for a source with no such warning (macOS runs `ioreg`)
-        self.behind_hub = self.source.corrupt_images is not None and (usb_place(opened.device_path).hub_depth or 0) > 0
         self.status.update_info(mode=dict(width=opened.width, height=opened.height, fps_num=opened.fps_num,
                                           fps_den=opened.fps_den, format=opened.format),
                                 jpeg_encoder="cv2" if opencv else None, behind_hub=self.behind_hub)

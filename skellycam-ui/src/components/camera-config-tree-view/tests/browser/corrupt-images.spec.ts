@@ -292,6 +292,11 @@ test('T-REQ-279 each camera gets the advice of its own place: the row, the quest
         await expect(message(1), 'whole, with no cut').toHaveText(HUB_ADVICE);
         await expect(message(1)).toHaveClass(/text-warning/);
         await expect(message(1)).toHaveAttribute('title', HUB_ADVICE);
+        // only this warning is whole: a long failure of the same camera is cut, also when the warning is still there
+        const failure = {stage: 'open', code: 'open-unknown', reason: 'the driver gave an answer that nobody knows, '.repeat(4)};
+        await page.evaluate(s => window['camera-list'].liveStatus(s), {cam1: {state: 'failed', failure, warnings: [behindHub('cam1')]}});
+        await expect(message(1)).toHaveText(/^Camera failed: the driver gave .*…$/);
+        expect((await message(1).innerText()).length).toBeLessThanOrEqual(90);
 
         await openSidebar(page);
         const places = (items: ReturnType<typeof corrupt>[]) => page.evaluate(

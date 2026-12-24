@@ -786,6 +786,10 @@ camera, so they stay [H5]:
     - The text says only what is known: the images are corrupt, and a hub is there. It does not say that the hub is the cause.
     - The camera process reads the place one time at each open, after the open and before the first frame of the loop. Thus no
       frame waits for the read. After a person moves the camera, its next open gives the right text.
+    - The read is a bounded call ([cap 6.6]) with a limit of 1 s (`USB_PLACE_LIMIT_S`). It asks the system only for what the system
+      already knows, so a slow answer is a fault, and the open has 15 s in all. After a hang, the place is not known and the
+      text above stays. The camera is not hung: the open goes on, the close restores, and the call does not count in
+      `abandoned()`, because it uses no camera and no Media Foundation.
     - The read sends no request to a hub or to a camera. A source that cannot tell a corrupt image makes no read.
     - The condition, the counts and the recording do not change.
   - 1.8d gives what the UI shows for it.
@@ -1672,7 +1676,8 @@ or a size below 1280x720 takes the value of this section.
 5. **"Copy to N others"** applies the settings to the other cameras at once, with one request. It does not copy focus and
    gain. The buttons "Update Settings" and, for focus, "Auto" are gone.
 6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row, the tile and the pop-up "USB connections" (3.8).
-   The row shows the text with at most 90 characters. The tooltip has the stage with the technical reason, then more advice, then the retry
+   The row shows the text with at most 90 characters. The one exception is the text for a camera behind a USB hub (1.8d), which it
+   shows whole. The tooltip has the stage with the technical reason, then more advice, then the retry
    hint.
 
    | Case (failure code, or state) | Text |
@@ -1770,7 +1775,8 @@ The three texts after a recording are in the texts of the app. The other keys ar
    the recording already runs.
 5. **After a recording**, the dialog "Recording Complete!" has one line for each camera whose count is above 0. A count of 0 or null
    gives no line. A recording that an error ended shows the same lines, from its kept summary (8.4). The line of a camera with
-   `behind_hub` in the stop answer ([`recorder.md`](recorder.md) 8.2) also has the advice about the hub.
+   `behind_hub` in the stop answer ([`recorder.md`](recorder.md) 8.2) also has the advice about the hub. One lost image is enough
+   for it, while the warning of 1.5 needs two. This is on purpose: the sentence is true, and the user wants to advise against hubs.
 
 | ID | Kind | Set-up | Pass criterion |
 |---|---|---|---|
@@ -1782,7 +1788,7 @@ The three texts after a recording are in the texts of the app. The other keys ar
 | T-REQ-276 | ui-browser | The same page. A stop answer with the counts 1, 3, 0 and null; a live state of a recording that an error ended, with a count of 2; a stop answer with no field. | One line for the counts 1 and 3, one for the count 2, and none for the others. The dialog opens for each answer. |
 | T-REQ-277 | fake | [cap 11.3] [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md). The fake reads auto on for exposure, focus and gain, with a value for each in the config. (1) A source that sets each control. (2) A source that sets none (`searches` and `takes_focus_gain` false). A record start. | (1) One `auto_control` item for each control, in the answer and in the status. (2) No item. In both, the status gives auto on for each control. |
 | T-REQ-278 | ui-unit | `corruptCameraLabels` for the cameras behind a hub: two groups; a camera with `behind_hub`, one whose text only speaks of a hub, one with another warning with that key, one with no row. The English texts for a hub. | Only the cameras whose `corrupt_images` has `behind_hub`. Each text of the table, to the character. |
-| T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. |
+| T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. `cam1` failed with a long reason, with the warning still there. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. The failure text is cut at 90 characters. |
 
 ### 1.9 Edge cases
 
@@ -3014,8 +3020,9 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   text "Camera could not start. Unplug it and plug it in again." also shows for causes that a replug does not repair: two devices
   with one `camera_id`, a program exception during the start, each exception of an OpenCV open, and `E_ACCESSDENIED` on Windows.
   Only the tooltip gives the cause.
-- Weak point: the program cannot tell an external hub from a hub in a laptop, a monitor, a dock or the computer itself [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md).
-  Some computers have such a hub between the controller and their own ports. The text of 1.5 then asks for a thing that is not
+- Weak point: the program cannot tell an external hub from a hub in a laptop, a monitor, a dock, the computer itself or the camera itself [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md).
+  Some computers have such a hub between the controller and their own ports, and some cameras have a hub for their other parts.
+  The text of 1.5 then asks for a thing that is not
   possible, or that the person already did. A dock with a USB controller of its own does not count as a hub.
 - Not verified [NV]: the hub depth of a real camera on Windows and on macOS, and the time of that read on Windows. On macOS, no source
   gives the warning today.
