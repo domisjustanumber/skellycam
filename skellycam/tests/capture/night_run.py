@@ -391,15 +391,22 @@ def player_problems(read: dict, rows: int, missing: list[int]) -> list[str]:
     return found
 
 
+def format_source() -> tuple[str, Path | None]:
+    """(the commit of the format checks that T-REC-37 pins, the first folder that holds it or None)."""
+    from skellycam.tests.take_recorder import test_skellyspecs as pins
+
+    commit = next((suite["commit"] for suite in pins.TABLE["suite"] if suite["name"] == "recording-files" and "commit" in suite),
+                  pins.TABLE["commit"])
+    return commit, pins.source(commit)
+
+
 def format_problems(folder: Path, place: Path) -> list[str]:
     """The checks of a finished recording from skellyspecs, at the commit that T-REC-37 pins. One rule is for the input of
     the tests of skellyspecs only: no APPn segment but JFIF. The OV9281 and the AR0234 write an APP1 segment of zeros into
     each image, and the app keeps the bytes of the camera. Thus the checks do not see an APPn segment that holds only zeros."""
     from skellycam.tests.take_recorder import test_skellyspecs as pins
 
-    commit = next((suite["commit"] for suite in pins.TABLE["suite"] if suite["name"] == "recording-files" and "commit" in suite),
-                  pins.TABLE["commit"])
-    source = pins.source(commit)
+    commit, source = format_source()
     if source is None:
         return ["no checkout holds the format checks of skellyspecs"]
     path = place / "checks_capture.py"
@@ -575,12 +582,13 @@ class NightRun(CorruptRun):
     LOOKS, LEAST_SEEN = 5, 3  # N2: the starts of the camera on the hub until one has 3 corrupt images
 
     def __init__(self, app, system, cameras, files, part, *, folder, stick=None, seconds=None, blocks=None, look_s=LOOK_S,
-                 settle_s=3.0, sample_s=10.0, load=Load, free=lambda folder: shutil.disk_usage(folder).free, **options):
+                 settle_s=3.0, sample_s=10.0, tick_s=1.0, starts=5, load=Load, free=lambda folder: shutil.disk_usage(folder).free, **options):
         self.step = STEPS[part]
         rounds = blocks or self.step.blocks or 1
         super().__init__(app, system, cameras, files, part, rounds=rounds, images=round(look_s * RATE * rounds), **options)
         self.folder, self.stick, self.seconds = Path(folder), stick, seconds or self.step.seconds
         self.look_s, self.settle_s, self.sample_s, self.load, self.free = look_s, settle_s, sample_s, load, free
+        self.tick_s, self.starts = tick_s, starts  # of a recording: the time between two looks; of N6: the starts before it
         self.take, self.began, self.busy = None, time.monotonic(), None
         self.over, self.out = False, set()  # `out`: the cameras that failed, and must not open again in this night
 
@@ -642,7 +650,7 @@ class NightRun(CorruptRun):
     def _recording(self, part, number):
         with (self.load(self.files) if self.step.load else nullcontext()) as self.busy:
             if self.step.load:
-                for _ in range(5):  # a false "too fast" at a start is a problem that `_check` writes
+                for _ in range(self.starts):  # a false "too fast" at a start is a problem that `_check` writes
                     self._start(self._names())
                     self._again()
             names = self._start_together()
@@ -737,7 +745,7 @@ class NightRun(CorruptRun):
                 if self.free(self.folder) < KEEP_GB * GB:
                     self.problems.append(f"the recording ended after {now:.0f} s: less than {KEEP_GB:g} GB are free")
                     break
-                time.sleep(min(1.0, max(self.seconds - now, 0)))
+                time.sleep(min(self.tick_s, max(self.seconds - now, 0)))
         finally:
             seconds = time.monotonic() - began
             self.files.log("record: stop")
