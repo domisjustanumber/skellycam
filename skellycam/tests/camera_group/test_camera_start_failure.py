@@ -4,10 +4,15 @@ The failure objects are those of specs/windows-capture.md section 12. The manage
 `start_failure` warning item of the apply response.
 """
 import asyncio
+import errno
 import multiprocessing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
+import pytest
+
+from skellycam.core.camera.capture.media_foundation import errors as windows_errors
+from skellycam.core.camera.capture.v4l2 import errors as linux_errors
 from skellycam.core.camera.config.camera_config import CameraConfig
 from skellycam.core.camera_group import camera_group_manager as manager_module
 from skellycam.core.camera_group import camera_start_failure as start_failure
@@ -61,6 +66,69 @@ def test_a_reason_that_already_says_what_to_do_gets_no_explanation():
     reason = "declared 30.00 fps, measured 25.76 fps. Camera is slow. Try adding more light"
     assert explain_start_failure(failure("1b2b", "rate check", reason), configs("1b2b"),
                                  detected(**{"1b2b": "USB 3"}), usb_disconnects=0) is None
+
+
+def refused(camera_id, capture_failure):
+    """The failure object of a camera whose source raised `capture_failure`."""
+    return {camera_id: dict(camera_id=camera_id, stage=capture_failure.stage, reason=capture_failure.reason,
+                            code=capture_failure.code)}
+
+
+def streamon(number):
+    return linux_errors.failure(OSError(number, "refused"), "streamon")
+
+
+def explained(failures, usb_disconnects=0, missing=()):
+    """The lines "Why" and "What to try" for a group of three cameras."""
+    links = {"1b2b": "USB 2", "891e": "USB 2", "a272": "USB 3"}
+    text = explain_start_failure(failures, configs(*links, fps=30.0),
+                                 detected(**{camera_id: link for camera_id, link in links.items()
+                                             if camera_id not in missing}), usb_disconnects)
+    _, _, _, why, advice = text.split("\n")
+    return why, advice
+
+
+NO_ROOM = ("Why: The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that "
+           "port can carry, also through a hub.")
+MAKE_ROOM = ("What to try: Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that "
+             "port. A lower resolution or frame rate can also help.")
+
+
+@pytest.mark.parametrize("capture_failure", [
+    *(streamon(number) for number in (errno.ENOSPC, errno.EIO, errno.ENOMEM, errno.EFBIG)),
+    *(windows_errors.failure(0x800718CF, stage) for stage in ("start stream", "first frame", "set mode"))],
+    ids=lambda failure: f"{failure.stage}: {failure.reason}")
+def test_t_unx_176_a_camera_that_the_usb_bus_refused_gets_the_text_of_its_code(capture_failure):
+    """T-UNX-176: the text of `usb-bandwidth` follows the code, on Linux and on Windows (camera-requests.md 1.5)."""
+    assert capture_failure.code == "usb-bandwidth"
+    assert explained(refused("891e", capture_failure)) == (NO_ROOM, MAKE_ROOM)
+
+
+def test_t_unx_176_two_refused_cameras_are_named_in_one_text():
+    why, advice = explained(refused("1b2b", streamon(errno.ENOSPC)) | refused("891e", streamon(errno.ENOSPC)))
+    assert why == NO_ROOM.replace("camera 891e", "cameras 1b2b and 891e")
+    assert advice == MAKE_ROOM.replace("Plug it", "Plug each of them")
+
+
+def test_t_unx_176_the_text_of_another_failure_comes_after_it_unchanged():
+    room = refused("891e", streamon(errno.ENOSPC))
+    silent = failure("a272", "first frame", "no frame in 5 s")
+    why, advice = explained(silent)
+    assert "in use by another program" in why, "the text of a camera that sends no frames stays"
+    assert explained(room | silent) == explained(silent | room) == (
+        f"{NO_ROOM} {why.removeprefix('Why: ')}", f"{MAKE_ROOM} {advice.removeprefix('What to try: ')}")
+    why, advice = explained(silent, usb_disconnects=2, missing=("a272",))
+    assert "USB controller reset" in why
+    assert explained(room, usb_disconnects=2, missing=("a272",)) == (
+        f"{NO_ROOM} {why.removeprefix('Why: ')}", f"{MAKE_ROOM} {advice.removeprefix('What to try: ')}")
+    assert explained(room | failure("a272", "rate check", "too slow")) == (NO_ROOM, MAKE_ROOM), "it says what to do itself"
+
+
+def test_t_unx_176_a_camera_in_use_at_the_start_of_the_stream_keeps_its_text():
+    busy = streamon(errno.EBUSY)
+    assert (busy.code, busy.stage) == ("camera-in-use", "start stream")
+    why, advice = explained(refused("891e", busy))
+    assert "in use by another program" in why and "Close other programs" in advice and "no room" not in why
 
 
 def test_ids_that_are_not_detection_ids_do_not_read_as_missing_cameras():
