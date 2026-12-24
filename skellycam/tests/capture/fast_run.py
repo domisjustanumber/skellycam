@@ -16,7 +16,8 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
   group. So two test processes run at the same time, each with its own app, group and recording. F5A starts its cameras, then F5B
   starts the Global Shutter, and only then both record. The Global Shutter stops first, also when F5A ends early: while it streams at
   200 fps, the USB controller refuses each change of the bandwidth of another camera. A camera that stops can damage an image of each
-  other one, so both recordings end before the first camera stops.
+  other one, so both recordings end before the first camera stops. When F5A ends with an error after its cameras started, it writes
+  `leaving` and waits until the Global Shutter stopped.
 - **T1 to T5B are trials of 60 s.** A long run takes its cameras, its length and the use of the clock data from its trial.
 - **The length** is 30 minutes, or what the disk holds with `KEEP_GB` free. When that is under 15 minutes, the run has two parts of
   that length. Each part has its checks and its delete, and the result says "2 x N min, not continuous". Two parts of less than
@@ -33,8 +34,9 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 3. The app skipped no image without a reason. The group takes the rate of its slowest camera, so the app skips images of each faster
    one. The difference of the two rates explains that number to `MOST_UNEXPLAINED` images.
 4. Each camera kept its asked rate to `RATE_LIMIT`, by the arrival times of its own images.
-   No time between two images is over `STALL_PERIODS` periods, by their stamps: a camera that stands still for a moment has a lower rate,
-   and that rate would explain the skipped images of the others.
+   No time between two images is over `still_limit_ms`, by their stamps: a camera that stands still for a moment has a lower rate, and
+   that rate would explain the skipped images of the others. The limit is 3 periods, and at least one period and 25 ms: at 30 fps an
+   image of a good run came 15 ms late, which is 3 periods at 200 fps. The summary always gives the longest time.
 5. No image is corrupt. Each other image that is decoded is not black, and no image is a copy of the one before it. The run keeps at
    most `KEPT_IMAGES` files of such images and of the images beside them.
 6. Each image has a time. The one named cause of an image with no time is a corrupt image: at most 3 images for each.
@@ -94,8 +96,10 @@ FULL_HEAT_C, FULL_HEAT_S, COOL_C, COOL_S = 100.0, 60.0, 97.0, 10.0
 RATE_LIMIT, MOST_UNEXPLAINED = 0.01, 2.0
 # F5: how long one app waits for the other: until it records, until it is done at the end, and until it records its second part
 PEER_S, PEER_CLOSE_S, PEER_CHECK_S = 240.0, 60.0, 900.0
-STALL_PERIODS = 3.0  # the longest time in the night run is 1.46 periods [ADR-Y9XC]
+STALL_PERIODS, STALL_LATE_MS = 3.0, 25.0  # the longest time in the night run is 1.46 periods, 15 ms late [ADR-Y9XC]
+SLOW_PASS = 1.25  # a camera waits at the gate for the slowest one, so a normal pass is a little longer than the period of a fast one
 KEPT_IMAGES = 20
+LEFT = ("leaving", "end", "refused")  # the lines of an app of F5 that ends or that did not start
 FAULTS = ("black", "broken", "repeated")  # of an image that is not marked as lost
 WATCH_S = 1.0  # the time between two reads of the watch in a recording
 NO_TIME_PER_CORRUPT = 3
@@ -260,10 +264,11 @@ class RowFile:
                 file.write(rows)
                 file.flush()
 
-    def close(self) -> None:
+    def close(self, until: float) -> None:
+        """Wait for the last rows, at most until this time of `time.monotonic`."""
         if self.thread is not None:
             self.queue.put(None)
-            self.thread.join(1.0)  # the main process waits 3 s for the camera process
+            self.thread.join(max(0.0, until - time.monotonic()))
             self.thread = None
 
 
@@ -275,8 +280,8 @@ class ClockData:
         self.source, self.file, self.rows = source, RowFile(path), bytearray()
         self.hooked, self.parts, self.pair = None, {}, None
         self.count = self.cost_ns = self.most_ns = 0
-        self._on_buffer, self._read_meta, self._close = source._on_buffer, source._read_meta, source.close
-        source._on_buffer, source._read_meta, source.close = self.on_buffer, self.read_meta, self.close
+        self._on_buffer, self._read_meta = source._on_buffer, source._read_meta
+        source._on_buffer, source._read_meta = self.on_buffer, self.read_meta
 
     def _hook(self) -> None:
         """The stamps are new at each open."""
@@ -322,16 +327,13 @@ class ClockData:
         self.file.add(bytes(self.rows))
         self.rows.clear()
 
-    def close(self, *arguments, **options) -> None:
-        try:
-            self._close(*arguments, **options)
-        finally:
-            if self.count:
-                self._hand_over()
-                self.file.close()
-                facts = dict(rows=self.count, cost_us=round(self.cost_ns / self.count / 1000, 1), most_us=round(self.most_ns / 1000, 1))
-                self.file.path.with_suffix(".json").write_text(json.dumps(facts))
-                self.count = 0
+    def close(self, until: float) -> None:
+        if self.count:
+            self._hand_over()
+            self.file.close(until)
+            facts = dict(rows=self.count, cost_us=round(self.cost_ns / self.count / 1000, 1), most_us=round(self.most_ns / 1000, 1))
+            self.file.path.with_suffix(".json").write_text(json.dumps(facts))
+            self.count = 0
 
 
 # ----- the slow passes of the camera loop, in the camera process -----
@@ -343,7 +345,8 @@ PASS_ROW = struct.Struct("<Iq9i")  # the number of the image, the end in ns, in 
 class PassData:
     """Each image of the camera loop that took too long, with the time of each step, in one row. The product does not change: this puts
     a timer around some methods of the one loop of this process, and the loop itself counts its waits at the gate and for the camera.
-    A row says why the app skipped images: the camera with the longest step that is not `gate` held each other one at the gate."""
+    A row says why the app skipped images: the camera with the longest step that is not `gate` held each other one at the gate. That step
+    can be `camera`: its image came late. So a pass is slow without the wait for the camera, or by its whole time."""
 
     def __init__(self, loop, path: Path, period_ns: float):
         self.loop, self.file, self.period_ns = loop, RowFile(path), period_ns
@@ -354,6 +357,7 @@ class PassData:
         loop._publish_diagnostics = self.timed("diagnostics", self._diagnostics)
         loop._check_updates = self.timed("updates", self._updates)
         self.writer = None
+        self.file.path.touch()  # no file: not measured
 
     def timed(self, step: str, call):
         clock, spent, loop_thread = time.perf_counter_ns, self.spent, threading.get_ident()
@@ -389,7 +393,7 @@ class PassData:
         if self.last is not None:
             began, old_gate, old_camera = self.last
             total, steps = now - began, dict(self.spent, gate=gate - old_gate, camera=camera - old_camera)
-            if total - steps["camera"] > self.period_ns or total > 1.5 * self.period_ns:
+            if total - steps["camera"] > SLOW_PASS * self.period_ns or total > 1.5 * self.period_ns:
                 steps["other"] = total - sum(steps.values())
                 start, end = self.control
                 beside = max(0, min(end or now, now) - max(start, began)) if start else 0
@@ -417,34 +421,39 @@ def read_passes(path: Path) -> list[dict]:
 
 def pass_facts(path: Path, rows) -> dict:
     """The slow passes in the recording: how many, by their longest step, and the longest ones as [s after the first row, ms, step, ms of
-    that step, ms of a control call beside it]."""
-    if not rows:
-        return dict(slow=0, by_step={}, longest=[])
-    first, last = rows[0].arrival_ns, rows[-1].arrival_ns
-    found = [one for one in read_passes(path) if first <= one["end_ns"] <= last + 1_000_000_000]
+    that step, ms of a control call beside it]. `slow` is None when they were not measured. The number of the image joins a pass
+    and its row: the CSV counts its times from the start of the recording."""
+    if not rows or not Path(path).exists():
+        return dict(slow=None, by_step={}, longest=[])
+    times = {row.source_frame_number: row.arrival_ns - rows[0].arrival_ns for row in rows if row.source_frame_number is not None}
+    found = [one for one in read_passes(path) if one["number"] in times]
     step = {id(one): max(STEPS_OF_A_PASS, key=one.get) for one in found}
     return dict(slow=len(found), by_step=dict(Counter(step.values())), longest=[
-        [round((one["end_ns"] - first) / 1e9, 3), one["total"] / 1000, step[id(one)], one[step[id(one)]] / 1000, one["beside"] / 1000]
+        [round(times[one["number"]] / 1e9, 3), one["total"] / 1000, step[id(one)], one[step[id(one)]] / 1000, one["beside"] / 1000]
         for one in sorted(found, key=lambda one: -one["total"])[:20]])
 
 
-def clocked_source(make, folder, start: int, labels: dict, config):
-    """A `source_factory`: the source of `make` with `ClockData`, and `PassData` around the loop that calls it."""
+def clocked_source(make, folder, start: int, labels: dict, clock: bool, config):
+    """A `source_factory`: the source of `make` with `PassData` around the loop that calls it, and with `clock` also `ClockData`. The main
+    process waits 3 s for a camera process that ends. So both files get their last rows in one second."""
     source, loop, name = make(config), loop_of_this_call(), f"{start}-{labels[config.camera_id]}.bin"
-    ClockData(source, Path(folder) / f"clock-{name}")
+    data = [ClockData(source, Path(folder) / f"clock-{name}")] if clock else []
     if loop is not None:
         passes = getattr(loop, "pass_data", None)  # a reopen gives a new source to the same loop
         if passes is None:
             passes = loop.pass_data = PassData(loop, Path(folder) / f"passes-{name}", 1e9 / config.framerate)
         passes.watch_controls(source)
-        close = source.close
+        data.append(passes.file)
+    close = source.close
 
-        def close_both(*arguments, **options):
-            try:
-                close(*arguments, **options)
-            finally:
-                passes.file.close()
-        source.close = close_both
+    def close_all(*arguments, **options):
+        try:
+            close(*arguments, **options)
+        finally:
+            until = time.monotonic() + 1.0
+            for one in data:
+                one.close(until)
+    source.close = close_all
     return source
 
 
@@ -487,13 +496,19 @@ def intervals(rows, fps: float) -> dict:
     return found
 
 
-def stalls(rows, fps: float, periods: float = STALL_PERIODS) -> list:
-    """[[s after the first row, ms]] of each time between two images that is over `periods` periods, by their stamps. The numbers
-    between the two rows are images that came, and each takes one period off."""
+def still_limit_ms(fps: float) -> float:
+    return max(STALL_PERIODS * 1000 / fps, 1000 / fps + STALL_LATE_MS)
+
+
+def stalls(rows, fps: float) -> dict:
+    """`longest`: the longest time between two images, by their stamps, as [s after the first row, ms]. `over`: each one over the limit.
+    The numbers between the two rows are images that came, and each takes one period off."""
     period, own = 1e9 / fps, [row for row in rows if row.sample_ns is not None and row.source_frame_number is not None]
     times = [(b.sample_ns - a.sample_ns - (b.source_frame_number - a.source_frame_number - 1) * period, b) for a, b in zip(own, own[1:])]
-    return [[round((b.sample_ns - own[0].sample_ns) / 1e9, 2), round(time_ns / 1e6, 1)] for time_ns, b in times
-            if time_ns > periods * period]
+    found = [[round((b.sample_ns - own[0].sample_ns) / 1e9, 2), round(time_ns / 1e6, 1)] for time_ns, b in times]
+    limit = still_limit_ms(fps)
+    return dict(limit_ms=round(limit, 1), longest=max(found, key=lambda one: one[1], default=None),
+                over=[one for one in found if one[1] > limit])
 
 
 def losses(rows: dict, lost: dict) -> dict:
@@ -585,7 +600,7 @@ def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: d
             (f"the driver lost {one['lost']} images in the recording", one["lost"] != 0),
             (f"the app skipped {one['unexplained']} images that its rate does not explain", one["unexplained"] > MOST_UNEXPLAINED),
             (f"its rate was {rate} fps, not {one['asked_fps']:g}", rate is None or abs(rate / one["asked_fps"] - 1) > RATE_LIMIT),
-            (f"it stood still {len(one['stalls'])} times, [s, ms]: {one['stalls'][:5]}", one["stalls"]),
+            (f"it stood still {len(one['stalls']['over'])} times, [s, ms]: {one['stalls']['over'][:5]}", one["stalls"]["over"]),
             (f"{one['corrupt']} images are corrupt", one["corrupt"]),
             (f"{no_time} images have no time", no_time > NO_TIME_PER_CORRUPT * one["corrupt"]),
             ("its controls are not back", one["restore_ok"] is not True),
@@ -672,6 +687,7 @@ class FastRun(NightRun):
         self.fps, self.clock, self.kept, self.peer = self.plan.fps, facts["clock"], Path(kept), peer
         self.temperature, self.zones, self.hot_s, self.disk = temperature, zones, hot_s, disk
         self.wanted, self.made, self.first, self.disk_mb_s = [camera.label for camera in cameras], [], None, None
+        self.ready_at = None  # F5A: when its cameras were ready, until the other app stopped
         self.parts, self.number, self.takes = facts["parts"], 0, []  # `takes`: (seconds, reliable) of each checked recording
 
     def detect(self) -> None:
@@ -706,10 +722,9 @@ class FastRun(NightRun):
         return HubRun._request(self, name, labels, **more)
 
     def _make(self):
-        if not self.clock:
-            return self.factory
         self._place().mkdir(parents=True, exist_ok=True)
-        return partial(clocked_source, self.factory, self._place(), self.start, {camera.camera_id: camera.label for camera in self.cameras})
+        labels = {camera.camera_id: camera.label for camera in self.cameras}
+        return partial(clocked_source, self.factory, self._place(), self.start, labels, self.clock)
 
     def _place(self) -> Path:
         return self.kept / self.folder.name
@@ -777,6 +792,7 @@ class FastRun(NightRun):
         if second:
             self._wait_for_line("ready", limit_s, self.since if self.number > 1 else "")
         names, mark = self._start_together(), _utc()
+        self.ready_at = None if second else mark
         self.files.record(part=self.part, kind="ready", cameras=names, number=self.number)
         first = self._wait_for_line("recording" if second else "ready", limit_s, mark, names)
         if second and not self.trial:
@@ -787,7 +803,7 @@ class FastRun(NightRun):
         """The line `kind` of the other app for this part. `names`: the cameras that stream here in this time."""
         end = time.monotonic() + limit_s
         while time.monotonic() < end:
-            last = next((entry for entry in reversed(self._peer_lines(since)) if entry.get("kind") in (kind, "end", "refused")), None)
+            last = next((entry for entry in reversed(self._peer_lines(since)) if entry.get("kind") in (kind, *LEFT)), None)
             if last is not None and last["kind"] == kind and last["number"] == self.number:
                 return last
             if last is not None and last["kind"] != kind and since:  # with no `since`, it can be of an earlier run
@@ -798,7 +814,27 @@ class FastRun(NightRun):
             time.sleep(0.2)
         raise StepEnds(f"the other app wrote no line {kind!r} in {limit_s:g} s")
 
+    def run(self) -> None:
+        try:
+            super().run()
+        finally:  # after `Stopped` the app closes with no `_close`
+            self._let_the_other_stop()
+
+    def _let_the_other_stop(self) -> None:
+        """F5A ends before its recording is done. The Global Shutter streams: it must stop before these cameras."""
+        if self.ready_at is None:
+            return
+        since, self.ready_at, end = self.ready_at, None, time.monotonic() + PEER_CLOSE_S
+        self.files.record(part=self.part, kind="leaving")
+        while not any(entry["kind"] in ("cameras closed", "end", "refused") for entry in self._peer_lines(since)):
+            if time.monotonic() > end:
+                self.problems.append(f"the other app did not stop its camera in {PEER_CLOSE_S:g} s")
+                self.files.log(self.problems[-1])
+                return
+            time.sleep(0.2)
+
     def _close(self) -> None:
+        self._let_the_other_stop()
         super()._close()
         if self.take is not None:
             self.files.record(part=self.part, kind="cameras closed")
@@ -810,7 +846,7 @@ class FastRun(NightRun):
     def _peer_ends_this(self) -> str | None:
         """Why this recording ends now: "" when the other app is done as planned."""
         if self.part[1:] == "5B":  # it stops first, so F5A must not end before it
-            return "the other app ended first" if self._peer_wrote("recorded", "end", "refused") else None
+            return "the other app ended first" if self._peer_wrote("recorded", *LEFT) else None
         if self._peer_wrote("recorded"):
             return ""
         if self._peer_wrote("end", "refused") or not self._peer_lines(self.since) and time.time() - self.recording_since > PEER_S:
@@ -820,11 +856,12 @@ class FastRun(NightRun):
     def _wait_before_the_close(self) -> None:
         """F5B closes its camera when F5A has its recording too, and F5A closes its cameras after F5B."""
         end, last = time.monotonic() + PEER_CLOSE_S, "recorded" if self.part[1:] == "5B" else "cameras closed"
-        while not self._peer_wrote(last, "end", "refused") and time.monotonic() < end:
+        while not self._peer_wrote(last, *LEFT) and time.monotonic() < end:
             time.sleep(0.2)
         if not self._peer_wrote(last):
             self.problems.append(f"the other app wrote no line {last!r} after this recording")
             self.files.log(self.problems[-1])
+        self.ready_at = None
 
     # ----- the recording -----
 
@@ -977,8 +1014,7 @@ class FastRun(NightRun):
         self.first = self.first or dict(result, whole=whole)
         self.takes.append((round(take["seconds"], 1), not reasons))
         clock = {label: clock_facts(self._place() / f"clock-{take['start']}-{label}.bin") for label in facts} if self.clock else None
-        passes = {label: pass_facts(self._place() / f"passes-{take['start']}-{label}.bin", rows[label])
-                  for label in facts} if self.clock else None
+        passes = {label: pass_facts(self._place() / f"passes-{take['start']}-{label}.bin", rows[label]) for label in facts}
         self.files.record(part=self.part, kind="fast take", passes=passes, folder=self.folder.name, reliable=not reasons, reasons=reasons, **result,
                           seconds=round(take["seconds"], 1), number=self.number, parts=self.parts, intervals=steps,
                           losses={label: {key: one[key] for key in (
@@ -1011,7 +1047,7 @@ def run_step(app, system, found: HubSet, facts: dict, files, step: str, **option
 def markdown(results: Path) -> str:
     entries = [entry for path in (Path(results), Path(results).with_name(f"{Path(results).stem}-b{Path(results).suffix}"))
                for entry in entries_of(path)]
-    out = ["| Step | Camera | Rows | Lost by the driver | Skipped: all, not explained | Corrupt | "
+    out = ["| Step | Camera | Rows | Lost by the driver | Skipped by the app: all, not explained, share of that | Corrupt | "
            "Black, broken, repeated | No time | Rate | Stamp ms: middle, most | Long | KB |",
            "|" + "---|" * 12]
     takes = {entry["folder"]: entry["cameras"] for entry in entries if entry.get("kind") == "take"}
@@ -1021,7 +1057,8 @@ def markdown(results: Path) -> str:
                 steps = entry["intervals"][label]
                 stamp, own = steps["stamp"] or {}, entry["losses"][label]
                 out.append("| " + " | ".join(map(str, (
-                    entry["part"], label, one["rows"], own["lost"], f"{own['not_in_a_row']}, {own['unexplained']}", one["corrupt"],
+                    entry["part"], label, one["rows"], own["lost"], f"{own['not_in_a_row']}, {own['unexplained']}, "
+                    f"{max(own['unexplained'], 0) / max(one['rows'] + own['not_in_a_row'], 1):.4%}", one["corrupt"],
                     ", ".join(str(own["images"][name]) for name in FAULTS), steps["no_time"], own["rate"],
                     f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
                     entry["image_kb"].get(label)))) + " |")
@@ -1033,8 +1070,14 @@ def markdown(results: Path) -> str:
             out.append(f"- {part}{of}: {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE: ' + '; '.join(entry['reasons'])}. "
                        f"{entry['seconds']:.0f} s, {entry['mb_s']} MB/s; [least, mean, most] heat {entry['heat_c']} C, CPU {entry['cpu']} %, "
                        f"busiest core {entry['core']} %")
-            for label, one in (entry["passes"] or {}).items():
-                if one["slow"]:
+            if "passes" not in entry:  # the trials of 2026-12-24, in the same file as the long runs
+                continue
+            out.append("  - the longest time between two images, [s, ms], and the limit in ms: " + ", ".join(
+                f"{label} {one['stalls']['longest']} ({one['stalls']['limit_ms']})" for label, one in entry["losses"].items()))
+            for label, one in entry["passes"].items():
+                if one["slow"] is None:
+                    out.append(f"  - {label}: the passes of the loop were not measured")
+                elif one["slow"]:
                     out.append(f"  - {label}: {one['slow']} slow passes of the loop, by the longest step {one['by_step']}. "
                                f"The longest, [s, ms, step, ms of it, ms of a control call beside it]: {one['longest'][:3]}")
         elif kind == "long run":

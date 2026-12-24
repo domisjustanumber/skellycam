@@ -282,13 +282,13 @@ def test_t_unx_223_the_time_between_the_images():
 
 
 def test_t_unx_223_what_reliable_means():
-    good = dict(states=["recording"], lost=0, rate=119.8, asked_fps=120.0, unexplained=0.4, stalls=[], corrupt=0, restore_ok=True, usb_alt_left=0)
+    good = dict(states=["recording"], lost=0, rate=119.8, asked_fps=120.0, unexplained=0.4, stalls=dict(over=[]), corrupt=0, restore_ok=True, usb_alt_left=0)
     steps = {"a": dict(no_time=0)}
     assert reasons_of({"a": good}, steps, 60.0, 59.5, dict(more_mb=5)) == []
     for change, text in ((dict(states=["ready", "recording"]), "its states"), (dict(lost=2), "the driver lost 2"),
                          (dict(lost=None), "the driver lost None"), (dict(unexplained=3.0), "skipped 3.0 images"),
                          (dict(rate=118.7), "its rate was 118.7 fps, not 120"), (dict(rate=121.3), "its rate"), (dict(rate=None), "its rate"),
-                         (dict(stalls=[[12.5, 1900.0]]), "it stood still 1 times, [s, ms]: [[12.5, 1900.0]]"),
+                         (dict(stalls=dict(over=[[12.5, 1900.0]])), "it stood still 1 times, [s, ms]: [[12.5, 1900.0]]"),
                          (dict(corrupt=3), "3 images are corrupt"),
                          (dict(restore_ok=None), "controls"), (dict(usb_alt_left=8), "reservation")):
         reasons = reasons_of({"a": {**good, **change}}, steps, 60.0, 60.0, None)
@@ -339,13 +339,25 @@ def test_t_unx_223_a_camera_that_stands_still_is_not_reliable():
     slow = rows(still)
     one = losses({"a": slow, "b": rows()}, {"a": 0, "b": 0})["a"]
     assert len(still) == 9 and abs(one["rate"] / 120 - 1) < fast_run.RATE_LIMIT and one["unexplained"] == 0
-    found = fast_run.stalls(slow, 120.0)
+    found = fast_run.stalls(slow, 120.0)["over"]
     assert len(found) == 9 and found[0][1] == pytest.approx(1900, abs=1), found
-    beside = fast_run.stalls(rows(still, skip={number - 1 for number in still}), 120.0)
+    beside = fast_run.stalls(rows(still, skip={number - 1 for number in still}), 120.0)["over"]
     assert len(beside) == 9, "the app skipped the image before the pause"
-    assert fast_run.stalls(rows(skip=range(1000, 1050)), 120.0) == [], "skipped images are no pause of the camera"
-    short = [SimpleNamespace(source_frame_number=number, sample_ns=at, arrival_ns=at) for number, at in enumerate((0, 10, 39, 50))]
-    assert fast_run.stalls(short, 1e8) == [] and len(fast_run.stalls(short, 1.2e8)) == 1, "the limit is 3 periods"
+    skipped = fast_run.stalls(rows(skip=range(1000, 1050)), 120.0)
+    assert skipped["over"] == [] and skipped["longest"][1] == 8.3, "skipped images are no pause of the camera"
+
+
+@pytest.mark.parametrize("fps, limit", [(30, 100.0), (60, 50.0), (120, 33.3), (200, 30.0)])
+def test_t_unx_223_an_image_can_be_as_late_as_in_the_night(fps, limit):
+    """15 ms late at 30 fps was a good run. At 200 fps this is 4 periods."""
+    def found(late_ms):
+        times = [number * 1000 / fps + (late_ms if number == 50 else 0) for number in range(100)]
+        return fast_run.stalls([SimpleNamespace(source_frame_number=number, sample_ns=round(at * 1e6), arrival_ns=0)
+                                for number, at in enumerate(times)], fps)
+    fps = float(fps)
+    good, over = found(15.4), found(limit - 1000 / fps + 1)
+    assert good["over"] == [] and good["limit_ms"] == limit and good["longest"] == pytest.approx([50 / fps + 0.015, 1000 / fps + 15.4], abs=0.06), good
+    assert len(over["over"]) == 1 and found(limit - 1000 / fps - 1)["over"] == [], over
 
 
 def test_t_unx_223_the_steps_of_a_slow_pass(monkeypatch, tmp_path):
@@ -380,21 +392,43 @@ def test_t_unx_223_the_steps_of_a_slow_pass(monkeypatch, tmp_path):
     one(1, camera=7, recorder=1)
     one(2, camera=1, recorder=10, ring=1)
     one(3, gate=12, camera=1)
-    one(4, camera=2, control=9)
+    one(4, camera=2, control=11)
     one(5, camera=20)
-    one(6, camera=8)
-    data.file.close()
+    for number in range(6, 200):
+        one(number, gate=8, other=0.45)  # a camera that waits for a slower one: 1.4 % over its period
+    data.file.close(time.monotonic() + 5)
     rows = fast_run.read_passes(tmp_path / "p.bin")
     assert [row["number"] for row in rows] == [2, 3, 4, 5], "an image in time has a row"
     assert rows[0]["recorder"] == 10000 and rows[0]["ring"] == 1000 and rows[0]["total"] == 12000 and rows[1]["gate"] == 12000, rows
-    assert rows[2]["beside"] == rows[2]["other"] == 9000 and rows[0]["beside"] == 0 and rows[3]["camera"] == 20000, rows
-    span = [SimpleNamespace(arrival_ns=0), SimpleNamespace(arrival_ns=clock.now)]
+    assert rows[2]["beside"] == rows[2]["other"] == 11000 and rows[0]["beside"] == 0 and rows[3]["camera"] == 20000, rows
+    span = [SimpleNamespace(source_frame_number=number, arrival_ns=number * 8_000_000) for number in range(1, 7)]  # the CSV has its own zero
     facts = fast_run.pass_facts(tmp_path / "p.bin", span)
     assert facts["slow"] == 4 and facts["by_step"] == dict(recorder=1, gate=1, other=1, camera=1), facts
-    assert facts["longest"][0][1:4] == [20.0, "camera", 20.0]
+    assert facts["longest"][0] == [0.032, 20.0, "camera", 20.0, 0.0], facts
+    assert fast_run.pass_facts(tmp_path / "p.bin", span[:3])["slow"] == 2, "a pass after the recording counts"
     with (tmp_path / "p.bin").open("ab") as file:
         file.write(b"half")  # the process ended in a write
-    assert len(fast_run.read_passes(tmp_path / "p.bin")) == 4 and fast_run.read_passes(tmp_path / "none") == []
+    assert len(fast_run.read_passes(tmp_path / "p.bin")) == 4
+    assert fast_run.pass_facts(tmp_path / "none", span)["slow"] is None, "not measured is not 0"
+
+
+def test_t_unx_223_both_files_of_a_camera_share_one_second_at_the_close(monkeypatch, tmp_path):
+    """The main process waits 3 s for a camera process, then it ends it by force: a slow disk must not use up that time."""
+    monkeypatch.setattr(fast_run.RowFile, "_write", lambda self: time.sleep(6))
+    loop = SimpleNamespace(gate_total_ns=0, read_total_ns=0, ring_writer=SimpleNamespace(write=None), take=SimpleNamespace(give=None),
+                           _publish_diagnostics=None, _check_updates=None, _process=None)
+    monkeypatch.setattr(fast_run, "loop_of_this_call", lambda: loop)
+    closed = []
+    stamps = SimpleNamespace(model=SimpleNamespace(add=None, rejected=0, pairs=[]), add_meta=None, _parts={})
+    source = SimpleNamespace(_stamps=stamps, _on_buffer=lambda *a: None, _read_meta=None, set_controls=None, close=lambda: closed.append(1))
+    config = SimpleNamespace(camera_id="a", framerate=120)
+    fast_run.clocked_source(lambda config: source, tmp_path, 1, {"a": "cam"}, True, config)
+    source._on_buffer(None, None, SimpleNamespace(sequence=1, timestamp=SimpleNamespace(tv_sec=1, tv_usec=1)), 5)
+    loop.pass_data.file.add(b"row")
+    began = time.monotonic()
+    source.close()
+    assert closed == [1] and 0.9 < time.monotonic() - began < 1.6
+    assert (tmp_path / "clock-1-cam.json").exists() and (tmp_path / "passes-1-cam.bin").exists()
 
 
 def test_t_unx_223_the_images_with_a_fault_stay(tmp_path):
@@ -587,7 +621,14 @@ def test_t_unx_224_a_trial_with_camera_processes(monkeypatch, tmp_path, own_chil
         assert facts["rows"] == len(rows) > 150 and facts["pairs"] > 100 and facts["refused"] == 0 and facts["cost_us"] > 0, facts
         assert all(b[0] == a[0] + 1 and b[1] > a[1] for a, b in zip(rows, rows[1:])) and sum(row[3] >= 0 for row in rows) > 100
         assert set(fast["passes"][label]) == {"slow", "by_step", "longest"}, "the timer is in the camera process"
-        assert fast["passes"][label]["slow"] == sum(fast["passes"][label]["by_step"].values()), fast["passes"]
+        assert (place / f"passes-1-{label}.bin").exists() and fast["passes"][label]["slow"] == sum(fast["passes"][label]["by_step"].values()), fast["passes"]
+    text = fast_run.markdown(tmp_path / "r.jsonl")
+    assert "the longest time between two images" in text and "not measured" not in text, text
+    del fast["passes"]
+    for one in fast["losses"].values():
+        del one["stalls"]
+    (tmp_path / "old.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+    assert "- T1: " in fast_run.markdown(tmp_path / "old.jsonl"), "the lines of the trials of 769f835e"
     log = paths_of_step(tmp_path / "r.jsonl", "T1")[0].read_text()
     assert "recording: 0 s, 50.0 C, CPU" in log and f"{GLOBAL} recording" in log and "lost 0" in log, log
     assert checked(tmp_path, "F1")[1]["seconds"] == 1800
@@ -604,6 +645,7 @@ def test_t_unx_224_lost_images_in_the_trial_give_a_trial_with_no_clock_data(monk
     out = [entry["for_good"] for entry in kinds(lines, "left out") if entry["for_good"]]
     assert out == [[SECOND]] and first["cameras"] == second["cameras"] == [GLOBAL, MAIN, OV], "the second trial starts what the first one kept"
     assert first["lost"] >= 6 and first["reliable"] is False and f"{GLOBAL}: the driver lost 2 images in the recording" in first["reasons"], first
+    assert all(one["slow"] is not None for one in second["passes"].values()), "the slow passes are measured also with no clock data"
     assert second["clock"] is None and second["lost"] == 0 and kinds(lines, "trial")[0]["clock"] is False, lines
     assert len(kinds(lines, "deleted")) == 2 and folders(tmp_path) == [], problems
     monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
@@ -673,9 +715,10 @@ def test_t_unx_224_the_heat_ends_the_recording(monkeypatch, tmp_path):
 def test_t_unx_224_an_unexpected_fault_keeps_the_recording(monkeypatch, tmp_path):
     monkeypatch.setattr(night_run, "player_reads", lambda folder: dict(error="broken"))
     problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1")
-    folder, = folders(tmp_path)
+    kept = folders(tmp_path)  # fake cameras in one process can skip images: then a second trial comes
+    assert len(kept) == len(kinds(lines, "fast take")), kept
     assert any("the reader of the player fails" in text for text in problems) and not kinds(lines, "deleted"), problems
-    assert len(list((tmp_path / folder).rglob("*.mkv"))) == 4 and "stays, because of" in paths_of_step(tmp_path / "r.jsonl", "T1")[0].read_text()
+    assert all(len(list((tmp_path / folder).rglob("*.mkv"))) == 4 for folder in kept) and "stays, because of" in paths_of_step(tmp_path / "r.jsonl", "T1")[0].read_text()
 
     def broken(*_, **__):
         raise KeyError("rows of the file")
@@ -718,8 +761,10 @@ def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch
     assert times["ready"] < times["recording"], "it recorded before the camera of the other app was ready"
     assert times["recorded"] < times["cameras closed"] < times["close"], "a camera stopped before both recordings ended"
     monkeypatch.setattr(fast_run, "PEER_S", 1.0)  # the other app never starts
+    monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
     problems, lines, _ = dry_fast(monkeypatch, tmp_path / "alone", "T5A", seconds=0.5)
-    assert problems == ["step T5A ended: the other app wrote no line 'ready' in 1 s"] and not kinds(lines, "recording"), problems
+    assert problems[0] == "step T5A ended: the other app wrote no line 'ready' in 1 s" and not kinds(lines, "recording"), problems
+    assert problems[1:] == ["the other app did not stop its camera in 0.5 s"], problems
 
 
 @pytest.mark.capture_timing
@@ -734,7 +779,7 @@ def test_t_unx_224_f5b_starts_after_f5a_and_records_after_it(monkeypatch, tmp_pa
     problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)  # F5A does not record
     assert problems == ["step T5B ended: the other app wrote no line 'recording' in 1.5 s"] and not kinds(lines, "recording"), problems
     write(others, dict(part="T5A", kind="ready", number=1))
-    answer(mine, "ready", others, dict(part="T5A", kind="end", seconds=1, problems=[]))
+    answer(mine, "ready", others, dict(part="T5A", kind="leaving"))
     problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)
     assert problems == ["step T5B ended: the other app ended before its line 'recording'"], problems
     write(others, dict(part="T5A", kind="ready", number=1))
@@ -745,7 +790,47 @@ def test_t_unx_224_f5b_starts_after_f5a_and_records_after_it(monkeypatch, tmp_pa
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path):
+@pytest.mark.parametrize("error", ["refused", "Ctrl-C", "stopped"])
+def test_t_unx_224_f5a_with_an_error_waits_for_the_global_shutter(monkeypatch, tmp_path, error, own_children):  # noqa: F811
+    """Each camera that stops can damage an image of the Global Shutter, and its bandwidth can block the stop."""
+    mine, others, app_closed = tmp_path / "r.jsonl", tmp_path / "r-b.jsonl", []
+    raised = {"Ctrl-C": KeyboardInterrupt, "stopped": Stopped}  # `Stopped`: a camera hangs, and the app closes with no `_close`
+
+    def other_app(run):
+        def record_start(folder):
+            if error in raised:
+                raise raised[error]("by the test")
+            return SimpleNamespace(status_code=500, text="refused by the test")
+        real_close = run.app.close
+
+        def close():
+            app_closed.append(hub_run._utc())
+            real_close()
+
+        def closes():
+            end = time.monotonic() + 30
+            while time.monotonic() < end and not kinds(read(mine), "leaving"):
+                time.sleep(0.05)
+            time.sleep(0.5)
+            write(others, dict(part="T5B", kind="cameras closed"))
+        run.app.record_start, run.app.close = record_start, close
+        answer(mine, "ready", others, dict(part="T5B", kind="ready", number=1))
+        threading.Thread(target=closes, daemon=True).start()
+    if error in raised:
+        with pytest.raises(raised[error]):
+            dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, workers="process")
+    else:
+        problems, _, _ = dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, workers="process")
+        assert len(problems) == 1 and "the record start gave 500" in problems[0], problems
+    lines = read(mine)
+    first_close = min([line["utc"] for line in kinds(lines, "close")] + app_closed)
+    other_closed = kinds(read(others), "cameras closed")[0]["utc"]
+    assert kinds(lines, "leaving")[0]["utc"] < other_closed < first_close, "its cameras stopped before the Global Shutter"
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("last", ["recorded", "leaving"])
+def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path, last):
     """F5A ends early, for example by heat. The Global Shutter must stop first, and its run is not "beside F5A"."""
     mine, others = tmp_path / "r-b.jsonl", tmp_path / "r.jsonl"
 
@@ -753,7 +838,7 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path):
         real = run.app.record_start
 
         def start(folder):
-            threading.Timer(1.0, lambda: write(others, dict(part="F5A", kind="recorded"))).start()
+            threading.Timer(1.0, lambda: write(others, dict(part="F5A", kind=last))).start()
             return real(folder)
         run.app.record_start = start
         answer(mine, "ready", others, dict(part="F5A", kind="recording", number=1, parts=1, seconds=25.0))
@@ -767,7 +852,8 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path):
 
 
 @pytest.mark.capture_timing
-@pytest.mark.parametrize("step, where", [("recorder", ("skellycam.core.camera.capture.take_sink.TakeSink", "give")),
+@pytest.mark.parametrize("step, where", [("camera", ("skellycam.core.camera.capture.v4l2.source.V4L2Source", "read_frame")),
+                                         ("recorder", ("skellycam.core.camera.capture.take_sink.TakeSink", "give")),
                                          ("ring", ("skellycam.core.ipc.frame_ring.writer.FrameRingWriter", "write")),
                                          ("updates", ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_check_updates"))])
 def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp_path, step, where):
@@ -802,7 +888,7 @@ def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp
     monkeypatch.setattr(fast_run.PassData, "__init__", seen)
     _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, seconds=3.0)
     passes = kinds(lines, "fast take")[0]["passes"]
-    assert len(calls) == 1 and set(passes) == {GLOBAL, MAIN, SECOND, OV}, (calls, passes)
+    assert calls and set(passes) == {GLOBAL, MAIN, SECOND, OV}, (calls, passes)
     longest = {label: next(entry for entry in one["longest"] if entry[1] >= 180) for label, one in passes.items()}
     assert longest[MAIN][2] == step and longest[MAIN][3] >= 200, longest
     assert all(longest[label][2] == "gate" and longest[label][3] > 150 for label in passes if label != MAIN), longest
@@ -865,7 +951,8 @@ def test_t_unx_224_only_a_loss_in_the_recording_counts(monkeypatch, tmp_path):
     for when in ("before", "after", "at the stop"):
         folder = tmp_path / when
         folder.mkdir()
-        write(folder / "r.jsonl", dict(part="T5A", kind="recording", number=1))
+        write(folder / "r.jsonl", dict(part="T5A", kind="ready", number=1))
+        answer(folder / "r-b.jsonl", "ready", folder / "r.jsonl", dict(part="T5A", kind="recording", number=1))
         monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.2)
         factories.append(FastFactory())
         _, lines, _ = dry_fast(monkeypatch, folder, "T5B", factories[-1], on_run=lose(when), name="r-b.jsonl", seconds=3.0)
