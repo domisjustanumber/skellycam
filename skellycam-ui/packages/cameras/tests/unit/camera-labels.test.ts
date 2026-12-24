@@ -172,3 +172,18 @@ test('T-REQ-237: a message under a camera has 90 characters or less; a longer te
     assert.equal(rowMessage('a'.repeat(91)), `${'a'.repeat(89)}…`);
     assert.equal(rowMessage(`${'a'.repeat(88)} ${'b'.repeat(9)}`), `${'a'.repeat(88)}…`, 'no space before the "…"');
 });
+
+test('T-REQ-280: the name of the program that uses the camera is in the text of camera-in-use only, as plain text, and fits the row', () => {
+    const failure = { stage: 'open', code: 'camera-in-use', reason: 'in use by another program' };
+    const text = (program: string | undefined, code = failure.code) => {
+        const { key, values, technical } = failureMessage({ ...failure, code }, 'failed', cameras, program);
+        assert.deepEqual(technical, { stage: 'open', reason: 'in use by another program.' }, 'no name in the technical line');
+        return say(key, values);
+    };
+    assert.equal(text('obs'), 'In use by obs. Close that program, then retry.');
+    assert.equal(text(undefined), 'In use by another program. Close that program, then retry.');
+    assert.equal(text(''), 'In use by another program. Close that program, then retry.');
+    assert.equal(text('obs', 'no-access'), 'No permission to use this camera.');
+    const longest = text('p'.repeat(40));  // NAME_LIMIT of holders.py
+    assert.equal(rowMessage(longest), longest);
+});

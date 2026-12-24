@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictBool
 
+from skellycam.core.camera.capture.v4l2.holders import programs_of
 from skellycam.core.camera.config.camera_config import CameraConfig, DEFAULT_CAMERA_ID, CameraConfigs
 from skellycam.core.camera_group.camera_group import RequestRefused
 from skellycam.core.camera_group.camera_group_manager import get_or_create_camera_group_manager
@@ -116,6 +117,11 @@ class UsbTreeResponse(BaseModel):
     nodes: list[UsbNode]  # the USB controllers; empty on a system other than Windows
 
 
+class CameraHoldersResponse(BaseModel):
+    """Private (unix-capture.md 4.13.1 item 4, Q53): for the screen only. Do not log it or write it to a file."""
+    programs: dict[CameraIdString, str]  # the program that uses the camera; no entry: not known
+
+
 class DetectedMicrophonesResponse(BaseModel):
     microphones: dict[int, str]
 
@@ -202,6 +208,14 @@ async def usb_tree_endpoint(request: Request) -> UsbTreeResponse:
         raise RequestRefused(409, USB_TREE_IN_TAKE)
     paths = {camera_id: camera.path for camera_id, camera in manager.detected_cameras.items()}
     return UsbTreeResponse(nodes=usb_tree(await run_in_threadpool(usb_controllers), paths))
+
+
+@camera_router.get("/holders", summary="The program that uses each camera that was refused as in use, for the screen only")
+@_http_errors
+async def camera_holders_endpoint(request: Request) -> CameraHoldersResponse:
+    manager = get_or_create_camera_group_manager(app=request.app)
+    busy = [] if manager.recording() else manager.cameras_refused_as_busy()
+    return CameraHoldersResponse(programs=await run_in_threadpool(programs_of, busy))
 
 
 @camera_router.get("/microphone/detect", summary="Detect available microphone devices")

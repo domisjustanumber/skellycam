@@ -4213,7 +4213,7 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
 - A **streaming other process** is another process (21.2) whose streaming state is "streaming". It makes the
   camera "in use" (Q782, answer (b)).
 - An **attached other process** is another process that is attached and does not stream. It does not make the
-  camera "in use". It gives the warning `camera_attached` with its name (21.8) (Q782). Such a process can change
+  camera "in use". It gives the warning `camera_attached`, and the screen shows its name (21.8) (Q782, Q85). Such a process can change
   the settings of the camera with no stream. 21.6 tells how skellycam finds a change.
 - The name of a process is the file name of its image, with no folder: `OpenProcess` with
   `PROCESS_QUERY_LIMITED_INFORMATION`, then `QueryFullProcessImageNameW`, then the last part of the path [X 3].
@@ -4235,7 +4235,7 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
 3. The in-use set of 6.7 gets the sharing-violation code `0x80070020` (`ERROR_SHARING_VIOLATION`) (Q785). It
    gives `camera-in-use` at each open stage, as the other in-use codes do.
 4. When an open fails with `0xC00D3704` (`MF_E_HW_MFT_FAILED_START_STREAMING`), the source reads the newest
-   report (Q785). With a streaming other process, the code is `camera-in-use`, and the reason names the process.
+   report (Q785). With a streaming other process, the code is `camera-in-use`, with the reason of 21.8.
    With no other process seen, or with no monitor, the code stays `camera-in-use`, with the reason "in use by another
    program, or not enough USB bandwidth" [X 6]. The monitor can miss a holder: on 2026-11-10 `activity_after.json`
    (22:05:59Z) did not show Signal, which was a Frame Server client on the C930e until it was closed at about
@@ -4245,13 +4245,13 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
    hardware resources". It was measured one time only, with a process of our own type as the holder
    [M `research/usb_cameras/docs/windows_results_20261113.md` §2.4].
 5. A record start while a camera of the group has a streaming other process gets HTTP 409. The detail names the
-   camera and the process, as T-CAP-19 does for a failed camera [X 7].
+   camera, as T-CAP-19 does for a failed camera [X 7], and not the process (21.8, Q85).
 
 ### 21.5 While the camera is open, and during a take [Q783]
 
 - The monitor runs from the open to the close.
-- A streaming other process that joins while the camera is open gives the warning `camera_shared` at once, with
-  its name. The camera stays open, and it keeps its state (Q783).
+- A streaming other process that joins while the camera is open gives the warning `camera_shared` at once. The
+  screen shows its name (21.8, Q85). The camera stays open, and it keeps its state (Q783).
 - During a take, the take keeps recording (Q783). The camera gets a take mark `camera_shared` (21.7) from the
   first frame after the join to the last frame before the leave, or to the end of the take. Each join gives one
   interval.
@@ -4297,7 +4297,7 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
   a take mark at the row of the next frame. Outside a take, it gives only the warning.
 - The accepted gap (Q797): on a build with no control monitor, a change by an attached tool is found at the next read
   of 11.4, up to 1 s late; for a model whose read pauses during a take, only the read-back at the take end finds it.
-  The warning `camera_attached` names the tool before the take, so that the person can quit it.
+  The screen names the tool of the warning `camera_attached` before the take (21.8), so that the person can quit it.
 - QX-1 is decided (Q811, answer (b)): see the two items on older builds above.
 
 ### 21.7 The take marks [Q783]
@@ -4307,7 +4307,7 @@ The take marks are warnings of the manifest ([`recorder.md`](recorder.md) 6.6), 
 
 | Code | `detail` |
 |---|---|
-| `camera_shared` | `rows=<a>-<b> by=<name>`: rows of the timing sidecar of that camera. A join before the take start gives `a` = 0. A process that stays to the end gives `b` = the last row. |
+| `camera_shared` | `rows=<a>-<b> by=another program` (no name: 21.8, Q85): rows of the timing sidecar of that camera. A join before the take start gives `a` = 0. A process that stays to the end gives `b` = the last row. |
 | `camera_control_changed` | `row=<k> control=<exposure, gain, focus or other>`, or `row=unknown control=<name>` after the read-back at the take end. The OS does not name the process that changed a control. |
 
 A reader can then flag the frames of that interval. The format of skellyspecs must list the two codes, and
@@ -4315,12 +4315,16 @@ A reader can then flag the frames of that interval. The format of skellyspecs mu
 
 ### 21.8 Messages, and the line before a take [Q758, Q768, Q782]
 
-- The warnings of the status (8.4) [X 12]: `camera_attached` ("<name> is attached to this camera and can change
-  its settings. Quit it before a take."), `camera_shared` ("<name> also streams this camera.") and
+- **The name of a process is on the screen only** (Q85, the user, 2026-12-24) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md). It never goes into a log, a recording, a report,
+  a failure reason, a warning text, a 409 detail or a manifest. Not built: no code on Windows finds the name today. A build must
+  use the way of Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4): the route `GET /camera/holders` gives the name to the
+  screen, and nothing keeps it.
+- The warnings of the status (8.4) [X 12]: `camera_attached` ("Another program is attached to this camera and can change
+  its settings. Quit it before a take."), `camera_shared` ("Another program also streams this camera.") and
   `control_changed_by_other` ("Another program changed <control>."). Their owners, storage and lifetimes go into
   [`camera-requests.md`](camera-requests.md) 1.5 (owed).
-- The in-use failure names the process where the OS gives it: "in use by <name>. Quit it and try again". With no
-  name: "in use by another program" (D13).
+- The reason of the in-use failure is "in use by another program" (D13), also when the OS gives the name. The screen then shows
+  the text with the name ([`camera-requests.md`](camera-requests.md) 1.8c item 6).
 - The UI shows one line before a take (Q768): "Close other camera apps (for example LogiTune, Razer Synapse, Teams,
   browser tabs)". The UI spec [`preview-4b.md`](preview-4b.md) must take the line (owed). Certify gives the same
   line before a run ([`certify.md`](certify.md) 20.1).
@@ -4346,16 +4350,16 @@ uses a fake activity monitor and a fake control monitor (seams of the fake sourc
 
 | ID | Step | Kind | What it does | Pass criterion |
 |---|---|---|---|---|
-| T-CAP-130 | 3a | fake | The fake monitor reports, before the open: (1) another process that streams; (2) another process that is attached and does not stream; (3) only the own process id; (4) no report in 1 s. | (1) `failed`, code `camera-in-use`, stage `open`, the reason names the process; no `ActivateObject`. (2) `ready`, with the warning `camera_attached` that names it. (3) and (4) `ready` with no warning. |
+| T-CAP-130 | 3a | fake | The fake monitor reports, before the open: (1) another process that streams; (2) another process that is attached and does not stream; (3) only the own process id; (4) no report in 1 s. | (1) `failed`, code `camera-in-use`, stage `open`, the reason is "in use by another program"; no `ActivateObject`. (2) `ready`, with the warning `camera_attached`, with no name (Q85). (3) and (4) `ready` with no warning. |
 | T-CAP-131 | 3a | fake | A streaming other process joins after `ActivateObject` and before the first frame. | `failed`, code `camera-in-use`, stage `first frame`. |
 | T-CAP-132 | 3a | fake | Map `0x80070020` and each code of the in-use set of 6.7 (the map is plain Python, so the test runs on each OS). | Each gives `camera-in-use` at each open stage. |
-| T-CAP-133 | 3a | fake | An open fails with `0xC00D3704`: (1) the monitor shows a streaming other process; (2) it shows none; (3) there is no monitor. | (1) `camera-in-use`, the reason names the process; (2) and (3) `camera-in-use` with the reason "in use by another program, or not enough USB bandwidth"; never `usb-bandwidth` (21.4 item 4). |
-| T-CAP-134 | 3a | fake | Two fakes record 10 s. At 3 s a streaming other process joins the first; it leaves at 6 s. | The take records to the stop with no lost frame; `camera_shared` is in the status from the join to the leave; the manifest has one `camera_shared` with the rows of 3 s to 6 s and the name; the second camera has no mark. |
-| T-CAP-135 | 3a | fake | A record start while a streaming other process is on one camera. | HTTP 409; the detail names the camera and the process; no take starts. |
+| T-CAP-133 | 3a | fake | An open fails with `0xC00D3704`: (1) the monitor shows a streaming other process; (2) it shows none; (3) there is no monitor. | (1) `camera-in-use`, with the reason "in use by another program" and no name (Q85); (2) and (3) `camera-in-use` with the reason "in use by another program, or not enough USB bandwidth"; never `usb-bandwidth` (21.4 item 4). |
+| T-CAP-134 | 3a | fake | Two fakes record 10 s. At 3 s a streaming other process joins the first; it leaves at 6 s. | The take records to the stop with no lost frame; `camera_shared` is in the status from the join to the leave; the manifest has one `camera_shared` with the rows of 3 s to 6 s and no name (Q85); the second camera has no mark. |
+| T-CAP-135 | 3a | fake | A record start while a streaming other process is on one camera. | HTTP 409; the detail names the camera and not the process (Q85); no take starts. |
 | T-CAP-136 | 3a | fake | Build 22621: the fake control monitor sends a change of exposure during a take, and a second change 0.5 s after an own set of exposure. Build 22000: the same take. | 22621: one `control_changed_by_other` and one `camera_control_changed` mark at the row of the next frame; the change after the own set gives nothing. 22000: no `MFCreateCameraControlMonitor` call. |
 | T-CAP-137 | 3a | fake | Build 19045 (Q811). A take where the fake changed exposure from -7 to -5 before the record start; a second take where the fake changes gain at 4.2 s; a third take with focus in auto whose value changes, and whose auto flag another process then turns off. | First take: the warning at the start and a mark at row 0. Second take: the one-second reads go on; one `camera_control_changed` mark at the row of the next frame after the first read that sees the new gain (at most 1 s after 4.2 s); no end read. Third take: no mark for the value of focus in auto; one mark for its auto flag. |
 | T-CAP-146 | 3a | fake | Build 19045. A model whose local record row has `control_read` `harms`; a second model with no such row; a third whose shipped row has `control-read-harms`. A take of 10 s of each; the fake changes gain at 4 s during each. | First model: no control read between the read of the take start and the read of the take end; one mark `row=unknown control=gain`; the status shows the value of the start read. Second model: a read each second, and the mark at the row after the first read that sees the change. Third model: as the first. On build 22621 the first model also has no read during the take, and the control monitor gives the mark. |
-| T-CAP-138 | 3a | fake | The fake name call returns the path of `LogiTuneAgent.exe` in a user folder; then it fails. | The warning text and the log hold `LogiTuneAgent.exe` and no folder; after the failure, "another program". |
+| T-CAP-138 | 3a | fake | Not built (Q85). The fake name call returns the path of `LogiTuneAgent.exe` in a user folder; then it fails. | The answer of `GET /camera/holders` holds `LogiTuneAgent.exe` and no folder; after the failure, no name. The name is in no log line, failure reason, warning text, 409 detail, manifest or certify report. |
 | T-CAP-139 | 3a | fake | `MFCreateSensorActivityMonitor` fails, as on a build before 1703. | The camera opens as before this section; `activity_monitor` is `false`; no warning. |
 | T-CAP-140 | 3a | fake | A process of another camera group of skellycam (another process id) streams the camera. | The rule of an other process: `camera-in-use` (Q796). |
 | T-CAP-141 | 3a | fake | Open and close a camera; then a close that hangs at step 2 of 6.9. | The monitor (and the control monitor on build 22621) stops at step 1 of the close, before the flush; in the hang case it was stopped before the hang. |

@@ -197,6 +197,9 @@ FreeMoCap file `hooks/useZoomTransform.ts` comes into the package (7, "Zoom and 
 - Changed on 2026-12-23: the hook `useCorruptImagesQuestion` joined the export `.`, and `cameraLabelOf` joined `.` and `./labels`.
   Each record button of a host calls the hook before its start ([`camera-requests.md`](camera-requests.md) 1.8d). FreeMoCap does not
   call it yet.
+- Changed on 2026-12-24 [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md): `CamerasServer` has the new optional call `cameraHolders` (`GET /camera/holders`). A host that gives it must
+  not log or store the answer ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4). `CamerasHostProvider` must be below the `Provider` of
+  the store. FreeMoCap does not give the call yet.
 - The list above is the list that step 3 made again at its start: the names that the app code of SkellyCam (also its
   harness pages, which are app code) and FreeMoCap `fdf95892` import, and the names of the host contract. Before
   that, the list was the names that the app code of SkellyCam imports at `391655f96` [S3 2]. Step 3 makes it again from

@@ -1,0 +1,50 @@
+# 02X7 — The name of the program that uses a camera, on the screen only
+
+**Status:** proposed, 2026-12-24 (the lane `dom/linux-ui-texts`). Items 1 and 2 are decisions of the user (Q53, 2026-12-23, and Q85,
+2026-12-24; the supervisor relayed the answers). The other items, and the words of item 3, are choices of the agent.
+
+## Decision
+
+1. **Linux and Windows** show the name of the program that uses a camera on the screen only. The name never goes into a log, a recording
+   or a report (Q53, Q85).
+2. **Linux is built.** Windows is not built. macOS does not change.
+3. **The text** of the camera row, the tile and the USB pop-up: "In use by {{program}}. Close that program, then retry." With no name,
+   the text of before stays.
+4. **The name takes its own way.** The screen asks `GET /skellycam/camera/holders` one time when a camera fails as `camera-in-use`. The
+   server looks, answers and keeps nothing. The name is in no failure object, status, queue, `app_state`, log line, URL or file. The UI
+   keeps it in the state of a component, not in the store.
+5. **The start text has no name.** Each place of that text is a log, the log panel or an API answer that repeats a log line.
+6. **Only an `EBUSY` gives a look.** The other failure with the code `camera-in-use` (the camera mode changed during the start) gives none.
+   A recording gives none.
+7. **A program has a name only when it holds the node open and maps it.** A stream maps its buffers. A program that only holds the
+   node open does not use the camera. PipeWire and WirePlumber give no name, because a person does not close them.
+8. **SkellyCam and FreeMoCap** get their own names, also for their camera processes, which are Python processes.
+9. **The name** is `comm`, or the file name of the program when the kernel cut `comm`. Characters that do not print go out, and the limit
+   is 40 characters.
+
+The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 4.13.1 item 4.
+
+## Reason
+
+- A name that never enters a failure needs no filter at each log, file and report. One forgotten filter is a leak.
+- The look does not make the failure late: the text shows at once, and the name comes after it.
+- A wrong name makes a person close the wrong program. No name is better than a guess.
+
+## Consequences
+
+- A program of another user, a program that reads frames with no mapping (`read()` or DMABUF), and a camera that a program uses through
+  PipeWire give no name.
+- A Python program has the name of its interpreter, for example "python3".
+- A host of `@skellycam/cameras` must give `cameraHolders` to show a name. FreeMoCap does not give it yet.
+
+## Evidence
+
+- T-UNX-210 to T-UNX-217, T-REQ-280 and T-REQ-281. T-UNX-217 finds a real second process that maps a file.
+- `[NV]`: a camera that a real program streams.
+
+## Alternatives rejected
+
+- The name in the reason of the failure: the reason goes into the log, `app_state`, the manifest and the certify report.
+- The name in a field of the status: a later change can write the status to a file.
+- Each program that holds the node open: a desktop program can hold a node with no use.
+- The command line as the name: it can hold a path or private text.

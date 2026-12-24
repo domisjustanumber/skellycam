@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '@skellycam/style';
 import type { UsbBandwidth, UsbNode } from '../server-contract.ts';
-import { useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
+import { useCameraPrograms, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
 import { selectCameras } from '../store/cameras-selectors.ts';
 import { failureMessage, shortCameraLabel } from '../store/camera-labels.ts';
 
@@ -38,9 +38,10 @@ const Reserved: React.FC<{ kind: string; bandwidth: UsbBandwidth }> = ({ kind, b
 const UsbBranch: React.FC<{ node: UsbNode; onPc?: boolean; noRoom?: boolean }> = ({ node, onPc, noRoom }) => {
     const { t } = useTranslation('cameras');
     const cameras = useAppSelector(selectCameras);
+    const programs = useCameraPrograms();
     const camera = cameras.find(cam => cam.id === node.camera_id);
     const failure = camera?.connectionStatus === 'error'
-        ? failureMessage(camera.failure, camera.state, cameras) : null;
+        ? failureMessage(camera.failure, camera.state, cameras, programs[camera.id]) : null;
     const full = onPc && node.kind === 'hub' && holds(node, cameras.filter(cam =>
         cam.connectionStatus === 'error' && cam.failure?.code === 'usb-bandwidth').map(cam => cam.id));
     const name = camera ? shortCameraLabel(camera)

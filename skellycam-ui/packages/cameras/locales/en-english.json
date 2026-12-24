@@ -52,6 +52,7 @@
   "usbBandwidthHelp": "The cameras that share this port need more data than it can carry. A lower resolution may also help. If another port does not help, try one on another controller.",
   "cameraHungHelp": "Unplug it and plug it in again, or restart the app.",
   "cameraInUse": "In use by another program. Close that program, then retry.",
+  "cameraInUseBy": "In use by {{program}}. Close that program, then retry.",
   "cameraNoAccess": "No permission to use this camera.",
   "cameraNoAccessHelp": "Add your user to the group \"video\". Then log out and log in again.",
   "cameraStalled": "Camera stopped sending images. Unplug it and plug it in again.",

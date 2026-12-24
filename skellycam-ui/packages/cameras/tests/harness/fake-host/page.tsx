@@ -38,6 +38,7 @@ export interface StartOptions {
     rates?: boolean;        // the host gives tileRate: the values of rate()
     usb?: Record<string, UsbController>;  // the USB controller of each camera that the fake server detects
     usbTree?: boolean;      // the host gives usbTree: the nodes of usbNodes(); without it there is no USB pop-up
+    holders?: boolean;      // the host gives cameraHolders: the names of programs()
 }
 
 // The actions of the host: other names and other payloads than the actions of SkellyCam
@@ -72,6 +73,7 @@ let detected: {camera_id: string; index: number; name: string; virtual: boolean;
 const rates: Record<string, TileRate> = {};
 const tileRate = (cameraId: string) => rates[cameraId] ?? null;
 let usbNodes: UsbNode[] | null = [];
+let programs: Record<string, string> | null = {};
 
 let labelOff = false;
 const tiles = new Map<string, Tile>();
@@ -137,6 +139,10 @@ const fakeHost = {
                 ...(options.usbTree ? {usbTree: async () => {
                     calls.push({route: 'usb'});
                     return usbNodes ? answer({nodes: usbNodes}) : {...answer({}), ok: false, status: 500};
+                }} : {}),
+                ...(options.holders ? {cameraHolders: async () => {
+                    calls.push({route: 'holders'});
+                    return programs ? answer({programs}) : {...answer({}), ok: false, status: 500};
                 }} : {}),
             },
             live: root => {
@@ -213,6 +219,9 @@ const fakeHost = {
     rate: (cameraId: string, value: TileRate) => { rates[cameraId] = value; },
     /** The answer of the USB route from now on (with `usbTree`); null: it answers 500. */
     usbNodes: (nodes: UsbNode[] | null) => { usbNodes = nodes; },
+    /** The answer of the holders route from now on (with `holders`); null: it answers 500. */
+    programs: (names: Record<string, string> | null) => { programs = names; },
+    store: () => state(),
     record: (on: boolean) => { store!.dispatch(recordingSet(on)); },
     toggleFilter: () => { dispatch(filterVirtualCamerasToggled()); },
     filterOn: () => selectFilterVirtualCameras(state()),

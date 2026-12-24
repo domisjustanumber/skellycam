@@ -1,0 +1,178 @@
+"""The name of the program that uses a camera, for the screen only (specs/unix-capture.md 4.13.1 item 4, Q53).
+
+`programs_of` runs only when the screen asks, after an open or a stream that the kernel refused with EBUSY. It opens no camera
+node and sends nothing to a camera. A name is private: nothing here writes one to a log or keeps one, and only the route
+`GET /camera/holders` calls this module (T-UNX-216).
+"""
+
+import logging
+import os
+import stat
+import sys
+import threading
+import time
+
+from skellycam.core.camera.capture import bounded
+from skellycam.core.camera.capture.source import CaptureFailure
+from skellycam.core.camera.capture.v4l2.errors import IN_USE_REASON
+
+logger = logging.getLogger(__name__)
+PROC = "/proc"
+SCAN_LIMIT_S = 1.0  # a pass takes about 10 ms for 300 processes; the screen shows the text with no name meanwhile
+LOOK_LIMIT_S = 3.0  # the wait for the look before, the pass and the read of sysfs; only a read that hangs takes so long
+COMM_CUT = 15  # the kernel keeps this many bytes of a name
+NAME_LIMIT = 40
+SERVICES = ("pipewire", "wireplumber")  # they give a camera to other programs, and a person does not close them
+OUR_APPS = {"skellycam": "SkellyCam", "freemocap": "FreeMoCap"}
+PARENTS = 6  # a camera process is a few steps below its app
+_look = threading.Lock()  # one look at a time; a look that hangs keeps it, so that no second look hangs too
+
+
+def refused_as_busy(failure: dict | None) -> bool:
+    """True for a failure of an EBUSY: another program owns the stream. The other `camera-in-use` failures have another reason."""
+    return bool(failure) and failure.get("code") == "camera-in-use" and failure.get("reason") == IN_USE_REASON
+
+
+def programs_of(camera_ids: list) -> dict:
+    """`camera_id` -> the name of the program that uses the camera. No entry: not known. It never raises."""
+    if not camera_ids or sys.platform != "linux":
+        return {}
+    try:
+        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids), limit_s=LOOK_LIMIT_S,
+                            counted=False)
+    except CaptureFailure:
+        return {}
+
+
+def _guarded(camera_ids: list) -> dict:
+    if not _look.acquire(timeout=SCAN_LIMIT_S):  # the look before this one hangs
+        return {}
+    try:
+        return _look_up(camera_ids)
+    except Exception as error:  # the text of an error can hold a name: only its type goes to the log
+        logger.warning(f"The look for the program that uses a camera failed: {type(error).__name__}")
+        return {}
+    finally:
+        _look.release()
+
+
+def _look_up(camera_ids: list) -> dict:
+    return program_names(_nodes(camera_ids), proc=PROC, limit_s=SCAN_LIMIT_S)
+
+
+def _nodes(camera_ids: list) -> dict:
+    """`camera_id` -> the path of its node, from sysfs only."""
+    from skellycam.core.camera.capture.v4l2 import detect
+
+    system = detect.real_system()
+    found = {camera_id: detect.find(system, camera_id) for camera_id in camera_ids}
+    return {camera_id: camera.path for camera_id, camera in found.items() if camera is not None}
+
+
+def program_names(paths: dict, *, proc: str = PROC, limit_s: float = SCAN_LIMIT_S, clock=time.monotonic) -> dict:
+    """The name for each `camera_id` of `paths` (`camera_id` -> node). A program has a name here only when it holds the node open
+    AND maps it: a stream maps its buffers, and a program that only holds the node open does not use the camera. At `limit_s` the
+    pass ends with what it found: a node has one stream, so a program that was found is the right one."""
+    wanted = {}
+    for camera_id, path in paths.items():
+        try:
+            wanted[_identity(os.stat(path))] = camera_id
+        except OSError:  # unplugged
+            continue
+    found = {camera_id: set() for camera_id in wanted.values()}
+    end = clock() + limit_s
+    for pid in filter(str.isdigit, os.listdir(proc)) if wanted else ():
+        if clock() > end:
+            break
+        try:
+            for camera_id in _streams(f"{proc}/{pid}", wanted, lambda: clock() > end):
+                name = _our_app(proc, pid) or _name(f"{proc}/{pid}")
+                if name not in SERVICES:
+                    found[camera_id].add(name)
+        except OSError:  # it ended, or it is of another user
+            continue
+    return {camera_id: names.pop() for camera_id, names in found.items() if len(names) == 1 and None not in names}
+
+
+def _identity(at) -> tuple:
+    """A device by its number, because a container has nodes of its own; a file (a test) by its inode."""
+    return ("device", at.st_rdev) if stat.S_ISCHR(at.st_mode) else ("file", at.st_dev, at.st_ino)
+
+
+def _streams(process: str, wanted: dict, is_late) -> set:
+    """The cameras of `wanted` that this process holds open and maps."""
+    held = {}  # (device, inode) of a node -> its camera
+    for number in os.listdir(f"{process}/fd"):
+        if is_late():
+            return set()
+        try:
+            at = os.stat(f"{process}/fd/{number}")  # it follows the link and opens nothing
+        except OSError:
+            continue
+        camera_id = wanted.get(_identity(at))
+        if camera_id is not None:
+            held[f"{os.major(at.st_dev):02x}:{os.minor(at.st_dev):02x}", str(at.st_ino)] = camera_id
+    if not held:
+        return set()
+    streams = set()
+    with open(f"{process}/maps", encoding="utf-8", errors="replace") as maps:
+        for line in maps:  # address, access, offset, device, inode, path
+            if is_late():
+                break
+            streams.add(held.get(tuple(line.split(None, 5)[3:5])))
+    return streams - {None}
+
+
+def _read(path: str) -> str:
+    with open(path, encoding="utf-8", errors="ignore") as file:
+        return file.read()
+
+
+def _name(process: str) -> str | None:
+    """The name that the kernel gives the program, whole and clean. Plain text: the screen shows each character."""
+    name = _read(f"{process}/comm").removesuffix("\n")
+    if len(name.encode()) >= COMM_CUT:
+        try:
+            whole = os.path.basename(os.readlink(f"{process}/exe").removesuffix(" (deleted)"))
+        except OSError:
+            whole = ""
+        name = whole if whole.startswith(name) else name  # a script has the interpreter there
+    name = " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in name).split())
+    return (name if len(name) <= NAME_LIMIT else f"{name[:NAME_LIMIT - 1]}…") or None
+
+
+def _our_app(proc: str, pid: str) -> str | None:
+    """"SkellyCam" for a process of this server or of another SkellyCam. A camera process is a Python process below its app, so
+    this goes up while the process is Python, and reads the program of the command line, never its other arguments."""
+    for _ in range(PARENTS):
+        try:
+            args = _read(f"{proc}/{pid}/cmdline").split("\0")
+            parent = _read(f"{proc}/{pid}/stat").rpartition(")")[2].split()[1]
+        except OSError:  # a parent that ended or that is of another user
+            return None
+        program = os.path.basename(args[0]).lower()
+        python = program.startswith("python")
+        for prefix, app in OUR_APPS.items():
+            if (_script(args) if python else program).startswith(prefix):
+                return app
+        if int(pid) == os.getpid():
+            return "SkellyCam"
+        if not python or parent in ("0", "1"):
+            return None
+        pid = parent
+    return None
+
+
+def _script(args: list) -> str:
+    """The module or the script file that a Python command line runs, or ""."""
+    rest = iter(args[1:])
+    for arg in rest:
+        if arg == "-m":
+            return next(rest, "").lower()
+        if arg in ("-X", "-W"):
+            next(rest, None)
+        elif arg == "-c":
+            return ""
+        elif not arg.startswith("-"):
+            return os.path.basename(arg).lower()
+    return ""
