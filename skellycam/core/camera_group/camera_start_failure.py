@@ -4,8 +4,9 @@ The explanation is composed once, after the failure, from facts available then: 
 failure object of each camera (specs/windows-capture.md section 12), a fresh camera detection (each camera's USB
 connection, and requested cameras that are no longer detected) and, on Windows, the USB devices the system
 reported surprise-removed during the start (Kernel-PnP event 1010, "surprise removed as it is reported as missing
-on the bus"). It is given only where it adds a cause to the reasons of section 12: a USB reset, a camera that
-sends no frames, or a camera that does not open. Other reasons (a rate check, no such mode) already say what to do.
+on the bus"). It is given only where it adds a cause to the reasons of section 12: a camera that the USB bus refused,
+a USB reset, a camera that sends no frames, or a camera that does not open. Other reasons (a rate check, no such mode)
+already say what to do.
 """
 import logging
 import platform
@@ -53,7 +54,9 @@ def explain_start_failure(failures: dict, configs: dict, detected: list | None,
     # camera vanished, which an empty detection shows).
     compare = detected is not None and (not detected or any(camera_id in present for camera_id in requested_ids))
     missing = [camera_id for camera_id in requested_ids if compare and camera_id not in present]
-    stages = {failure["stage"] for failure in failures.values()}
+    # the text of a refused camera follows its code, not its stage (camera-requests.md 1.5)
+    refused = [camera_id for camera_id, failure in failures.items() if failure.get("code") == "usb-bandwidth"]
+    stages = {failure["stage"] for camera_id, failure in failures.items() if camera_id not in refused}
 
     happened = [f"Camera {failure['camera_id']} failed during {failure['stage']}: {failure['reason']}".rstrip(". ")
                 + "." for failure in failures.values()]
@@ -62,27 +65,36 @@ def explain_start_failure(failures: dict, configs: dict, detected: list | None,
     if missing:
         happened.append(f"Not detected after the failure: {', '.join(missing)}.")
 
+    whys, advice = [], []
+    if refused:
+        named = f"camera {refused[0]}" if len(refused) == 1 else f"cameras {', '.join(refused[:-1])} and {refused[-1]}"
+        whys.append(f"The USB connection has no room for {named}. All cameras on one USB port of the computer share "
+                    "what that port can carry, also through a hub.")
+        advice.append(f"Plug {'it' if len(refused) == 1 else 'each of them'} into another USB port of the computer, not "
+                      "into the same hub. Or use fewer cameras on that port. A lower resolution or frame rate can also "
+                      "help.")
     if usb_disconnects or missing:
-        why = ("USB devices disconnecting while cameras start means the USB controller reset. That happens when "
-               "the cameras together request more data than the USB connection can carry. The data each camera "
-               "needs grows with resolution and frame rate, and a USB 2 connection carries far less than USB 3.")
-        advice = ("Lower the frame rate or resolution, connect fewer cameras to the same USB controller, or move "
-                  "cameras to ports on another USB controller. Detect cameras again before reconnecting.")
+        whys.append("USB devices disconnecting while cameras start means the USB controller reset. That happens when "
+                    "the cameras together request more data than the USB connection can carry. The data each camera "
+                    "needs grows with resolution and frame rate, and a USB 2 connection carries far less than USB 3.")
+        advice.append("Lower the frame rate or resolution, connect fewer cameras to the same USB controller, or move "
+                      "cameras to ports on another USB controller. Detect cameras again before reconnecting.")
     elif stages & NO_FRAMES_STAGES:
-        why = ("A camera that opens but sends no frames is usually in use by another program, or its USB "
-               "connection cannot carry the requested resolution and frame rate.")
-        advice = "Close other programs that use the camera. If none do, lower the frame rate or resolution."
+        whys.append("A camera that opens but sends no frames is usually in use by another program, or its USB "
+                    "connection cannot carry the requested resolution and frame rate.")
+        advice.append("Close other programs that use the camera. If none do, lower the frame rate or resolution.")
     elif stages & CANNOT_OPEN_STAGES:
-        why = "The camera could not be opened. It may be in use by another program, unplugged, or still reconnecting."
-        advice = "Close other programs that use the camera, check its cable, and detect cameras again."
-    else:
+        whys.append("The camera could not be opened. It may be in use by another program, unplugged, or still "
+                    "reconnecting.")
+        advice.append("Close other programs that use the camera, check its cable, and detect cameras again.")
+    if not whys:
         return None
     return "\n".join([
         f"Could not start {len(failures)} of {len(requested)} camera(s) with these settings.",
         "Requested: " + "; ".join(requested) + ".",
         "What happened: " + " ".join(happened),
-        "Why: " + why,
-        "What to try: " + advice,
+        "Why: " + " ".join(whys),
+        "What to try: " + " ".join(advice),
     ])
 
 

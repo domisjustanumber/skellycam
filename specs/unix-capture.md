@@ -2366,7 +2366,9 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
    ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)).
 2. Removed: the start order of a group by USB reservation (4.3.10 item 4). The user wanted it only if the hub test shows that the
    order changes how many cameras run. The test shows no such change (10.2) [KR28 2]. The merge gate does not ask for it.
-3. The UI texts (lane L8), with the start text for `usb-bandwidth` (10.2) [KR28 3]. A text that needs a result of a certify run comes with step 5.
+3. The UI texts (lane L8), with the start text for `usb-bandwidth` [KR28 3]. A text that needs a result of a certify run comes with step 5.
+   The start text is built on 2026-12-24 ([req 1.5], [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md)).
+   That entry also proposes new words for other texts of the app. The user has not decided them.
 4. The exclusive access (4.13.1). The RECORD priority is built on 2026-12-23 ([ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)).
    The names of the holders on the screen (Q53) and the checks on a real camera (10.3) are not done.
 5. The certify work, with the switch that turns Linux capture on after a passed run: the lanes L0, L1, L4 and L10,
@@ -2619,6 +2621,8 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-173 | `capture_timing`, fake, through the app: each step of T-UNX-170 with a short recording. The bus refuses a camera; a camera fails one time and each time; split and cut images; no metadata node, with a real camera process; a wrong count in the stop answer, more memory and a full disk in the recording; an error of the checks; a camera that fails with `usb-bandwidth` (`EIO`, `ENOMEM`), `open-failed` or `first-frame-timeout`; such a camera with no good restore, no result of its close or a kept reservation, or with a code of a hang or a forced close; a record request that fails; a stick that hangs; a camera that stalls; Ctrl-C in the recording under load; two SIGTERM with a real camera process. | The other cameras go on, and the results name the one that is out. A camera that fails opens one time in the night. Each wrong thing is a problem of the step. After a stall, Ctrl-C and SIGTERM, the recording and the load end and the cameras close. After the stall and after a failed camera with no good close, no step starts. |
 | T-UNX-174 | the load of T-UNX-170: a processor at 97 C, no temperature, a short heat, a board sensor within 5 C of its critical trip, an error in the step. | The load ends in each case but the short heat, and no process stays. The result names the zone. |
 | T-UNX-175 | Linux only: the reader of the USB stick on a folder. | The file is open for reading only and with `O_DIRECT`. No file changes, and no text has a file name. |
+| T-UNX-176 | pure: the text of [req 1.5] for `usb-bandwidth`, with the failure of each errno of 4.3.6 at `STREAMON` and with the failure of Windows for `0x800718CF`, also at another stage. Two refused cameras. A refused camera with a camera that sends no frames, with one whose rate check failed, and with a USB reset. `camera-in-use` at `STREAMON`. | The two texts to the character, with each refused camera one time, and nothing about another program. The text of the other camera or of the reset comes after them, unchanged. The rate check adds nothing. `camera-in-use` keeps the "no frames" text. |
+| T-UNX-177 | fake, through the app: as T-UNX-141, the first `STREAMON` of one of three cameras gives `ENOSPC`; then the retry. | The answer of the apply has one `start_failure` item for that camera, with the text of T-UNX-176. The status of that camera has the same text, and the two others have none. After the retry the item is gone. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
 | T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
@@ -2780,7 +2784,7 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 65 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 175) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 67 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 177) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 6 (T-UNX-135, 137, 138, 142, 160, 170) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
@@ -3086,10 +3090,6 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   order changes how many cameras run. [M]: with two OV9281 and one C922 behind one hub, two cameras ran in each of the six
   orders [P1J7 3]. Thus it is not built. An open can fail with `usb-bandwidth` while a camera with a large reservation
   streams. The next open tries again.
-- **The start text for `usb-bandwidth`**, also on Windows [KR28 3]. The warning `start_failure` says that a camera with no frames
-  "is usually in use by another program, or its USB connection cannot carry the requested resolution and frame rate". It says so
-  also when the USB bus refused the camera, because it follows the stage `start stream` and not the code (`NO_FRAMES_STAGES` in
-  `camera_start_failure.py`). The text must follow the code. It comes with the UI texts (4.15.1 step 3).
 - **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
   stopped the frames, with no error; the value 0 brought them back. The source does not read or set this control,
   so such a camera gives `first-frame-timeout` with no reason.

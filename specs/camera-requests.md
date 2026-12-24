@@ -811,9 +811,20 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
 - `start_failure` is one warning item of the apply response (`camera_ids`, `text`), and the server also logs it.
   A USB reset has its own text: Windows reports a USB device disconnection during the start, or a camera is not
   detected after the failure. Else the stages `start stream`, `first frame` and `warm-up` give the "no frames"
-  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. The device list after
+  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. A camera with the code
+  `usb-bandwidth` does not count for these stages: it has its own text (the next item). The device list after
   the failure activates no camera, and the USB links come from the detection before the start. The failure
   objects of [cap 12] do not change. The UI does not show the item [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 10].
+  The log panel of the app shows the line of the log.
+- **The text for `usb-bandwidth`** (2026-12-24) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md). The text follows the code and not the stage, on Linux and on Windows. It
+  comes first in "Why" and "What to try". When a USB reset or the failure of another camera also has a text, that text comes after
+  it. For one camera:
+  - Why: "The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that port can
+    carry, also through a hub."
+  - What to try: "Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A
+    lower resolution or frame rate can also help."
+
+  For more cameras, the first text names each of them ("cameras 1b2b and 891e"), and the second starts with "Plug each of them".
 - The array `CameraStatus.warnings` keeps its job: the items of the recording that runs, written by
   the main process at the record start and cleared at the stop [cap 8.4, 11.3].
 - `serialize()` joins the three arrays into the one list `warnings`. A record start, a stop and

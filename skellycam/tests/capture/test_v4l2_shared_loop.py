@@ -1,5 +1,5 @@
-"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141, T-UNX-146, T-UNX-151 and
-T-UNX-152 (specs/unix-capture.md): the V4L2 source in the shared camera loop, through the app, on the V4L2 fake.
+"""T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141, T-UNX-146, T-UNX-151,
+T-UNX-152 and T-UNX-177 (specs/unix-capture.md): the V4L2 source in the shared camera loop, through the app, on the V4L2 fake.
 
 The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
 frame to the fake at its time.
@@ -365,6 +365,29 @@ def test_t_unx_141_the_bus_refuses_one_camera_of_a_group(monkeypatch):
         assert [len(app.factory.opened[camera_id]) for camera_id in (*good, refused)] == [1, 1, 2]
         assert all(app.worker(camera_id) is worker and app.state(camera_id) == "ready"
                    for camera_id, worker in workers.items()), "the retry did not touch the running cameras"
+
+
+def test_t_unx_177_the_app_says_that_the_usb_port_is_full(monkeypatch):
+    """T-UNX-177: the answer of the apply and the status of the refused camera say that the USB connection has no room, and
+    nothing about another program. The next apply of the user ends the text."""
+    with v4l2_app(monkeypatch, V4L2AppFactory(count=3, prepare=refuse_the_first_stream)) as app:
+        app.detect()
+        *good, refused = app.factory.camera_ids
+        configs = [app.config(camera_id) for camera_id in app.factory.camera_ids]
+
+        def start_texts(warnings):
+            return [(item["camera_ids"], item["text"]) for item in warnings if item["kind"] == "start_failure"]
+        response = app.apply(configs)
+        assert response.status_code == 200, response.text
+        [(named, text)] = start_texts(response.json()["warnings"])
+        assert named == [refused] and f"The USB connection has no room for camera {refused}." in text, text
+        assert "Plug it into another USB port of the computer" in text and "another program" not in text, text
+        assert start_texts(app.status(refused)["warnings"]) == [([refused], text)]
+        assert [start_texts(app.status(camera_id)["warnings"]) for camera_id in good] == [[], []]
+        response = app.apply(configs, retry=[refused])
+        assert response.status_code == 200 and start_texts(response.json()["warnings"]) == [], response.text
+        app.wait_state(refused, "ready", "failed", "dead")
+        assert app.state(refused) == "ready" and start_texts(app.status(refused)["warnings"]) == []
 
 
 # ----- corrupt images (4.3.3 step 6) -----
