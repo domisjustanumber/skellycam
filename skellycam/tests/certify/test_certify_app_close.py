@@ -606,8 +606,9 @@ def test_t_cert_597_a_hung_opencv_camera_gets_a_limit_at_the_death_of_its_caller
     monkeypatch.setattr(bounded, "end_with_caller", lambda after_s, busy=None: limits.append((after_s, busy)))
     status = SimpleNamespace(recording_in_progress=SimpleNamespace(value=False),
                              writer_progress_at=SimpleNamespace(value=0.0))
-    monkeypatch.setattr(camera_worker, "select_capture_source", lambda: "media_foundation")
-    camera_worker._limit_a_hung_opencv_call(None, status)
+    for native in ("media_foundation", "v4l2"):
+        monkeypatch.setattr(camera_worker, "select_capture_source", lambda native=native: native)
+        camera_worker._limit_a_hung_opencv_call(None, status)
     monkeypatch.setattr(camera_worker, "select_capture_source", lambda: "opencv")
     camera_worker._limit_a_hung_opencv_call(lambda config: None, status)  # a source of the caller, for example a fake
     assert limits == []
