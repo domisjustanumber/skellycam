@@ -763,7 +763,7 @@ def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch
     assert times["recorded"] < times["cameras closed"] < times["close"], "a camera stopped before both recordings ended"
     monkeypatch.setattr(fast_run, "PEER_S", 1.0)  # the other app never starts
     monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "alone", "T5A", seconds=0.5)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "alone", "T5A", workers="process", seconds=0.5)
     assert problems[0] == "step T5A ended: the other app wrote no line 'ready' in 1 s" and not kinds(lines, "recording"), problems
     assert problems[1:] == ["the other app did not stop its camera in 0.5 s"], problems
 
@@ -889,11 +889,15 @@ def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp
         loops[path.stem.split("-", 2)[2]] = threading.current_thread()
     monkeypatch.setattr(fast_run.PassData, "__init__", seen)
     _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, seconds=3.0)
-    passes = kinds(lines, "fast take")[0]["passes"]
-    assert calls and set(passes) == {GLOBAL, MAIN, SECOND, OV}, (calls, passes)
-    longest = {label: next(entry for entry in one["longest"] if entry[1] >= 180) for label, one in passes.items()}
-    assert longest[MAIN][2] == step and longest[MAIN][3] >= 200, longest
-    assert all(longest[label][2] == "gate" and longest[label][3] > 150 for label in passes if label != MAIN), longest
+    fast = kinds(lines, "fast take")[0]
+    assert calls and set(fast["passes"]) == {GLOBAL, MAIN, SECOND, OV}, (calls, fast["passes"])
+    middle, steps = calls[0] + 100_000_000, fast_run.STEPS_OF_A_PASS
+    for label in fast["passes"]:  # the pass of each camera that was active in the middle of the 0.2 s
+        one, = [one for one in fast_run.read_passes(tmp_path / "kept" / fast["folder"] / f"passes-1-{label}.bin")
+                if one["end_ns"] - 1000 * one["total"] < middle < one["end_ns"]]
+        assert max(steps, key=one.get) == (step if label == MAIN else "gate"), (label, one)
+        assert label != MAIN or one[step] >= 200_000, one
+    assert any(entry[2] == step and entry[3] >= 200 for entry in fast["passes"][MAIN]["longest"]), fast["passes"][MAIN]
 
 
 @pytest.mark.capture_timing
@@ -981,9 +985,9 @@ def test_t_unx_224_a_black_image_stays_and_the_recording_goes(monkeypatch, tmp_p
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatch, tmp_path):
+def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatch, tmp_path, own_children):  # noqa: F811
     write(tmp_path / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", workers="process", seconds=3.0)
     assert [take["number"] for take in kinds(lines, "fast take")] == [1, 2] and len(kinds(lines, "deleted")) == 2, problems
     order = [line["kind"] for line in lines if line["kind"] in ("recording", "deleted")]
     assert order == ["recording", "deleted", "recording", "deleted"], "the first part must go before the second one"
@@ -993,14 +997,14 @@ def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatc
     monkeypatch.setattr(night_run, "player_reads", lambda folder: dict(error="broken"))
     (tmp_path / "two").mkdir()
     write(tmp_path / "two" / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", seconds=1.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", workers="process", seconds=1.0)
     assert len(kinds(lines, "recording")) == 1 and "part 2 did not start, because part 1 did not end well" in problems, problems
     whole, = kinds(lines, "long run")
     assert whole["reliable"] is False and (whole["parts"], whole["of"]) == (1, 2)
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_path):
+def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_path, own_children):  # noqa: F811
     """In the checks of the first and of the second part: the second ones run after the last close."""
     for part in (1, 2):
         calls, real, folder = [], night_run.player_reads, tmp_path / str(part)
@@ -1015,7 +1019,7 @@ def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_pat
         with monkeypatch.context() as pressed:
             pressed.setattr(night_run, "player_reads", press)
             with pytest.raises(EndedByPerson):
-                dry_fast(monkeypatch, folder, "F2")
+                dry_fast(monkeypatch, folder, "F2", workers="process")
         lines = read(folder / "r.jsonl")
         assert kinds(lines, "ended by a person") and not kinds(lines, "stopped") and len(folders(folder)) == 1, lines
         assert len(kinds(lines, "deleted")) == part - 1 and checked(folder, "T3"), "a person who ends the checks does not lock the session"
