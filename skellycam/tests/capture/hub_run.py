@@ -164,9 +164,10 @@ def _file_system(place: Path, mounts: str) -> str | None:
     return kind
 
 
-def refuse_after_a_stop(results: Path, test: str = TEST) -> None:
+def refuse_after_a_stop(results: Path, test: str = TEST, beside: str | None = None) -> None:
     """`Refused` when a part in the results stopped, and no line of a person clears it: a line `stopped`, a part with no
-    `end` line (a freeze, a kill), or a damaged line. The docstring of `test_v4l2_hub.py` tells how to clear it."""
+    `end` line (a freeze, a kill), or a damaged line. The docstring of `test_v4l2_hub.py` tells how to clear it. `beside`: the part
+    that another process can run at this time."""
     if not results.exists():
         return
     why = running = None
@@ -187,6 +188,7 @@ def refuse_after_a_stop(results: Path, test: str = TEST) -> None:
             why = f"part {entry.get('part')} stopped: {entry.get('reason')}"
         elif ours and kind == "end":
             running = None
+    running = None if running == beside else running
     if why or running:
         raise Refused(f"{why or f'part {running} has no end line: it did not end'}. Look at the cameras, then clear it "
                       f"(see the docstring of test_v4l2_hub.py)")
@@ -428,10 +430,10 @@ class Watch:
 
     def __init__(self, app, system, cameras):
         self.app, self.system, self.cameras = app, system, cameras
-        self.events, self.longest_ms = [], 0.0
+        self.events, self.longest_ms, self.period_s = [], 0.0, self.PERIOD_S
         self._last = {}
         self._read()
-        self._stop = threading.Event()
+        self._ended, self._wake = False, threading.Event()
         self._thread = threading.Thread(target=self._run, name="hub watch", daemon=True)
         self._thread.start()
 
@@ -447,11 +449,21 @@ class Watch:
 
     def _run(self):
         before = time.perf_counter_ns()
-        while not self._stop.wait(self.PERIOD_S):
+        while not self._ended:
+            period_s = self.period_s
+            self._wake.wait(period_s)
+            self._wake.clear()
             with contextlib.suppress(Exception):  # the group closes while this reads it
                 self._read()
             now = time.perf_counter_ns()
-            self.longest_ms, before = max(self.longest_ms, (now - before) / 1e6), now
+            if period_s == self.PERIOD_S:
+                self.longest_ms = max(self.longest_ms, (now - before) / 1e6)
+            before = now
+
+    def pace(self, period_s: float) -> None:
+        """Read each `period_s` from now on. A long recording needs few reads."""
+        self.period_s = period_s
+        self._wake.set()
 
     def since(self, mark_ns: int, label: str, kind: str) -> list:
         """[(ms after the mark, value)] of each change of one camera."""
@@ -463,7 +475,8 @@ class Watch:
         return self._last[label, "alt"]
 
     def stop(self):
-        self._stop.set()
+        self._ended = True
+        self._wake.set()
         self._thread.join(5)
 
 

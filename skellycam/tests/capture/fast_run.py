@@ -14,10 +14,12 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
   a fault of the OV9281 can come from the port.
 - **F5 has two apps.** One group has one rate (`group_rate_problem` refuses another request), and one manager takes no second
   group. So two test processes run at the same time, each with its own app, group and recording. The Global Shutter starts last
-  and stops first: while it streams at 200 fps, the USB controller refuses each change of the bandwidth of another camera. A camera
-  that stops can damage an image of each other one, so both recordings end before the first camera stops.
+  and stops first, also when F5A ends early: while it streams at 200 fps, the USB controller refuses each change of the bandwidth of
+  another camera. A camera that stops can damage an image of each other one, so both recordings end before the first camera stops.
 - **T1 to T5B are trials of 60 s.** A long run takes its cameras, its length and the use of the clock data from its trial.
-- **The length** is 30 minutes, or what the disk holds with `KEEP_GB` free. Under 15 minutes the run does not start.
+- **The length** is 30 minutes, or what the disk holds with `KEEP_GB` free. When that is under 15 minutes, the run has two parts of
+  that length. Each part has its checks and its delete, and the result says "2 x N min, not continuous". Two parts of less than
+  7.5 minutes do not start.
 - **A refusal for bandwidth:** the refused camera is a USB 2 camera: it stays out. It is a USB 3 camera: the first camera of
   `LEAVE_OUT` that still runs stays out, and the others start again. The order: the camera that reserves the most goes first.
 - **Exposure:** manual, 7.8 ms, which fits in 8.3 ms. The Global Shutter uses its own auto exposure: with a short manual exposure
@@ -25,14 +27,17 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 
 **What "reliable" means, written before the run.** A run is reliable when all of this is true. Else the summary gives each reason:
 
-1. Each camera of the trial recorded for the whole time, and none failed, stalled or changed its state.
-2. The driver lost no image, and no image is missing between two rows of a recording. The count `replaced` of the app is no measure: it
-   also has the images from before the recording, while the app waits for the other cameras.
-3. No image is corrupt.
-4. Each image has a time. The one named cause of an image with no time is a corrupt image: at most 3 images for each.
-5. The processes use at most 100 MB more memory in the last 5 minutes than in the first 5.
-6. The controls are back and no USB reservation stays.
-7. The heat did not end the run: 100 C for more than 60 s does.
+1. Each camera of the trial recorded for the whole time, and none failed, stalled or changed its state. F5: beside the other app.
+2. The driver lost no image from the start to the stop of the recording.
+3. The app skipped no image without a reason. The group takes the rate of its slowest camera, so the app skips images of each faster
+   one. The difference of the two rates explains that number to `MOST_UNEXPLAINED` images.
+4. Each camera kept its asked rate to `RATE_LIMIT`, by the arrival times of its own images.
+5. No image is corrupt. Each other image that is decoded is not black, and no image is a copy of the one before it.
+6. Each image has a time. The one named cause of an image with no time is a corrupt image: at most 3 images for each.
+7. The processes use at most 100 MB more memory in the last 5 minutes than in the first 5.
+8. The controls are back and no USB reservation stays.
+9. The heat did not end the run: 100 C for more than 60 s does. Only 10 s below 97 C start that time again.
+10. Each other check of the night run holds: the CSV, equal row counts, the number of rows, the reader of the player.
 
 A loss is a result and no fault of this script. After the checks, the timing files go to the folder `kept`, and the recording is
 deleted, but not when a check failed that is not in `RESULTS`: then a person must look at the images.
@@ -62,7 +67,8 @@ from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.tests.capture.camera_guard import Refused, port_and_id
 from skellycam.tests.capture.hub_corrupt_run import MAIN, name_of, paths_of_step
 from skellycam.tests.capture.hub_run import (
-    HubCamera, HubRun, HubSet, Stopped, _alt_paths, _reserved_mbit_s, _utc, refuse_after_a_stop, refuse_when_in_use, run_part)
+    EndedByPerson, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _reserved_mbit_s, _utc, refuse_after_a_stop, refuse_when_in_use,
+    run_part)
 from skellycam.tests.capture.night_run import (
     GB, KEEP_GB, MB, MEMORY_LIMIT_MB, SECOND, NightRun, Step, StepEnds, entries_of, memory_change, memory_mb, out_of_the_night,
     package_temperature, zones_near_a_trip)
@@ -78,12 +84,20 @@ HD, FULL = (1280, 720), (1920, 1080)
 ALL_HD, ALL_FULL = dict.fromkeys(PLACES, HD), {**dict.fromkeys(PLACES, FULL), OV: HD}
 TRIAL_S, LONG_S, LEAST_S = 60.0, 1800.0, 900.0
 MARGIN = 1.15  # an image can become larger than in the trial
-FULL_HEAT_C, FULL_HEAT_S = 100.0, 60.0
-PEER_S, PEER_CLOSE_S = 240.0, 60.0  # F5: how long one app waits for the other: until it records, and until it is done at the end
+FULL_HEAT_C, FULL_HEAT_S, COOL_C, COOL_S = 100.0, 60.0, 97.0, 10.0
+# the saved runs of these cameras: 0.994 to 1.004 of the asked rate, and -2.4 to 0 images that the rates do not explain [ADR-Y9XC]
+RATE_LIMIT, MOST_UNEXPLAINED = 0.01, 2.0
+# F5: how long one app waits for the other: until it records, until it is done at the end, and until it records its second part
+PEER_S, PEER_CLOSE_S, PEER_CHECK_S = 240.0, 60.0, 900.0
+FAULTS = ("black", "broken", "repeated")  # of an image that is not marked as lost
+WATCH_S = 1.0  # the time between two reads of the watch in a recording
 NO_TIME_PER_CORRUPT = 3
 # the checks of `check_camera` whose failure is a result of the run. After each other one, the recording stays for a person
 RESULTS = ("the driver lost no buffer", "each skipped image is a replaced one, with a warning", "rows for 90 % of the time",
            "a `sample_ns` in 9 of 10 rows (with corrupt images: in half)", "more memory at the end", "the recording ended after")
+# `reasons_of` has these checks itself. The first one counts from the open to the close, and not only in the recording
+OWN = ("the driver lost no buffer", "it is `recording` to the stop", "the controls are back", "no USB reservation after the close",
+       "more memory at the end")
 
 
 @dataclass(frozen=True)
@@ -104,6 +118,12 @@ STEPS = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the l
 
 
 # ----- before the first open: sysfs only -----
+
+def both_files(results: Path) -> list[Path]:
+    """The results of the first app and of the second app of F5."""
+    stem = results.stem.removesuffix("-b")
+    return [results.with_name(f"{stem}{end}{results.suffix}") for end in ("", "-b")]
+
 
 def peer_of(results: Path, step: str) -> Path | None:
     """The results file of the other app of F5. F5B writes to `<name>-b.jsonl` beside the file of F5A."""
@@ -156,11 +176,12 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
     """(the cameras, the facts of the step). `Refused` when the step cannot start. It opens no node."""
     if step not in STEPS:
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
-    refuse_after_a_stop(results, TEST)
     peer, plan, trial = peer_of(results, step), PLANS[step[1:]], None
+    for path in both_files(results):  # a stop of one app also holds for each step of the other
+        refuse_after_a_stop(path, TEST, beside=f"{step[0]}5{'B' if step[2:] == 'A' else 'A'}" if path == peer else None)
     free_gb = free(results.parent) / GB
-    facts = dict(seconds=TRIAL_S, clock=True, free_gb=round(free_gb, 1))
-    out = {why.split(" is out")[0] for why in out_of_the_night(results).values()}
+    facts = dict(seconds=TRIAL_S, parts=1, clock=True, free_gb=round(free_gb, 1))
+    out = {why.split(" is out")[0] for path in both_files(results) for why in out_of_the_night(path).values()}
     labels = [label for label in plan.sizes if label not in out]
     if step[0] == "F":
         trial = trial_of(results, step)
@@ -173,8 +194,10 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
         labels = [label for label in labels if label in trial["cameras"]]
         facts |= dict(seconds=round(length_of(mb_s, free_gb)), clock=trial["clock"], mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if facts["seconds"] < LEAST_S:
+            facts["parts"] = 2
+        if facts["seconds"] * 2 < LEAST_S:
             raise Refused(f"step {step} writes {mb_s:.0f} MB/s, and {free_gb:.0f} GB are free: with {KEEP_GB:g} GB kept, that is only "
-                          f"{facts['seconds'] / 60:.0f} minutes. Ask the user")
+                          f"2 x {facts['seconds'] / 60:.0f} minutes. Ask the user")
         if trial["disk_mb_s"] < 2 * mb_s:
             raise Refused(f"the disk writes {trial['disk_mb_s']} MB/s, and step {step} needs 2 times {mb_s:.0f} MB/s")
     elif free_gb < KEEP_GB + 15:
@@ -336,23 +359,102 @@ def intervals(rows, fps: float) -> dict:
     return found
 
 
-def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: dict | None, missing=()) -> list[str]:
-    """Why the run is not reliable: the 7 points of the docstring. `facts`: of `check_camera`. `steps`: of `intervals`."""
+def losses(rows: dict, lost: dict) -> dict:
+    """{label: what the camera gave and what the app skipped}. `rows`: of each camera of one recording. `lost`: the images that the
+    driver lost in it, or None. The rate comes from the numbers and the arrival times of the images of the camera itself."""
+    found = {}
+    for label, own in rows.items():
+        own = [row for row in own if row.source_frame_number is not None]
+        seconds = (own[-1].arrival_ns - own[0].arrival_ns) / 1e9 if len(own) > 1 else 0.0
+        span = own[-1].source_frame_number - own[0].source_frame_number if own else 0
+        found[label] = dict(lost=lost[label], rate=round(span / seconds, 4) if seconds > 0 else None,
+                            seconds=seconds, not_in_a_row=span + 1 - len(own) if own else 0)
+    slowest = min((one["rate"] for one in found.values() if one["rate"] is not None), default=0.0)
+    for one in found.values():
+        explained = ((one["rate"] or 0.0) - slowest) * one.pop("seconds")
+        one["explained"] = round(explained, 1)
+        one["unexplained"] = round(one["not_in_a_row"] - (one["lost"] or 0) - explained, 1)
+    return found
+
+
+def image_faults(video: Path, rows, size: tuple[int, int], fps: float) -> dict:
+    """Read the images that are not marked as lost. Decode one for each second, and each one that is small for this camera, as a black
+    one is. Compare two images in a row when they have an equal number of bytes. `at`: the first rows with a fault."""
+    import cv2
+    import numpy
+
+    good = [(number, row) for number, row in enumerate(rows) if not row.missing]
+    found = dict(decoded=0, **dict.fromkeys(FAULTS, 0), at=[])
+    if not good:
+        return found
+    small = statistics.median(row.byte_size for _, row in good) / 2
+
+    def fault(name, number):
+        found[name] += 1
+        found["at"] += [[name, number]] if len(found["at"]) < 20 else []
+
+    with Path(video).open("rb") as file:
+        def data(row):
+            file.seek(row.byte_offset)
+            return file.read(row.byte_size)
+        before = None, None
+        for index, (number, row) in enumerate(good):
+            if before[0] == number - 1 and before[1].byte_size == row.byte_size and data(before[1]) == data(row):
+                fault("repeated", number)
+            before = number, row
+            if index % max(1, round(fps)) and row.byte_size >= small:
+                continue
+            found["decoded"] += 1
+            image = cv2.imdecode(numpy.frombuffer(data(row), numpy.uint8), cv2.IMREAD_COLOR)
+            if image is None or image.shape[1::-1] != size:
+                fault("broken", number)
+            elif int(image.max()) <= 2:  # as `is_black` of the night run
+                fault("black", number)
+    return found
+
+
+class HeatLimit:
+    """100 C for more than `limit_s` ends a recording. The time goes on until `COOL_S` in a row are below `COOL_C`: one lower value
+    between two hot ones does not start it again."""
+
+    def __init__(self, limit_s: float):
+        self.limit_s, self.hot_since, self.cool_since = limit_s, None, None
+
+    def over(self, now: float, celsius: float | None, near) -> bool:
+        """`near`: the other zones near their critical trip. A temperature that cannot be read counts as hot."""
+        if near or celsius is None or celsius >= FULL_HEAT_C:
+            self.cool_since = None
+            self.hot_since = now if self.hot_since is None else self.hot_since
+            return now - self.hot_since > self.limit_s
+        if celsius >= COOL_C:
+            self.cool_since = None
+        elif self.cool_since is None:
+            self.cool_since = now
+        elif now - self.cool_since >= COOL_S:
+            self.hot_since = None
+        return False
+
+
+def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: dict | None, missing=(), problems=()) -> list[str]:
+    """Why the run is not reliable: the points of the docstring. `facts`: of `check_camera` and `losses`, with `asked_fps`.
+    `steps`: of `intervals`. `problems`: of the recording, of its images and of the checks of the night run."""
     found = [f"{label} did not record" for label in missing]
     if ran_s < asked_s - 2:
         found.append(f"it recorded {ran_s:.0f} s of {asked_s:.0f} s")
     for label, one in facts.items():
-        lost, no_time = one["sequence_lost"], steps[label]["no_time"]
+        rate, no_time = one["rate"], steps[label]["no_time"]
         found += [f"{label}: {text}" for text, wrong in (
             (f"its states were {', '.join(one['states'])}", one["states"] != ["recording"]),
-            (f"the driver lost {lost} images", lost != 0), (f"{one['skipped']} images are missing between the rows", one["skipped"] != 0),
+            (f"the driver lost {one['lost']} images in the recording", one["lost"] != 0),
+            (f"the app skipped {one['unexplained']} images that its rate does not explain", one["unexplained"] > MOST_UNEXPLAINED),
+            (f"its rate was {rate} fps, not {one['asked_fps']:g}", rate is None or abs(rate / one["asked_fps"] - 1) > RATE_LIMIT),
             (f"{one['corrupt']} images are corrupt", one["corrupt"]),
             (f"{no_time} images have no time", no_time > NO_TIME_PER_CORRUPT * one["corrupt"]),
             ("its controls are not back", one["restore_ok"] is not True),
             ("a USB reservation stayed", one["usb_alt_left"] != 0)) if wrong]
     if memory is not None and memory["more_mb"] > MEMORY_LIMIT_MB:
         found.append(f"{memory['more_mb']:g} MB more memory at the end")
-    return found
+    return found + [text for text in problems if text not in found and not any(own in text for own in OWN)]
 
 
 def spread(values: list) -> list | None:
@@ -381,6 +483,16 @@ def keep_the_timing(folder: Path, kept: Path) -> list[str]:
     return names
 
 
+def sync_all(folder: Path) -> None:
+    """Put each file and each folder below `folder` on the disk."""
+    for path in [*Path(folder).rglob("*"), Path(folder), Path(folder).parent]:
+        handle = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
+
+
 def delete_recording(folder: Path, inside: Path, made: list[Path]) -> int:
     """Delete one folder: one that this run made, straight in the folder of the results, with no link in it. Gives its bytes. A
     folder that is not so raises `ValueError`, and nothing is deleted."""
@@ -405,10 +517,11 @@ class FastRun(NightRun):
     def __init__(self, app, system, cameras, files, part, *, facts, kept, peer=None, temperature=package_temperature,
                  zones=zones_near_a_trip, hot_s=FULL_HEAT_S, disk=disk_speed, **options):
         self.plan, self.trial, self.facts = PLANS[part[1:]], part[0] == "T", facts
-        super().__init__(app, system, cameras, files, part, **{**dict(seconds=facts["seconds"], blocks=2 if self.trial else 1), **options})
+        super().__init__(app, system, cameras, files, part, **{**dict(seconds=facts["seconds"], blocks=2), **options})
         self.fps, self.clock, self.kept, self.peer = self.plan.fps, facts["clock"], Path(kept), peer
         self.temperature, self.zones, self.hot_s, self.disk = temperature, zones, hot_s, disk
         self.wanted, self.made, self.first, self.disk_mb_s = [camera.label for camera in cameras], [], None, None
+        self.parts, self.number, self.takes = facts["parts"], 0, []  # `takes`: (seconds, reliable) of each checked recording
 
     def detect(self) -> None:
         super().detect()
@@ -475,13 +588,11 @@ class FastRun(NightRun):
     def _recording(self, part, number):
         if number == 1:
             self.disk_mb_s = self.disk(self.folder.parent) if self.trial else self.facts["disk_mb_s"]
-        else:  # a trial that lost images runs again with no clock data. In F5, only the long run then has none
+        else:
             self._check_or_note()
-            if self.first is None or not self.first["whole"] or not self.first["lost"]:
+            if not (self._second_trial() if self.trial else self._second_part()):
                 return
-            self.clock = False
-            if self.peer is not None:
-                return
+        self.number = number
         self.folder = self.folder.parent / f"{part}-{number}-{time.strftime('%Y%m%dT%H%M%S')}"
         self.folder.mkdir()
         self.made.append(self.folder)
@@ -489,17 +600,41 @@ class FastRun(NightRun):
             self._wait_for_the_peer()
         self._record(self._start_together())
 
+    def _second_trial(self) -> bool:
+        """A trial that lost images runs again with no clock data. In F5, only the long run then has none."""
+        if self.first is None or not self.first["whole"] or not self.first["lost"]:
+            return False
+        self.clock = False
+        return self.peer is None
+
+    def _second_part(self) -> bool:
+        if self.parts < 2:
+            return False
+        if self.folder.exists() or not self.first or not self.first["whole"]:
+            self.problems.append("part 2 did not start, because part 1 did not end well")
+            return False
+        return True
+
     # ----- F5: the two apps -----
 
+    def _peer_lines(self, since: str = "") -> list[dict]:
+        return [entry for entry in entries_of(self.peer) if entry["utc"] > since]
+
     def _wait_for_the_peer(self) -> None:
-        """F5B starts when F5A records."""
-        end = time.monotonic() + PEER_S
+        """F5B starts when F5A records, and it takes the length and the parts of F5A."""
+        limit_s = PEER_S if self.number == 1 else PEER_CHECK_S
+        end = time.monotonic() + limit_s
         while time.monotonic() < end:
-            last = next((entry for entry in reversed(entries_of(self.peer)) if entry.get("kind") in ("recording", "end", "refused")), None)
-            if last is not None and last["kind"] == "recording":
+            last = next((entry for entry in reversed(self._peer_lines(self.since if self.number > 1 else ""))
+                         if entry.get("kind") in ("recording", "end", "refused")), None)
+            if last is not None and last["kind"] == "recording" and last["number"] == self.number:
+                if not self.trial:
+                    self.seconds, self.parts = last["seconds"], last["parts"]
                 return
+            if last is not None and last["kind"] != "recording" and self.number > 1:  # at the first part, it is of an earlier run
+                raise StepEnds("the other app ended before its second part")
             time.sleep(1.0)
-        raise StepEnds(f"the other app did not record in {PEER_S:g} s")
+        raise StepEnds(f"the other app did not record in {limit_s:g} s")
 
     def _close(self) -> None:
         super()._close()
@@ -507,41 +642,60 @@ class FastRun(NightRun):
             self.files.record(part=self.part, kind="cameras closed")
 
     def _peer_wrote(self, *kinds) -> bool:
-        """The other app wrote one of these lines, or it ended, after this app began to record."""
-        return any(entry["kind"] in (*kinds, "end", "refused") for entry in entries_of(self.peer) if entry["utc"] > self.since)
+        """The other app wrote one of these lines after this app began to record."""
+        return any(entry["kind"] in kinds for entry in self._peer_lines(self.since))
 
-    def _peer_ended(self) -> bool:
-        """F5A goes on until F5B has its recording, or until it is clear that F5B does not run."""
+    def _peer_ends_this(self) -> str | None:
+        """Why this recording ends now: "" when the other app is done as planned."""
+        if self.part[1:] == "5B":  # it stops first, so F5A must not end before it
+            return "the other app ended first" if self._peer_wrote("recorded", "end", "refused") else None
         if self._peer_wrote("recorded"):
-            return True
-        silent = not any(entry["utc"] > self.since for entry in entries_of(self.peer))
-        return silent and time.time() - self.recording_since > PEER_S
+            return ""
+        if self._peer_wrote("end", "refused") or not self._peer_lines(self.since) and time.time() - self.recording_since > PEER_S:
+            return "the other app did not record"
+        return None
 
     def _wait_before_the_close(self) -> None:
         """F5B closes its camera when F5A has its recording too, and F5A closes its cameras after F5B."""
-        end = time.monotonic() + PEER_CLOSE_S
-        while not self._peer_wrote("recorded" if self.part[1:] == "5B" else "cameras closed"):
-            if time.monotonic() > end:
-                self.files.log(f"the other app is not done after {PEER_CLOSE_S:g} s: close the cameras now")
-                return
+        end, last = time.monotonic() + PEER_CLOSE_S, "recorded" if self.part[1:] == "5B" else "cameras closed"
+        while not self._peer_wrote(last, "end", "refused") and time.monotonic() < end:
             time.sleep(0.2)
+        if not self._peer_wrote(last):
+            self.problems.append(f"the other app wrote no line {last!r} after this recording")
+            self.files.log(self.problems[-1])
 
     # ----- the recording -----
+
+    def _lost(self, names, new_counts: bool = False) -> dict:
+        """{label: the images that the driver lost since the open}. A camera process sends its counts once per second. `new_counts`:
+        wait for the second new message of each camera, which has the counts of a later time than now."""
+        end, new, before = time.monotonic() + 4.0, Counter(), {label: self._diagnostics(label).get("frames") for label in names}
+        while time.monotonic() < end:
+            now = {label: self._diagnostics(label).get("frames") for label in names}
+            new.update(label for label in names if now[label] != before[label])
+            before = now
+            if all(now[label] is not None and new[label] >= (2 if new_counts else 0) for label in names):
+                break
+            time.sleep(0.02)
+        return {label: self._diagnostics(label).get("sequence_lost") for label in names}
 
     def _record(self, names) -> None:
         import psutil
 
-        beside = self.part[1:] == "5A"
+        beside, self.mark = self.part[1:] == "5A", len(self.problems)
+        most_s = self.seconds + 2 * PEER_S if beside else self.seconds
         self.files.log(f"record: start, {'until the other app ends' if beside else f'{self.seconds:g} s'}, with {', '.join(names)}")
+        lost = self._lost(names)
         response = self.app.record_start(self.folder)
         if response.status_code != 200:
             raise StepEnds(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
         self.since, self.recording_since = _utc(), time.time()
-        self.files.record(part=self.part, kind="recording", cameras=names, folder=self.folder.name)
+        self.files.record(part=self.part, kind="recording", cameras=names, folder=self.folder.name, number=self.number, parts=self.parts,
+                          seconds=self.seconds)
         began, states, warned, samples = time.monotonic(), {label: set() for label in names}, set(), []
-        cpu, heat, hot_since, ended_by, next_sample = [], [], None, None, 0.0
-        most_s = self.seconds + 2 * PEER_S if beside else self.seconds
+        cpu, heat, limit, ended_by, next_sample = [], [], HeatLimit(self.hot_s), None, 0.0
         psutil.cpu_percent(percpu=True)  # the first call gives no value
+        self.watch.pace(WATCH_S)
         try:
             while (now := time.monotonic() - began) < most_s:
                 for label in names:
@@ -556,12 +710,10 @@ class FastRun(NightRun):
                     ended_by = f"less than {KEEP_GB:g} GB are free"
                 heat.append(self.temperature())
                 near = [text for text in self.zones() if "x86_pkg_temp" not in text]
-                if near or heat[-1] is None or heat[-1] >= FULL_HEAT_C:
-                    hot_since = now if hot_since is None else hot_since
-                    if now - hot_since > self.hot_s:
-                        ended_by = f"it was hot for more than {self.hot_s:g} s: {', '.join([f'the processor at {heat[-1]} C', *near])}"
-                else:
-                    hot_since = None
+                if limit.over(now, heat[-1], near):
+                    ended_by = f"it was hot for more than {self.hot_s:g} s: {', '.join([f'the processor at {heat[-1]} C', *near])}"
+                done = self._peer_ends_this() if self.peer is not None else None
+                ended_by = ended_by or done
                 if now >= next_sample or ended_by:
                     next_sample = now + self.sample_s
                     cpu.append(psutil.cpu_percent(percpu=True))
@@ -569,20 +721,25 @@ class FastRun(NightRun):
                     self.files.log(self._state_line(now, names, cpu[-1], heat[-1], samples[-1][1]))
                 if ended_by:
                     self.problems.append(f"the recording ended after {now:.0f} s: {ended_by}")
-                    break
-                if beside and self._peer_ended():
+                if ended_by or done is not None:
                     break
                 time.sleep(min(self.tick_s, max(most_s - now, 0)))
+            else:
+                ended_by = "the other app did not end" if beside else None
+                self.problems += [f"the recording ended after {now:.0f} s: {ended_by}"] if beside else []
         finally:
             seconds = time.monotonic() - began
             self.files.log("record: stop")
             response = self.app.record_stop()
             self.files.log(f"record: the stop gave {response.status_code}")
+            self.watch.pace(self.watch.PERIOD_S)
         if response.status_code != 200:
             raise StepEnds(f"the record stop gave {response.status_code}: {self.files.named(response.text[:300])}")
         live = {label: self.app.status(self.by_label[label].camera_id) for label in names}
+        after = self._lost(names, new_counts=True)
         self.take = dict(names=names, states=states, warned=warned, samples=samples, seconds=seconds, answer=response.json()[0], live=live,
-                         cpu=cpu, heat=heat, start=self.start, asked=seconds if beside and not ended_by else self.seconds)
+                         cpu=cpu, heat=heat, start=self.start, asked=self.seconds, ended_by=ended_by,
+                         lost={label: None if None in (lost[label], after[label]) else after[label] - lost[label] for label in names})
         self.files.record(part=self.part, kind="recorded")
         if self.peer is not None:
             self._wait_before_the_close()
@@ -605,6 +762,12 @@ class FastRun(NightRun):
         if self.trial and self.first is not None and self.first["whole"]:
             self.files.record(part=self.part, kind="trial", **{key: self.first[key] for key in ("mb_s", "cameras", "lost")},
                               clock=self.clock, disk_mb_s=self.disk_mb_s)
+        if not self.trial:
+            minutes = f"{self.seconds / 60:.3g} min"
+            self.files.record(part=self.part, kind="long run", parts=len(self.takes), of=self.parts,
+                              reliable=len(self.takes) == self.parts and all(reliable for _, reliable in self.takes),
+                              text=f"{self.parts} x {minutes}, not continuous" if self.parts > 1 else f"{minutes}, in one recording",
+                              ran_s=[seconds for seconds, _ in self.takes])
 
     def _check_or_note(self) -> None:
         """An error of the checks is a problem, and no stop: each camera is closed and good. The recording then stays."""
@@ -614,6 +777,8 @@ class FastRun(NightRun):
         try:
             self.take = take
             self._check_the_take()
+        except KeyboardInterrupt:
+            raise EndedByPerson("a person ended the step in the checks of its files") from None
         except Exception as error:  # noqa: BLE001 - see above
             self.problems.append(self.files.named(f"the checks failed, so the recording stays: {type(error).__name__}: {error}"))
         finally:
@@ -625,17 +790,30 @@ class FastRun(NightRun):
         take, before = self.take, len(self.problems)
         facts = super()._check_the_take()
         files = take_files(self.folder)
-        steps = {label: intervals(sidecar_check.read(files[self.by_label[label].camera_id][1]).rows, self.fps) for label in facts}
+        rows = {label: sidecar_check.read(files[self.by_label[label].camera_id][1]).rows for label in facts}
+        steps = {label: intervals(own, self.fps) for label, own in rows.items()}
+        for label, one in losses(rows, take["lost"]).items():
+            config = self.configs[label]
+            images = image_faults(files[self.by_label[label].camera_id][0], rows[label],
+                                  (config.resolution.width, config.resolution.height), config.framerate)
+            facts[label] = dict(facts[label], **one, asked_fps=config.framerate, images=images)
+            self.problems += [f"{label}: {images[name]} images are {name}. The first rows with a fault: {images['at'][:5]}"
+                              for name in FAULTS if images[name]]
         memory = memory_change(take["samples"])
         reasons = reasons_of(facts, steps, take["asked"], take["seconds"], memory if self.step.memory else None,
-                             [label for label in self.wanted if label not in facts])
-        lost = sum(max(one["sequence_lost"] or 0, one["skipped"]) for one in facts.values())  # an image that the driver lost is in both
+                             [label for label in self.wanted if label not in facts], self.problems[self.mark:])
+        lost = sum((one["lost"] or 0) + (round(one["unexplained"]) if one["unexplained"] > MOST_UNEXPLAINED else 0)
+                   for one in facts.values())
         sizes = {label: files[self.by_label[label].camera_id][0].stat().st_size for label in facts}
         result = dict(mb_s=round(sum(sizes.values()) / MB / take["seconds"], 2), cameras=list(facts), lost=lost)
-        self.first = self.first or dict(result, whole=take["seconds"] >= take["asked"] - 2)  # else its heat or a fault ended it
+        whole = not take["ended_by"] and take["seconds"] >= take["asked"] - 2
+        self.first = self.first or dict(result, whole=whole)
+        self.takes.append((round(take["seconds"], 1), not reasons))
         clock = {label: clock_facts(self._place() / f"clock-{take['start']}-{label}.bin") for label in facts} if self.clock else None
         self.files.record(part=self.part, kind="fast take", folder=self.folder.name, reliable=not reasons, reasons=reasons, **result,
-                          seconds=round(take["seconds"], 1), intervals=steps, clock=clock, heat_c=spread(take["heat"]),
+                          seconds=round(take["seconds"], 1), number=self.number, parts=self.parts, intervals=steps,
+                          losses={label: {key: one[key] for key in ("lost", "rate", "not_in_a_row", "explained", "unexplained", "images")}
+                                  for label, one in facts.items()}, clock=clock, heat_c=spread(take["heat"]),
                           cpu=spread([statistics.mean(cores) for cores in take["cpu"]]), core=spread([max(cores) for cores in take["cpu"]]),
                           image_kb={label: round(sizes[label] / 1000 / one["rows"], 1) for label, one in facts.items() if one["rows"]})
         unexpected = [text for text in self.problems[before:] if not any(known in text for known in RESULTS)]
@@ -643,6 +821,7 @@ class FastRun(NightRun):
             self.files.log(f"the recording {self.folder.name} stays, because of: {'; '.join(unexpected)}")
             return
         names = keep_the_timing(self.folder, self._place())
+        sync_all(self._place())  # also the clock data, which is there only
         self.files.log(f"the copies of {len(names)} files are equal; delete the recording {self.folder.name}")
         size = delete_recording(self.folder, self.files.results.parent, self.made)
         self.files.record(part=self.part, kind="deleted", folder=self.folder.name, gb=round(size / GB, 2), kept=names)
@@ -662,25 +841,31 @@ def run_step(app, system, found: HubSet, facts: dict, files, step: str, **option
 def markdown(results: Path) -> str:
     entries = [entry for path in (Path(results), Path(results).with_name(f"{Path(results).stem}-b{Path(results).suffix}"))
                for entry in entries_of(path)]
-    out = ["| Step | Camera | Rows | Lost by the driver | Missing between rows | Corrupt | No time | Rate | Stamp ms: middle, most | Long | KB |",
-           "|" + "---|" * 11]
+    out = ["| Step | Camera | Rows | Lost by the driver | Skipped: all, not explained | Corrupt | "
+           "Black, broken, repeated | No time | Rate | Stamp ms: middle, most | Long | KB |",
+           "|" + "---|" * 12]
     takes = {entry["folder"]: entry["cameras"] for entry in entries if entry.get("kind") == "take"}
     for entry in entries:
         if entry.get("kind") == "fast take":
             for label, one in takes[entry["folder"]].items():
                 steps = entry["intervals"][label]
-                stamp = steps["stamp"] or {}
+                stamp, own = steps["stamp"] or {}, entry["losses"][label]
                 out.append("| " + " | ".join(map(str, (
-                    entry["part"], label, one["rows"], one["sequence_lost"], one["skipped"], one["corrupt"], steps["no_time"],
-                    stamp.get("fps"), f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
+                    entry["part"], label, one["rows"], own["lost"], f"{own['not_in_a_row']}, {own['unexplained']}", one["corrupt"],
+                    ", ".join(str(own["images"][name]) for name in FAULTS), steps["no_time"], own["rate"],
+                    f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
                     entry["image_kb"].get(label)))) + " |")
     out.append("")
     for entry in entries:
         kind, part = entry.get("kind"), entry.get("part")
         if kind == "fast take":
-            out.append(f"- {part}: {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE: ' + '; '.join(entry['reasons'])}. "
+            of = f" part {entry['number']} of {entry['parts']}" if entry["parts"] > 1 else ""
+            out.append(f"- {part}{of}: {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE: ' + '; '.join(entry['reasons'])}. "
                        f"{entry['seconds']:.0f} s, {entry['mb_s']} MB/s; [least, mean, most] heat {entry['heat_c']} C, CPU {entry['cpu']} %, "
                        f"busiest core {entry['core']} %")
+        elif kind == "long run":
+            out.append(f"- {part}, the long run: {entry['text']}. {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE'}. "
+                       f"{entry['parts']} of {entry['of']} recordings, of {entry['ran_s']} s")
         elif kind == "left out":
             out.append(f"- {part}, not started: {entry['cameras']}; left out: {entry.get('for_good')}")
         elif kind in ("stopped", "refused", "ended by a person"):
