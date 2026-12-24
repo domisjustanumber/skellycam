@@ -9,6 +9,9 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 | F4 | as F3 | 120 |
 | F5A and F5B | the two AR0234 and the OV9281 at 1280x720 and 120, and beside them the Global Shutter at 1280x720 and 200 | 120, 200 |
 
+- **The places** (laptop port: camera): 1: OV9281, 2: AR0234 DCXIN, 3: Global Shutter, 4: AR0234 DECXIN. The DCXIN drops off port 1,
+  probably because of the USB 3 link there. The OV9281 is a USB 2 camera and does not use the USB 3 wires. The cause is not proven, so
+  a fault of the OV9281 can come from the port.
 - **F5 has two apps.** One group has one rate (`group_rate_problem` refuses another request), and one manager takes no second
   group. So two test processes run at the same time, each with its own app, group and recording. The Global Shutter starts last
   and stops first: while it streams at 200 fps, the USB controller refuses each change of the bandwidth of another camera. A camera
@@ -68,8 +71,8 @@ from skellycam.tests.take_recorder import sidecar_check
 TEST = "T-UNX-221"
 GLOBAL, OV = "Global-Shutter", "OV9281"
 # label -> (USB id, name in sysfs or None, port, speed)
-PLACES = {GLOBAL: ("32e4:5234", None, "2-1", 5000), MAIN: ("1bcf:2d50", "DCXIN Camera", "2-2", 5000),
-          SECOND: ("1bcf:2d50", "DECXIN Camera", "2-4", 5000), OV: ("1bcf:2cd1", None, "1-3", 480)}
+PLACES = {GLOBAL: ("32e4:5234", None, "2-3", 5000), MAIN: ("1bcf:2d50", "DCXIN Camera", "2-2", 5000),
+          SECOND: ("1bcf:2d50", "DECXIN Camera", "2-4", 5000), OV: ("1bcf:2cd1", None, "1-1", 480)}
 LEAVE_OUT = (SECOND, MAIN, GLOBAL)
 HD, FULL = (1280, 720), (1920, 1080)
 ALL_HD, ALL_FULL = dict.fromkeys(PLACES, HD), {**dict.fromkeys(PLACES, FULL), OV: HD}

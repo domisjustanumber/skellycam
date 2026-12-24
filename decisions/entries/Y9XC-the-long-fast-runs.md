@@ -14,11 +14,17 @@
 4. A trial of 60 s gives the cameras, the length and the use of the clock data of its long run.
 5. The clock data (each PTS and each pair of the clock model) comes from the camera process of the test, with no change of the
    product. When a trial loses images with it, the long run has none.
-6. The runs have no preview consumer, as the 30 minutes of T-UNX-170 (N4). So they say nothing about the cost of a preview.
+6. The places: the OV9281 in laptop port 1, the AR0234 DCXIN in port 2, the Global Shutter in port 3 and the AR0234 DECXIN in
+   port 4. The check before a step refuses each other place.
+7. The runs have no preview consumer, as the 30 minutes of T-UNX-170 (N4). So they say nothing about the cost of a preview.
 
 ## Reason
 
 - The recordings of the night ran at 30 fps. The product gives 60 fps and more, and no long run through its recorder shows it.
+- The AR0234 DCXIN dropped off laptop port 1 again (2026-12-24, 3 times in 9 s, with no hub and no stream). The likely cause is the
+  USB 3 link between this camera and that port. The OV9281 is a USB 2 camera and does not use the USB 3 wires, so it goes there.
+- The cause is not proven [NV]. Power or contact in the port would also harm a USB 2 camera. Thus a fault of the OV9281 in these runs
+  can come from the port.
 - Two groups in one app would need a change of the group manager. Two apps test the same cameras, bus, processor and disk.
 
 ## Evidence

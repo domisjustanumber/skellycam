@@ -88,7 +88,7 @@ def one_step(monkeypatch, files, step):
 
 # ----- T-UNX-222: what a step opens, and when it does not start -----
 
-PORTS = {"2-1": GLOBAL_SHUTTER, "2-2": DCXIN, "2-4": AR0234, "1-3": OV9281, "1-5": C922}
+PORTS = {"2-3": GLOBAL_SHUTTER, "2-2": DCXIN, "2-4": AR0234, "1-1": OV9281, "1-5": C922}
 
 
 class FastHub(CorruptHub):
@@ -152,18 +152,19 @@ def trial(step="T1", **changes):
 
 def test_t_unx_222_the_cameras_of_each_step(tmp_path):
     found, facts = checked(tmp_path, "T1")
-    assert found.allowed == {"2-1": "32e4:5234", "2-2": "1bcf:2d50", "2-4": "1bcf:2d50", "1-3": "1bcf:2cd1"}
+    assert found.allowed == {"2-3": "32e4:5234", "2-2": "1bcf:2d50", "2-4": "1bcf:2d50", "1-1": "1bcf:2cd1"}
     assert set(found.neighbours) == {"1-5"} and facts["seconds"] == 60 and facts["left_out"] == []
     write(tmp_path / "r.jsonl", trial(), trial("T2", cameras=[GLOBAL, MAIN], clock=False))
     assert checked(tmp_path, "F1")[1]["seconds"] == 1800
     found, facts = checked(tmp_path, "F2")
     assert [camera.label for camera in found.cameras] == [GLOBAL, MAIN] and facts["clock"] is False
-    assert set(found.neighbours) == {"2-4", "1-3", "1-5"} and facts["left_out"] == [SECOND, OV]
+    assert set(found.neighbours) == {"2-4", "1-1", "1-5"} and facts["left_out"] == [SECOND, OV]
 
 
 @pytest.mark.parametrize("change, text", [
-    ({"2-1": None}, "Global-Shutter is not at 2-1. Found there: no camera"), ({"2-2": AR0234, "2-4": DCXIN}, "main-AR0234 is not at 2-2"),
-    ({"2-1": KIYO}, "Global-Shutter is not at 2-1. Found there: Razer Kiyo Pro"), ({"1-3": C922, "1-5": OV9281}, "OV9281 is not at 1-3")])
+    ({"2-3": None}, "Global-Shutter is not at 2-3. Found there: no camera"), ({"2-2": AR0234, "2-4": DCXIN}, "main-AR0234 is not at 2-2"),
+    ({"2-3": KIYO}, "Global-Shutter is not at 2-3. Found there: Razer Kiyo Pro"), ({"1-1": C922, "1-5": OV9281}, "OV9281 is not at 1-1"),
+    ({"1-1": None, "1-3": OV9281}, "OV9281 is not at 1-1. Found there: no camera")])
 def test_t_unx_222_another_place_is_refused(tmp_path, change, text):
     ports = {port: model for port, model in {**PORTS, **change}.items() if model is not None}
     with pytest.raises(Refused) as reason:
@@ -202,11 +203,11 @@ def test_t_unx_222_when_a_step_does_not_start(monkeypatch, tmp_path):
 
 def test_t_unx_222_the_two_apps_of_f5(tmp_path):
     hub = FastHub()
-    for port in ("2-2", "1-3"):  # the other app streams already
+    for port in ("2-2", "1-1"):  # the other app streams already
         hub.files[hub.alt_path(next(camera for camera in hub.cameras if camera.port == port))] = "8"
     found, _ = checked(tmp_path, "T5B", hub, name="r-b.jsonl")
-    assert set(found.allowed) == {"2-1"} and set(found.neighbours) == {"1-5"}
-    assert set(checked(tmp_path, "T5A")[0].allowed) == {"2-2", "2-4", "1-3"}
+    assert set(found.allowed) == {"2-3"} and set(found.neighbours) == {"1-5"}
+    assert set(checked(tmp_path, "T5A")[0].allowed) == {"2-2", "2-4", "1-1"}
     with pytest.raises(Refused, match="<name>-b.jsonl"):
         checked(tmp_path, "T5B")
     write(tmp_path / "r.jsonl", trial("T5A", mb_s=40.0, cameras=[MAIN, SECOND, OV]))
@@ -502,7 +503,7 @@ def test_t_unx_224_f5b_starts_when_f5a_records(monkeypatch, tmp_path):
     assert problems == ["step T5B ended: the other app did not record in 1.5 s"] and factory.rates == [], (problems, factory.rates)
     write(tmp_path / "r.jsonl", dict(part="T5A", kind="recording"))
     _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name="r-b.jsonl")
-    assert factory.rates == [("2-1", 200.0)] and kinds(lines, "fast take")[-1]["cameras"] == [GLOBAL]
+    assert factory.rates == [("2-3", 200.0)] and kinds(lines, "fast take")[-1]["cameras"] == [GLOBAL]
 
 
 @pytest.mark.capture_timing
