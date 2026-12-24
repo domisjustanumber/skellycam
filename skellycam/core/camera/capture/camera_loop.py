@@ -52,6 +52,7 @@ from skellycam.core.camera.capture.source import (
     BOUNDED_CALL_LIMIT_S,
     CONTROL_NAMES,
     HASH_COUNT,
+    OPEN_DEVICES,
     CapturedFrame,
     CaptureFailure,
     CaptureRequest,
@@ -377,7 +378,8 @@ class CameraLoop:
         self._check_deadline_of_start(deadline)  # certify.md 9.3.2 rule 4: no open after a stop that came in the start
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
-                                                 capture_fourcc=config.capture_fourcc))
+                                                 capture_fourcc=config.capture_fourcc,
+                                                 device=OPEN_DEVICES.get(self.camera_id)))
         # The first read takes the kept "before" of a reopen (windows-capture.md 11.5.3 item 6). It comes before each
         # check that can end this start, so that the close restores focus and gain
         self.stage = "set controls"

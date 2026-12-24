@@ -29,7 +29,7 @@ from skellycam.core.camera.capture import restore_store as restore_files
 from skellycam.core.camera.capture.camera_checks import mark_devices, markable
 from skellycam.core.camera.capture.exposure_search import longest_exposure
 from skellycam.core.camera.capture.failure_codes import blocks, memory_failure
-from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
+from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest, OpenDevice
 from skellycam.core.camera.config.camera_config import CameraConfigs
 from skellycam.core.camera_group.camera_group import CLOSING, REQUEST_RUNS, CameraGroup, RequestRefused, failure_keys, same_config
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
@@ -78,6 +78,7 @@ class CameraGroupManager:
     # camera of a running group clears its entry
     closed_failures: dict = field(default_factory=dict)
     restore_records: dict = field(default_factory=dict)  # unix-capture.md 4.7 [NYT6]: from a group to the next
+    restore_owners: dict = field(default_factory=dict)  # 4.7 [4T9Q]: camera_id -> the identity text of its last start
     # unix-capture.md 4.7.1 [HQE5]: the folder of the restore files. None (certify, the tests): no file is read or written.
     restore_store: object = None
     camera_groups: dict[CameraGroupIdString, CameraGroup] = field(default_factory=dict)
@@ -141,6 +142,7 @@ class CameraGroupManager:
     def _restore_identities(self, camera_ids) -> dict:
         """4.7.1: the identity of the restore file of each camera; a camera with no record in memory takes the entry
         of its file. For a new group and for a camera that joins a running group (windows-capture.md 11.3)."""
+        self._drop_foreign_records(camera_ids)
         if self.restore_store is None:
             return {}
         salt = restore_files.salt_of(self.restore_store)  # the main process only: a camera process gets its key
@@ -150,6 +152,36 @@ class CameraGroupManager:
         self.restore_records.update(restore_files.read_entries(self.restore_store, missing, self.detected_cameras,
                                                                identities))
         return identities
+
+    def _drop_foreign_records(self, camera_ids) -> set:
+        """4.7 [4T9Q]: a `camera_id` can be another device than at its last start, for example an equal camera on another
+        port. The record in memory is then not of this device. Return the cameras whose device changed."""
+        changed = set()
+        for camera_id in camera_ids:
+            text = restore_files.identity_input(self.detected_cameras.get(camera_id))
+            if text is None:  # no row, or a detection with no such text: the open compares it (4.3.2 step 1)
+                continue
+            if self.restore_owners.get(camera_id) != text:
+                changed.add(camera_id)
+                self.restore_records.pop(camera_id, None)
+                self.restore_owners[camera_id] = text
+        return changed
+
+    def _open_device(self, camera_id: CameraIdString) -> OpenDevice:
+        """The device of the row; with no row, the owner of the record."""
+        text = restore_files.identity_input(self.detected_cameras.get(camera_id))
+        return OpenDevice(restore_text=text or self.restore_owners.get(camera_id))
+
+    def _prepare_starts(self, cameras, camera_configs: CameraConfigs, retry) -> None:
+        """Before an apply to a running group: the restore record, the key of its file and the `OpenDevice` of each camera
+        that this request can start. A camera with no row keeps what its last start had."""
+        starts = [camera_id for camera_id, config in camera_configs.items() if config.use_this_camera
+                  and (camera_id in retry or camera_id not in cameras.orchestrator.camera_statuses)]
+        listed = [camera_id for camera_id in starts if camera_id in self.detected_cameras]
+        old = set(cameras.orchestrator.camera_statuses) | set(cameras.removed_statuses)
+        cameras.foreign_records |= self._drop_foreign_records(listed) & old
+        cameras.restore_identities.update(self._restore_identities(listed))
+        cameras.open_devices.update({camera_id: self._open_device(camera_id) for camera_id in listed})
 
     async def _create_and_start(self, camera_configs: CameraConfigs, extra_spares: int = 0) -> tuple:
         identities = self._restore_identities(list(camera_configs))
@@ -162,6 +194,7 @@ class CameraGroupManager:
             restore_records=self.restore_records,
             restore_store=self.restore_store,
             restore_identities=identities,
+            open_devices={camera_id: self._open_device(camera_id) for camera_id in camera_configs},
             closed_failures=self.closed_failures,  # the group writes its failed cameras here at its close (11.3)
             extra_spares=extra_spares,
         )
@@ -278,9 +311,7 @@ class CameraGroupManager:
         if camera_group is None:
             camera_group, failures, carried = await self._create_with_carry(camera_configs, retry, carry, flags)
         else:
-            new = [camera_id for camera_id, config in camera_configs.items() if config.use_this_camera  # 11.3
-                   and camera_id not in camera_group.configs and camera_id not in camera_group.cameras.removed_statuses]
-            camera_group.cameras.restore_identities.update(self._restore_identities(new))
+            self._prepare_starts(camera_group.cameras, camera_configs, retry)
             failures, change_warnings = await camera_group.apply(camera_configs, retry)
             warnings += change_warnings
         # [Z7F3]: a failed camera that the request left alone is in the answer, but it is no failure of this request

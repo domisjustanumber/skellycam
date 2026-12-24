@@ -1737,6 +1737,12 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   of its own (the Media Foundation source after an error of `OnReadSample`, the fake after its removal)
   restores too, unless the code of that error is a wedge code (for example `device-removed`); a
   `stream-error` or a `usb-bandwidth` error restores.
+- **A record belongs to one device** [4T9Q], not to a `camera_id`: on Linux, two equal cameras can have one `camera_id`, one
+  after the other. The main process keeps the identity text (4.7.1) of the last start with the record. When the row of the
+  last detection has another text at a create, a retry or a select, the record in memory is dropped, and the new start gets the
+  key of the file of its own device. Linux has no notice of a replug, so a row can be old. The open therefore compares the
+  text of the row with the device that it finds. When they are not equal, that camera process reads and writes no record,
+  in memory or on disk, and it still restores what it changes itself. With no row and no earlier start, nothing is compared.
 - The "before" values survive the camera process [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
   The source keeps the shared record `controls_before` of `CameraStatus` (a JSON array that the main
   process makes with the status). For each control that this app changed, it holds the name, the
@@ -2703,6 +2709,7 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-200 | fake sysfs: one port chain on both halves, with and without `peer` links; `speed` of the root hub from `1.5` to `20000`, also as `480.0`. | Two IDs, and the links change nothing. `usb3` from 5000. |
 | T-UNX-201 | fake sysfs: no `speed` of the root hub, or no number; a bus that is not that of the root hub; a longer name; no root hub. | The text with the name of the interface folder and the model; one log line for the camera with the reason. |
 | T-UNX-202 | fake sysfs. (1) Two equal cameras are plugged in again in the other order, and a group starts with no new detection. (2) The scan, the scan with no open and `find`. (3) A camera that is not on USB. (4) A row that stays from the last detection. | (1) Each camera gets the record of its own port. (2) One port text, no node opened by the last two, and the text is not in the row that is sent. (3) No port text and no restore key. (4) It has the port text of this scan. |
+| T-UNX-203 | fake sysfs, no camera (`test_v4l2_record_owner.py`, with T-UNX-234 and 235). A restore record in memory, then the same camera, an equal camera on another port with the same `camera_id`, or no row; at a create, a retry and a select in a running group. An open that finds another device than the row. A camera process that disowns its record. | Only the device that left the record gets it. The start has the key of the file of its own device. The disowned record is not used, not written and not removed from the disk. A running camera is not touched. |
 | T-UNX-204 | fake, virtual clock: the warning `corrupt_images` of [req 1.5] after an open with a hub depth of 0, `None`, 1 and 2 [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md). | 0 and `None`: the text of before, with no key `behind_hub`. 1 and 2: the text about the hub, with `behind_hub` true. The log has the same text one time. |
 | T-UNX-205 | fake, virtual clock: a camera behind a hub, then a new open on a port of the computer. | Each warning has the text of its open. The place is read one time at each open, and no time while the loop runs. |
 | T-UNX-206 | fake: the open of a source whose `corrupt_images` is `None`. | No read of the place. |

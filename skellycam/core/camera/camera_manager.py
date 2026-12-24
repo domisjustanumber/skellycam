@@ -66,6 +66,10 @@ class CameraManager:
     # unix-capture.md 4.7.1 [HQE5]: the folder of the restore files (None: no file) and the key and USB IDs of each camera
     restore_store: object = None
     restore_identities: dict = field(default_factory=dict)
+    # 4.7 [4T9Q]: the cameras whose device is another one than that of the record in their status; the next start of
+    # each takes the record of `restore_records`, or none
+    foreign_records: set = field(default_factory=set)
+    open_devices: dict = field(default_factory=dict)  # camera_id -> the `OpenDevice` of its next start
     # host-api.md 6: the old workers that a restart could not end; the close checks them
     lost_workers: list[CameraWorker] = field(default_factory=list)
 
@@ -84,6 +88,7 @@ class CameraManager:
         restore_records: dict | None = None,
         restore_store=None,
         restore_identities: dict | None = None,
+        open_devices: dict | None = None,
         closed_failures: dict | None = None,
         extra_spares: int = 0,
     ) -> "CameraManager":
@@ -101,6 +106,7 @@ class CameraManager:
         manager = cls(ipc=ipc, camera_workers={}, orchestrator=orchestrator, worker_registry=worker_registry,
                       source_factory=source_factory, restore_records=restore_records,
                       restore_store=restore_store, restore_identities=dict(restore_identities or {}),
+                      open_devices=dict(open_devices or {}),
                       spare_statuses=[CameraStatus() for _ in range(SPARE_PLACES + extra_spares)],
                       closed_failures={} if closed_failures is None else closed_failures)
         for camera_id, camera_config in camera_configs.items():
@@ -127,6 +133,7 @@ class CameraManager:
             source_factory=self.source_factory,
             restore_store=self.restore_store,
             restore_identity=self.restore_identities.get(camera_id),
+            open_device=self.open_devices.get(camera_id),
         )
         orchestrator.camera_statuses[camera_id].owner = worker.worker  # the status tells a slow lock from a dead one
         return worker
@@ -166,6 +173,9 @@ class CameraManager:
             status.set_state("failed")
             return
         status.reset_for_start()
+        if camera_id in self.foreign_records:  # after the join above: the old process writes the record no more
+            self.foreign_records.discard(camera_id)
+            status.set_restore_record(self.restore_records.get(camera_id, {}))
         self.camera_workers[camera_id] = self._create_worker(camera_id, config)
         self.camera_workers[camera_id].start()
 
