@@ -68,9 +68,10 @@ def served(monkeypatch):
             if ns.hang is not None and what == f"QUERYCAP of video{ns.hang}":
                 raise CaptureFailure("detection", "the detection process did not answer", code="hung")
             return function()
-        return "ok", detect.scan(ns.system, args[0], call, args[2])
+        return "ok", detect.scan(ns.system, args[0], call, *args[2:])
 
     monkeypatch.setattr(detect, "capture_bounded", types.SimpleNamespace(in_child=in_child, call=bounded.call))
+    # without the memory of equal cameras (T-UNX-238), so that the ID changes each time that the equal camera comes or goes
     monkeypatch.setattr(ns.router, "detect_available_cameras", lambda *, known, hold, modes=True, **_:
                         detect.detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold)))
     return ns

@@ -103,7 +103,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
 | [56DX](entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) | Corrupt buffers do not feed the camera clock model of V4L2; a pair more than 40 ms late is not used | `skellycam.core.camera.capture` | proposed |
 | [A3FW](entries/A3FW-no-change-of-the-open-order-for-a-killed-camera-process.md) | Q87, Q90: no change of the open order: a killed process already releases the video first (T-UNX-183, T-UNX-184); no second check of the controls | `skellycam.core.camera.capture` | proposed |
-| [4T9Q](entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) | A Linux camera with no serial is known by its USB port with no bus number and its model; the restore key and the hold follow the detection (Q88) | `skellycam.core.camera.capture` | proposed |
+| [4T9Q](entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) | A Linux camera is known by its serial, else its model, else its USB port with no bus number; a memory of equal cameras; restore key and hold follow (Q88, Q98) | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

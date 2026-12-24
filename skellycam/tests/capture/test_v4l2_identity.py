@@ -35,9 +35,7 @@ class Tree(FakeV4L2System):
             self.links[f"/sys/class/video4linux/video{number}/device"] = device
         self.files.update({f"{usb_dir}/idVendor": camera.vendor, f"{usb_dir}/idProduct": camera.product,
                            f"{usb_dir}/devnum": devnum})
-        self.files.pop(f"{usb_dir}/serial", None)
-        if camera.serial is not None:
-            self.files[f"{usb_dir}/serial"] = camera.serial
+        self.add_texts(camera, usb_dir)
         parts = device.split("/")
         root = next((n for n, part in enumerate(parts) if part.startswith("usb")), None)
         if root is not None and self.speeds.get(parts[root], "480") is not None:

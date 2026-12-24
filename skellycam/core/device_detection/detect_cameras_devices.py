@@ -48,12 +48,14 @@ class CameraDeviceInfo(BaseModel):
     virtual: bool = False  # ADR-PDD3 W5: detection shows a virtual camera; a request cannot select it
     modes_read: bool = False  # the native mode list was read: [] then means no mode at the floor (7.5)
     needs_detect: bool = False  # windows-capture.md 7.6 items 13, 14: a rescan did not read its modes
+    # unix-capture.md 4.3.1 step 9: the `camera_id` that this device had in the detection before, when it is another one now
+    previous_camera_id: str | None = None
     hung: bool = False  # 7.6 item 16: its mode read hung in this server process; no rescan or Detect reads it
     usb_link: str = "unknown"  # "USB 3", "USB 2", "USB 1" or "unknown"
     usb_controller: UsbController | None = None  # Windows only; None: not known
     # unix-capture.md 4.2 item 8: the native backend, the identity source, and the result of certify for the model
     backend: str | None = None  # "v4l2", "avfoundation", "media-foundation"; None for the OpenCV detection
-    id_source: str | None = None  # "serial", "id-path", "unique-id", "mf-link"
+    id_source: str | None = None  # "serial", "model", "id-path", "unique-id", "mf-link"
     has_serial: bool | None = None
     evidence: str = "unknown"  # "verified", "known-bad", "unknown" (certify.md 11.2)
     checked: bool = False  # a row of the record of checked models for the model on this OS key (certify.md 2.5)
@@ -115,7 +117,8 @@ def _add_usb_links(cameras: list[CameraDeviceInfo]) -> list[CameraDeviceInfo]:
 
 def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virtual:bool=True,
                              modes: bool = True, known: dict | None = None,
-                             hold: frozenset | set = frozenset()) -> list[CameraDeviceInfo]:
+                             hold: frozenset | set = frozenset(), shared=frozenset(),
+                             pins: dict | None = None) -> list[CameraDeviceInfo]:
     """
     Detects available cameras using the cv2_enumerate_cameras package.
     Returns a list of CameraInfo objects for each detected camera.
@@ -125,7 +128,7 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
     `modes` False no USB link is looked up either: the caller (the check after a failed start) uses the links of the
     detection before. `known` (the last detection result, by `camera_id`): on Windows, a camera of it whose modes were
     read is not activated again; its modes come from it (windows-capture.md 7.6 item 6, Q1060). A camera of `hold` is
-    not activated (7.6 item 13).
+    not activated (7.6 item 13). `shared` and `pins`: only for the native detection of Linux (unix-capture.md A-2).
     """
     if platform.system() == "Windows":
         # Windows only, and it can load comtypes (U18): import it only here.
@@ -142,7 +145,7 @@ def detect_available_cameras(backend_id: CameraBackendInt|None=None, filter_virt
             # unix-capture.md 4.3.1 and 4.9 (the first build): the native detection. With `modes` False it opens no
             # node. A camera of `hold` is not opened.
             from skellycam.core.camera.capture.v4l2.detect import detect_v4l2_cameras
-            cameras = detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold))
+            cameras = detect_v4l2_cameras(modes=modes, known=known, hold=frozenset(hold), shared=shared, pins=pins)
             return _add_usb_links(cameras) if modes else cameras
     if backend_id is None:
         backend = determine_opencv_camera_backend()

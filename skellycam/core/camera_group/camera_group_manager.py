@@ -35,6 +35,7 @@ from skellycam.core.camera_group.camera_group import CLOSING, REQUEST_RUNS, Came
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
 from skellycam.core.camera_group.camera_status import FAILED_STATES, NO_CHANGE_STATES, SEARCHABLE_STATES
 from skellycam.core.camera import identity
+from skellycam.core.camera.identity_memory import IdentityMemory, default_folder
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo, detect_available_cameras
 from skellycam.core.ipc.pubsub.pubsub_manager import TopicTypes
 from skellycam.core.ipc.process_management.worker_registry import WorkerRegistry
@@ -93,6 +94,8 @@ class CameraGroupManager:
     released_camera_ids: set = field(default_factory=set)  # 7.6 item 18: a hung camera that was unplugged; still held
     # unix-capture.md 4.3.1 step 9: camera_id -> the `usb_unit` of its last row or of its hang, for the hold
     usb_units: dict = field(default_factory=dict)
+    # unix-capture.md A-2: only the server of the app gives it a folder
+    identity_memory: IdentityMemory = field(default_factory=IdentityMemory)
     opening_camera_ids: set = field(default_factory=set)  # 7.6 item 17 [31CX 6]: the cameras that an apply opens now
     # certify.md 2.5.1 [U Q1603, Q1615]: the gate of an unchecked model. A host sets it only when its screen shows the
     # pop-up; the certify session child keeps False
@@ -170,18 +173,20 @@ class CameraGroupManager:
     def _open_device(self, camera_id: CameraIdString) -> OpenDevice:
         """The device of the row; with no row, the owner of the record."""
         text = restore_files.identity_input(self.detected_cameras.get(camera_id))
-        return OpenDevice(restore_text=text or self.restore_owners.get(camera_id))
+        unit = _usb_unit(self.detected_cameras.get(camera_id)) or self.usb_units.get(camera_id)
+        return OpenDevice(restore_text=text or self.restore_owners.get(camera_id), usb_unit=unit,
+                          shared=self.identity_memory.shared())
 
     def _prepare_starts(self, cameras, camera_configs: CameraConfigs, retry) -> None:
         """Before an apply to a running group: the restore record, the key of its file and the `OpenDevice` of each camera
-        that this request can start. A camera with no row keeps what its last start had."""
+        that this request can start. A camera with no row keeps the record and the key of its last start."""
         starts = [camera_id for camera_id, config in camera_configs.items() if config.use_this_camera
                   and (camera_id in retry or camera_id not in cameras.orchestrator.camera_statuses)]
         listed = [camera_id for camera_id in starts if camera_id in self.detected_cameras]
         old = set(cameras.orchestrator.camera_statuses) | set(cameras.removed_statuses)
         cameras.foreign_records |= self._drop_foreign_records(listed) & old
         cameras.restore_identities.update(self._restore_identities(listed))
-        cameras.open_devices.update({camera_id: self._open_device(camera_id) for camera_id in listed})
+        cameras.open_devices.update({camera_id: self._open_device(camera_id) for camera_id in starts})
 
     async def _create_and_start(self, camera_configs: CameraConfigs, extra_spares: int = 0) -> tuple:
         identities = self._restore_identities(list(camera_configs))
@@ -326,8 +331,9 @@ class CameraGroupManager:
             # One explanation of the failed start, where it adds a cause to the reasons (port from sfn26)
             # Review item 4: the device list only (no camera is activated); the links of the detection before
             links = {camera_id: getattr(device, "usb_link", "unknown") for camera_id, device in self.detected_cameras.items()}
+            options = self.identity_options()
             text = await asyncio.to_thread(describe_start_failure, new, camera_configs, started,
-                                           lambda: detect_available_cameras(modes=False), links)
+                                           lambda: detect_available_cameras(modes=False, **options), links)
             if text:
                 item = dict(kind="start_failure", camera_ids=sorted(new), text=text)
                 warnings.append(item)
@@ -437,7 +443,7 @@ class CameraGroupManager:
         the event loop."""
         devices = list(self.detected_cameras.values())
         try:
-            devices += detect_available_cameras(modes=False)
+            devices += detect_available_cameras(modes=False, **self.identity_options())
         except Exception as error:  # the stored detection still names the cameras
             logger.error(f"The device list for the held cameras failed: {error!r}")
         devices = [device for device in devices if not device.virtual]
@@ -710,7 +716,8 @@ class CameraGroupManager:
             if not hold_all:
                 known = {camera_id: camera for camera_id, camera in self.detected_cameras.items()
                          if camera_id in hold - self.hung_camera_ids} or None
-            work = asyncio.ensure_future(asyncio.to_thread(detect, known=known, hold=hold, **options))
+            work = asyncio.ensure_future(asyncio.to_thread(detect, known=known, hold=hold, **self.identity_options(),
+                                                           **options))
             try:
                 cameras = await asyncio.shield(work)
             except asyncio.CancelledError:  # [31CX 2]: the thread still runs; its hang still counts
@@ -722,6 +729,7 @@ class CameraGroupManager:
                     raise
                 hung = True
                 continue
+            self.identity_memory.add({text for camera in cameras for text in getattr(camera, "equal", ())})
             if retry_after_s is not None and not retried and any(
                     camera.needs_detect and hold.isdisjoint((camera.camera_id, _usb_unit(camera))) for camera in cameras):
                 retried = True
@@ -730,6 +738,7 @@ class CameraGroupManager:
                 continue
             break
         self._follow_new_ids(cameras)
+        self._note_previous_ids(cameras)
         self._release(self.hung_camera_ids - {camera.camera_id for camera in cameras})
         self._note_replugs(cameras)
         held = self.held_camera_ids()
@@ -741,6 +750,25 @@ class CameraGroupManager:
             camera.hung = camera.camera_id in self.hung_camera_ids
             camera.needs_detect = camera.needs_detect and hold_all  # item 17: a Detect cannot read an open camera
         return cameras
+
+    def identity_options(self) -> dict:
+        """unix-capture.md A-2: `shared` and `pins` of each detection. A camera of a group keeps its `camera_id` until the
+        group closes. Each is left out when it is empty: only Linux has them."""
+        kept = set(self.opening_camera_ids)
+        for group in list(self.camera_groups.values()):
+            kept |= set(group.cameras.orchestrator.camera_statuses) | set(group.cameras.removed_statuses)
+        options = dict(shared=self.identity_memory.shared(),
+                       pins={self.usb_units[camera_id]: camera_id for camera_id in kept if camera_id in self.usb_units})
+        return {name: value for name, value in options.items() if value}
+
+    def _note_previous_ids(self, cameras: list) -> None:
+        """unix-capture.md 4.3.1 step 9: a device with another `camera_id` than in the detection before: the UI moves its
+        settings. The row keeps it, so that a client that missed one detection moves them too."""
+        before = {_usb_unit(row): row for row in self.detected_cameras.values() if _usb_unit(row)}
+        for camera in cameras:
+            row = before.get(_usb_unit(camera))
+            if row is not None:
+                camera.previous_camera_id = (row.previous_camera_id if row.camera_id == camera.camera_id else row.camera_id)
 
     def _follow_new_ids(self, cameras: list) -> None:
         """unix-capture.md 4.3.1 step 9: a camera with a serial text gets another `camera_id` when an equal camera comes
@@ -964,5 +992,6 @@ def get_or_create_camera_group_manager(app: FastAPI) -> CameraGroupManager:
         global_kill_flag=app.state.global_kill_flag,
         worker_registry=app.state.worker_registry,
         restore_store=restore_files.default_folder(),  # 4.7.1: only the server of the app keeps restore files
+        identity_memory=IdentityMemory(default_folder()),  # A-2: only the server of the app keeps it on disk
     )
     return _CAMERA_GROUP_MANAGER

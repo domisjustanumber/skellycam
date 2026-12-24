@@ -107,6 +107,8 @@ class FakeCamera:
     vendor: str = "046d"
     product: str = "085c"
     serial: str | None = None
+    names: tuple = (None, None)  # the manufacturer and the product text
+    descriptors: bytes | None = None  # `usb_descriptors()`; None: sysfs has none, so the camera has no model text (A-2)
     has_meta: bool = True
     open_errno: int | None = None
     # (fourcc, [(width, height, intervals)]); intervals: a list of (numerator, denominator), or ("range", low, high)
@@ -136,6 +138,18 @@ class FakeCamera:
         if dynamic_framerate is not None:
             self.controls[abi.CID_EXPOSURE_AUTO_PRIORITY] = FakeControl(0, 1, 1, 0, dynamic_framerate)
         return self
+
+
+def usb_descriptors(names=(1, 2, 3), bcd="0100", units=("2f",), header="0d", interval="15160500", packet=1024) -> bytes:
+    """The `descriptors` file of a UVC camera, short: `names`: the numbers of the manufacturer, product and serial text (0:
+    none); `units`: the bitmap of each extension unit; the VideoControl header, one frame interval and one endpoint are in
+    it too, because a camera can have others at another USB speed."""
+    device = bytes.fromhex("120100020201400000000000") + bytes.fromhex(bcd) + bytes([*names, 1])
+    config = bytes.fromhex("090200000201008032")
+    control = bytes.fromhex("0904000001" + "0e0100" + "00" + "0d240110" + "01" + header + "00" + "00000000" + "0101")
+    unit = b"".join(bytes.fromhex("0a2406" + f"{n + 3:02x}" + "c385b80f" + "01" + bits) for n, bits in enumerate(units))
+    streaming = bytes.fromhex("0904010001" + "0e0200" + "00" + "0b2407" + "01" + interval + "000102")
+    return device + config + control + unit + streaming + bytes.fromhex("0705" + "8105") + packet.to_bytes(2, "little") + b"\x01"
 
 
 class _Map:
@@ -178,6 +192,7 @@ class FakeV4L2System:
         self.release, self.groups, self.euid, self.video_gid = release, list(groups), euid, video_gid
         self.files: dict[str, str] = {}
         self.links: dict[str, str] = {}
+        self.blobs: dict[str, bytes] = {}  # the binary files of sysfs
         self.cameras = list(cameras)
         self.nodes: dict[str, _Node] = {}
         self.handles: dict[int, _Node] = {}
@@ -229,8 +244,17 @@ class FakeV4L2System:
                                f"{usb}/{camera.port}:1.2/bInterfaceClass": "01",  # audio
                                f"{usb}/{camera.port}:1.2/bInterfaceSubClass": "01",
                                f"{usb}/{camera.port}:1.2/bAlternateSetting": " 0"})
-            if camera.serial is not None:
-                self.files[f"{usb}/serial"] = camera.serial
+            self.add_texts(camera, usb)
+
+    def add_texts(self, camera: FakeCamera, usb: str) -> None:
+        """What the kernel read from the camera at the plug-in, in the sysfs folder `usb` of its device."""
+        for name, text in zip(("manufacturer", "product", "serial"), (*camera.names, camera.serial)):
+            self.files.pop(f"{usb}/{name}", None)
+            if text is not None:
+                self.files[f"{usb}/{name}"] = text
+        self.blobs.pop(f"{usb}/descriptors", None)
+        if camera.descriptors is not None:
+            self.blobs[f"{usb}/descriptors"] = camera.descriptors
 
     def node(self, camera: FakeCamera, meta: bool = False) -> _Node:
         return self.nodes[f"/dev/video{camera.number + (1 if meta else 0)}"]
@@ -451,6 +475,9 @@ class FakeV4L2System:
     def read_text(self, path: str) -> str | None:
         text = self.files.get(path)
         return text.strip() if text is not None else None
+
+    def read_bytes(self, path: str) -> bytes | None:
+        return self.blobs.get(path)
 
     def exists(self, path: str) -> bool:
         prefix = path.rstrip("/") + "/"

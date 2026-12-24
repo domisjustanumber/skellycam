@@ -73,6 +73,12 @@ class V4L2System:
         except OSError:
             return None
 
+    def read_bytes(self, path: str) -> bytes | None:
+        try:
+            return Path(path).read_bytes()
+        except OSError:
+            return None
+
     def exists(self, path: str) -> bool:
         return os.path.exists(path)
 

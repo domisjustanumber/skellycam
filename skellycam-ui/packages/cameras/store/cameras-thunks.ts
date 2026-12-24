@@ -77,8 +77,10 @@ export const detectCameras = createAsyncThunk<
 
         return data.cameras.map((serverCamera): Camera => {
             const cameraId = serverCamera.camera_id;
-            const existing = existingCameras.find(cam => cam.id === cameraId);
-            const saved = prunedPersisted[cameraId];
+            // The same device had another ID in the detection before: its settings go to the new one (unix-capture.md 4.3.1 step 9)
+            const previousId = serverCamera.previous_camera_id ?? '';
+            const existing = existingCameras.find(cam => cam.id === cameraId) ?? existingCameras.find(cam => cam.id === previousId);
+            const saved = prunedPersisted[cameraId] ?? persisted[previousId];
 
             const defaultConfig = createDefaultCameraConfig(
                 cameraId,
@@ -87,7 +89,7 @@ export const detectCameras = createAsyncThunk<
             );
 
             // Priority: existing in-memory state > persisted localStorage > defaults
-            const desiredConfig: CameraConfig = existing?.desiredConfig
+            const desiredConfig: CameraConfig = (existing && configOf(existing.desiredConfig, cameraId))
                 ?? (saved ? storedDesiredConfig(defaultConfig, saved.desiredConfig, saved.focusRule) : { ...defaultConfig });
 
             // A virtual camera (e.g. NDI) is never ticked, also over a stored selection: the server refuses it.
@@ -102,7 +104,7 @@ export const detectCameras = createAsyncThunk<
                 id: cameraId,
                 name: serverCamera.name,
                 index: serverCamera.index,
-                actualConfig: existing?.actualConfig || defaultConfig,
+                actualConfig: existing?.actualConfig ? configOf(existing.actualConfig, cameraId) : defaultConfig,
                 desiredConfig,
                 ...(live[cameraId] ?? NOT_IN_GROUP),
                 selected,
@@ -122,6 +124,10 @@ export const detectCameras = createAsyncThunk<
         });
     }
 );
+
+/** The config under the ID of its camera. The same object when the ID did not change. */
+const configOf = (config: CameraConfig, cameraId: string): CameraConfig =>
+    config.camera_id === cameraId ? config : { ...config, camera_id: cameraId };
 
 async function applyConfigs(host: CamerasHost, configs: Record<string, CameraConfig>, cameras: Camera[], retry: string[] = [],
                             carry = false, notNowModels: NotNowModel[] = []): Promise<ConnectCamerasResponse> {

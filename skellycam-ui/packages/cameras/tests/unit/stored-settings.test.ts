@@ -24,11 +24,12 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 const good = { selected: false, desiredConfig: { exposure_mode: 'MANUAL', exposure: -9 }, focusRule: 2 };
 
-async function detect(ids: string[]) {
+async function detect(ids: string[], later: { camera_id: string; previous_camera_id?: string }[] = []) {
+    let rows: { camera_id: string; previous_camera_id?: string }[] = ids.map(id => ({ camera_id: id }));
     const answer = (json: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => json });
     const host: CamerasHost = {
         server: {
-            detect: async () => answer({ cameras: ids.map((id, index) => ({ camera_id: id, index, name: id, virtual: false, usb_link: 'USB 3', supported_modes: [] })) }),
+            detect: async () => answer({ cameras: rows.map((row, index) => ({ index, name: row.camera_id, virtual: false, usb_link: 'USB 3', supported_modes: [], ...row })) }),
             apply: async () => answer({}), searchExposure: async () => answer({}), closeAll: async () => answer({}),
         },
         live: () => ({ cameraGroups: [], isRecording: false, serverPid: 1 }),
@@ -40,7 +41,11 @@ async function detect(ids: string[]) {
         reducer: { cameras: createCamerasReducer({ isServerState: (_a): _a is never => false, isServerGone: () => false, isRecordingStopped: () => false }, host.storageKeys) },
         middleware: getDefault => getDefault({ thunk: { extraArgument: { cameras: host } } }),
     });
-    const result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
+    let result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
+    if (later.length) {
+        rows = later;
+        result = await (store.dispatch as CamerasDispatch)(detectCameras(USER_DETECT));
+    }
     return { result, state: store.getState() };
 }
 
@@ -60,6 +65,26 @@ test('a detect with a bad stored entry does not fail; the good entry gives its s
     assert.deepEqual([cam0.selected, cam0.desiredConfig.exposure_mode, cam0.desiredConfig.exposure], [false, 'MANUAL', -9]);
     assert.ok(selectCameras(state).some(camera => camera.id === 'cam1'), 'the camera of the bad entry is listed with the defaults');
     assert.deepEqual(JSON.parse(storage.get(KEY)!).cam0, good, 'the good entry stays stored');
+});
+
+test('T-UNX-238: the settings of a camera follow it to its new ID, from the list and from the store', async () => {
+    const now = [{ camera_id: 'new', previous_camera_id: 'old' }, { camera_id: 'twin' }];
+    for (const [before, later] of [[['old'], now], [[], now]] as const) {
+        storage.clear();
+        storage.set(KEY, JSON.stringify({ old: good }));
+        const { state } = await detect([...before], [...later]);
+        const [moved, twin] = ['new', 'twin'].map(id => selectCameras(state).find(camera => camera.id === id)!);
+        assert.deepEqual([moved.selected, moved.desiredConfig.exposure, moved.desiredConfig.camera_id, moved.actualConfig.camera_id], [false, -9, 'new', 'new']);
+        assert.notEqual(twin.desiredConfig.exposure, -9, 'the equal camera has the defaults');
+        assert.equal(selectCameras(state).length, 2);
+    }
+});
+
+test('T-UNX-238: the settings that the new ID already has win over those of the ID before', async () => {
+    storage.clear();
+    storage.set(KEY, JSON.stringify({ old: good, new: { ...good, desiredConfig: { exposure_mode: 'MANUAL', exposure: -5 } } }));
+    const { state } = await detect([], [{ camera_id: 'new', previous_camera_id: 'old' }]);
+    assert.equal(selectCameras(state)[0].desiredConfig.exposure, -5);
 });
 
 test('a store that does not parse gives no settings, as before: the loader clears it and throws, and the detect goes on', async () => {

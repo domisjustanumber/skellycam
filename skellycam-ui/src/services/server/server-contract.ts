@@ -404,6 +404,7 @@ export interface CameraDeviceInfo {
   virtual: boolean;
   modes_read: boolean;
   needs_detect: boolean;
+  previous_camera_id: string | null;
   hung: boolean;
   usb_link: string;
   usb_controller: UsbController | null;

@@ -54,6 +54,9 @@ class OpenDevice:
     """unix-capture.md 4.3.2 step 1 [4T9Q]: what the last detection knows about the device of an open. The main process
     makes it for each start of a camera process. It never goes to a message, a log or a report."""
     restore_text: str | None = field(default=None, repr=False)  # the input of the restore key (4.7.1); None: not known
+    usb_unit: str | None = None  # the plug-in of the row (4.3.1 step 9): this device wins; None: not known
+    shared: frozenset = field(default=frozenset(), repr=False)  # the memory of equal cameras (A-2)
+    opened: bool = False  # this camera process opened `usb_unit`: a reopen finds only that one
 
 
 @dataclass(frozen=True)
