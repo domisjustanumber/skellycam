@@ -31,7 +31,6 @@ LOOPBACK_DRIVER = "v4l2 loopback"  # A-3
 # A-2: the interface folder below `/sys/devices/`: the controller, the root hub, the port chain and the interface
 USB_PATH = re.compile(r"(?P<controller>.+)/usb(?P<bus>\d+)/(?:.+/)?(?P=bus)-(?P<chain>\d+(?:\.\d+)*):(?P<interface>\d+\.\d+)")
 PCI_ADDRESS = re.compile(r"[0-9a-f]{4,}:[0-9a-f]{2}:(?P<place>[0-9a-f]{2}\.[0-7])")
-VERSION_SERIAL = re.compile(r"[0-9]+(?:\.[0-9]+)+|0+")  # A-2: a version, or only zeros: not the serial of one unit
 
 
 @dataclass(frozen=True)
@@ -211,7 +210,7 @@ def _sysfs_node(system, name: str) -> dict:
 
     node = dict(name=name, path=f"{system.dev_root}/{name}", index=int(index) if index and index.isdigit() else 0,
                 sysfs_name=system.read_text(f"{base}/name"), device=device, usb_dir=usb_dir,
-                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=_unit_serial(usb("serial")),
+                vendor_id=usb_id("idVendor"), product_id=usb_id("idProduct"), serial=usb("serial") or None,
                 port_text=None, no_place=None, usb_unit=None)
     if usb_dir is not None:
         node["usb_unit"] = f"{usb_dir}#{usb('devnum')}#{node['index']}"  # each plug-in gives a new `devnum`
@@ -219,12 +218,6 @@ def _sysfs_node(system, name: str) -> dict:
         model = ":".join("none" if usb_id is None else f"{usb_id:04x}" for usb_id in (node["vendor_id"], node["product_id"]))
         node["port_text"] = f"v4l2:port:{model}:{_with_index(node, place or os.path.basename(device))}"
     return node
-
-
-def _unit_serial(text: str | None) -> str | None:
-    """The serial of one unit (A-2), or None. A firmware can give its version as the serial (`01.00.00`): each unit has
-    the same text, so it is no serial."""
-    return None if not text or VERSION_SERIAL.fullmatch(text) else text
 
 
 def _usb_place(system, device: str) -> tuple[str | None, str | None]:

@@ -15,7 +15,7 @@ from skellycam.tests.capture.test_device_notifications import _detect, real_mana
 from skellycam.tests.capture.test_v4l2_identity import OV9281, XHCI, Tree
 
 FIRST, SECOND = f"{XHCI}/usb1/1-1/1-1:1.0", f"{XHCI}/usb1/1-2/1-2:1.0"
-EQUAL = dict(OV9281, serial="20200316")  # one text on each unit, and it does not look like a version
+EQUAL = dict(OV9281, serial="20200316")  # one text on each unit
 
 
 def opened(system) -> set:

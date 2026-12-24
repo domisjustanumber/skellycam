@@ -45,8 +45,7 @@ stays [NV] for each other system. What changes:
   The mark is **[D1VF n]**.
 - A corrupt buffer does not feed the clock model of the camera (4.3.9 item 3). The choices of the agent are in
   [ADR-56DX](../decisions/entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) (proposed). The mark is **[56DX]**.
-- The port text of a camera with no serial (A-2, 4.7.1), the version that is no serial, and the hold of a camera whose ID
-  changes are in [ADR-4T9Q](../decisions/entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) (proposed). The mark is **[4T9Q]**.
+- The port text of a camera with no serial (A-2, 4.7.1) and the hold of a camera whose ID changes are in [ADR-4T9Q](../decisions/entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) (proposed). The mark is **[4T9Q]**.
 - The two runs on the real cameras for the corrupt images and for the merge gate are in
   [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
   [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
@@ -250,12 +249,6 @@ gives the same `camera_id` (4.3.1 step 7, 4.3.2 step 1).
   each such camera. The two forms are never equal: only the first has a `/`.
 - **A node that is not on USB** has no port text. Its input is `v4l2:port:` and the name of its device folder, or of the
   node (`v4l2:port:video6`).
-- **A version is no serial.** Some firmware gives its version as the serial, so each unit has the same text. A text of
-  digits in two or more groups with dots between them, or of zeros only, is not read as a serial. Examples: `01.00.00`,
-  `01.00.000`, `1.0`, `0000`. Such a camera has no serial (`has_serial` false) and uses the port text from its first use.
-  **A user sees this**: the settings of such a camera follow the USB socket, not the camera, also when it is the only one
-  of its model. In another socket it is a new camera. Each other text stays a serial, for example `A1234BCD`,
-  `200901010001`, `20200316`, `1`, `0001`, `v1.0`, `1.0a`, `1.`.
 - **Two equal serials.** When two detected cameras give the same serial input (a firmware fault), both use the port text,
   and detection logs it. Only in that fault case does the input of one camera depend on the other cameras [A] (10.1).
 
@@ -2662,13 +2655,12 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-176 | pure: the text of [req 1.5] for `usb-bandwidth`, with the failure of each errno of 4.3.6 at `STREAMON` and with the failure of Windows for `0x800718CF`, also at another stage. Two refused cameras. A refused camera with a camera that sends no frames, with one whose rate check failed, and with a USB reset. `camera-in-use` at `STREAMON`. | The two texts to the character, with each refused camera one time, and nothing about another program. The text of the other camera or of the reset comes after them, unchanged. The rate check adds nothing. `camera-in-use` keeps the "no frames" text. |
 | T-UNX-177 | fake, through the app: as T-UNX-141, the first `STREAMON` of one of three cameras gives `ENOSPC`; then the retry. | The answer of the apply has one `start_failure` item for that camera, with the text of T-UNX-176. The status of that camera has the same text, and the two others have none. After the retry the item is gone. |
 | T-UNX-178 | pure: the start texts of [req 1.5] for `no-access` and `first-frame-timeout`, on Linux; for one and for two cameras; together with `usb-bandwidth`, with a camera of another failure and with a USB reset. `first-frame-timeout` on Windows. | The texts to the character, in the order of the table, and nothing about another program. The other text comes after them, unchanged. Windows keeps the "no frames" text. |
-| T-UNX-197 | fake sysfs with the folders of a laptop: a camera at a root port, behind a hub, on the USB 3 half, with a serial, and with a second capture node. T-UNX-197 to 203 and 230 are in `test_v4l2_identity.py`. | The inputs of A-2 to the character; five IDs. |
+| T-UNX-197 | fake sysfs with the folders of a laptop: a camera at a root port, behind a hub, on the USB 3 half, with a serial, and with a second capture node. T-UNX-197 to 202 and 230 are in `test_v4l2_identity.py`. | The inputs of A-2 to the character; five IDs. |
 | T-UNX-198 | fake sysfs: two controllers whose USB bus numbers swap, and other PCI bus numbers behind a bridge. | Each camera keeps its ID. One port chain on two controllers gives two IDs. |
 | T-UNX-199 | fake sysfs: controllers that are platform devices, also with a PCI bridge above; `vhci_hcd`; a folder name that only starts like a PCI address. | The names stay in the text, and no two are equal. No log line. |
 | T-UNX-200 | fake sysfs: one port chain on both halves, with and without `peer` links; `speed` of the root hub from `1.5` to `20000`, also as `480.0`. | Two IDs, and the links change nothing. `usb3` from 5000. |
 | T-UNX-201 | fake sysfs: no `speed` of the root hub, or no number; a bus that is not that of the root hub; a longer name; no root hub. | The text with the name of the interface folder and the model; one log line for the camera with the reason. |
 | T-UNX-202 | fake sysfs. (1) Two equal cameras are plugged in again in the other order, and a group starts with no new detection. (2) The scan, the scan with no open and `find`. (3) A camera that is not on USB. (4) A row that stays from the last detection. | (1) Each camera gets the record of its own port. (2) One port text, no node opened by the last two, and the text is not in the row that is sent. (3) No port text and no restore key. (4) It has the port text of this scan. |
-| T-UNX-203 | fake sysfs: 8 version texts and 17 serials, each alone, and each version also beside an equal camera. | A version gives `id-path`, `has_serial` false and one ID alone and beside the other. Each other text gives `serial`. |
 | T-UNX-230 | fake sysfs: another model in the same socket (another product, another vendor, no readable vendor). | Another ID and another restore key. |
 | T-UNX-231 | fake: a scan with a `usb_unit` in `hold`, then after a replug; a device with two capture nodes. The real detection child with a hang at the capture node and at the metadata node. T-UNX-231 to 233 are in `test_v4l2_hold.py`. | Neither node of the held camera is opened; after the replug they are; the other capture node is not held. The failure has the `camera_id` and the `usb_unit` of the camera. |
 | T-UNX-232 | fake, the Detect endpoint with a real manager. (1) A camera with a shared serial hangs alone; an equal camera comes, then goes; then the camera is unplugged and comes back. (2) The equal camera comes between the hang and the second pass. (3) A released camera whose ID changes. A Detect of the user and a rescan. | (1) No detection opens it, its row is `hung` under each ID, and the set of the manager stays the same object; the replug releases it. (2) The second pass does not open it. (3) No rescan opens it; the Detect button does, and then nothing is held. |
@@ -2922,14 +2914,14 @@ Whether PyInstaller 6.22.3 collects PyObjC is [NV]; T-UNX-88 finds a gap.
    `previous-process-alive`.
 7. **A slow camera at the 5 s control timeout (A-13).** Plan: 11 s for the probe-and-commit ioctls.
 8. **Bandwidth codes (A-15, M-13).** The reason names the errno; certify records it.
-9. **Identity (A-2, M-2).** A port move gives a camera with no serial, or with a version as its serial, a new `camera_id` on Linux and each
+9. **Identity (A-2, M-2).** A port move gives a camera with no serial a new `camera_id` on Linux and each
    camera a new one on macOS, as Windows does for serial-less cameras [W 7.2].
 
 ## 8. Choices of the agent
 
 [ADR-AT04](../decisions/entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) holds them.
 
-1. The `camera_id` inputs of A-2 and M-2; the port fallback only for duplicate serials. (Changed: the port text, and a version is no serial, A-2 [4T9Q].)
+1. The `camera_id` inputs of A-2 and M-2; the port fallback only for duplicate serials. (Changed: the port text, A-2 [4T9Q].)
 2. Discrete intervals and fixed ranges give exact fractions; a stepwise interval or a rate range gives
    only 29.97, 30 and 60.
 3. Four mmap buffers; two or more accepted. (Changed: the count of A-11 [4WZX 1].)
@@ -3023,7 +3015,7 @@ for word.
 - **A stamp that is one frame early can still pass** (4.3.9 item 2) when each block of a buffer holds the PTS of
   the frame before. [NV]: no camera of [M] did this. A camera that gives two or more blocks only for some frames
   gets the kind `camera` with a stamp only on those frames.
-- **A shared serial that does not look like a version** (A-2) [4T9Q], for example `20200316` on each unit, is seen only when
+- **A serial text that several units share** (A-2) [4T9Q], for example `20200316` or the version `01.00.00`, is seen only when
   two such cameras are plugged in. Alone, each of them has one and the same ID, so camera 2 gets the settings of camera 1.
   When the second one comes or goes, the ID of the first changes: the UI drops its settings, and a camera of an open group
   shows under two IDs. No detection opens a held camera then (4.3.1 step 9). But an apply can open a failed camera (not a

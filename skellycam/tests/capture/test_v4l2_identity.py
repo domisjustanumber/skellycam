@@ -1,4 +1,4 @@
-"""T-UNX-197 to T-UNX-203 and T-UNX-230: the identity of a V4L2 camera from its USB port (specs/unix-capture.md A-2)
+"""T-UNX-197 to T-UNX-202 and T-UNX-230: the identity of a V4L2 camera from its USB port (specs/unix-capture.md A-2)
 and the key of its restore file (4.7.1), on a fake sysfs with the folders of a real system. No camera. Each system.
 """
 
@@ -193,29 +193,6 @@ def test_t_unx_201_the_text_with_the_bus_number_when_the_place_is_not_known(capl
     assert [c.port_text for c in found] == [c.id_input for c in found]
     lines = [record.getMessage() for record in caplog.records]
     assert len(lines) == 1 and "video0" in lines[0] and why in lines[0], lines
-
-
-VERSIONS = ["01.00.00", "01.00.000", "1.0", "2.10.3", "0.0.0", "0", "0000", "000000000000"]
-SERIALS = ["A1234BCD", "200901010001", "20200316", "12345", "1", "0001", "00000001", "0000000A", "v1.0", "1.0a", "1.0-2",
-           ".1", "1.", "1..2", "...", "SN.01.00", "٠١.٠٠"]
-
-
-def test_t_unx_203_a_version_text_is_no_serial():
-    """T-UNX-203: digits in two or more groups with dots, or only zeros, is not the serial of one unit. The camera has
-    its port ID from its first use, alone and beside an equal camera."""
-    one, two = f"{XHCI}/usb1/1-1/1-1:1.0", f"{XHCI}/usb1/1-2/1-2:1.0"
-    for text in VERSIONS:
-        fields = dict(OV9281, serial=text)
-        alone, other, both = (detect.scan(Tree(*places)).cameras for places in (
-            [(one, fields)], [(two, fields)], [(one, fields), (two, fields)]))
-        assert [c.camera_id for c in (*alone, *other)] == [c.camera_id for c in both], text
-        assert alone[0].camera_id != other[0].camera_id, text
-        assert {(c.id_source, c.has_serial) for c in both} == {("id-path", False)}, text
-        assert not any(text in c.id_input for c in both if len(text) > 6), text
-    for text in SERIALS:
-        camera, = detect.scan(Tree((one, dict(OV9281, serial=text)))).cameras
-        assert (camera.id_input, camera.id_source, camera.has_serial) == (
-            f"v4l2:serial:1bcf:2cd1:{text}:1.0", "serial", True), text
 
 
 def test_t_unx_230_another_model_in_the_same_socket_is_another_camera():
