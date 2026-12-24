@@ -1,4 +1,4 @@
-"""T-CAP-353 to T-CAP-364 (specs/windows-capture.md 4.5), T-UNX-240 and T-UNX-241 (specs/unix-capture.md): a log line does
+"""T-CAP-353 to T-CAP-365 (specs/windows-capture.md 4.5), T-UNX-240 and T-UNX-241 (specs/unix-capture.md): a log line does
 not hold up a thread of a camera process, and the process ends in time with its last lines.
 
 The tests through the app run PROCESS workers in real time. Their factory changes the console handler of skellylogs in the
@@ -420,6 +420,41 @@ def test_t_cap_363_the_exit_code_after_an_error(tmp_path, case, code, console):
         parts += ["Traceback", "ValueError: made by the test"] if case == "ValueError" else ["exiting uncleanly"]
     text = file_text(tmp_path / "skellylogs")
     assert [part for part in parts if part not in text] == [], text[-3000:]
+
+
+RESULT = b"a take result" * 100_000  # over the size of a pipe on each system
+
+
+def end_with_a_result_that_nobody_reads(speed, results, returned):
+    hold_console(speed)
+    logging.getLogger("skellycam.tests").warning("a line that waits at the console")
+    results.put(RESULT)
+    results.close()  # as `_flush_diagnostics`: the feeder thread writes what waits
+    returned.set()
+
+
+def test_t_cap_365_a_result_that_is_not_in_its_pipe_at_the_deadline(log_dir):
+    """The main process reads the result late, after the 1.0 s of the end. The process must wait for that read."""
+    from skellycam.core.ipc.process_management.managed_worker import ManagedProcess
+
+    results, returned = multiprocessing.Queue(), multiprocessing.Event()
+    speed = multiprocessing.Value("i", STUCK, lock=False)
+    worker = ManagedProcess(
+        target=end_with_a_result_that_nobody_reads, name="late-result", shutdown_flag=multiprocessing.Value("b", False),
+        log_queue=multiprocessing.Queue(), kwargs=dict(speed=speed, results=results, returned=returned),
+        own_log_thread=True)
+    worker.start()
+    try:
+        assert returned.wait(60.0), "the target did not end"
+        worker.join(3.0)  # the deadline of the log thread is 1.0 s after the end of the target
+        assert worker.is_alive(), f"the process ended with exit code {worker.exitcode} and its result is lost"
+        assert results.get(timeout=WAIT_S) == RESULT
+        worker.join(WAIT_S)
+        assert worker.exitcode == 0
+    finally:
+        if worker.is_alive():
+            worker.kill()
+        worker.join(WAIT_S)
 
 
 # ----- the log thread alone -----

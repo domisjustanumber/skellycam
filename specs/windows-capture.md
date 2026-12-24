@@ -2951,6 +2951,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-362 | 3a | unit | A filter that raises, a handler that raises and a console that is closed, each before a good handler; two lines. | The good handler gets both lines. |
 | T-CAP-363 | 3a | process | A target that raises `ValueError`, and one that raises `SystemExit(3)`; each with a good console, and with a full pipe that nobody reads. | The exit codes are 1 and 3, and each process ends by itself. With the good console, the log file has the traceback of the first, and the line "exiting uncleanly" of the second. |
 | T-CAP-364 | 3a | fake | A guard: it also passes with no log thread. Two fakes in PROCESS workers record with a console that takes 100 ms for each line; the control read of one hangs; then the stop of the recording. | The process of that camera ends with exit code 1. The main process completes its rows to the stop with `missing` rows, and writes the `# end` line. The other camera records on. |
+| T-CAP-365 | 3a | process | A process with a console that stops for good. It writes a result that is larger than its pipe, and its target returns. The main process reads the result 3 s later. | The process still runs then. The result arrives whole, and the process ends by itself with exit code 0 (4.5 item 5e). |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2983,7 +2984,7 @@ T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-1
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
 T-CAP-350 to T-CAP-352 come with the corrupt images at the ends of a rate window (10.1, 10.2) and with their warning on
 2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); their step is 3a.
-T-CAP-353 to T-CAP-364 come with the log thread of 4.5 on 2026-12-24
+T-CAP-353 to T-CAP-365 come with the log thread of 4.5 on 2026-12-24
 ([ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md)); their file is
 `skellycam/tests/capture/test_log_thread.py`, and their step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
@@ -3133,10 +3134,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 209 (209 / 180 / 180) | 0 | 0 | 2 (2 / 2 / 2) | 6 (6 / 6 / 6) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 232 (232 / 189 / 189) |
+| 3a | 209 (209 / 180 / 180) | 0 | 0 | 3 (3 / 3 / 3) | 6 (6 / 6 / 6) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 233 (233 / 190 / 190) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 3 (3 / 3 / 3) | 7 (7 / 7 / 7) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 312 (311 / 260 / 260) |
+| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 4 (4 / 4 / 4) | 7 (7 / 7 / 7) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 313 (312 / 261 / 261) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3519,8 +3520,9 @@ Reasons:
 | T-CAP-362 | runs | runs | runs |
 | T-CAP-363 | runs | runs | runs |
 | T-CAP-364 | runs | runs | runs |
+| T-CAP-365 | runs | runs | runs |
 
-Short form: Windows runs 311 tests, Linux 260 and macOS 260 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 312 tests, Linux 261 and macOS 261 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
