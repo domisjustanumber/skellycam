@@ -374,7 +374,8 @@ class FaultFeeder(Feeder):
         super().__init__(system, camera, **arguments)
 
     def _push(self, buffer):
-        self.stop.wait(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+        # not `stop.wait`: on Windows it ends at the next timer tick (15.6 ms), so two images at 120 fps come together
+        time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
         self.system.push(self.camera, buffer)
 
     def _run(self):
