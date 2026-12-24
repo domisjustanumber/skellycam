@@ -1915,8 +1915,8 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    |---|---|---|---|
    | The open's focus write hangs, or the process is killed between the ask and the read-back (`focus: 30`) | ask `[false, 30]`, no "set last" | auto off, 30 | "before" auto on (T-CAP-289, T-CAP-290) |
    | A restore set at the close returns an error | ask `[true, 30]`, "set last" `[false, 30]` | auto off, 30 | "before" auto on (T-CAP-291) |
-   | A reopen whose new open fails | the record keeps focus (item 6) | — | the close of the failed open restores focus when its first read ran (it took the kept "before", item 6); else the next open repairs (T-CAP-292) |
-   | A stop in a reopen, after the close of the old stream wrote its controls | the record keeps focus (item 6) | auto off, 30 | "before" auto on (T-CAP-292) |
+   | A reopen whose new open fails | the record keeps focus (item 6) | — | the close of the failed open restores focus when its first read ran (it took the kept "before", item 6); else "before" auto on, when the next open reads a match (item 6) (T-CAP-292) |
+   | A stop in a reopen, after the close of the old stream wrote its controls | the record keeps focus (item 6) | auto off, 30 | "before" auto on (T-CAP-292). With another value, the record drops focus (item 6) |
    | A restore set hangs | ask `[true, 30]`, "set last" `[false, 30]` | auto off, 30, or auto on, 30 | "before" auto on in both cases (T-CAP-293) |
    | Another program, or a replug, changed the camera | any | a state that matches neither | the read: the record drops focus |
 
@@ -1956,27 +1956,35 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
      keeper (outside a camera process of the app) has no reopen.
    - A reopen whose new open fails: when the first read of the new open ran, it took the kept "before", and the close of
      the failed open (a failure that is not a wedge code, for example `rate-low`, gets the restore of 4.7) restores
-     focus and gain as the last close. When the open failed before its first read, no restore runs, the record stays, and the next open
-     repairs (item 9).
+     focus and gain as the last close. When the open failed before its first read, no restore runs and the record stays. The next
+     open repairs the camera only when its read matches the record (see the limit below).
    - A stop in a reopen ([`certify.md`](certify.md) 9.3.2 rule 4). No camera opens after a stop. The loop reads its stop
      flags and the heartbeat directly before the close of the old stream. After a stop, that close restores focus and gain
      too. A stop that comes in the new open does not end the open. The first control read comes directly after
      the open, before the next check, so the close then restores both.
    - The window that stays: a stop between these two checks, thus in the close of the old stream. That close kept focus and
-     gain. On V4L2 and Media Foundation, a restore then needs a new open, so the record stays and the next open
-     repairs (item 9). The window is as long as that close. On V4L2 it was 0.15 s or less on four camera models. It is up to 1.5 s
-     longer when the camera keeps its USB bandwidth ([`unix-capture.md`](unix-capture.md) A-21, 4.3.10). On Media Foundation the length is [NV].
-   - What each end of a reopen leaves:
+     gain. A restore then needs a new open, so the record stays (item 9). The window is as long as that close. These times are of
+     full closes, not of closes with `keep`:
+     - Media Foundation: 0.26 s to 1.3 s on four camera models
+       [M [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-waits-for-the-next-check-and-closes-the-cameras.md)].
+     - V4L2 on Linux: 0.15 s or less on four camera models [M]. A source that waits for a camera that keeps its USB bandwidth can
+       add up to 1.5 s.
+   - The limit of the repair: the value match of item 5 applies. The next open repairs a control only when the camera still
+     reads the kept state: the same auto flag, and a value not more than one step away (4.7.1). When the camera moved its gain or
+     focus after the end of the reopen, the next open drops that control from the record. The camera then stays in
+     manual, and no later close repairs it. A review showed this on the shared fake: gain from 12 to 40, or focus from 30 to 90. No real
+     camera showed it [NV].
+   - What each end of a reopen leaves. Where the record stays, the limit above applies:
 
      | End of the reopen | Focus and gain after it |
      |---|---|
      | A control call that still runs (`control-failed`), before the close of the old stream | As the product left them. The record stays |
      | A stop before the close of the old stream | Restored |
-     | A hang in the close of the old stream | As the product left them. The record stays |
+     | A hang or an error in the close of the old stream | As the product left them. The record stays |
      | A stop in the close of the old stream | As the product left them. The record stays |
      | An error when the loop makes the new source | As the product left them. The record stays |
      | A failure of the new open before its first control read: no camera, no mode, camera in use, no USB bandwidth, no first frame | As the product left them. The record stays |
-     | A hang of the first control read | As the product left them. The record stays |
+     | A hang or an error of the first control read | As the product left them. The record stays |
      | A stop in the new open, and each later stop or failure that is no wedge | Restored |
    - A reopen while a control call still runs after the wait of the stop of the control thread (11.5.4): the loop
      does not open the camera again. The camera fails with `control-failed`, its close makes no restore, and the
@@ -1993,9 +2001,10 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    value of "set last" matches "set last". Both take "before" from the record, and the next close restores the state
    found. T-CAP-304 tests it.
    This is the one list; a change of the decision changes only this item. For each path the restore record
-   stays, and the next open of that camera in SkellyCam takes the "before" state from it (item 5), so its next
-   close turns auto focus and auto gain on again. Until then the camera stays as the product left it. 4.7 forbids
-   an open only to restore.
+   stays. When the next open of that camera in SkellyCam reads a state that matches the record (item 5), it takes the "before"
+   state from it, so its next close turns auto focus and auto gain on again. Until then
+   the camera stays as the product left it. With no match, the record drops the control: a control that reads manual stays
+   in manual (item 6, the limit of the repair). 4.7 forbids an open only to restore.
    - A kill or a crash of the camera process or of the server (`process-ended`).
    - A hang of a control call (`hung`, 11.5.2 item 7), and each other `hung` failure.
    - A stall (`stalled`) and a removal (`device-removed`).
