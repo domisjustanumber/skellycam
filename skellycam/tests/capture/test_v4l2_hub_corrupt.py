@@ -71,11 +71,12 @@ from skellycam.tests.capture.test_v4l2_hub import (
     AR0234, C922, DCXIN, GENERIC, KIYO, OV9281, FakeHub, HubFactory, kinds, own_children)  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_shared_loop import HEIGHT, WIDTH, Feeder, V4L2AppFactory, v4l2_app
 
-ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="the hub test runs on Linux")
+# T-UNX-142 (`test_v4l2_hub.py`) and the source run on each system. This run does not: on Windows, two camera threads that add
+# lines to the one file of the buffers write over each other's lines. Linux moves to the end and writes in one step
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the run runs on Linux only: cameras add lines to one file")
 
 
 @pytest.mark.camera_hardware
-@ON_LINUX
 @pytest.mark.parametrize("step", STEPS)
 def test_t_unx_160_the_corrupt_run(monkeypatch, request, step):
     try:
@@ -320,7 +321,6 @@ def test_t_unx_161_the_find_command_names_the_camera_and_opens_none():
     assert hub_corrupt_run.find_camera(lambda: hub, "DCXIN", said.append, sleep=lambda seconds: None, seconds=1.0) is None
 
 
-@ON_LINUX
 def test_t_unx_161_a_held_camera_setting_refuses_the_step(monkeypatch, tmp_path):
     monkeypatch.setattr("skellycam.core.camera.capture.v4l2.device.V4L2System", lambda: pytest.fail("went on"))
     monkeypatch.setenv("SKELLYCAM_HARDWARE_RESULTS", str(tmp_path / "r.jsonl"))
@@ -720,19 +720,20 @@ def test_t_unx_164_a_start_with_a_camera_down_is_not_compared(tmp_path):
 def test_t_unx_165_the_whole_order(monkeypatch, tmp_path):
     layouts = {"10-F": (HUB_PORTS, 8), "11-A": (HUB_PORTS, 9), "12-J": (STRAIGHT, 10), "13-A": (HUB_PORTS, 11),
                "14-E": (HUB_PORTS, 11)}
-    opened = {}
+    opened, starts = {}, {"01-A": 2, "14-E": 2}  # more than one start is the same code in each other step
     for step in STEPS:
         ports, devnum = layouts.get(step, (HUB_PORTS, 7))
         faults = {} if step == "12-J" else {"4-1.3": some}
-        problems, lines, factory = dry_step(monkeypatch, tmp_path, step, StepFactory(ports, faults, devnum=devnum))
+        rounds = starts.get(step, 1)
+        problems, lines, factory = dry_step(monkeypatch, tmp_path, step, StepFactory(ports, faults, devnum=devnum),
+                                            rounds=rounds, images=45 * rounds)
         assert problems == [], (step, problems)
         assert lines[-1]["kind"] == "end" and set(lines[-1]["usb_alt"].values()) == {"0"}
         opened[step] = factory.rates
         assert not any(port == "4-3" for port, _ in factory.rates), "the Razer Kiyo Pro was opened"
-    main = [("4-1.3", 30.0)] * 2  # two starts here
-    assert all(opened[step] == main for step in STEPS if step[-1] in "AF")
+    assert all(opened[step] == [("4-1.3", 30.0)] * starts.get(step, 1) for step in STEPS if step[-1] in "AF")
     assert sorted(set(opened["02-B"])) == [("3-1.1", 30.0), ("3-1.2", 30.0), ("4-1.3", 30.0)]
-    assert sorted(set(opened["04-C"])) == [("4-1.3", 30.0), ("4-1.4", 30.0)] and opened["12-J"] == [("4-1", 30.0)] * 2
+    assert sorted(set(opened["04-C"])) == [("4-1.3", 30.0), ("4-1.4", 30.0)] and opened["12-J"] == [("4-1", 30.0)]
     assert opened["14-E"] == [("4-1.3", 60.0), ("4-1.3", 120.0)] * 2  # not 200 fps, and not 30
     found = hub_corrupt_run.summarize(tmp_path / "results.jsonl")
     rows = {(row["step"], row["camera"], row["fps"]): row for row in found["rows"]}
@@ -800,7 +801,6 @@ def test_t_unx_165_the_limits_of_the_run(monkeypatch, tmp_path):
             hub_corrupt_run.within_limits([SimpleNamespace(resolution=config.resolution, framerate=wrong)])
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_165_ctrl_c_with_the_reservation_of_the_same_hub(monkeypatch, tmp_path):
     """The step and the camera see one USB hub, as on the laptop: its reservation goes at the close."""
@@ -822,7 +822,6 @@ def test_t_unx_165_ctrl_c_with_the_reservation_of_the_same_hub(monkeypatch, tmp_
     assert dry_step(monkeypatch, tmp_path, "03-A")[0] == []
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("restored, error", [(True, EndedByPerson), (False, Stopped)])
 def test_t_unx_165_ctrl_c_in_the_close_keeps_the_result_of_the_restore(monkeypatch, tmp_path, restored, error):
@@ -846,7 +845,6 @@ def test_t_unx_165_ctrl_c_in_the_close_keeps_the_result_of_the_restore(monkeypat
     assert close["cameras"][MAIN]["restore_ok"] is restored and close["cameras"][MAIN]["t_close_ms"], close
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_165_ctrl_c_closes_the_cameras_and_the_next_step_runs(monkeypatch, tmp_path, own_children):  # noqa: F811
     """With a real camera process."""

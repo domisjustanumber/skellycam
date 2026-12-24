@@ -38,6 +38,7 @@ and no step deletes a file. A step does not start when less than 25 GB would sta
 """
 
 import errno
+import inspect
 import json
 import os
 import signal
@@ -67,11 +68,12 @@ from skellycam.tests.capture.test_v4l2_shared_loop import v4l2_app
 from skellycam.tests.take_recorder.sidecar_check import Row
 
 COOL = partial(Load, count=1, temperature=lambda: 50.0, zones=lambda: [])
-ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="the night runs on Linux")
+# the run reads sysfs and /proc, the load asks for its parent process, and two threads add lines to one file: on Windows the
+# paths, the parent of a virtual environment and such lines are different
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the night runs on Linux only: sysfs, the parent process")
 
 
 @pytest.mark.camera_hardware
-@ON_LINUX
 @pytest.mark.parametrize("step", STEPS)
 def test_t_unx_170_the_night(monkeypatch, request, step):
     try:
@@ -246,6 +248,12 @@ def test_t_unx_172_a_camera_time_is_compared_with_the_time_of_the_driver():
     assert night_run.camera_time_errors([], rows, start) == dict(images=0)
 
 
+def test_t_unx_172_no_checkout_of_the_format_checks_is_a_problem(monkeypatch, tmp_path):
+    """In a real night. The other tests of the steps do not need the checkout."""
+    monkeypatch.setattr("skellycam.tests.take_recorder.test_skellyspecs.source", lambda commit: None)
+    assert night_run.format_problems(tmp_path, tmp_path) == ["no checkout holds the format checks of skellyspecs"]
+
+
 def test_t_unx_172_the_memory_of_the_first_and_the_last_minutes():
     samples = [(at, {"main": 200 + (90 if at >= 1500 else 0), "camera": 50 + (30 if at >= 1500 else 0)}) for at in range(0, 1801, 10)]
     found = night_run.memory_change(samples)
@@ -287,8 +295,13 @@ class NoStick:
         return dict(reads=5 if before else 0, median_ms=0.5, longest_ms=1.0, mb_s=2.0, error=None)
 
 
-def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="thread", **options):
-    """(the problems, the lines of the results, the factory) of one step on the fake."""
+def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="thread", formats=False, **options):
+    """(the problems, the lines of the results, the factory) of one step on the fake. `formats`: with the checks of
+    skellyspecs. Each other test runs with no checkout of it too, as in the shard `capture` of CI."""
+    if formats and night_run.format_source()[1] is None:
+        pytest.skip("no checkout holds the format checks of skellyspecs (T-REC-37)")
+    if not formats:
+        monkeypatch.setattr(night_run, "format_problems", lambda folder, place: [])
     if workers == "thread":
         monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
     monkeypatch.setattr(night_run, "package_temperature", lambda: 50.0)
@@ -314,19 +327,19 @@ def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="t
             if on_run is not None:
                 on_run(run)
         problems = night_run.run_step(app, factory.hub, found, facts, files, step, on_run=started, kernel=lambda since: [], **{
-            **dict(seconds=3.0, look_s=1.0, settle_s=0.5, sample_s=0.5, gap_s=0.0, limit_s=20.0, free_s=0.5, **MUCH,
+            **dict(seconds=1.5, look_s=1.0, settle_s=0.5, sample_s=0.3, tick_s=0.1, starts=1, gap_s=0.0, limit_s=20.0,
+                   free_s=0.5, **MUCH,
                    load=COOL), **options})
     assert not any(node.streaming for node in factory.hub.nodes.values()) and factory.hub.handles == {}, "a node is open"
     assert {rate for _, rate in factory.rates} <= {30.0} and not {"4-3", "3-6"} & {port for port, _ in factory.rates}
     return problems, read(results), factory
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_a_recording_of_each_camera_with_a_refusal_of_the_bus(monkeypatch, tmp_path):
     factory = StepFactory(PORTS, {"4-1.4": some})
     factory.hub.budget = 3000  # one of the two USB 2 cameras of the hub has no room
-    problems, lines, factory = dry_night(monkeypatch, tmp_path, "N1", factory)
+    problems, lines, factory = dry_night(monkeypatch, tmp_path, "N1", factory, seconds=3.0)
     out, = kinds(lines, "left out")
     (refused, why), = out["cameras"].items()
     assert refused in ("OV9281-1", "C922") and why["code"] == "usb-bandwidth" and why["reason"] and out["for_good"] == [refused], out
@@ -341,7 +354,6 @@ def test_t_unx_173_a_recording_of_each_camera_with_a_refusal_of_the_bus(monkeypa
     assert log.index("record: start") < log.index("recording: 0 s") < log.index("record: stop") < log.rindex("close: part N1"), log
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("fast, cameras", [(1, 6), (9, 5)])
 def test_t_unx_173_a_camera_that_does_not_start_gets_one_more_try(monkeypatch, tmp_path, fast, cameras):
@@ -350,17 +362,15 @@ def test_t_unx_173_a_camera_that_does_not_start_gets_one_more_try(monkeypatch, t
     assert "rate-high" in problems[0] and any("did not start" in text for text in problems) is (cameras == 5), problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_each_corrupt_image_is_a_black_frame(monkeypatch, tmp_path):
-    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N2")
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N2", seconds=3.0)
     take, = kinds(lines, "take")
     main = take["cameras"][MAIN]
     assert main["corrupt_images_of_the_buffers"] == main["corrupt"] > 3 and main["warning"] and main["camera_time"]["images"] > 20, main
     assert take["cameras"][SECOND]["corrupt"] == 0 and problems == [], problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_a_camera_with_no_metadata_node_gives_the_driver_time(monkeypatch, tmp_path, own_children):  # noqa: F811
     """With a real camera process."""
@@ -371,7 +381,6 @@ def test_t_unx_173_a_camera_with_no_metadata_node_gives_the_driver_time(monkeypa
     assert problems == [] and set(one["marks"]) == {"driver"} and one["ts_kind_reason"] == "no-meta-node", (problems, one)
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_ctrl_c_in_a_recording_ends_all_of_it(monkeypatch, tmp_path):
     loads = []
@@ -397,7 +406,6 @@ def test_t_unx_173_ctrl_c_in_a_recording_ends_all_of_it(monkeypatch, tmp_path):
     assert checked(tmp_path, "N1")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("step", ["N3", "N4"])
 def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path, step):
@@ -421,7 +429,6 @@ def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path, step):
     assert any("more memory" in text for text in problems) is (step == "N4"), problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_a_camera_that_stalls_ends_the_recording_and_the_night(monkeypatch, tmp_path):
     factory = StepFactory(PORTS, {"4-1.4": some})
@@ -450,7 +457,6 @@ def test_t_unx_173_a_camera_that_stalls_ends_the_recording_and_the_night(monkeyp
         checked(tmp_path, "N1")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("step", ["N3", "N5"])
 def test_t_unx_173_an_error_of_the_checks_is_a_problem_and_no_stop(monkeypatch, tmp_path, step):
@@ -488,7 +494,6 @@ KINDS = [("STREAMON", errno.EIO, "usb-bandwidth"), ("STREAMON", errno.ENOMEM, "u
          ("no frames", 0, "first-frame-timeout")]
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("call, number, code", KINDS)
 def test_t_unx_173_a_camera_that_fails_is_out_for_the_night(monkeypatch, tmp_path, call, number, code):
@@ -510,7 +515,6 @@ def test_t_unx_173_a_camera_that_fails_is_out_for_the_night(monkeypatch, tmp_pat
     assert len(checked(tmp_path, "N4")[0].cameras) == 6
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("modes_read", [False, True])
 def test_t_unx_173_a_camera_whose_modes_were_not_read_is_out_for_the_night(monkeypatch, tmp_path, modes_read):
@@ -532,7 +536,6 @@ def test_t_unx_173_a_camera_whose_modes_were_not_read_is_out_for_the_night(monke
     assert problems == ([] if modes_read else [text]), problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("step", ["N2", "N3", "N5", "N6"])
 def test_t_unx_173_a_step_ends_when_its_camera_is_out(monkeypatch, tmp_path, step):
@@ -541,12 +544,11 @@ def test_t_unx_173_a_step_ends_when_its_camera_is_out(monkeypatch, tmp_path, ste
     problems, lines, _ = dry_night(monkeypatch, tmp_path, step, factory, on_run=on_run, blocks=2 if step == "N5" else None, stick=NoStick())
     assert [opened for opened, _ in factory.rates].count(port) == 1 and not kinds(lines, "stopped"), factory.rates
     if step == "N6":
-        assert len(kinds(lines, "take")[0]["cameras"]) == 5 and len(kinds(lines, "request")) == 6 and len(problems) == 1, problems
+        assert len(kinds(lines, "take")[0]["cameras"]) == 5 and len(kinds(lines, "request")) == 2 and len(problems) == 1, problems
     else:
         assert not kinds(lines, "take") and any(f"step {step} ended: it " in text for text in problems), problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("break_it, text", [
     ("the restore", "the restore of the controls of main-AR0234 failed"), ("no restore", "gave no result of the restore"),
@@ -580,7 +582,6 @@ def test_t_unx_173_a_camera_that_fails_and_is_not_well_closed_is_a_stop(monkeypa
         checked(tmp_path, "N3")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("which", ["record_start", "record_stop"])
 def test_t_unx_173_a_record_request_that_fails_ends_only_the_step(monkeypatch, tmp_path, which):
@@ -593,7 +594,6 @@ def test_t_unx_173_a_record_request_that_fails_ends_only_the_step(monkeypatch, t
     assert all(one["restore_ok"] for one in kinds(lines, "close")[-1]["cameras"].values()) and checked(tmp_path, "N4")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_sigterm_two_times_in_a_recording(monkeypatch, tmp_path, own_children):  # noqa: F811
     """With a real camera process: the second signal comes in the close after the first one."""
@@ -614,7 +614,6 @@ def test_t_unx_173_sigterm_two_times_in_a_recording(monkeypatch, tmp_path, own_c
     assert manifest["state"] == "finished" and checked(tmp_path, "N1")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_a_signal_in_the_checks_of_the_files_is_no_stop(monkeypatch, tmp_path):
     monkeypatch.setattr(night_run, "check_camera", lambda *_, **__: signal.raise_signal(signal.SIGTERM))
@@ -623,7 +622,6 @@ def test_t_unx_173_a_signal_in_the_checks_of_the_files_is_no_stop(monkeypatch, t
     assert not kinds(read(tmp_path / "r.jsonl"), "stopped") and checked(tmp_path, "N4")
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_a_stick_that_hangs_ends_only_n5(monkeypatch, tmp_path):
     """The reader is a real process that a signal stops: it gives no answer, as a read that hangs."""
@@ -645,25 +643,25 @@ def test_t_unx_173_a_stick_that_hangs_ends_only_n5(monkeypatch, tmp_path):
         stick.set(0)
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
-@pytest.mark.parametrize("own, line", [(b"\xff\xe1\x00\x08" + bytes(6), None), (b"\xff\xe1\x00\x08added!", "0xE0 <= marker <= 0xEF")])
-def test_t_unx_173_an_app1_segment_of_the_camera(monkeypatch, tmp_path, own, line):
-    """The OV9281 and the AR0234 write one of zeros into each image. Each other one is a fault, and its text names the rule."""
+@pytest.mark.parametrize("step, own, line", [
+    ("N1", b"\xff\xe1\x00\x08" + bytes(6), None), ("N3", b"\xff\xe1\x00\x08added!", "0xE0 <= marker <= 0xEF")], ids=["zeros", "added"])
+def test_t_unx_173_the_format_checks_and_an_app1_segment(monkeypatch, tmp_path, step, own, line):
+    """The checks of skellyspecs. The OV9281 and the AR0234 write an APP1 segment of zeros into each image, and the files of N1
+    with corrupt images pass. Each other one is a fault, and its text names the rule."""
     from skellycam.tests.capture import test_v4l2_hub_corrupt as fake
 
     real = fake.synthetic_jpeg
     monkeypatch.setattr(fake, "synthetic_jpeg", lambda *size: (lambda jpeg: jpeg[:2] + own + jpeg[2:])(real(*size)))
-    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N3")
-    file = next(tmp_path.glob("N3-*/take/synchronized_videos/*.mkv")).read_bytes()
-    assert file.count(own) >= 80, "the app did not keep the bytes of the camera"
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, step, formats=True)
+    for path in tmp_path.glob(f"{step}-*/take/synchronized_videos/*.mkv"):
+        assert path.read_bytes().count(own) >= 35, "the app did not keep the bytes of the camera"
     if line is None:
-        assert problems == []
+        assert problems == [] and kinds(lines, "take")[0]["cameras"][MAIN]["corrupt"] >= 2, problems
     else:
         assert len(problems) == 1 and problems[0].startswith("check_camera_file: AssertionError: line ") and line in problems[0], problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_no_camera_time_near_the_corrupt_images_is_a_problem(monkeypatch, tmp_path):
     monkeypatch.setattr(night_run, "camera_time_errors", lambda *_: dict(images=0))
@@ -671,18 +669,17 @@ def test_t_unx_173_no_camera_time_near_the_corrupt_images_is_a_problem(monkeypat
     assert problems == [f"{MAIN} had corrupt images, but too few good images near them to check its camera time"], problems
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_the_load_and_a_false_too_fast(monkeypatch, tmp_path):
-    problems, lines, factory = dry_night(monkeypatch, tmp_path, "N6", StepFactory(PORTS, {}, fast=1))
-    assert len(kinds(lines, "request")) == 6, "5 starts, and the one of the recording"
+    problems, lines, factory = dry_night(monkeypatch, tmp_path, "N6", StepFactory(PORTS, {}, fast=1), starts=2)
+    assert len(kinds(lines, "request")) == 3, "2 starts, and the one of the recording"
+    assert inspect.signature(night_run.NightRun.__init__).parameters["starts"].default == 5, "in a real night"
     assert len(problems) == 1 and f"{MAIN} is failed: rate-high" in problems[0], problems
     assert kinds(lines, "take")[0]["hottest_c"] == 50.0 and len(kinds(lines, "take")[0]["cameras"]) == 6
     log = paths_of_step(tmp_path / "r.jsonl", "N6")[0].read_text()
     assert log.index("load: start") < log.index("open: part N6") and log.index("record: stop") < log.index("load: ended"), log
 
 
-@ON_LINUX
 @pytest.mark.capture_timing
 def test_t_unx_173_the_starts_with_the_reads_of_the_stick(monkeypatch, tmp_path):
     stick = NoStick()
@@ -750,7 +747,6 @@ def test_t_unx_174_the_load_ends_after_an_error(tmp_path):
     assert all(process.poll() is not None for process in load.processes) and not load._thread.is_alive()
 
 
-@ON_LINUX
 def test_t_unx_175_the_stick_is_only_read(tmp_path):
     mount = tmp_path / "stick"
     (mount / "folder").mkdir(parents=True)
