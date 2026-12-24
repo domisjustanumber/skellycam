@@ -367,7 +367,8 @@ def test_a_sidecar_that_finish_cannot_read_gives_null_statistics(tmp_path, runs)
     expected = {"recording_name": "take", "recording_path": str(run.folder), "number_of_cameras": 2,
                 "number_of_frames": 5, "total_duration_sec": nan, "mean_framerate": nan,
                 "mean_inter_camera_sync_ms": nan, "framerate_stats": stats, "frame_duration_stats": stats,
-                "inter_camera_grab_range_ms_stats": stats}
+                "inter_camera_grab_range_ms_stats": stats,
+                "corrupt_images": [{"camera_id": "0a1b", "count": None}, {"camera_id": "ff00", "count": None}]}
     # JSON text compares NaN as equal, and the key order of the response too
     assert json.dumps(summary.stop_response) == json.dumps(expected)
 

@@ -22,6 +22,7 @@ export type WarningKind =
   | "control_change_failed"
   | "control_changed_by_other"
   | "control_value_clamped"
+  | "corrupt_images"
   | "exposure_clamped"
   | "exposure_search_failed"
   | "gain_search_failed"
@@ -555,6 +556,7 @@ export interface StopRecordingResponse {
   framerate_stats: StatsSummary;
   frame_duration_stats: StatsSummary;
   inter_camera_grab_range_ms_stats: StatsSummary;
+  corrupt_images?: CorruptImageCount[];
 }
 /**
  * A statistic with no data is NaN in the router model, which JSON gives as null (preview-4b.md 5.10).
@@ -568,4 +570,14 @@ export interface StatsSummary {
   std: number | null;
   min: number | null;
   max: number | null;
+}
+/**
+ * The corrupt images of one camera in a recording; null when its source cannot tell (recorder.md 8.2).
+ *
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "CorruptImageCount".
+ */
+export interface CorruptImageCount {
+  camera_id: string;
+  count: number | null;
 }

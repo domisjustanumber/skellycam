@@ -29,7 +29,7 @@ CLOSED = ConfigDict(extra="forbid")
 
 type WarningKind = Literal[
     "add_light", "auto_control", "camera_hung", "camera_not_retried", "cameras_left_out", "control_change_failed",
-    "control_changed_by_other", "control_value_clamped", "exposure_clamped", "exposure_search_failed",
+    "control_changed_by_other", "control_value_clamped", "corrupt_images", "exposure_clamped", "exposure_search_failed",
     "gain_search_failed", "mixed_rate", "no_manual_exposure", "ring_not_closed", "start_failure"]
 type TakeStateName = Literal["none", "recording", "ended_with_error"]
 
@@ -237,6 +237,13 @@ class StatsSummary(TypedDict):
 
 
 @with_config(CLOSED)
+class CorruptImageCount(TypedDict):
+    """The corrupt images of one camera in a recording; null when its source cannot tell (recorder.md 8.2)."""
+    camera_id: str
+    count: int | None
+
+
+@with_config(CLOSED)
 class StopRecordingResponse(TypedDict):
     """`StopRecordingResponse` of the router (recorder.md 8.2), with null for a statistic with no data."""
     recording_name: str
@@ -250,6 +257,8 @@ class StopRecordingResponse(TypedDict):
     framerate_stats: StatsSummary
     frame_duration_stats: StatsSummary
     inter_camera_grab_range_ms_stats: StatsSummary
+    # each answer of the server has it; it becomes required when the zod schema of the UI has it (ADR-86DB)
+    corrupt_images: NotRequired[list[CorruptImageCount]]
 
 
 @with_config(CLOSED)

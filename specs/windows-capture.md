@@ -294,7 +294,7 @@ format (`capture_fourcc`, MJPG unless 3b [D19]) and the device to open (section 
 
 ### 4.2 What `read_frame` returns per frame
 
-`CapturedFrame` carries the items of [ring 5.1] that come from capture, plus three more:
+`CapturedFrame` carries the items of [ring 5.1] that come from capture, plus four more:
 
 | Field | Type | Media Foundation | OpenCV | Fake |
 |---|---|---|---|---|
@@ -1277,7 +1277,7 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
   through the config from 3c [D30, D43] [agent 31]. The rules are in 11.5.
 - `warnings` holds the items of 11.3 for the recording that runs [agent 33].
 - `exposure_search` is null or the result object of [`camera-requests.md`](camera-requests.md) 1.5. `warnings` also holds the items
-  of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`) and the items of
+  of the camera process (`add_light`, `exposure_search_failed`, `no_manual_exposure`, `corrupt_images`) and the items of
   the main process (`start_failure`, `exposure_clamped`). The owners, the storage and the lifetimes of
   these items are in [`camera-requests.md`](camera-requests.md) 1.5 [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-third-consistency-check.md). The route `GET /camera/group/state` returns the same
   state as the `app_state` message of the websocket ([`camera-requests.md`](camera-requests.md) 1.5).
@@ -1312,6 +1312,8 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
 - The loop takes each warm-up frame. The gate does not apply in `starting`.
 - The warm-up counts the frames that the camera delivers (by `source_frame_number`), from the first
   frame after the controls are read back (9.1 step 6). A frame that the loop misses still counts.
+  A corrupt image is one frame of the warm-up, and its pieces are none. The V4L2 source drops each buffer before the first start
+  mark ([`unix-capture.md`](unix-capture.md) 4.3.3), so these buffers are not in the warm-up.
   Thus the warm-up frames 6 to 90 of 10.1 are delivered frames [U17].
 - In 3b, the range rule examines the discarded frames (section 13.3) [D21].
 
@@ -1391,6 +1393,15 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   rate [W2]. This replaces the rule of D46 that runs the check only with a reported rate.
 - When the first frame of the window is also frame 90 or later, the window ends at the next
   delivered frame, so that it is never empty [agent 26].
+- **Corrupt images at the ends of a window** [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). A frame is corrupt when its field `corrupt` is true (4.2). Only the
+  V4L2 source sets it. A corrupt image counts as one image in the rate. But its arrival time does not start or end a
+  window, because the first piece of a split image comes up to one period early:
+  - The window ends at the same frame as with no corrupt image. When that frame is corrupt, the rate uses the number and the
+    arrival time of the last good frame, when that frame is at least half of the window after its start. Else it uses the end
+    frame. In a shorter window, a good image that comes 4 ms early or late can move the rate more than 3 %.
+  - When the first frame of the window is corrupt, the next good frame up to frame 45 takes its place. The window
+    still ends at frame 90. With no such frame, the first frame stays.
+  - The loop does not wait for a good frame. A camera with no corrupt image gets the same rate to the bit.
 
 ### 10.2 After a live control change [D32]
 
@@ -1426,6 +1437,10 @@ Reason: on the C930e the gain read 6 before the stream started and 0 after it st
   [D32]. With `t_a` the arrival of the first frame of the window and `r` the mode rate, that is when
   `now - t_a > 59 / (0.97 x r)` and frame `s_a + 59` has not arrived. A frame that arrived in time and
   waits at the gate or in a pause gives no decision [agent 88].
+- **Corrupt images** [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md): the rule of 10.1 applies to the two ends of this window. When a good frame takes the place of a corrupt first frame,
+  frame `s_a`, `t_a`, the end number and the deadline move with it. After that, the deadline does not move. When frame `s_a + 59`
+  comes after the deadline, the camera is too slow, also when that frame is corrupt. The frames that the loop keeps
+  (`recent_frames`) also have the field `corrupt`.
 - A rate above the limit is known when the window is complete. That is the earliest time.
 - While the check runs, the state is `checking`. A recording cannot start [D33].
 - After the search of an open, a camera that is too slow becomes `failed` (since 2026-12-18, [`camera-requests.md`](camera-requests.md) 1.8c item 2).
@@ -1644,10 +1659,13 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
                  "text": "Camera a1b2: exposure is in auto mode at the start of the recording"}]}
   ```
 
+- A camera with the warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5) does not refuse the start [U Q71].
+  `warnings` of the answer has the item of each such camera, and the log names the camera. The item stays in
+  `camera_warnings`, so the live state has it one time [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md).
 - Each warning item has the same form: `kind`, `camera_ids`, `text`, and `control` where a control
   applies [agent 33]. The kinds are `auto_control`, `mixed_rate` (7.5), `ring_not_closed` (an apply answer only,
   [`host-api.md`](host-api.md) 6, [ADR-7YBD](../decisions/entries/7YBD-decisions-of-the-user-on-the-first-public-api-lane.md) item 13, Q1151), `control_change_failed`
-  (11.2), and `add_light`, `exposure_search_failed` and `no_manual_exposure`
+  (11.2), and `add_light`, `exposure_search_failed`, `no_manual_exposure` and `corrupt_images`
   ([`camera-requests.md`](camera-requests.md) 1.5, 2.4). On a native source, `auto_control` no longer comes for exposure.
   It does not come for the exposure and the gain of a camera in the mode `CAMERA` ([`camera-requests.md`](camera-requests.md) 1.8c item 1). The clamp items also have
   `asked` and `value`.
@@ -2168,6 +2186,8 @@ the recording info JSON of phase 3 is no longer written [R5].)
 
   `Camera a1b2 failed during rate check: declared 30.00 fps, measured 25.76 fps. ...`
 
+- Corrupt images are no failure. The camera gets the warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5) and
+  goes on [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md).
 - The first failure of each camera is kept [D40, U9].
 - A `CameraSetupFailure` goes whole through a `SimpleQueue` (pickle). Only its reason is cut, in UTF-8 bytes, and
   the cut text is decoded with `errors="ignore"`. The status JSON is ASCII (`json.dumps`). Thus no character is
@@ -2838,6 +2858,9 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-347 | 3a | fake | Two fakes at 30 fps record; one delivers no frame for 0.9 s, two times with 3 s between them. | No camera is `dead`, and no "slow" warning. |
 | T-CAP-348 | 3a | fake | Two fakes at 30 fps record; both go to 20 fps at the same time for 5 s; then one goes back to 30 fps and the other stays at 20 fps. | While both are slow: no camera is `dead`, and each gives one warning. After one is back, the other is `dead` with `rate-low`. |
 | T-CAP-349 | 3a | unit | `rate_check.RecordingRate` at 30, 60, 120 and 200 fps with frames in steps of 16 ms, one late frame at each place of a window, 29.97 fps in a mode of 30, and half the rate from each place of a window. | `slow_windows` goes to 3 only for the half rate, 2 s to 3.2 s after its start; a window at the rate sets it to 0. |
+| T-CAP-350 | 3a | fake | The shared loop on a virtual clock, with a source that sets `corrupt`. (1) The first or the end frame of the window of 10.1 and of 10.2 is split, and its first piece comes 0.9 of a period early: 29.3, 29.5 and 30.6 fps in a mode of 30; also with the frames that the loop kept. (2) At 29.5 fps, frame `s_a + 59` is split, or whole with the error flag. (3) The last 3 frames, each frame after the start, and each frame are corrupt. (4) A camera at 28 fps with corrupt images; an end frame 60 ms late that the loop takes after the deadline. (5) Uneven times and no corrupt image, at 30, 60, 120 and 200 fps. (6) The whole start in `MANUAL` and `AUTO` at these rates, with 0 % and 10 % split images, at the mode rate, 10 % above it and 5 % below it. (7) One good image 4 ms early or late, then only corrupt images; the last good frame just below and at half of the window; the first good frame at frame 45 and at frame 46 of the warm-up; a camera 5 % too fast or too slow with few good images. | (1) to (3): the camera passes, and the rate is that of the good frames of the rule. (4) `too_slow` at the same deadline. (5) The rate is equal to the bit to that of the first and the end frame. (6) Only a camera that is too fast fails with `rate-high`, and only one that is too slow with `rate-low`; the search keeps no value of the slow one. (7) The camera at its rate passes. Below half, the end frame ends the window. From frame 46 on, the first frame stays. The wrong rates fail. |
+| T-CAP-351 | 3a | fake | The warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5). (1) One corrupt image; two within 0.499 s, 0.5 s, 9.9 s and 10.1 s. (2) Each image fails the marks, with and with no error flag; images with no flag, with less than half, half and more than half good. (3) The loop on a virtual clock: two corrupt images 1 s apart, then good images; the same during a recording; a pause; a new open; an open that fails after "apply again"; a failure, also of the control thread while the warning comes; a source with `corrupt_images` `None`. | (1) On only for 0.5 s and 9.9 s. (2) With the flag, on. With no flag, on only when more than half are good. (3) On within 1.1 s, one log line, off 10 to 11.1 s after the last corrupt image. The open and the failure clear it, and each other item stays. `None` gives no warning. |
+| T-CAP-352 | 3a | fake | Through the app: two cameras, the second with the warnings `corrupt_images` and `add_light`. A record start, then a stop. | The start gets 200, and its `warnings` hold only the `corrupt_images` item of the second camera. The live state has the item one time, also after the stop. The log names the camera. |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2868,6 +2891,8 @@ is 3a. T-CAP-336 to T-CAP-340 come with the Detect hold of Q1614, `hold_hung` an
 2026-12-15 ([ADR-6M27](../decisions/entries/6M27-the-gate-of-an-unchecked-model-not-now-and-the-held-cameras-of-a-check.md)); their step is 3a.
 T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-16
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
+T-CAP-350 to T-CAP-352 come with the corrupt images at the ends of a rate window (10.1, 10.2) and with their warning on
+2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); their step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
@@ -3015,10 +3040,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 201 (201 / 172 / 172) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 217 (217 / 174 / 174) |
+| 3a | 204 (204 / 175 / 175) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 220 (220 / 177 / 177) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 261 (260 / 231 / 231) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 297 (296 / 245 / 245) |
+| All | 264 (263 / 234 / 234) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 300 (299 / 248 / 248) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3386,8 +3411,11 @@ Reasons:
 | T-CAP-347 | runs | runs | runs |
 | T-CAP-348 | runs | runs | runs |
 | T-CAP-349 | runs | runs | runs |
+| T-CAP-350 | runs | runs | runs |
+| T-CAP-351 | runs | runs | runs |
+| T-CAP-352 | runs | runs | runs |
 
-Short form: Windows runs 296 tests, Linux 245 and macOS 245 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 299 tests, Linux 248 and macOS 248 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -4734,6 +4762,12 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
 
 ### 23.3 Weak points
 
+- **A rate window with many corrupt images is less exact** (10.1) [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). It can be half as long, or it can end at a corrupt
+  frame, whose arrival is up to one period early. Together with uneven arrivals, a camera near a limit of 3 % can then get the
+  wrong result. The entry gives the numbers of a simulation.
+- **The warning `corrupt_images` can go on and off** ([`camera-requests.md`](camera-requests.md) 1.5) [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). This needs about
+  half of the images corrupt, with no error flag of the driver. The images then count at one look and not at the next one. A
+  simulation gave 8 changes in 60 s, and the log gets one line for each "on".
 - **A healthy camera at 30 fps can stop** (10.3) [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md): one lost frame in each of three windows in a row is enough.
   The estimate is one false stop in some thousands of hours of one camera.
 - **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera

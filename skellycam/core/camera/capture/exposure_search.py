@@ -107,6 +107,7 @@ class ExposureSearch:
         self._a: tuple[int, int, float] | None = None  # (s_a, t_a, brightness of the 10th frame)
         self._deadline: int | None = None
         self._last: tuple[int, int] | None = None
+        self._good: tuple[int, int] | None = None  # the last good frame
         self._frames = RATE_FRAMES  # the intervals of the window from frame a: 60 for a repeat (1.3 item 2.7)
         self._first_fps: float | None = None  # the rate of the first window of a repeated value (1.3 item 2.7)
         self.gain_range, self.gain_before = gain_range, gain_before
@@ -154,9 +155,10 @@ class ExposureSearch:
             self._value, self._returned_ns, self._first, self._a, self._deadline = value, returned_ns, None, None, None
             self._frames, self._first_fps = RATE_FRAMES, None
 
-    def frame(self, sfn: int, arrival_ns: int, brightness: Callable[[], float | None]) -> None:
+    def frame(self, sfn: int, arrival_ns: int, brightness: Callable[[], float | None], corrupt: bool = False) -> None:
         """A taken frame: its `source_frame_number`, its arrival and a call that gives the mean of its image, or None
-        for a frame with error flags or that does not decode: the next frame then measures (1.3 item 2.3)."""
+        for a frame with error flags or that does not decode: the next frame then measures (1.3 item 2.3). `corrupt`:
+        its image is corrupt, so its arrival ends no window (1.3 item 2.4)."""
         if self.result is not None or self._returned_ns is None or arrival_ns <= self._returned_ns:
             return
         self._last = (sfn, arrival_ns)
@@ -173,10 +175,14 @@ class ExposureSearch:
                 self._a = (sfn, arrival_ns, float(mean))
                 self._deadline = early_deadline_ns(arrival_ns, self.mode_rate)
             return
-        if sfn >= self._a[0] + self._frames:
-            self._trial(rate_check.measured_rate(self._a[0], self._a[1], sfn, arrival_ns))
-        elif arrival_ns > self._deadline:  # a later frame came after the deadline: frame s_a + 30 (60) was late
+        if not corrupt:
+            self._good = (sfn, arrival_ns)
+        end = self._a[0] + self._frames
+        if sfn <= end and arrival_ns > self._deadline:  # frame s_a + 30 (60) was late
             self._trial(rate_check.measured_rate(self._a[0], self._a[1], sfn, arrival_ns), early=True)
+        elif sfn >= end:
+            self._trial(rate_check.measured_rate(
+                self._a[0], self._a[1], *rate_check.window_end(self._a[0], self._good, (sfn, arrival_ns), corrupt)))
 
     def no_frame(self, now_ns: int) -> None:
         """No frame came by `now_ns` (the loop waited until `wake_ns`)."""

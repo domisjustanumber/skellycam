@@ -289,8 +289,8 @@ fix.none = "No workaround is known. Wait for a release with a fix."
 [codes.jpeg-damaged]
 meaning = "A frame is not a complete JPEG, or its bytes differ from the bytes of the same frame in another place."
 results = ["fail"]
-text = "sends damaged JPEG frames"
-summary = "{item_name} sends damaged JPEG frames on {os_name}."
+text = "sends corrupt JPEG frames"
+summary = "{item_name} sends corrupt JPEG frames on {os_name}."
 affects.all = "This failure occurs with {item_name} on {os_name}."
 fix.none = "Try another USB port or another USB cable. No other workaround is known."
 

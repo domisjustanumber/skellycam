@@ -980,6 +980,7 @@ finished [SFF-724].
 | `framerate_stats` | Median, mean, standard deviation, min and max of the rate of each group frame k ≥ 1: 1 / the median over the cameras of `arrival_ns`(k) − `arrival_ns`(k − 1), in s, for each camera with neither row `missing` and a time that increases ([ADR-F8C0](../decisions/entries/F8C0-third-review-choices.md) item 11). A median, not a mean (a decision of the user of 2026-11-21): a burst of queued frames of one camera (one run gave a mean of 136 fps and a max of 2775 fps) does not make the rate of the frame [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). With two cameras, the median is the mean of the two durations. These are figures of each frame interval, not the rate of the take [U Q609]: on a camera whose arrival times fall on a 16 ms grid, the intervals are 16, 33 or 50 ms, and `framerate_stats.median` reads 31.25 for a take at 30.02 fps (a real-camera run of 2026-11-23). The rate of the take is `mean_framerate`. The median of B2 of [ADR-TFD7](../decisions/entries/TFD7-search-limit-stop-rate-median-role-flag-and-restore-after-a-failed-loop.md) stays only here. |
 | `frame_duration_stats` | The same of the median frame duration of each frame k ≥ 1 (the median over the cameras), in ms. |
 | `inter_camera_grab_range_ms_stats` | The same of the ranges of `mean_inter_camera_sync_ms`. |
+| `corrupt_images` | One item for each camera, in the order of the take: `{"camera_id": "a1b2", "count": 3}`. `count` is the number of corrupt images in the take: the rows with `missing` and a `source_frame_number`. A row of a camera that died has no such number (7.3), so it does not count. One split image is one image and one row. `count` is null when the source cannot tell (OpenCV), or when the strict read of the CSV fails [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). |
 
 Today these values come from the midpoints of the grab stamps of the old frame record. From step 3a,
 both grab stamps hold `arrival_ns` [cap 5.4]. Thus the meaning stays the same. A take that an error
@@ -1643,6 +1644,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | T-REC-58 | - | Retired: the converter is deleted (6.10) [H606]. | - |
 | T-REC-59 | unit | Open the MKV writer of 6.3 directly, with no camera process. Mux 12 JPEGs of 320x240 below 4 KiB, so that no cluster ends at a keyframe. Read the file on disk after `start_encoding` and after each `mux`. The writer stays open. | After `start_encoding`, the header is on disk. After the `mux` of block k + 1 returns, the file on disk holds the payloads of blocks 0 to k. Without `cluster_size_limit=1` or with `flush_packets` `"0"`, the test fails. Removing `flush_packets` changes no write with PyAV 19.0.2 and libavformat 63.1.102: the default -1 acts as 1 (measured on Windows only; [NV] on each other OS). Thus T-REC-33, with its source-text check, guards the presence of `flush_packets` [[ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5, Q1289; review B1, S5]. |
 | T-REC-60 | unit | The kind of time in the flags (7.8) [SFF-907]. (1) Frames of the kind `camera`; `driver`; frames with no sample time; two kinds in one take; a sample time with no kind or with a wrong kind; each also with rows that wait for the first good frame (6.4). (2) A `sample_ns` of 0 and of -5. (3) The kind beside `gap`, `repeat` and `missing`, damaged frames with and with no time, and frames with `DHT_INSERTED`. (4) `abandon`, and a file that is cut in a row, then the completion (7.4). (5) A child process that ends in the write of a row, and one that is killed; then the completion. (6) A camera with no layout and only damaged frames, to `end` and to `abandon`. (7) A file with the old line `# sample_time`, with and with no `# end` line, then the completion. (8) The stop statistics (8.2) of a take of the kind `camera` and of one of the kind `driver` (`test_take_rate.py`). | (1) Each time stays. Each row with a time of a known kind has the bit of that kind and not the other; each other row has neither. One warning for a file with a time of unknown kind, else none. No line `# sample_time`. (2) The time and its bit are there. (3) The exact flags; 64, not 96, for `driver` with `DHT_INSERTED`; the CRC covers the bits; the counts of `# end` and of the manifest count only `gap` and `missing`. (4), (5) Each complete row on the disk has its bit before the completion. The completion changes no byte of a kept row, and each row that it adds has the flags 16. (6) Each row has the flags 48; `end` adds a row with 16. (7) With no `# end` line, the completion cuts the old line and changes no row; with one, it changes no byte. (8) The same values by hand for both kinds; the damaged row is left out. |
+| T-REC-61 | unit | The field `corrupt_images` (8.2). (1) Rows of five cameras: two corrupt images and one gap; one corrupt image, then a dead camera; no corrupt image; a source that cannot tell; a CSV that the strict read refuses. (2) The V4L2 source on the fake system, through the app: two split images, a record start, then three split images in the take. (3) A source that cannot tell, through the app; the take ends by a stop, and by an error. | (1) 2, 1, 0, null, null. (2) The start answer names the camera. The count is the number of its `missing` rows, each with a number and times, at most three. The other camera has 0. (3) null for each camera, also in the kept summary. |
 
 ### 12.3 Conformance check against skellyspecs
 
@@ -1740,6 +1742,7 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 | 8.4 ([ADR-H0BQ](../decisions/entries/H0BQ-user-rulings-of-the-spec-integration.md)) | T-REC-50, T-REC-51 |
 | Q1289 ([ADR-J0T5](../decisions/entries/J0T5-decisions-of-the-user-on-the-test-speed-review.md) part 5) | T-REC-59 |
 | [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md) | T-REC-37, T-REC-60 |
+| [ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md) | T-REC-61 |
 
 ### 12.5 Format rules to tests
 
@@ -1768,11 +1771,11 @@ Each test of the kinds unit and process uses at least two cameras unless it says
 
 | Kind | Tests |
 |---|---|
-| unit | 36 (T-REC-01 to T-REC-15, T-REC-17 to T-REC-20, T-REC-22, T-REC-23, T-REC-25 to T-REC-29, T-REC-31 to T-REC-37, T-REC-52, T-REC-59, T-REC-60) |
+| unit | 37 (T-REC-01 to T-REC-15, T-REC-17 to T-REC-20, T-REC-22, T-REC-23, T-REC-25 to T-REC-29, T-REC-31 to T-REC-37, T-REC-52, T-REC-59 to T-REC-61) |
 | process | 5 (T-REC-16, T-REC-21, T-REC-24, T-REC-30, T-REC-KILL) |
 | benchmark | 3 (T-REC-STALL, T-REC-FSYNC, T-REC-GIL) |
 | connection | 12 (T-REC-40 to T-REC-51) |
-| All | 56 |
+| All | 57 |
 
 The short pass parts of T-REC-STALL also run in CI (12.1). T-REC-38 and T-REC-39 are not used, so
 that the connection tests keep their numbers. The retired tests T-REC-53 to T-REC-58 are not counted.

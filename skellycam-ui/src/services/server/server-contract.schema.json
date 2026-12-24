@@ -858,6 +858,31 @@
       "title": "ControlReport",
       "type": "object"
     },
+    "CorruptImageCount": {
+      "additionalProperties": false,
+      "description": "The corrupt images of one camera in a recording; null when its source cannot tell (recorder.md 8.2).",
+      "properties": {
+        "camera_id": {
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "camera_id",
+        "count"
+      ],
+      "title": "CorruptImageCount",
+      "type": "object"
+    },
     "CreateCameraGroupResponse": {
       "additionalProperties": false,
       "description": "`POST /camera/group/apply` (`CreateCameraGroupResponse` of the router, with typed items).",
@@ -1408,6 +1433,12 @@
         },
         "inter_camera_grab_range_ms_stats": {
           "$ref": "#/$defs/StatsSummary"
+        },
+        "corrupt_images": {
+          "items": {
+            "$ref": "#/$defs/CorruptImageCount"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -1674,6 +1705,7 @@
         "control_change_failed",
         "control_changed_by_other",
         "control_value_clamped",
+        "corrupt_images",
         "exposure_clamped",
         "exposure_search_failed",
         "gain_search_failed",

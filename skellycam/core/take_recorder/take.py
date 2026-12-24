@@ -16,7 +16,7 @@ from skellycam.core.take_recorder.camera_key import camera_key_and_label
 from skellycam.core.take_recorder.completion import complete_pair
 from skellycam.core.take_recorder.mkv import MkvFile
 from skellycam.core.take_recorder.placeholder import JpegLayout, can_build, parse_sof
-from skellycam.core.take_recorder.stop_stats import stop_response_fields
+from skellycam.core.take_recorder.stop_stats import corrupt_images, stop_response_fields
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ class TakeCamera:
     os_index: int | None
     requested: dict
     controls: dict  # {"exposure": (log2 seconds, auto), "gain": (value, auto), "focus": (value, auto)}
+    sees_corrupt: bool = False  # false: the source cannot tell a corrupt image (8.2)
 
 
 @dataclass(frozen=True)
@@ -264,6 +265,7 @@ class Take:
             logger.error("the manifest stays `recording`: %r", error)  # step 5c repairs the take (6.8)
         stop = stop_response_fields(read_rows, recording_name=self.rec, recording_path=self.folder,
                                     frame_count=frame_count)
+        stop["corrupt_images"] = corrupt_images([files.camera for files in self.camera_files], read_rows)
         return TakeSummary(stop_response=stop, results=list(results), warnings=warnings)
 
     @staticmethod

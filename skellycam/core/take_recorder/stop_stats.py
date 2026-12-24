@@ -60,8 +60,17 @@ def _per_frame(rows_per_camera):
     return duration_s(rows_per_camera), rates, durations, ranges, _mean_rate(times)
 
 
+def corrupt_images(cameras, rows_per_camera) -> list[dict]:
+    """The field `corrupt_images` (8.2) [86DB]: the corrupt images of each `TakeCamera` in the take. A corrupt image has
+    a `missing` row with a source frame number; a row of a camera that died has none (7.3). None: the source cannot tell,
+    or the sidecar could not be read."""
+    return [{"camera_id": camera.camera_id, "count": None if rows is None or not camera.sees_corrupt else
+             sum(1 for r in rows if r.flags & MISSING and r.source_frame_number is not None)}
+            for camera, rows in zip(cameras, rows_per_camera)]
+
+
 def stop_response_fields(rows_per_camera, *, recording_name, recording_path, frame_count) -> dict:
-    """Each field of `StopRecordingResponse`. `rows_per_camera` holds the rows of the strict read of each
+    """Each field of `StopRecordingResponse` but `corrupt_images`. `rows_per_camera` holds the rows of the strict read of each
     sidecar, or None for a sidecar that could not be read: then each statistic is NaN. A `missing` row is
     left out of each statistic. A value with no data is NaN (a float field that JSON gives as null); a
     fault is logged, never raised."""

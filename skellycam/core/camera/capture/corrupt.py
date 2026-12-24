@@ -10,6 +10,7 @@ from collections import deque
 from skellycam.core.ipc.frame_ring.capture_check import has_end_mark, has_start_mark, walk_to_sos
 
 SPAN_NS = 10_000_000_000  # how long an image stays in the list of the last images
+APART_NS = 500_000_000  # camera-requests.md 1.5 [U Q68]: one event can corrupt two images within some milliseconds
 FILL = b"\x00\xff"
 
 
@@ -48,6 +49,14 @@ class CorruptImages:
         images = [image for image in tuple(self._recent) if image[0] >= now_ns - SPAN_NS]
         corrupt = tuple((arrival_ns, flagged) for arrival_ns, corrupt, flagged in images if corrupt)
         return corrupt, len(images) - len(corrupt)
+
+    def warns(self, now_ns: int, warned: bool) -> bool:
+        """If the warning `corrupt_images` is on (camera-requests.md 1.5) [86DB]. It comes at two corrupt images of the last
+        10 s that are APART_NS or more apart, and stays (`warned`) until 10 s have no corrupt image. An image with no
+        error flag counts only while more than half of the images are good: else the camera can have its own JPEG form."""
+        corrupt, good = self.last_10_s(now_ns)
+        times = [arrival_ns for arrival_ns, flagged in corrupt if flagged or good > len(corrupt)]
+        return bool(times) and (warned or times[-1] - times[0] >= APART_NS)
 
 
 class ImageJoin:
