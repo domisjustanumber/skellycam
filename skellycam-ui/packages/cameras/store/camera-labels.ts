@@ -41,6 +41,8 @@ export function labelText(text: string, cameras: LabelledCamera[]): string {
 /** The text of a failure by its code (unix-capture.md 4.6.3). */
 const FAILURE_KEYS: Record<string, string> = {
     'camera-in-use': 'cameraInUse',
+    'no-access': 'cameraNoAccess',
+    'open-failed': 'cameraNotStarted',
     stalled: 'cameraStalled',
     'device-removed': 'cameraUnplugged',
     'not-found': 'cameraNotFound',
@@ -75,12 +77,13 @@ export function failureMessage(
     }
     // `below-floor` has two causes; only with a usable size does a lower resolution help
     if (code === 'below-floor') return { key: failure.reason.includes('1280x720') ? 'noUsableMode' : 'noModeAtRate', values: {}, technical };
-    const key = FAILURE_KEYS[code ?? ''];
+    // each other `stream-error` can be a fault of the program and not of the USB connection (camera-requests.md 1.8c)
+    const key = code === 'stream-error' && failure.reason.startsWith('stream error') ? 'cameraStreamError' : FAILURE_KEYS[code ?? ''];
     return key ? { key, values: {}, technical } : { key: 'cameraFailedReason', values: { reason }, technical };
 }
 
 /** The messages with more advice in the tooltip: the key with `Help` at its end. */
-export const HELP_KEYS = new Set(['cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth', 'cameraHung']);
+export const HELP_KEYS = new Set(['cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth', 'cameraHung', 'cameraNoAccess']);
 
 /** The most characters of the message under a camera in the list; the tooltip holds the whole text. */
 export const ROW_MESSAGE_LIMIT = 90;

@@ -125,8 +125,10 @@ test('T-PRV-65: a failure with no text of its own, and a rate failure without th
 
 test('T-REQ-236: failureMessage gives each failure code its one text, to the character, and its reason for the tooltip', () => {
     const texts: Record<string, string> = {
-        'camera-in-use': 'In use by another program.',
-        stalled: 'Images stopped sending.',
+        'camera-in-use': 'In use by another program. Close that program, then retry.',
+        'no-access': 'No permission to use this camera.',
+        stalled: 'Camera stopped sending images. Unplug it and plug it in again.',
+        'open-failed': 'Camera could not start. Unplug it and plug it in again.',
         'device-removed': 'Camera unplugged.',
         'not-found': 'Camera not found.',
         'usb-bandwidth': 'USB port out of bandwidth. Try another PC port.',
@@ -146,6 +148,12 @@ test('T-REQ-236: failureMessage gives each failure code its one text, to the cha
     }
     assert.deepEqual(shownFailure({ stage: 'rate check', code: 'rate-high', reason: 'too fast', declared_fps: 30, measured_fps: 40.04 }),
         ['Camera is too fast: 40.0 fps instead of 30.', 'Failed rate check: too fast.']);
+    // stream-error: the V4L2 source names a fault of the stream; each other reason can be a fault of the program
+    for (const reason of ['stream error (EIO)', 'stream error (POLLERR)']) {
+        assert.deepEqual(shownFailure({ stage: 'streaming', code: 'stream-error', reason }),
+            ['USB connection to this camera failed. Try another cable, port or hub.', `Failed streaming: ${reason}.`]);
+    }
+    assert.equal(shownFailure({ stage: 'streaming', code: 'stream-error', reason: 'KeyError: 7' })[0], 'Camera failed: KeyError: 7.');
     // below-floor has two causes: no usable size, or a usable size with no usable rate
     assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode of 1280x720 or more' })[0], 'Resolution too low. Needs 720p and up.');
     assert.equal(shownFailure({ stage: 'set mode', code: 'below-floor', reason: 'no mode at 30 fps' })[0], 'No 30 fps mode. Try a lower resolution.');
@@ -153,8 +161,9 @@ test('T-REQ-236: failureMessage gives each failure code its one text, to the cha
     assert.deepEqual(shownFailure(undefined, 'dead'), ['Camera stopped unexpectedly.', undefined]);
     assert.deepEqual(shownFailure(undefined, 'failed'), ['Failed', undefined]);
     // the texts with more advice in the tooltip
-    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'cameraIsSlowHighRate', 'usbBandwidth']);
+    assert.deepEqual([...HELP_KEYS].sort(), ['cameraHung', 'cameraIsSlow', 'cameraIsSlowHighRate', 'cameraNoAccess', 'usbBandwidth']);
     assert.equal(en.usbBandwidthHelp, 'The cameras that share this port need more data than it can carry. A lower resolution may also help. If another port does not help, try one on another controller.');
+    assert.equal(en.cameraNoAccessHelp, 'Add your user to the group "video". Then log out and log in again.');
     assert.equal(en.cameraHungHelp, 'Unplug it and plug it in again, or restart the app.');
 });
 

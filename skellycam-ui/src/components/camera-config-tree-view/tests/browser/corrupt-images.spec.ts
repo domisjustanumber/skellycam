@@ -60,7 +60,7 @@ test('T-REQ-273 the camera row shows the short text of corrupt images before the
         await expect(row).toHaveText('No manual exposure on this camera.');
 
         await show({state: 'failed', failure: {stage: 'streaming', code: 'stalled', reason: 'no frame'}, warnings: [corrupt('cam1')]});
-        await expect(row).toHaveText('Images stopped sending.');
+        await expect(row).toHaveText('Camera stopped sending images. Unplug it and plug it in again.');
     });
 });
 
