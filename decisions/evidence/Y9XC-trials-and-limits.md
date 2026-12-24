@@ -4,8 +4,10 @@ This file is the evidence of [ADR-Y9XC](../entries/Y9XC-the-long-fast-runs.md). 
 
 ## The trials
 
-The long runs have not started. The trials ran one time each, at 769f835e, on 2026-12-24 [M]. All four cameras ran in each mode. The
-driver lost no image. No image was corrupt, black, broken or repeated.
+The results of the long runs are in [Y9XC-long-runs.md](Y9XC-long-runs.md).
+
+The first trials ran one time each, at 769f835e, on 2026-12-24 [M]. All four cameras ran in each mode. The driver lost no
+image. No image was corrupt, black, broken or repeated.
 
 | Trial | MB/s | Skipped images that the rates do not explain, of all | Verdict |
 |---|---|---|---|
@@ -32,7 +34,9 @@ driver lost no image. No image was corrupt, black, broken or repeated.
   one time each second. The three large skips of the first take, 6 to 12 images each, begin after such a line. If the write waits for
   the disk, the camera is late, and each camera skips images. The recording used the same disk with 115 MB/s.
 - In T4 the log file of the app was in a tmpfs already: the test puts it in `/tmp`. So there only the write to the file with the output
-  of the test, on the disk of the recording, can be the suspect. A trial with this file in memory must show it.
+  of the test, on the disk of the recording, can be the suspect.
+- More trials of T4 at d3d4a2c4 [M]: with this file on the disk, one of three takes skipped 13 images for each camera. The write of the log
+  line took 92.5 and 52.8 ms in the second AR0234 at that time. With this file in memory, two takes skipped none. The long runs had it in memory.
 - In normal use the log file of the app is in the home folder, on a disk. Whether that write can stall in the same way is a
   supposition [NV]. The trial does not show it.
 - **T5B, late images.** At six moments, images of the cameras of both apps came late at the same time, within 0.02 s: 11 to 26 ms after

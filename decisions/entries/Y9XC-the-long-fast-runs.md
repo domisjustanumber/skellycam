@@ -58,4 +58,7 @@
 
 [Y9XC-trials-and-limits.md](../evidence/Y9XC-trials-and-limits.md) has the results of the trials, the times of the USB transfers and the
 numbers of the limits. The trials at 60 fps and at 720p120 are reliable. The driver lost no image in any trial. At 1080p120 and in F5 the
-app skipped 0.01 to 0.3 % of the images. The long runs have not started.
+app skipped 0.01 to 0.3 % of the images.
+
+[Y9XC-long-runs.md](../evidence/Y9XC-long-runs.md) has the results of the long runs: F1 and F3 (60 fps) are reliable. F2 and F5 skipped
+up to 0.014 % of the images, in F5 almost only with the screen of the laptop off. F4 has corrupt images.
