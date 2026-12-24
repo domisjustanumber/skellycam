@@ -25,10 +25,13 @@ class CorruptImages:
 
     def __init__(self):
         self.count = self.pieces = 0
+        self._good = self._odd = 0  # the good images, and the corrupt ones with no error flag, since the open
         self._recent = deque()  # (arrival, corrupt, the error flag of the driver) of each image
 
     def add_image(self, arrival_ns: int, corrupt: bool, flagged: bool) -> None:
         self.count += corrupt
+        self._good += not corrupt
+        self._odd += corrupt and not flagged
         self._recent.append((arrival_ns, corrupt, flagged))
         while self._recent[0][0] < arrival_ns - SPAN_NS:
             self._recent.popleft()
@@ -49,6 +52,12 @@ class CorruptImages:
         images = [image for image in tuple(self._recent) if image[0] >= now_ns - SPAN_NS]
         corrupt = tuple((arrival_ns, flagged) for arrival_ns, corrupt, flagged in images if corrupt)
         return corrupt, len(images) - len(corrupt)
+
+    @property
+    def own_form(self) -> bool:
+        """If the camera can have its own JPEG form: the good images are not more than the images whose marks alone say
+        corrupt. The same idea as in `warns`, but over the whole open, so that it costs nothing for each image."""
+        return self._odd >= self._good
 
     def warns(self, now_ns: int, warned: bool) -> bool:
         """If the warning `corrupt_images` is on (camera-requests.md 1.5) [86DB]. It comes at two corrupt images of the last
@@ -87,3 +96,9 @@ class ImageJoin:
         corrupt = flagged or not (start and end and walk_to_sos(payload))  # [ring 5.2]
         self.images.add_image(arrival_ns, corrupt, flagged)
         return Part.IMAGE, corrupt, marks
+
+    def feeds_clock(self, part: Part, corrupt: bool, flagged: bool) -> bool:
+        """If the clock pair of the buffer that `add` just took can feed the clock model (4.3.9 item 3): the first buffer
+        of an image that is not corrupt. An image with a fault of the marks only feeds it while the camera seems to
+        have its own JPEG form: else such a camera would have no time."""
+        return part is Part.IMAGE and (not corrupt or not flagged and self.images.own_form)

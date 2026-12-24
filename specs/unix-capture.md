@@ -43,6 +43,8 @@ stays [NV] for each other system. What changes:
 - One image of a camera can arrive in several buffers. The source counts them as one image (4.3.3 step 6). The words of
   the user and the choices of the agent are in [ADR-D1VF](../decisions/entries/D1VF-a-split-camera-image-is-one-image.md) (proposed).
   The mark is **[D1VF n]**.
+- A corrupt buffer does not feed the clock model of the camera (4.3.9 item 3). The choices of the agent are in
+  [ADR-56DX](../decisions/entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) (proposed). The mark is **[56DX]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -1119,8 +1121,8 @@ by the PTS had a jitter under 0.0001 ms on five models, and the arrival time mov
    `pts-one-block` (item 4). The metadata buffer of a frame has the `sequence` of its video
    buffer. [NV]: uvcvideo completes the metadata buffer of a frame before its video buffer (read in the kernel
    source); the key `pts_missing` counts each frame that had no metadata buffer when the source built it.
-   The later pieces of an image (4.3.3 step 6) feed the clock model, but they are not in `pts_frames`, `pts_missing` or
-   `pts_out_of_window`.
+   The later pieces of an image (4.3.3 step 6) are not in `pts_frames`, `pts_missing` or `pts_out_of_window`, and they do
+   not feed the clock model (item 3).
 3. **The clock model** [4WZX 5]. The driver gets the packets in groups (one USB transfer). [M]: on one camera a
    group had 32 packets, the groups were 3.9 ms apart, and the `ns` values of the blocks of one group were 2 to 5 µs
    apart, because the driver reads the time for each packet. A group ends at a block whose `ns` is 50 µs or more
@@ -1130,14 +1132,25 @@ by the PTS had a jitter under 0.0001 ms on five models, and the arrival time mov
    first fit was 14 to 72 ppm from the rate of the last fit with this pair, and 130 to 664 ppm with the first block
    of each frame. The model counts the 32-bit camera clock
    on past its wrap, for each SCR value and for each PTS that it converts. After 5 s with no pair it starts again,
-   because the counter can have wrapped unseen. A pair that is more than 2 ms earlier than the line is not used and
-   is counted (`clock_pairs_rejected`): one clock value that is too high would move each stamp for 10 s. After 30
-   such pairs in a row the model starts again. It keeps the pairs of the last 10 s, at
+   because the counter can have wrapped unseen. It keeps the pairs of the last 10 s, at
    most 2048. One time each second it fits a line from camera clock to laptop time: the rate by least squares, and
    the offset so that no pair of the window is earlier than the line. A packet cannot arrive before the camera
    sent it, so the earliest pair is the best one. The model is ready when its pairs span 1 s or more and number 30
    or more. The source never uses the clock rate that the camera declares. [M]: one model declared 48 MHz and ran
    at 124.69 MHz.
+
+   **Which pairs it uses** [56DX]. Behind a USB hub, a packet can come with no UVC header. The driver then reads image data as
+   the header, so the PTS and the SCR of that block are random. Two rules keep such a pair out of the line:
+   - Only the first buffer of an image that is not corrupt (4.3.3 step 6) feeds the model. A later piece does not, and an
+     image with the error flag does not. An image with no error flag and a fault of the marks feeds it only while the good
+     images of the open are not more than such images: the camera can have its own JPEG form, and else it would have
+     no time. The error flag of the metadata buffer does not count here, because a full buffer also has it.
+   - When the model has a line, a pair that is more than 2 ms earlier or more than 40 ms later than the line is not used, and it is
+     counted (`clock_pairs_rejected`). A wrong pair would move or bend the line for 10 s. After 30 such pairs in a row, early or
+     late, the model starts again: the clock of the camera jumped, or the line is wrong. [M]: in 24,323 saved images of six
+     cameras that ran alone and together, the first packet was at most 6.7 ms late. The 40 ms also hold the longest USB transfer
+     (32 packets of 1 ms at full speed). A machine that stops for a longer time makes only the few pairs late that wait in the
+     5 transfers of the driver.
 4. **One kind of time for each open** [4WZX 6]. The source decides the kind one time:
    - `camera`: `sample_ns` is the stamp of the frame on the line of item 3, in nanoseconds on the base of
      `arrival_ns`.
@@ -2583,6 +2596,9 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-155 | fake, `alone`, real processes ([cert 9.3.2] rule 4). The main process of a quick check is killed: in the take, when the video file has images; before the open; in the open, between the start of the metadata node and the RECORD priority; and in the start, after the set of the exposure. In the last three cases the camera process waits until the session child is gone. In the last case the exposure was manual before the open. | The session child ends within 3 s. The camera process ends by itself, with a normal exit. Its camera closes less than 9 s after the kill, so the kill flag ended it and not the heartbeat. Before the open: no node is opened. Else the controls are as before the open, no node streams, no handle is open, and another program can take the RECORD priority. In the take: the camera process ends its files first, and the CSV file has its `# end` line. On Linux the camera process has its own descriptor of the shared values after the end of the session child. |
 | T-UNX-156 | fake: a stop that comes while the loop makes its source, before the open ([cert 9.3.2] rule 4). The stop is the kill flag, the flag of the group, the flag of the camera, or a lost heartbeat. | The V4L2 source sends no call to a node, also not in its close. The loop ends. Only the lost heartbeat gives a failure, with its reason. Without the read of the stop just before the open, this test fails. |
 | T-UNX-157 | fake: a stop in a reopen of the V4L2 source, after focus 60 and a manual gain ([W 11.5.3] item 6). The stop comes before the close of the old stream, at the end of that close, or in the new open. | Before the close, and at its end: no node is opened again. Before the close, and in the new open: the exposure mode, auto focus and auto gain are as before the first open, and the record is empty. At the end of the close: auto focus and auto gain stay off, and the record names both. No handle stays open. |
+| T-UNX-166 | fake, pure, fixed seed: `corrupt.py`, `stamps.py` and `clock.py` with random PTS and SCR values in corrupt buffers (4.3.9 item 3) [56DX]. (1) 3, 30 and 86 of 1000 images, at 30 and 120 fps, with and with no flagged buffers (`nodrop=0`). (2) The saved pattern of one start behind the hub: 63 of 750 images. (3) Each form of a corrupt image before the first fit. (4) A camera with no end mark in each image. (5) More than half of the images with the error flag. (6) A full metadata buffer of a good image. | (1) to (3) and (5) After the first fit, each good image has a stamp, 1 ms or less from the truth; the first fit is late only by the corrupt images before it; no random pair comes to the model. (4) The pairs and the stamps are the same as for a camera with the end marks. (6) Its pair feeds the model. |
+| T-UNX-167 | fake, pure, fixed seed: `clock.py`, the limit for late pairs (4.3.9 item 3) [56DX]. (1) 86 of 1000 pairs random after the first fit, for 70 s at 30 and 120 fps. (2) A pair 1 ms below and above the limit. (3) The clock of the camera jumps by 3 s and by 60 ms, to each side. (4) Early and late pairs in turn. (5) The machine stops for 0.9 s. (6) A wrong pair before the first fit. | (1) and (5) Each stamp is 1 ms or less from the truth. (2) Used, and not used. (3) and (4) After 30 pairs the model starts again; after a jump it then gives right stamps. (6) Right stamps after 4 s. |
+| T-UNX-168 | fake: `V4L2Source` with flagged images, split images and cut images with no flag, each with random PTS and SCR values, before and after the first fit [56DX]. | The kind `camera`; `clock_pairs_rejected` 0; each good image after the first fit has its stamp within 1 ms; an image with the flag has no time. |
 | T-UNX-139 | fake: the V4L2 source, and a take through the app with a scripted source. The kind of time in a recording ([recorder.md](recorder.md) 7.8) [ADR-D4FK](../decisions/entries/D4FK-the-kind-of-time-of-a-frame-goes-with-the-frame.md): an open with metadata, an open with no metadata node, and a take whose frames have the kind `camera`, `driver`, no sample time, or a sample time with no kind. | Each frame has the `ts_kind` of its time in `sample_source`: None before the decision, then `camera` or `driver`. Each row of the sidecar has the flag 32 for `camera`, 64 for `driver`, and neither for no sample time and for a time with no kind. No line `# sample_time`. |
 | T-UNX-137 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. It does not start when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` is set: only T-UNX-135 opens the Razer Kiyo Pro. The recording proof [73SV 6]: each real camera that is plugged in and not held, in one group through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`, at 1280x720 and 30 fps. A camera that is not `ready` is recorded in the result; the group is then closed and applied again with the cameras that were `ready`. Then a recording of 60 s (`SKELLYCAM_HARDWARE_RECORD_S`) into the folder `SKELLYCAM_HARDWARE_RECORD_DIR`, the stop, and the close of the group. | Each camera of the recording is `recording` to the stop. Its sidecar has no `missing` row, and its diagnostics have no `sequence` gap. The gaps of `source_frame_number` in its sidecar are not more than its `replaced_count` [W 2.1]: the gate of the group takes the frames at the rate of the slowest camera, so a faster camera has replaced frames. With the kind `camera`, each row has a `sample_ns`, but for at most `pts_missing` + `pts_out_of_window` rows. With the kind `driver`, the reason is one of 4.3.9 and each row has a `sample_ns`. Each row with a `sample_ns` has the flag of the `ts_kind` of the camera (32 or 64, [recorder.md](recorder.md) 7.8), and each other row has neither. The restore passed, and `usb_alt_left` is 0. The test records the result of each camera. |
 | T-UNX-135 | `camera_hardware`, Linux only. The guard of `camera_guard.py` lets it open only the cameras that are plugged in at its start and not held [GS8Q 2]. A held name that matches no camera refuses the run. With `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` (its USB id), it opens the Razer Kiyo Pro only, at 1280x720 and 30 fps [37MS 7]. One real camera through the app with `SKELLYCAM_LINUX_CAPTURE=v4l2`: the native detection, an apply at the first mode, 3 s of frames. | `backend` `v4l2`; the state `ready` or `too_slow`; the format MJPG with no JPEG encoder; the exposure control present and manual. It records the status. |
@@ -2733,7 +2749,7 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 52 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| fake | 55 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 166 to 168) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
 | camera_hardware | 4 (T-UNX-135, 137, 138, 142) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
@@ -2906,6 +2922,17 @@ for word.
   so `sample_ns` can step between two frames. A reader that needs frame intervals to 0.01 ms needs the raw PTS,
   which the product does not keep. A camera whose first USB transfer of a frame has one block gives a pair
   with a delay of 0 to 4 ms, so its line is less exact. Which models do this is [NV].
+- **A wrong clock value in a buffer that looks good** (4.3.9 item 3) [56DX]. None was in the 5,870 saved good images near a
+  corrupt one, of 70,274 good images behind the hub. Before the first line, the model cannot see a wrong pair. The line is then wrong for
+  up to about 4 s, and for 10 s when the pair is wrong by less than about 0.6 s. After the first line, a wrong pair passes when it
+  is in the 42 ms of the limits: 0.12 % of random values at 124.69 MHz.
+- **A wrong PTS in the last block of a buffer with no error flag** (4.3.9 item 2) [56DX] gives a wrong time when it is in the
+  window of item 5. The chance for a random PTS at 124.69 MHz is 1.4 % at 30 fps (a window of 467 ms) and 0.9 % at 120 fps (300 ms). At
+  48 MHz it is 0.5 % and 0.3 %. [M]: 3 of 71,404 images of one camera behind the hub had such a PTS. Each was a cut image, and
+  none was a good one. Such an image near the decision of item 4 can also give the kind `driver` for the open.
+- **A camera with more than 5 s of corrupt images** starts its clock model again at the next good image [56DX], so the good images
+  of the next second have no time. The same is true for a camera that has the error flag on most images in its first 5 s: it can
+  get the kind `driver` (`no-fit`).
 - **A stamp that is one frame early can still pass** (4.3.9 item 2) when each block of a buffer holds the PTS of
   the frame before. [NV]: no camera of [M] did this. A camera that gives two or more blocks only for some frames
   gets the kind `camera` with a stamp only on those frames.
@@ -3050,6 +3077,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   flags. These are [NV]: only the first piece has the start mark, and only the last piece has the end mark. A middle
   piece with an end mark gives one image too many. Nothing is measured on a hub above 30 fps. The hub test must save
   the marks.
+- **The clock model with corrupt images on a real camera** (4.3.9 item 3) [56DX]. T-UNX-166 to T-UNX-168 are fakes. The saved runs behind
+  the hub have the flag bytes of the headers and no SCR values. How late a pair is on a machine with a heavy load is [NV].
 - **The rate windows and the warning of corrupt images on a real camera**
   ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)). T-CAP-350, T-CAP-351 and
   T-REC-61 use a fake. No run on the hub has shown the warning, the count of the stop answer or an opening above 30 fps [NV].
