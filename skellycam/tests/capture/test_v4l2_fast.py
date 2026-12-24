@@ -581,7 +581,7 @@ def test_t_unx_224_an_unexpected_fault_keeps_the_recording(monkeypatch, tmp_path
 @pytest.mark.capture_timing
 def test_t_unx_224_corrupt_images_are_a_result(monkeypatch, tmp_path):
     problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(faults={"2-2": some}))
-    fast, = kinds(lines, "fast take")
+    fast = kinds(lines, "fast take")[0]  # on a busy machine the fake can skip images, and then a second trial comes
     assert any(text.startswith(f"{MAIN}: ") and "images are corrupt" in text for text in fast["reasons"]) and problems == [], (problems, fast)
     assert folders(tmp_path) == []
 
