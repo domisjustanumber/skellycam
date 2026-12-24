@@ -53,7 +53,7 @@ AFTER_S = 0.5  # the second camera streams this long after the close of the came
 MOST_S = 1230.0  # no block starts that would end later
 LOST_BLOCKS = 3
 ALPHA = 0.05
-RATIOS = [1.05 ** power for power in range(-60, 61)]  # 0.05 to 19
+RATIOS = [1.05 ** power for power in range(-140, 61)]  # 0.0011 to 19
 
 
 # ----- before the first open: sysfs only -----
@@ -205,18 +205,18 @@ def verdict(blocks: list[list[tuple]]) -> dict:
     chance = chance_of([one - two for one, two in means])
     left = [ratio for ratio in RATIOS if chance_of([ratio * one - two for one, two in means]) >= ALPHA] if a else []
     return dict(answer="not shown" if chance >= ALPHA else "lower" if b < a else "higher", chance=round(chance, 5),
-                ratio=round(b / a, 3) if a else None, ratio_low=round(left[0], 2) if left else None,
-                ratio_high=round(left[-1], 2) if left else None, ratios=ratios_text(left, a, b))
+                ratio=round(b / a, 3) if a else None, ratio_low=round(left[0], 3) if left else None,
+                ratio_high=round(left[-1], 3) if left else None, ratios=ratios_text(left, a, b))
 
 
 def ratios_text(left: list[float], a: float, b: float) -> str | None:
     """The interval in words. `RATIOS` has an end: with no corrupt image in B, the test refuses each ratio that it tries."""
     if not RATIOS or not a and not b:
         return None
-    below, above = f"below {RATIOS[0]:.2f}", f"above {RATIOS[-1]:.0f}"
+    below, above = f"below {RATIOS[0]:.2g}", f"above {RATIOS[-1]:.2g}"
     if not left:
         return below if b < a else above
-    low, high = below if left[0] == RATIOS[0] else f"{left[0]:.2f}", above if left[-1] == RATIOS[-1] else f"{left[-1]:.2f}"
+    low, high = below if left[0] == RATIOS[0] else f"{left[0]:.2g}", above if left[-1] == RATIOS[-1] else f"{left[-1]:.2g}"
     return f"{low} to {high}"
 
 

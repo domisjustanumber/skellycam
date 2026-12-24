@@ -23,6 +23,23 @@ it is a guess.
 
 ## Evidence
 
+**Measurement [M], 2026-12-24.** T-UNX-220 at the commit 5904c7b6, one session of 1194 s, on the laptop of
+[ADR-V9AG](V9AG-the-run-for-the-cause-of-the-corrupt-images.md) (Python 3.13.18). All 12 blocks count. No camera failed.
+
+| Arm | Starts | Images | Corrupt | For 1000 | Least and most of a start | Starts with none |
+|---|---|---|---|---|---|---|
+| A, alone | 24 | 9432 | 269 | 28.5 | 5.1 and 66.0 | 0 |
+| B, the second camera streams | 24 | 9429 | 13 | 1.4 | 0 and 5.1 | 15 |
+
+- The answer is **lower**: B/A is 0.048, and the ratios 0.013 to 0.072 stay possible. The chance is 0.00049, the smallest one that
+  12 blocks can give. In each of the 12 blocks, B has fewer corrupt images than A.
+- The share of A fell in the session: 38.0 in the first 6 blocks and 19.1 in the last 6. The order of the arms takes this out.
+- The second camera had 8 corrupt images of 15136. Each came when the camera under test stopped: from 26 ms after to 1 ms before the
+  end of its USB reservation. None came at another time.
+- **The cause is not known.** More load on the USB gives fewer corrupt images, which speaks against a hub with too much load. It
+  fits a power-saving state of the computer or of the link, but this test does not show one. It is one laptop, one hub
+  and one day.
+
 The simulated chances, from the 120 starts of N5 in their order (Python 3.13.18, script
 [`simulate_second_camera.py`](../scripts/simulate_second_camera.py), 1000 sessions for each number, seed 3):
 

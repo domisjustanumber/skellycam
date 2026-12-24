@@ -159,14 +159,16 @@ def test_t_unx_180_the_answers():
 
 def test_t_unx_180_the_interval_with_no_corrupt_image_in_an_arm(tmp_path):
     none = verdict(shares(24, 0))
-    assert (none["answer"], none["ratio"], none["ratios"]) == ("lower", 0.0, "below 0.05"), none
+    assert (none["answer"], none["ratio"], none["ratios"]) == ("lower", 0.0, "below 0.0011"), none
+    small = verdict(shares(28.5, 1.4, noise=1))  # the ratio of the run on the cameras: the range must hold it
+    assert small["ratio_low"] < small["ratio"] < small["ratio_high"] < 0.1 and "below" not in small["ratios"], small
     assert verdict(shares(0, 24))["ratios"] == "above 19" and verdict(shares(0, 0))["ratios"] is None
     usual = verdict(shares(24, 12, noise=4))
-    assert usual["ratios"] == f"{usual['ratio_low']:.2f} to {usual['ratio_high']:.2f}" and 0.3 < usual["ratio_low"] < usual["ratio_high"] < 0.8, usual
+    assert usual["ratios"] == f"{usual['ratio_low']:.2g} to {usual['ratio_high']:.2g}" and 0.3 < usual["ratio_low"] < usual["ratio_high"] < 0.8, usual
     some_none = [[("A", 24.0 * (number < 3)), ("B", 0.0), ("B", 0.0), ("A", 24.0 * (number < 3))] for number in range(8)]
-    assert verdict(some_none)["ratios"] == "below 0.05 to above 19", verdict(some_none)  # only 3 blocks have a corrupt image: all stays open
+    assert verdict(some_none)["ratios"] == "below 0.0011 to above 19", verdict(some_none)  # only 3 blocks have a corrupt image: all stays open
     found = session(tmp_path, lambda kind, at, entry: entry.update(corrupt=0) if kind == MAIN and "".join(orders(BLOCKS))[at - 1] == "B" else None)
-    assert "Ratios that stay possible: below 0.05." in second_camera_run.markdown(found) and found["arms"]["B"]["corrupt"] == 0
+    assert "Ratios that stay possible: below 0.0011." in second_camera_run.markdown(found) and found["arms"]["B"]["corrupt"] == 0
 
 
 def test_t_unx_180_a_drift_is_no_effect(monkeypatch):
