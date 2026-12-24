@@ -200,8 +200,9 @@ def _clean(name: str) -> str:
 
 
 def _app_line(proc: str, pid: str):
-    """This process and its parents, each as (pid, the name of our app or None), while they are Python or one of our apps. A camera
-    process is a Python process below its app. This reads the program of a command line, never its other arguments."""
+    """This process and its parents, each as (pid, the name of our app or None), while they are Python, one of our apps or
+    this process, whose name can be any. A camera process is a Python process below its app. This reads the program of a command
+    line, never its other arguments."""
     for _ in range(PARENTS):
         try:
             args = _read(f"{proc}/{pid}/cmdline").split("\0")
@@ -211,7 +212,7 @@ def _app_line(proc: str, pid: str):
         program = os.path.basename(args[0]).lower()
         python = program.startswith("python")
         app = OUR_APPS.get(_script(args) if python else program)
-        if not python and app is None:
+        if not python and app is None and int(pid) != os.getpid():
             return
         yield int(pid), app
         if parent in ("0", "1"):

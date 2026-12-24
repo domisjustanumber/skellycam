@@ -408,7 +408,8 @@ def test_t_unx_214_another_skellycam_and_its_camera_processes_are_named_skellyca
 
 
 @linux_only
-@pytest.mark.parametrize("server", [["python", "-m", "skellycam"], ["python", "host.py"], ["/opt/skellycam_server"]])
+@pytest.mark.parametrize("server", [["python", "-m", "skellycam"], ["python", "host.py"], ["/opt/skellycam_server"],
+                                    ["/opt/other_host"], ["[a title that the program gave itself]"]])
 def test_t_unx_214_a_process_of_this_server_gives_no_name(proc, monkeypatch, server):
     """"Close SkellyCam" does not help a person who looks at SkellyCam."""
     camera = proc.node()
