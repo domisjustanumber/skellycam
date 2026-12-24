@@ -17,7 +17,8 @@
 10.1 and 10.2, and [`specs/camera-requests.md`](../../specs/camera-requests.md) 1.3.
 
 1. **The ends of a rate window.** The window ends at the same frame as before. When that frame is corrupt, the rate uses the last
-   good frame of the window. A corrupt first frame gives its place to the next good frame of the window.
+   good frame, when that frame is at least half of the window after its start. Else it uses the end frame, as before. In the
+   start-up window, a corrupt first frame gives its place to the next good frame up to frame 45, the half of the warm-up.
 2. **A window with no good first frame.** The corrupt first frame holds the start and the deadline until a good frame comes. Thus
    the check also ends for a camera with no good image, as before.
 3. **An end frame after the deadline.** When the end frame itself comes after the deadline, the camera is too slow, also when that
@@ -37,14 +38,37 @@
 
 - The first piece of a split image comes up to one period early. At an end of a window of 59 intervals, that is up to
   1.7 % of the time, and the limit is 3 %.
+- Uneven arrivals do more harm in a short window. A first version of this rule had no lower limit. A camera at exactly 30 fps got
+  31.91 fps and `rate-high`, because image 7 came 4 ms early and each later image was corrupt.
+- Half is near the balance at 200 fps, the worst case. The first piece is up to 4.5 ms early there, about as much as the 4 ms of
+  an uneven arrival. So the end frame does less harm than a good frame before the half.
 - A rule that waits for a good frame at the end runs into the deadline: a camera at 29.5 fps is then too slow.
 
 ## Consequences
 
 - A camera with no corrupt image gets the same rate to the bit.
 - The loop looks about each second. Thus it can miss a pair of images that are 9 to 10 s apart.
-- The window is shorter when the images at its end are corrupt. With almost no good image, the rate is not exact.
+- With long runs of corrupt images, the window can be half as long, or it can end at a corrupt frame. A camera 5 % too fast or
+  too slow can then pass a check, see the table. The search can keep a value that is too slow. The opening check comes after it.
+- With about half of the images corrupt and no error flag, the warning can go on and off, with one log line for each "on".
 
 ## Evidence
 
 - The tests T-CAP-350 to T-CAP-352, T-REC-61 and T-REQ-270.
+- `decisions/scripts/simulate_corrupt_rate_windows.py`, 2026-12-23, with no camera. The seeds are fixed, so there is no spread. Each cell
+  has 4800 runs at 30, 60, 120 and 200 fps, with images up to 4 ms early. The corrupt images are 10 to 80 % at random, or
+  each image from one image on, or each image up to one image. The first version is commit dccef50a.
+
+| Wrong results | Before this entry | First version | This entry |
+|---|---|---|---|
+| Start-up: at its rate, refused | 0 | 81 | 0 |
+| Start-up: 5 % too fast, passes | 8 | 63 | 4 |
+| Start-up: 5 % too slow, passes | 0 | 62 | 0 |
+| Check of 10.2: at its rate, refused | 0 | 68 | 0 |
+| Check of 10.2: 5 % too fast, passes | 89 | 62 | 4 |
+| Check of 10.2: 5 % too slow, passes | 45 | 4 | 11 |
+| Search: at its rate, value not kept | 56 | 86 | 56 |
+| Search: 5 % too slow, value kept | 815 | 115 | 173 |
+
+In the 56 runs of the search, no good image came to measure the brightness, so no window started. With no corrupt image (800 runs
+in each row), the three columns are equal.

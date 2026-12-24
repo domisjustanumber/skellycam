@@ -413,7 +413,7 @@ class CameraLoop:
                 outside[1] += total
             point = (frame.source_frame_number, frame.arrival_ns)
             if warm_up_frame >= rate_check.WINDOW_FIRST and (window_start is None or (  # 10.1: from the first good frame
-                    start_corrupt and not frame.corrupt and warm_up_frame < rate_check.WARM_UP_FRAMES)):
+                    start_corrupt and not frame.corrupt and warm_up_frame <= rate_check.WARM_UP_FRAMES // 2)):
                 window_start, start_corrupt, good = point, frame.corrupt, None
             elif not frame.corrupt:
                 good = point
@@ -422,7 +422,8 @@ class CameraLoop:
                 break
         if not self._searches():  # camera-requests.md 1.3b: a camera in AUTO has no start-up rate check
             self.stage = "rate check"
-            measured = rate_check.measured_rate(*window_start, *rate_check.window_end(good, point, frame.corrupt))
+            measured = rate_check.measured_rate(*window_start, *rate_check.window_end(
+                window_start[0], good, point, frame.corrupt))
             self.status.update_info(measured_fps=measured)
             if not rate_check.within_limit(measured, self.reference_rate):
                 raise self._rate_failure(measured)
@@ -978,7 +979,7 @@ class CameraLoop:
         if sfn < end:
             return
         measured = rate_check.measured_rate(
-            *check["start"], *rate_check.window_end(check.get("good"), (sfn, arrival_ns), corrupt))
+            *check["start"], *rate_check.window_end(check["start"][0], check.get("good"), (sfn, arrival_ns), corrupt))
         self.check = None
         self.status.update_info(measured_fps=measured)
         within = rate_check.within_limit(measured, self.reference_rate)
