@@ -13,7 +13,9 @@
 4. A source with the status `Absent` is not in the camera list.
 5. The GigE source has the name `gige`, searches the exposure, and counts the delivered frames as a push source does.
 6. The `start_failure` text leaves out each GigE camera: its causes and its advice are about USB.
-7. The packet that opens the firewall waits for a change in the viva-genicam fork.
+7. The viva-genicam fork sends the packet that opens the firewall
+   ([ADR-4MG4](4MG4-decision-of-the-user-on-the-release-of-the-gige-library.md)). The broker reads `GevSCSP` at the open
+   and gives it to the camera process.
 
 ## Reason
 
@@ -24,8 +26,8 @@
   new version now.
 - `CaptureSource` needs each member of item 5 ([ADR-8ZPD](8ZPD-choices-of-the-camera-loop-review-lane.md)). A source
   that lacks one fails at its open.
-- The firewall packet must leave from the socket that receives the stream. The Python API of the fork gives no access to
-  that socket.
+- The firewall packet must leave from the socket that receives the stream. Only the fork holds that socket. The camera
+  process has no control channel, so it cannot read `GevSCSP` itself.
 
 ## Open work
 

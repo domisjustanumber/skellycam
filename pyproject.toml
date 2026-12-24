@@ -73,10 +73,17 @@ dependencies = [
     "beartype==0.23.1",
     "msgspec==0.22.0",
     "comtypes==1.5.0; sys_platform == \"win32\"",
+    "viva-genicam==0.13.1; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64'))",
 ]
 [tool.uv.sources]
 skellylogs = { git = "https://github.com/freemocap/skellylogs", rev = "eeea4fa3710d789790bbc2f49c7599d13e58fa72" }
 skellypings = { git = "https://github.com/freemocap/skellypings", rev = "dbaa4b2f01fdd2c74e4ae4e4143f35ede537455f" }
+# specs/gige-capture.md 2: the fork, not the package of the same name and version on PyPI, which receives no JPEG
+viva-genicam = [
+    { url = "https://github.com/domisjustanumber/viva-genicam/releases/download/wheels-v0.13.1-jpeg.2/viva_genicam-0.13.1-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32' and platform_machine == 'AMD64'" },
+    { url = "https://github.com/domisjustanumber/viva-genicam/releases/download/wheels-v0.13.1-jpeg.2/viva_genicam-0.13.1-cp310-abi3-manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { url = "https://github.com/domisjustanumber/viva-genicam/releases/download/wheels-v0.13.1-jpeg.2/viva_genicam-0.13.1-cp310-abi3-manylinux_2_28_aarch64.whl", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+]
 
 [tool.uv]
 package = true

@@ -113,7 +113,8 @@ class GigESource:
         try:
             self._stream = self._listen(packet_size=int(answer["packet_size"]), port=0, bind=host_ip_for(device_ip),
                                         camera=device_ip, channel=int(answer["channel"]), resend=True,
-                                        rcvbuf_bytes=RCVBUF_BYTES, camera_port=int(answer["control_port"]))
+                                        rcvbuf_bytes=RCVBUF_BYTES, camera_port=int(answer["control_port"]),
+                                        camera_stream_port=int(answer["camera_stream_port"]))
         except Exception as error:
             raise CaptureFailure("open", f"GigE source: the stream socket failed: {error}") from error
         started = self._client.call("start", stage="start stream", camera_id=self._camera_id,

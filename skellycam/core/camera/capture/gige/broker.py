@@ -295,6 +295,7 @@ class GigeBroker:
                 controls = self._apply_controls(device, index, exposure_us, exposure_auto, gain)
                 self._enable_chunks(device)
                 packet_size = self._packet_size(device, index)
+                stream_port = self._camera_stream_port(device, index)
                 opened = self._read_mode(device, index)
             except CaptureFailure:
                 raise
@@ -303,7 +304,7 @@ class GigeBroker:
         return {"width": opened.width, "height": opened.height, "fps": opened.fps, "packet_size": packet_size,
                 "tick_hz": device.tick_hz, "chunks": to_wire(device.chunks), "controls": controls,
                 "device_ip": device.info.ip, "control_port": getattr(device.info, "control_port", 3956),
-                "channel": index, "path": source_path(device.serial, index)}
+                "channel": index, "camera_stream_port": stream_port, "path": source_path(device.serial, index)}
 
     def start_source(self, camera_id: str, stream_port: int) -> dict:
         """3.3 steps 5 and 6: the destination of the stream channel, then `AcquisitionStart`. A burst of latch
@@ -389,6 +390,14 @@ class GigeBroker:
         size = int(cam.get_integer("GevSCPSPacketSize")) & 0xFFFF
         device.packet_sizes[index] = size
         return size
+
+    @staticmethod
+    def _camera_stream_port(device: _Device, index: int) -> int:
+        """3.6: the port that the channel sends from (`GevSCSP`), 0 when the device does not give it."""
+        if "GevSCSP" not in device.features:
+            return 0
+        device.camera.set_integer("GevStreamChannelSelector", index)
+        return int(device.camera.get_integer("GevSCSP")) & 0xFFFF
 
     def _set_destination(self, device: _Device, index: int, port: int) -> None:
         cam = device.camera

@@ -39,7 +39,7 @@ Terms:
    stamps, the counts of lost frames, and the reconnect of a lost source.
 5. Mode, exposure and gain of each source, with the controls that USB cameras use.
 6. Ring layout version 3: the exposure time and the time stamp source of each frame [U 4, U 5, U 6].
-7. Windows, Linux and macOS [U 12].
+7. Windows, Linux and macOS [U 12]. On macOS, the library has no wheel yet [ADR-4MG4](../decisions/entries/4MG4-decision-of-the-user-on-the-release-of-the-gige-library.md).
 
 ### 1.2 Not in scope
 
@@ -53,9 +53,11 @@ Terms:
 
 1. SkellyCam uses viva-genicam (Python package `viva_genicam`) for GVCP, GenICam and GVSP [U 13]. It uses the fork of
    the user, branch `agent/jpeg-multistream`, with these additions: JPEG payloads (0x0006 and 0x4006), the choice of
-   the stream channel, `listen_stream()`, and the control port of a device (ADR-0037 of that fork).
+   the stream channel, `listen_stream()`, the control port of a device, and the packet of 3.6 (ADR-0037 of that fork).
 2. GitHub Actions of the fork builds the wheels for each system and attaches them to a release of the fork, with
-   the SHA-256 of each file. `pyproject.toml` of SkellyCam pins each wheel by its URL and its hash [U 14].
+   the SHA-256 of each file. `pyproject.toml` of SkellyCam pins each wheel by its URL, and
+   `uv.lock` holds its hash [U 14]. The release has wheels for Windows (x86-64) and Linux (x86-64 and ARM64). It has none
+   for macOS: there, `uv sync` installs no library [ADR-4MG4](../decisions/entries/4MG4-decision-of-the-user-on-the-release-of-the-gige-library.md).
 3. Each import of `viva_genicam` is inside the GigE modules. A system with no wheel can still run SkellyCam with
    USB cameras. Then the GigE discovery reports that the library is not available, and it shows no camera [A].
 4. A PR to the upstream viva-genicam comes only after the replay tests pass and the user says yes [U 16].
@@ -123,6 +125,16 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
 1. At the close of the last source of a device, the broker stops the heartbeat and releases control.
 2. At the shutdown of the server, the broker stops each acquisition and releases each device.
 3. When the server ends hard, the device drops the control after its heartbeat time-out.
+
+### 3.6 Packet that opens the firewall
+
+A stateful firewall on the receiver drops a stream that no program on it asked for. So the receiver first sends one UDP
+packet from each stream socket to the port in `GevSCSP`, the port that the channel sends from [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md).
+
+1. The packet size test (3.4): viva-genicam sends the packet before the first test packet.
+2. The stream: the broker reads `GevSCSP` at the open and gives it to the GigE source, which gives it to
+   `listen_stream`. The packet goes out when the socket opens, before `start`.
+3. A device that has no `GevSCSP`, or gives 0, gets no packet.
 
 ## 4. Discovery and identity
 
@@ -358,6 +370,7 @@ leave out packets or blocks and set the camera status of a source.
 | T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s |
 | T-GIGE-19 | the diagnostics give the sync method and the estimated error |
 | T-GIGE-20 | a source with the status `Absent` gives no camera, and the other source keeps its number |
+| T-GIGE-22 | one packet from the socket of the packet size test and one from the stream socket reach the port in `GevSCSP` |
 | T-GIGE-21 | the broker latches the PTP data before each read, never writes `PtpEnable`, and keeps the time of each loss |
 
 ## 12. Not built, not verified, weak points
@@ -368,13 +381,9 @@ leave out packets or blocks and set the camera status of a source.
 2. The statistics panel (second PR) [U 9].
 3. The bench of 2 x 720p120 and 1 x 1080p120, and the acceptance tests of the brief, section 6: they need the bridge
    and real cameras.
-4. The packet that opens the firewall (item 3 of section 10 of the bridge spec): before the packet size test of a
-   stream channel, one UDP packet goes from the stream socket to the port in `GevSCSP`. The Python API of the fork gives
-   no access to the stream socket, so the fork must do it [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md). Until then, the user needs an inbound
-   firewall rule for UDP.
-5. The sync record of 6.5 in the files of a take: it is only in the diagnostics.
-6. A UI for the discovery settings, and a store that keeps them after a restart (4.1 item 4).
-7. The pin of the library in `pyproject.toml` [U 14]: the release of the fork has no wheels yet.
+4. The sync record of 6.5 in the files of a take: it is only in the diagnostics.
+5. A UI for the discovery settings, and a store that keeps them after a restart (4.1 item 4).
+6. The wheel of the library for macOS [ADR-4MG4](../decisions/entries/4MG4-decision-of-the-user-on-the-release-of-the-gige-library.md).
 
 ### 12.2 Not verified
 

@@ -93,6 +93,26 @@ def test_the_diagnostics_give_the_sync_method_and_its_error(opened):
     assert "gige_ptp_status" not in diagnostics  # the fake has no PTP features
 
 
+def test_each_stream_socket_sends_one_packet_to_the_port_of_the_channel(sources, fake):
+    """T-GIGE-22: the packet makes a stateful firewall take the stream as an answer (3.6)."""
+    source = _open(sources[1], 1920, 1080, 60.0)
+    try:
+        stream_port = fake.channels[1].host_port
+    finally:
+        source.close()
+    channel = fake.channels[1].sock
+    channel.setblocking(False)
+    senders = []
+    while True:
+        try:
+            senders.append(channel.recvfrom(64)[1][1])
+        except BlockingIOError:
+            break
+        except ConnectionResetError:  # Windows: a stream packet of the fake reached a closed socket
+            continue
+    assert len(senders) == 2 and senders[1] == stream_port  # the packet size test, then the stream
+
+
 def test_a_block_id_gap_is_a_discontinuity(opened, fake):
     """T-GIGE-10."""
     first = _frames(opened, 1)[0].source_frame_number
