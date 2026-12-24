@@ -38,6 +38,12 @@ class Feeder:
         self.thread = threading.Thread(target=self._run, name=f"feeder-{camera.number}", daemon=True)
         self.thread.start()
 
+    @staticmethod
+    def _wait_for(buffer):
+        # not `stop.wait`: on Windows it ends at the next timer tick (15.6 ms). Two images at 120 fps then come together,
+        # and the 14 periods of a start check at 30 fps can take 29 ticks: 30.9 fps, the limit
+        time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+
     def _run(self):
         node = self.system.node(self.camera)
         while not self.stop.is_set():
@@ -50,7 +56,7 @@ class Feeder:
                 self.system.node(self.camera, meta=True).pending.clear()
             while node.streaming and not self.stop.is_set():
                 buffer = self.system.frames(1, first=number, start_ns=start + number * PERIOD_NS)[0]
-                self.stop.wait(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+                self._wait_for(buffer)
                 if self.paused.is_set():
                     self.stop.wait(0.01)
                     continue
@@ -374,8 +380,7 @@ class FaultFeeder(Feeder):
         super().__init__(system, camera, **arguments)
 
     def _push(self, buffer):
-        # not `stop.wait`: on Windows it ends at the next timer tick (15.6 ms), so two images at 120 fps come together
-        time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+        self._wait_for(buffer)
         self.system.push(self.camera, buffer)
 
     def _run(self):

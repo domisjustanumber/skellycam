@@ -505,7 +505,7 @@ def test_t_cap_34_auto_exposure_at_record_start(monkeypatch, tmp_path):
         camera_id = app.factory.camera_ids[0]
         ready_app_steps(app, [app.config(camera_id)])
         text = (f"Camera {camera_id}: exposure is on automatic and can change during the recording. "
-                "Set \"Exposure and gain\" to manual in the camera settings.")
+                "Set it again in the camera settings.")
         item = {"kind": "auto_control", "camera_ids": [camera_id], "control": "exposure", "text": text}
         started = app.record_start(tmp_path)
         assert started.status_code == 200, started.text

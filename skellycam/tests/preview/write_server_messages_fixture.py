@@ -78,7 +78,7 @@ def _app_state() -> dict:
                            "default": None, "settable": True}})
     statuses["c3"].set_warning_items([{"kind": "auto_control", "camera_ids": ["c3"], "control": "exposure",
                                        "text": "Camera c3: exposure is on automatic and can change during the recording. "
-                                               "Set \"Exposure and gain\" to manual in the camera settings."}])
+                                               "Set it again in the camera settings."}])
     statuses["c3"].set_warning_items([{"kind": "add_light", "camera_ids": ["c3"], "control": "exposure",
                                        "text": "Add light"}], "camera_warnings")
     statuses["c3"].set_warning_items([{"kind": "start_failure", "camera_ids": ["c3"], "text": "in use by another program"}],
