@@ -301,6 +301,9 @@ it. Thus the source also reads the start mark and the end mark of each buffer (4
 - Confidence: high. The kernel release that changed the default is 6.14 by the research [R xplat
   §2.6] [NV]. [M]: with `nodrop` 1, 50 of 55 flagged frames had a whole JPEG, with its start and end markers. Only
   the flag showed them.
+- The source works with the value of `nodrop` that the system has. It does not set it, and no text asks a person to change it.
+  The user wants "default linux", "so users don't need a root command to change kernel quirks unless we absolutely need it". The
+  user said this about the kernel settings in general; `nodrop` is one case of it [KR28 9].
 - Diagnostics: `error_flag_frames`, `zero_bytes`, `corrupt_images`, `corrupt_pieces`, `nodrop_param` (from
   `/sys/module/uvcvideo/parameters/nodrop`, or null).
 - Certify: `<label>:native-jpeg:*` (`error_flag_frames`, `corrupt_images`, `corrupt_pieces`).
@@ -2361,8 +2364,8 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 
 1. The reserved bandwidth in the "USB connections" pop-up ([req 3.8]). Built on 2026-12-23
    ([ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md)).
-2. The start order of a group by USB reservation (4.3.10 item 4). The user decided on 2026-12-23 that it stays not built until a
-   measurement shows a need (10.2) [KR28 2].
+2. Removed: the start order of a group by USB reservation (4.3.10 item 4). The user wanted it only if the hub test shows that the
+   order changes how many cameras run. The test shows no such change (10.2) [KR28 2]. The merge gate does not ask for it.
 3. The UI texts (lane L8), with the start text for `usb-bandwidth` (10.2) [KR28 3]. A text that needs a result of a certify run comes with step 5.
 4. The exclusive access (4.13.1). The RECORD priority is built on 2026-12-23 ([ADR-YJ9T](../decisions/entries/YJ9T-the-record-priority-of-the-linux-v4l2-source.md)).
    The names of the holders on the screen (Q53) and the checks on a real camera (10.3) are not done.
@@ -2388,8 +2391,10 @@ for Linux only. The Linux work is on the branch `dom/linux-v4l2-source`.
 tested and end-to-end reviewed before merging". The branch merges into `dom/native-jpeg-next` only after each item
 of this list, and the user then decides:
 
-1. Each step of the build order is on the branch.
+1. Each step of the build order is on the branch, but for the removed step 2.
 2. The tests:
+   - macOS is green in CI. Before the merge, a push of `dom/linux-v4l2-source` to the fork is allowed while macOS is red, when Linux
+     and Windows are green (Q63) [KR28 8]. This is for that branch only.
    - The full CI set and the local set of `AGENTS.md` are green.
    - The hub test and the one open of the Kiyo Pro are done.
    - A recording of 30 minutes at 1280x720 and 30 fps, with each camera that starts, is done. The agent reads this
@@ -3077,16 +3082,14 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 - **Two parts of the exclusive access on Linux**: the control events (4.13.1 item 3; the user wants none, Q52) and the
   names of the programs that hold a camera (item 4; only on the screen, Q53) [YJ9T 6].
 - **The take mark `camera_control_changed`** for a change that 4.13.1 item 8 finds during a take. The warning is there.
-- **The start order of a group by USB reservation** (4.3.10 item 4) [KR28 2]. It is built only when one of these is measured:
-  - on one hub, one order gives more running cameras than another. [M]: with two OV9281 and one C922 behind one hub, two cameras
-    ran in each of the six orders [P1J7 3];
-  - a group that the one-rate rule allows starts in one order and gets `usb-bandwidth` in another.
-
-  An open can fail with `usb-bandwidth` while a camera with a large reservation streams. The next open tries again.
+- **The start order of a group by USB reservation** (4.3.10 item 4) [KR28 2]. The user wanted it only if the hub test shows that the
+  order changes how many cameras run. [M]: with two OV9281 and one C922 behind one hub, two cameras ran in each of the six
+  orders [P1J7 3]. Thus it is not built. An open can fail with `usb-bandwidth` while a camera with a large reservation
+  streams. The next open tries again.
 - **The start text for `usb-bandwidth`**, also on Windows [KR28 3]. The warning `start_failure` says that a camera with no frames
   "is usually in use by another program, or its USB connection cannot carry the requested resolution and frame rate". It says so
   also when the USB bus refused the camera, because it follows the stage `start stream` and not the code (`NO_FRAMES_STAGES` in
-  `camera_start_failure.py`). The text must follow the code. It comes with the UI texts (4.15.1 step 3), as a change of its own.
+  `camera_start_failure.py`). The text must follow the code. It comes with the UI texts (4.15.1 step 3).
 - **Backlight compensation.** [M]: on one model, the value 1 slowed 30 fps to about 10 fps, and the values 2 to 4
   stopped the frames, with no error; the value 0 brought them back. The source does not read or set this control,
   so such a camera gives `first-frame-timeout` with no reason.
