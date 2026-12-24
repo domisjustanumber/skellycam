@@ -370,6 +370,8 @@ test('T-REQ-285 a text of several cameras: whole in each row, and one time in th
         await panelButton(page).click();
         await expect.poll(() => starts(page), 'skipped images alone ask no question').toBe(before + 1);
         await expect(question(page)).toHaveCount(0);
+        await state(page, [], {recording_in_progress: true, take_state: 'recording'});  // else the button waits for this start
+        await state(page);
         // a second camera group can have another text
         await places([together('cam0'), corrupt('cam1')]);
         await panelButton(page).click();

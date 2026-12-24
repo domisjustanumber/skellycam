@@ -6,10 +6,10 @@ image, or none of them had one: then the computer was slow to give the images, o
 """
 
 from collections import deque
-from collections.abc import MutableSequence, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from skellycam.core.camera.capture.corrupt import APART_NS, SPAN_NS, SPREAD_NS
+from skellycam.core.camera.capture.corrupt import APART_NS, SPAN_NS, SPREAD_NS, Cells
 
 LOG_TEXT = "all cameras skipped images at the same moment"  # as `corrupt.LOG_TEXTS`
 EARLIER = 20  # the images before an image that give the time at which it is due
@@ -74,7 +74,7 @@ class SkipLook:
     hub: int | None
 
 
-def write_skips(cells: MutableSequence[int], skips: Sequence[tuple[int, bool]], taken_ns: int, period_ns: int,
+def write_skips(cells: Cells, skips: Sequence[tuple[int, bool]], taken_ns: int, period_ns: int,
                 hub: int | None) -> None:
     """Publish in shared cells with no lock, as `corrupt.write_look`: a skip keeps its cell, and TAKEN is written last."""
     new = {2 * at_ns + late for at_ns, late in skips[-(len(cells) - SKIPS):]}
@@ -87,7 +87,7 @@ def write_skips(cells: MutableSequence[int], skips: Sequence[tuple[int, bool]], 
     cells[TAKEN] = taken_ns
 
 
-def read_skips(cells: Sequence[int]) -> SkipLook:
+def read_skips(cells: Cells) -> SkipLook:
     taken_ns, hub, period_ns = cells[TAKEN], cells[HUB], cells[PERIOD]
     return SkipLook([(value // 2, bool(value % 2)) for value in sorted(cells[SKIPS:]) if value], taken_ns, period_ns,
                     hub - 1 if hub else None)

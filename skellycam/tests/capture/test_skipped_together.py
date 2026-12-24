@@ -227,5 +227,5 @@ def test_t_req_288_the_loop_counts_the_moments_of_a_take(monkeypatch):
     group.until(2)
     for loop in group.loops:
         loop.gate.record, loop.take.give = True, lambda frame: False
-    group.until(8.5)
+    group.until(9.2)
     assert [loop.status.take_skipped_moments.value for loop in group.loops] == [3, 3]

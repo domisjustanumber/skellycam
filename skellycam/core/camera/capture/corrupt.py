@@ -8,10 +8,11 @@ images all cameras, or all cameras of one USB hub, have at the same moment, and 
 uses it for the live warning, and `stop_stats.py` for the stop answer.
 """
 
+import ctypes
 import enum
 from bisect import bisect_left, bisect_right
 from collections import deque
-from collections.abc import MutableSequence, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from skellycam.core.ipc.frame_ring.capture_check import has_end_mark, has_start_mark, walk_to_sos
@@ -25,6 +26,7 @@ LOOK_BEHIND_NS = 100_000_000  # an image can be in the source, and not yet in th
 WAIT_NS = 3_000_000_000  # the longest wait for the look of another camera
 KEEP_NS = SPAN_NS + 1_000_000_000  # a published time stays longer than an image of another camera needs it
 LOOKED, PERIOD, HUB, OPENED, BEFORE, TIMES = range(6)  # the cells of a published look; the times are in the cells from TIMES on
+type Cells = ctypes.Array | list[int]  # shared cells; a ctypes array is no `Sequence`
 LOOK_CELLS = TIMES + 128  # 0.6 s at 200 fps: a full look still reaches the threshold
 
 
@@ -158,7 +160,7 @@ class Look:
     streams: bool = False  # the camera starts or streams now
 
 
-def write_look(cells: MutableSequence[int], now_ns: int, times: Sequence[int], period_ns: int, hub: int | None,
+def write_look(cells: Cells, now_ns: int, times: Sequence[int], period_ns: int, hub: int | None,
                opened_ns: int) -> None:
     """Publish the look of a camera in shared cells with no lock. A time keeps its cell, and the time of the look is
     written last. Thus a reader never sees a look that is newer than its times. The times of an earlier open stay."""
@@ -178,7 +180,7 @@ def write_look(cells: MutableSequence[int], now_ns: int, times: Sequence[int], p
     cells[LOOKED] = now_ns - LOOK_BEHIND_NS
 
 
-def read_look(cells: Sequence[int], streams: bool) -> Look:
+def read_look(cells: Cells, streams: bool) -> Look:
     """The look of a camera, read in the opposite order of `write_look`."""
     looked_ns, opened_ns, before_ns, hub, period_ns = (cells[i] for i in (LOOKED, OPENED, BEFORE, HUB, PERIOD))
     return Look(sorted(t for t in cells[TIMES:] if t), looked_ns, period_ns, hub - 1 if hub else None, opened_ns, before_ns,

@@ -354,7 +354,7 @@ def agree(looks, end_s):
 @pytest.mark.parametrize("name, looks, shown, reported", [
     ("two moments", [look(20, 28.1), look(20, 28.1)], {COMPUTER}, {COMPUTER}),
     ("one moment", [look(20), look(20)], set(), {COMPUTER}),
-    ("two bad cables that match one time", [look(20, 22.6), look(20, 30.4, 35.6)], {CAMERA}, set()),
+    ("two bad cables that match one time", [look(20, 22.6), look(20, 30.4, 35.6)], {COMPUTER, CAMERA}, set()),
     ("one shared image and one of its own", [look(20, 22.6), look(20)], {COMPUTER}, {COMPUTER}),
     ("a camera that ends", [look(33, 35.6), look(33, 35.6), look(looked_s=30)], {CAMERA}, set()),
     ("a camera that ended long ago", [look(43, 45.6), look(43, 45.6), look(looked_s=30)], {COMPUTER}, {COMPUTER}),

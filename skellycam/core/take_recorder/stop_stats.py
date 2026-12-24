@@ -8,6 +8,8 @@ from skellycam.core.take_recorder.sidecar import MISSING
 
 logger = logging.getLogger(__name__)
 
+START_NS = 10**12  # the start of a take in the rule of `corrupt.py`, where a time of 0 is "never"
+
 
 def duration_s(rows_per_camera) -> float | None:
     """SFF-728 with F-1: the largest `arrival_ns` of the last row that holds one, of each sidecar, as
@@ -80,9 +82,9 @@ def _look(camera, rows, times) -> Look:
     """The camera in the rule of `corrupt.py`. A camera that cannot tell, or whose sidecar could not be read, has no corrupt image but
     counts. So does one with half or more of its images corrupt: it can have its own JPEG form."""
     num, den = camera.nominal_rate
-    of_images = [r.arrival_ns for r in rows or () if r.source_frame_number is not None and r.arrival_ns is not None]
+    of_images = [START_NS + r.arrival_ns for r in rows or () if r.source_frame_number is not None and r.arrival_ns is not None]
     first, last = (of_images[0], of_images[-1]) if of_images else (0, 0) if rows is not None else (1, 2**63 - 1)
-    times = sorted(t for t in times or () if t is not None)
+    times = sorted(START_NS + t for t in times or () if t is not None)
     return Look(times if 2 * len(times) < len(of_images) else (), last, round(1e9 * den / num), camera.hub, first)
 
 
