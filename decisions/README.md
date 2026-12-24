@@ -53,7 +53,6 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
-| [W50F](entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md) | `auto_control` at a record start only for a control that a person can set in the camera settings, with what to do | `skellycam.core.camera_group` | proposed |
 | [SR04](entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) | One pin of skellyspecs for all suites, at the commit that allows the flag bits 32 and 64; the adapter gives the kind of `sample_ns` | none | proposed |
 | [945Z](entries/945Z-one-format-version-in-the-recorder-and-the-player.md) | One `format_version` `2.0.0-alpha.1` in the recorder; the player reads major 2, also in the manifest and the capture info, and no take with `2.0` | none | proposed |
 | [TE47](entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md) | Suites of skellyspecs through adapters, the pins in `pyproject.toml`; `certify-templates.yml` goes; T-REC-37 fails in CI with no pinned commit | none | proposed |
@@ -102,6 +101,7 @@ These entries wait for a decision of the user. Section is the section or area of
 | [3SRH](entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) | A certify run keeps the restore record of its session cameras on disk; it waits for the user (Q1686) and changes Q1468 | `certify` | proposed |
 | [T66A](entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md) | Design of DH4A: kill only the main process, the session child ends at once, `end_with_caller`, a daemon refresh, the work folder pass of the server | `certify` | proposed |
 | [NN2K](entries/NN2K-choices-of-the-start-limit-of-the-phase-g-child.md) | Design of AF6J item 7: one start limit per camera, `not-restored` before `ready`, the late `ready`, a Ctrl-C before `ready`, the sentinel read first | `certify` | proposed |
+| [56DX](entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) | Corrupt buffers do not feed the camera clock model of V4L2; a pair more than 40 ms late is not used | `skellycam.core.camera.capture` | proposed |
 
 The entries that are `rejected`, `superseded by XXXX`, `absorbed into <path>#<anchor>`,
 `evidence; used by XXXX`, `evidence; replaced by XXXX` or `done` are in [historical.md](historical.md).

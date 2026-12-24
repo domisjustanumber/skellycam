@@ -210,7 +210,7 @@ def test_t_cap_274_a_failed_focus_write_does_not_fail_the_open(monkeypatch, tmp_
         assert started.status_code == 200, started.text
         assert {"kind": "auto_control", "camera_ids": [camera_id], "control": "focus",
                 "text": f"Camera {camera_id}: focus is on automatic and can change during the recording. "
-                        "Set it to manual in the camera settings."} in started.json()["warnings"]
+                        "Set it again in the camera settings."} in started.json()["warnings"]
         assert app.record_stop().status_code == 200
         script.sticky_auto = ()  # the set works at the next open
         response = app.apply([app.config(camera_id, width=1920, height=1080, focus=30)])
@@ -1072,7 +1072,7 @@ def test_the_status_controls_of_the_record_start_check_skip_unsettable_focus(mon
         assert started.status_code == 200, started.text
         item = {"kind": "auto_control", "camera_ids": [camera_id], "control": "gain",
                 "text": f"Camera {camera_id}: gain is on automatic and can change during the recording. "
-                        "Set \"Exposure and gain\" to manual in the camera settings."}
+                        "Set it again in the camera settings."}
         assert started.json()["warnings"] == [item]
         assert any(item["text"] in message for message in logs.messages(logging.WARNING))
         assert app.record_stop().status_code == 200

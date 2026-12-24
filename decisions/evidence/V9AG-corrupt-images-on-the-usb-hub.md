@@ -97,8 +97,10 @@ The camera under test. The last column is without each PTS of a lost header.
 
 5509 good images are in the lines near a corrupt one. The clock model of the product was more than 5 ms wrong for 3183 of them.
 For 421 of these, the time was inside the window of 200 ms, so the source gives it as `sample_ns`: 10 % were more than 133 ms
-early, half more than 62 ms, and 90 % more than 11 ms. The code gives the SCR of a lost header to the clock model. The lines
-hold the time of the model, not `sample_ns` itself.
+early, half more than 62 ms, and 90 % more than 11 ms. The code of the run gave the SCR of a lost header to the clock model. The
+lines hold the time of the model, not `sample_ns` itself.
+[ADR-56DX](../entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) corrects this: only a good image feeds the model.
+No run on the hub has shown the corrected model.
 
 ## Guesses
 

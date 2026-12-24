@@ -1,7 +1,7 @@
 """The clock model of a camera: a line from the clock of the camera to the time of the laptop
 (specs/unix-capture.md 4.3.9 item 3). Pure.
 
-The model gets one pair for each frame: the camera clock of an SCR (a 32-bit counter of unknown rate) and the laptop
+The model gets one pair for each good image: the camera clock of an SCR (a 32-bit counter of unknown rate) and the laptop
 time at which the driver got that packet. The laptop time is late by the USB transfer (0 to about 4 ms on the system
 of the measurements) and never early. One time each second the model fits a line: the rate by least squares, and the
 offset so that no pair of the window is earlier than the line.
@@ -18,7 +18,10 @@ MIN_SPAN_NS = 1_000_000_000  # the model is ready when its pairs span 1 s or mor
 REFIT_NS = 1_000_000_000
 GAP_NS = 5_000_000_000  # after 5 s with no pair the counter can have wrapped unseen: the model starts again
 EARLY_NS = 2_000_000  # a pair this much earlier than the line is a fault of the camera clock value: it is not used
-EARLY_LIMIT = 30  # this many such pairs in a row: the line is wrong, and the model starts again
+# A pair this much later than the line is a fault too. The latest packet of a good image was 6.7 ms late in the saved
+# runs of six cameras, and the longest USB transfer holds 32 packets of 1 ms.
+LATE_NS = 40_000_000
+REJECT_LIMIT = 30  # this many pairs in a row not used: the line is wrong, and the model starts again
 
 
 def _signed(delta: int) -> int:
@@ -32,7 +35,7 @@ class CameraClock:
         self.pairs: deque[tuple[int, int]] = deque(maxlen=MAX_PAIRS)  # (camera clock counted on past its wrap, ns)
         self.fits = 0
         self.rejected = 0  # the pairs that were not used
-        self._early = 0
+        self._in_a_row = 0  # how many of them since the last pair that was used
         self._line: tuple[int, int, float, float] | None = None  # (ticks0, ns0, ns for each tick, offset in ns)
         self._fit_ns = 0
 
@@ -51,15 +54,16 @@ class CameraClock:
             self.reset()
         ticks = self.pairs[-1][0] + _signed(stc - self.pairs[-1][0]) if self.pairs else stc
         if self._line is not None:
-            # the offset is the earliest pair of the window, so one clock value that is too high would move each stamp
+            # the offset is the earliest pair of the window, so one clock value that is too high would move each stamp;
+            # one that is too low bends the line until it leaves the window
             ticks0, ns0, slope, offset = self._line
-            if ns < ns0 + offset + slope * (ticks - ticks0) - EARLY_NS:
+            if not -EARLY_NS <= ns - (ns0 + offset + slope * (ticks - ticks0)) <= LATE_NS:
                 self.rejected += 1
-                self._early += 1
-                if self._early >= EARLY_LIMIT:
+                self._in_a_row += 1
+                if self._in_a_row >= REJECT_LIMIT:
                     self.reset()
                 return
-            self._early = 0
+            self._in_a_row = 0
         self.pairs.append((ticks, ns))
         while ns - self.pairs[0][1] > WINDOW_NS:
             self.pairs.popleft()
@@ -70,7 +74,7 @@ class CameraClock:
     def reset(self) -> None:
         """Start again: no pair and no line."""
         self.pairs.clear()
-        self._line, self._early = None, 0
+        self._line, self._in_a_row = None, 0
 
     def _fit(self, now_ns: int) -> None:
         ticks0, ns0 = self.pairs[0]

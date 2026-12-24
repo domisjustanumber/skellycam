@@ -39,7 +39,8 @@
 ## Consequences
 
 - N5 can show that reads of the stick change the share. It cannot show why: the sleep of the link is still a guess.
-- N2 fails when the clock model takes the wrong clock values of a packet with no header.
+- N2 is the first check on the real cameras that wrong clock values of a packet with no header stay out of the clock model
+  ([ADR-56DX](56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md)). It fails when they do not.
 
 ## Open work
 

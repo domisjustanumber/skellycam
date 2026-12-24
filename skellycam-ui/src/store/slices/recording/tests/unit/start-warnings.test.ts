@@ -8,7 +8,7 @@ import { startWarningsOf } from '../../recording-types.ts';
 const cameras = [{ id: 'a1b2', index: 2, name: 'Logitech C922' }];
 const corrupt = { kind: 'corrupt_images', camera_ids: ['a1b2'], text: "The USB connection is corrupting this camera's images." };
 const auto = { kind: 'auto_control', camera_ids: ['a1b2'], control: 'gain', 
-    text: 'Camera a1b2: gain is on automatic and can change during the recording. Set "Exposure and gain" to manual in the camera settings.' };
+    text: 'Camera a1b2: gain is on automatic and can change during the recording. Set it again in the camera settings.' };
 
 test('T-REQ-272: the items of the answer; an answer that the UI cannot read gives none, because the recording runs', () => {
     assert.deepEqual(startWarningsOf({ started: true, warnings: [corrupt, auto] }).map(item => item.text), [corrupt.text, auto.text]);
@@ -20,7 +20,7 @@ test('T-REQ-272: the items of the answer; an answer that the UI cannot read give
 test('T-REQ-272: the camera label leads a text that does not name its camera', () => {
     assert.equal(withCameraLabel(corrupt.text, 'a1b2', cameras), `Camera 2 · Logitech C922: ${corrupt.text}`);
     assert.equal(withCameraLabel(auto.text, 'a1b2', cameras), 
-        'Camera 2 · Logitech C922: gain is on automatic and can change during the recording. Set "Exposure and gain" to manual in the camera settings.');
+        'Camera 2 · Logitech C922: gain is on automatic and can change during the recording. Set it again in the camera settings.');
 });
 
 test('T-REQ-272: the warnings stay at a live state from before the start, and go at the end of the recording', () => {

@@ -1,11 +1,12 @@
-"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28, 128 to 133, 149 and
-153. Each system. The fake has a virtual clock; no test opens a camera.
+"""`V4L2Source` on the fake of specs/unix-capture.md 6.2: T-UNX-10, 11, 13 to 17, 19 to 24, 26 to 28, 128 to 133, 149, 153
+and 168. Each system. The fake has a virtual clock; no test opens a camera.
 """
 
 import ctypes
 import errno
 import inspect
 import json
+import random
 import re
 import time
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from skellycam.core.camera.capture.v4l2 import abi, detect, source
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
 from skellycam.tests.capture.fake_v4l2 import (
-    DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System, OtherProgram, split)
+    DISCRETE_30_60, JPEG, MJPG, FakeBuffer, FakeCamera, FakeControl, FakeV4L2System, OtherProgram, meta_block, split)
 
 MS = 1_000_000
 EXPOSURE, MENU = abi.CID_EXPOSURE_ABSOLUTE, abi.CID_EXPOSURE_AUTO
@@ -550,6 +551,27 @@ def test_t_unx_128_the_time_stamp_of_the_camera(rig):
     assert all(row[2] == (row[3] - 4 * MS) // 1000 * 1000 for row in data["frame_log"])
 
 
+def test_t_unx_168_a_camera_with_its_own_jpeg_form(rig):
+    """No image has an end mark, and the first one has the error flag and a random clock pair. The others feed the clock
+    model, because the camera has its own JPEG form (4.3.9 item 3). The flagged one does not."""
+    r = rig()
+    images = r.frames(62)
+    for image in images:
+        image.data = image.data[:-2]
+    images[1].flags |= abi.BUF_FLAG_ERROR  # `images[0]` is the first buffer of the start: the source drops it
+    images[1].meta_flags |= abi.BUF_FLAG_ERROR  # as the driver does for an image with the flag (4.3.9 item 2)
+    images[1].meta = meta_block(images[1].stamp_ns + 100_000, 0, 1, (123_456_789, 0)) * 2
+    r.open(first=images[:2])
+    frames = [r.first] + r.take(images[2:])
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"], data["clock_pairs_rejected"]) == ("camera", "fit", 0)
+    assert all(frame.corrupt for frame in frames) and frames[0].driver_error
+    first = next(index for index, frame in enumerate(frames) if frame.sample_ns != NO_SAMPLE_NS)
+    assert first == 32  # the first pair is that of image 1, and 31 periods of 33.3 ms are the first span of 1 s or more
+    for frame in frames[first:]:
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < MS, frame.source_frame_number
+
+
 def test_t_unx_128_the_wrap_of_the_camera_clock(rig):
     r = rig()
     r.open(first=r.frames(2, rate_hz=300e6))
@@ -560,6 +582,40 @@ def test_t_unx_128_the_wrap_of_the_camera_clock(rig):
     assert len(stamped) > 560 and r.source.diagnostics()["ts_kind"] == "camera"
     assert all(abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < 20_000 for frame in stamped)
     assert r.source.diagnostics()["pts_out_of_window"] == 0
+
+
+def test_t_unx_168_corrupt_images_do_not_move_the_time_of_the_good_ones(rig):
+    """The hub: a packet with no UVC header gives a random PTS and SCR (4.3.9 item 2). Each kind of corrupt image, before
+    the first fit and after it: no such pair comes to the clock model, and each good image keeps its right time."""
+    r, rng = rig(), random.Random(7)
+    r.open()
+    good, corrupt, flagged = [], [], []
+    for turn in range(90):
+        image, = r.frames(1)
+        kind = {1: "flag", 3: "piece", 5: "cut"}.get(turn % 7)
+        wrong = meta_block(image.stamp_ns + 100_000, 0, rng.getrandbits(32), (rng.getrandbits(32), 0)) * 2
+        if kind == "piece":  # the first piece has the metadata of the image, the second one is a packet with no header
+            pieces = split(image, 8, 10, metas=(image.meta, wrong, image.meta), flagged=(1,) if turn % 2 else ())
+            r.next, r.at_ns = r.next + 2, pieces[-1].arrival_ns
+            corrupt.append(give(r, pieces))
+        elif kind is None:
+            good += r.take([image])
+        else:
+            image.meta = wrong
+            if kind == "flag":
+                image.flags |= abi.BUF_FLAG_ERROR
+            else:  # no error flag: only the marks tell it
+                image.data = image.data[:-2]
+            corrupt += r.take([image])
+            flagged += corrupt[-1:] if kind == "flag" else []
+    data = r.source.diagnostics()
+    assert (data["ts_kind"], data["ts_kind_reason"], data["clock_pairs_rejected"]) == ("camera", "fit", 0)
+    assert all(frame.corrupt for frame in corrupt) and not any(frame.corrupt for frame in good)
+    first = next(index for index, frame in enumerate(good) if frame.sample_ns != NO_SAMPLE_NS)
+    assert first <= 30 and len(good) - first >= 20
+    for frame in good[first:]:
+        assert abs(frame.sample_ns - (frame.arrival_ns - 24 * MS + 100_000)) < MS, frame.source_frame_number
+    assert flagged and all(frame.sample_ns == NO_SAMPLE_NS for frame in flagged)
 
 
 @pytest.mark.parametrize("case, reason", [("no-node", "no-meta-node"), ("busy", "meta-setup-failed"),
