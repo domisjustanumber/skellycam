@@ -268,8 +268,8 @@ MS = 1_000_000
     ([(-100, 32), (-105, 32), (-24, 64)], [-105.0, -100.0]),  # a `sample_ns` of 0 or less is a time
     ([(None, 0)], []), ([], []),
 ])
-def test_t_cert_620_the_sample_offsets_of_one_kind(rows, expected):
-    """T-CERT-620 (recorder.md 7.8): the numbers `sample_minus_arrival_p50_ms` and `_p95_ms` of a take use only the
+def test_t_cert_621_the_sample_offsets_of_one_kind(rows, expected):
+    """T-CERT-621 (recorder.md 7.8): the numbers `sample_minus_arrival_p50_ms` and `_p95_ms` of a take use only the
     rows of one kind of time. A mix of camera times and driver times has no meaning."""
     from skellycam.core.certify.session import sample_offsets_ms
     from skellycam.core.take_recorder.sidecar import Row
