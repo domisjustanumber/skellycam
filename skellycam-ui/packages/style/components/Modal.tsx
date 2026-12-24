@@ -56,7 +56,8 @@ export default function Modal({open, onClose, title, label, size = 'md', anchor 
     const name = label ?? (typeof title === 'string' ? title : undefined);
 
     const content = <>
-        {dismissible && <div className={clsx('modal-backdrop', stack && 'modal-stack-1')} onClick={() => close.current?.()}/>}
+        {/* Not the second click of a double-click: its first click can have opened the dialog. */}
+        {dismissible && <div className={clsx('modal-backdrop', stack && 'modal-stack-1')} onClick={event => { if (event.detail < 2) close.current?.(); }}/>}
         <div className={clsx('modal-layer', anchor === 'top' && 'modal-layer-top', !dismissible && 'modal-layer-blocking', stack && 'modal-stack-1')}>
             <div ref={panelRef} role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}
                  className={clsx('modal-panel', `modal-${size}`, className)}>

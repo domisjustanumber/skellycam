@@ -8,6 +8,12 @@ export function cameraLabel(camera: LabelledCamera): string {
     return `Camera ${camera.index} · ${camera.name}`;
 }
 
+/** The label of the camera `id`; an id that no row of the list has stays the id (camera-requests.md 1.8d). */
+export function cameraLabelOf(id: string, cameras: LabelledCamera[]): string {
+    const camera = cameras.find(cam => cam.id === id);
+    return camera ? cameraLabel(camera) : id;
+}
+
 /**
  * The label on a tile: "Cam <n> · <name>" (Q1368 of ADR-WAD0). The player builds the same text in its own
  * `packages/player/clock/clock.ts` (`tileLabelText`), because it imports nothing from the store: change both together.

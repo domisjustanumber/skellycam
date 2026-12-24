@@ -1643,21 +1643,26 @@ Changed on 2026-11-20 ([ADR-JK79](../decisions/entries/JK79-exposure-search-at-e
   mode stays on [D37].
 - Step 3c ([ADR-8KWZ](../decisions/entries/8KWZ-choices-of-the-step-3c-focus-and-gain-spec.md), proposed): the
   check of `GroupTake._start_recording` (`group_take.py`) covers exposure only today. It changes to exposure,
-  gain and focus, with the texts `Camera a1b2: focus is in auto mode at the start of the recording` and `Camera
-  a1b2: gain is in auto mode at the start of the recording`. It leaves out focus and gain of a camera whose status
+  gain and focus. It leaves out focus and gain of a camera whose status
   gives them `settable: false` (a source with `takes_focus_gain` false, 11.5.1): else each record start of an
   OpenCV camera would warn. T-CAP-274 and T-CAP-296 test it.
   Changed on 2026-12-09 (ADR-GXE9 rule 8, Q1425) [T34V 7]: the check leaves out focus of a camera whose config holds no focus value
   (`CameraGroup.configs`). Auto focus is then the chosen state ([ADR-GXE9](../decisions/entries/GXE9-decisions-of-the-user-auto-focus-stays-on-at-the-open-q1418-to-q1420.md)).
   A camera with a focus value that still reads auto on gets the item. The capture info records the auto flag in each
   case. T-CAP-285 tests it.
+- Changed on 2026-12-23 [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md): the warning comes only for a control that a
+  person can change in the camera settings. It thus leaves out the exposure of a source that leaves the exposure to the
+  camera (`searches` false in the status; OpenCV on Linux and macOS, [`camera-requests.md`](camera-requests.md) 1.7).
+  The text tells what to do, with the names of the settings box (T-REQ-277):
+  - focus: `Camera a1b2: focus is on automatic and can change during the recording. Set it to manual in the camera settings.`
+  - exposure and gain: `Camera a1b2: gain is on automatic and can change during the recording. Set "Exposure and gain" to manual in the camera settings.`
 - The warning is machine-readable [D37]. The response of the record start carries a `warnings` list
   [agent 33]:
 
   ```json
   {"started": true,
    "warnings": [{"kind": "auto_control", "camera_ids": ["a1b2"], "control": "exposure",
-                 "text": "Camera a1b2: exposure is in auto mode at the start of the recording"}]}
+                 "text": "Camera a1b2: exposure is on automatic and can change during the recording. Set \"Exposure and gain\" to manual in the camera settings."}]}
   ```
 
 - A camera with the warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5) does not refuse the start [U Q71].
@@ -2762,7 +2767,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-101 | 3a | fake | The OpenCV fake delivers 25 fps [U23]. (1) OpenCV reports 30. (2) OpenCV reports no rate. | (1) failed, stage `rate check`, the reason of 10.4 with declared 30.00 and a measured rate within 0.75 fps of 25 [agent 78]; (2) the same: the check uses the requested rate [W2]. |
 | T-CAP-102 | 3a | fake | Three OpenCV fakes; one cannot open [U23]. | That camera is `failed` with stage `open`; the other two reach `ready` with preview; a record start returns 409 and names it [D23]. |
 | T-CAP-103 | 3a | fake | Two OpenCV fakes record; the grabs of one start to fail, as after an unplug [U23]. | That camera is `dead` 2.0 to 2.25 s after its last ring frame [agent 78]; the other camera keeps recording to the stop; the manifest has `camera_dead` for it [D38, M8] (note of 2026-11-20). |
-| T-CAP-104 | 3a | fake | Two OpenCV fakes, two recordings [U23]. (1) The config asks for `AUTO`. (2) The config asks for `MANUAL`; Linux only, because the OpenCV source forces auto exposure there (14.1). | (1) On Windows, the OpenCV source searches ([`camera-requests.md`](camera-requests.md) 1.7), so the camera is in a manual setting and no `auto_control` comes; on Linux and macOS, the OpenCV source leaves the exposure to the camera, so each record start gives the `auto_control` warning for `exposure` one time for each camera [D37]. (2) Each record start gives that warning one time for each camera. |
+| T-CAP-104 | 3a | fake | Two OpenCV fakes, two recordings [U23]. (1) The config asks for `AUTO`. (2) The config asks for `MANUAL`; Linux only, because the OpenCV source forces auto exposure there (14.1). | (1) On Windows, the OpenCV source searches ([`camera-requests.md`](camera-requests.md) 1.7), so the camera is in a manual setting and no `auto_control` comes; on Linux and macOS, the OpenCV source leaves the exposure to the camera, and a person cannot change that, so no record start gives `auto_control` (changed on 2026-12-23, [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md)). (2) No record start gives `auto_control`. In each case the status has `controls.exposure.auto` true on Linux and macOS. |
 | T-CAP-105 | 3a | fake | Three fakes; the friendly name of one contains "virtual"; the link of one starts with `\\?\root#` and its name does not contain "virtual". (1) Detect, then apply the three. (2) Apply the three with no detection result. | Detection shows `virtual: true` for the two; both requests get 422 that names the camera; no camera opens; in (2), the apply request ran the detection [W5, agent 79]. |
 | T-CAP-106 | 3a | fake | A Media Foundation link in mixed case, in `CameraDeviceInfo` and in `MediaFoundationDeviceInfo` (the second on Windows only [U18]). | The mixed-case and the lower-case link give one `camera_id`, the rule of 7.2; `path` keeps the case [W6]. |
 | T-CAP-107 | 3a | fake | Two fakes on a 100 ms grid; one delivers 60 fps from 8 s to 12 s of the clock. | The status shows `replaced_count` above 0; at the end, it equals the count of the stop line and the gaps of `source_frame_number` [W4]. |

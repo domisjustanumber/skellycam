@@ -20,6 +20,8 @@ interface IconButtonProps {
   tooltip?: boolean;
   tooltipText?: string;
   tooltipPosition?: TooltipPosition;
+  /** For a long tooltip text: it wraps, and each "\n" starts a line. */
+  tooltipWide?: boolean;
   tooltipPortal?: boolean;
 }
 
@@ -38,6 +40,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(({
   tooltip = false,
   tooltipText = "",
   tooltipPosition = "pos-bottom",
+  tooltipWide = false,
   tooltipPortal = false,
 }, ref) => {
   // The name: ariaLabel; else the title names it; else the tooltip text.
@@ -45,7 +48,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(({
   const iconEl = <span className={clsx("icon", icon, iconSize)} style={iconStyle} />;
 
   const tooltipEl = tooltip && tooltipText && (
-    <Tooltip text={tooltipText} position={tooltipPosition} />
+    <Tooltip text={tooltipText} position={tooltipPosition} wide={tooltipWide} />
   );
 
   if (disabled && tooltip && tooltipText) {

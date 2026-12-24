@@ -1451,7 +1451,8 @@
         "mean_inter_camera_sync_ms",
         "framerate_stats",
         "frame_duration_stats",
-        "inter_camera_grab_range_ms_stats"
+        "inter_camera_grab_range_ms_stats",
+        "corrupt_images"
       ],
       "title": "StopRecordingResponse",
       "type": "object"
