@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { CameraGridSettingsModal } from "../camera-views/CameraGridSettingsModal.tsx";
 import {ButtonSm, Checkbox as DesignerCheckbox, Tooltip, IconButton} from '@skellycam/style';
 import { getConfigSummary, type Camera } from "../store/cameras-types.ts";
-import { useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from "../host.tsx";
+import { useCameraPrograms, useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from "../host.tsx";
 import { cameraSelectionToggled, openCameraSettings, closeCameraSettings } from "../store/cameras-slice.ts";
 import { selectCameras } from "../store/cameras-selectors.ts";
 import { HELP_KEYS, cameraLabel, failureMessage, labelText, linkChip, rowMessage, shortCameraLabel } from "../store/camera-labels.ts";
@@ -38,6 +38,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     // this row's box: a box that a tile opened belongs to the tile (one box at a time, camera-requests.md 1.8)
     const settingsOpen = openCameraSettingsId === camera.id && openCameraSettingsFrom === 'row';
     const cameras = useAppSelector(selectCameras);
+    const programs = useCameraPrograms();
     const isRecording = useAppSelector(state => host.live(state).isRecording);
     const groups = useAppSelector(state => host.live(state).cameraGroups);
     // "Opening…" and "Closing…" while a tick waits or its request runs (camera-requests.md 1.8) [ADR-6YX0]
@@ -57,7 +58,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const [usbTreeOpen, setUsbTreeOpen] = useState(false);
     const failed = camera.connectionStatus === 'error';
     const showRetryHint = failed && camera.selected && !isRecording;  // Update Cameras is disabled during a recording
-    const failure = failureMessage(camera.failure, camera.state, cameras);  // the words of the tile (preview-4b.md 5.6)
+    const failure = failureMessage(camera.failure, camera.state, cameras, programs[camera.id]);  // the words of the tile (preview-4b.md 5.6)
 
     const handleToggleSelection = (e: React.ChangeEvent<HTMLInputElement>): void => {
         e.stopPropagation();

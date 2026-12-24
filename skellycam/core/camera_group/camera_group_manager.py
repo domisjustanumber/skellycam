@@ -30,6 +30,7 @@ from skellycam.core.camera.capture.camera_checks import mark_devices, markable
 from skellycam.core.camera.capture.exposure_search import longest_exposure
 from skellycam.core.camera.capture.failure_codes import blocks, memory_failure
 from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
+from skellycam.core.camera.capture.v4l2.holders import refused_as_busy
 from skellycam.core.camera.config.camera_config import CameraConfigs
 from skellycam.core.camera_group.camera_group import CLOSING, REQUEST_RUNS, CameraGroup, RequestRefused, failure_keys, same_config
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
@@ -788,6 +789,12 @@ class CameraGroupManager:
         return any(group.take_busy or any(
             status.recording_in_progress.value for status in list(group.cameras.orchestrator.camera_statuses.values()))
             for group in list(self.camera_groups.values()))
+
+    def cameras_refused_as_busy(self) -> list[CameraIdString]:
+        """The cameras whose failure now is an EBUSY of Linux (unix-capture.md 4.13.1 item 4)."""
+        return [camera_id for group in list(self.camera_groups.values())
+                for camera_id, status in list(group.cameras.orchestrator.camera_statuses.items())
+                if refused_as_busy(status.info_dict().get("failure"))]
 
     def to_state_dict(self) -> dict[CameraGroupIdString, dict]:
         """Convert the CameraGroupManager to a serializable state dictionary."""

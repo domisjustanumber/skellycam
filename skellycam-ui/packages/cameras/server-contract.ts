@@ -47,6 +47,7 @@ export interface ServerContract {
   capture_timings_message: CaptureTimingsMessage;
   detect_response: DetectedCamerasResponse;
   usb_response: UsbTreeResponse;
+  holders_response: CameraHoldersResponse;
   create_camera_group_response: CreateCameraGroupResponse;
   exposure_search_response: ExposureSearchResponse;
   capture_timings_switch: CaptureTimingsSwitch;
@@ -486,6 +487,17 @@ export interface UsbBandwidth {
   reserved_bps: number;
   largest_bps: number;
   limit_bps: number | null;
+}
+/**
+ * Private (unix-capture.md 4.13.1 item 4, Q53): for the screen only. Do not log it or write it to a file.
+ *
+ * This interface was referenced by `ServerContract`'s JSON-Schema
+ * via the `definition` "CameraHoldersResponse".
+ */
+export interface CameraHoldersResponse {
+  programs: {
+    [k: string]: string | null;
+  };
 }
 /**
  * `POST /camera/group/apply` (`CreateCameraGroupResponse` of the router, with typed items).
