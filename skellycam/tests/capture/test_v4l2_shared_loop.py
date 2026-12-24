@@ -1,5 +1,5 @@
 """T-UNX-18, T-UNX-23 (the search), T-UNX-25, T-UNX-29, T-UNX-140, T-UNX-141, T-UNX-146, T-UNX-151,
-T-UNX-152 and T-UNX-177 (specs/unix-capture.md): the V4L2 source in the shared camera loop, through the app, on the V4L2 fake.
+T-UNX-152, T-UNX-177 and T-UNX-208 (specs/unix-capture.md): the V4L2 source in the shared camera loop, through the app, on the V4L2 fake.
 
 The V4L2 source reads the clock of the host, so these tests run in real time: a thread of the camera process gives each
 frame to the fake at its time.
@@ -14,11 +14,13 @@ from types import SimpleNamespace
 import pytest
 
 from skellycam.core.camera.capture.v4l2 import abi
+from skellycam.core.device_detection.usb_connection import UsbPlace
 from skellycam.tests.capture.capture_session import (
     CaptureApp, RingWatcher, Spies, StateWatcher, capture_logs, digest, product, ready_app_steps, ring_exists, sfn_gaps,
     stop_line_count, take_files, take_rows, wait_exit)
 from skellycam.tests.capture.fake_source import FakeScript, synthetic_jpeg, with_comment
 from skellycam.tests.capture.fake_v4l2 import MJPG, FakeCamera, FakeV4L2System, OtherProgram, split
+from skellycam.tests.capture.test_corrupt_hub_text import item as hub_item
 from skellycam.tests.pace import bound, one_run
 
 pytestmark = pytest.mark.capture_timing
@@ -117,6 +119,8 @@ class v4l2_app:  # noqa: N801 - a context manager, as `capture_app`
         rate_check = product("skellycam.core.camera.capture.rate_check")
         product("skellycam.core.certify.opencv_rate")  # it copies WARM_UP_FRAMES at import
         monkeypatch.setattr(rate_check, "WARM_UP_FRAMES", WARM_UP)
+        # the fake cameras have the paths of real devices, and this machine can have a camera there, also behind a hub
+        monkeypatch.setattr(product("skellycam.core.camera.capture.camera_loop"), "usb_place", lambda path: UsbPlace())
         self.app = CaptureApp(monkeypatch, factory, workers=workers)
 
     def __enter__(self):
@@ -647,8 +651,30 @@ def test_t_rec_61_the_warning_and_the_count_of_a_camera_with_split_images(monkey
         time.sleep(1.5)
         summary = app.record_stop().json()[0]
         missing = missing_rows(take_rows(tmp_path, first))
-    assert summary["corrupt_images"] == [{"camera_id": first, "count": len(missing)}, {"camera_id": second, "count": 0}]
+    assert summary["corrupt_images"] == [{"camera_id": first, "count": len(missing), "behind_hub": False},
+                                         {"camera_id": second, "count": 0, "behind_hub": False}]
     assert 1 <= len(missing) <= 3 and all(None not in (row.source_frame_number, row.arrival_ns) for row in missing)
+
+
+def test_t_unx_208_each_camera_gets_the_text_of_its_own_place(monkeypatch, tmp_path):
+    """T-UNX-208: two cameras with corrupt images, only the second one behind a hub. The live state, the answer of the record
+    start and the stop answer keep them apart. The start is not refused."""
+    factory = FaultFactory(30, (0, 0.3))
+    first, second = factory.camera_ids
+    with v4l2_app(monkeypatch, factory) as app:
+        monkeypatch.setattr(product("skellycam.core.camera.capture.camera_loop"), "usb_place",
+                            lambda path: UsbPlace(None, {"/dev/video0": 0, "/dev/video2": 1}[path]))
+        ready_app_steps(app)
+        for camera_id in (first, second):
+            factory.feeders[camera_id].faults = ["split", *WAIT, *WAIT, *WAIT, "split"]
+        app.wait(lambda: app.status(first)["warnings"] and app.status(second)["warnings"], "the two warnings come")
+        live = {camera_id: app.status(camera_id)["warnings"] for camera_id in (first, second)}
+        started = app.record_start(tmp_path)
+        time.sleep(0.5)
+        summary = app.record_stop().json()[0]
+    assert live == {first: [hub_item(False, first)], second: [hub_item(True, second)]}
+    assert started.status_code == 200 and started.json()["warnings"] == [hub_item(False, first), hub_item(True, second)]
+    assert [(item["camera_id"], item["behind_hub"]) for item in summary["corrupt_images"]] == [(first, False), (second, True)]
 
 
 @pytest.mark.parametrize("mode", ["MANUAL", "AUTO"])

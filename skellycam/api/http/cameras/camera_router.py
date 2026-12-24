@@ -131,6 +131,7 @@ class StatsSummary(BaseModel):
 class CorruptImageCount(BaseModel):
     camera_id: CameraIdString
     count: int | None  # null: the source of the camera cannot tell
+    behind_hub: bool = False  # one USB hub or more is between the camera and the computer
 
 
 class StopRecordingResponse(BaseModel):

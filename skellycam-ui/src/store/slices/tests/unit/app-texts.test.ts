@@ -16,4 +16,5 @@ test('T-REQ-276 the lines after a recording with corrupt images, to the characte
     const en = locale('en-english.json');
     assert.equal(en.corruptImagesLost_one, '{{camera}}: 1 image was corrupt and is lost.');
     assert.equal(en.corruptImagesLost_other, '{{camera}}: {{count}} images were corrupt and are lost.');
+    assert.equal(en.corruptImagesLostHub, "It's connected through a USB hub. Plug it straight into the computer.");
 });
