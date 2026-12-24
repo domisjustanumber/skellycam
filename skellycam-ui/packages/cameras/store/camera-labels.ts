@@ -60,8 +60,8 @@ const FAILURE_KEYS: Record<string, string> = {
 
 /**
  * The one text of a failed camera, for its row and its tile, as an i18n key with its values, and the technical reason
- * for the tooltip. No failure object: the server state. `program`: the program that uses the camera, or null for an older
- * process of this server (`useCameraPrograms`).
+ * for the tooltip. No failure object: the server state. `program`: the program that uses the camera, or null for a
+ * process of an earlier SkellyCam that still closes (`useCameraPrograms`).
  */
 export function failureMessage(
     failure: Omit<CameraFailure, 'camera_id'> | undefined,

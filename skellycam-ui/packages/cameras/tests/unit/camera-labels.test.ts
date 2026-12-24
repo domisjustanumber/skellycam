@@ -183,7 +183,7 @@ test('T-REQ-280: the name of the program that uses the camera is in the text of 
     assert.equal(text('obs'), 'In use by obs. Close that program, then retry.');
     assert.equal(text(undefined), 'In use by another program. Close that program, then retry.');
     assert.equal(text(''), 'In use by another program. Close that program, then retry.');
-    assert.equal(text(null), 'Still closing from before. Wait a moment, then retry.', 'an older process of this server');
+    assert.equal(text(null), 'Still closing from before. Wait a moment, then retry.', 'a process of an earlier SkellyCam');
     assert.equal(text(null, 'no-access'), 'No permission to use this camera.');
     assert.equal(text('obs', 'no-access'), 'No permission to use this camera.');
     const longest = text('p'.repeat(40));  // NAME_LIMIT of holders.py

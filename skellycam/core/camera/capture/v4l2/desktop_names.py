@@ -50,6 +50,8 @@ def _entry(path: str) -> tuple:
     hidden = "true" in (keys.get("NoDisplay"), keys.get("Hidden")) or keys.get("TryExec") and not shutil.which(keys["TryExec"])
     if len(text) > ENTRY_LIMIT or hidden or keys.get("Type") != "Application" or not keys.get("Name"):
         return nothing
+    if any(arg.startswith(("--app-id=", "--app=")) for arg in args):  # a web page as an app: the browser has another name
+        return nothing
     while args and (os.path.basename(args[0]) == "env" or "=" in args[0]):  # env X=1 obs
         args.pop(0)
     program, *rest = args or [""]

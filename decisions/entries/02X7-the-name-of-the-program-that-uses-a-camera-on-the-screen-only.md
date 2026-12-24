@@ -27,9 +27,10 @@ only get the lowercase name from the os, ok"), and the text of item 11 (Q99, 202
    is 40 characters.
 10. **Only our own screen and a local program get an answer.** The CORS rule of the server lets each web page read it. The route checks
     `Origin` and `Host`. The origin `null` gets no name, because a sandboxed web page has it.
-11. **An older camera process of this server** gives the text "Still closing from before. Wait a moment, then retry." The server knows
-    such a process by its own list of process IDs, not by a name. Another SkellyCam keeps "In use by SkellyCam. Close that program, then
-    retry." A process that an ended server left gives the name of its program.
+11. **A camera process whose SkellyCam server ended** gives the text "Still closing from before. Wait a moment, then retry." The name
+    of the frame ring that it maps has the process ID of its server. It ends by itself after the lost heartbeat (10 s) and the end
+    of its take. Another SkellyCam that lives keeps "In use by SkellyCam. Close that program, then retry."
+12. **Certify** (`probe:camera-holders`) reports only yes or no to "a system camera service holds the camera", never a name.
 
 The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 4.13.1 item 4.
 
@@ -59,3 +60,4 @@ The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 
 - A table of program names in the code: it is never complete, and it becomes old.
 - A capital letter at the start of each name: a guess gives "Obs".
 - The command line as the name: it can hold a path or private text.
+- The parent process as the sign of item 11: a process with no parent can go to a user service, not only to process 1.

@@ -30,14 +30,19 @@ class Proc:
         self.root, self.nodes = root / "proc", root / "dev"
         self.root.mkdir()
         self.nodes.mkdir()
+        (self.root / "self" / "ns").mkdir(parents=True)
+        os.symlink("pid:[1]", self.root / "self" / "ns" / "pid")
 
     def node(self, name="video0") -> str:
         path = self.nodes / name
         path.touch()
         return str(path)
 
-    def add(self, pid, comm, *, holds=(), maps=(), exe=None, args=None, parent=1):
+    def add(self, pid, comm, *, holds=(), maps=(), exe=None, args=None, parent=1, rings=(), space=1):
+        """`rings`: the names of the frame rings that it maps. `space`: its space of process IDs, another one in a container."""
         folder = self.root / str(pid)
+        (folder / "ns").mkdir(parents=True)
+        os.symlink(f"pid:[{space}]", folder / "ns" / "pid")
         (folder / "fd").mkdir(parents=True)
         (folder / "comm").write_bytes((comm if isinstance(comm, bytes) else comm.encode()) + b"\n")
         (folder / "cmdline").write_bytes(b"\0".join(a.encode() for a in args or [f"/usr/bin/{comm}"]) + b"\0")
@@ -51,11 +56,12 @@ class Proc:
             at = os.stat(node)
             lines.append(f"7f1000000000-7f1000001000 rw-s 00000000 {os.major(at.st_dev):02x}:{os.minor(at.st_dev):02x} "
                          f"{at.st_ino}                         {node}")
+        lines += [f"7f2000000000-7f2000001000 rw-s 00000000 00:1b 5                          /dev/shm/{ring}" for ring in rings]
         (folder / "maps").write_text("\n".join(lines) + "\n")
         return folder
 
-    def names(self, paths, closing=(), **limits):
-        return holders.program_names(paths, frozenset(closing), proc=str(self.root), dev=str(self.nodes), **limits)
+    def names(self, paths, **limits):
+        return holders.program_names(paths, proc=str(self.root), dev=str(self.nodes), **limits)
 
 
 @pytest.fixture
@@ -124,7 +130,6 @@ def test_t_unx_211_processes_that_cannot_be_read_or_that_end_are_passed_over(pro
     gone = proc.add(7, "gone")
     os.symlink(proc.nodes / "no-such-node", gone / "fd" / "9")
     foreign = proc.add(6, "root-tool", holds=[camera], maps=[camera])
-    (proc.root / "self").mkdir()
     listdir = os.listdir
 
     def refuse(path):
@@ -184,7 +189,7 @@ def test_t_unx_212_the_pass_over_many_processes_ends_at_its_limit(proc):
 def test_t_unx_212_a_read_that_hangs_does_not_hold_the_answer_and_the_next_look_does_not_wait_for_it(monkeypatch):
     release, looks = threading.Event(), []
 
-    def hang(paths, closing, **_):
+    def hang(paths, **_):
         looks.append(1)
         release.wait(30)
         return {}
@@ -206,7 +211,7 @@ def test_t_unx_212_a_second_question_during_a_look_waits_and_also_gets_its_answe
     """Two cameras that fail one after the other: the screen asks again before the first answer, and uses the second answer."""
     entered, release, answers = threading.Event(), threading.Event(), {}
 
-    def look(camera_ids, closing):
+    def look(camera_ids):
         entered.set()
         release.wait(30)
         return dict.fromkeys(camera_ids, "obs")
@@ -256,6 +261,8 @@ def test_t_unx_213_the_name_is_whole_clean_and_short(proc, comm, exe, name):
     ("flatpak run --branch=stable --command=obs --file-forwarding org.obs @@u %U @@", "obs", "/app/bin/obs", "The App"),
     ("OBS", "obs", "/usr/bin/obs", "obs"),  # another case is another program
     ("cheese", "obs", "/usr/bin/obs", "obs"),
+    ("brave --app-id=abc", "brave", "/opt/brave/brave", "brave"),  # an entry of a web page in the browser
+    ("brave --profile=x --app=https://example.org", "brave", "/opt/brave/brave", "brave"),
     ("python3 /opt/viewer.py", "python3", "/usr/bin/python3", "python3"),  # the entry is for one script
     ("java -jar x.jar", "java", "/usr/bin/java", "java"),
     ("sh -c 'obs --x'", "obs", "/usr/bin/obs", "obs"),
@@ -321,6 +328,44 @@ def test_t_unx_219_an_entry_is_data_of_other_people(proc, entries, tmp_path):
 
 
 @linux_only
+def test_t_unx_219_a_read_of_the_entries_that_hangs_leaves_the_name_of_the_system(proc, monkeypatch):
+    """An entry or a `TryExec` on a network folder that does not answer. The next look does not wait for it, and starts no second read."""
+    camera, other = proc.node(), proc.node("video2")
+    proc.add(10, "obs", holds=[camera], maps=[camera])
+    proc.add(11, "cheese", holds=[other], maps=[other])
+    release, reads = threading.Event(), []
+
+    def hang(programs, is_late):
+        reads.append(programs)
+        release.wait(30)
+
+    monkeypatch.setattr(holders, "ENTRIES_LIMIT_S", 0.1)
+    monkeypatch.setattr(holders, "proper_name", hang)
+    try:
+        for _ in range(2):
+            assert proc.names({"a": camera, "b": other}) == {"a": "obs", "b": "cheese"}
+        assert len(reads) == 1
+    finally:
+        release.set()
+        assert holders._entries.acquire(timeout=10)
+        holders._entries.release()
+
+
+@linux_only
+def test_t_unx_219_an_error_of_the_entries_leaves_the_name_and_logs_none(proc, monkeypatch):
+    camera = proc.node()
+    proc.add(10, "obs", holds=[camera], maps=[camera])
+
+    def fault(programs, is_late):
+        raise RuntimeError(CANARY)
+
+    monkeypatch.setattr(holders, "proper_name", fault)
+    with capture_logs() as logs:
+        assert proc.names({"a": camera}) == {"a": "obs"}
+    assert [message for message in logs.messages(0) if CANARY in message or "obs" in message] == [] and logs.tracebacks() == []
+
+
+@linux_only
 def test_t_unx_219_the_entries_are_read_only_for_the_shown_program_and_within_the_limit(proc, entries, monkeypatch):
     camera = proc.node()
     proc.add(10, "idle-panel", holds=[camera])
@@ -373,53 +418,68 @@ def test_t_unx_214_a_process_of_this_server_gives_no_name(proc, monkeypatch, ser
     assert proc.names({"a": camera}) == {}
 
 
+SPAWNED = ["-c", "from multiprocessing.spawn import spawn_main; spawn_main(tracker_fd=5, pipe_handle=7)", "--multiprocessing-fork"]
+
+
 @linux_only
-def test_t_unx_214_an_older_camera_process_of_this_server_is_closing_and_another_skellycam_is_not(proc, monkeypatch):
-    """The server knows its older processes by their ids. Each other process of this server gives nothing, and another SkellyCam its name."""
-    cameras = {camera_id: proc.node(f"video{i}") for i, camera_id in enumerate("abcd")}
-    a, b, c, d = cameras.values()
-    server, other = ["python", "-m", "skellycam"], ["python", "-c", "x"]
-    proc.add(20, "python3", args=server)
-    proc.add(21, "python3", holds=[a], maps=[a], args=other, parent=20)  # an older camera process of this server
-    proc.add(22, "python3", holds=[b], maps=[b], args=other, parent=20)  # a camera process that works, or a certify child
-    proc.add(30, "python3", args=server)
-    proc.add(31, "python3", holds=[c], maps=[c], args=other, parent=30)  # another SkellyCam beside this one
-    proc.add(23, "python3", holds=[d], maps=[d], args=other, parent=20)  # the camera was refused, and its process still closes it
-    proc.add(40, "obs", holds=[d], maps=[d])
+@pytest.mark.parametrize("comm, args", [
+    ("python3", ["/venv/bin/python", *SPAWNED]),  # from source
+    ("skellycam_serve", ["/opt/skellycam/skellycam_server", "--multiprocessing-fork", "tracker_fd=5", "pipe_handle=7"]),  # packaged
+])
+@pytest.mark.parametrize("ring, server, space, name", [
+    ("skc32_0_J0", None, 1, None),  # its server (0x32 = 50) ended
+    ("skc32_0_J0 (deleted)", None, 1, None),
+    ("skc32_1_B3", None, 1, None),
+    ("skc32_0_J0", ["python", "-m", "skellycam"], 1, "SkellyCam"),  # another SkellyCam that a person runs beside this one
+    ("skc32_0_J0", None, 2, "its program"),  # in a container: 50 is a number of another space
+    ("psm_32_0_J0", None, 1, "its program"),  # no frame ring of SkellyCam
+    (None, None, 1, "its program"),
+])
+def test_t_unx_214_a_camera_process_whose_server_ended_is_closing(proc, comm, args, ring, server, space, name):
+    """The frame rings that a camera process maps have the process ID of their server in their name. The parent is no sign: a
+    process with no parent goes to any process of the system."""
+    camera = proc.node()
+    proc.add(77, "systemd", args=["/usr/lib/systemd/systemd", "--user"])
+    if server:
+        proc.add(50, "python3", args=server)
+    proc.add(51, comm, holds=[camera], maps=[camera], args=args, parent=50 if server else 77, rings=[ring] if ring else [], space=space,
+             exe="/opt/skellycam/skellycam_server" if comm != "python3" else None)
+    program = "python3" if comm == "python3" else "SkellyCam"
+    assert proc.names({"a": camera}) == {"a": program if name == "its program" else name}
+
+
+@linux_only
+def test_t_unx_214_the_ring_name_of_the_product_has_the_process_id_of_the_server():
+    from skellycam.core.ipc.frame_ring.lifecycle import FrameRingCreator
+    from skellycam.core.ipc.frame_ring import PixelFormat
+
+    ring = FrameRingCreator.create(camera_id="a", camera_index=0, pixel_format=PixelFormat.JPEG, width=1280, height=720, fps_num=30, fps_den=1)
+    try:
+        assert int(holders.RING.search(f"/dev/shm/{ring.name}")[1], 16) == os.getpid()
+        assert ring.name in Path("/proc/self/maps").read_text(), "a process that maps the ring shows its name"
+    finally:
+        ring.close_and_unlink()
+
+
+@linux_only
+def test_t_unx_214_the_own_process_that_still_closes_does_not_hide_the_program(proc, monkeypatch):
+    camera = proc.node()
+    proc.add(20, "python3", args=["python", "-m", "skellycam"])
+    proc.add(21, "python3", holds=[camera], maps=[camera], args=["python", *SPAWNED], parent=20, rings=["skc14_0_J0"])
+    proc.add(40, "obs", holds=[camera], maps=[camera])
     monkeypatch.setattr(holders.os, "getpid", lambda: 20)
-    assert proc.names(cameras, closing=[21]) == {"a": None, "c": "SkellyCam", "d": "obs"}
-    (proc.root / "21" / "maps").write_text("")
-    assert "a" not in proc.names(cameras, closing=[21]), "it only holds the node open: that is not sure"
-
-
-@linux_only
-def test_t_unx_214_the_server_gives_the_processes_that_no_camera_has_now(monkeypatch):
-    """A removed camera and a closed group leave a process that still runs; the process of each camera of a group is not one."""
-    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
-        assert app.manager.closing_camera_pids() == frozenset()
-        app.detect()
-        app.apply_all()
-        first, second = app.factory.camera_ids
-        for camera_id in (first, second):
-            app.wait_state(camera_id, "ready")
-        old, now = app.worker(first).worker, app.worker(second).worker
-        monkeypatch.setattr(type(old), "pid", property(lambda worker: {old: 71, now: 72}.get(worker, 73)))
-        assert app.manager.closing_camera_pids() == frozenset()
-        with monkeypatch.context() as removed:
-            removed.delitem(app.group.cameras.camera_workers, first)
-            assert app.manager.closing_camera_pids() == frozenset({71})
+    assert proc.names({"a": camera}) == {"a": "obs"}
 
 
 @linux_only
 def test_t_unx_214_the_answer_has_null_for_an_older_process(monkeypatch):
     failing(monkeypatch, "camera-in-use", IN_USE_REASON)
-    monkeypatch.setattr(holders, "_look_up", lambda camera_ids, closing: {camera_ids[0]: None} if closing == {71} else {})
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: {camera_ids[0]: None})
     with capture_app(monkeypatch, [FakeScript()]) as app:
         app.detect()
         app.apply_all()
         busy = app.factory.camera_ids[0]
         app.wait_state(busy, "failed")
-        monkeypatch.setattr(type(app.manager), "closing_camera_pids", lambda manager: frozenset({71}))
         assert asked(app) == {"programs": {busy: None}}
 
 
@@ -456,7 +516,7 @@ def asked(app, **headers) -> dict:
 def test_t_unx_215_a_look_only_for_a_camera_that_was_refused_as_busy_and_only_when_the_screen_asks(monkeypatch, code, reason, looks):
     failing(monkeypatch, code, reason)
     seen = []
-    monkeypatch.setattr(holders, "_look_up", lambda camera_ids, closing: seen.append(list(camera_ids)) or {camera_ids[0]: "obs"})
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: seen.append(list(camera_ids)) or {camera_ids[0]: "obs"})
     with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
         assert asked(app) == {"programs": {}}, "no group"
         app.detect()
@@ -473,7 +533,7 @@ def test_t_unx_215_a_look_only_for_a_camera_that_was_refused_as_busy_and_only_wh
 def test_t_unx_215_a_web_page_gets_no_name(monkeypatch):
     """CORS lets each page read an answer of this server, so the route answers only its own screen and a local program."""
     failing(monkeypatch, "camera-in-use", IN_USE_REASON)
-    monkeypatch.setattr(holders, "_look_up", lambda camera_ids, closing: dict.fromkeys(camera_ids, "obs"))
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: dict.fromkeys(camera_ids, "obs"))
     with capture_app(monkeypatch, [FakeScript()]) as app:
         app.detect()
         app.apply_all()
@@ -490,7 +550,7 @@ def test_t_unx_215_a_web_page_gets_no_name(monkeypatch):
 @linux_only
 def test_t_unx_215_no_look_during_a_recording(monkeypatch, tmp_path):
     failing(monkeypatch, "camera-in-use", IN_USE_REASON)
-    monkeypatch.setattr(holders, "_look_up", lambda camera_ids, closing: pytest.fail("a look"))
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: pytest.fail("a look"))
     with capture_app(monkeypatch, [FakeScript()]) as app:
         app.detect()
         app.apply_all()
@@ -502,7 +562,7 @@ def test_t_unx_215_no_look_during_a_recording(monkeypatch, tmp_path):
 @pytest.mark.parametrize("system", ["win32", "darwin"])
 def test_t_unx_215_no_look_on_another_system(monkeypatch, system):
     monkeypatch.setattr(holders.sys, "platform", system)
-    monkeypatch.setattr(holders, "_look_up", lambda camera_ids, closing: pytest.fail("a look"))
+    monkeypatch.setattr(holders, "_look_up", lambda camera_ids: pytest.fail("a look"))
     assert holders.programs_of(["a"]) == {}
 
 
@@ -541,7 +601,7 @@ def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp
 
 @linux_only
 def test_t_unx_216_an_error_of_the_look_logs_no_name(monkeypatch):
-    def fault(camera_ids, closing):
+    def fault(camera_ids):
         raise RuntimeError(CANARY)
 
     monkeypatch.setattr(holders, "_look_up", fault)

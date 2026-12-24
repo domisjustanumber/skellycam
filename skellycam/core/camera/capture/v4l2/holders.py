@@ -7,6 +7,7 @@ node and sends nothing to a camera. A name is private: nothing here writes one t
 
 import logging
 import os
+import re
 import stat
 import sys
 import threading
@@ -16,20 +17,23 @@ from skellycam.core.camera.capture import bounded
 from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.core.camera.capture.v4l2.desktop_names import proper_name
 from skellycam.core.camera.capture.v4l2.errors import IN_USE_REASON
+from skellycam.core.ipc.frame_ring.lifecycle import NAME_PREFIX
 
 logger = logging.getLogger(__name__)
 PROC = "/proc"
 DEV = "/dev/"  # the folder of the camera nodes, also in a container
 SCAN_LIMIT_S = 1.0  # a pass takes about 10 ms for 300 processes; the screen shows the text with no name meanwhile
-LOOK_LIMIT_S = 3.0  # the wait for the look before, the pass and the read of sysfs; only a read that hangs takes so long
+ENTRIES_LIMIT_S = 0.5  # all desktop entries take about 10 ms
+LOOK_LIMIT_S = 3.0  # the wait for the look before, the pass, the entries and the read of sysfs; only a read that hangs takes so long
 COMM_CUT = 15  # the kernel keeps this many bytes of a name
 NAME_LIMIT = 40
 SERVICES = ("pipewire", "wireplumber")  # they give a camera to other programs, and a person does not close them
 # the whole name of a program, or of the module or script that Python runs
 OUR_APPS = {"skellycam": "SkellyCam", "skellycam_server": "SkellyCam", "freemocap": "FreeMoCap"}
-CLOSING = object()  # in place of a name: an older camera process of this server
+RING = re.compile(rf"/dev/shm/{NAME_PREFIX}([0-9a-f]+)_\d+_[JB]\d")  # a frame ring: its name has the process ID of its server
 PARENTS = 6  # a camera process is a few steps below its app
 _look = threading.Lock()  # one look at a time; a look that hangs keeps it, so that no second look hangs too
+_entries = threading.Lock()  # the same for a read of the desktop entries
 
 
 def refused_as_busy(failure: dict | None) -> bool:
@@ -37,23 +41,23 @@ def refused_as_busy(failure: dict | None) -> bool:
     return bool(failure) and failure.get("code") == "camera-in-use" and failure.get("reason") == IN_USE_REASON
 
 
-def programs_of(camera_ids: list, closing: frozenset = frozenset()) -> dict:
-    """`camera_id` -> the name of the program that uses the camera, or None for a process of `closing` (the older camera processes
-    of this server). No entry: not known. It never raises."""
+def programs_of(camera_ids: list) -> dict:
+    """`camera_id` -> the name of the program that uses the camera, or None for a camera process whose SkellyCam server ended: it
+    closes by itself. No entry: not known. It never raises."""
     if not camera_ids or sys.platform != "linux":
         return {}
     try:
-        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids, closing),
-                            limit_s=LOOK_LIMIT_S, counted=False)
+        return bounded.call("camera in use", "the look for the program", lambda: _guarded(camera_ids), limit_s=LOOK_LIMIT_S,
+                            counted=False)
     except CaptureFailure:
         return {}
 
 
-def _guarded(camera_ids: list, closing: frozenset) -> dict:
+def _guarded(camera_ids: list) -> dict:
     if not _look.acquire(timeout=SCAN_LIMIT_S):  # the look before this one hangs
         return {}
     try:
-        return _look_up(camera_ids, closing)
+        return _look_up(camera_ids)
     except Exception as error:  # the text of an error can hold a name: only its type goes to the log
         logger.warning(f"The look for the program that uses a camera failed: {type(error).__name__}")
         return {}
@@ -61,8 +65,8 @@ def _guarded(camera_ids: list, closing: frozenset) -> dict:
         _look.release()
 
 
-def _look_up(camera_ids: list, closing: frozenset) -> dict:
-    return program_names(_nodes(camera_ids), closing, proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
+def _look_up(camera_ids: list) -> dict:
+    return program_names(_nodes(camera_ids), proc=PROC, dev=DEV, limit_s=SCAN_LIMIT_S)
 
 
 def _nodes(camera_ids: list) -> dict:
@@ -74,18 +78,18 @@ def _nodes(camera_ids: list) -> dict:
     return {camera_id: camera.path for camera_id, camera in found.items() if camera is not None}
 
 
-def program_names(paths: dict, closing: frozenset = frozenset(), *, proc: str = PROC, dev: str = DEV, limit_s: float = SCAN_LIMIT_S,
-                  clock=time.monotonic) -> dict:
+def program_names(paths: dict, *, proc: str = PROC, dev: str = DEV, limit_s: float = SCAN_LIMIT_S, clock=time.monotonic) -> dict:
     """The name for each `camera_id` of `paths` (`camera_id` -> node). A program has a name here only when it holds the node open
     AND maps it: a stream maps its buffers, and a program that only holds the node open does not use the camera. At `limit_s` the
-    pass ends with what it found: a node has one stream, so a program that was found is the right one. None: `closing`."""
+    pass ends with what it found: a node has one stream, so a program that was found is the right one. None: see
+    `programs_of`."""
     wanted = {}
     for camera_id, path in paths.items():
         try:
             wanted[_identity(os.stat(path))] = camera_id
         except OSError:  # unplugged
             continue
-    found = {camera_id: {} for camera_id in wanted.values()}  # the name of a program -> its file name
+    found = {camera_id: set() for camera_id in wanted.values()}  # (the name of a program, its file name)
     end = clock() + limit_s
 
     def is_late() -> bool:
@@ -95,17 +99,16 @@ def program_names(paths: dict, closing: frozenset = frozenset(), *, proc: str = 
         if is_late():
             break
         try:
-            for camera_id in _streams(f"{proc}/{pid}", dev, wanted, is_late):
-                name, file = (CLOSING, None) if int(pid) in closing else _program(proc, pid)
-                if name is not None and name not in SERVICES:
-                    found[camera_id][name] = file
+            cameras, server = _streams(f"{proc}/{pid}", dev, wanted, is_late)
+            program = _program(proc, pid, server) if cameras else None
         except OSError:  # it ended, or it is of another user
             continue
-    shown = {}
-    for camera_id, names in found.items():
-        if len(names) == 1:
-            name, file = names.popitem()
-            shown[camera_id] = None if name is CLOSING else _shown(name, file, is_late)
+        if program and program[0] not in SERVICES:
+            for camera_id in cameras:
+                found[camera_id].add(program)
+    programs = {camera_id: items.pop() for camera_id, items in found.items() if len({name for name, _ in items}) == 1}
+    proper = _proper_names({program for program in programs.values() if program[1] is not None}, is_late)
+    shown = {camera_id: name and (_clean(proper.get((name, file)) or "") or _clean(name)) for camera_id, (name, file) in programs.items()}
     return {camera_id: name for camera_id, name in shown.items() if name != ""}
 
 
@@ -114,12 +117,13 @@ def _identity(at) -> tuple:
     return ("device", at.st_rdev) if stat.S_ISCHR(at.st_mode) else ("file", at.st_dev, at.st_ino)
 
 
-def _streams(process: str, dev: str, wanted: dict, is_late) -> set:
-    """The cameras of `wanted` that this process holds open and maps."""
+def _streams(process: str, dev: str, wanted: dict, is_late) -> tuple:
+    """The cameras of `wanted` that this process holds open and maps, and the process ID of the SkellyCam server whose frame ring it
+    maps, or None."""
     held = {}  # (device, inode) of a node -> its camera
     for number in os.listdir(f"{process}/fd"):
         if is_late():
-            return set()
+            return set(), None
         try:
             # `stat` waits on a file of a network folder that does not answer, so the text of the link comes first
             if not os.readlink(f"{process}/fd/{number}").startswith(dev):
@@ -131,14 +135,16 @@ def _streams(process: str, dev: str, wanted: dict, is_late) -> set:
         if camera_id is not None:
             held[f"{os.major(at.st_dev):02x}:{os.minor(at.st_dev):02x}", str(at.st_ino)] = camera_id
     if not held:
-        return set()
-    streams = set()
+        return set(), None
+    streams, server = set(), None
     with open(f"{process}/maps", encoding="utf-8", errors="replace") as maps:
         for line in maps:  # address, access, offset, device, inode, path
             if is_late():
                 break
             streams.add(held.get(tuple(line.split(None, 5)[3:5])))
-    return streams - {None}
+            ring = RING.search(line)
+            server = int(ring[1], 16) if ring else server
+    return streams - {None}, server
 
 
 def _read(path: str) -> str:
@@ -146,11 +152,14 @@ def _read(path: str) -> str:
         return file.read()
 
 
-def _program(proc: str, pid: str) -> tuple:
-    """The name that the system gives a program, and the name of its file. No file for one of our apps. A process of this server
-    gives (None, None): "close SkellyCam" does not help inside SkellyCam."""
+def _program(proc: str, pid: str, server: int | None) -> tuple | None:
+    """The name that the system gives a program, and the name of its file. No file for one of our apps. (None, None): a camera
+    process whose server ended. None: a process of this server, because "close SkellyCam" does not help inside SkellyCam."""
     line = list(_app_line(proc, pid))
     if any(number == os.getpid() for number, _ in line):
+        return None
+    # a container has process IDs of its own, so there an ID that is not here says nothing
+    if server and not os.path.exists(f"{proc}/{server}") and os.readlink(f"{proc}/{pid}/ns/pid") == os.readlink(f"{proc}/self/ns/pid"):
         return None, None
     app = next((app for _, app in line if app), None)
     if app:
@@ -164,10 +173,24 @@ def _program(proc: str, pid: str) -> tuple:
     return (file if len(name.encode()) >= COMM_CUT and file.startswith(name) else name), file
 
 
-def _shown(name: str, file: str | None, is_late) -> str:
-    """The name for the screen: of the desktop entry, else of the system. The file finds a helper process with a name of its own."""
-    proper = proper_name((name, file), is_late) if file is not None else None
-    return _clean(proper or "") or _clean(name)
+def _proper_names(programs: set, is_late) -> dict:
+    """(name, file name) -> the name of the desktop entry. {} after ENTRIES_LIMIT_S: an entry on a network folder that does not
+    answer must not take away the name that is known. The file name finds a helper process with a name of its own."""
+    def read() -> dict:
+        if not _entries.acquire(blocking=False):  # a read before this one hangs
+            return {}
+        try:
+            return {program: proper_name(program, is_late) for program in programs}
+        except Exception as error:  # the text of an error can hold a name
+            logger.warning(f"The read of the desktop entries failed: {type(error).__name__}")
+            return {}
+        finally:
+            _entries.release()
+
+    try:
+        return bounded.call("camera in use", "the desktop entries", read, limit_s=ENTRIES_LIMIT_S, counted=False) if programs else {}
+    except CaptureFailure:
+        return {}
 
 
 def _clean(name: str) -> str:

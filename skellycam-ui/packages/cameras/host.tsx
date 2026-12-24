@@ -19,7 +19,7 @@ export function useCamerasHost(): CamerasHost {
     return host;
 }
 
-/** Camera ID -> the program that uses the camera, for `failureMessage`. null: an older process of this server. No entry: not known. */
+/** Camera ID -> the program that uses the camera, for `failureMessage`. null: a process of an earlier SkellyCam that still closes. No entry: not known. */
 export const useCameraPrograms = () => useContext(CameraProgramsContext);
 
 export const useCamerasDispatch = useDispatch.withTypes<CamerasDispatch>();

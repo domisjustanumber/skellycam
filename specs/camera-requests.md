@@ -1689,7 +1689,7 @@ or a size below 1280x720 takes the value of this section.
    | `rate-high` | Camera is too fast: 31.4 fps instead of 30. |
    | `camera-in-use` | In use by another program. Close that program, then retry. |
    | `camera-in-use`, and the name of the program is known | In use by OBS Studio. Close that program, then retry. |
-   | `camera-in-use`, and an older camera process of this server still has the camera (Q99) | Still closing from before. Wait a moment, then retry. |
+   | `camera-in-use`, and a camera process of a SkellyCam that ended still has the camera (Q99) | Still closing from before. Wait a moment, then retry. |
    | `no-access` | No permission to use this camera. |
    | `stalled` | Camera stopped sending images. Unplug it and plug it in again. |
    | `stream-error` whose reason starts with "stream error" (the V4L2 source) | USB connection to this camera failed. Try another cable, port or hub. |

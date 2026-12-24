@@ -796,12 +796,6 @@ class CameraGroupManager:
                 for camera_id, status in list(group.cameras.orchestrator.camera_statuses.items())
                 if refused_as_busy(status.info_dict().get("failure"))]
 
-    def closing_camera_pids(self) -> frozenset:
-        """The camera processes of this server that still run and that no camera of a group has now: a removed camera, a closed
-        group, or the process before a retry (unix-capture.md 4.13.1 item 4)."""
-        current = [holder.worker for group in list(self.camera_groups.values()) for holder in list(group.cameras.camera_workers.values())]
-        return frozenset(worker.pid for worker in self.worker_registry.alive_workers if worker not in current)
-
     def to_state_dict(self) -> dict[CameraGroupIdString, dict]:
         """Convert the CameraGroupManager to a serializable state dictionary."""
         return {
