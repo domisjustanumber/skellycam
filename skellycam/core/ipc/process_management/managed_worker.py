@@ -10,7 +10,8 @@ threading.Thread backends. Both provide:
 ManagedProcess additionally:
   - Installs a SIGTERM handler in child → sets shutdown_flag; the child ignores SIGINT (Ctrl-C): the main
     process drives the shutdown, and a running take ends through the take level (ADR-P5VE)
-  - Auto child-process logging config (including ws log forwarding)
+  - Auto child-process logging config (including ws log forwarding), in a camera process with a log thread
+    (specs/windows-capture.md 4.5)
   - atexit safety net (only fires on unclean exit)
   - Queue feeder thread cancellation so processes exit promptly
 
@@ -35,6 +36,7 @@ from skellycam import LOG_LEVEL
 from skellycam.utilities.utf8_console import utf8_console
 from skellylogs import configure_logging
 
+from skellycam.core.ipc.process_management import log_thread
 from skellycam.core.types.type_overloads import SharedValue
 
 logger = logging.getLogger(__name__)
@@ -213,6 +215,7 @@ def _process_entry_point(
     shutdown_flag: SharedValue,
     log_queue: multiprocessing.queues.Queue | None,
     worker_kwargs: dict,
+    own_log_thread: bool = False,
 ) -> None:
     """
     Entry point for child processes. Runs in the spawned process.
@@ -238,8 +241,11 @@ def _process_entry_point(
     if log_queue is not None:
         utf8_console()
         configure_logging(LOG_LEVEL, ws_queue=log_queue)
+        if own_log_thread:
+            log_thread.start()
 
     clean_exit = False
+    exit_code = 1  # as Python ends the process: 0, 1, or the code of a `SystemExit`
 
     def _atexit_safety_net() -> None:
         if not clean_exit and not shutdown_flag.value:
@@ -256,6 +262,10 @@ def _process_entry_point(
     try:
         target_fn(**worker_kwargs)
         clean_exit = True
+        exit_code = 0
+    except SystemExit as e:
+        exit_code = 0 if e.code is None else e.code if isinstance(e.code, int) else 1
+        raise
     except Exception as e:
         logger.exception(
             f"Unhandled exception in ManagedProcess {name} "
@@ -264,6 +274,8 @@ def _process_entry_point(
         shutdown_flag.value = True
         raise
     finally:
+        if own_log_thread:
+            _atexit_safety_net()  # now: at `atexit`, its line would come after the end of the log thread
         # Cancel queue feeder threads so the process can exit promptly
         # instead of blocking while waiting for pipe buffers to flush.
         if log_queue is not None:
@@ -272,6 +284,8 @@ def _process_entry_point(
             except Exception:
                 pass
         logger.debug(f"ManagedProcess {name} (PID: {os.getpid()}) exiting")
+        if own_log_thread:
+            log_thread.end_process(exit_code)
 
 
 class ManagedProcess(ManagedWorker):
@@ -289,6 +303,7 @@ class ManagedProcess(ManagedWorker):
         log_queue: multiprocessing.queues.Queue | None,
         daemon: bool = True,
         kwargs: dict | None = None,
+        own_log_thread: bool = False,
     ) -> None:
         super().__init__(name=name, shutdown_flag=shutdown_flag)
         self._log_queue = log_queue
@@ -302,6 +317,7 @@ class ManagedProcess(ManagedWorker):
                 shutdown_flag=shutdown_flag,
                 log_queue=log_queue,
                 worker_kwargs=kwargs or {},
+                own_log_thread=own_log_thread,
             ),
         )
 
