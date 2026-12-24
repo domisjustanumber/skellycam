@@ -56,6 +56,9 @@
 much as chance, so the comparison gives "unclear" for each arm. The buffers show that a packet loses its UVC header. The cause
 is open. The numbers against the PTS are now right for such a packet: the run itself counted them wrong.
 
+[The night of ADR-HW6T](../evidence/HW6T-the-night-on-the-real-cameras.md): reads of a USB stick in the hub gave no clear change. Thus the
+idea of a hub link that sleeps is not supported. An open lead: the share was low each time that a second camera at USB 3 speed streamed.
+
 ## Alternatives rejected
 
 - A second hub socket for each arm: the socket is an arm of its own (H).

@@ -56,6 +56,7 @@ from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.tests.capture import capture_hardware, hub_run, night_run
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
+from skellycam.tests.capture.capture_session import CaptureApp
 from skellycam.tests.capture.hub_corrupt_run import MAIN, paths_of_step
 from skellycam.tests.capture.hub_run import EndedByPerson, Files, Refused, Stopped
 from skellycam.tests.capture.night_run import SECOND, STEPS, TEST, Load, StepEnds, Stick
@@ -194,6 +195,21 @@ def test_t_unx_171_the_stick_must_be_read_only_and_in_the_hub(tmp_path):
         found("rw,errors=remount-ro")
     with pytest.raises(Refused, match="no mounted USB stick is in the hub 4-2"):
         found("ro", "4-2")
+
+
+def test_t_unx_171_a_cut_line_of_the_results(tmp_path):
+    """After a freeze and the line of the person that clears it."""
+    results = tmp_path / "r.jsonl"
+    files = Files(results, test=TEST)
+    files.record(kind="cleared")
+    with results.open("a") as file:
+        file.write('{"test": "T-UNX-170", "kind": "out for the ni')
+    with pytest.raises(Refused, match="is damaged"):
+        checked(tmp_path, "N1")
+    files.record(kind="cleared")
+    files.record(part="N1", kind="out for the night", camera=MAIN, port="4-1.4", code="open-failed", reason="x")
+    assert "4-1.4" not in checked(tmp_path, "N1")[0].allowed
+    assert f"{MAIN} at 4-1.4 is out for the night" in night_run.markdown(results)
 
 
 # ----- T-UNX-172: the checks of a recording -----
@@ -496,6 +512,28 @@ def test_t_unx_173_a_camera_that_fails_is_out_for_the_night(monkeypatch, tmp_pat
 
 @ON_LINUX
 @pytest.mark.capture_timing
+@pytest.mark.parametrize("modes_read", [False, True])
+def test_t_unx_173_a_camera_whose_modes_were_not_read_is_out_for_the_night(monkeypatch, tmp_path, modes_read):
+    """With `modes_read`: the camera has no mode of the test, and only this step leaves it out."""
+    def none_of_it(run):
+        detect_all = CaptureApp.detect
+
+        def without(app):
+            found = detect_all(app)
+            for info in found["cameras"]:
+                if info["camera_id"] == run.by_label[MAIN].camera_id:
+                    info.update(modes_read=modes_read, supported_modes=[])
+            return found
+        monkeypatch.setattr(CaptureApp, "detect", without)
+    problems, lines, factory = dry_night(monkeypatch, tmp_path, "N1", on_run=none_of_it)
+    assert "4-1.4" not in dict(factory.rates) and len(kinds(lines, "take")[0]["cameras"]) == 5 and not kinds(lines, "stopped")
+    assert ("4-1.4" in checked(tmp_path, "N4")[0].allowed) is modes_read
+    text = f"{MAIN} is out for the night: modes-not-read (the detection could not read its modes)"
+    assert problems == ([] if modes_read else [text]), problems
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
 @pytest.mark.parametrize("step", ["N2", "N3", "N5", "N6"])
 def test_t_unx_173_a_step_ends_when_its_camera_is_out(monkeypatch, tmp_path, step):
     port = "3-1.2" if step == "N3" else "4-1.4"
@@ -605,6 +643,24 @@ def test_t_unx_173_a_stick_that_hangs_ends_only_n5(monkeypatch, tmp_path):
     assert all(one["restore_ok"] for one in kinds(lines, "close")[0]["cameras"].values()) and checked(tmp_path, "N6")
     with pytest.raises(StepEnds, match="the reader of the USB stick ended"):
         stick.set(0)
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("own, line", [(b"\xff\xe1\x00\x08" + bytes(6), None), (b"\xff\xe1\x00\x08added!", "0xE0 <= marker <= 0xEF")])
+def test_t_unx_173_an_app1_segment_of_the_camera(monkeypatch, tmp_path, own, line):
+    """The OV9281 and the AR0234 write one of zeros into each image. Each other one is a fault, and its text names the rule."""
+    from skellycam.tests.capture import test_v4l2_hub_corrupt as fake
+
+    real = fake.synthetic_jpeg
+    monkeypatch.setattr(fake, "synthetic_jpeg", lambda *size: (lambda jpeg: jpeg[:2] + own + jpeg[2:])(real(*size)))
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N3")
+    file = next(tmp_path.glob("N3-*/take/synchronized_videos/*.mkv")).read_bytes()
+    assert file.count(own) >= 80, "the app did not keep the bytes of the camera"
+    if line is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problems[0].startswith("check_camera_file: AssertionError: line ") and line in problems[0], problems
 
 
 @ON_LINUX

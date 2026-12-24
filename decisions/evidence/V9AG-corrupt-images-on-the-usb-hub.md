@@ -100,12 +100,46 @@ For 421 of these, the time was inside the window of 200 ms, so the source gives 
 early, half more than 62 ms, and 90 % more than 11 ms. The code of the run gave the SCR of a lost header to the clock model. The
 lines hold the time of the model, not `sample_ns` itself.
 [ADR-56DX](../entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) corrects this: only a good image feeds the model.
-No run on the hub has shown the corrected model.
+In [the night of ADR-HW6T](HW6T-the-night-on-the-real-cameras.md), the corrected model was at most 0.15 ms wrong for 171 such images.
+
+## The reads of a USB stick in the hub
+
+Step N5 of [the night of ADR-HW6T](HW6T-the-night-on-the-real-cameras.md) had 40 starts for each row, with the camera alone:
+
+| Reads of the stick | Images | Corrupt | for 1000 | Chance of the difference |
+|---|---|---|---|---|
+| none | 15711 | 382 | 24.3 | |
+| 4 kB each 2 ms, 2 MB/s | 15695 | 414 | 26.4 | 0.42 |
+| 64 kB each 2 ms, 33 MB/s | 15695 | 323 | 20.6 | 0.09 |
+
+Thus ordinary traffic through the hub does not stop the corrupt images. A small effect of the large reads is not excluded.
 
 ## Guesses
 
 These are not shown:
 
 - The camera loses the header when it makes the packet. For it: the data is whole, and a bad cable should lose whole packets.
-- An idle USB 3 link that sleeps and wakes starts the fault. For it: no image was corrupt while a second USB 3
-  camera streamed on the hub. Against it: there is no long gap between two images.
+- An idle USB 3 link of the hub that sleeps and wakes starts the fault. **This is not supported.** The reads of the stick
+  kept the link busy and changed nothing clear. In the night, the second AR0234 was not on the hub, and the share was low too. There is
+  no long gap between two images. The reads came each 2 ms, so a sleep between two reads is not excluded.
+- **An open lead: another camera at USB 3 speed that streams lowers the share**, on the hub or not. The hub AR0234:
+
+  | What streams | Starts | Images | Corrupt | for 1000 |
+  |---|---|---|---|---|
+  | it alone (N5, no reads) | 40 | 15711 | 382 | 24.3 |
+  | it and the straight AR0234 (N2, all five starts) | 5 | 11425 | 32 | 2.8 |
+  | the same, only the recording of N2 | 1 | 8985 | 29 | 3.2 |
+  | seven cameras (N4) | 1 | 53903 | 16 | 0.3 |
+  | seven cameras (N1) | 1 | 899 | 0 | 0 |
+  | seven cameras and full load (the recording of N6) | 1 | 8986 | 0 | 0 |
+  | it and the other AR0234 on the hub (04-C and 08-C) | 12 | 8933 | 0 | 0 |
+
+  - For it: each of the 120 starts of N5 had a corrupt image in about 393 images. With the straight AR0234, four of the five starts of
+    N2 had none in about 485.
+  - The order of the time does not explain it. The low steps N1, N2 and N4 came before N5, and N6 came after it. The breaks before and
+    after N5 were 15 s. In N5, the share fell only from about 33 to 19 from the first 10 blocks to the last 10.
+  - The time in a start does not explain it: in N5 the share is the same in each part of a start.
+  - Two cameras at USB 2 speed did not lower it (02-B and 06-B: 28.5 and 15.9). Thus the count of the cameras alone is not the cause.
+  - Against it, or not clear: the starts differ much, and N1, N4 and N6 have one counted start each. In N4, 15 of the 16 corrupt images came in
+    326 s of the 30 min. Thus the steps from 2.8 to 0.3 and to 0 show nothing about more cameras or the load.
+  - The run that decides it: starts of the hub AR0234 alone and with the straight AR0234, in turn, as in N5.

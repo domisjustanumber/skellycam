@@ -6,12 +6,14 @@
 
 1. **Six steps, T-UNX-170** ([6.3](../../specs/unix-capture.md#63-linux-fake-tests-step-7a)), each one command, with no person at
    the computer. The user approved the six tests and the full load (2026-12-23). The docstring of `test_v4l2_night.py` gives the
-   steps.
+   steps. The user also decided on that day (Q62 of that session, not a Q number of this log): a recording at 720 lines and 30 fps with the
+   processor fully loaded is one of the tests before the merge. N6 is that test.
 2. **"Each camera that starts"**: the run starts all cameras, and the recording has the cameras that are `ready`.
    - A camera that the USB bus refuses (`ENOSPC`) stays out of the step.
    - A camera with a wrong rate, or that is not `ready`, gets one more start in the step.
    - A camera that is `failed` with another code is out for the rest of the night. No later start or step opens it: the results
-     file holds its port. A step that needs it does not start.
+     file holds its port. A step that needs it does not start. The same is true for a camera whose modes the detection
+     cannot read, in a step with all cameras.
 3. **A stop ends the night, a problem does not.** The stop rule is that of T-UNX-142, with these changes:
    - The failure of item 2 is a problem when the camera gave the result of its close, its controls are back and no USB
      reservation stays. The codes of a hang, of a close by force and `previous-process-alive` are still a stop.
@@ -36,6 +38,8 @@
 8. **The load** (N6) is one busy process for each processor. It ends with the step, when the parent ends, and when the
    processor is at 97 C, or another thermal zone is within 5 C of its critical trip, for 20 s. A temperature of the processor that
    cannot be read counts as hot.
+9. **The checks of skellyspecs** (N1, N3) do not see an APPn segment that holds only zeros. The OV9281 and the AR0234 write one, and
+   the app keeps the bytes of the camera. The rule of the check is for the input of its own tests.
 
 ## Reason
 
@@ -46,10 +50,11 @@
 
 ## Consequences
 
-- N5 can show that reads of the stick change the share. It cannot show why: the sleep of the link is still a guess.
-- N2 is the first check on the real cameras that wrong clock values of a packet with no header stay out of the clock model
+- N2 is the check on the real cameras that wrong clock values of a packet with no header stay out of the clock model
   ([ADR-56DX](56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md)). It fails when they do not.
 
-## Open work
+## Evidence
 
-None: the results go into the lists of `specs/unix-capture.md`.
+[The night of 2026-12-24](../evidence/HW6T-the-night-on-the-real-cameras.md): all six steps ran with no stop. Seven cameras recorded for
+30 min, and for 5 min with full load. The driver lost no buffer. Each camera time near a corrupt image was right within 0.15 ms. The reads of
+the stick gave no clear change of the corrupt images.

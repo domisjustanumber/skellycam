@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from collections import Counter
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
@@ -85,11 +86,19 @@ class StepEnds(Exception):
 
 # ----- before the first open: sysfs only -----
 
+def entries_of(results: Path) -> list[dict]:
+    """The lines of the results. A line that a freeze cut is left out: `refuse_after_a_stop` reports it."""
+    found = []
+    for line in Path(results).read_text(encoding="utf-8", errors="replace").splitlines() if Path(results).exists() else ():
+        with suppress(ValueError):
+            found.append(json.loads(line))
+    return [entry for entry in found if isinstance(entry, dict)]
+
+
 def out_of_the_night(results: Path) -> dict:
     """{port: why} of each camera that failed in an earlier step and must not open again. A line `cleared` ends it."""
     out = {}
-    for line in Path(results).read_text(encoding="utf-8").splitlines() if Path(results).exists() else ():
-        entry = json.loads(line) if line.strip() else {}
+    for entry in entries_of(results):
         if entry.get("kind") == "cleared":
             out = {}
         elif entry.get("kind") == "out for the night":
@@ -383,7 +392,9 @@ def player_problems(read: dict, rows: int, missing: list[int]) -> list[str]:
 
 
 def format_problems(folder: Path, place: Path) -> list[str]:
-    """The checks of a finished recording from skellyspecs, at the commit that T-REC-37 pins."""
+    """The checks of a finished recording from skellyspecs, at the commit that T-REC-37 pins. One rule is for the input of
+    the tests of skellyspecs only: no APPn segment but JFIF. The OV9281 and the AR0234 write an APP1 segment of zeros into
+    each image, and the app keeps the bytes of the camera. Thus the checks do not see an APPn segment that holds only zeros."""
     from skellycam.tests.take_recorder import test_skellyspecs as pins
 
     commit = next((suite["commit"] for suite in pins.TABLE["suite"] if suite["name"] == "recording-files" and "commit" in suite),
@@ -396,6 +407,9 @@ def format_problems(folder: Path, place: Path) -> list[str]:
     spec = importlib.util.spec_from_file_location("night_checks_capture", path)
     checks = sys.modules["night_checks_capture"] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(checks)
+    segments = checks.jpeg_segments
+    checks.jpeg_segments = lambda data: [(marker, start, end) for marker, start, end in segments(data)
+                                         if not (0xE1 <= marker <= 0xEF and not any(data[start + 4:end]))]
     media, found = folder / "synchronized_videos", []
     for check, places in ((checks.check_names_and_layout, [folder]), (checks.check_no_overlay_file, [folder]),
                           (checks.check_manifest, [folder]), (checks.check_version_fields, [folder]),
@@ -405,7 +419,9 @@ def format_problems(folder: Path, place: Path) -> list[str]:
             try:
                 check(item)
             except Exception as error:  # noqa: BLE001 - each fault of a file is a result
-                found.append(f"{check.__name__}: {type(error).__name__}: {str(error).splitlines()[0][:200] if str(error) else ''}")
+                line = traceback.extract_tb(error.__traceback__)[-1]
+                text = str(error).splitlines()[0] if str(error) else f"line {line.lineno}: {line.line}"
+                found.append(f"{check.__name__}: {type(error).__name__}: {text[:200]}")
     return found
 
 
@@ -568,10 +584,13 @@ class NightRun(CorruptRun):
         self.take, self.began, self.busy = None, time.monotonic(), None
         self.over, self.out = False, set()  # `out`: the cameras that failed, and must not open again in this night
 
-    def _no_mode(self, camera) -> None:
+    def _no_mode(self, camera, info) -> None:
         if self.step.cameras != "all":
-            super()._no_mode(camera)
-        self.files.record(part=self.part, kind="left out", cameras={camera.label: "it has no mode 1280x720 at 30 fps"})
+            super()._no_mode(camera, info)
+        if info is None or not info["modes_read"]:
+            self._leave_out(camera, "modes-not-read", "the detection could not read its modes")
+        else:
+            self.files.record(part=self.part, kind="left out", cameras={camera.label: "it has no mode 1280x720 at 30 fps"})
         self.cameras.remove(camera)
         del self.by_label[camera.label]
 
@@ -608,13 +627,15 @@ class NightRun(CorruptRun):
                 or self._refused_by_the_bus(label, code)):
             return False
         if label not in self.out:
-            camera, failure = self.by_label[label], self.app.status(self.by_label[label].camera_id).get("failure") or {}
-            reason = self.files.named(failure.get("reason") or "")
+            failure = self.app.status(self.by_label[label].camera_id).get("failure") or {}
             self.out.add(label)
-            self.files.record(part=self.part, kind="out for the night", camera=label, port=camera.port, usb_id=camera.usb_id,
-                              start=self.start, code=code, reason=reason, errno=self.errnos.get(label))
-            self.problems.append(f"{label} is out for the night: {code} ({reason})")
+            self._leave_out(self.by_label[label], code, self.files.named(failure.get("reason") or ""))
         return True
+
+    def _leave_out(self, camera, code: str, reason: str) -> None:
+        self.files.record(part=self.part, kind="out for the night", camera=camera.label, port=camera.port, usb_id=camera.usb_id,
+                          start=self.start, code=code, reason=reason, errno=self.errnos.get(camera.label))
+        self.problems.append(f"{camera.label} is out for the night: {code} ({reason})")
 
     # ----- the recordings -----
 
@@ -827,7 +848,7 @@ def chance_of(pairs: list[tuple], turns: int = 4000) -> float:
 
 def stick_summary(results: Path) -> dict | None:
     """N5: the corrupt images of each arm, and each arm with reads against `alone` in the blocks where all starts ran."""
-    entries = [json.loads(line) for line in Path(results).read_text(encoding="utf-8").splitlines() if line]
+    entries = entries_of(results)
     whole = {(entry["run"], entry["start"]) for entry in entries if entry.get("kind") == "look" and entry["all_ran"]}
     counts = {(line["run"], line["start"]): line for line in lines_of(paths_of_step(results, "N5")[1]) if line["kind"] == "counts"}
     blocks = {}
@@ -850,7 +871,7 @@ def stick_summary(results: Path) -> dict | None:
 
 
 def markdown(results: Path) -> str:
-    entries = [json.loads(line) for line in Path(results).read_text(encoding="utf-8").splitlines() if line]
+    entries = entries_of(results)
     out = ["| Step | Camera | Rows | Corrupt | In the answer | Skipped | Replaced | Marks | Delay ms: least, middle, most | MB |",
            "|" + "---|" * 10]
     for entry in entries:

@@ -544,7 +544,7 @@ class HubRun:
             info = found.get(camera.camera_id)
             if info is None or not any((mode["width"], mode["height"]) == (WIDTH, HEIGHT) and RATE in mode["framerates"]
                                        for mode in info["supported_modes"]):
-                self._no_mode(camera)
+                self._no_mode(camera, info)
                 continue
             self.rates[camera.label] = sorted({rate for mode in info["supported_modes"] for rate in mode["framerates"]
                                                if (mode["width"], mode["height"]) == (WIDTH, HEIGHT)})
@@ -552,7 +552,8 @@ class HubRun:
                 camera_id=camera.camera_id, camera_index=info["index"], camera_name=info["name"], framerate=RATE,
                 exposure_mode="MANUAL", exposure=-7, resolution=ImageResolution(width=WIDTH, height=HEIGHT))
 
-    def _no_mode(self, camera) -> None:
+    def _no_mode(self, camera, info) -> None:
+        """`info`: what the detection gave for the camera, or None."""
         raise Stopped(f"{camera.label} has no mode {WIDTH}x{HEIGHT} at {RATE:g} fps")
 
     def run(self) -> None:
