@@ -6,7 +6,7 @@ import {createKeepScreenOn} from '../../main/keep-screen-on.ts';
 
 function fakeBlocker() {
     const calls: string[] = [];
-    const fail = {start: false, stop: false};
+    const fail = {start: false, stop: 0};   // stop: the number of stops that throw
     let next = 0;   // the first number of Electron is 0
     return {
         calls, fail,
@@ -16,7 +16,10 @@ function fakeBlocker() {
             return next++;
         },
         stop(id: number): boolean {
-            if (fail.stop) throw new Error('stop refused');
+            if (fail.stop > 0) {
+                fail.stop--;
+                throw new Error('stop refused');
+            }
             calls.push(`stop ${id}`);
             return true;
         },
@@ -47,10 +50,13 @@ test('T-APP-07: an error of the blocker goes to the log only, and the next call 
     assert.doesNotThrow(() => keepScreenOn(true));
     blocker.fail.start = false;
     keepScreenOn(true);
-    blocker.fail.stop = true;
+    blocker.fail.stop = 1;
     assert.doesNotThrow(() => keepScreenOn(false));
-    blocker.fail.stop = false;
+    assert.deepEqual(blocker.calls, ['start prevent-display-sleep 0', 'stop 0'], 'a stop that fails once is tried again at once');
+    keepScreenOn(true);
+    blocker.fail.stop = 2;
+    assert.doesNotThrow(() => keepScreenOn(false));
     keepScreenOn(false);
-    assert.deepEqual(blocker.calls, ['start prevent-display-sleep 0', 'stop 0'], 'the block does not stay after a stop that failed once');
-    assert.equal(log.mock.callCount(), 2);
+    assert.deepEqual(blocker.calls.slice(2), ['start prevent-display-sleep 1', 'stop 1'], 'after two failures, the next "off" ends the block');
+    assert.equal(log.mock.callCount(), 3);
 });

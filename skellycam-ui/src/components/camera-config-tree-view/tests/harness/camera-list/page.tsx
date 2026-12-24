@@ -491,6 +491,11 @@ const cameraList = {
             id: 'g', configs, cameras, alive: true, recording_in_progress: false, take_state: 'none', ended_take_summary: null, ...group}}}});
     },
 
+    /** T-APP-09: the message that the server sends each second, also with no change of its state. */
+    sidebarTimings(): void {
+        FakeSocket.deliver({message_type: 'capture_timings', log_capture_times: false});
+    },
+
     /** T-REQ-129: the sidebar at `size` percent of the window, as a drag of the handle leaves it (the minimum of SidebarPanel applies). */
     sidebar(size: number): void {
         sidebarRef.current!.resize(size);

@@ -15,6 +15,8 @@ import { store } from "@/store/store";
 import { selectCameras } from "@skellycam/cameras";
 import { serverStateReceived, wsConnectionChanged, serverDisconnected } from "@/store/slices/connection/connection-slice";
 import type { AppStateMessage } from "@/store/slices/connection/connection-types";
+import { recordingInfoUpdated } from "@/store/slices/recording/recording-slice";
+import { createRecordingCheck } from "@/store/slices/recording/recording-check";
 
 type TileLike = Pick<Tile, 'update'>;
 
@@ -164,6 +166,16 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
         };
         frameLoopRef.current = requestAnimationFrame(frameLoop);
 
+        // recorder.md 9.5 item 5: a recording that started or ended between two states of the server
+        const recordingDiffers = createRecordingCheck();
+        const checkRecording = (): void => {
+            const {recording, connection} = store.getState();
+            const serverRecords = connection.cameraGroups.some(group => group.recording_in_progress);
+            if (!recordingDiffers(recording.isRecording, serverRecords)) return;
+            store.dispatch(recordingInfoUpdated(serverRecords ? {isRecording: true}
+                : {isRecording: false, recordingName: null, startedAt: null, duration: 0, startWarnings: []}));
+        };
+
         const handleMessage = (event: MessageEvent): void => {
             if (event.data instanceof ArrayBuffer) {
                 tiles.receive(event.data);
@@ -183,6 +195,7 @@ export const ServerContextProvider: React.FC<{ children: ReactNode }> = ({ child
                     applyAppState();
                 } else if (isCaptureTimings(jsonData)) {
                     tileTimingsRef.current.on = jsonData.log_capture_times;   // capture-timings.md 7: the switch
+                    checkRecording();
                 }
                 // other message types are ignored, so that the DevTools console keeps no reference to them
             } catch (error) {

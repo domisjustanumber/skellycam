@@ -8,17 +8,19 @@ export interface ScreenBlocker {
 /** One block at most. An error of the system goes to the log only: a recording never depends on the screen. */
 export function createKeepScreenOn(blocker: ScreenBlocker): (on: boolean) => void {
     let held: number | null = null;
+    const end = () => {
+        if (held === null) return;
+        blocker.stop(held);
+        held = null;
+    };
     return on => {
-        if (on === (held !== null)) return;
         try {
-            if (held === null) {
-                held = blocker.start('prevent-display-sleep');
-            } else {
-                blocker.stop(held);
-                held = null;   // after the stop: a stop that throws is tried again at the next "off"
-            }
+            if (on) held ??= blocker.start('prevent-display-sleep');
+            else end();
         } catch (error) {
             console.error(`The screen could not be ${on ? 'kept on' : 'released'}:`, error);
+            // one more try, because no later message is sure to come; after that, the next "off" tries again
+            if (!on) try { end(); } catch { /* the error is in the log */ }
         }
     };
 }

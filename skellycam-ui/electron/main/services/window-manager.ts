@@ -107,7 +107,7 @@ export class WindowManager {
         // Handle crashes
         window.webContents.on('render-process-gone', (event, details) => {
             console.error('Renderer process gone:', details);
-            keepScreenOn(false);   // the new page asks again when a recording still runs (specs/recorder.md 9.5)
+            keepScreenOn(false);   // only a page that is loaded again asks again: not after `oom` or `killed` (specs/recorder.md 9.5)
             if (details.reason === 'crashed') {
                 window.reload();
             }

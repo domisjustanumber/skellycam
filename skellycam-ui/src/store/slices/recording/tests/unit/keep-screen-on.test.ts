@@ -61,3 +61,32 @@ test('T-APP-08: a lost connection sends "off", and the first live state after th
     live(recordingGroup);
     assert.deepEqual(sent, [false, true, false, true]);
 });
+
+test('T-APP-08: a start that fails after the server made the take sends "off" again; one that is refused sends nothing', () => {
+    const { sent, live } = page();
+    live(idleGroup);   // refused: no answer changes the store, and the state stays
+    assert.deepEqual(sent, [false]);
+    live(recordingGroup);
+    live(idleGroup);
+    assert.deepEqual(sent, [false, true, false]);
+});
+
+test('T-APP-08: the block holds during the save, until the answer of the stop', () => {
+    const { sent, set, live } = page();
+    live(recordingGroup);
+    live(recordingGroup);   // the stop request runs: the server saves, and its state still shows the recording
+    assert.deepEqual(sent, [false, true]);
+    set({ isRecording: false });
+    live(idleGroup);
+    assert.deepEqual(sent, [false, true, false]);
+});
+
+test('T-APP-08: a second recording right after the first has the block, also when no state shows the time between them', () => {
+    const { sent, set, live } = page();
+    set({ isRecording: true });
+    live(recordingGroup);
+    set({ isRecording: false });
+    set({ isRecording: true });
+    live(recordingGroup);
+    assert.deepEqual(sent, [false, true, false, true]);
+});

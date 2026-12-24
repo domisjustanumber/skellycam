@@ -57,3 +57,24 @@ test('T-APP-09 the store keeps the screen on during each recording that the serv
         await expect.poll(() => calls(page)).toEqual([true, false, true, false, true, false]);
     });
 });
+
+test('T-APP-09 a recording that starts or ends between two states of the server: the store and the screen follow the server', async () => {
+    await withPage(async page => {
+        await page.evaluate(() => window['camera-list'].start({cameras: 2, can60: true}));
+        await page.evaluate(() => window['camera-list'].recordSidebar());
+        await page.evaluate(() => window['camera-list'].sidebarState());
+        await fakeBridge(page);
+        const second = () => page.evaluate(() => window['camera-list'].sidebarTimings());
+        await page.evaluate(() => window['camera-list'].recordingAnswer(true));   // and the API stops it at once: no new state
+        await second();
+        await second();
+        expect(await calls(page), 'the answer can be newer than two messages').toEqual([true]);
+        await second();
+        await expect.poll(() => calls(page), 'the recording is over').toEqual([true, false]);
+        await page.evaluate(() => window['camera-list'].sidebarState({}, {recording_in_progress: true, take_state: 'recording'}));
+        await page.evaluate(() => window['camera-list'].recordingAnswer(false));   // and the API starts the next one at once
+        await expect.poll(() => calls(page)).toEqual([true, false, true, false]);
+        for (let i = 0; i < 3; i++) await second();
+        await expect.poll(() => calls(page), 'the next recording runs').toEqual([true, false, true, false, true]);
+    });
+});
