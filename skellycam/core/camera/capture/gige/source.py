@@ -24,6 +24,7 @@ from skellycam.core.camera.capture.source import (
     ControlState,
     ControlValue,
     OpenedMode,
+    empty_diagnostics,
 )
 from skellycam.core.ipc.frame_ring import NO_SAMPLE_NS
 
@@ -33,6 +34,7 @@ RCVBUF_BYTES = 64 * 1024 * 1024 if sys.platform == "win32" else 16 * 1024 * 1024
 READ_TIMEOUT_MS = 200
 STATS_PERIOD_S = 0.25  # the read thread copies the stream statistics for `diagnostics`
 TS_SOURCE_DEVICE_CLOCK = 1  # ring section 4; the chunk ChunkBridgeTimestampSource plus one (6.4 item 3)
+TS_SOURCE_CHUNKS = 4  # the chunk values 0 to 3 that 8.2 knows; another value gives 0, "not given"
 
 
 def exposure_us_of(log2_s: int) -> float:
@@ -65,7 +67,12 @@ def _listen(**kwargs):
 class GigESource:
     """A `CaptureSource` (source.py) for one source of a GigE device."""
 
+    name = "gige"  # the status `source` and `device.backend` of a take (recorder.md 6.7)
+    searches = True  # camera-requests.md 1.3
     takes_focus_gain = True
+    counts_delivered_frames = True  # windows-capture.md 10.6: a push source
+    timing_steps = ()
+    retrieve_ns = None  # a push source has no retrieve (capture-timings.md 3.1)
 
     def __init__(self, camera_id: str, client_factory: Callable = BrokerClient, listen: Callable = _listen,
                  clock_ns: Callable[[], int] = time.perf_counter_ns):
@@ -84,7 +91,7 @@ class GigESource:
         self._fit_lock = threading.Lock()
         self._controls: dict = {}
         self._last_block: int | None = None
-        self._diag: dict = {"backend": "gige", "frames": 0, "sequence_available": True, "sequence_gaps": 0,
+        self._diag: dict = {**empty_diagnostics("gige"), "frames": 0, "sequence_available": True, "sequence_gaps": 0,
                             "sequence_lost": 0, "discontinuity_flags": 0, "gige_frames_lost": 0}
         self._ts_counts: Counter = Counter()
         self._stream_stats: dict = {}
@@ -207,7 +214,8 @@ class GigESource:
             fit = self._fit
         if ticks is not None:
             source = values.get("ChunkBridgeTimestampSource")
-            ts_source = min(int(source) + 1, 3) if source is not None else TS_SOURCE_DEVICE_CLOCK
+            ts_source = TS_SOURCE_DEVICE_CLOCK if source is None else \
+                int(source) + 1 if 0 <= int(source) < TS_SOURCE_CHUNKS else 0
             if fit is not None:
                 sample_ns = fit.to_host_ns(ticks_to_ns(int(ticks), self._tick_hz))
         exposure = values.get("ChunkExposureTime")

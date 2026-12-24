@@ -71,6 +71,28 @@ def test_exposure_and_time_stamp_source_come_from_the_chunks(sources, fake):
     assert {f.ts_source for f in frames} == {3}
 
 
+@pytest.mark.parametrize("chunk, ts_source", [(3, 4), (4, 0), (9, 0)])
+def test_a_csi_time_stamp_is_not_auto_exposure_and_an_unknown_source_is_0(sources, fake, chunk, ts_source):
+    """T-GIGE-9: 3 is the CSI frame start of the bridge; a value that this spec does not know is not given."""
+    fake.sources[0].spec.ts_source = chunk
+    source = _open(sources[0], 1280, 720, 120.0)
+    try:
+        frames = _frames(source, 5)
+    finally:
+        source.close()
+    assert {f.ts_source for f in frames} == {ts_source}
+
+
+def test_the_diagnostics_give_the_sync_method_and_its_error(opened):
+    """T-GIGE-19: the timestamp latch, and half of the median round trip plus the median residual."""
+    _frames(opened, 1)
+    diagnostics = opened.diagnostics()
+    assert diagnostics["gige_sync_method"] == "timestamp-latch"
+    assert diagnostics["gige_sync_error_ns"] == (
+        diagnostics["gige_rtt_p50_ns"] // 2 + diagnostics["gige_fit_residual_p50_ns"])
+    assert "gige_ptp_status" not in diagnostics  # the fake has no PTP features
+
+
 def test_a_block_id_gap_is_a_discontinuity(opened, fake):
     """T-GIGE-10."""
     first = _frames(opened, 1)[0].source_frame_number

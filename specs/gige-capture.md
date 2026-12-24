@@ -1,7 +1,8 @@
 # GigE Vision capture specification (SkellyVision bridge)
 
-Status: draft 1, 2026-12-11. The decisions of the user that bind it are in
-[ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md). The interface of the bridge is
+Status: draft 2, 2026-12-23. The decisions of the user that bind it are in
+[ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md). Draft 2 follows the newer bridge spec ([ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md),
+proposed). The interface of the bridge is
 section 10 of the bridge spec `specs/phase1-bridge.md` and the receiver brief `docs/skellycam-receiver-brief.md` of
 the repository `domisjustanumber/skellyvision`. When this spec and the bridge spec do not agree, the bridge spec is
 correct, and the difference goes to the user.
@@ -132,7 +133,8 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
 2. The user can type the IPv4 address of a device. The server keeps the list of typed addresses. Each detection asks
    each address with a unicast discovery.
 3. Discovery of a device reads `SourceCount` and, for each source, its mode list. Each source becomes one
-   `CameraDeviceInfo`.
+   `CameraDeviceInfo`. A source whose `BridgeCameraStatus` is `Absent` gives no camera: the bridge keeps the channel
+   of a missing camera, and the next detection after its return shows it [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md).
 4. The settings: the environment variable `SKELLYCAM_GIGE_DISCOVERY` (`1`, `true`, `yes` or `on`) turns the
    discovery on. `SKELLYCAM_GIGE_ADDRESSES` gives the typed addresses, as `ip` or `ip:port`, with a comma between
    them. The port is the GVCP port of the device, 3956 when it is not given. `GET /camera/gige/settings` answers the
@@ -235,9 +237,21 @@ Each time stamp of a GigE frame is on the clock of `time.perf_counter_ns()`, as 
 2. `exposure_us` is the value of the chunk `ChunkExposureTime`, rounded to a whole µs, or 0 when the frame has no
    such chunk.
 3. `ts_source` is the time stamp source of the frame for the ring (section 8.2). It is the chunk
-   `ChunkBridgeTimestampSource` plus one, or 1 when the frame has a device time stamp and no such chunk [A].
+   `ChunkBridgeTimestampSource` plus one, or 1 when the frame has a device time stamp and no such chunk [A]. A chunk
+   value that 8.2 does not know gives 0.
 4. Mid-exposure is `sample_ns + exposure_us x 500`. A reader computes it from the ring (section 8).
 5. A frame that comes before the first fit gives `sample_ns` = `NO_SAMPLE_NS` [ring 3.4].
+
+### 6.5 Record of the sync
+
+1. The sync method is `timestamp-latch`, also when the device has PTP. The broker takes the bursts while a source of
+   the device is open.
+2. The estimated error is half of the median round trip plus the median residual of the fit. The latch is at an unknown
+   place in the round trip, so half of it is the largest error of one sample [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md).
+3. When the XML has `PtpDataSetLatch`, `PtpStatus` and `PtpServoStatus`, the broker reads them after each burst. It
+   executes `PtpDataSetLatch` first. It keeps the host time of each change of `PtpServoStatus` from `Locked` to another
+   value, and it sees a loss at most one burst period late.
+4. The broker never writes `PtpEnable`.
 
 ## 7. Exposure and gain
 
@@ -262,7 +276,8 @@ known. `layout_version` becomes 3 [ring 3.9]. A BGR slot copies it from its JPEG
 
 ### 8.2 Time stamp source flags [U 5]
 
-Bits 6 and 7 of `flags` hold `ts_source`, a 2-bit field. It is not an error.
+Bits 6 to 8 of `flags` hold `ts_source`, a 3-bit field. It is not an error. [U 5] gave two bits; the bridge then added
+the source 3, "CSI frame start", which needs a third bit [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md).
 
 | Value | Meaning |
 |---|---|
@@ -270,6 +285,7 @@ Bits 6 and 7 of `flags` hold `ts_source`, a 2-bit field. It is not an error.
 | 1 | the device recovered the time stamp from the clock of the camera |
 | 2 | the device used the time of the first packet of the camera frame (less accurate) |
 | 3 | auto exposure was on: the time stamp is as for 1, and `exposure_us` is the last value that the device set |
+| 4 | the frame start of a CSI camera |
 
 A BGR slot copies the field from its JPEG frame.
 
@@ -304,6 +320,8 @@ The GigE source fills the source keys of [W 4.6] that apply (`backend` is `gige`
 | `gige_ts_source_counts` | the count of frames for each value of `ts_source` |
 | `gige_fit_residual_p50_ns`, `gige_fit_residual_max_ns` | section 6.3 |
 | `gige_rtt_p50_ns`, `gige_rtt_max_ns` | section 6.3 |
+| `gige_sync_method`, `gige_sync_error_ns` | section 6.5 |
+| `gige_ptp_status`, `gige_ptp_locked`, `gige_ptp_losses`, `gige_ptp_lost_ns` | section 6.5 item 3, only for a device with PTP. The last one holds the newest 100 host times |
 | `gige_bridge_frames_dropped` | `BridgeFramesDropped` of the source, when the XML has it |
 
 ## 11. Tests
@@ -334,6 +352,9 @@ leave out packets or blocks and set the camera status of a source.
 | T-GIGE-16 (local) | the replay program of the bridge sends two sources, and the receiver loses no frame (only on a machine of the user: marker `gige_local`, and `SKELLYCAM_GIGE_BRIDGE` names the program) [A] |
 | T-GIGE-17 | a payload packet that the first send leaves out comes back with a packet resend, and no frame is lost |
 | T-GIGE-18 | a source that stops with its camera status not Streaming gives `device-removed` with `gige_lost` "source" after 2 s |
+| T-GIGE-19 | the diagnostics give the sync method and the estimated error |
+| T-GIGE-20 | a source with the status `Absent` gives no camera, and the other source keeps its number |
+| T-GIGE-21 | the broker latches the PTP data before each read, never writes `PtpEnable`, and keeps the time of each loss |
 
 ## 12. Not built, not verified, weak points
 
@@ -343,6 +364,13 @@ leave out packets or blocks and set the camera status of a source.
 2. The statistics panel (second PR) [U 9].
 3. The bench of 2 x 720p120 and 1 x 1080p120, and the acceptance tests of the brief, section 6: they need the bridge
    and real cameras.
+4. The packet that opens the firewall (item 3 of section 10 of the bridge spec): before the packet size test of a
+   stream channel, one UDP packet goes from the stream socket to the port in `GevSCSP`. The Python API of the fork gives
+   no access to the stream socket, so the fork must do it [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md). Until then, the user needs an inbound
+   firewall rule for UDP.
+5. The sync record of 6.5 in the files of a take: it is only in the diagnostics.
+6. A UI for the discovery settings, and a store that keeps them after a restart (4.1 item 4).
+7. The pin of the library in `pyproject.toml` [U 14]: the release of the fork has no wheels yet.
 
 ### 12.2 Not verified
 

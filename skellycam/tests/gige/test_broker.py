@@ -6,9 +6,12 @@ import pytest
 
 from skellycam.core.camera.capture.gige.broker import (
     BrokerClient,
+    GigeBroker,
     GigeMode,
+    _Device,
     camera_id_of,
     parse_mode_list,
+    probe_device,
     source_path,
 )
 from skellycam.core.camera.capture.source import CaptureFailure
@@ -38,6 +41,43 @@ def test_each_source_is_a_camera_with_its_path_and_id(sources):
     assert sources[0].modes == (GigeMode(1280, 720, 120.0), GigeMode(1280, 720, 60.0))
     assert sources[1].modes == (GigeMode(1920, 1080, 60.0),)
     assert [s.serial for s in sources] == ["FAKE0001", "FAKE0001"]
+
+
+def test_a_source_with_an_absent_camera_is_not_a_camera(vg, broker, fake):
+    """T-GIGE-20: the bridge keeps the channel of a missing camera; the camera that is there keeps its number."""
+    fake.set_camera_status(0, 0)
+    found = probe_device(broker, vg.discover_ip("127.0.0.1", timeout_ms=1000, port=fake.port))
+    assert [s.path for s in found] == ["gige/FAKE0001/1"]
+
+
+class PtpCamera:
+    """The PTP calls of a device. It logs each write."""
+
+    def __init__(self):
+        self.servo, self.calls = "Locked", []
+
+    def execute(self, name):
+        self.calls.append(name)
+
+    def get_enum(self, name):
+        self.calls.append(name)
+        return {"PtpStatus": "Slave", "PtpServoStatus": self.servo}[name]
+
+
+def test_each_loss_of_the_ptp_lock_has_its_time():
+    """T-GIGE-21: the broker latches the PTP data before each read, never turns PTP on or off, and keeps the host
+    time of each change from Locked to not Locked."""
+    now = iter([100, 200])
+    broker = GigeBroker(connect=lambda info, exclusive: None, clock_ns=lambda: next(now))
+    camera = PtpCamera()
+    device = _Device(info=None, serial="S", model="M", sources=[], camera=camera,
+                     features={"PtpDataSetLatch", "PtpStatus", "PtpServoStatus"})
+    for servo in ("Unknown", "Locked", "Unknown", "Unknown", "Locked", "Unknown"):
+        camera.servo = servo
+        broker._read_ptp(device)
+    assert device.ptp_status == "Slave"
+    assert device.ptp_losses == 2 and list(device.ptp_lost_ns) == [100, 200]
+    assert camera.calls == ["PtpDataSetLatch", "PtpStatus", "PtpServoStatus"] * 6
 
 
 def test_the_broker_owns_only_its_cameras(sources, broker):

@@ -821,7 +821,7 @@ class CameraLoop:
             steps.add("capture_check", t - t0)
         if frame.discontinuity:
             flags |= FrameFlag.DISCONTINUITY  # D34
-        flags |= ts_source_flags(frame.ts_source)  # ring section 4, bits 6 and 7 [ADR-6DBD]
+        flags |= ts_source_flags(frame.ts_source)  # ring section 4, bits 6 to 8 [ADR-6DBD]
         if not flags & ERROR_FLAGS:
             self.last_good_payload = payload
         if flags & FrameFlag.DHT_INSERTED:

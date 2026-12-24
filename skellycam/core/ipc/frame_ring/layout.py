@@ -41,17 +41,18 @@ class FrameFlag(enum.IntFlag):
 
 
 ERROR_FLAGS = 0x0F
-# Section 4, bits 6 and 7 [ADR-6DBD]: the source of the time stamp of the frame, a 2-bit field and not an error.
+# Section 4, bits 6 to 8 [ADR-6DBD, ADR-XD5D]: the source of the time stamp of the frame, a 3-bit field and not an error.
 # 0: not given (each camera that is not GigE); 1: the device recovered it from the clock of the camera; 2: the time of
-# the first packet; 3: as 1, with auto exposure on, so `exposure_us` is the last value that the device set.
+# the first packet; 3: as 1, with auto exposure on, so `exposure_us` is the last value that the device set; 4: the frame start of
+# a CSI camera.
 TS_SOURCE_SHIFT = 6
-TS_SOURCE_MASK = 0x3 << TS_SOURCE_SHIFT
+TS_SOURCE_MASK = 0x7 << TS_SOURCE_SHIFT
 
 
 def ts_source_flags(ts_source: int) -> int:
-    """The flag bits of a time stamp source value of 0 to 3."""
-    if not 0 <= ts_source <= 3:
-        raise ValueError(f"ts_source must be 0 to 3, not {ts_source}")
+    """The flag bits of a time stamp source value of 0 to 7."""
+    if not 0 <= ts_source <= 7:
+        raise ValueError(f"ts_source must be 0 to 7, not {ts_source}")
     return ts_source << TS_SOURCE_SHIFT
 
 

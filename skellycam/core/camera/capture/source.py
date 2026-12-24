@@ -34,7 +34,7 @@ class CapturedFrame:
     source_frame_number: int
     discontinuity: bool
     exposure_us: int = 0  # the exposure time of the frame in µs, from the device; 0 = not known (gige-capture.md 6.4)
-    ts_source: int = 0  # the time stamp source of ring section 4, 0 to 3; 0 for each camera that is not GigE
+    ts_source: int = 0  # the time stamp source of ring section 4, 0 to 4; 0 for each camera that is not GigE
 
 
 @dataclass(frozen=True)

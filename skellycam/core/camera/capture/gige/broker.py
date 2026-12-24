@@ -10,6 +10,7 @@ import secrets
 import socket
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from multiprocessing.connection import Client, Connection, Listener
 from typing import Any, Callable
@@ -116,6 +117,10 @@ class _Device:
     tick_hz: int = DEFAULT_TICK_HZ
     next_burst: float = 0.0
     latch_failures: int = 0
+    ptp_status: str | None = None  # 6.5; None: the device has no PTP features, or it was not read yet
+    ptp_locked: bool = False
+    ptp_losses: int = 0
+    ptp_lost_ns: deque = field(default_factory=lambda: deque(maxlen=100))  # the host times of the newest losses
 
 
 class GigeBroker:
@@ -519,8 +524,27 @@ class GigeBroker:
             if k + 1 < BURST_SAMPLES:
                 time.sleep(BURST_INTERVAL_S)
         with device.lock:
+            if device.camera is None:
+                return
             device.clock.add_burst(samples)
+            try:
+                self._read_ptp(device)
+            except Exception as error:  # the latch gives the sync; PTP is only a record
+                logger.debug(f"GigE device {device.serial}: the PTP status failed: {error}")
             device.next_burst = time.monotonic() + BURST_PERIOD_S
+
+    def _read_ptp(self, device: _Device) -> None:
+        """6.5: the PTP state of the device and the host time of each loss of its lock. The broker never writes
+        `PtpEnable`: a change while a stream is active makes the time stamps jump."""
+        if not {"PtpDataSetLatch", "PtpStatus", "PtpServoStatus"} <= device.features:
+            return
+        device.camera.execute("PtpDataSetLatch")  # the values are those of the last latch
+        device.ptp_status = device.camera.get_enum("PtpStatus")
+        locked = device.camera.get_enum("PtpServoStatus") == "Locked"
+        if device.ptp_locked and not locked:
+            device.ptp_losses += 1
+            device.ptp_lost_ns.append(self._clock_ns())
+        device.ptp_locked = locked
 
     def _sync_loop(self) -> None:
         while not self._stop.wait(0.1):
@@ -545,11 +569,16 @@ class GigeBroker:
             out = {"gige_device": f"{device.model} {device.serial}", "gige_source": index,
                    "gige_packet_size": device.packet_sizes.get(index), "gige_tick_hz": device.tick_hz,
                    "gige_clock_bursts": device.clock.bursts, "gige_latch_failures": device.latch_failures,
-                   "gige_chunks": sorted(device.chunks)}
+                   "gige_chunks": sorted(device.chunks), "gige_sync_method": "timestamp-latch"}
+            if device.ptp_status is not None:
+                out.update(gige_ptp_status=device.ptp_status, gige_ptp_locked=device.ptp_locked,
+                           gige_ptp_losses=device.ptp_losses, gige_ptp_lost_ns=list(device.ptp_lost_ns))
             if fit is not None:
                 out.update(gige_clock_slope=fit.slope, gige_fit_residual_p50_ns=fit.residual_median_ns,
                            gige_fit_residual_max_ns=fit.residual_max_ns, gige_rtt_p50_ns=fit.rtt_median_ns,
-                           gige_rtt_max_ns=fit.rtt_max_ns)
+                           gige_rtt_max_ns=fit.rtt_max_ns,
+                           # 6.5: the latch is somewhere in the round trip, so its time is off by half of it at most
+                           gige_sync_error_ns=fit.rtt_median_ns // 2 + fit.residual_median_ns)
             cam = device.camera
             if cam is not None and "BridgeFramesDropped" in device.features:
                 try:
@@ -642,6 +671,8 @@ def read_sources(cam, serial: str, model: str) -> list[GigeSourceInfo]:
     for index in range(count):
         if "SourceSelector" in names:
             cam.set_enum("SourceSelector", f"Source{index}")
+        if "BridgeCameraStatus" in names and cam.get_enum("BridgeCameraStatus") == "Absent":
+            continue  # 4.1 item 3: the bridge keeps the channel of a missing camera
         modes = parse_mode_list(cam.get_string("BridgeModeList")) if "BridgeModeList" in names else []
         if not modes:
             modes = [GigeMode(int(cam.get_integer("Width")), int(cam.get_integer("Height")),

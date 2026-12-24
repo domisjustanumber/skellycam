@@ -12,10 +12,11 @@ from skellycam.tests.capture_timings.loop_harness import CAMERA_ID, ScriptSource
 
 
 def source_classes():
+    from skellycam.core.camera.capture.gige.source import GigESource
     from skellycam.core.camera.capture.opencv_source import OpenCVSource
     from skellycam.tests.certify.test_certify_opencv_rate import CloseRaises
 
-    classes = [OpenCVSource, FakeSource, PullFakeSource, ScriptSource, CloseRaises]
+    classes = [OpenCVSource, GigESource, FakeSource, PullFakeSource, ScriptSource, CloseRaises]
     if sys.platform == "win32":  # the media_foundation package is Windows only (U18)
         from skellycam.core.camera.capture.media_foundation.source import MediaFoundationSource
         classes.append(MediaFoundationSource)

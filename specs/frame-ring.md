@@ -308,7 +308,7 @@ only: 106 MiB. Sixteen cameras at 1080p60 with both rings: 7.4 GiB. Today: 1 GiB
   changes the meaning of reserved bytes, so the version increased to 2
   ([ADR-241P](../decisions/entries/241P-choices-of-the-design-of-the-first-public-api-lane.md) item 16).
   Version 2 had no `exposure_us` (slot header bytes 56 to 59 were reserved) and no time-stamp source
-  (flag bits 6 and 7 were reserved). These two changes increased the version to 3
+  (flag bits 6 to 8 were reserved). These two changes increased the version to 3
   ([ADR-6DBD](../decisions/entries/6DBD-decisions-of-the-user-for-gige-capture.md)).
 - Each change to an offset, size, type or meaning of a field, or to a flag bit, must increase it by
   one.
@@ -339,10 +339,10 @@ only: 106 MiB. Sixteen cameras at 1080p60 with both rings: 7.4 GiB. Today: 1 GiB
 | 3 | 0x08 | `DECODE_ERROR` | yes | the decode of this frame failed [D N:62] | BGR writer |
 | 4 | 0x10 | `DISCONTINUITY` | no | see below | writer |
 | 5 | 0x20 | `DHT_INSERTED` | no | standard Huffman tables were inserted [A14] | capture check |
-| 6-7 | 0xC0 | `ts_source` | no | the source of `sample_ns`, a 2-bit number: 0 = not known, 1 = device clock, 2 = first packet, 3 = auto exposure (section 6 of [gige-capture](gige-capture.md)) | writer |
-| 8-31 | | reserved | | zero | |
+| 6-8 | 0x1C0 | `ts_source` | no | the source of `sample_ns`, a 3-bit number: 0 = not known, 1 = device clock, 2 = first packet, 3 = auto exposure, 4 = CSI frame start (section 8.2 of [gige-capture](gige-capture.md); [ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md) item 1) | writer |
+| 9-31 | | reserved | | zero | |
 
-The error mask is 0x0F. `ts_source` is a number, not two flags: use `ts_source_flags(n)` to set it and
+The error mask is 0x0F. `ts_source` is a number, not three flags: use `ts_source_flags(n)` to set it and
 `ts_source_of(flags)` to read it.
 
 **The rule [D N:75]: a frame with an error flag must never reach a decoder or tracking.** The

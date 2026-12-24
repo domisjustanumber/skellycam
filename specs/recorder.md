@@ -699,7 +699,7 @@ manifest, with the same content [SFF-801].
 | config `key_origin` | `"provisional"` [C3, F-6]. | 5d |
 | config `device.os_name` | The friendly name of the detection (`CameraDeviceInfo.name`). | — |
 | config `device.vendor_id`, `product_id` | 4 lowercase hexadecimal characters from the detection, or null. | — |
-| config `device.backend` | `"media_foundation"` for the Media Foundation source; the lower-case OpenCV backend name (for example `"v4l2"`, `"avfoundation"`, `"msmf"`) for the OpenCV source [agent 23]. | — |
+| config `device.backend` | `"media_foundation"` for the Media Foundation source; `"gige"` for the GigE source ([`gige-capture.md`](gige-capture.md)); the lower-case OpenCV backend name (for example `"v4l2"`, `"avfoundation"`, `"msmf"`) for the OpenCV source [agent 23]. | — |
 | config `device.os_index` | The detection index. | — |
 | config `device.model`, `serial`, `port_path`, `os_device_id` | null. | 5d |
 | config `requested` | `width`, `height`, `framerate` (the requested number, or `"camera_default"` for a request of -1 or 0 [D16]), `capture_format` (`"MJPG"`, `"YUYV"`, or `"NV12"` (SFF-800 of skellyspecs main, Q849; Q877 of [ADR-4TBY](../decisions/entries/4TBY-decisions-of-the-user-on-the-review-of-the-3b-code.md))), `exposure_mode` (`"auto"`, `"manual"` or `"recommend"`). | — |

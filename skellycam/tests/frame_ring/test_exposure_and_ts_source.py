@@ -1,7 +1,7 @@
 """T-GIGE-14 (specs/gige-capture.md 8; specs/frame-ring.md 3.4, 3.9 and 4; ADR-6DBD).
 
 Layout version 3 keeps the exposure time of each frame in the slot header field `exposure_us` (bytes 56 to 59) and
-the source of its time stamp in the flag bits 6 and 7 (`ts_source`). A reader refuses a ring of version 2.
+the source of its time stamp in the flag bits 6 to 8 (`ts_source`). A reader refuses a ring of version 2.
 """
 import dataclasses
 import struct
@@ -26,15 +26,15 @@ from skellycam.tests.frame_ring.ring_spec import (
     write_kwargs,
 )
 
-TS_SOURCE_SHIFT = 6  # table 4: flag bits 6 and 7
-TS_SOURCE_MASK = 0xC0
+TS_SOURCE_SHIFT = 6  # table 4: flag bits 6 to 8
+TS_SOURCE_MASK = 0x1C0
 
 
 @pytest.mark.ring_portable
-@pytest.mark.parametrize("ts_source", [0, 1, 2, 3])
+@pytest.mark.parametrize("ts_source", [0, 1, 2, 3, 4])
 def test_t_gige_14_exposure_and_ts_source_round_trip(cleanup, ts_source):
     """T-GIGE-14, 3.4 and 4: the writer stores `exposure_us` at bytes 56 to 59 and the time-stamp source in bits 6
-    and 7; the header CRC covers both; the reader gives both back."""
+    to 8; the header CRC covers both; the reader gives both back."""
     fr, creator, writer, reader = new_ring(cleanup)
     flags = fr.ts_source_flags(ts_source)
     assert flags == ts_source << TS_SOURCE_SHIFT
@@ -63,9 +63,9 @@ def test_t_gige_14_exposure_is_0_when_not_known(cleanup):
 
 
 @pytest.mark.ring_portable
-@pytest.mark.parametrize("bad", [-1, 4])
-def test_t_gige_14_a_ts_source_outside_0_to_3_is_an_error(bad):
-    """T-GIGE-14, 4: two bits hold the time-stamp source, so only 0 to 3 are values."""
+@pytest.mark.parametrize("bad", [-1, 8])
+def test_t_gige_14_a_ts_source_outside_0_to_7_is_an_error(bad):
+    """T-GIGE-14, 4: three bits hold the time-stamp source, so only 0 to 7 are values."""
     from skellycam.core.ipc import frame_ring as fr
     with pytest.raises(ValueError):
         fr.ts_source_flags(bad)
