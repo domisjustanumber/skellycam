@@ -37,6 +37,7 @@ from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, held
 from skellycam.tests.capture.capture_hardware import first_read_ran
 
 TEST = "T-UNX-142"
+HARDWARE_TESTS = ("test_t_unx_142_the_hub_run", "test_t_unx_160_the_corrupt_run", "test_t_unx_170_the_night")
 LEAST, MOST = 2, 6  # cameras of a set; the parts C and D need 3
 WIDTH, HEIGHT, RATE = 1280, 720, 30.0
 END_STATES = ("ready", "too_slow", "failed", "dead")
@@ -48,6 +49,10 @@ LOG_ROWS = 256  # of `frame_log`, 8 s at 30 fps; the dict of the diagnostics mus
 AROUND = 3  # the rows on each side of a damaged or early buffer
 FRAME_KEYS = ("frames", "error_flag_frames", "sequence_gaps", "sequence_lost", "first_frames_dropped", "meta_flagged")
 KERNEL_LINE = re.compile(r"not enough (bandwidth|host controller resources)", re.IGNORECASE)
+
+
+class EndedByPerson(KeyboardInterrupt):
+    """Ctrl-C or SIGTERM, and each camera then closed in a normal way: the next part can start."""
 
 
 class Stopped(Exception):
@@ -105,7 +110,7 @@ def not_for(part: str, count: int) -> str | None:
 
 def one_part(items) -> None:
     """`Refused` when this pytest call has more than one part. After a stop, only a new call may start a part."""
-    parts = [item.name for item in items if getattr(item, "originalname", None) == "test_t_unx_142_the_hub_run"]
+    parts = [item.name for item in items if getattr(item, "originalname", None) in HARDWARE_TESTS]
     if len(parts) > 1:
         raise Refused(f"one pytest call runs one part, and this one has {len(parts)}: {', '.join(parts)}")
 
@@ -158,7 +163,7 @@ def _file_system(place: Path, mounts: str) -> str | None:
     return kind
 
 
-def refuse_after_a_stop(results: Path) -> None:
+def refuse_after_a_stop(results: Path, test: str = TEST) -> None:
     """`Refused` when a part in the results stopped, and no line of a person clears it: a line `stopped`, a part with no
     `end` line (a freeze, a kill), or a damaged line. The docstring of `test_v4l2_hub.py` tells how to clear it."""
     if not results.exists():
@@ -169,7 +174,7 @@ def refuse_after_a_stop(results: Path) -> None:
             continue
         try:
             entry = json.loads(line)
-            kind, ours = entry.get("kind"), entry.get("test") == TEST
+            kind, ours = entry.get("kind"), entry.get("test") == test
         except (ValueError, AttributeError):
             why = f"line {number} is damaged: the run that wrote it did not end"
             continue
@@ -346,7 +351,8 @@ class Files:
     """The results (one JSON object in each line) and the log. Each line is on the disk when the call returns. `names`
     ({`camera_id`: label}) keeps a `camera_id` out of a text that the app made."""
 
-    def __init__(self, results: Path, log: Path | None = None):
+    def __init__(self, results: Path, log: Path | None = None, test: str = TEST):
+        self.test = test
         self.results, self.log_path = Path(results), Path(log) if log else Path(f"{results}.log")
         self.names = {}
         self.results.parent.mkdir(parents=True, exist_ok=True)
@@ -367,7 +373,7 @@ class Files:
         self._append(self.log_path, f"{_utc()} {text}")
 
     def record(self, **data) -> None:
-        self._append(self.results, json.dumps(dict(test=TEST, utc=_utc(), **data), default=str))
+        self._append(self.results, json.dumps(dict(test=self.test, utc=_utc(), **data), default=str))
 
 
 @contextlib.contextmanager
@@ -375,6 +381,7 @@ def closed_at_the_end(app, files):
     """Give the app; at each end, also at a failure, Ctrl-C or SIGTERM, close it and leave no child process. Raises
     `Stopped` when a child still runs."""
     def stop(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # `timeout` and `uv` can each send one: a second must not cut the close
         raise KeyboardInterrupt("SIGTERM")
 
     old = signal.signal(signal.SIGTERM, stop) if threading.current_thread() is threading.main_thread() else None
@@ -468,22 +475,24 @@ def with_long_log(factory, config):
     return factory(config)
 
 
-def run_part(app, system, found: HubSet, files: Files, part: str, on_run=None, kernel=kernel_lines, **options) -> list[str]:
+def run_part(app, system, found: HubSet, files: Files, part: str, on_run=None, kernel=kernel_lines, make=None,
+             **options) -> list[str]:
     """Run one part and close the app. Gives its problems. After an error the results have a line `stopped`, written
     before the app closes. The last line of each part is `end`; `refuse_after_a_stop` reads both. `on_run` is for the dry
-    part."""
+    part. `make`: the class of the run (default: `HubRun`)."""
     started = time.time()
     files.names = {camera.camera_id: camera.label for camera in found.cameras}
     files.record(part=part, kind="cameras", kernel=".".join(system.kernel_release().split(".")[:2]), hub=found.hub,
                  cameras={camera.label: dict(usb_id=camera.usb_id, port=camera.port, usb3=camera.usb3,
                                              reserved_mbit_s=camera.reserved) for camera in found.cameras})
     app.manager.source_factory = partial(with_long_log, app.manager.source_factory)
-    run, reasons = HubRun(app, system, found.cameras, files, part, **options), []
+    run, reasons = (make or HubRun)(app, system, found.cameras, files, part, **options), []
 
     def stopped(error):
         if not reasons:  # the first error; an error of the close comes after it
             reasons.append(files.named(f"{type(error).__name__}: {error}"))
-            files.record(part=part, kind="stopped", reason=reasons[0])
+            files.record(part=part, kind="ended by a person" if isinstance(error, EndedByPerson) else "stopped",
+                         reason=reasons[0])
     try:
         with closed_at_the_end(app, files):
             try:
@@ -515,6 +524,8 @@ class HubRun:
         self.limit_s, self.free_s = limit_s, free_s
         self.by_label = {camera.label: camera for camera in cameras}
         self.configs, self.problems, self.errnos, self.watch = {}, [], {}, None
+        self.closing = None, set()  # the group that closes, and its cameras that ran
+        self.rates = {}  # label -> the rates of the camera at 1280x720
 
     def detect(self) -> None:
         """The detection of the app. It opens the cameras of the test for their mode lists, and no other camera."""
@@ -529,18 +540,25 @@ class HubRun:
                   and ours.get(camera_id) != f"{camera['vendor_id'] or 0:04x}:{camera['product_id'] or 0:04x}"]
         if opened:
             raise Stopped(f"the detection opened cameras that are not in the test: {opened}")
-        for camera in self.cameras:
+        for camera in list(self.cameras):
             info = found.get(camera.camera_id)
             if info is None or not any((mode["width"], mode["height"]) == (WIDTH, HEIGHT) and RATE in mode["framerates"]
                                        for mode in info["supported_modes"]):
-                raise Stopped(f"{camera.label} has no mode {WIDTH}x{HEIGHT} at {RATE:g} fps")
+                self._no_mode(camera, info)
+                continue
+            self.rates[camera.label] = sorted({rate for mode in info["supported_modes"] for rate in mode["framerates"]
+                                               if (mode["width"], mode["height"]) == (WIDTH, HEIGHT)})
             self.configs[camera.label] = CameraConfig(
                 camera_id=camera.camera_id, camera_index=info["index"], camera_name=info["name"], framerate=RATE,
                 exposure_mode="MANUAL", exposure=-7, resolution=ImageResolution(width=WIDTH, height=HEIGHT))
 
+    def _no_mode(self, camera, info) -> None:
+        """`info`: what the detection gave for the camera, or None."""
+        raise Stopped(f"{camera.label} has no mode {WIDTH}x{HEIGHT} at {RATE:g} fps")
+
     def run(self) -> None:
         self.files.log(f"part {self.part}: {self.rounds} rounds")
-        step = getattr(self, f"_part_{self.part[0].lower()}")
+        step = self._steps()
         self.watch = Watch(self.app, self.system, self.cameras)
         try:
             for number in range(1, self.rounds + 1):
@@ -550,6 +568,10 @@ class HubRun:
                 time.sleep(self.gap_s)
         finally:
             self.watch.stop()
+
+    def _steps(self):
+        """The method that runs one round: `(part, number)`."""
+        return getattr(self, f"_part_{self.part[0].lower()}")
 
     # ----- the parts -----
 
@@ -695,6 +717,10 @@ class HubRun:
                or self._code(label) in ("rate-high", "rate-low")}
         # its dicts are of this round only: a new group starts with none. `manager.diagnostics()` keeps those of earlier groups
         group, mark = self.app.group_or_none(), time.perf_counter_ns()
+        if group is not None:
+            self.closing = group, ran
+        else:  # Ctrl-C came in the close: the app has no group now, and the result of the restore is in the one that closed
+            group, ran = self.closing
         response = self.app.client.delete("/skellycam/camera/group/close/all")
         close_s = (time.perf_counter_ns() - mark) / 1e9
         if response.status_code != 200:

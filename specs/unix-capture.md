@@ -45,6 +45,9 @@ stays [NV] for each other system. What changes:
   The mark is **[D1VF n]**.
 - A corrupt buffer does not feed the clock model of the camera (4.3.9 item 3). The choices of the agent are in
   [ADR-56DX](../decisions/entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) (proposed). The mark is **[56DX]**.
+- The two runs on the real cameras for the corrupt images and for the merge gate are in
+  [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
+  [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
 
 Note of 2026-12-08 (draft 3): the user decided the order of work and the turn-on of native capture on Linux and
 macOS ([ADR-J83M](../decisions/entries/J83M-decisions-of-the-user-on-the-order-of-work-and-on-native-capture-on-linux-and-macos.md)).
@@ -2384,6 +2387,10 @@ of this list, and the user then decides:
    - The hub test and the one open of the Kiyo Pro are done.
    - A recording of 30 minutes at 1280x720 and 30 fps, with each camera that starts, is done. The agent reads this
      as: without the Kiyo Pro, because that camera gets one open only.
+     It ran on 2026-12-24 with seven cameras
+     ([the evidence](../decisions/evidence/HW6T-the-night-on-the-real-cameras.md)).
+   - A recording at 1280x720 and 30 fps with the processor fully loaded is done (Q62) [HW6T 1]. It ran on the same day with seven
+     cameras for 5 minutes.
    - A replug of a camera during the preview and a replug during a recording are done.
    - A certify run on the Windows computer of the user is done, because the recorder change is also for Windows.
    - A real recording opens in the player.
@@ -2588,6 +2595,18 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-140 | fake, real time, a real camera process. One camera through the app that keeps the alternate setting 11 after each `STREAMOFF`; then the close of the group [GS8Q 1]. | The camera process ends on its own: the main process does not terminate it, its exit code is 0, and the memory of the closed group has no `camera-close-cut`. `usb_alt_left` is 11. |
 | T-UNX-141 | fake, through the app. Three cameras in one group; the first `STREAMON` of one gives `ENOSPC`. Then a retry that names that camera. | The two others are `ready`. The third is `failed` with the code `usb-bandwidth` and the stage `start stream`. It gets exactly one `STREAMON` before the retry. The retry gives `ready`, and the two others keep their camera process. |
 | T-UNX-142 | `camera_hardware`, Linux only. The hub test [37MS 8] [GS8Q 2]: each camera at speed 480 behind one USB hub, at 1280x720 and 30 fps in manual exposure, through the app. The hub is the one with the most such cameras, or the port in `SKELLYCAM_HUB_PORT`. Each part is one test, and one pytest call runs one part: A1 to A6 (one camera alone, 3 times), B1 and B2 (all at once, 5 times each), C1 to C6 (one order each, by joins, 2 times), D1 and D2 (after a refusal, unselect a running camera and retry the refused one, in one request and in two, 2 times), E1 (all at once and the close, 3 times), F1 (the USB 3 camera of the hub alone, 5 times, 6 s each). C and D need three cameras. With `SKELLYCAM_HUB_USB3=1`, B also starts the cameras behind the USB 3 half of the same hub. F1 needs this setting. The app gets a check at each open of a node, in the detection child and in each camera process: only a camera of the test passes. A dry part runs the same code on the fake with a hub that has a budget, with no camera. | It does not start, and it opens no camera, when `SKELLYCAM_HARDWARE_OPEN_KIYO_PRO` is set; when the call has two parts; when the results or the log are not on a disk or are in a git repository; when another run holds the results file; when an earlier part in the results stopped and no person cleared it; when the hub has fewer than two cameras of the test (F1: no camera at USB 3 speed) or an unknown model; when a held name matches no camera; when a camera at speed 480 behind the hub has an alternate setting that is not 0; or when a program has a camera of the test open. With two cameras, C and D are skipped with the reason. The Razer Kiyo Pro, the generic camera and each camera that is not in the test stay closed, also one that comes later. A refusal of the bus is `usb-bandwidth` with `ENOSPC`. A `rate-high` failure is a problem of the part, and the part goes on. A part stops at a `dead` camera, at each failure that is not such a refusal, `rate-low` or `rate-high`, at a `camera-close-cut`, at a restore that failed or gave no result (also at an unselect, and for a camera that failed its rate check), and at an alternate setting that is not 0 at 5 s after a close. A USB 3 camera of B runs and has no `sequence` gap. It records for each camera the state, the `errno`, the times, the alternate setting and its Mbit/s, the Mbit/s that it sent, the order of the grants (sysfs, each 5 ms), the counters of the running cameras, the rows of `frame_log` around each corrupt buffer and around each buffer whose time or arrival is less than half a period after that of the one before it (numbers only; the camera process of the test keeps 256 rows), the tries of the close, the time until the alternate setting is 0, and the kernel lines about USB bandwidth. The log has a line on the disk before each open. A camera has a letter by its USB port and its model: the results hold no serial, no `camera_id` and no host name. No camera process stays after a failure. |
+| T-UNX-160 | `camera_hardware`, Linux only. The run for the cause of the corrupt images [V9AG 1]: one AR0234 at 1280x720 through the app, in 14 steps with their own command. A person moves the plugs between two steps. The arms: A the camera alone on the hub (seven times), B with two USB 2 cameras of the hub (two times), C with a second USB 3 camera (two times), F with another cable, J straight in the port of the laptop where the hub was, E at each higher rate up to 120 fps. | No pass or fail of the cause: the summary compares the share of corrupt images of each arm with A. A step fails when a camera is not in its place, when no start gave images (with the reason), when the record of the buffers has a hole, or by the stop rule of T-UNX-142. It does not start with `SKELLYCAM_HARDWARE_HOLD` set. The Razer Kiyo Pro stays closed. |
+| T-UNX-161 | fake sysfs: the check of the places before each step of T-UNX-160. The right places of each arm; no name, two cameras with the name, the camera at another socket, straight in the laptop, or at USB 2 speed; two cameras of one model in B; the Kiyo Pro in place of the second camera of C; F and the step after it with no replug; a cable with USB 2 only, two times, then a good one; the other AR0234 moved in place of the camera; J before A; the command that finds the camera when a person unplugs it; a camera that streams or that another program has open; a stop with no line that clears it. | Each wrong case is refused with a text that names the cameras and their ports, with the names of the two AR0234. With the USB 2 cable, the text says so, and the step can start again. No node is opened. |
+| T-UNX-162 | fake, pure: the counts of T-UNX-160 from the marks, the flag and the PTS. Split in 2 and 3, cut, no start mark, only the flag, buffers before the first image; the open case of 10.1 one time and two times in a row; the PTS over its 32-bit wrap; one image with two numbers; packets that lost their header (10.1). | Each image has one kind. The open case counts as an image of its own here, but the app gives it no number. An image with no number and a number too many show against the PTS. The PTS of a lost header, and the old PTS of an image whose first data packet lost its header, count for nothing. |
+| T-UNX-163 | fake: the record of the buffers of T-UNX-160 on `V4L2Source`. A split image, and an image with no end followed by one with no start; a second open; a disk where each `fsync` takes 0.4 s. | A line for each buffer that has the flag or lacks a mark, and for the 3 buffers on each side, with the header flags and the PTS. Of an image, only the first and the last 16 bytes are in the file. Only the thread of the record writes, and the capture thread does not wait for the disk. |
+| T-UNX-164 | fake, pure: the summary of T-UNX-160. Shares with a factor of 1.5, equal, near 0 and too few; A steps that differ more than chance; two A steps; a start with a camera down; the table of predictions; a session with missing arms; no session. Simulated sessions with corrupt images in groups, and with starts that differ. | "same" only when the 95 % interval of the ratio leaves out a factor of 1.5; else "more", "less" or "unclear". The chances of [V9AG 2] hold, and a true overload is denied in at most 1 of 100 sessions. An unclear arm denies no prediction. The share of each start is in the table. The text names each missing and each unclear arm, and never says which part is broken. |
+| T-UNX-165 | `capture_timing`, through the app: all steps in their order; a start that fails with `rate-high`, and a step in which each start fails; a record that stops; a camera at 60 fps beside another one, and a mode below 720 lines; Ctrl-C with a real camera process, with the USB reservation of the same hub, and in a close; a camera that stalls, then the next step. | Each step opens only its cameras, and E opens 60 and 120 fps but not 200. The false "too fast" counts, and one more start replaces it. The limits stop the step before the open. Ctrl-C ends the camera process, the controls are back, and the next step runs. A second close after a Ctrl-C still has the result of the restore. After a stall, no step starts until a person clears it, and the comparison leaves that start out. |
+| T-UNX-170 | `camera_hardware`, Linux only. The night on the real cameras with no person at the computer [HW6T 1], at 1280x720 and 30 fps through the app, in 6 steps with their own command. N1: a recording of 30 s with each camera that starts. N2: 5 min with the two AR0234, one of them on the hub. N3: 30 s of the C922 with its metadata node hidden. N4: 30 min with each camera that starts. N5: 120 starts of the AR0234 on the hub, alone and with small and large reads of a USB stick in the same hub. N6: 5 starts and 5 min of recording with each processor busy. | In each recording: equal counts of rows; the time bit 32 or 64 in each row (N3: 64); each `sample_ns` 0 to 200 ms before its arrival; one black row for each corrupt image and for no other; the count of the stop answer; no gap that the log does not name; the controls back; the reader of the player and, for N1 and N3, the checks of skellyspecs. N2: each camera time near a corrupt image within 2 ms, and enough images to check it. N4: at most 100 MB more memory in the last 5 minutes than in the first. N5 has no pass or fail of the cause. A camera that fails is out for the night, or stops it [HW6T 2, 3]. |
+| T-UNX-171 | fake sysfs: the check before each step of T-UNX-170. The cameras of each step; a held camera; a camera that is absent, at USB 2 speed or not on the hub; an unknown step; no temperature; a full disk; a stream of a camera that stays closed; a stop that no person cleared; a stick that is mounted for writing or is in another hub. | Each wrong case is refused, and no node is opened. The Razer Kiyo Pro and the generic camera are never in the set. |
+| T-UNX-172 | pure: the checks of T-UNX-170. Camera times with an error of 62, 3 and 1 ms, and a clock model that runs away; the memory; the arms of N5 with a block that is not whole. | The errors of 62 and 3 ms count. The arms are compared only in whole blocks. |
+| T-UNX-173 | `capture_timing`, fake, through the app: each step of T-UNX-170 with a short recording. The bus refuses a camera; a camera fails one time and each time; split and cut images; no metadata node, with a real camera process; a wrong count in the stop answer, more memory and a full disk in the recording; an error of the checks; a camera that fails with `usb-bandwidth` (`EIO`, `ENOMEM`), `open-failed` or `first-frame-timeout`; such a camera with no good restore, no result of its close or a kept reservation, or with a code of a hang or a forced close; a record request that fails; a stick that hangs; a camera that stalls; Ctrl-C in the recording under load; two SIGTERM with a real camera process. | The other cameras go on, and the results name the one that is out. A camera that fails opens one time in the night. Each wrong thing is a problem of the step. After a stall, Ctrl-C and SIGTERM, the recording and the load end and the cameras close. After the stall and after a failed camera with no good close, no step starts. |
+| T-UNX-174 | the load of T-UNX-170: a processor at 97 C, no temperature, a short heat, a board sensor within 5 C of its critical trip, an error in the step. | The load ends in each case but the short heat, and no process stays. The result names the zone. |
+| T-UNX-175 | Linux only: the reader of the USB stick on a folder. | The file is open for reading only and with `O_DIRECT`. No file changes, and no text has a file name. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
 | T-UNX-148 | fake, pure, fixed seed: a fuzz of `corrupt.py`. The faults are on USB packets, and a small model of the kernel makes the buffers: split images, and lost packets in groups of 1, 8 and 40; `nodrop` 1 and 0; 30, 60, 120 and 200 fps. | No image has two numbers. An image with a buffer and no number is only the known limit of 10.1. With no fault, also with `sequence` gaps, each buffer has its number. |
 | T-UNX-149 | fake: `V4L2Source` with split images. (1) The pieces of the first image come 1604 ms after it, at the open and after a resume. (2) No start mark ever. (3) Images in 3 pieces and in 5. (4) A gap at a piece. (5) A gap among the late pieces of the first image. (6) 20 split images with metadata for each piece. | (1) They are dropped and count in `first_frames_dropped`. (2) `first-frame-timeout`. (3) One frame with one number for each image, no false gap, the two counts, and each piece in `frame_log`; a piece makes no interval. (4) The next delivered frame has the `discontinuity`, and only that one. (5) `sequence_gaps` stays 0. (6) Each frame has its stamp, and no piece is in `pts_frames` or `pts_missing`. |
@@ -2749,8 +2768,8 @@ tests; it does not repeat the certify spec.
 
 | Kind | Linux | macOS | Each OS or Windows |
 |---|---|---|---|
-| fake | 55 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 166 to 168) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
-| camera_hardware | 4 (T-UNX-135, 137, 138, 142) | — | — |
+| fake | 65 (T-UNX-01 to 30, 126 to 134, 136, 139 to 141, 147 to 149, 151 to 153, 155 to 157, 161 to 168, 171 to 175) | 31 (T-UNX-31 to 60, 90) | 41 shared (61 to 75, 79, 89, 91 to 101, 109 to 113, 115, 117, 119, 120, 122 to 125), on Windows, Linux and macOS |
+| camera_hardware | 6 (T-UNX-135, 137, 138, 142, 160, 170) | — | — |
 | windows | — | — | 4 (76 to 78, 150) |
 | ui | — | — | 1 (121), on Windows, Linux and macOS |
 | runner, vivid | 4 (80 to 83) | 4 (84 to 87) | — |
@@ -3012,11 +3031,16 @@ for word.
 - **An image that lost its end, and directly after it an image that lost its start** (4.3.3 step 6) [D1VF 2]. The two
   get one number, because the second looks like a piece of the first. The camera is then one row further ahead of the
   others, and the count is one too low. The user accepted this for now (Q75). `frame_log` holds the marks,
-  the size, the flag and the `sequence` of each buffer, so a reader can find such a case. How often it comes is
-  [NV]. By a model with a group of about 40 lost packets in 1 % of the images: 42 of 100,000 images at 30 fps, and
-  455 to 615 at 200 fps. After an image that lost its end, each later image that has neither mark is also a piece. It
+  the size, the flag and the `sequence` of each buffer, so a reader can find such a case. It did not come in the 66,951
+  images of the AR0234 behind one hub [M]
+  ([the evidence](../decisions/evidence/V9AG-corrupt-images-on-the-usb-hub.md)). By a model with a group of about 40 lost
+  packets in 1 % of the images: 42 of 100,000 images at 30 fps, and 455 to 615 at 200 fps. After an image that lost its end, each later image that has neither mark is also a piece. It
   gives no frame. When no buffer has a start mark or an end mark for 2 s, the camera ends as `stalled` [W 9.5]. The rule
-  stays for now. The next look at it is after the hub run that saves the marks.
+  stays for now.
+- **A packet can come with no UVC header** [M]
+  ([the evidence](../decisions/evidence/V9AG-corrupt-images-on-the-usb-hub.md)). The driver then reads image bytes as the
+  header. Thus the flags, the PTS and the SCR of that packet are wrong, and the image is split, cut or only flagged. When
+  the first packet with image data loses its header, the first buffer of the image has the PTS of the image before.
 - **The count of corrupt images can be one too high** (4.3.3 step 6). The kernel sets the error flag before its check of
   the frame bit
   ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/media/usb/uvc/uvc_video.c#L1194)).
@@ -3052,18 +3076,8 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   60 fps mode gave 30 fps. A vendor command turns it off until the next replug. The source does not send it.
 - **A control that a camera lists but does not have.** [M]: four models list a focus control that does nothing.
   The source offers it.
-- **The recording proof for a camera with the kind `driver`** [73SV 6]. The proof is T-UNX-137: one recording of
-  60 s through the app with the setting on, with each camera that is plugged in but the Razer Kiyo Pro, at
-  1280x720 and 30 fps, with the largest set that starts. It passes when no frame is lost that `replaced_count` does
-  not explain, each camera that sends a PTS has camera stamps, a camera with no PTS has the driver time with the
-  reason `no-pts`, the restore passes, and each USB reservation is 0 after the close. It passed with five cameras
-  ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). The part for a camera
-  with no PTS did not run: the rate check refuses the one model with no PTS. A recording stays outside the
-  repository until the user says to delete it. The proof of the kind `driver` is a recording of the C922 while a test
-  hides its metadata node from the source [37MS 10]. That test is not built. The user accepted the proof with five
-  cameras as enough for the merge [73SV 6]. The merge gate of 4.15.1 replaces that condition [37MS 1].
-- **The steps and the merge gate of 4.15.1** [37MS]. Step 1 of the build order is built. No other step
-  and no item of the merge gate is complete.
+- **The steps and the merge gate of 4.15.1** [37MS]. Step 1 of the build order is built. No other step is complete. Of the merge
+  gate, item 4 and the two recordings of item 2 (30 minutes, and full load) are met.
 - **Control faults of [M] that the source does not handle.** In auto exposure the gain reads 255 on one model and
   0 on another, so the "before" gain is no manual value; the second model gives black frames at gain 0 in manual
   exposure. Two models have one USB id and different control ranges, which matters for a match by USB id (4.7.1).
@@ -3076,15 +3090,16 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 
 ### 10.3 Not verified
 
-- **The marks of the pieces of a split image** (4.3.3 step 6) [D1VF 1]. The runs on the hub saved only the sizes and the
-  flags. These are [NV]: only the first piece has the start mark, and only the last piece has the end mark. A middle
-  piece with an end mark gives one image too many. Nothing is measured on a hub above 30 fps. The hub test must save
-  the marks.
-- **The clock model with corrupt images on a real camera** (4.3.9 item 3) [56DX]. T-UNX-166 to T-UNX-168 are fakes. The saved runs behind
-  the hub have the flag bytes of the headers and no SCR values. How late a pair is on a machine with a heavy load is [NV].
+- **The marks of the pieces of a split image** (4.3.3 step 6) [D1VF 1]. In the 599 split images of one AR0234 behind one
+  hub, and in 608 more of the same camera [HW6T], no later piece had a start mark, and no piece before the last had an end mark [M]
+  ([the evidence](../decisions/evidence/V9AG-corrupt-images-on-the-usb-hub.md)). This is [NV] on each other camera and hub.
+- **The clock model with corrupt images** (4.3.9 item 3) [56DX]. On one AR0234 behind one hub, each camera time near a corrupt image was right
+  within 0.15 ms [M] ([the evidence](../decisions/evidence/HW6T-the-night-on-the-real-cameras.md)). This is [NV] on each other camera. How late a
+  pair is on a machine with a heavy load is [NV].
 - **The rate windows and the warning of corrupt images on a real camera**
   ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)). T-CAP-350, T-CAP-351 and
-  T-REC-61 use a fake. No run on the hub has shown the warning, the count of the stop answer or an opening above 30 fps [NV].
+  T-REC-61 use a fake. The warning and the count of the stop answer were right on one AR0234 behind a hub [M] [HW6T]. A split image in the
+  rate check of an opening above 30 fps is [NV].
 - **The RECORD priority on a real camera** [YJ9T]. The rules of the fake come from the kernel source. On one C922 at 1280x720
   and 30 fps, the parts a to f of `decisions/scripts/check_v4l2_record_priority.py` passed in 2 runs: the metadata node
   streams under the lock, another process gets `EBUSY`, the lock ends at the close and at a forced kill, and with no lock no
@@ -3101,17 +3116,18 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
   camera.
 - Each [M] fact is a fact of one laptop: Ubuntu 26.04, kernel 7.0, one Intel xHCI controller, uvcvideo with
   `nodrop` 1. It is [NV] on each other system, kernel and USB controller.
-- [NV] also on that laptop: a hub; a long recording with the AR0234 mono, the AR0234 colour, the C922, the C930e
-  and the Kiyo Pro; the cause of the frames that all cameras lost about 8 s into a burst of full CPU load; whether
+- [NV] also on that laptop: a long recording with the Kiyo Pro; the cause of the frames that all cameras lost about 8 s into a burst of
+  full CPU load (5 minutes of full load with seven cameras lost none [M] [HW6T]); whether
   another USB 3 camera at a high rate also keeps the reservations of 4.3.10; whether a try of 4.3.10 that the
   controller refuses disturbs another camera; a stream that the driver starts again after a suspend (4.3.3 step 4).
-- The V4L2 source ran on six real cameras only: the built-in webcam, the AR0234 mono, the AR0234 colour, one
-  OV9281, the C922 and a generic camera
-  ([the evidence of ADR-4WZX](../decisions/evidence/4WZX-linux-usb-camera-measurements.md)). Each ran alone, and
-  two, three and six ran together. There the metadata buffer of each frame came before its video buffer (4.3.9
+- The V4L2 source ran on eight real cameras only: the built-in webcam, the AR0234 mono, the AR0234 colour, two
+  OV9281, the C922, the C930e and a generic camera
+  ([the evidence of ADR-4WZX](../decisions/evidence/4WZX-linux-usb-camera-measurements.md) and
+  [of ADR-HW6T](../decisions/evidence/HW6T-the-night-on-the-real-cameras.md)). Up to seven ran together. In the runs of ADR-4WZX, the metadata buffer of each frame came before its video buffer (4.3.9
   item 2): each frame with `pts_missing` had the error flag. The generic camera sends no PTS and got the kind
   `driver`. The pair rule of 4.3.9 item 3 was measured on the five cameras with a PTS. The source, that rule and
-  that order are [NV] on each other model and with seven or more cameras. With two or more cameras, each mode
+  that order are [NV] on each other model and with eight or more cameras. The C930e got the kind `driver` with the reason
+  `pts-one-block`: whether it can have the camera time is [NV]. With two or more cameras, each mode
   that is not 1280x720 at 30 fps is [NV].
 - The bandwidth test [73SV 7] is T-UNX-138. No test forces a smaller USB reservation: that needs a driver setting
   change. On the laptop, the bus refused no camera: six cameras at 1280x720 and 30 fps, and three cameras at 120
@@ -3121,14 +3137,21 @@ The first build of the Linux source [5F7E 3] [4WZX 14] leaves these out:
 - The parts A1 to A3, B1 and B2 of the hub test T-UNX-142 ran on real cameras on 2026-12-23, and B2 stopped in its
   last round. The parts C to F did not run. Thus these are [NV]: whether the order of the starts changes how many
   cameras run, and whether a retry passes after an unselect.
+- **The cause of the corrupt images** [V9AG]. T-UNX-160 ran one time, with one AR0234 and one hub. It shows that packets lose
+  their header. Reads of a USB stick in the hub did not stop it, so the idea of a hub link that sleeps is not supported [HW6T]. These are
+  [NV]: which part loses it and why; whether another camera at USB 3 speed that streams lowers the share, as the runs suggest;
+  each other camera and hub. The C930e, straight in the laptop, had 2 corrupt images in a row in two of three recordings: the
+  cause is [NV].
 - In B2, the AR0234 at USB 3 speed gave more frames than its mode rate in 4 of 5 starts, and one start failed with
   `rate-high`. It also had corrupt frames, and no `sequence` gap in the 4 rounds that were read. The cause is [NV]. Part
   F1 records the rows of these buffers.
 - The tries of the close at 0.5 s and 1.5 s [GS8Q 1] ran on the fake only: no close of the hub test needed a try.
   T-UNX-138 must run again with them.
 - A recording through the app (T-UNX-137) ran with five cameras for 60 s, two times
-  ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). [NV]: a recording of a
-  camera with the kind `driver`, a recording longer than 60 s, and a recording in another mode.
+  ([the evidence](../decisions/evidence/73SV-recording-proof-of-the-linux-v4l2-source.md)). T-UNX-170 recorded seven cameras for 30
+  minutes, the C922 with its metadata node hidden (`no-meta-node`) and the C930e (`pts-one-block`), both with the driver time [M] [HW6T].
+  [NV]: a recording in another mode, and a camera with no PTS: the rate check refuses the one model. A recording stays outside the
+  repository until the user says to delete it.
 - The modes above 30 fps with 720 lines or more ran on four models, one camera at a time: the C922, the OV9281,
   the AR0234 colour and the AR0234 mono, 23 modes up to 1920x1200 at 120 fps
   ([the evidence of ADR-73SV](../decisions/evidence/73SV-fast-modes-of-the-linux-cameras.md)). No frame had fewer
