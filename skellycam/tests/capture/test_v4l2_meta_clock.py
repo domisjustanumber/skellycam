@@ -145,9 +145,9 @@ def test_t_unx_127_a_pair_far_before_the_line_is_not_used():
     model.add(camera_ticks(late - sent[0] + 50_000_000), late)  # a clock value 50 ms too high
     assert (model.rejected, len(model.pairs), model.ticks_per_second) == (1, pairs, rate)
     assert abs(model.to_ns(camera_ticks(late - sent[0])) - late) < 500_000
-    for i in range(clock.EARLY_LIMIT):  # the clock of the camera jumped: the line is wrong, and the model starts again
+    for i in range(clock.REJECT_LIMIT):  # the clock of the camera jumped: the line is wrong, and the model starts again
         model.add(camera_ticks(late - sent[0] + 50_000_000 + i * PERIOD_NS), late + i * PERIOD_NS)
-    assert not model.ready and model.rejected == clock.EARLY_LIMIT and len(model.pairs) == 1
+    assert not model.ready and model.rejected == clock.REJECT_LIMIT and len(model.pairs) == 1
 
 
 def run_stamps(frames, flagged=()):

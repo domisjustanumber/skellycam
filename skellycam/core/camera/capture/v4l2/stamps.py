@@ -55,9 +55,11 @@ class Stamps:
         if self.kind is None:
             self._first_arrival_ns = None
 
-    def frame(self, sequence: int, buffer_ns: int, arrival_ns: int, piece: bool = False) -> int:
+    def frame(self, sequence: int, buffer_ns: int, arrival_ns: int, piece: bool = False,
+              clean: bool = True) -> int:
         """The `sample_ns` of a delivered frame. `buffer_ns`: the buffer time of the driver. `piece`: a later buffer of
-        an image (4.3.3 step 6). Its metadata feeds the model, and it is in no count of the frames."""
+        an image (4.3.3 step 6): it is in no count of the frames. `clean`: the clock pair of this buffer can feed the
+        model (`ImageJoin.feeds_clock`). A corrupt buffer can hold image data in the place of a packet header."""
         if not arrival_ns - self.window_ns <= buffer_ns <= arrival_ns:
             self.driver_kept = False
         if self.kind == "driver":
@@ -75,7 +77,7 @@ class Stamps:
         self._flagged += has_pts and flagged
         both = usable and part.stc is not None
         self._with_both += both
-        if part is not None and part.stc is not None:
+        if clean and part is not None and part.stc is not None:
             self.model.add(part.stc, part.ns)
         if self.kind is None:
             self._decide(part if both else None, arrival_ns)
