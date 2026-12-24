@@ -150,10 +150,10 @@ def descriptors(settings=SETTINGS) -> bytes:
 
 
 AR0234, OV9281, C922, KIYO = (1, "1bcf", "2d50"), (2, "1bcf", "2cd1"), (3, "046d", "085c"), (4, "1532", "0e05")
-GENERIC, OTHER = (5, "4c4a", "4a55"), (6, "0bda", "5521")
+GENERIC, OTHER, DCXIN = (5, "4c4a", "4a55"), (6, "0bda", "5521"), (7, "1bcf", "2d50")  # DCXIN: an AR0234 too
 CARDS = {AR0234: "DECXIN Camera", OV9281: "DECXIN CAMERA", C922: "C922 Pro Stream Webcam", KIYO: "Razer Kiyo Pro",
-         GENERIC: "USB Camera", OTHER: "Laptop Camera"}
-ALTS = {AR0234: 10, OV9281: 10, C922: 9, KIYO: 10, GENERIC: 10, OTHER: 10}
+         GENERIC: "USB Camera", OTHER: "Laptop Camera", DCXIN: "DCXIN Camera"}
+ALTS = {AR0234: 10, DCXIN: 10, OV9281: 10, C922: 9, KIYO: 10, GENERIC: 10, OTHER: 10}
 # the hub of the user: `3-1` is its USB 2 half, and `4-1` its USB 3 half. The two OV9281 have one serial text
 USUAL = {"3-1.1": OV9281, "3-1.2": OV9281, "3-1.3": C922, "4-1.4": AR0234, "3-5": C922, "4-3": KIYO}
 
