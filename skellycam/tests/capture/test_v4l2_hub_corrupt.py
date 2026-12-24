@@ -1,6 +1,6 @@
 r"""T-UNX-160 to 165 (specs/unix-capture.md 6.3): why are images of the AR0234 behind the USB hub corrupt?
 
-T-UNX-160 is the run on the real cameras, in ten steps. The other tests run the code of `hub_corrupt_run.py` on the V4L2
+T-UNX-160 is the run on the real cameras, in 14 steps. The other tests run the code of `hub_corrupt_run.py` on the V4L2
 fake, and need no camera.
 
 T-UNX-160 has the marker `camera_hardware`: it runs only with `SKELLYCAM_HARDWARE=1`, on the word of the user. One command
@@ -412,7 +412,7 @@ def counted(*buffers):
     for at, (part, number, marks, flagged, pts, corrupt) in enumerate(buffers):
         ns = at * 33_333_333
         counts.add(Buffer(part, number, at, 1000, flagged, marks, b"", b"", ns, ns, None, False, corrupt),
-                   [["40", 1]] if flagged else [], [] if pts is None else [pts % (1 << 32)], 0 if pts is None else 2)
+                   [["40", 1]] if flagged else [], [] if pts is None else [pts % (1 << 32)] * 2)
     return counts.facts()
 
 
@@ -452,6 +452,28 @@ def test_t_unx_162_numbers_against_the_time_of_the_camera():
     # one image with two numbers: the second one is at the same time of the camera
     twice = [good(0, 0), good(1, PERIOD), good(2, PERIOD), good(3, 2 * PERIOD), good(4, 3 * PERIOD), good(5, 4 * PERIOD)]
     assert counted(*twice)["numbers_too_many"] == 1
+
+
+def test_t_unx_162_a_packet_with_no_header_is_no_image():
+    """[M] ADR-V9AG: the driver reads image bytes as the header of such a packet, here `ff d8` and `d3 fc`."""
+    def lost(length, flags):
+        block = bytearray(meta_block(3, 0, 77, (88, 0), flags))
+        block[10] = length
+        return bytes(block)
+    whole = meta_block(1, 0, 5, (6, 0), 0x80) + meta_block(2, 0, 6, (7, 0), 0x80)
+    assert hub_corrupt_run.headers(whole) == ([["8c", 2]], [5, 6], [5, 6])
+    assert hub_corrupt_run.headers(whole + lost(0xFF, 0xD8)) == ([["8c", 2], ["dc", 1]], [5, 6, 77], [5, 6])
+    assert hub_corrupt_run.headers(lost(0xD3, 0xF0) + whole) == ([["fc", 1], ["8c", 2]], [77, 5, 6], [5, 6])
+    assert hub_corrupt_run.headers(whole + lost(3, 0xF0))[2] == [5, 6]  # shorter than the fields that its flags name
+    assert hub_corrupt_run.headers(meta_block(1, 0, 5))[2] == [5]  # a header with a PTS and no SCR
+    # the first packet with image data has no header: the packets before it have the PTS of the image before
+    first = counted(good(0, 0), good(1, PERIOD), ("image", 2, 0, True, PERIOD, True), ("piece", 2, 2, False, 2 * PERIOD, False),
+                    good(3, 3 * PERIOD), good(4, 4 * PERIOD))
+    assert [first[key] for key in ("open_cases", "numbers_too_many", "images_with_no_number", "split", "images")] == [
+        0, 0, 0, 1, 4], first
+    # a later open case of the same image still counts
+    assert counted(good(0, 0), ("image", 1, 0, True, 0, True), ("piece", 1, 0, True, PERIOD, False),
+                   ("piece", 1, 2, True, 2 * PERIOD, False), good(2, 3 * PERIOD), good(3, 4 * PERIOD))["open_cases"] == 1
 
 
 # ----- T-UNX-163: the lines of the buffers -----
@@ -615,10 +637,10 @@ CABLE = dict(B="same", C="same", F="less", J="near 0")
 @pytest.mark.parametrize("against, overload, cable", [
     (GOOD, "fits", "does not fit"), ({**GOOD, "B": "same"}, "fits", "does not fit"),
     ({**GOOD, "F": "less"}, "not decided", "not decided"),
-    ({**GOOD, "F": "unclear"}, "not decided", "does not fit"),
+    ({**GOOD, "F": "unclear"}, "not decided", "not decided"),
     ({**GOOD, "B": "unclear"}, "not decided", "does not fit"), ({**CABLE, "B": "less"}, "does not fit", "not decided"),
     ({**GOOD, "J": "more"}, "does not fit", "does not fit"),
-    (dict(B="more", C="more"), "not decided", "does not fit"),
+    (dict(B="more", C="more"), "not decided", "not decided"),
     (CABLE, "does not fit", "fits"), ({**CABLE, "F": "same"}, "does not fit", "not decided"),
     ({**CABLE, "F": "unclear"}, "does not fit", "not decided"),
     ({**CABLE, "B": "unclear"}, "not decided", "not decided"),
@@ -798,6 +820,30 @@ def test_t_unx_165_ctrl_c_with_the_reservation_of_the_same_hub(monkeypatch, tmp_
     assert facts["free_ms"] is not None and not kinds(lines, "stopped"), lines
     assert not [thread for thread in threading.enumerate() if thread.name == "hub watch"]
     assert dry_step(monkeypatch, tmp_path, "03-A")[0] == []
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("restored, error", [(True, EndedByPerson), (False, Stopped)])
+def test_t_unx_165_ctrl_c_in_the_close_keeps_the_result_of_the_restore(monkeypatch, tmp_path, restored, error):
+    """The first close ended the group, so the app has none at the second one."""
+    def press(run):
+        delete, group = run.app.client.delete, []
+
+        def pressed(path):
+            group.append(run.app.group_or_none())
+            answer = delete(path)
+            if len(group) == 1:
+                real = group[0].diagnostics
+                group[0].diagnostics = lambda camera_id: dict(real(camera_id), restore_ok=restored)
+                os.kill(os.getpid(), signal.SIGINT)
+                time.sleep(1.0)
+            return answer
+        monkeypatch.setattr(run.app.client, "delete", pressed)
+    with pytest.raises(error, match=None if restored else "the restore of the controls of main-AR0234 failed"):
+        dry_step(monkeypatch, tmp_path, "01-A", on_run=press)
+    close, = kinds(read(tmp_path / "results.jsonl"), "close")
+    assert close["cameras"][MAIN]["restore_ok"] is restored and close["cameras"][MAIN]["t_close_ms"], close
 
 
 @ON_LINUX

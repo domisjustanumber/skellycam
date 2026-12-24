@@ -231,12 +231,18 @@ class Buffer(NamedTuple):
     corrupt: bool  # only for the first buffer of an image
 
 
-def headers(data: bytes) -> tuple[list, list, int]:
-    """([flags in hex, how many follow each other], each PTS in order, the blocks with a PTS) of a metadata buffer."""
-    found = meta.blocks(data)
+def headers(data: bytes) -> tuple[list, list, list]:
+    """([flags in hex, how many follow each other], each PTS in order, the PTS of each whole header) of a metadata buffer.
+    A packet can come with no UVC header: the driver then reads image bytes as the header, and its PTS is wrong
+    ([M] ADR-V9AG). The length in a whole header is that of the fields that its flags name, and at most 12."""
+    found, whole, offset = meta.blocks(data), [], 0
+    for block in found:
+        fields = (4 if block.pts is not None else 0) + (6 if block.stc is not None else 0)
+        if block.pts is not None and 2 + fields <= data[offset + 10] <= 12:
+            whole.append(block.pts)
+        offset += 12 + fields
     runs = [[f"{flags:02x}", len(list(same))] for flags, same in groupby(block.flags for block in found)]
-    stamps = [block.pts for block in found if block.pts is not None]
-    return runs, [pts for pts, _ in groupby(stamps)], len(stamps)
+    return runs, [pts for pts, _ in groupby(block.pts for block in found if block.pts is not None)], whole
 
 
 def _image_of(buffer: Buffer, corrupt: bool) -> dict:
@@ -254,13 +260,14 @@ class ImageCounts:
         self.most_pieces = self.longest_open_run = 0
         self.longest_ms_with_no_mark = 0.0
         self._image = None  # of the image that is not counted yet: its buffers and marks
-        self._pts = None  # the certain PTS of the last image
+        self._pts = self._last_pts = None  # the certain PTS of the last image, and the last one of all
         self._open_run = 0
         self._numbers = []  # (number, PTS, driver time) of each image with a certain PTS
         self._sequence = self._mark_ns = None
         self.first_ns = self.last_ns = None
 
-    def add(self, buffer: Buffer, flags: list, pts: list, pts_blocks: int) -> None:
+    def add(self, buffer: Buffer, flags: list, pts: list) -> None:
+        """`pts`: the PTS of each whole header."""
         if buffer.part == "first":
             return
         c = self.counts
@@ -280,27 +287,36 @@ class ImageCounts:
             c["early"] += 1
             return
         # the first block can hold the PTS of the image before (unix-capture.md 4.3.9 item 2)
-        certain = pts[-1] if pts_blocks >= 2 else None
+        certain = pts[-1] if len(pts) >= 2 else None
         if buffer.part == Part.IMAGE.value:
             self._count_image()
             self._image = _image_of(buffer, buffer.corrupt)
-            self._pts, self._open_run = certain, 0
-            if certain is not None:
-                self._numbers.append((buffer.number, certain, buffer.driver_ns))
+            if certain == self._last_pts and not buffer.marks & 1:
+                certain = None  # the packets before the first image data have the PTS of the image before
+            self._pts, self._open_run = None, 0
+            self._certain(buffer, certain)
             return
         c["pieces"] += 1
-        if certain is None or self._pts is None:
+        if certain is None:
             c["pieces_with_no_pts"] += 1
+        elif self._pts is None:  # the first piece of this image that shows its PTS
+            self._certain(buffer, certain)
         elif certain != self._pts:  # the open case of 10.1: another image, and the app gives it no number
             self._count_image()
             self._image = _image_of(buffer, True)
             c["open_cases"] += 1
-            self._pts, self._open_run = certain, self._open_run + 1
+            self._pts = self._last_pts = certain
+            self._open_run += 1
             self.longest_open_run = max(self.longest_open_run, self._open_run)
             return
         if self._image is not None:
             self._image["buffers"] += 1
             self._image["end"] |= buffer.marks & 2
+
+    def _certain(self, buffer: Buffer, pts: int | None) -> None:
+        if pts is not None:
+            self._pts = self._last_pts = pts
+            self._numbers.append((buffer.number, pts, buffer.driver_ns))
 
     def _count_image(self) -> None:
         image, c = self._image, self.counts
@@ -426,8 +442,8 @@ class Recorder:
                 sync(lines)
 
     def _lines(self, buffer) -> list[dict]:
-        flags, pts, pts_blocks = headers(buffer.meta) if buffer.meta else ([], [], 0)
-        self.counts.add(buffer, flags, pts, pts_blocks)
+        flags, pts, whole = headers(buffer.meta) if buffer.meta else ([], [], [])
+        self.counts.add(buffer, flags, whole)
         line = dict(kind="buffer", part_of=buffer.part, number=buffer.number, sequence=buffer.sequence, size=buffer.size,
                     flag=buffer.flagged, start_mark=None if buffer.marks is None else bool(buffer.marks & 1),
                     end_mark=None if buffer.marks is None else bool(buffer.marks & 2), head=buffer.head.hex(),
@@ -488,8 +504,8 @@ class CorruptRun(HubRun):
         except KeyboardInterrupt:
             # Ctrl-C or SIGTERM: a normal close that checks the controls. A second Ctrl-C must not cut it
             old = signal.signal(signal.SIGINT, signal.SIG_IGN)
-            self.watch = Watch(self.app, self.system, self.cameras)  # `super().run()` stopped its own
             try:
+                self.watch = Watch(self.app, self.system, self.cameras)  # `super().run()` stopped its own
                 self._close()
             finally:
                 self.watch.stop()
@@ -689,7 +705,7 @@ def predictions(against: dict, has_a: bool) -> dict:
         overload = "does not fit"
     elif more and b and c and f == "same" and j == "near 0":
         overload = "fits"
-    if (more and not changed) or "more" in rates.values():
+    if (more and f == "same") or "more" in rates.values():
         cable = "does not fit"
     elif b == c == "same" and changed and j == "near 0" and all(answer in CLEAR for answer in rates.values()):
         cable = "fits"

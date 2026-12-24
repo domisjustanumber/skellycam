@@ -523,6 +523,7 @@ class HubRun:
         self.limit_s, self.free_s = limit_s, free_s
         self.by_label = {camera.label: camera for camera in cameras}
         self.configs, self.problems, self.errnos, self.watch = {}, [], {}, None
+        self.closing = None, set()  # the group that closes, and its cameras that ran
         self.rates = {}  # label -> the rates of the camera at 1280x720
 
     def detect(self) -> None:
@@ -710,6 +711,10 @@ class HubRun:
                or self._code(label) in ("rate-high", "rate-low")}
         # its dicts are of this round only: a new group starts with none. `manager.diagnostics()` keeps those of earlier groups
         group, mark = self.app.group_or_none(), time.perf_counter_ns()
+        if group is not None:
+            self.closing = group, ran
+        else:  # Ctrl-C came in the close: the app has no group now, and the result of the restore is in the one that closed
+            group, ran = self.closing
         response = self.app.client.delete("/skellycam/camera/group/close/all")
         close_s = (time.perf_counter_ns() - mark) / 1e9
         if response.status_code != 200:

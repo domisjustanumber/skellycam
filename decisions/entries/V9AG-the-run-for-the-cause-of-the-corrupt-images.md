@@ -22,7 +22,8 @@
 
    A factor of 2 in B gives "more" in 99 % or more. A true factor of 1.5 gives "same" in 1 to 3 %. In these sessions, "overload does
    not fit" came in fewer than 1 of 100 when overload was true. A session with no second B and C is 12 minutes shorter: a factor of
-   1.5 then gives "more" in 58 % and 43 % at 2.1 %, and in 90 % and 50 % at 5 %.
+   1.5 then gives "more" in 58 % and 43 % at 2.1 %, and in 90 % and 50 % at 5 %. F has one step, so it is mostly "unclear", and
+   more load then denies the prediction for the cable only when F gives "same".
 3. **B has one OV9281 and the C922.** In the hub test T-UNX-142, the bus refused two OV9281 beside each other, and it did
    not refuse one OV9281 beside the C922.
 4. **The record is in the test, not in the product.** It wraps the source in the camera process. A thread of its own writes
@@ -51,7 +52,9 @@
 
 ## Evidence
 
-No run on the real cameras yet. [The form of the result](../evidence/V9AG-corrupt-images-on-the-usb-hub.md).
+[The run of 2026-12-23](../evidence/V9AG-corrupt-images-on-the-usb-hub.md): all 14 steps ran. The A steps differed 61 times as
+much as chance, so the comparison gives "unclear" for each arm. The buffers show that a packet loses its UVC header. The cause
+is open. The numbers against the PTS are now right for such a packet: the run itself counted them wrong.
 
 ## Alternatives rejected
 
