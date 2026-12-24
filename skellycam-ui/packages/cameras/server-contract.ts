@@ -556,7 +556,7 @@ export interface StopRecordingResponse {
   framerate_stats: StatsSummary;
   frame_duration_stats: StatsSummary;
   inter_camera_grab_range_ms_stats: StatsSummary;
-  corrupt_images?: CorruptImageCount[];
+  corrupt_images: CorruptImageCount[];
 }
 /**
  * A statistic with no data is NaN in the router model, which JSON gives as null (preview-4b.md 5.10).

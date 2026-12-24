@@ -23,6 +23,8 @@ interface ButtonSmProps {
   tooltipPosition?: TooltipPosition;
   /** false: the layout sets the width, for example a full-width row; true: at most the width of the content. */
   fitContent?: boolean;
+  /** The button takes the focus when it mounts: the safe default of a dialog. */
+  autoFocus?: boolean;
 }
 
 const ButtonSm: React.FC<ButtonSmProps> = ({
@@ -42,6 +44,7 @@ const ButtonSm: React.FC<ButtonSmProps> = ({
   tooltipText = "",
   tooltipPosition = "pos-bottom",
   fitContent = true,
+  autoFocus = false,
 }) => {
   const innerContent = children ?? (
     <>
@@ -80,6 +83,7 @@ const ButtonSm: React.FC<ButtonSmProps> = ({
 
   return (
     <button
+      autoFocus={autoFocus}
       onClick={onClick}
       title={title}
       aria-label={ariaLabel}

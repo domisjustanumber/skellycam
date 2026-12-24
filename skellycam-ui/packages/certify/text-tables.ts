@@ -87,7 +87,7 @@ export const CAMERA_REASON_TEXT: Readonly<Record<string, string>> = {
     'readback-differs': 'does not keep a setting that was set',
     'setting-reverted': 'changed a setting back by itself',
     'no-image-effect': 'a setting did not change the image',
-    'jpeg-damaged': 'sends damaged JPEG frames',
+    'jpeg-damaged': 'sends corrupt JPEG frames',
     'jpeg-size-differs': 'sends frames of the wrong size',
     'mode-not-granted': 'did not give the video format that was asked for',
     'take-not-finished': 'the test recording did not finish',

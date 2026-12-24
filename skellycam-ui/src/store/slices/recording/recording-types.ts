@@ -25,9 +25,24 @@ export const StopRecordingResponseSchema = z.object({
     framerate_stats: StatsSummarySchema,
     frame_duration_stats: StatsSummarySchema,
     inter_camera_grab_range_ms_stats: StatsSummarySchema,
+    // recorder.md 8.2; an older server that the UI connects to does not send it
+    corrupt_images: z.array(z.object({ camera_id: z.string(), count: z.number().nullable() })).default([]),
 });
 
 export type RecordingCompletionData = z.infer<typeof StopRecordingResponseSchema>;
+
+const StartRecordingResponseSchema = z.object({
+    warnings: z.array(z.object({ camera_ids: z.array(z.string()), text: z.string() })),
+});
+
+export type StartWarning = z.infer<typeof StartRecordingResponseSchema>['warnings'][number];
+
+/** The warnings of the start answer (camera-requests.md 1.8d). An answer that does not parse gives none, no error: the
+ * recording already runs. */
+export function startWarningsOf(answer: unknown): StartWarning[] {
+    const parsed = StartRecordingResponseSchema.safeParse(answer);
+    return parsed.success ? parsed.data.warnings : [];
+}
 
 export const RecordingInfoSchema = z.object({
     isRecording: z.boolean(),
@@ -41,4 +56,5 @@ export const RecordingInfoSchema = z.object({
 export type RecordingInfo = z.infer<typeof RecordingInfoSchema> & {
     takeStates: Record<string, GroupTakeState>;  // the take_state of each group in the last app state
     endedTake: EndedTakeNotice | null;           // a take that ended by itself with an error (camera-requests.md 8.4)
+    startWarnings: StartWarning[];               // of the recording that runs (camera-requests.md 1.8d)
 };

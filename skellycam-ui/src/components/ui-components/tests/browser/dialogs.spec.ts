@@ -219,7 +219,7 @@ test('the dialog of a finished recording: no column is cut, also with the widest
         mean_framerate: 29.98, mean_inter_camera_sync_ms: 4.21,
         framerate_stats: summary(30.001, 29.982, 0.412, 27.114, 33.405),
         frame_duration_stats: summary(33.332, 33.354, 0.458, 29.936, 36.881),
-        inter_camera_grab_range_ms_stats: summary(4.183, 4.21, 1.027, 0.312, 9.874),
+        inter_camera_grab_range_ms_stats: summary(4.183, 4.21, 1.027, 0.312, 9.874), corrupt_images: [],
     };
     const name = '2026-12-14T16_24_36_gmt-5_a_long_name_of_a_recording_session_with_a_tag';
     const widest = {   // 60 fps with a gap of 12.8 s: a short frame pair after it gives a rate of 4 digits

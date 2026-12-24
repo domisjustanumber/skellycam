@@ -1,10 +1,12 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { cameraLabelOf, selectCameras } from '@skellycam/cameras';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { recordingCompletionDismissed } from '@/store/slices/recording/recording-slice';
 import { useElectronIPC } from '@/services/electron-ipc/electron-ipc';
 import type { RecordingCompletionData, StatsSummary } from '@/store/slices/recording/recording-types';
-import {ButtonSm, SubactionHeader, Modal} from '@skellycam/style';
+import {ButtonSm, Callout, SubactionHeader, Modal} from '@skellycam/style';
 
 // null: no data for the statistic (preview-4b.md 5.10); it shows blank, never as 0
 function formatStat(value: number | null, precision = 3): string {
@@ -55,9 +57,13 @@ export const RecordingCompleteDialog: React.FC = () => {
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const { api } = useElectronIPC();
+    const { t } = useTranslation();
+    const cameras = useAppSelector(selectCameras);
     const completionData = useAppSelector((state) => state.recording.completionData);
 
     if (!completionData) return null;
+
+    const lost = completionData.corrupt_images.filter(item => item.count);  // 0 and null (not known) show nothing
 
     const handleClose = () => dispatch(recordingCompletionDismissed());
 
@@ -121,6 +127,14 @@ export const RecordingCompleteDialog: React.FC = () => {
                     completionData.mean_framerate !== null && `${completionData.mean_framerate} Hz avg`,
                 ].filter(Boolean).join(' · ')}
             </p>
+
+            {lost.length > 0 && (
+                <Callout tone="warning">
+                    {lost.map(item => (
+                        <p key={item.camera_id}>{t('corruptImagesLost', { camera: cameraLabelOf(item.camera_id, cameras), count: item.count! })}</p>
+                    ))}
+                </Callout>
+            )}
 
             {/* Stats */}
             <div className="flex flex-col gap-1 bg-middark br-1 p-1">

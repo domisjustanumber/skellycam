@@ -187,13 +187,16 @@ FreeMoCap file `hooks/useZoomTransform.ts` comes into the package (7, "Zoom and 
 | `.` (`index.ts`) | The screens: `CameraConfigSidebarPanel`, `CameraViewsGrid`, `CameraGridCell`, `CamerasViewSettingsOverlay`. The store and the host: `createCamerasReducer`, `startCameraListeners`, `startCameraRequests`, `CamerasHostProvider`, the types `CamerasHost`, `CamerasServer`, `CamerasResponse`, `CamerasLive`, `CamerasPreview`, `CamerasRoot`, `CamerasExtra`, `CamerasDispatch`, `CamerasMatchers`, `CamerasAppState`, `CamerasGroup`, `CamerasState`, `Camera`, `CameraConfig`. The actions and thunks: `detectCameras`, `camerasConnectOrUpdate`, `applyCameraSettings`, `searchExposure`, `closeCameras`, `resetCameraSettings`, `displayPauseToggled`, `cameraErrorCleared`, `cameraDesiredConfigUpdated`, `AUTO_DETECT`, `USER_DETECT`, and with the filter commit `filterVirtualCamerasToggled`. The selectors: `selectCameras`, `selectConnectedCameras`, `selectSelectedCameraConfigs`, `selectIsLoading`, `selectIsPaused`, `selectError`, `anyAdjusting`, and with the filter commit `selectFilterVirtualCameras`. With the zoom commit, the hook `useZoomTransform`. The labels: `cameraLabel`, `shortCameraLabel`, `labelText`. The gate: `CAMERA_UNCHECKED_EVENT`, `CameraUncheckedDetail`, `promptAfterEvent`, `promptClosed`, `PromptState`, `turnOnRequest`, `UncheckedModel`, `NotNowModel`. The helpers: `previewStateTexts`, `errorDetail`, `areConfigsEqual`, `createDefaultCameraConfig`, `buildPersistedEntry`, `loadPersistedCameraSettings`, and of `tile-grid.ts` `autoLayout`, `computeTiling`, `dropTile`, `GRID_COLS`, `rowHeightFor`, `Tiling`. The texts: `CAMERAS_LOCALES` |
 | `./camera.css` | The CSS of the module, for the cascade of the host (8.2) |
 | `./locales`, `./locales/en-english.json` | `CAMERAS_LOCALES` alone, and the `en` texts for the i18n init of the host (8.1). `./locales` does not load the screens and the grid CSS of `.` |
-| `./labels` | `cameraLabel`, `shortCameraLabel`, `labelText` (`store/camera-labels.ts`), for an app file that a Node unit test loads: Node cannot load the `.tsx` files of `.` |
+| `./labels` | `cameraLabel`, `cameraLabelOf`, `shortCameraLabel`, `labelText` (`store/camera-labels.ts`), for an app file that a Node unit test loads: Node cannot load the `.tsx` files of `.` |
 
 - Changed on 2026-12-18 [ADR-Y1K9](../decisions/entries/Y1K9-decisions-of-the-user-on-the-live-view.md): `previewStateTexts` is gone. `DisplayRate`, `FramerateStore` and the types
   `CameraFramerate`, `DetailedFramerate`, `FramerateUpdateLike`, `TimestampedSample` and `TileRate` joined the export `.`.
   Two host values are new, and a host can leave each one out: `usbTree` of `CamerasServer` (the USB pop-up,
   `camera-requests.md` 3.8) and `tileRate` of `CamerasPreview` (the texts of a tile, `preview-4b.md` 5.11). FreeMoCap gets
   a notice before it takes this version.
+- Changed on 2026-12-23: the hook `useCorruptImagesQuestion` joined the export `.`, and `cameraLabelOf` joined `.` and `./labels`.
+  Each record button of a host calls the hook before its start ([`camera-requests.md`](camera-requests.md) 1.8d). FreeMoCap does not
+  call it yet.
 - The list above is the list that step 3 made again at its start: the names that the app code of SkellyCam (also its
   harness pages, which are app code) and FreeMoCap `fdf95892` import, and the names of the host contract. Before
   that, the list was the names that the app code of SkellyCam imports at `391655f96` [S3 2]. Step 3 makes it again from

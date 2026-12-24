@@ -36,6 +36,9 @@ TAKE_FORMATS = {"MJPG": "MJPG", "YUY2": "YUYV", "NV12": "NV12", "H264": "H264"}
 TAKE_START_LIMIT_S = 10.0  # each camera starts its writer within this time of the take spec
 MICROPHONE_REFUSED = "audio recording returns in step 5b; start again with no microphone"  # recorder.md 10 item 13
 WRITER = f"skellycam {__version__.lstrip('v')}"  # SFF-712
+# windows-capture.md 11.3: what a person does about `auto_control`, with the names of the settings box of the UI
+SET_TO_MANUAL = {"exposure": 'Set "Exposure and gain" to manual', "gain": 'Set "Exposure and gain" to manual',
+                 "focus": "Set it to manual"}
 RESULT_POLL_S = 0.1  # the step of the wait for the results of the cameras (8.1 step 4), as the watch of the group
 
 
@@ -137,18 +140,22 @@ class GroupTake:
             raise RequestRefused(409, f"The take folder holds files: {folder}")  # [agent 16]
         warnings = []
         for camera_id, status in list(statuses.items()):
-            controls = status.info_dict().get("controls") or {}
-            # 11.3 (step 3c): exposure, gain and focus; not focus and gain of a source that does not set them; not focus
-            # of a camera whose config holds no focus value: its own auto focus is the chosen state (ADR-GXE9 rule 8)
+            info = status.info_dict()
+            controls = info.get("controls") or {}
+            # 11.3 (step 3c): exposure, gain and focus. Not a control that the source does not set, because nobody can
+            # change it in the settings (ADR-W50F): focus and gain have `settable`, and `searches` is false on the source
+            # that leaves the exposure to the camera (camera-requests.md 1.7).
+            # Not focus of a camera whose config holds no focus value: its own auto focus is the chosen state (ADR-GXE9 rule 8)
             # Not exposure and gain in the mode CAMERA: the auto exposure and the auto gain of the camera are the chosen state
             config = self.group.configs.get(camera_id)
             chosen = {"focus"} if getattr(config, "focus", None) is None else set()
             if getattr(config, "exposure_mode", None) == "CAMERA":
                 chosen |= {"exposure", "gain"}
             auto = [name for name in ("exposure", "focus", "gain") if (controls.get(name) or {}).get("auto")
-                    and (controls.get(name) or {}).get("settable", True) and name not in chosen]
+                    and (info.get("searches") if name == "exposure" else controls[name].get("settable")) and name not in chosen]
             items = [dict(kind="auto_control", camera_ids=[camera_id], control=name,
-                          text=f"Camera {camera_id}: {name} is in auto mode at the start of the recording")
+                          text=f"Camera {camera_id}: {name} is on automatic and can change during the recording. "
+                               f"{SET_TO_MANUAL[name]} in the camera settings.")
                      for name in auto]
             status.set_warning_items(items)
             # camera-requests.md 1.5 [U Q71]: the camera has this warning now. It refuses no start, and it stays with its owner

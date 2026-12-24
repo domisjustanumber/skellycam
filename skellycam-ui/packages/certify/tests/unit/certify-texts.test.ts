@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {certifyTexts} from '../../texts.ts';
 
@@ -19,4 +20,11 @@ test('every text of the certify screens names the app that gives its name, and n
     assert.equal(texts.pendingSummary([{report_id: 'r', has_failure: true}]), 'Share 1 report with SkellyCam, 1 with a failure');
     assert.equal(texts.footerActionText('submit', 1), 'Send report and open SkellyCam sends this report to the SkellyCam team as a public issue on GitHub.');
     assert.equal(texts.checkWatch.serverStopped, 'The server stopped. Restart SkellyCam and try again.');
+});
+
+test('T-CERT-620 the certify screens and the list of the reason codes have one text for a corrupt JPEG', () => {
+    const list = readFileSync(new URL('../../../../../skellycam/REASON_CODES.md', import.meta.url), 'utf8');
+    const cell = list.split('\n').find(line => line.startsWith('| `jpeg-damaged` |'))!.split(' | ')[2].replace(/ \|$/, '');
+    assert.equal(cell, 'sends corrupt JPEG frames');
+    assert.equal(certifyTexts('SkellyCam').cameraReasons['jpeg-damaged'], cell);
 });

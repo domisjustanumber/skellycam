@@ -11,3 +11,9 @@ const locale = (file: string): Record<string, string> =>
 test('the English texts that the user ruled, to the character (ADR-F2KY, camera-requests.md 1.5a and 1.8)', () => {
     assert.equal(locale('en-english.json').audioNotAvailableYet, 'Audio recording is not available yet.');
 });
+
+test('T-REQ-276 the lines after a recording with corrupt images, to the character (camera-requests.md 1.8d)', () => {
+    const en = locale('en-english.json');
+    assert.equal(en.corruptImagesLost_one, '{{camera}}: 1 image was corrupt and is lost.');
+    assert.equal(en.corruptImagesLost_other, '{{camera}}: {{count}} images were corrupt and are lost.');
+});

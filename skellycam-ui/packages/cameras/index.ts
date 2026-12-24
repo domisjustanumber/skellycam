@@ -21,10 +21,12 @@ export {buildPersistedEntry, loadPersistedCameraSettings} from './store/camera-s
 export {selectCameras, selectConnectedCameras, selectError, selectFilterVirtualCameras, selectIsLoading, selectIsPaused, selectSelectedCameraConfigs} from './store/cameras-selectors.ts';
 export {anyAdjusting} from './store/exposure-row.ts';
 // The labels
-export {cameraLabel, labelText, shortCameraLabel} from './store/camera-labels.ts';
+export {cameraLabel, cameraLabelOf, labelText, shortCameraLabel} from './store/camera-labels.ts';
 // The gate of an unchecked camera model
 export {CAMERA_UNCHECKED_EVENT, promptAfterEvent, promptClosed, turnOnRequest} from './store/unchecked-gate.ts';
 export type {CameraUncheckedDetail, NotNowModel, PromptState, UncheckedModel} from './store/unchecked-gate.ts';
+// The question of a record button
+export {useCorruptImagesQuestion} from './useCorruptImagesQuestion.tsx';
 // The helpers
 export {useZoomTransform} from './camera-views/useZoomTransform.ts';
 export {errorDetail} from './error-detail.ts';

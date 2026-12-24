@@ -777,6 +777,7 @@ camera, so they stay [H5]:
   - The loop looks about each second, also in a pause and during a recording. The warning stops nothing. The log gets one line
     when it comes.
   - A source that cannot tell a corrupt image (`corrupt_images` is `None`, [cap 4.1]) gives no warning. That is OpenCV.
+  - 1.8d gives what the UI shows for it.
 - Since 2026-12-18 the items `exposure_clamped` and `control_value_clamped` also have `asked` (the value of the
   request) and `value` (the value that the camera got), as integers. The UI makes its text from them (1.8c).
 
@@ -903,7 +904,8 @@ The rule for a camera whose source is OpenCV [Q11, K2]:
   system" (item 9 of [ADR-BVK7](../decisions/entries/BVK7-certify-rulings-of-the-user-one-test-one-row.md)) and hides
   the mode choice and the link "Search again". The endpoint of 1.5 gives HTTP 422 for it. A config
   with `AUTO` opens with no search, and the state `adjusting` never comes. A new camera starts in
-  `AUTO` there too [G1]. The warning of [cap 11.3] comes at each record start (T-CAP-104).
+  `AUTO` there too [G1]. No record start gives `auto_control` for it, because a person
+  cannot change it (T-CAP-104) [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md).
 - The button for all cameras stays when at least one camera can search. It searches only those.
 
 What the OpenCV source can do:
@@ -1125,7 +1127,10 @@ and the boxes of the tile. Where this section says something else, 1.8c wins.
   - The message is the first of these, by priority:
     1. The failure of the camera, in one line (`preview-4b.md` 5.6), with the hint "Click Update Cameras to retry." while the camera
        is ticked and no recording runs.
-    2. The exposure message, the first of:
+    2. "No 60 fps mode" or "No 60 fps at 1080p" for a camera that has no mode for the chosen rate (`noRateMode`, `noRateAtSize`).
+    3. The warning `corrupt_images` (1.8d). It comes before the exposure message, because a message that stays, for example "No
+       manual exposure on this camera", would hide it. Its cause can also make the camera slow, and more light does not help then.
+    4. The exposure message, the first of:
        - "No manual exposure on this camera" for a `no_manual_exposure` warning (1.9);
        - `No working exposure found at <mode rate>fps - Try adding more light` when the search failed (the warning
          `exposure_search_failed`, or `exposure_search.state` `failed`) and the camera does not deliver more frames
@@ -1140,15 +1145,15 @@ and the boxes of the tile. Where this section says something else, 1.8c wins.
        - "Add light" for an `add_light` warning;
        - the line "The longest manual exposure is -5. The camera uses -5." for an `exposure_clamped` warning of a
          camera in `MANUAL` [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
-    3. The first warning of focus or gain (the focus and gain item above).
-    4. "Opening…" for a ticked camera that is `starting` or `waiting`, or that is not in the group while its tick
+    5. The first warning of focus or gain (the focus and gain item above).
+    6. "Opening…" for a ticked camera that is `starting` or `waiting`, or that is not in the group while its tick
        waits to be sent or its request runs; "Closing…" for an unticked camera that is still in the group while its
        untick waits to be sent or its request runs [[ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)].
-    5. The device note: the line of a hung camera or of `needs_detect` (`deviceRowNote`, below).
+    7. The device note: the line of a hung camera or of `needs_detect` (`deviceRowNote`, below).
   - A message that tells of a problem is in the warning colour: a failure, the no-working-exposure text, the slow
-    text, the `rate-high` text, "Add light", and a focus or gain warning (Dom, 2026-12-17). Each other message, for
+    text, the `rate-high` text, "Add light", and a focus or gain warning (Dom, 2026-12-17), and the warning of 1.8d. Each other message, for
     example "Setting exposure…", is gray. The retry hint is gray.
-  - "Add light" and a focus or gain warning have the text of their warning as the tooltip, in the label form.
+  - "Add light", a focus or gain warning and the warning of 1.8d have the text of their warning as the tooltip, in the label form.
   - A hover highlights only the button under the pointer: the settings button, or a button in the slot of the host.
     The settings target of the row has no hover highlight and does not move when it is pressed. A click on the row
     still opens the settings (Dom, 2026-12-17).
@@ -1675,12 +1680,64 @@ or a size below 1280x720 takes the value of this section.
    | `control_change_failed`, `gain_search_failed` | Could not set the focus. / Could not set the gain. |
    | `no_manual_exposure` | No manual exposure on this camera. |
    | `control_changed_by_other` | Another program changed the exposure. (The same form for gain and focus.) |
+   | `corrupt_images` (1.8d) | USB connection is corrupting the images. Try another cable, port or hub. |
 
 7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
    slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A
    camera in `waiting` shows "Waiting…".
 8. **The tile.** [`preview-4b.md`](preview-4b.md) 5.11 gives the boxes and the texts of the tile.
 9. **The rate.** [`preview.md`](preview.md) 6.4 gives the one measurement of the server, its window and its limit.
+
+### 1.8d Corrupt images in the UI
+
+The user decided on 2026-12-23: the UI warns at once in the preview, it asks when the user starts a recording, and it reports
+after the recording. It never refuses a recording. The word is "corrupt", not "damaged". The warning is `corrupt_images` of 1.5
+[ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md). The UI has no second rule: each part below uses that
+warning, or the counts of the stop answer ([`recorder.md`](recorder.md) 8.2).
+
+| Place | Text |
+|---|---|
+| The message line of the camera row (`corruptImages`) | USB connection is corrupting the images. Try another cable, port or hub. |
+| The tooltip of that line, and the warning beside the record button | The text of the warning (1.5) |
+| The question, title (`corruptQuestionTitle`) | Record with corrupt images? |
+| The question, text (`corruptQuestion`) | The USB connection corrupted images from {{cameras}} in the last 10 seconds. SkellyCam does not save corrupt images. The recording has a black frame in place of each one. |
+| The question, buttons (`recordAnyway`, `cancel`) | Record anyway / Cancel |
+| After a recording, one image (`corruptImagesLost_one`) | {{camera}}: 1 image was corrupt and is lost. |
+| After a recording, more images (`corruptImagesLost_other`) | {{camera}}: {{count}} images were corrupt and are lost. |
+
+The two texts after a recording are in the texts of the app. The other keys are in the texts of `@skellycam/cameras`.
+
+1. **The camera row** shows the short text in the warning colour, in the place that 1.8 gives. The short text has at most 90
+   characters, so the row does not cut it. The tooltip has the full advice.
+2. **The question.** The hook `useCorruptImagesQuestion` of `@skellycam/cameras` is the one place of the question.
+   - It gives `ask(start)` and `question`. The host renders `question` one time, and its record button calls `ask(start)`.
+   - `ask` reads the live state. When no camera has the warning, it calls `start` at once. Else it opens the dialog.
+   - "Record anyway" calls `start`. "Cancel", Escape, the close button and a click beside the dialog start nothing.
+   - The dialog names each camera that has the warning at the press, with its label (1.8). A camera with no row shows its ID.
+   - The dialog stays when the warning ends or changes while it is open, and each answer works.
+   - The dialog closes by itself when no camera is left, or when a recording starts elsewhere. Then nothing starts.
+   - A double-click on the record button opens the dialog. Its second click does not close the dialog.
+   - "Cancel" has the focus when the dialog opens. When the dialog closes, the focus goes back to the record button.
+3. **Each record button of the UI asks**: the button of the recording panel and the button of the collapsed sidebar. The question
+   comes before the countdown. During the countdown and at its end, no question comes: each record button is disabled while
+   the countdown runs. A stop has no question. The menu item
+   "Start Recording" and its shortcut only show the camera page, so they need no question. A start through the API gets no question.
+4. **The warnings of the start answer** ([cap 11.3]) show in a `Callout` below the record button of the panel, until the recording
+   ends. Each kind shows; the text of `auto_control` is in [cap 11.3]. The camera label leads a text that does not name its camera. The collapsed sidebar shows a warning icon
+   with the texts as its tooltip, one line for each, and a click on it opens the sidebar. An answer that the UI cannot read shows no warning, because
+   the recording already runs.
+5. **After a recording**, the dialog "Recording Complete!" has one line for each camera whose count is above 0. A count of 0 or null
+   gives no line. A recording that an error ended shows the same lines, from its kept summary (8.4).
+
+| ID | Kind | Set-up | Pass criterion |
+|---|---|---|---|
+| T-REQ-271 | ui-unit | `corruptCameraLabels`: two groups, a camera with another warning, one with no status, one with no row. The English texts of the package. | The labels in the order of the list, then the ID. Each text of the table, to the character. The row text has at most 90 characters. |
+| T-REQ-272 | ui-unit | `startWarningsOf` with an answer that has two items, an answer with no `warnings`, one with a wrong form, and null. `withCameraLabel` with a text that names its camera and one that does not. `recordingAfterAppState` with a live state from before the start, one of the recording, and one after its end. | The two items; else an empty list. The label leads only the second text. The warnings stay at the first two states and go at the last one. |
+| T-REQ-273 | ui-browser | The page `camera-list`, a camera with `corrupt_images`, also with `no_manual_exposure` and a focus warning; then with no warning; then `failed`. | The row shows the short text, whole, in the warning colour, and the tooltip has the text of the warning. Then the exposure message shows. Then only the failure shows. |
+| T-REQ-274 | ui-browser | The real sidebar (`LeftSidePanelContent`) on the page `camera-list` with a fake server, open and collapsed. A press with no warning; with a warning on one and on two cameras; each way to close the dialog; Enter on the record button; the warning ends while the dialog is open; a countdown, with a warning that comes during it, also in the collapsed sidebar, and with a change to the playback page. A double-click on each button. While the dialog is open, no group is left, or a recording runs. | With no warning, one start and no dialog. With a warning, the dialog names the cameras, "Cancel" has the focus, and no start and no countdown runs before the answer. Each way but "Record anyway" starts nothing. The countdown has no second question, and the collapsed button is disabled until it ends. It ends when the recording panel goes. The double-click opens the dialog and starts nothing. The dialog closes with the cameras and at the other recording, does not come back, and starts nothing. |
+| T-REQ-275 | ui-browser | The same page. The start answers with a `corrupt_images` item and an `auto_control` item; then a stop, and a start with no item. | The two texts show below the button, each with its camera one time, and as the tooltip of the icon of the collapsed sidebar, one line for each, less than 300 px wide. They go at the stop. |
+| T-REQ-276 | ui-browser | The same page. A stop answer with the counts 1, 3, 0 and null; a live state of a recording that an error ended, with a count of 2; a stop answer with no field. | One line for the counts 1 and 3, one for the count 2, and none for the others. The dialog opens for each answer. |
+| T-REQ-277 | fake | [cap 11.3] [ADR-W50F](../decisions/entries/W50F-the-warning-of-an-automatic-control-only-when-a-person-can-act.md). The fake reads auto on for exposure, focus and gain, with a value for each in the config. (1) A source that sets each control. (2) A source that sets none (`searches` and `takes_focus_gain` false). A record start. | (1) One `auto_control` item for each control, in the answer and in the status. (2) No item. In both, the status gives auto on for each control. |
 
 ### 1.9 Edge cases
 
@@ -1831,7 +1888,7 @@ Change to section 16.2:
 - T-CAP-55: "in `AUTO`, with the exposure search at the open" in place of "with auto exposure".
   T-CAP-96 is retired with T-CAP-92 to T-CAP-98 (item 10 of ADR-22EJ): no change.
 - T-CAP-104 case 1: on Windows the OpenCV source searches (1.7), so no `auto_control` comes; on Linux
-  and macOS the warning comes (1.7).
+  and macOS none comes since 2026-12-23, because a person cannot change the exposure there (1.7).
 - T-CAP-77: exposure leaves the test; it reads the auto focus only.
 - `skellycam/tests/capture/capture_hardware.py` `SLOW_REASON`: the new forms.
 
@@ -2887,6 +2944,16 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
 - The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
   outside a recording stays open, also in a group with 59.94 and 60; and "Copy to N others" does not copy a size that the other camera lacks at the rate.
+
+**Corrupt images in the UI (2026-12-23), 1.8d.**
+
+- [NV]: no real camera has shown the message, the question or the lines after a recording. The tests use fake live states and answers.
+- Not built: a text on the tile of the camera. Only its row, the question and the dialog tell of corrupt images.
+- Not built: the question in FreeMoCap. It has its own record button, and it must call the same hook.
+- Weak point: the warnings of the start answer are only in the window that sent the start. After a reload, and in a second window,
+  only the camera row shows the warning.
+- Weak point: `start_recording_all_groups` answers `started: true` also with no camera group. When the cameras go away during a
+  countdown, the UI thus shows a recording that does not exist. The server does not refuse such a start.
 
 **The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**
 

@@ -12,6 +12,7 @@ import { HELP_KEYS, cameraLabel, failureMessage, labelText, linkChip, rowMessage
 import { exposureRowText, serverModeRate, serverStatusOf } from "../store/exposure-row.ts";
 import { deviceRowNote, selectionRowKey } from "../store/camera-updates.ts";
 import { controlChips } from "../store/control-row.ts";
+import { CORRUPT_IMAGES } from "../store/corrupt-images.ts";
 import { fpsText, modeAtRate, shortSizeText, slowKey } from "../store/frame-rates.ts";
 import { useSlowRate } from "../store/useSlowRate.tsx";
 import { UsbTreeModal } from "./UsbTreeModal.tsx";
@@ -105,10 +106,12 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const clampedExposure = { asked: clamped?.asked, value: clamped?.value };
     const slowRate = useSlowRate(camera.id);
     const control = controlChips(warnings)[0];  // a focus or gain warning, with its text as the tooltip (1.8, step 3c)
+    const corrupt = warnings.find(item => item.kind === CORRUPT_IMAGES);  // before the exposure message (1.8d)
     // The one message of the row, by priority (ADR-8Y9N): a problem is orange, a state is gray. Each text shares this line,
     // so a tick, an open and a warning change no row height.
     const message: { text: string; problem: boolean; title?: string } | null =
         blocked ? { text: t(blocked === 'rate' ? 'noRateMode' : 'noRateAtSize', { fps: fpsText(camera.desiredConfig.framerate), size: shortSizeText(size) }), problem: false }
+        : corrupt ? { text: t('corruptImages'), problem: true, title: labelText(corrupt.text ?? '', cameras) }
         : exposureKey ? { text: t(exposureKey, { fps: +modeRate.toFixed(2), measured: server?.measured_fps?.toFixed(1) ?? '?', ...clampedExposure }), problem: PROBLEM_KEYS.has(exposureKey), title: tooltipOfKey(exposureKey) }
         : slowRate ? { text: t(slowKey(modeRate), { fps: +modeRate.toFixed(2), measured: slowRate }), problem: true, title: tooltipOfKey(slowKey(modeRate)) }
         : control ? { text: t(control.key, control.values), problem: true, title: labelText(control.text, cameras) }
@@ -221,7 +224,7 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
                     </div>
 
                     {/* One message line per camera, in a live region that stays mounted and keeps its line (ADR-8Y9N): a
-                        failure (the retry hint is in its tooltip), else the exposure message of 1.8 (a slow camera is not a failure: it
+                        failure (the retry hint is in its tooltip), else corrupt images (1.8d), the exposure message of 1.8 (a slow camera is not a failure: it
                         keeps streaming, G3), a focus or gain warning, the selection text or the device note. */}
                     <p role="status" title={tooltip}
                        className={clsx("camera-message text sm text-wrap", failed || message?.problem ? "text-warning" : "text-gray")}>
