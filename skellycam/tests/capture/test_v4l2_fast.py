@@ -141,7 +141,7 @@ class FastFactory(StepFactory):
 
 
 @pytest.fixture(autouse=True)
-def cool(monkeypatch):
+def cool(monkeypatch, own_children):  # noqa: F811
     monkeypatch.setattr(fast_run, "package_temperature", lambda: 50.0)
     monkeypatch.setattr(night_run, "package_temperature", lambda: 50.0)
 
@@ -557,8 +557,9 @@ def test_t_unx_223_the_speed_of_the_disk_leaves_no_file(tmp_path):
 
 # ----- T-UNX-224: the steps through the app, on the fake -----
 
-def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="thread", name="r.jsonl", **options):
-    """(the problems, the lines of the results, the factory) of one step on the fake."""
+def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="process", name="r.jsonl", **options):
+    """(the problems, the lines of the results, the factory) of one step on the fake. `workers="thread"` only for a test that reaches
+    into the fake: four fake cameras in one process keep no steady rate, and the product then refuses some of them at their start."""
     if workers == "thread":
         monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
     monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)
@@ -606,8 +607,8 @@ def folders(tmp_path):
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_a_trial_with_camera_processes(monkeypatch, tmp_path, own_children):  # noqa: F811
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", workers="process", seconds=3.0)
+def test_t_unx_224_a_trial_with_camera_processes(monkeypatch, tmp_path):
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", seconds=3.0)
     (take,), (fast,), (gone,), (last,) = (kinds(lines, kind) for kind in ("take", "fast take", "deleted", "trial"))
     assert problems == [] and set(take["cameras"]) == {GLOBAL, MAIN, SECOND, OV}, (problems, take)
     assert last["cameras"] == list(take["cameras"]) and last["clock"] is True and last["disk_mb_s"] == 900 and last["mb_s"] > 0, last
@@ -641,7 +642,7 @@ def test_t_unx_224_lost_images_in_the_trial_give_a_trial_with_no_clock_data(monk
         real = run._lost
         run._lost = lambda names, new_counts=False: {label: lost + (2 if new_counts and run.clock else 0)
                                                      for label, lost in real(names, new_counts).items()}
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(room=2), on_run=lose)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(room=2), on_run=lose, workers="thread")
     first, second = kinds(lines, "fast take")
     out = [entry["for_good"] for entry in kinds(lines, "left out") if entry["for_good"]]
     assert out == [[SECOND]] and first["cameras"] == second["cameras"] == [GLOBAL, MAIN, OV], "the second trial starts what the first one kept"
@@ -652,14 +653,14 @@ def test_t_unx_224_lost_images_in_the_trial_give_a_trial_with_no_clock_data(monk
     monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
     write(tmp_path / "r.jsonl", dict(part="T5A", kind="ready", number=1))
     answer(tmp_path / "r-b.jsonl", "ready", tmp_path / "r.jsonl", dict(part="T5A", kind="recording", number=1))
-    _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", on_run=lose, name="r-b.jsonl")  # F5: no second trial beside the other app
+    _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", on_run=lose, name="r-b.jsonl")  # F5: no second trial beside the other app
     assert len(factory.rates) == 1 and kinds(lines, "trial")[0]["clock"] is True, (factory.rates, lines)
 
 
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("room, cameras", [(2, [GLOBAL, MAIN, OV]), (1, [GLOBAL, OV])])
 def test_t_unx_224_a_refusal_for_bandwidth_takes_the_next_smaller_set(monkeypatch, tmp_path, room, cameras):
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(room=room))
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(room=room), workers="thread")
     out = [entry for entry in kinds(lines, "left out") if entry["for_good"]]  # a slow fake camera gets one more start
     assert [entry["for_good"] for entry in out] == [[SECOND], [MAIN]][:3 - room] and out[0]["cameras"], out
     assert all(why["code"] == "usb-bandwidth" for entry in out for why in entry["cameras"].values()), out
@@ -677,8 +678,8 @@ def test_t_unx_224_the_modes_of_each_step(monkeypatch, tmp_path):
         run._recording = lambda part, number: seen.update({part: run.configs})
     write(tmp_path / "r.jsonl", trial("T4"))
     for step in ("T3", "F4", "T5A"):
-        dry_fast(monkeypatch, tmp_path, step, on_run=only_the_modes)
-    dry_fast(monkeypatch, tmp_path, "T5B", on_run=only_the_modes, name="r-b.jsonl")
+        dry_fast(monkeypatch, tmp_path, step, on_run=only_the_modes, workers="thread")
+    dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", on_run=only_the_modes, name="r-b.jsonl")
 
     def modes(step):
         return {label: (config.resolution.width, config.resolution.height, config.framerate) for label, config in seen[step].items()}
@@ -687,7 +688,7 @@ def test_t_unx_224_the_modes_of_each_step(monkeypatch, tmp_path):
     assert modes("T5A") == dict.fromkeys((MAIN, SECOND, OV), (1280, 720, 120)) and modes("T5B") == {GLOBAL: (1280, 720, 200)}
     assert {label: config.exposure_mode for label, config in seen["F4"].items()} == {
         GLOBAL: "CAMERA", MAIN: "MANUAL", SECOND: "MANUAL", OV: "MANUAL"}
-    _, lines, _ = dry_fast(monkeypatch, tmp_path / "slow", "T1", FastFactory(slow=True), on_run=only_the_modes)
+    _, lines, _ = dry_fast(monkeypatch, tmp_path / "slow", "T1", FastFactory(slow=True), on_run=only_the_modes, workers="thread")
     assert "no mode 1280x720 at 60 fps. It has 1280x720@30" in kinds(lines, "left out")[0]["cameras"][OV]
     assert set(seen["T1"]) == {GLOBAL, MAIN, SECOND}
 
@@ -738,7 +739,7 @@ def test_t_unx_224_corrupt_images_are_a_result(monkeypatch, tmp_path):
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch, tmp_path, own_children):  # noqa: F811
+def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch, tmp_path):
     mine, others = tmp_path / "r.jsonl", tmp_path / "r-b.jsonl"
 
     def other_app(run):
@@ -755,7 +756,7 @@ def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch
         run.app.record_start = start
         answer(mine, "ready", others, dict(part="T5B", kind="ready", number=1))
     write(others, dict(part="T5B", kind="ready", number=1), dict(part="T5B", kind="end", seconds=1, problems=[]))  # of an earlier run
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, workers="process", seconds=2.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, seconds=2.0)
     fast, = kinds(lines, "fast take")
     assert problems == [] and 2.1 < fast["seconds"] < 15 and not any("it recorded" in text for text in fast["reasons"]), fast
     times = {line["kind"]: line["utc"] for line in [*lines, *read(others)]}
@@ -763,7 +764,7 @@ def test_t_unx_224_f5a_waits_for_the_camera_of_f5b_and_ends_after_it(monkeypatch
     assert times["recorded"] < times["cameras closed"] < times["close"], "a camera stopped before both recordings ended"
     monkeypatch.setattr(fast_run, "PEER_S", 1.0)  # the other app never starts
     monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "alone", "T5A", workers="process", seconds=0.5)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "alone", "T5A", seconds=0.5)
     assert problems[0] == "step T5A ended: the other app wrote no line 'ready' in 1 s" and not kinds(lines, "recording"), problems
     assert problems[1:] == ["the other app did not stop its camera in 0.5 s"], problems
 
@@ -774,25 +775,25 @@ def test_t_unx_224_f5b_starts_after_f5a_and_records_after_it(monkeypatch, tmp_pa
     monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.5)
     mine, others = tmp_path / "r-b.jsonl", tmp_path / "r.jsonl"
     write(others, dict(part="T5A", kind="ready", number=1), dict(part="T5A", kind="end", seconds=1, problems=[]))
-    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)
+    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", name=mine.name)
     assert problems == ["step T5B ended: the other app wrote no line 'ready' in 1.5 s"] and factory.rates == [], (problems, factory.rates)
     write(others, dict(part="T5A", kind="ready", number=1))
-    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)  # F5A does not record
+    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", name=mine.name)  # F5A does not record
     assert problems == ["step T5B ended: the other app wrote no line 'recording' in 1.5 s"] and not kinds(lines, "recording"), problems
     write(others, dict(part="T5A", kind="ready", number=1))
     answer(mine, "ready", others, dict(part="T5A", kind="leaving"))
-    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)
+    problems, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", name=mine.name)
     assert problems == ["step T5B ended: the other app ended before its line 'recording'"], problems
     write(others, dict(part="T5A", kind="ready", number=1))
     answer(mine, "ready", others, dict(part="T5A", kind="recording", number=1))
-    _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", name=mine.name)
+    _, lines, factory = dry_fast(monkeypatch, tmp_path, "T5B", workers="thread", name=mine.name)
     assert factory.rates == [("2-3", 200.0)] and kinds(lines, "fast take")[-1]["cameras"] == [GLOBAL]
     assert kinds(lines, "recording")[-1]["utc"] > kinds(read(others), "recording")[-1]["utc"], "F5B recorded first"
 
 
 @pytest.mark.capture_timing
 @pytest.mark.parametrize("error", ["refused", "Ctrl-C", "stopped"])
-def test_t_unx_224_f5a_with_an_error_waits_for_the_global_shutter(monkeypatch, tmp_path, error, own_children):  # noqa: F811
+def test_t_unx_224_f5a_with_an_error_waits_for_the_global_shutter(monkeypatch, tmp_path, error):
     """Each camera that stops can damage an image of the Global Shutter, and its bandwidth can block the stop."""
     mine, others, app_closed = tmp_path / "r.jsonl", tmp_path / "r-b.jsonl", []
     raised = {"Ctrl-C": KeyboardInterrupt, "stopped": Stopped}  # `Stopped`: a camera hangs, and the app closes with no `_close`
@@ -819,9 +820,9 @@ def test_t_unx_224_f5a_with_an_error_waits_for_the_global_shutter(monkeypatch, t
         threading.Thread(target=closes, daemon=True).start()
     if error in raised:
         with pytest.raises(raised[error]):
-            dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, workers="process")
+            dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app)
     else:
-        problems, _, _ = dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app, workers="process")
+        problems, _, _ = dry_fast(monkeypatch, tmp_path, "T5A", on_run=other_app)
         assert len(problems) == 1 and "the record start gave 500" in problems[0], problems
     lines = read(mine)
     first_close = min([line["utc"] for line in kinds(lines, "close")] + app_closed)
@@ -845,7 +846,7 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path, last):
         answer(mine, "ready", others, dict(part="F5A", kind="recording", number=1, parts=1, seconds=25.0))
     write(others, trial("T5A"), dict(part="F5A", kind="ready", number=1))
     write(mine, trial("T5B", cameras=[GLOBAL]))
-    _, lines, _ = dry_fast(monkeypatch, tmp_path, "F5B", on_run=other_app, name=mine.name, seconds=60.0)
+    _, lines, _ = dry_fast(monkeypatch, tmp_path, "F5B", workers="thread", on_run=other_app, name=mine.name, seconds=60.0)
     fast, = kinds(lines, "fast take")
     assert fast["seconds"] < 10 and any("the other app ended first" in text for text in fast["reasons"]), fast
     assert any("s of 25 s" in text for text in fast["reasons"]), "F5B takes the length of F5A"
@@ -888,12 +889,13 @@ def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp
         make(self, loop, path, period_ns)
         loops[path.stem.split("-", 2)[2]] = threading.current_thread()
     monkeypatch.setattr(fast_run.PassData, "__init__", seen)
-    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, seconds=3.0)
+    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, workers="thread", seconds=3.0)
     fast = kinds(lines, "fast take")[0]
     assert calls and set(fast["passes"]) == {GLOBAL, MAIN, SECOND, OV}, (calls, fast["passes"])
-    middle, steps = calls[0] + 100_000_000, fast_run.STEPS_OF_A_PASS
+    middle, steps, place = calls[0] + 100_000_000, fast_run.STEPS_OF_A_PASS, tmp_path / "kept" / fast["folder"]
+    start = max(int(path.name.split("-")[1]) for path in place.glob("passes-*"))  # a camera that was refused gets a second start
     for label in fast["passes"]:  # the pass of each camera that was active in the middle of the 0.2 s
-        one, = [one for one in fast_run.read_passes(tmp_path / "kept" / fast["folder"] / f"passes-1-{label}.bin")
+        one, = [one for one in fast_run.read_passes(place / f"passes-{start}-{label}.bin")
                 if one["end_ns"] - 1000 * one["total"] < middle < one["end_ns"]]
         assert max(steps, key=one.get) == (step if label == MAIN else "gate"), (label, one)
         assert label != MAIN or one[step] >= 200_000, one
@@ -901,10 +903,10 @@ def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_a_good_trial_is_reliable_and_runs_one_time(monkeypatch, tmp_path, own_children):  # noqa: F811
+def test_t_unx_224_a_good_trial_is_reliable_and_runs_one_time(monkeypatch, tmp_path):
     """The OV9281 is a little faster than its asked rate, as the real one. So the app skips some of its images. With one process for
     each camera, as in the real run: with all fake cameras in one process, the app also skips images for another reason."""
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(speeds={"1-1": 1.008}), workers="process", seconds=8.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(speeds={"1-1": 1.008}), seconds=8.0)
     fast, = kinds(lines, "fast take")
     assert problems == [] and fast["losses"][OV]["not_in_a_row"] >= 2, fast["losses"]
     assert fast["reliable"] and fast["lost"] == 0 and kinds(lines, "trial")[0]["clock"] is True, fast["reasons"]
@@ -961,7 +963,7 @@ def test_t_unx_224_only_a_loss_in_the_recording_counts(monkeypatch, tmp_path):
         answer(folder / "r-b.jsonl", "ready", folder / "r.jsonl", dict(part="T5A", kind="recording", number=1))
         monkeypatch.setattr(fast_run, "PEER_CLOSE_S", 0.2)
         factories.append(FastFactory())
-        _, lines, _ = dry_fast(monkeypatch, folder, "T5B", factories[-1], on_run=lose(when), name="r-b.jsonl", seconds=3.0)
+        _, lines, _ = dry_fast(monkeypatch, folder, "T5B", factories[-1], workers="thread", on_run=lose(when), name="r-b.jsonl", seconds=3.0)
         fast, take = kinds(lines, "fast take")[0], kinds(lines, "take")[0]
         assert take["cameras"][GLOBAL]["sequence_lost"] > 5, "the fake lost no image"
         lost = fast["losses"][GLOBAL]["lost"]
@@ -975,7 +977,7 @@ def test_t_unx_224_a_black_image_stays_and_the_recording_goes(monkeypatch, tmp_p
     def black(data, number):
         return with_comment(synthetic_jpeg(1280, 720, 0) if number in (80, 110) else data, number)  # the app can skip one of them
     monkeypatch.setattr(FastFeeder, "IMAGES", {"2-2": black})
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", seconds=3.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", workers="thread", seconds=3.0)
     fast = kinds(lines, "fast take")[0]
     count = fast["losses"][MAIN]["images"]["black"]
     assert count in (1, 2) and any(text.startswith(f"{MAIN}: {count} images are black") for text in problems), (problems, fast)
@@ -986,9 +988,9 @@ def test_t_unx_224_a_black_image_stays_and_the_recording_goes(monkeypatch, tmp_p
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatch, tmp_path, own_children):  # noqa: F811
+def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatch, tmp_path):
     write(tmp_path / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", workers="process", seconds=3.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
     assert [take["number"] for take in kinds(lines, "fast take")] == [1, 2] and len(kinds(lines, "deleted")) == 2, problems
     order = [line["kind"] for line in lines if line["kind"] in ("recording", "deleted")]
     assert order == ["recording", "deleted", "recording", "deleted"], "the first part must go before the second one"
@@ -998,14 +1000,14 @@ def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatc
     monkeypatch.setattr(night_run, "player_reads", lambda folder: dict(error="broken"))
     (tmp_path / "two").mkdir()
     write(tmp_path / "two" / "r.jsonl", trial("T2", mb_s=100.0))
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", workers="process", seconds=1.0)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path / "two", "F2", seconds=1.0)
     assert len(kinds(lines, "recording")) == 1 and "part 2 did not start, because part 1 did not end well" in problems, problems
     whole, = kinds(lines, "long run")
     assert whole["reliable"] is False and (whole["parts"], whole["of"]) == (1, 2)
 
 
 @pytest.mark.capture_timing
-def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_path, own_children):  # noqa: F811
+def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_path):
     """In the checks of the first and of the second part: the second ones run after the last close."""
     for part in (1, 2):
         calls, real, folder = [], night_run.player_reads, tmp_path / str(part)
@@ -1020,7 +1022,7 @@ def test_t_unx_224_ctrl_c_in_the_checks_keeps_the_recording(monkeypatch, tmp_pat
         with monkeypatch.context() as pressed:
             pressed.setattr(night_run, "player_reads", press)
             with pytest.raises(EndedByPerson):
-                dry_fast(monkeypatch, folder, "F2", workers="process")
+                dry_fast(monkeypatch, folder, "F2")
         lines = read(folder / "r.jsonl")
         assert kinds(lines, "ended by a person") and not kinds(lines, "stopped") and len(folders(folder)) == 1, lines
         assert len(kinds(lines, "deleted")) == part - 1 and checked(folder, "T3"), "a person who ends the checks does not lock the session"
@@ -1058,7 +1060,7 @@ def test_t_unx_224_a_stall_ends_the_session(monkeypatch, tmp_path):
             return answer
         run.app.record_start = start
     with pytest.raises(Stopped, match="is dead: stalled"):
-        dry_fast(monkeypatch, tmp_path, "T1", factory, on_run=stall, seconds=30.0)
+        dry_fast(monkeypatch, tmp_path, "T1", factory, on_run=stall, workers="thread", seconds=30.0)
     with pytest.raises(Refused, match="part T1 stopped"):
         checked(tmp_path, "T2")
     assert len(folders(tmp_path)) == 1
