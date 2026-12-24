@@ -362,6 +362,10 @@ class CameraLoop:
         opened = self.source.open(CaptureRequest(camera_id=self.camera_id, width=config.resolution.width,
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc))
+        # The first read takes the kept "before" of a reopen (windows-capture.md 11.5.3 item 6). It comes before each
+        # check that can end this start, so that the close restores focus and gain
+        self.stage = "set controls"
+        readback = self.source.set_controls({})
         self.last_arrival, self.last_number = perf_counter_ns(), -1
         self.recent_frames.clear()  # the source frame numbers start again at each open
         self.take_log.clear()
@@ -387,8 +391,7 @@ class CameraLoop:
         raw_shape = capture_encoder.raw_shape(self.raw_format, opened.width, opened.height) if self.raw_format else None
         outside = [0, 0]  # 13.3: the Y values outside 16 to 235 in the warm-up frames, and all Y values
         self._check_deadline_of_start(deadline)
-        self.stage = "set controls"
-        self._set_start_controls(deadline)
+        self._set_start_controls(deadline, readback)
         self._check_deadline_of_start(deadline)
         first = self.source.read_frame(0.0)  # a frame that waits since the read-back; later frames are warm-up frames
         if first is not None:
@@ -491,9 +494,12 @@ class CameraLoop:
     def _retire(self, role: str) -> None:
         self.timings.retire(role)
 
-    def _check_deadline_of_start(self, deadline: int) -> None:
+    def _check_stop(self) -> None:
         if not self.ipc.should_continue or self.status.should_close.value:
             raise _Stop()
+
+    def _check_deadline_of_start(self, deadline: int) -> None:
+        self._check_stop()
         if perf_counter_ns() >= deadline:
             raise CaptureFailure("warm-up", "not ready in 15 s", code="not-ready")
 
@@ -502,13 +508,12 @@ class CameraLoop:
         self._check_deadline_of_start(deadline)
         return self._read(deadline)
 
-    def _set_start_controls(self, deadline: int) -> None:
-        """9.1 steps 5 and 6. The config stores the read-back values (agent 44). `AUTO` sets its held value as a
-        manual value (camera-requests.md 1.3a). The one call of an open with `auto=True` is the write of the request
-        value `focus: "auto"` (windows-capture.md 11.5.2 item 4)."""
+    def _set_start_controls(self, deadline: int, readback: ControlState) -> None:
+        """9.1 steps 5 and 6. `readback`: the first read of this open. The config stores the read-back values (agent 44).
+        `AUTO` sets its held value as a manual value (camera-requests.md 1.3a). The one call of an open with `auto=True`
+        is the write of the request value `focus: "auto"` (windows-capture.md 11.5.2 item 4)."""
         value = self.config.exposure
-        readback = self.source.set_controls({})  # a read: a camera with no exposure control gets no set (1.9)
-        exposure = readback.get("exposure")
+        exposure = readback.get("exposure")  # a camera with no exposure control gets no set (1.9)
         self.no_exposure = exposure is not None and not exposure.present
         text = f"Camera {self.camera_id} has no manual exposure. SkellyCam does not set its exposure."
         self._replace_warnings(("no_manual_exposure",), [
@@ -1261,6 +1266,7 @@ class CameraLoop:
         self._close_rings()
         self._add_replaced()
         self._close_encoder()
+        self._check_stop()  # item 6: after a stop no camera opens, so the close of `_end` also restores focus and gain
         self.source.close(restore=True, keep=FOCUS_GAIN)  # windows-capture.md 11.5.3 item 6 [8KWZ 37]
         self._retire("source")
         if self.search is not None:  # [GEH0]: as `_end`, the search ends as `camera-closed` in the status

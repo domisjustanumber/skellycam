@@ -242,7 +242,7 @@ def auto_open(mf, camera_id, calls, held):
     loop.config = CameraConfig(camera_id=camera_id, exposure_mode="AUTO", exposure=held)
     error = None
     try:
-        CameraLoop._set_start_controls(loop, 0)
+        CameraLoop._set_start_controls(loop, 0, source.set_controls({}))
     except Exception as failure:  # the result names it; the test fails on it
         error = f"{type(failure).__name__}: {failure}"
     source.close()

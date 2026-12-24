@@ -551,6 +551,50 @@ def test_t_cap_292_a_reopen_whose_new_open_fails_through_the_loop(monkeypatch, t
         assert not [p for p in tmp_path.iterdir() if p.suffix == ".json"]
 
 
+@pytest.mark.parametrize("stop", ["before the close of the old stream", "in the close of the old stream",
+                                  "in the new open"])
+def test_t_cap_292_a_stop_in_a_reopen(monkeypatch, tmp_path, stop):
+    """T-CAP-292 (3) to (5), the loop (11.5.3 item 6; certify.md 9.3.2 rule 4): a stop comes in a reopen. (3) Before the
+    close of the old stream: that close restores focus and gain too, and no camera opens. (4) After the controls of that
+    close were written: no camera opens; the record on disk keeps both, and the next open and its close repair the camera.
+    (5) In the new open, before the first control read: the close of the new stream restores both."""
+    camera_loop = product("skellycam.core.camera.capture.camera_loop")
+    place = {"before the close of the old stream": (camera_loop.CameraLoop, "_stop_control"),
+             "in the close of the old stream": (FakeSource, "close"), "in the new open": (FakeSource, "open")}[stop]
+    script = FakeScript(controls=FOCUS_GAIN_AUTO, modes=TWO_MODES, keeps_controls=True)
+    files = lambda: [p for p in tmp_path.iterdir() if p.suffix == ".json"]
+    with folder_app(monkeypatch, [script], tmp_path) as app:
+        camera_id = open_one(app, focus=30)
+        log, status = app.factory.logs[camera_id], status_object(app, camera_id)
+        state = lambda: {name: control[1:] for name, control in log.device_controls.items()}
+        found = {"exposure": [False, -6], "gain": [True, 12], "focus": [True, 30]}
+        assert state() == {"exposure": [False, -7], "gain": [False, 12], "focus": [False, 30]}
+        run = getattr(*place)
+
+        def run_then_stop(self, *args, **kwargs):
+            result = run(self, *args, **kwargs)
+            status.should_close.value = True
+            return result
+        with monkeypatch.context() as patch:
+            patch.setattr(*place, run_then_stop)
+            app.apply([app.config(camera_id, width=TWO_MODES[1][0], height=TWO_MODES[1][1])])
+            app.wait(lambda: status.closed.value, "the end of the loop")
+        assert log.opens.value == (2 if stop == "in the new open" else 1), "a camera opened after the stop"
+        if stop != "in the close of the old stream":
+            assert state() == found
+            assert status.restore_record() == {} and not files()
+            return
+        assert state() == {**found, "gain": [False, 12], "focus": [False, 30]}
+        assert len(files()) == 1
+        close_all(app)
+        response = app.apply([app.config(camera_id)])
+        assert response.status_code == 200, response.text
+        app.wait_state(camera_id, "ready")
+        close_all(app, closes=log.closes.value + 1)
+        app.wait(lambda: not files(), "the end of the record")
+        assert state() == found
+
+
 def test_t_cap_301_a_reopen_writes_the_kept_values_again_through_the_loop(monkeypatch, tmp_path):
     """T-CAP-301, the loop [AP5N 17, 8KWZ 37]: gain auto on 12 and focus auto on 30; `MANUAL -7`, `gain: None`, `focus:
     30`; a reopen for a resolution change, and the camera gives gain 40 and focus 90, both manual, at the first read

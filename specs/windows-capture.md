@@ -1294,7 +1294,7 @@ capabilities, `_read_range`), or null with no range. The UI shows its button "Au
    ([`certify.md`](certify.md) 9.3.2 rule 4).
 2. Choose the mode (6.3).
 3. Start the stream (6.4).
-4. Wait for the first frame (6.4).
+4. Wait for the first frame (6.4). Then the loop reads the controls, before it reads its stop flags again (11.5.3 item 6).
 5. Set every control of the config (section 11). A camera in `AUTO` sets its held value as a manual
    value. Its exposure search runs after the warm-up, in the state `adjusting` ([`camera-requests.md`](camera-requests.md) 1.3b).
    (Step 3c, 2026-12-08.) The order is: the exposure call, then the focus call (auto focus off, 11.5.2; since
@@ -1916,6 +1916,7 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
    | The open's focus write hangs, or the process is killed between the ask and the read-back (`focus: 30`) | ask `[false, 30]`, no "set last" | auto off, 30 | "before" auto on (T-CAP-289, T-CAP-290) |
    | A restore set at the close returns an error | ask `[true, 30]`, "set last" `[false, 30]` | auto off, 30 | "before" auto on (T-CAP-291) |
    | A reopen whose new open fails | the record keeps focus (item 6) | — | the close of the failed open restores focus when its first read ran (it took the kept "before", item 6); else the next open repairs (T-CAP-292) |
+   | A stop in a reopen, after the close of the old stream wrote its controls | the record keeps focus (item 6) | auto off, 30 | "before" auto on (T-CAP-292) |
    | A restore set hangs | ask `[true, 30]`, "set last" `[false, 30]` | auto off, 30, or auto on, 30 | "before" auto on in both cases (T-CAP-293) |
    | Another program, or a replug, changed the camera | any | a state that matches neither | the read: the record drops focus |
 
@@ -1957,6 +1958,26 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
      the failed open (a failure that is not a wedge code, for example `rate-low`, gets the restore of 4.7) restores
      focus and gain as the last close. When the open failed before its first read, no restore runs, the record stays, and the next open
      repairs (item 9).
+   - A stop in a reopen ([`certify.md`](certify.md) 9.3.2 rule 4). No camera opens after a stop. The loop reads its stop
+     flags and the heartbeat directly before the close of the old stream. After a stop, that close restores focus and gain
+     too. A stop that comes in the new open does not end the open. The first control read comes directly after
+     the open, before the next check, so the close then restores both.
+   - The window that stays: a stop between these two checks, thus in the close of the old stream. That close kept focus and
+     gain. On V4L2 and Media Foundation, a restore then needs a new open, so the record stays and the next open
+     repairs (item 9). The window is as long as that close. On V4L2 it was 0.15 s or less on four camera models. It is up to 1.5 s
+     longer when the camera keeps its USB bandwidth ([`unix-capture.md`](unix-capture.md) A-21, 4.3.10). On Media Foundation the length is [NV].
+   - What each end of a reopen leaves:
+
+     | End of the reopen | Focus and gain after it |
+     |---|---|
+     | A control call that still runs (`control-failed`), before the close of the old stream | As the product left them. The record stays |
+     | A stop before the close of the old stream | Restored |
+     | A hang in the close of the old stream | As the product left them. The record stays |
+     | A stop in the close of the old stream | As the product left them. The record stays |
+     | An error when the loop makes the new source | As the product left them. The record stays |
+     | A failure of the new open before its first control read: no camera, no mode, camera in use, no USB bandwidth, no first frame | As the product left them. The record stays |
+     | A hang of the first control read | As the product left them. The record stays |
+     | A stop in the new open, and each later stop or failure that is no wedge | Restored |
    - A reopen while a control call still runs after the wait of the stop of the control thread (11.5.4): the loop
      does not open the camera again. The camera fails with `control-failed`, its close makes no restore, and the
      record stays (item 9).
@@ -1986,6 +2007,7 @@ gain of the exposure search is in [`camera-requests.md`](camera-requests.md) 1.3
      [ADR-YTK3](../decisions/entries/YTK3-decisions-of-the-user-on-the-certify-auto-focus-check-q1468-to-q1471.md);
      [ADR-C8GP](../decisions/entries/C8GP-choices-of-the-certify-auto-focus-check-spec.md)].
    - A failed restore set at the close (item 5): the camera keeps the state of the failed set.
+   - A reopen that ends after the close of the old stream and before the first control read of the new open (item 6).
    - A close while a control call still runs after the wait of the stop of the control thread (11.5.4): the close
      makes no restore. At a reopen, the camera fails with `control-failed` (item 6).
 
@@ -3531,7 +3553,7 @@ assertion in its report:
 | T-CAP-289 | 3c | fake | A script with focus auto on, 30, `keeps_controls`, a restore folder; `hang_on_control` focus armed with `hang_s` 1.5; config `focus: 30` (changed on 2026-12-09). The open hangs in the focus write. Then a new group opens the same fake with no hang (it reads auto off, 30) and `focus: None`. | The record file holds focus with "before" `[true, true, 30]` and the ask `[false, 30]` (no null). The second open takes "before" auto on from the record; its close sets `{"focus": ControlSetting(auto=True, value=30)}`. |
 | T-CAP-290 | 3c | fake | As T-CAP-289 with `exit_on_control` focus in place of the hang (a kill between `changed()` and `after_set()`). | As T-CAP-289. |
 | T-CAP-291 | 3c | fake | The camera of T-CAP-269 (2) with `keeps_controls` and a restore folder; the restore set of focus at the close returns an error. Then a new group opens the same fake (it reads auto off, 30). | `restore_ok` false; the record holds the ask `[true, 30]` and "set last" `[false, 30]`. The second open takes "before" auto on; its close sets auto on and clears the record. |
-| T-CAP-292 | 3c | fake | The camera of T-CAP-269 (2) with gain auto on, `gain: None` (focus and gain auto on before) is `ready`; an apply changes its resolution, and the new open fails: (1) with `open_failure` (before the first control read); (2) at the start-up rate check (`rate-low` at 30 fps, after the first control read of 9.1 step 5). Then (1) a new group opens the same fake with `keeps_controls`. | The close of the reopen names no focus or gain. (1) No restore of focus or gain runs; the record keeps focus and gain with "before" auto on; the next open takes them from the record, and its close sets both auto on. (2) The close of the failed loop (`rate-low` gets the restore, 4.7) sets focus and gain auto on (the last close) and clears the record. |
+| T-CAP-292 | 3c | fake | The camera of T-CAP-269 (2) with gain auto on, `gain: None` (focus and gain auto on before) is `ready`; an apply changes its resolution, and the new open fails: (1) with `open_failure` (before the first control read); (2) at the start-up rate check (`rate-low` at 30 fps, after the first control read of 9.1 step 5). Then (1) a new group opens the same fake with `keeps_controls`. Added on 2026-12-23: a stop comes in the reopen, (3) before the close of the old stream, (4) at the end of that close, (5) in the new open, before the first control read. Then (4) a new group opens the camera. | The close of the reopen names no focus or gain. (1) No restore of focus or gain runs; the record keeps focus and gain with "before" auto on; the next open takes them from the record, and its close sets both auto on. (2) The close of the failed loop (`rate-low` gets the restore, 4.7) sets focus and gain auto on (the last close) and clears the record. (3) No camera opens; the close sets focus and gain auto on and clears the record. (4) No camera opens; the record file stays; the next open and its close set both auto on and remove the file. (5) The close of the new stream sets both auto on and clears the record. |
 | T-CAP-293 | 3c | fake | The camera of T-CAP-269 (2) with `keeps_controls` and a restore folder; `hang_on_control` focus armed at the close (the restore set hangs, `hang_s` 1.5). Then a new group opens the same fake: (1) it reads auto off, 30; (2) it reads auto on, 30 (the set took effect). | In (1) and (2) the second open takes "before" auto on; its close sets auto on and clears the record. |
 | T-CAP-294 | 3c | unit | `ControlRestore` with a stand-in keeper, and `valid_record`: (1) `changed({"focus": ControlSetting(auto=False, value=30)})` (the value that the source resolved from a read of 30), and `changed()` with a value of None; (2) `after_set` with a read-back; (3) a version 1 record with no ask; (4) a record with an ask and no "set last"; (5) an ask with a null value; (6) the record saved after a first read that matched only the ask. | (1) The record holds the ask `[false, 30]` and "set last" unchanged. A value of None raises `control-failed` before the write, and the record does not change (the source resolves each None value, 11.5.3 item 5). (2) "set last" is the read-back, and the ask is gone. (3) It reads as today. (4) It is valid, and a read that matches the ask takes "before". (5) It is not valid (a damaged record, 4.7.1). (6) It is valid: "set last" is the read of that open, never None. |
 | T-CAP-295 | 3c | fake | A fake with `takes_focus_gain` false; focus and gain read auto on; one camera in `AUTO`. Open; a live apply with `focus: 40`; close. | No set call names focus or gain (also in the search); no `control_change_failed`, no `gain_search_failed`; the status gives `settable: false` for both; the apply gives HTTP 200 and no set; the restore names neither. |

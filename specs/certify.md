@@ -4855,8 +4855,9 @@ decided the kill at once (rule 1) and no wait for the cameras (rule 2). Each oth
      close) and the JSON arrays of `CameraStatus` (0.5 s, unix 4.10); `CheckJob.cancel`, an `Event`, which a close does
      not touch; and on Linux and macOS the write lock of each queue of the group. The feeder thread of a camera process
      can wait for that lock at its exit, after the restore [NV].
-   - **A camera process that is still in its start opens no camera.** The loop reads `should_continue` just before
-     `source.open` (cap 9.1). On Windows such a process cannot take its queues from the dead session child, so it ends
+   - **A camera process that is still in its start, or in a reopen, opens no camera.** The loop reads `should_continue`
+     just before `source.open` (cap 9.1). For focus and gain at a stop in a reopen, see cap 11.5.3 item 6.
+     On Windows such a process cannot take its queues from the dead session child, so it ends
      in its start. A process that gets a new empty memory block reads a false kill flag and the heartbeat 0. Thus the
      read before the open must include the heartbeat.
      A stop that comes later, in `source.open`, does not end the open: the process ends its open first, then it restores
