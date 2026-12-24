@@ -1702,7 +1702,8 @@ or a size below 1280x720 takes the value of this section.
    The tooltip of `no-access` also has the advice: Add your user to the group "video". Then log out and log in again. Only the
    Linux source gives this code, so the UI does not ask for the system. The user accepted the texts for `camera-in-use`,
    `no-access`, `stalled`, `stream-error`, `open-failed` and `control_changed_by_other` on 2026-12-24 (Q86) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).
-   A `stream-error` with another reason can be a fault of the program and not of the USB connection, so it keeps its reason.
+   A `stream-error` with another reason can be a fault of the program and not of the USB connection. It keeps
+   "Camera failed: <reason>". This is so for each `stream-error` of Windows, and for a V4L2 error other than `EIO` and `POLLERR`.
 
 7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
    slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A
@@ -2979,7 +2980,7 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 - Weak point: `start_recording_all_groups` answers `started: true` also with no camera group. When the cameras go away during a
   countdown, the UI thus shows a recording that does not exist. The server does not refuse such a start.
 
-**The texts of a failed camera (2026-12-24), 1.5 and 1.8c [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).** Three texts can be untrue. Each needs more than new words.
+**The texts of a failed camera (2026-12-24), 1.5 and 1.8c [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).** Some texts can be untrue or can give advice that does not help. Each needs more than new words.
 
 - Weak point: `usb-bandwidth` with `ENOMEM`, or with `EIO` from a broken descriptor (A-15 of [`unix-capture.md`](unix-capture.md)), is no full port.
   It needs a code of its own.
@@ -2987,6 +2988,10 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   item 4 are not built. They come with the exclusive access.
 - Weak point: the text of a USB reset also comes when a person unplugged one requested camera. The app cannot tell the two cases
   apart.
+- Weak point: `open-failed` is the default code of each stage before streaming (`default_code` of `failure_codes.py`). Thus the row
+  text "Camera could not start. Unplug it and plug it in again." also shows for causes that a replug does not repair: two devices
+  with one `camera_id`, a program exception during the start, each exception of an OpenCV open, and `E_ACCESSDENIED` on Windows.
+  Only the tooltip gives the cause.
 - Not built: a text for a camera that gets the time stamps of the driver after its first images (`no-pts`, `no-fit`).
 
 **The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**

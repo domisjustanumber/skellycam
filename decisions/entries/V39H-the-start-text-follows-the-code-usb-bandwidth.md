@@ -4,8 +4,10 @@
 [`specs/camera-requests.md#18c-the-live-view-of-2026-12-18`](../../specs/camera-requests.md#18c-the-live-view-of-2026-12-18),
 [`specs/camera-requests.md#91-not-built`](../../specs/camera-requests.md#91-not-built),
 [`specs/unix-capture.md#432-open`](../../specs/unix-capture.md#432-open),
+[`specs/unix-capture.md#436-errors`](../../specs/unix-capture.md#436-errors),
 [`specs/unix-capture.md#4131-linux-q786`](../../specs/unix-capture.md#4131-linux-q786),
-2026-12-24 (commit to dom/linux-ui-texts; was accepted, 2026-12-24 (user, Q86: "Q83-86 yes"; the supervisor asked the question and relayed the answer)).
+2026-12-24 (commit to dom/linux-ui-texts; was accepted, 2026-12-24 (user, Q86: "Q83-86 yes"; the supervisor asked the question and
+relayed the answer). The user accepted the texts of the table. The other items are choices of the agent).
 
 ## Decision
 
