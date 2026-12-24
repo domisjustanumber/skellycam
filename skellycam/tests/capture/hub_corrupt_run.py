@@ -11,9 +11,14 @@ buffer, and no other byte of an image.
     uv run python -m skellycam.tests.capture.hub_corrupt_run <results>.jsonl
 
 prints the summary of a session as Markdown.
+
+    uv run python -m skellycam.tests.capture.hub_corrupt_run --find <name>
+
+tells if the AR0234 that a person then unplugs is the one with `<name>` in its name. It reads sysfs and opens no camera.
 """
 
 import json
+import logging
 import math
 import os
 import queue
@@ -34,18 +39,20 @@ from skellycam.core.camera.capture.v4l2.clock import _signed
 from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, port_and_id
 from skellycam.tests.capture.hub_run import (
     AROUND, RATE, EndedByPerson, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _hubs_of, _other_half, _reserved_mbit_s,
-    _utc, refuse_after_a_stop, refuse_when_in_use, run_part)
+    Watch, _utc, refuse_after_a_stop, refuse_when_in_use, run_part)
 
 TEST = "T-UNX-160"
-STEPS = ("01-A", "02-B", "03-A", "04-C", "05-A", "06-F", "07-A", "08-J", "09-A", "10-E")
+STEPS = ("01-A", "02-B", "03-A", "04-C", "05-A", "06-B", "07-A", "08-C", "09-A", "10-F", "11-A", "12-J", "13-A", "14-E")
 ARMS = {"A": "the camera alone on the hub", "B": "A and the USB 2 cameras of the hub",
         "C": "A and a second USB 3 camera on the hub", "F": "A with another cable between the camera and the hub",
         "J": "the camera in the port of the laptop where the hub was", "E": "A at each higher rate"}
 MAIN = "main-AR0234"
-# 2.1 % is the least share of a run of this camera. 80 corrupt images show a factor of 1.5 in 4 of 5 runs (5 % error): 3900
-IMAGES, ROUNDS = 3900, 2  # of each camera setting; two starts, because "too fast" is a fault of a start
+# each camera setting in one step. ADR-V9AG item 2 gives what a session of this length can show: the corrupt images come in
+# groups, so more steps and more starts help more than longer ones
+IMAGES, ROUNDS = 3900, 6
 MOST_RATE = 120.0
 COUNTS_EACH_S = 10.0
+NO_START = "no start gave images"
 NO_RECORD = "the record of the buffers is not complete. Start this step again"
 
 
@@ -63,7 +70,7 @@ def place_of(results: Path) -> dict | None:
             if place is None and arm_of(entry["part"]) != "J":
                 place = dict(entry)
             if place is not None:
-                place.update(devnum=entry["devnum"], boot=entry["boot"], last=entry["part"])
+                place.update({key: entry[key] for key in ("devnum", "boot", "others")}, at=entry["port"], last=entry["part"])
     return place
 
 
@@ -91,10 +98,24 @@ def set_of_step(system, step: str, main_name: str, before: dict | None, boot: in
             speed = float(system.read_text(f"{camera.usb_dir}/speed") or 0)
             cameras.append((port, usb_id, speed, camera))
     cameras.sort(key=lambda item: item[0])
-    seen = "; ".join(f"{EXCLUDED.get(usb_id) or MODELS.get(usb_id, usb_id)} at {port}" for port, usb_id, _, _ in cameras)
+    seen = "; ".join(f'{EXCLUDED.get(usb_id) or MODELS.get(usb_id, usb_id)} "{name_of(camera)}" at {port}'
+                     for port, usb_id, _, camera in cameras)
+    others = {name_of(camera): [port, system.read_text(f"{camera.usb_dir}/devnum")] for port, usb_id, _, camera in cameras
+              if MODELS.get(usb_id) == "AR0234" and (not main_name or main_name.lower() not in camera.name.lower())}
 
     def refuse(text) -> NoReturn:
+        if before is not None and moved_the_other():
+            text += "; the other AR0234 was moved"
         raise Refused(f"step {step} ({ARMS[arm]}): {text}. Found: {seen or 'no camera'}")
+    def moved_the_other() -> bool:
+        """The other AR0234 is in the place of the camera under test, or it changed and the camera under test did not. A new plug
+        of the hub changes both."""
+        place = before["hub"] if arm == "J" else before["port"]
+        if any(port == place for port, _ in others.values()):
+            return True
+        same = [[item[0], system.read_text(f"{item[3].usb_dir}/devnum")] for item in mains] == [[before["at"], before["devnum"]]]
+        return boot == before["boot"] and same and others != before["others"]
+    mains = []
     if not main_name:
         refuse("SKELLYCAM_HUB_MAIN is not set: give a part of the name of the AR0234 under test")
     mains = [item for item in cameras if MODELS.get(item[1]) == "AR0234" and main_name.lower() in item[3].name.lower()]
@@ -102,6 +123,9 @@ def set_of_step(system, step: str, main_name: str, before: dict | None, boot: in
         refuse(f"1 AR0234 with {main_name!r} in its name is needed, and {len(mains)} are plugged in")
     main = mains[0]
     port, speed = main[0], main[2]
+    if speed < 5000:  # first: at USB 2 speed, the camera is in the other half of the hub, so its port is another one too
+        refuse(f"the camera at {port}: this cable runs at USB 2 speed: use a USB 3 cable, and push each plug in fully. "
+               "Then start this step again")
     if arm == "J":
         if before is None:
             refuse("the port of the hub is not known: run the step 01-A first, with the same results file")
@@ -119,14 +143,12 @@ def set_of_step(system, step: str, main_name: str, before: dict | None, boot: in
         other = _other_half(system, half)
         slow = [item for item in usable if item[2] == 480 and other in _hubs_of(item[0])]
         fast = [item for item in usable if item[2] >= 5000 and half in _hubs_of(item[0])]
-    if speed < 5000:
-        refuse(f"the camera at {port} runs at USB 2 speed: push the plug in fully")
     if arm == "B" and (len(slow) != 2 or len({item[1] for item in slow}) != 2):  # the bus refuses two OV9281 beside each other
         refuse(f"2 USB 2 cameras of different models in the same hub are needed, and it has "
                f"{' and '.join(MODELS[item[1]] for item in slow) or 'none'}")
     if arm == "C" and len(fast) != 1:
         refuse(f"1 more USB 3 camera in the same hub is needed, and it has {len(fast)}")
-    facts = dict(port=port, hub=half, devnum=system.read_text(f"{main[3].usb_dir}/devnum"), boot=boot,
+    facts = dict(name=name_of(main[3]), others=others, port=port, hub=half, devnum=system.read_text(f"{main[3].usb_dir}/devnum"), boot=boot,
                  behind_the_hub=[f"{EXCLUDED.get(usb_id) or MODELS.get(usb_id, usb_id)} at {at}" for at, usb_id, _, _ in cameras
                                  if arm != "J" and {half, _other_half(system, half)} & set(_hubs_of(at))])
     if before is not None and boot == before["boot"]:
@@ -148,6 +170,39 @@ def set_of_step(system, step: str, main_name: str, before: dict | None, boot: in
     allowed = {camera.port for camera in ours}
     neighbours = {at: _alt_paths(system, camera) for at, _, _, camera in cameras if at not in allowed}
     return HubSet(half, ours, neighbours), facts
+
+
+def name_of(camera) -> str:
+    """The name in sysfs. The driver can give a name two times: `DCXIN Camera: DCXIN Camera`."""
+    return camera.name.split(":")[0].strip()
+
+
+def refuse_held(environ) -> None:
+    """Each arm needs its own cameras, so no camera can be held out of this run."""
+    if environ.get("SKELLYCAM_HARDWARE_HOLD", "").strip():
+        raise Refused("SKELLYCAM_HARDWARE_HOLD is set, and this run cannot leave a camera out. Unset it")
+
+
+def find_camera(system_now, main_name: str, say, sleep=time.sleep, seconds: float = 120.0) -> bool | None:
+    """Tell which AR0234 a person unplugs: True when it is the camera under test, None when nobody does it in time.
+    `system_now()` gives the system of each look. It reads sysfs and opens no node."""
+    def look():
+        system = system_now()
+        return {port: name_of(camera) for camera in detect.scan(system, probe=False).cameras
+                for port, usb_id in [port_and_id(camera)] if MODELS.get(usb_id) == "AR0234"}
+    before = look()
+    say(f"The AR0234 cameras: {'; '.join(f'{name} at {port}' for port, name in sorted(before.items())) or 'none'}. "
+        "Unplug one of them now.")
+    for _ in range(round(seconds / 0.5)):
+        sleep(0.5)
+        now = look()
+        for port in sorted(before.keys() - now.keys()):
+            found = main_name.lower() in before[port].lower()
+            say(f"The {before[port]} at {port} is unplugged. It {'IS' if found else 'is NOT'} the camera under test.")
+            return found
+        before = now
+    say("No AR0234 was unplugged.")
+    return None
 
 
 def boot_time() -> int | None:
@@ -416,12 +471,12 @@ def within_limits(configs) -> None:
 
 class CorruptRun(HubRun):
     """One step. Each camera setting starts `rounds` times, and streams for `images` images in all. A start that a camera
-    fails (for example a false "too fast") is a result, and one more start replaces it."""
+    fails (for example a false "too fast") is a result, and one more start replaces it. The summary does not compare it."""
     SAMPLE_S, MORE_STARTS = 0.1, 1
 
     def __init__(self, app, system, cameras, files, part, *, buffers, images=IMAGES, rounds=ROUNDS, **options):
         super().__init__(app, system, cameras, files, part, rounds=rounds, look_s=1.0, **options)
-        self.buffers, self.images, self.start, self.streamed = buffers, images, 0, []
+        self.buffers, self.images, self.start, self.streamed, self.reasons = buffers, images, 0, [], set()
         self.factory, self.utc = app.manager.source_factory, _utc()
 
     def _steps(self):
@@ -433,15 +488,19 @@ class CorruptRun(HubRun):
         except KeyboardInterrupt:
             # Ctrl-C or SIGTERM: a normal close that checks the controls. A second Ctrl-C must not cut it
             old = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            self.watch = Watch(self.app, self.system, self.cameras)  # `super().run()` stopped its own
             try:
                 self._close()
             finally:
+                self.watch.stop()
                 signal.signal(signal.SIGINT, old)
             raise EndedByPerson("a person ended the step") from None
         ended = {(line["start"], line["camera"]) for line in lines_of(self.buffers)
                  if line["run"] == self.utc and line.get("final")}
         lost = {(start, label) for start in self.streamed for label in self.by_label} - ended
-        if lost or not self.streamed:
+        if not self.streamed:
+            self.problems.append(f"step {self.part}: {NO_START}: {'; '.join(sorted(self.reasons))}")
+        elif lost:
             self.problems.append(f"step {self.part}: {NO_RECORD}")
 
     def _arm(self, part, number, fps=RATE):
@@ -455,12 +514,14 @@ class CorruptRun(HubRun):
             labels = {camera.camera_id: camera.label for camera in self.cameras}
             tag = dict(part=part, run=self.utc, start=self.start, fps=fps)
             self.app.manager.source_factory = partial(recorded_source, self.factory, self.buffers, labels, tag)
-            facts = self._request(f"{fps:g} fps", list(self.by_label), start=self.start, fps=fps)
-            down = [label for label in facts if self._state(label) not in ("ready", "too_slow")]
+            facts = self._request(f"{fps:g} fps", list(self.by_label), run=self.utc, start=self.start, fps=fps)
+            down = {label: f"{label} is {self._state(label)}: {fact['code']} ({fact['reason']})"
+                    for label, fact in facts.items() if self._state(label) not in ("ready", "too_slow")}
             if not down:
                 self.streamed.append(self.start)
                 self._stream(fps)
                 return
+            self.reasons |= set(down.values())
             self.problems.append(f"step {part} start {self.start}: no images, because {', '.join(down)} did not run")
 
     def _part_e(self, part, number):
@@ -477,7 +538,7 @@ class CorruptRun(HubRun):
     def _stream(self, fps) -> None:
         """Let the cameras run, and note each change of the warning. A look at a status sends nothing to a camera."""
         seconds = self.images / self.rounds / fps
-        began, warned, changes = time.monotonic(), dict.fromkeys(self.by_label, False), []
+        began, warned, changes, all_ran = time.monotonic(), dict.fromkeys(self.by_label, False), [], True
         while (now := time.monotonic() - began) < seconds:
             for label in self.by_label:
                 on = any(item["kind"] == "corrupt_images"
@@ -486,10 +547,11 @@ class CorruptRun(HubRun):
                     warned[label] = on
                     changes.append([round(now, 1), label, "on" if on else "off"])
             if any(self._state(label) not in ("ready", "too_slow") for label in self.by_label):
+                all_ran = False
                 break
             time.sleep(min(self.SAMPLE_S, max(seconds - now, 0)))
-        self.files.record(part=self.part, round=self.round, kind="look", start=self.start, fps=fps,
-                          seconds=round(time.monotonic() - began, 1), warning_changes=changes,
+        self.files.record(part=self.part, round=self.round, kind="look", run=self.utc, start=self.start, fps=fps,
+                          all_ran=all_ran, seconds=round(time.monotonic() - began, 1), warning_changes=changes,
                           counters=self._counters(sorted(self.used)))
         self._check(sorted(self.used))
 
@@ -522,8 +584,12 @@ NOT_IN_THIS_RUN = {"D": "a larger image at 30 fps", "G": "another cable between 
                    "H": "another socket of the hub", "I": "the hub in another port of the laptop",
                    "K": "the other AR0234 with the same cable", "L": "another USB 3 hub"}
 LEAST_CORRUPT = 10  # fewer corrupt images in all the A steps: no comparison
+LEAST_A = 3  # with fewer A steps, their spread is not known
 FACTOR = 1.5
+# the 97.5 % point of the t distribution for the number of A steps less 1
+T_975 = {2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447}
 MOST_OF = ("most_buffers_of_an_image", "longest_open_run", "longest_ms_with_no_mark")
+CLEAR = ("more", "same", "less", "near 0")
 
 
 def merged(counts: list[dict]) -> dict:
@@ -539,26 +605,43 @@ def merged(counts: list[dict]) -> dict:
     return total
 
 
-def compare(base: tuple, other: tuple, spread: float) -> str:
-    """How the share of `other` stands to that of `base`; each is (corrupt images, exposure). `spread`: how much more the
-    A steps differ than chance gives (1 or more)."""
-    (k0, n0), (k1, n1) = base, other
+def spread_of(base: list[tuple]) -> float | None:
+    """How much more the A steps differ than chance gives: 1 for chance, never less. None: too few steps to know it. The
+    corrupt images come in groups, and the share of a start and of a step can change: all of it is in this number."""
+    corrupt, exposure = map(sum, zip(*base)) if base else (0, 0)
+    if len(base) < LEAST_A or not corrupt:
+        return None
+    expected = [corrupt * part / exposure for _, part in base]
+    return max(1.0, sum((count - want) ** 2 / want for (count, _), want in zip(base, expected)) / (len(base) - 1))
+
+
+def compare(base: list[tuple], other: list[tuple]) -> str:
+    """How the share of the steps of an arm stands to that of the A steps. Each step is (corrupt images, exposure), and the
+    exposure is the images or the bytes. The answer comes from the 95 % interval of the ratio, widened by `spread_of`:
+    "same" when a factor of 1.5 is outside it on both sides, "more" or "less" when 1 is outside it, else "unclear".
+    "near 0": at most a tenth of the share of A, and less than half of it at the 97.5 % limit of the count (3.7 for none)."""
+    (k0, n0), (k1, n1) = (map(sum, zip(*steps)) if steps else (0, 0) for steps in (base, other))
     if not n0 or not n1 or k0 < LEAST_CORRUPT:
         return "no comparison"
-    ratio = (k1 / n1) / (k0 / n0)
-    z = math.log(((k1 + 0.5) / n1) / ((k0 + 0.5) / n0)) / math.sqrt(spread * (1 / (k0 + 0.5) + 1 / (k1 + 0.5)))
-    if ratio <= 0.1 and z < -1.96:
+    spread = spread_of(base)
+    if spread is None:
+        return "unclear"
+    if k1 / n1 <= 0.1 * k0 / n0 and (k1 + 2 * math.sqrt(k1 * spread) + 3.7 * spread) / n1 < 0.5 * k0 / n0:
         return "near 0"
-    if ratio >= FACTOR:
-        return "more" if z > 1.96 else "unclear"
-    if ratio <= 1 / FACTOR:
-        return "less" if z < -1.96 else "unclear"
-    return "same"
+    middle = math.log(((k1 + 0.5) / n1) / ((k0 + 0.5) / n0))
+    half = T_975[min(len(base) - 1, max(T_975))] * math.sqrt(spread * (1 / (k0 + 0.5) + 1 / (k1 + 0.5)))
+    if -math.log(FACTOR) < middle - half and middle + half < math.log(FACTOR):
+        return "same"
+    if middle + half < 0:
+        return "less"
+    return "more" if middle - half > 0 else "unclear"
 
 
 def summarize(results: Path) -> dict:
     """The results of a session. It reads the counts in the lines of the buffers, so a step that a freeze cut counts too."""
     entries, opens = lines_of(results), {}
+    whole = {(entry["part"], entry["run"], entry["start"]) for entry in entries
+             if entry.get("kind") == "look" and entry["all_ran"]}  # in each other start, a camera was down, or it was cut
     for step in STEPS:
         for line in lines_of(paths_of_step(results, step)[1]):
             if line["kind"] == "counts":  # the counts since the open: the last line of an open is right
@@ -568,63 +651,67 @@ def summarize(results: Path) -> dict:
         starts = [entry for entry in entries if entry.get("kind") == "request" and entry["part"] == step]
         looks = [entry for entry in entries if entry.get("kind") == "look" and entry["part"] == step]
         for fps, camera in sorted({(line["fps"], line["camera"]) for key, line in opens.items() if key[0] == step}):
-            total = merged([line for line in opens.values()
-                            if (line["part"], line["fps"], line["camera"]) == (step, fps, camera)])
+            counted = [line for key, line in sorted(opens.items(), key=lambda item: item[0]) if key[:3] in whole
+                       and (line["part"], line["fps"], line["camera"]) == (step, fps, camera)]
+            total = merged(counted)
             facts = [start["cameras"][camera] for start in starts if start["fps"] == fps and camera in start["cameras"]]
             changes = [change for look in looks if look["fps"] == fps for change in look["warning_changes"]
                        if change[1] == camera]
             rows.append(dict(step=step, camera=camera, fps=fps, **total, starts=len(facts),
+                             per_start=[round(1000 * line["corrupt"] / line["images"], 1) for line in counted if line["images"]],
                              too_fast=sum(fact["code"] == "rate-high" for fact in facts),
                              reserved_mbit_s=next((fact["usb_alt_mbit_s"] for fact in facts if fact["usb_alt_mbit_s"]), None),
                              warning_on=sum(change[2] == "on" for change in changes),
                              warning_off=sum(change[2] == "off" for change in changes)))
             if camera == MAIN and total["images"]:
                 main[step, fps] = total
-    base = [total for (step, _), total in main.items() if arm_of(step) == "A"]
-    corrupt, images, sent = (sum(total[key] for total in base) for key in ("corrupt", "images", "bytes"))
-    spread = 1.0
-    if len(base) > 1 and corrupt:
-        expected = [corrupt * total["images"] / images for total in base]
-        chance = sum((total["corrupt"] - want) ** 2 / want for total, want in zip(base, expected))
-        spread = max(1.0, chance / (len(base) - 1))
-    against = {}
-    for (step, fps), total in main.items():
-        arm = arm_of(step)
-        if arm in "BCFJ":
-            against[arm] = compare((corrupt, images), (total["corrupt"], total["images"]), spread)
-        elif arm == "E":
-            against[f"E at {fps:g} fps"] = compare((corrupt, sent), (total["corrupt"], total["bytes"]), spread)
-    missing = {arm: text for arm, text in ARMS.items() if not any(arm_of(step) == arm for step, _ in main)}
-    return dict(rows=rows, against=against, spread=round(spread, 2), missing=missing | NOT_IN_THIS_RUN,
-                a_per_1000=[total["per_1000"] for total in base], **predictions(against, bool(base)))
+    def steps_of(arm, exposure, rate=None):
+        return [(total["corrupt"], total[exposure]) for (step, fps), total in main.items()
+                if arm_of(step) == arm and rate in (None, fps)]
+    base = steps_of("A", "images")
+    against = {arm: compare(base, steps_of(arm, "images")) for arm in "BCFJ" if steps_of(arm, "images")}
+    against |= {f"E at {fps:g} fps": compare(steps_of("A", "bytes"), steps_of("E", "bytes", fps))
+                for step, fps in main if arm_of(step) == "E"}
+    missing = {arm: text for arm, text in ARMS.items() if not steps_of(arm, "images")}
+    return dict(rows=rows, against=against, spread=spread_of(base), missing=missing | NOT_IN_THIS_RUN,
+                a_per_1000=[round(1000 * corrupt / images, 2) for corrupt, images in base], **predictions(against, bool(base)))
 
 
 def predictions(against: dict, has_a: bool) -> dict:
-    """What the arms say about the two predictions: "fits", "does not fit" or "open"."""
-    rates = [answer for name, answer in against.items() if name.startswith("E ")]
-    more = [arm for arm in "BC" if against.get(arm) == "more"]
-    both_same = against.get("B") == against.get("C") == "same"
-    overload = cable = "open"
-    if more:
-        cable = "does not fit"
-        if against.get("F") == "same" and against.get("J") == "near 0":
-            overload = "fits"
-        elif against.get("F") in ("more", "less", "near 0") or against.get("J") in ("same", "more"):
-            overload = "does not fit"
-    elif both_same:
+    """What the arms say about the two predictions: "fits", "does not fit" or "not decided". An arm that is missing or not
+    clear never speaks against a prediction. When more load and another cable both change the share, nothing is decided: a
+    change in F alone does not deny overload."""
+    rates = {name: answer for name, answer in against.items() if name.startswith("E ")}
+    b, c, f, j = (against.get(arm) if against.get(arm) in CLEAR else None for arm in "BCFJ")
+    more, changed = "more" in (b, c), f in ("more", "less", "near 0")
+    overload = cable = "not decided"
+    if (b and c and not more) or j in ("same", "more"):
         overload = "does not fit"
-        if "more" not in rates and against.get("J") not in ("same", "more"):
-            cable = "fits" if against.get("F") in ("more", "less", "near 0") else "open"
+    elif more and b and c and f == "same" and j == "near 0":
+        overload = "fits"
+    if (more and not changed) or "more" in rates.values():
+        cable = "does not fit"
+    elif b == c == "same" and changed and j == "near 0" and all(answer in CLEAR for answer in rates.values()):
+        cable = "fits"
     text = {("fits", "does not fit"): "The overload prediction fits.",
             ("does not fit", "fits"): "The prediction for a cable, a plug or the signal fits."}.get(
         (overload, cable), "No prediction fits fully.")
+    if "not decided" in (overload, cable):
+        text = "The session does not decide between the predictions." if overload == cable else text
+    if more:
+        text += f" More load gives more corrupt images ({' and '.join(arm for arm in 'BC' if against.get(arm) == 'more')} against A)."
+    if more and changed:
+        text += " Another cable changes the share too."
     if not has_a:
         text = "There is no step A, so nothing can be compared."
-    if against.get("F") == "same" and both_same:
+    unclear = [name for name, answer in against.items() if answer not in CLEAR]
+    if unclear:
+        text += f" Not clear: {', '.join(unclear)}. Not clear does not mean that there is no difference."
+    if f == "same" and b == c == "same":
         text += " Another cable changed nothing: the arms G, H, I and K are needed to tell more."
-    if against.get("J") in ("same", "more"):
+    if j in ("same", "more"):
         text += " The camera has corrupt images with no hub too."
-    if more and "more" not in rates and rates:
+    if more and rates and all(answer in ("same", "less", "near 0") for answer in rates.values()):
         text += " The rates of E show no more corrupt images for each GB, and overload predicts more."
     return dict(overload=overload, cable_plug_or_signal=cable, text=text)
 
@@ -634,9 +721,10 @@ def markdown(found: dict) -> str:
         return ["| " + " | ".join(head) + " |", "|" + "---|" * len(head),
                 *("| " + " | ".join("-" if cell is None else str(cell) for cell in row) + " |" for row in rows), ""]
     rows, out = found["rows"], ["## The corrupt images", ""]
-    out += table(("Step", "Camera", "fps", "Images", "Corrupt", "for 1000 images", "for each GB", "Split", "Cut",
+    out += table(("Step", "Camera", "fps", "Images", "Corrupt", "for 1000 images", "in each start", "for each GB", "Split", "Cut",
                   "Only the flag", "Sent Mbit/s", "Reserved Mbit/s"),
-                 [(row["step"], row["camera"], f"{row['fps']:g}", row["images"], row["corrupt"], row["per_1000"], row["per_gb"],
+                 [(row["step"], row["camera"], f"{row['fps']:g}", row["images"], row["corrupt"], row["per_1000"],
+                   ", ".join(map(str, row["per_start"])), row["per_gb"],
                    row["split"], row["cut"], row["flag_only"], row["sent_mbit_s"], row["reserved_mbit_s"]) for row in rows])
     out += ["## The count of the images", ""]
     out += table(("Step", "Camera", "fps", "Numbers too many", "Images with no number", "Starts", "False \"too fast\"",
@@ -652,8 +740,11 @@ def markdown(found: dict) -> str:
                      ("B", "more", "same"), ("C", "more", "same"), ("F", "same", "more or less"), ("J", "near 0", "near 0"))]
                  + [(name, answer, "more for each GB", "same for each GB")
                     for name, answer in found["against"].items() if name.startswith("E ")])
-    out += [f"The A steps: {', '.join(map(str, found['a_per_1000'])) or 'none'} corrupt for 1000 images; they differ "
-            f"{found['spread']} times as much as chance gives (1 is chance).", "",
+    spread = (f"Spread not known: it needs {LEAST_A} steps A or more" if found["spread"] is None else
+              f"They differ {found['spread']:.1f} times as much as independent images would (1 is chance)")
+    out += [f"The A steps: {', '.join(map(str, found['a_per_1000'])) or 'none'} corrupt for 1000 images. {spread}.", "",
+            f'"Same" means that a factor of {FACTOR} is excluded. "Unclear" means that the session cannot tell. Only starts in '
+            "which each camera of the step ran are counted.", "",
             f"Overload: {found['overload']}. Cable, plug or signal: {found['cable_plug_or_signal']}. {found['text']}", "",
             f"Missing arms: {'; '.join(f'{arm} ({text})' for arm, text in found['missing'].items())}.", "",
             "This summary does not say which part is broken. The bits of the buffers alone are no proof."]
@@ -661,4 +752,10 @@ def markdown(found: dict) -> str:
 
 
 if __name__ == "__main__":
-    print(markdown(summarize(Path(sys.argv[1]))))
+    if sys.argv[1] == "--find":
+        from skellycam.core.camera.capture.v4l2.device import V4L2System
+
+        logging.disable(logging.WARNING)  # each look would warn about the equal serial numbers
+        find_camera(V4L2System, sys.argv[2], print)
+    else:
+        print(markdown(summarize(Path(sys.argv[1]))))

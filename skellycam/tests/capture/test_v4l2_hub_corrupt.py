@@ -9,27 +9,30 @@ runs one step, and no camera streams between two steps:
     SKELLYCAM_HARDWARE=1 SKELLYCAM_HUB_MAIN=<name> SKELLYCAM_HARDWARE_RESULTS=<file>.jsonl uv run pytest -s \
         "skellycam/tests/capture/test_v4l2_hub_corrupt.py::test_t_unx_160_the_corrupt_run[01-A]"
 
-`SKELLYCAM_HUB_MAIN` is a part of the name of the AR0234 under test that the other AR0234 does not have. Use one results
-file, on a disk and outside each git repository, for all steps.
+`SKELLYCAM_HUB_MAIN` is a part of the name of the AR0234 under test: `DCXIN`. The other AR0234 has the name `DECXIN Camera`, so
+look at the letters with care. To find the camera, run this command and unplug one AR0234. It opens no camera:
+
+    uv run python -m skellycam.tests.capture.hub_corrupt_run --find DCXIN
+
+Use one results file, on a disk and outside each git repository, for all steps. `SKELLYCAM_HARDWARE_HOLD` must not be set.
 
 | Step | What a person does before it | What runs |
 |---|---|---|
-| 01-A | Take the Razer Kiyo Pro and one OV9281 out of the hub. Put the two AR0234 into the hub | The AR0234 under test |
-| 02-B | Nothing | The same camera, the OV9281 and the C922 |
-| 03-A | Nothing | As 01-A |
-| 04-C | Nothing | The two AR0234 |
-| 05-A | Nothing | As 01-A |
-| 06-F | Change the cable between the hub and the camera under test. Use the same socket | As 01-A |
-| 07-A | Put the first cable back, in the same socket | As 01-A |
-| 08-J | Unplug the hub from the laptop. Put the camera under test, with its first cable, into that port of the laptop | The camera with no hub |
-| 09-A | Put the hub back into that port, and the camera back into its socket of the hub | As 01-A |
-| 10-E | Nothing | The camera alone at each rate above 30 fps that it lists at 1280x720, up to 120 fps |
+| 01-A | Take the Razer Kiyo Pro and one OV9281 out of the hub. Put the two AR0234 into the hub, each with a USB 3 cable | The AR0234 under test |
+| 02-B, 06-B | Nothing | The same camera, the OV9281 and the C922 |
+| 04-C, 08-C | Nothing | The two AR0234 |
+| 03-A, 05-A, 07-A, 09-A | Nothing | As 01-A |
+| 10-F | Put another USB 3 cable between the hub and the camera under test. Use the same socket | As 01-A |
+| 11-A | Put the first cable back, in the same socket | As 01-A |
+| 12-J | Unplug the hub from the laptop. Put the camera under test, with its first cable, into that port of the laptop | The camera with no hub |
+| 13-A | Put the hub back into that port, and the camera back into its socket of the hub | As 01-A |
+| 14-E | Nothing | The camera alone at each rate above 30 fps that it lists at 1280x720, up to 120 fps |
 
-Do not move the camera under test and do not change the light in the whole session: both change the size of the images. When
-the cable of the camera cannot be changed, leave 06-F out; the summary then names it as missing.
+Do not move the camera under test and do not change the light in the whole session: both change the size of the images.
 
-A step takes about 2.5 minutes, and 10-E about 3.5 minutes. Before it opens a camera, a step reads the USB ports, and it
-stops with a text when a camera is not in its place.
+A step takes about 3 minutes, and 14-E about 5 minutes. For a session that is 12 minutes shorter, leave out 06-B to 09-A: it
+decides less often (ADR-V9AG item 2). Before it opens a camera, a step reads the USB ports, and it stops with a text when a
+camera is not in its place. With a cable that has no USB 3, 10-F stops and says so: take another cable and start it again.
 
 Each step has its log (`<results>.<step>.log`) and the lines of its buffers (`<results>.<step>.buffers.jsonl`). This prints
 the summary:
@@ -41,7 +44,9 @@ how a person clears the stop. Then start the same step again, or the next one.
 """
 
 import json
+import math
 import os
+import random
 import signal
 import sys
 import threading
@@ -75,6 +80,7 @@ ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="the hub test runs
 def test_t_unx_160_the_corrupt_run(monkeypatch, request, step):
     try:
         refuse_the_kiyo_pro(os.environ.get(KIYO_PRO_SETTING, ""))
+        hub_corrupt_run.refuse_held(os.environ)
         hub_run.one_part(request.session.items)
         results = hub_run.files_of_the_run(os.environ).results
         files = Files(results, hub_corrupt_run.paths_of_step(results, step)[0], TEST)
@@ -98,7 +104,8 @@ def run_on_the_cameras(monkeypatch, files, step):
     monkeypatch.setenv("SKELLYCAM_LINUX_CAPTURE", "v4l2")
     app = HardwareApp(monkeypatch)
     guard(monkeypatch, app, system, found.allowed)
-    print(f"\n{step} runs: {hub_corrupt_run.ARMS[step[-1]]}. Do not move a plug now.")
+    print(f"\n{step} runs: {hub_corrupt_run.ARMS[step[-1]]}. The camera under test, {facts['name']}, is at {facts['port']}. "
+          "Do not move a plug now.")
     try:
         problems = hub_corrupt_run.run_step(app, system, found, facts, files, step)
     except BaseException as error:  # the conftest then skips each later hardware test of this pytest call
@@ -106,7 +113,8 @@ def run_on_the_cameras(monkeypatch, files, step):
         raise
     print(hub_corrupt_run.markdown(hub_corrupt_run.summarize(files.results)))
     print(f"\n{step} is done. Problems: {'; '.join(problems) or 'none'}. The log: {files.log_path}")
-    assert not any(hub_corrupt_run.NO_RECORD in problem for problem in problems), problems
+    assert not any(text in problem for problem in problems
+                   for text in (hub_corrupt_run.NO_RECORD, hub_corrupt_run.NO_START)), problems
 
 
 # ----- the fake -----
@@ -120,12 +128,14 @@ TIME_S = 1_790_000_000
 class CorruptHub(FakeHub):
     """`FakeHub` with `devnum`, and with the rates 30, 60 and 120 fps of the AR0234."""
 
-    def __init__(self, ports=None, devnum=7):
+    def __init__(self, ports=None, devnum=7, calls=True):
         super().__init__(budget=9000, ports=ports or HUB_PORTS)
         for camera in self.cameras:
             self.files[f"{USB_ROOT}/{camera.port}/devnum"] = str(devnum)
             if camera.product == "2d50":
                 camera.formats = [(MJPG, [(WIDTH, HEIGHT, [(1, 30), (1, 60), (1, 120), (1, 200)]), (640, 480, [(1, 30)])])]
+        if not calls:
+            self.calls.clear()
 
 
 def meta_of(buffer, error=False, own=False):
@@ -243,7 +253,7 @@ def dry_step(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="th
                 on_run(run)
         problems = hub_corrupt_run.run_step(app, factory.hub, found, facts, files, step, on_run=started,
                                             kernel=lambda since: [],
-                                            **{**dict(images=90, gap_s=0.0, limit_s=20.0, free_s=0.5), **options})
+                                            **{**dict(images=90, rounds=2, gap_s=0.0, limit_s=20.0, free_s=0.5), **options})
     return problems, read(results), factory
 
 
@@ -266,6 +276,61 @@ def refused(tmp_path, step, hub, **options):
     return str(reason.value)
 
 
+def test_t_unx_161_a_usb_2_cable_is_named_and_the_step_starts_again(tmp_path):
+    """The camera then moves to the USB 2 half of the hub, so its port changes too: the cable is the reason to name."""
+    ran(tmp_path, "09-A", place(tmp_path, "09-A", CorruptHub())[1])
+    slow = {**{port: model for port, model in HUB_PORTS.items() if port != "4-1.3"}, "3-1.3": DCXIN}
+    for _ in range(2):  # two bad cables, one after the other
+        text = refused(tmp_path, "10-F", CorruptHub(slow, devnum=8, calls=False))
+        assert "this cable runs at USB 2 speed: use a USB 3 cable" in text and "at 3-1.3" in text, text
+    assert "was not unplugged" in refused(tmp_path, "10-F", CorruptHub(calls=False))  # the old cable is back
+    assert place(tmp_path, "10-F", CorruptHub(devnum=9))[1]["replugged"] is True
+    assert "use a USB 3 cable" in refused(tmp_path, "12-J", CorruptHub({"3-1": DCXIN}, devnum=9, calls=False))
+
+
+def test_t_unx_161_a_refusal_names_the_two_ar0234(tmp_path):
+    ran(tmp_path, "09-A", place(tmp_path, "09-A", CorruptHub())[1])
+    text = refused(tmp_path, "10-F", CorruptHub(calls=False))
+    assert 'AR0234 "DCXIN Camera" at 4-1.3' in text and 'AR0234 "DECXIN Camera" at 4-1.4' in text, text
+    assert "the other AR0234 was moved" not in text
+    hub = CorruptHub(calls=False)
+    hub.files[f"{USB_ROOT}/4-1.4/devnum"] = "8"  # its cable was changed in place of the cable of the test camera
+    assert "the other AR0234 was moved" in refused(tmp_path, "10-F", hub)
+    # a new plug of the hub changes the other AR0234 too: that is no mistake
+    ports = {**{port: model for port, model in HUB_PORTS.items() if port != "4-1.3"}, "4-1.2": DCXIN}
+    text = refused(tmp_path, "13-A", CorruptHub(ports, devnum=9, calls=False))
+    assert "in the socket of the hub that it had (4-1.3)" in text and "was moved" not in text, text
+    text = refused(tmp_path, "12-J", CorruptHub({"4-2": DCXIN}, devnum=9, calls=False))
+    assert "must be straight in the port 4-1" in text and "was moved" not in text, text
+    wrong = CorruptHub({"4-1": AR0234, "4-2": DCXIN}, devnum=9, calls=False)
+    text = refused(tmp_path, "12-J", wrong)
+    assert "must be straight in the port 4-1" in text and "the other AR0234 was moved" in text, text
+
+
+def test_t_unx_161_the_find_command_names_the_camera_and_opens_none():
+    for port, answer in (("4-1.3", True), ("4-1.4", False)):
+        hub, said = CorruptHub(calls=False), []
+        left = CorruptHub({at: model for at, model in HUB_PORTS.items() if at != port}, calls=False)
+        now = [hub, hub, left]
+        assert hub_corrupt_run.find_camera(lambda: now.pop(0) if len(now) > 1 else left, "DCXIN", said.append,
+                                           sleep=lambda seconds: None) is answer
+        assert not hub.calls and not left.calls, "the search opened a node"
+        assert f"at {port} is unplugged" in said[-1] and ("IS the camera under test" in said[-1]) is answer, said
+        assert ("is NOT the camera under test" in said[-1]) is not answer, said
+    assert hub_corrupt_run.find_camera(lambda: hub, "DCXIN", said.append, sleep=lambda seconds: None, seconds=1.0) is None
+
+
+@ON_LINUX
+def test_t_unx_161_a_held_camera_setting_refuses_the_step(monkeypatch, tmp_path):
+    monkeypatch.setattr("skellycam.core.camera.capture.v4l2.device.V4L2System", lambda: pytest.fail("went on"))
+    monkeypatch.setenv("SKELLYCAM_HARDWARE_RESULTS", str(tmp_path / "r.jsonl"))
+    monkeypatch.setattr(hub_run, "files_of_the_run", lambda environ: Files(tmp_path / "r.jsonl"))
+    monkeypatch.setenv("SKELLYCAM_HARDWARE_HOLD", "c922")
+    request = SimpleNamespace(session=SimpleNamespace(items=[]))
+    with pytest.raises(pytest.fail.Exception, match="SKELLYCAM_HARDWARE_HOLD is set"):
+        test_t_unx_160_the_corrupt_run(monkeypatch, request, "01-A")
+
+
 def ran(tmp_path, step, facts):
     Files(tmp_path / "r.jsonl", test=TEST).record(part=step, kind="place", **facts)
 
@@ -282,11 +347,11 @@ def test_t_unx_161_the_cameras_of_each_step(tmp_path):
     assert cameras("01-A", hub) == alone
     assert cameras("02-B", hub) == {**alone, OV: "3-1.1", C9: "3-1.2"}
     assert cameras("04-C", hub) == {**alone, SECOND: "4-1.4"}
-    assert cameras("06-F", CorruptHub(devnum=8)) == alone
-    assert cameras("07-A", CorruptHub(devnum=9)) == alone
-    assert cameras("08-J", CorruptHub(STRAIGHT, devnum=10)) == {MAIN: "4-1"}
-    assert cameras("09-A", CorruptHub(devnum=11)) == alone
-    assert cameras("10-E", CorruptHub(devnum=11)) == alone
+    assert cameras("10-F", CorruptHub(devnum=8)) == alone
+    assert cameras("11-A", CorruptHub(devnum=9)) == alone
+    assert cameras("12-J", CorruptHub(STRAIGHT, devnum=10)) == {MAIN: "4-1"}
+    assert cameras("13-A", CorruptHub(devnum=11)) == alone
+    assert cameras("14-E", CorruptHub(devnum=11)) == alone
     assert not hub.calls, "the check of the places opened a node"
 
 
@@ -298,25 +363,25 @@ def test_t_unx_161_a_wrong_place_refuses_the_step(tmp_path):
         return hub
     assert "SKELLYCAM_HUB_MAIN is not set" in refused(tmp_path, "01-A", without(), main="")
     assert "2 are plugged in" in refused(tmp_path, "01-A", without(), main="xin")
-    assert "0 are plugged in. Found: OV9281 at 3-1.1" in refused(tmp_path, "01-A", without("4-1.3"))
+    assert "0 are plugged in. Found: OV9281 \"DECXIN CAMERA\" at 3-1.1" in refused(tmp_path, "01-A", without("4-1.3"))
     assert "is straight in the port 4-2 of the laptop" in refused(
         tmp_path, "01-A", without("4-1.3", add={"4-2": DCXIN}))
-    assert "runs at USB 2 speed" in refused(tmp_path, "01-A", without("4-1.3", add={"3-1.3": DCXIN}))
+    assert "use a USB 3 cable" in refused(tmp_path, "01-A", without("4-1.3", add={"3-1.3": DCXIN}))
     assert "it has C922" in refused(tmp_path, "02-B", without("3-1.1"))
     assert "it has OV9281 and OV9281" in refused(tmp_path, "02-B", without("3-1.2", add={"3-1.2": OV9281}))
     assert "it has none" in refused(tmp_path, "02-B", without("3-1.1", "3-1.2", add={"3-1.1": GENERIC}))
     assert "1 more USB 3 camera" in refused(tmp_path, "04-C", without("4-1.4", add={"4-1.4": KIYO}))
-    assert "run the step 01-A first" in refused(tmp_path, "08-J", CorruptHub(STRAIGHT))
+    assert "run the step 01-A first" in refused(tmp_path, "12-J", CorruptHub(STRAIGHT))
     assert "'11-Z' is no step" in refused(tmp_path, "11-Z", without())
     ran(tmp_path, "01-A", place(tmp_path, "01-A", without())[1])
     assert "in the socket of the hub that it had (4-1.3), and it is at 4-1.2" in refused(
         tmp_path, "03-A", without("4-1.3", add={"4-1.2": DCXIN}))
-    assert "must be straight in the port 4-1 of the laptop" in refused(tmp_path, "08-J", without())
-    assert "was not unplugged since the step 01-A" in refused(tmp_path, "06-F", without())
-    ran(tmp_path, "06-F", place(tmp_path, "06-F", without(devnum=8))[1])
-    assert place(tmp_path, "06-F", without(devnum=8))  # the same step again
-    assert "was not unplugged since the step 06-F" in refused(tmp_path, "07-A", without(devnum=8))
-    assert "replugged" not in place(tmp_path, "07-A", without(devnum=8), boot=TIME_S + 1)[1]  # `devnum` starts again
+    assert "must be straight in the port 4-1 of the laptop" in refused(tmp_path, "12-J", without())
+    assert "was not unplugged since the step 01-A" in refused(tmp_path, "10-F", without())
+    ran(tmp_path, "10-F", place(tmp_path, "10-F", without(devnum=8))[1])
+    assert place(tmp_path, "10-F", without(devnum=8))  # the same step again
+    assert "was not unplugged since the step 10-F" in refused(tmp_path, "11-A", without(devnum=8))
+    assert "replugged" not in place(tmp_path, "11-A", without(devnum=8), boot=TIME_S + 1)[1]  # `devnum` starts again
 
 
 def test_t_unx_161_a_camera_in_use_refuses_the_step(tmp_path):
@@ -476,95 +541,177 @@ def test_t_unx_163_a_disk_that_is_slow_does_not_stop_the_capture(monkeypatch, tm
 
 # ----- T-UNX-164: the summary -----
 
+def steps(share, images=3900, count=7):
+    return [(round(share * images), images)] * count
+
+
 def test_t_unx_164_compare():
     compare = hub_corrupt_run.compare
-    assert compare((80, 3900), (125, 3900), 1.0) == "more"  # a factor of 1.56 at the least share that was seen
-    assert compare((80, 3900), (125, 3900), 4.0) == "unclear"  # the A steps differ much
-    assert compare((125, 3900), (80, 3900), 1.0) == "less"
-    assert compare((200, 3900), (220, 3900), 1.0) == "same"
-    assert compare((200, 3900), (0, 3900), 1.0) == "near 0"
-    assert compare((9, 3900), (90, 3900), 1.0) == "no comparison"
-    assert compare((200, 3900), (0, 0), 1.0) == "no comparison"
+    a = steps(0.05)
+    assert compare(a, steps(0.05, count=2)) == "same" and compare(a, steps(0.0, count=1)) == "near 0"
+    assert compare(a, steps(0.075, count=1)) == "more" and compare(a, steps(0.03, count=1)) == "less"
+    # near 1 but with few images: a factor of 1.5 is still possible
+    assert compare(steps(0.021), [(9, 390)]) == "unclear" and compare(steps(0.021), [(100, 3900)]) == "unclear"
+    # the A steps differ much, so a step that differs as much says nothing
+    wild = [(images, 3900) for images in (60, 120, 200, 320, 90, 250, 325)]
+    assert compare(wild, steps(0.075, count=1)) == "unclear" and compare(wild, steps(0.05, count=1)) == "unclear"
+    assert compare(a[:2], steps(0.5, count=1)) == "unclear"  # the spread is not known
+    assert compare([(1, 3900)] * 7, steps(0.05)) == "no comparison" and compare(a, []) == "no comparison"
 
 
-def test_t_unx_164_the_length_shows_a_factor_of_one_and_a_half():
-    """In 4 of 5 runs, at the least share of this camera (2.1 % of the images)."""
-    import random
+def corrupt_in(draw, share, images, burst, differ, starts=hub_corrupt_run.ROUNDS):
+    """The corrupt images of one step. They come in groups: the variance of a start is `burst` times its mean. The share
+    of each start differs by `differ` (a part of 1) too."""
+    total, more = 0, 2 / (1 + burst)
+    for _ in range(starts):
+        level = draw.gammavariate(1 / differ ** 2, differ ** 2) if differ else 1.0
+        left, chance = math.exp(-share * level * images / starts * more), draw.random()
+        while chance > left:  # a group
+            total += 1
+            while draw.random() > more:
+                total += 1
+            chance *= draw.random()
+    return total
 
-    draw, seen = random.Random(5), 0
-    for _ in range(300):
-        low, high = (sum(draw.random() < share for _ in range(hub_corrupt_run.IMAGES)) for share in (0.021, 0.0315))
-        ratio = (high / low)
-        z = hub_corrupt_run.math.log(ratio) / (1 / low + 1 / high) ** 0.5
-        seen += z > 1.96
-    assert seen >= 0.75 * 300, seen
+
+@pytest.mark.parametrize("share, burst, differ, sees, equal", [
+    (0.021, 1.8, 0.0, 0.83, 0.52), (0.05, 1.8, 0.0, 0.93, 0.90), (0.021, 1.0, 0.36, 0.62, 0.25), (0.05, 1.0, 0.36, 0.68, 0.40)])
+def test_t_unx_164_what_a_session_can_show(share, burst, differ, sees, equal):
+    """The chances of `compare` with the length of the session, with corrupt images that come in groups as in the hub test
+    (2, 6, 4, 10 and 4 in five starts of about 91 images). ADR-V9AG item 2 gives them. A true factor of 1.5 is nearly never
+    "same"."""
+    draw, images, count = random.Random(7), hub_corrupt_run.IMAGES, 400
+
+    def arm(factor, number):
+        return [(corrupt_in(draw, share * factor, images, burst, differ), images) for _ in range(number)]
+    a_steps, b_steps = (sum(step[-1] == name for step in STEPS) for name in "AB")
+    high = [hub_corrupt_run.compare(arm(1, a_steps), arm(1.5, b_steps)) for _ in range(count)]
+    alike = [hub_corrupt_run.compare(arm(1, a_steps), arm(1, b_steps)) for _ in range(count)]
+    assert high.count("same") <= 0.05 * count and high.count("less") == 0, high.count("same")
+    assert high.count("more") >= sees * count, high.count("more") / count
+    assert alike.count("same") >= equal * count and alike.count("more") <= 0.06 * count, alike.count("same") / count
+
+
+@pytest.mark.parametrize("share", [0.021, 0.05])
+@pytest.mark.parametrize("burst, differ", [(1.8, 0.0), (1.0, 0.36), (1.8, 0.25)])
+def test_t_unx_164_a_true_overload_is_not_denied(share, burst, differ):
+    """With a true factor of 1.5 in B and C, "does not fit" comes in at most 1 of 100 sessions."""
+    draw, images = random.Random(11), hub_corrupt_run.IMAGES
+
+    def verdict():
+        def arm(factor, name):
+            return [(corrupt_in(draw, share * factor, images, burst, differ), images) for step in STEPS if step[-1] == name]
+        base = arm(1, "A")
+        answers = {name: hub_corrupt_run.compare(base, arm(factor, name)) for name, factor in dict(B=1.5, C=1.5, F=1, J=0).items()}
+        return hub_corrupt_run.predictions(answers, True)["overload"]
+    found = [verdict() for _ in range(300)]
+    assert found.count("does not fit") <= 3, found.count("does not fit")
+
+
+GOOD = dict(B="more", C="more", F="same", J="near 0")
+CABLE = dict(B="same", C="same", F="less", J="near 0")
 
 
 @pytest.mark.parametrize("against, overload, cable", [
-    (dict(B="more", C="more", F="same", J="near 0"), "fits", "does not fit"),
-    (dict(B="same", C="more", F="same", J="near 0"), "fits", "does not fit"),
-    (dict(B="more", C="more", F="less", J="near 0"), "does not fit", "does not fit"),
-    (dict(B="more", C="more"), "open", "does not fit"),
-    (dict(B="same", C="same", F="less", J="near 0"), "does not fit", "fits"),
-    (dict(B="same", C="same", F="same", J="near 0"), "does not fit", "open"),
-    ({"B": "same", "C": "same", "F": "less", "E at 120 fps": "more"}, "does not fit", "open"),
-    (dict(B="same", C="unclear", F="less"), "open", "open"),
-    (dict(B="no comparison", C="no comparison"), "open", "open")])
+    (GOOD, "fits", "does not fit"), ({**GOOD, "B": "same"}, "fits", "does not fit"),
+    ({**GOOD, "F": "less"}, "not decided", "not decided"),
+    ({**GOOD, "F": "unclear"}, "not decided", "does not fit"),
+    ({**GOOD, "B": "unclear"}, "not decided", "does not fit"), ({**CABLE, "B": "less"}, "does not fit", "not decided"),
+    ({**GOOD, "J": "more"}, "does not fit", "does not fit"),
+    (dict(B="more", C="more"), "not decided", "does not fit"),
+    (CABLE, "does not fit", "fits"), ({**CABLE, "F": "same"}, "does not fit", "not decided"),
+    ({**CABLE, "F": "unclear"}, "does not fit", "not decided"),
+    ({**CABLE, "B": "unclear"}, "not decided", "not decided"),
+    ({**CABLE, "E at 120 fps": "more"}, "does not fit", "does not fit"),
+    ({**CABLE, "E at 120 fps": "unclear"}, "does not fit", "not decided"),
+    (dict(B="unclear", C="unclear", F="unclear", J="near 0"), "not decided", "not decided"),
+    (dict(B="no comparison", C="no comparison"), "not decided", "not decided")])
 def test_t_unx_164_the_prediction_that_fits(against, overload, cable):
     found = hub_corrupt_run.predictions(against, True)
     assert (found["overload"], found["cable_plug_or_signal"]) == (overload, cable)
     assert "broken" not in found["text"] and "no step A" in hub_corrupt_run.predictions(against, False)["text"]
+    assert ("More load gives more corrupt images" in found["text"]) is ("more" in (against["B"], against["C"]))
+    unclear = [arm for arm, answer in against.items() if answer == "unclear"]
+    assert all(arm in found["text"] for arm in unclear), found["text"]
 
 
-def session(results, shares, images=3900):
-    """The files of a session: step -> the corrupt images of the camera under test."""
-    for step, corrupt in shares.items():
-        fps = 60.0 if step == "10-E" else 30.0
-        Files(results, test=TEST).record(part=step, kind="request", fps=fps, cameras={MAIN: dict(code=None, usb_alt_mbit_s=655.4)})
-        counts = dict(ImageCounts().counts, images=images, corrupt=corrupt, cut=corrupt, buffers=images, bytes=images * 120_000)
-        line = dict(counts, kind="counts", part=step, run="x", start=1, fps=fps, camera=MAIN, numbers_too_many=0,
-                    images_with_no_number=0, images_with_a_pts=images, seconds=images / fps, most_buffers_of_an_image=1,
-                    longest_open_run=0, longest_ms_with_no_mark=0.0)
-        path = hub_corrupt_run.paths_of_step(results, step)[1]
-        for number in (1, images):  # the last line of an open is right
-            Files(path, test=TEST).record(**{**line, "images": number})
+def session(results, shares, images=3900, down=()):
+    """The files of a session: step -> the corrupt images of each start of the camera under test. `down`: the (step, start)
+    in which a camera did not run."""
+    for step, starts in shares.items():
+        fps = 60.0 if step == "14-E" else 30.0
+        for start, corrupt in enumerate(starts, 1):
+            files, each = Files(results, test=TEST), images // len(starts)
+            files.record(part=step, kind="request", run="x", start=start, fps=fps,
+                         cameras={MAIN: dict(code=None, usb_alt_mbit_s=655.4)})
+            if (step, start) not in down:
+                files.record(part=step, kind="look", run="x", start=start, fps=fps, all_ran=True, warning_changes=[])
+            counts = dict(ImageCounts().counts, corrupt=corrupt, cut=corrupt, buffers=each, bytes=each * 120_000)
+            line = dict(counts, kind="counts", part=step, run="x", start=start, fps=fps, camera=MAIN, numbers_too_many=0,
+                        images_with_no_number=0, images_with_a_pts=each, seconds=each / fps, most_buffers_of_an_image=1,
+                        longest_open_run=0, longest_ms_with_no_mark=0.0)
+            for number in (1, each):  # the last line of an open is right
+                Files(hub_corrupt_run.paths_of_step(results, step)[1], test=TEST).record(**{**line, "images": number})
 
 
 def test_t_unx_164_the_summary_of_a_session(tmp_path):
     results = tmp_path / "r.jsonl"
-    session(results, {"01-A": 200, "02-B": 410, "03-A": 210, "04-C": 600, "06-F": 205, "08-J": 0})
+    session(results, {"01-A": [100, 100], "02-B": [200, 210], "03-A": [100, 110], "04-C": [300, 300], "09-A": [95, 105],
+                      "10-F": [100, 105], "12-J": [0, 0]})
     found = hub_corrupt_run.summarize(results)
-    assert found["against"] == dict(B="more", C="more", F="same", J="near 0") and found["overload"] == "fits", found
+    assert found["against"] == GOOD and found["overload"] == "fits", found
     row = found["rows"][0]
     assert (row["per_1000"], row["per_gb"], row["sent_mbit_s"], row["reserved_mbit_s"]) == (51.28, 427.35, 28.8, 655.4), row
+    assert found["rows"][1]["per_start"] == [102.6, 107.7]
     text = hub_corrupt_run.markdown(found)
     assert "Missing arms: E (A at each higher rate); D (" in text and "| 02-B | main-AR0234 | 30 | 3900 | 410 |" in text, text
+    assert "102.6, 107.7" in text, text
     assert "does not say which part is broken" in text and "The overload prediction fits." in text
-    # with no step at all
-    empty = hub_corrupt_run.summarize(tmp_path / "none.jsonl")
+    empty = hub_corrupt_run.summarize(tmp_path / "none.jsonl")  # no step at all
     assert set(empty["missing"]) == set("ABCFJE") | set("DGHIKL") and hub_corrupt_run.markdown(empty)
+
+
+def test_t_unx_164_few_images_or_few_a_steps_decide_nothing(tmp_path):
+    results = tmp_path / "few.jsonl"
+    # the share of B and C is 1.2 times that of A: this can be a factor of 1.5 by chance
+    session(results, {"01-A": [41, 41], "02-B": [50, 48], "03-A": [40, 42], "04-C": [49, 49], "05-A": [40, 42]})
+    found = hub_corrupt_run.summarize(results)
+    assert found["against"] == dict(B="unclear", C="unclear") and found["overload"] == "not decided", found
+    results = tmp_path / "two.jsonl"
+    session(results, {"01-A": [100, 100], "02-B": [100, 100], "03-A": [100, 100], "04-C": [100, 100]})
+    found = hub_corrupt_run.summarize(results)
+    assert found["spread"] is None and found["overload"] == "not decided", found
+    assert "Spread not known" in hub_corrupt_run.markdown(found)
+
+
+def test_t_unx_164_a_start_with_a_camera_down_is_not_compared(tmp_path):
+    results = tmp_path / "r.jsonl"
+    session(results, {"01-A": [100, 100], "02-B": [100, 100, 900], "03-A": [100, 100], "05-A": [100, 100]}, down=[("02-B", 3)])
+    found = hub_corrupt_run.summarize(results)
+    row = next(row for row in found["rows"] if row["step"] == "02-B")
+    assert row["corrupt"] == 200 and row["starts"] == 3 and len(row["per_start"]) == 2, row
 
 
 # ----- T-UNX-165: the steps through the app -----
 
 @pytest.mark.capture_timing
 def test_t_unx_165_the_whole_order(monkeypatch, tmp_path):
-    layouts = {"06-F": (HUB_PORTS, 8), "07-A": (HUB_PORTS, 9), "08-J": (STRAIGHT, 10), "09-A": (HUB_PORTS, 11),
-               "10-E": (HUB_PORTS, 11)}
+    layouts = {"10-F": (HUB_PORTS, 8), "11-A": (HUB_PORTS, 9), "12-J": (STRAIGHT, 10), "13-A": (HUB_PORTS, 11),
+               "14-E": (HUB_PORTS, 11)}
     opened = {}
     for step in STEPS:
         ports, devnum = layouts.get(step, (HUB_PORTS, 7))
-        faults = {} if step == "08-J" else {"4-1.3": some}
+        faults = {} if step == "12-J" else {"4-1.3": some}
         problems, lines, factory = dry_step(monkeypatch, tmp_path, step, StepFactory(ports, faults, devnum=devnum))
         assert problems == [], (step, problems)
         assert lines[-1]["kind"] == "end" and set(lines[-1]["usb_alt"].values()) == {"0"}
         opened[step] = factory.rates
         assert not any(port == "4-3" for port, _ in factory.rates), "the Razer Kiyo Pro was opened"
-    main = [("4-1.3", 30.0)] * 2
+    main = [("4-1.3", 30.0)] * 2  # two starts here
     assert all(opened[step] == main for step in STEPS if step[-1] in "AF")
     assert sorted(set(opened["02-B"])) == [("3-1.1", 30.0), ("3-1.2", 30.0), ("4-1.3", 30.0)]
-    assert sorted(set(opened["04-C"])) == [("4-1.3", 30.0), ("4-1.4", 30.0)] and opened["08-J"] == [("4-1", 30.0)] * 2
-    assert opened["10-E"] == [("4-1.3", 60.0), ("4-1.3", 120.0)] * 2  # not 200 fps, and not 30
+    assert sorted(set(opened["04-C"])) == [("4-1.3", 30.0), ("4-1.4", 30.0)] and opened["12-J"] == [("4-1", 30.0)] * 2
+    assert opened["14-E"] == [("4-1.3", 60.0), ("4-1.3", 120.0)] * 2  # not 200 fps, and not 30
     found = hub_corrupt_run.summarize(tmp_path / "results.jsonl")
     rows = {(row["step"], row["camera"], row["fps"]): row for row in found["rows"]}
     row = rows["01-A", MAIN, 30.0]
@@ -577,7 +724,7 @@ def test_t_unx_165_the_whole_order(monkeypatch, tmp_path):
         assert abs(one["camera_fps"] / key[2] - 1) < 0.02, (key, one)
         # the last image of each start is not counted, and it can be a cut one: its buffer is in the flagged ones
         assert 0 <= one["flagged_with_error_bit"] - one["cut"] <= one["starts"], (key, one)
-    assert rows["02-B", OV, 30.0]["corrupt"] == 0 and rows["08-J", MAIN, 30.0]["corrupt"] == 0
+    assert rows["02-B", OV, 30.0]["corrupt"] == 0 and rows["12-J", MAIN, 30.0]["corrupt"] == 0
     assert set(found["missing"]) == set("DGHIKL") and set(found["against"]) == {*"BCFJ", "E at 60 fps", "E at 120 fps"}
 
 
@@ -595,6 +742,14 @@ def test_t_unx_165_a_record_that_stops_is_a_problem(monkeypatch, tmp_path):
     monkeypatch.setattr(hub_corrupt_run.Recorder, "_write", lambda recorder: None)
     problems, lines, _ = dry_step(monkeypatch, tmp_path, "01-A")
     assert problems == [f"step 01-A: {hub_corrupt_run.NO_RECORD}"] and not kinds(lines, "stopped")
+
+
+@pytest.mark.capture_timing
+def test_t_unx_165_no_start_that_runs_gives_the_real_reason(monkeypatch, tmp_path):
+    problems, lines, factory = dry_step(monkeypatch, tmp_path, "01-A", StepFactory(fast=99))
+    assert problems[-1].startswith(f"step 01-A: {hub_corrupt_run.NO_START}") and "rate-high" in problems[-1], problems
+    assert "delivers more frames than its mode rate" in problems[-1], problems
+    assert not any(hub_corrupt_run.NO_RECORD in text for text in problems) and not kinds(lines, "look")
 
 
 @pytest.mark.capture_timing
@@ -621,6 +776,28 @@ def test_t_unx_165_the_limits_of_the_run(monkeypatch, tmp_path):
     for wrong in (15.0, 200.0):
         with pytest.raises(Stopped, match="outside the limits"):
             hub_corrupt_run.within_limits([SimpleNamespace(resolution=config.resolution, framerate=wrong)])
+
+
+@ON_LINUX
+@pytest.mark.capture_timing
+def test_t_unx_165_ctrl_c_with_the_reservation_of_the_same_hub(monkeypatch, tmp_path):
+    """The step and the camera see one USB hub, as on the laptop: its reservation goes at the close."""
+    def press(run):
+        stream = run._stream
+
+        def pressed(fps):
+            threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+            stream(fps)
+        run._stream = pressed
+    with pytest.raises(EndedByPerson):
+        dry_step(monkeypatch, tmp_path, "01-A", on_run=press, images=3900)
+    lines = read(tmp_path / "results.jsonl")
+    close, = kinds(lines, "close")
+    facts = close["cameras"][MAIN]
+    assert (facts["usb_alt_before"], facts["usb_alt_after"], facts["restore_ok"]) == (10, 0, True), facts
+    assert facts["free_ms"] is not None and not kinds(lines, "stopped"), lines
+    assert not [thread for thread in threading.enumerate() if thread.name == "hub watch"]
+    assert dry_step(monkeypatch, tmp_path, "03-A")[0] == []
 
 
 @ON_LINUX
@@ -668,7 +845,8 @@ def test_t_unx_165_a_stopped_session_goes_on(monkeypatch, tmp_path):
     results = tmp_path / "results.jsonl"
     with pytest.raises(Refused, match="part 01-A stopped"):
         dry_step(monkeypatch, tmp_path, "02-B")
-    assert hub_corrupt_run.summarize(results)["rows"][0]["images"] > 5  # the images before the stop count
+    found = hub_corrupt_run.summarize(results)  # the camera did not run to the end of that start: it is not compared
+    assert (found["rows"][0]["starts"], found["rows"][0]["images"], found["a_per_1000"]) == (1, 0, []), found
     with results.open("a") as file:
         file.write('\n{"kind": "cleared", "reason": "x"}\n')
     assert dry_step(monkeypatch, tmp_path, "03-A")[0] == []
