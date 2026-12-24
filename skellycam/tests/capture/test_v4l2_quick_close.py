@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from skellycam.core.camera import camera_worker
+from skellycam.core.camera.capture import bounded
 from skellycam.core.camera.capture.v4l2 import abi
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
@@ -69,6 +71,13 @@ def test_t_unx_154_a_stop_in_the_start_opens_no_node(monkeypatch, stop):
         assert loop.status.state == "failed" and failure["reason"] == "lost the server's heartbeat", failure
     else:
         assert failure is None
+
+
+def test_t_cert_597_the_v4l2_source_gets_no_limit_at_the_death_of_its_caller(monkeypatch):
+    """T-CERT-597 (certify.md 9.3.2 rule 5): the V4L2 source restores its controls, so no limit ends its process hard."""
+    monkeypatch.setattr(bounded, "end_with_caller", lambda *args, **kwargs: pytest.fail("a limit for the V4L2 source"))
+    monkeypatch.setattr(camera_worker, "select_capture_source", lambda: "v4l2")
+    camera_worker._limit_a_hung_opencv_call(None, SimpleNamespace())
 
 
 # ----- a real run of a check, whose main process is killed -----
