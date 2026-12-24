@@ -1,4 +1,4 @@
-"""T-UNX-210 to T-UNX-217 of specs/unix-capture.md 4.13.1 item 4: the name of the program that uses a camera, on the screen only.
+"""T-UNX-210 to T-UNX-219 of specs/unix-capture.md 4.13.1 item 4: the name of the program that uses a camera, on the screen only.
 
 The camera node is a file, and `/proc` is a made folder, so no camera is opened. T-UNX-217 uses the real `/proc` with a second process.
 """
@@ -61,6 +61,23 @@ class Proc:
 @pytest.fixture
 def proc(tmp_path):
     return Proc(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def entries(tmp_path, monkeypatch):
+    """The two folders of desktop entries, empty: a name must not depend on the programs of this machine."""
+    home, system = tmp_path / "home" / "applications", tmp_path / "system" / "applications"
+    for folder in (home, system):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(home.parent))
+    monkeypatch.setenv("XDG_DATA_DIRS", f"relative/folder:{tmp_path / 'missing'}:{system.parent}")
+    return home, system
+
+
+def entry(folder, file, name, command, *lines):
+    (folder / f"{file}.desktop").write_text("\n".join(
+        ["# a comment", "[Desktop Entry]", "Type=Application", f"Name={name}", "Name[de]=Der Name", f"Exec={command}", *lines, "",
+         "[Desktop Action new]", "Name=New Window", "Exec=other --new"]) + "\n", encoding="utf-8")
 
 
 @linux_only
@@ -227,6 +244,102 @@ def test_t_unx_213_the_name_is_whole_clean_and_short(proc, comm, exe, name):
 
 
 @linux_only
+@pytest.mark.parametrize("command, comm, exe, name", [
+    ("obs", "obs", "/usr/bin/obs", "The App"),
+    ("/usr/bin/obs %U", "obs", "/usr/bin/obs", "The App"),
+    ('"/opt/my app/cam" --from-menu %f', "cam", "/opt/my app/cam", "The App"),
+    ("env X=1 Y=2 /snap/bin/obs %U", "obs", "/snap/obs/12/bin/obs", "The App"),
+    ("/usr/bin/env X=1 obs", "obs", "/usr/bin/obs", "The App"),
+    ("firefox %u", "Web Content", "/usr/lib/firefox/firefox", "The App"),  # a helper process
+    ("firefox", "firefox", "/usr/lib/firefox/firefox-bin", "The App"),  # `Exec` is a script with another program below it
+    ("cam-link", "cam-link", "/opt/cam-1.2/cam", "The App"),  # a symbolic link: `comm` has the name of the link
+    ("flatpak run --branch=stable --command=obs --file-forwarding org.obs @@u %U @@", "obs", "/app/bin/obs", "The App"),
+    ("OBS", "obs", "/usr/bin/obs", "obs"),  # another case is another program
+    ("cheese", "obs", "/usr/bin/obs", "obs"),
+    ("python3 /opt/viewer.py", "python3", "/usr/bin/python3", "python3"),  # the entry is for one script
+    ("java -jar x.jar", "java", "/usr/bin/java", "java"),
+    ("sh -c 'obs --x'", "obs", "/usr/bin/obs", "obs"),
+    ('obs "open quote', "obs", "/usr/bin/obs", "obs"),
+    ("", "obs", "/usr/bin/obs", "obs"),
+    ("env X=1", "obs", "/usr/bin/obs", "obs"),
+    ("flatpak run org.obs", "flatpak", "/usr/bin/flatpak", "flatpak"),
+])
+def test_t_unx_218_the_name_of_the_one_desktop_entry_of_the_program(proc, entries, command, comm, exe, name):
+    camera = proc.node()
+    proc.add(10, comm, holds=[camera], maps=[camera], exe=exe)
+    entry(entries[1], "app", "The App", command)
+    entry(entries[1], "unrelated", "Unrelated", "unrelated")
+    assert proc.names({"a": camera}) == {"a": name}
+
+
+@linux_only
+@pytest.mark.parametrize("home, system, name", [
+    ([], [("a", "One", "obs"), ("b", "Two", "obs")], "obs"),  # two names for one program: no guess
+    ([], [("a", "One", "obs"), ("b", "One", "obs --x")], "One"),
+    ([("a", "Mine", "obs")], [("a", "One", "obs")], "Mine"),  # the file of the user takes the place of the file of the system
+    ([("a", "Mine", "obs", "NoDisplay=true")], [("a", "One", "obs")], "obs"),
+    ([], [("a", "One", "obs", "NoDisplay=true"), ("b", "Two", "obs")], "Two"),
+    ([], [("a", "One", "obs", "Hidden=true")], "obs"),
+    ([], [("a", "One", "obs", "TryExec=/no/such/program")], "obs"),
+    ([], [("a", "One", "obs", "TryExec=sh")], "One"),
+    ([], [("a", "One", "obs", "Type=Link")], "obs"),
+    ([], [("a", "", "obs")], "obs"),
+])
+def test_t_unx_218_only_visible_entries_count(proc, entries, home, system, name):
+    camera = proc.node()
+    proc.add(10, "obs", holds=[camera], maps=[camera])
+    for folder, items in zip(entries, (home, system)):
+        for item in items:
+            entry(folder, *item)
+    assert proc.names({"a": camera}) == {"a": name}
+
+
+@linux_only
+def test_t_unx_218_the_name_of_our_app_stays(proc, entries):
+    camera = proc.node()
+    proc.add(10, "skellycam_server", holds=[camera], maps=[camera])
+    entry(entries[1], "app", "Other", "skellycam_server")
+    assert proc.names({"a": camera}) == {"a": "SkellyCam"}
+
+
+@linux_only
+def test_t_unx_219_an_entry_is_data_of_other_people(proc, entries, tmp_path):
+    camera = proc.node()
+    proc.add(10, "obs", holds=[camera], maps=[camera])
+    folder, mark = entries[1], tmp_path / "ran"
+    (folder / "folder.desktop").mkdir()
+    os.mkfifo(folder / "pipe.desktop")  # an open of it waits with no end
+    os.symlink("no-such-file", folder / "link.desktop")
+    (folder / "bytes.desktop").write_bytes(b"\xff\xfe[Desktop Entry]\nType")
+    entry(folder, "long", "Too Long", "obs", "Comment=" + "x" * 70000)
+    entry(folder, "shell", "Shell", f"$(touch {mark}) `touch {mark}`; touch {mark}")
+    assert proc.names({"a": camera}) == {"a": "obs"} and not mark.exists()
+    entry(folder, "app", "\x1b[31m<b>OBS</b>\u202e " + "S" * 100, "obs")
+    assert proc.names({"a": camera}) == {"a": "[31m<b>OBS</b> " + "S" * 24 + "…"}
+    entry(folder, "app", "\u202e", "obs")
+    assert proc.names({"a": camera}) == {"a": "obs"}
+
+
+@linux_only
+def test_t_unx_219_the_entries_are_read_only_for_the_shown_program_and_within_the_limit(proc, entries, monkeypatch):
+    camera = proc.node()
+    proc.add(10, "idle-panel", holds=[camera])
+    reads = []
+    real = holders.proper_name
+    monkeypatch.setattr(holders, "proper_name", lambda programs, is_late: reads.append(programs) or real(programs, is_late))
+    assert proc.names({"a": camera}) == {} and reads == []
+    proc.add(11, "obs", holds=[camera], maps=[camera])
+    for i in range(300):
+        entry(entries[1], f"app{i}", f"App {i}", f"app{i}")
+    entry(entries[0], "obs", "OBS Studio", "obs")
+    assert proc.names({"a": camera}, limit_s=60.0) == {"a": "OBS Studio"} and reads == [("obs", "obs")]
+    looks = []
+    assert real(("obs", "obs"), lambda: looks.append(1) or len(looks) > 50) is None and len(looks) == 51, "it ends at the limit"
+    monkeypatch.setattr(holders, "proper_name", lambda programs, is_late: None)
+    assert proc.names({"a": camera}, limit_s=60.0) == {"a": "obs"}, "then the name of the system"
+
+
+@linux_only
 @pytest.mark.parametrize("parents, name", [
     ([["/opt/SkellyCam/skellycam_server"]], "SkellyCam"),
     ([["/opt/SkellyCam/skellycam_server"], ["/opt/SkellyCam/skellycam"]], "SkellyCam"),
@@ -344,7 +457,7 @@ def test_t_unx_215_no_look_on_another_system(monkeypatch, system):
 
 
 @linux_only
-def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp_path, proc):
+def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp_path, proc, entries):
     """The whole way with a real look: the name is in no log line, state, other answer or file of a recording."""
     failing(monkeypatch, "camera-in-use", IN_USE_REASON)
     node = proc.node()
@@ -352,6 +465,7 @@ def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp
     monkeypatch.setattr(holders, "PROC", str(proc.root))
     monkeypatch.setattr(holders, "DEV", str(proc.nodes))
     monkeypatch.setattr(holders, "_nodes", lambda camera_ids: {camera_id: node for camera_id in camera_ids})
+    entry(entries[1], CANARY, f"{CANARY} Studio", CANARY)  # the name of the entry and the name of the program
     takes = tmp_path / "takes"
     with capture_logs() as logs, capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
         app.detect()
@@ -359,7 +473,7 @@ def test_t_unx_216_the_name_is_only_in_the_answer_to_the_screen(monkeypatch, tmp
         answers = [app.apply_all().text]
         app.wait_state(busy, "failed")
         app.wait_state(good, "ready")
-        assert asked(app) == {"programs": {busy: CANARY}}
+        assert asked(app) == {"programs": {busy: f"{CANARY} Studio"}}
         answers.append(app.apply_all().text)  # an answer after the look
         answers.append(json.dumps(app.manager.to_state_dict(), default=str))
         answers.append(json.dumps([status.serialize() for status in app.group.cameras.orchestrator.camera_statuses.values()], default=str))
@@ -390,8 +504,8 @@ def test_t_unx_216_an_error_of_the_look_logs_no_name(monkeypatch):
 def test_t_unx_216_only_the_route_of_the_screen_uses_the_look():
     """So no log line, certify report, crash report or recording file can hold a name."""
     users = {path.relative_to(PACKAGE).as_posix() for path in PACKAGE.rglob("*.py")
-             if "tests" not in path.parts and re.search(r"\bprograms_of\b|\bprogram_names\b", path.read_text(encoding="utf-8"))}
-    assert users == {"core/camera/capture/v4l2/holders.py", "api/http/cameras/camera_router.py"}
+             if "tests" not in path.parts and re.search(r"\bprograms_of\b|\bprogram_names\b|\bproper_name\b", path.read_text(encoding="utf-8"))}
+    assert users == {"core/camera/capture/v4l2/desktop_names.py", "core/camera/capture/v4l2/holders.py", "api/http/cameras/camera_router.py"}
 
 
 HOLD = """

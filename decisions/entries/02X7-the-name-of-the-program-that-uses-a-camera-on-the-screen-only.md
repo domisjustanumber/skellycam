@@ -22,7 +22,8 @@ only get the lowercase name from the os, ok"). The supervisor relayed the answer
    node open does not use the camera. PipeWire and WirePlumber give no name, because a person does not close them.
 8. **SkellyCam and FreeMoCap** get their own names, also for their camera processes, which are Python processes. A process of this
    server gives no name.
-9. **The name** is `comm`, or the file name of the program when the kernel cut `comm`. Characters that do not print go out, and the limit
+9. **The name** is the `Name` of the one visible desktop entry that starts the program, as the user wishes (Q97): "OBS Studio" for
+   `obs`. Else it is `comm`, or the file name of the program when the kernel cut `comm`, with no change of the case. Characters that do not print go out, and the limit
    is 40 characters.
 10. **Only our own screen and a local program get an answer.** The CORS rule of the server lets each web page read it. The route checks
     `Origin` and `Host`. The origin `null` gets no name, because a sandboxed web page has it.
@@ -44,7 +45,7 @@ The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 
 
 ## Evidence
 
-- T-UNX-210 to T-UNX-217, T-REQ-280 and T-REQ-281. T-UNX-217 finds a real second process that maps a file.
+- T-UNX-210 to T-UNX-219, T-REQ-280 and T-REQ-281. T-UNX-217 finds a real second process that maps a file.
 - `[NV]`: a camera that a real program streams.
 
 ## Alternatives rejected
@@ -52,4 +53,6 @@ The rules in full are in [`specs/unix-capture.md`](../../specs/unix-capture.md) 
 - The name in the reason of the failure: the reason goes into the log, `app_state`, the manifest and the certify report.
 - The name in a field of the status: a later change can write the status to a file.
 - Each program that holds the node open: a desktop program can hold a node with no use.
+- A table of program names in the code: it is never complete, and it becomes old.
+- A capital letter at the start of each name: a guess gives "Obs".
 - The command line as the name: it can hold a path or private text.

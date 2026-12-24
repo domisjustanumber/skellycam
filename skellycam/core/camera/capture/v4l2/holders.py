@@ -14,6 +14,7 @@ import time
 
 from skellycam.core.camera.capture import bounded
 from skellycam.core.camera.capture.source import CaptureFailure
+from skellycam.core.camera.capture.v4l2.desktop_names import proper_name
 from skellycam.core.camera.capture.v4l2.errors import IN_USE_REASON
 
 logger = logging.getLogger(__name__)
@@ -81,19 +82,24 @@ def program_names(paths: dict, *, proc: str = PROC, dev: str = DEV, limit_s: flo
             wanted[_identity(os.stat(path))] = camera_id
         except OSError:  # unplugged
             continue
-    found = {camera_id: set() for camera_id in wanted.values()}
+    found = {camera_id: {} for camera_id in wanted.values()}  # the name of a program -> its file name
     end = clock() + limit_s
+
+    def is_late() -> bool:
+        return clock() > end
+
     for pid in filter(str.isdigit, os.listdir(proc)) if wanted else ():
-        if clock() > end:
+        if is_late():
             break
         try:
-            for camera_id in _streams(f"{proc}/{pid}", dev, wanted, lambda: clock() > end):
-                name = _program(proc, pid)
+            for camera_id in _streams(f"{proc}/{pid}", dev, wanted, is_late):
+                name, file = _program(proc, pid)
                 if name not in SERVICES:
-                    found[camera_id].add(name)
+                    found[camera_id][name] = file
         except OSError:  # it ended, or it is of another user
             continue
-    return {camera_id: names.pop() for camera_id, names in found.items() if len(names) == 1 and None not in names}
+    shown = {camera_id: _shown(*names.popitem(), is_late) for camera_id, names in found.items() if len(names) == 1}
+    return {camera_id: name for camera_id, name in shown.items() if name}
 
 
 def _identity(at) -> tuple:
@@ -133,25 +139,34 @@ def _read(path: str) -> str:
         return file.read()
 
 
-def _name(process: str) -> str | None:
-    """The name that the kernel gives the program, whole and clean. Plain text: the screen shows each character."""
-    name = _read(f"{process}/comm").removesuffix("\n")
-    if len(name.encode()) >= COMM_CUT:
-        try:
-            whole = os.path.basename(os.readlink(f"{process}/exe").removesuffix(" (deleted)"))
-        except OSError:
-            whole = ""
-        name = whole if whole.startswith(name) else name  # a script has the interpreter there
-    name = " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in name).split())
-    return (name if len(name) <= NAME_LIMIT else f"{name[:NAME_LIMIT - 1]}…") or None
-
-
-def _program(proc: str, pid: str) -> str | None:
-    """The name of a program for the screen. A process of this server gives None: "close SkellyCam" does not help inside SkellyCam."""
+def _program(proc: str, pid: str) -> tuple:
+    """The name that the system gives a program, and the name of its file. No file for one of our apps. A process of this server
+    gives (None, None): "close SkellyCam" does not help inside SkellyCam."""
     line = list(_app_line(proc, pid))
     if any(number == os.getpid() for number, _ in line):
-        return None
-    return next((app for _, app in line if app), None) or _name(f"{proc}/{pid}")
+        return None, None
+    app = next((app for _, app in line if app), None)
+    if app:
+        return app, None
+    name = _read(f"{proc}/{pid}/comm").removesuffix("\n")
+    try:
+        file = os.path.basename(os.readlink(f"{proc}/{pid}/exe").removesuffix(" (deleted)"))
+    except OSError:
+        file = ""
+    # a cut name is whole in the name of the file; a script has the interpreter there
+    return (file if len(name.encode()) >= COMM_CUT and file.startswith(name) else name), file
+
+
+def _shown(name: str | None, file: str | None, is_late) -> str | None:
+    """The name for the screen: of the desktop entry, else of the system. The file finds a helper process with a name of its own."""
+    proper = proper_name((name, file), is_late) if name and file is not None else None
+    return _clean(proper or "") or _clean(name or "")
+
+
+def _clean(name: str) -> str:
+    """Plain text on one line, because the name is data of another program: the screen shows each character."""
+    name = " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in name).split())
+    return name if len(name) <= NAME_LIMIT else f"{name[:NAME_LIMIT - 1]}…"
 
 
 def _app_line(proc: str, pid: str):

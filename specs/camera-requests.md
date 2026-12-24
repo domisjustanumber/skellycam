@@ -1688,7 +1688,7 @@ or a size below 1280x720 takes the value of this section.
    | A camera with no mode at the rate at its picked size (2.5) | No 60 fps at 1080p |
    | `rate-high` | Camera is too fast: 31.4 fps instead of 30. |
    | `camera-in-use` | In use by another program. Close that program, then retry. |
-   | `camera-in-use`, and the name of the program is known | In use by obs. Close that program, then retry. |
+   | `camera-in-use`, and the name of the program is known | In use by OBS Studio. Close that program, then retry. |
    | `no-access` | No permission to use this camera. |
    | `stalled` | Camera stopped sending images. Unplug it and plug it in again. |
    | `stream-error` whose reason starts with "stream error" (the V4L2 source) | USB connection to this camera failed. Try another cable, port or hub. |
