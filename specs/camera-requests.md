@@ -1348,8 +1348,8 @@ and the boxes of the tile. Where this section says something else, 1.8c wins.
     below); a rescan closes no camera [U Q1708]. A rescan never opens a camera, also not a `failed` or `dead` one
     [U Q1078], with the one exception of the reopen after an unplug [U Q1708] [ADR-J3FH](../decisions/entries/J3FH-decisions-of-the-user-on-the-reopen-after-an-unplug-the-sidebar-and-the-control-read-q1708-to-q1710.md).
   - A camera that leaves and comes back, and that is not a ticked camera of the group, is a new row: its row went
-    at the removal (Q1079). While cameras are open it comes back unticked (Q1061). It has the default settings,
-    because its stored settings went with its row [13D4 11]. A `dead` camera that the user closed (an untick)
+    at the removal (Q1079). While cameras are open it comes back unticked (Q1061). It has its stored settings, which stay
+    while it is absent (1.8a) [U Q116]. A `dead` camera that the user closed (an untick)
     before it came back is such a new row: a tick sends an open with no retry list, and the server opens it, because
     its device left and came back (the tick after a replug, below) [U Q1711]. After Close All and Connect it is a plain new open
     ([cap 11.3], [ADR-6YX0](../decisions/entries/6YX0-choices-of-the-tick-to-open-lane.md)). The rescan does not
@@ -1512,6 +1512,18 @@ and the memory of a copy that was not sent are gone. The texts of this section o
   exposure search puts into the desired config is stored (T-REQ-211). After each change the stored settings equal the
   entries of the rows (T-REQ-212) (CR16 of the user, 2026-12-16)
   [[ADR-32PN](../decisions/entries/32PN-choices-of-the-ui-store-lane-part-2.md)].
+- **The stored settings of an absent camera stay** [U Q116] [[ADR-61VF](../decisions/entries/61VF-the-settings-of-an-absent-camera-stay.md), proposed]. No detection and no change of the list
+  deletes them, on each system and in each host (`storeListedCameras` of `camera-settings-storage.ts`).
+  - At most 50 cameras are stored. Each entry has `lastSeen`, the time of the last detection or change that listed its camera. When
+    there are more than 50, the ones with the oldest time go. A listed camera never goes, also with more than 50 listed.
+  - An entry of an older version has no `lastSeen`. It loads, and it counts as the oldest. An older version ignores the new
+    fields, and its first detection deletes the entries of absent cameras, as before.
+  - An entry also has `usbModel`, the USB vendor and product IDs. A camera of another model with the same ID gets the defaults, and its
+    entry replaces the old one. With OpenCV on Linux, the ID comes from the number of the video node, so two cameras can have one
+    ID, one after the other. When one of the two has no USB IDs, the entry loads.
+  - When a camera gets a new ID ([`unix-capture.md`](unix-capture.md) 4.3.1 step 9), its entry goes to the new ID, unless that one has its own. The entry
+    of the old ID is deleted, unless another listed camera has that ID.
+  - A virtual camera is not stored.
 - The lock of the controls of a camera (a pure function `settingsLock(camera, recording, loading, applyingIds)` of
   `camera-updates.ts`). The first row that applies gives the text [U Q1434, Q1435] [SW0V 4]:
 
@@ -1800,6 +1812,10 @@ The three texts after a recording are in the texts of the app. The other keys ar
 | T-REQ-279 | ui-browser | The page `camera-list`: `cam0` with the warning, `cam1` with the warning and `behind_hub`. The rows; the question with no, one and two cameras behind a hub; the start answer; a stop answer with `behind_hub` false and true, and with a count of 0. `cam1` failed with a long reason, with the warning still there. | Each camera has its own text, in the row (whole) and its tooltip, beside the record button and after the recording. The question has the second paragraph only with a camera behind a hub, and it names only these. The failure text is cut at 90 characters. |
 | T-REQ-280 | ui-unit | `failureMessage` with the name of a program: `camera-in-use`, another code, an empty name, a name of 40 characters, `null`. | The name, and the text for `null`, are in the text of `camera-in-use` only, and never in the technical line. The longest text fits the row. |
 | T-REQ-281 | ui-browser | The page `fake-host` with `cameraHolders`: another failure; a camera in use by a program whose name has markup; a retry that fails again with no name; a retry whose answer has the same failure, with no other state between; an apply request for another camera; a new `server` object of the host; `null` in place of a name; a request that fails; a host with no `cameraHolders`. | One request for each failure. The row, the tile and the USB pop-up show the name as plain text. The store has no name. A retry drops the old name, and the screen asks again. The other apply request and the new object ask nothing. `null` gives "Still closing from before. Wait a moment, then retry." In each other case the text has no name. |
+| T-REQ-290 | ui-unit | 1.8a [U Q116], `stored-settings.test.ts`, with the listener that stores the list. A detection without camera 1, then a change of camera 0, an empty detection, a detection with both, and a restart. The same with an open camera 0. | Camera 1 has its settings and its tick again. While cameras are open, it comes back unticked with its settings (Q1061). |
+| T-REQ-291 | ui-unit | The same: 51 cameras one after the other, the first one seen again before the last; IDs of digits only; 60 listed cameras; a store of 49 entries with no `lastSeen`. | 50 entries; the camera that was seen longest ago is gone. Each listed camera stays. The old store loses nothing below the limit, and its entries go before one with a time. |
+| T-REQ-292 | ui-unit | The same: a camera with a `previous_camera_id`; then a camera with that old ID. The same with the old ID on another listed camera. | The settings are under the new ID only, and the later camera has the defaults. The other listed camera keeps its entry. |
+| T-REQ-293 | ui-unit | The same: another USB model with the ID of an absent camera; the same camera with no USB IDs; a virtual camera with the filter off. | The defaults for the other model, and its own entry from then on. The entry loads with no USB IDs. No entry for the virtual camera. |
 
 ### 1.9 Edge cases
 
@@ -2123,7 +2139,7 @@ the text of a slow camera.
 | T-REQ-209 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR17), 1.8 [ADR-32PN]. The page `preview` with `requests`: the overlay of the camera page and the camera list, an empty list, the provider connected to `ui_server.py` with no camera; each Detect answers no camera. 1.5 s of live states after the first Detect. | One Detect in all, with no `user_act`. |
 | T-REQ-210 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list` with no camera; stored settings of camera 0 with `MANUAL`, `exposure` -5 and rotation 1. A live state with a group of camera 0 whose applied config has another exposure; then a Detect that lists camera 0. | The desired config of camera 0 and its stored settings keep `MANUAL`, -5 and rotation 1. |
 | T-REQ-211 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a, 1.5 [ADR-32PN]. The page `camera-list`, two cameras; camera 0 set to `MANUAL`; then the answer of an exposure search with `done` for camera 0 and a config equal to its desired config in `AUTO`. | The desired config and the stored settings of camera 0 hold `AUTO`. |
-| T-REQ-212 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list`, three cameras, a group of cameras 0 and 1. In turn: an untick of camera 2; a change of rotation of camera 0; its apply answered with HTTP 409; a Detect that no longer lists camera 2; a desired focus 300 of camera 1 and a live state with a focus range 0 to 250. Then, in a new page, camera 0 stored unticked before the first Detect, and a tick of it. | After each step the stored settings equal `buildPersistedEntry` of each row of the list: camera 2 unticked; rotation -1 again after the refusal; no entry of camera 2 after the Detect; focus 250; camera 0 of the new page stored ticked. |
+| T-REQ-212 | ui-browser | Added on 2026-12-16 (lane `ui-store`, CR16), 1.8a [ADR-32PN]. The page `camera-list`, three cameras, a group of cameras 0 and 1. In turn: an untick of camera 2; a change of rotation of camera 0; its apply answered with HTTP 409; a Detect that no longer lists camera 2; a desired focus 300 of camera 1 and a live state with a focus range 0 to 250. Then, in a new page, camera 0 stored unticked before the first Detect, and a tick of it. | After each step the stored settings equal `buildPersistedEntry` of each row of the list: camera 2 unticked; rotation -1 again after the refusal; the entry of camera 2 stays after the Detect (changed on 2026-12-24, [U Q116]); focus 250; camera 0 of the new page stored ticked. |
 | T-REQ-213 | ui-browser | Added on 2026-12-16 (lane `ui-store`, part 2), 1.8 [ADR-32PN]. The page `camera-list`, four cameras, a group of cameras 0 to 2, the applies held. A tick of camera 3; while its request runs, an untick and a tick of camera 1; the answer released; then a live state with cameras 0, 2 and 3. | One request went in all: the open of camera 3. The untick and the tick of camera 1 leave nothing that waits, so the live state that leaves camera 1 out sends no open. |
 
 ## 2. Part 2: one frame rate for all cameras

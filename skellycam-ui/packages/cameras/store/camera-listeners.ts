@@ -1,5 +1,5 @@
 import { addListener, type TypedStartListening, type UnsubscribeListener } from '@reduxjs/toolkit';
-import { buildPersistedEntry, saveFilterVirtual, savePersistedCameraSettings } from './camera-settings-storage.ts';
+import { buildPersistedEntry, saveFilterVirtual, storeListedCameras, usbModelOf } from './camera-settings-storage.ts';
 import type { Camera, CameraConfig } from './cameras-types.ts';
 import type { CamerasDispatch, CamerasExtra, CamerasHost, CamerasRoot } from '../host-types.ts';
 import { selectIsLoading } from './cameras-selectors.ts';
@@ -13,11 +13,14 @@ const storedPartChanged = (now: Camera[], before: Camera[]) => now.length !== be
     || now.some((camera, i) => camera.id !== before[i].id || camera.selected !== before[i].selected
         || camera.rateTookTick !== before[i].rateTookTick || camera.autoResolution !== before[i].autoResolution || camera.desiredConfig !== before[i].desiredConfig);
 
-/** Store the settings of the list under the key of the host. A thunk, because the host is the extra argument of the
+/** Store the settings of the list under the key of the host. A virtual camera has none. A thunk, because the host is the extra argument of the
  * thunks and not of the listener middleware. */
 const saveCameraSettings = () => (_dispatch: CamerasDispatch, getState: () => CamerasRoot, { cameras: host }: CamerasExtra) =>
-    savePersistedCameraSettings(host.storageKeys.settings, Object.fromEntries(
-        getState().cameras.cameras.map(camera => [camera.id, buildPersistedEntry(camera.desiredConfig, camera.selected || !!camera.rateTookTick, camera.autoResolution)])));
+    storeListedCameras(host.storageKeys.settings, Object.fromEntries(
+        getState().cameras.cameras.filter(camera => !camera.deviceInfo.virtual).map(camera => [camera.id, {
+            ...buildPersistedEntry(camera.desiredConfig, camera.selected || !!camera.rateTookTick, camera.autoResolution),
+            usbModel: usbModelOf(camera.deviceInfo.vendorId, camera.deviceInfo.productId),
+        }])));
 
 /** The listeners of the module on the listener middleware of the host (specs/shared-packages.md 7).
  *

@@ -44,8 +44,8 @@
   each port. Fields that can follow the USB speed are left out.
 - Item 5: with no memory, a lone OV9281 has the ID of its twin and takes its settings.
 - Item 6: the ID of an open camera would change when an equal camera comes, and the open finds a camera by its ID.
-- Item 7: the kernel gives the USB bus numbers in the order in which the controllers start. The UI deletes the settings of a camera
-  that it does not find.
+- Item 7: the kernel gives the USB bus numbers in the order in which the controllers start. The UI finds the settings of a camera by
+  its ID.
 - Item 8: a wrong pair of ports gives two cameras one ID, and the detection then refuses the whole list. The kernel pairs the ports
   of a hub that the firmware does not describe by their number only
   ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/drivers/usb/core/port.c#L643)).

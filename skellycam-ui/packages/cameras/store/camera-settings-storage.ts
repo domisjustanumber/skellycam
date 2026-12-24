@@ -9,10 +9,13 @@ export interface PersistedCameraSettings {
     selected: boolean;
     desiredConfig: Partial<CameraConfig>;
     autoResolution?: boolean;  // false: the user chose the size; a store of an older build does not have it
+    lastSeen?: number;  // ms: the last time that the camera was listed (Q116); a store of an older build does not have it
+    usbModel?: string;  // usbModelOf: the entry is not for a camera of another model
     focusRule?: number;  // 2: the focus is a value that the user set (ADR-GXE9); an older build stored the camera read
 }
 
 const FOCUS_RULE = 2;
+const STORED_CAMERAS_LIMIT = 50;  // Q116
 
 export type PersistedCameraSettingsMap = Record<string, PersistedCameraSettings>;
 
@@ -39,8 +42,33 @@ export function loadPersistedCameraSettings(key: string): PersistedCameraSetting
     }
 }
 
-export function savePersistedCameraSettings(key: string, settings: PersistedCameraSettingsMap): void {
-    localStorage.setItem(key, JSON.stringify(settings));
+/** Store the entries of the cameras that are `listed` now. The entry of an absent camera stays (Q116); of these, the ones that were
+ * seen longest ago go when there are more than 50 in all. `moved`: old IDs whose settings went to a new ID; their entries go.
+ * The time decides, not the order of the keys: an object lists an ID of digits only first. */
+export function storeListedCameras(key: string, listed: PersistedCameraSettingsMap, moved: string[] = []): void {
+    let stored: PersistedCameraSettingsMap = {};
+    try {
+        stored = loadPersistedCameraSettings(key);
+    } catch {
+        // a store that does not parse was cleared
+    }
+    const lastSeen = Date.now();
+    const absent = Object.entries(stored).filter(([id]) => !(id in listed) && !moved.includes(id))
+        .sort(([, a], [, b]) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
+        .slice(0, Math.max(0, STORED_CAMERAS_LIMIT - Object.keys(listed).length));
+    const now = Object.entries(listed).map(([id, entry]) => [id, { ...entry, lastSeen }]);
+    localStorage.setItem(key, JSON.stringify(Object.fromEntries([...absent, ...now])));
+}
+
+/** The USB vendor and product IDs as one text; undefined when the system does not give both. */
+export const usbModelOf = (vendorId?: string | number | null, productId?: string | number | null): string | undefined =>
+    vendorId == null || productId == null ? undefined : `${vendorId}:${productId}`;
+
+/** The stored entry of a camera. Not one of another USB model: with OpenCV on Linux, the ID comes from the number of the video
+ * node, so another camera can get the ID of an absent one. */
+export function storedEntry(stored: PersistedCameraSettingsMap, cameraId: string, usbModel?: string): PersistedCameraSettings | undefined {
+    const entry = stored[cameraId] as PersistedCameraSettings | undefined;
+    return entry?.usbModel && usbModel && entry.usbModel !== usbModel ? undefined : entry;
 }
 
 /** The virtual-camera filter under `key` (`storageKeys.filterVirtual`): a JSON boolean, the stored form of FreeMoCap, so
