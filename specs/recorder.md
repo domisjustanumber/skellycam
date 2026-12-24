@@ -814,8 +814,8 @@ A frame with no bit of the error mask 0x0F gives one block and one row. `flags` 
 
 ### 7.4 A killed or hung camera process: the short file [R4, M5, C2]
 
-- A call of a camera hangs during a take [cap 6.6]. The camera process reports, then ends at once
-  with `os._exit`. It does not try to finish the files [R4]. Thus U12 goes. A camera process that is
+- A call of a camera hangs during a take [cap 6.6]. The camera process reports, then ends with
+  `os._exit`, at most 1.0 s later ([cap 4.5] item 7). It does not try to finish the files [R4]. Thus U12 goes. A camera process that is
   killed, that crashes, or that the main process ends after a disk stall (5.3) is the same case.
 - Nothing can write its video file then. That file ends early [M5].
 - The take level completes the files of that camera in `finish`, at the end of the same take, in

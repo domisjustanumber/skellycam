@@ -17,6 +17,7 @@ export const camerasHost: CamerasHost = {
         searchExposure: cameraIds => backendFetch(serverUrls.endpoints.exposureAuto, post(cameraIds ? { camera_ids: cameraIds } : null)),
         closeAll: () => backendFetch(serverUrls.endpoints.closeAll, { method: 'DELETE' }),
         usbTree: () => backendFetch(serverUrls.endpoints.usbTree),
+        cameraHolders: () => backendFetch(serverUrls.endpoints.cameraHolders),
     },
     live: (root: RootState) => ({
         cameraGroups: root.connection.cameraGroups, isRecording: root.recording.isRecording, serverPid: root.connection.serverPid,

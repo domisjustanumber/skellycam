@@ -698,6 +698,12 @@ def test_t_unx_173_the_starts_with_the_reads_of_the_stick(monkeypatch, tmp_path)
 
 # ----- T-UNX-174: the load, T-UNX-175: the stick -----
 
+def wait_for_the_end(load, limit_s=20.0):
+    """`too_hot` is set just before the load ends its processes, so that the reason is known also when that fails."""
+    for process in load.processes:
+        process.wait(limit_s)  # `TimeoutExpired` fails the test: `Load` did not end the process
+
+
 def test_t_unx_174_the_load_stops_when_the_processor_is_hot(tmp_path):
     files = Files(tmp_path / "r.jsonl", test=TEST)
     for heat, stops in (([97.0], True), ([None], True), ([99.0, 99.0, 96.9], False)):
@@ -712,6 +718,8 @@ def test_t_unx_174_the_load_stops_when_the_processor_is_hot(tmp_path):
             while not load.too_hot and time.monotonic() < end:
                 time.sleep(0.02)
             assert bool(load.too_hot) is stops, heat
+            if stops:
+                wait_for_the_end(load)
             assert all((process.poll() is None) is not stops for process in load.processes), heat
         assert all(process.poll() is not None for process in load.processes)
     assert files.log_path.read_text().count("load: stopped, because") == 2
@@ -737,7 +745,8 @@ def test_t_unx_174_a_board_sensor_near_its_critical_trip_ends_the_load(tmp_path)
         end = time.monotonic() + 20
         while not load.too_hot and time.monotonic() < end:
             time.sleep(0.02)
-        assert load.too_hot == text and load.processes[0].poll() is not None
+        assert load.too_hot == text
+        wait_for_the_end(load)
     assert text in files.log_path.read_text()
 
 

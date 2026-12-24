@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
+import { useCameraPrograms, useCamerasDispatch as useAppDispatch, useCamerasHost, useCamerasSelector as useAppSelector } from '../host.tsx';
 import { selectCameraById, selectCameras } from '../store/cameras-selectors.ts';
 import { cameraSelectionToggled, openCameraSettings, closeCameraSettings } from '../store/cameras-slice.ts';
 import { retryCameras } from '../store/cameras-thunks.ts';
@@ -24,6 +24,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const { t } = useTranslation('cameras');
     const camera = useAppSelector(state => selectCameraById(state, cameraId));
     const cameras = useAppSelector(selectCameras);
+    const programs = useCameraPrograms();
     const host = useCamerasHost();
     const { tileRate } = host.usePreview();
     const isRecording = useAppSelector(state => host.live(state).isRecording);
@@ -40,7 +41,7 @@ export const CameraGridCell: React.FC<CameraGridCellProps> = ({ cameraId }) => {
     const label = cameraLabel(camera);
     const closeName = t('closeCameraLabel', { label });
     const busyText = isRecording ? t('stopRecordingFirst') : undefined;
-    const failure = failureMessage(camera.failure, camera.state, cameras);  // the words of the row
+    const failure = failureMessage(camera.failure, camera.state, cameras, programs[camera.id]);  // the words of the row
 
     const handleOpenSettings = () => {
         if (settingsOpen) {

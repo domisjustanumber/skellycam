@@ -53,6 +53,8 @@ These entries wait for a decision of the user. Section is the section or area of
 
 | # | Decision | Section | Status |
 |---|----------|---------|--------|
+| [02X7](entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md) | The name of the program that uses a camera is on the screen only (Q53, Q85): its own route, no log, no file; built for Linux | `skellycam.core.camera.capture.v4l2` | proposed |
+| [M1X6](entries/M1X6-log-lines-off-the-camera-loop.md) | One log thread in each camera process owns the log handlers; a slow or stuck output never holds up the camera loop or the close | `skellycam.core.ipc` | proposed |
 | [SR04](entries/SR04-the-pin-of-skellyspecs-with-the-kind-of-the-sample-time.md) | One pin of skellyspecs for all suites, at the commit that allows the flag bits 32 and 64; the adapter gives the kind of `sample_ns` | none | proposed |
 | [945Z](entries/945Z-one-format-version-in-the-recorder-and-the-player.md) | One `format_version` `2.0.0-alpha.1` in the recorder; the player reads major 2, also in the manifest and the capture info, and no take with `2.0` | none | proposed |
 | [TE47](entries/TE47-conformance-suites-of-skellyspecs-in-pyproject.md) | Suites of skellyspecs through adapters, the pins in `pyproject.toml`; `certify-templates.yml` goes; T-REC-37 fails in CI with no pinned commit | none | proposed |
@@ -96,6 +98,8 @@ These entries wait for a decision of the user. Section is the section or area of
 | [86DB](entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md) | A corrupt image does not start or end a rate window: the last good frame ends it. The warning `corrupt_images`, and the start and stop answers | `skellycam.core.camera.capture` | proposed |
 | [V9AG](entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) | The run on the real USB hub for the cause of the corrupt images: 14 steps with plug moves, 3900 images each (T-UNX-160) | `skellycam.tests.capture` | proposed |
 | [HW6T](entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) | The night on the real cameras with no person: 5 recordings and 120 starts with reads of a USB stick (T-UNX-170) | `skellycam.tests.capture` | proposed |
+| [YJR8](entries/YJR8-the-test-with-a-second-usb-3-camera.md) | The test on the real cameras: does a second USB 3 camera lower the corrupt images of the one on the hub (T-UNX-220) | `skellycam.tests.capture` | proposed |
+| [Y9XC](entries/Y9XC-the-long-fast-runs.md) | Long recordings at 60, 120 and 200 fps with up to four cameras (T-UNX-221) | `skellycam.tests.capture` | proposed |
 | [2DZE](entries/2DZE-a-reopen-holds-the-test-clock.md) | A reopen holds the virtual test clock from the begin of its start-up, as the first start does (T-CAP-311) | `skellycam.core.camera.capture` | proposed |
 | [P5JT](entries/P5JT-turn-the-timer-coalescing-off-on-the-macos-runner.md) | macOS CI: a step turns the timer coalescing off (timed waits end 44 ms late); certify sends the time with `closing` | `ci` | proposed |
 | [3SRH](entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md) | A certify run keeps the restore record of its session cameras on disk; it waits for the user (Q1686) and changes Q1468 | `certify` | proposed |

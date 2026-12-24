@@ -44,6 +44,8 @@ function fitDesiredToRanges(state: CamerasState, groups: Parameters<typeof serve
     });
 }
 
+const countApplyEnd = (state: CamerasState, ids: string[]) => ids.forEach(id => { state.applyEnds[id] = (state.applyEnds[id] ?? 0) + 1; });
+
 const initialState: CamerasState = {
     cameras: [],
     isPaused: false,
@@ -58,6 +60,7 @@ const initialState: CamerasState = {
     identicalCamerasNote: false,
     loadingIds: [],
     applyingIds: [],
+    applyEnds: {},
     applyRestore: null,
     closeCount: 0,
     applyCloseCount: 0,
@@ -250,6 +253,7 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
                 if (running) state.applyingIds = [];
                 if (state.applyRestore?.requestId === action.meta.requestId) state.applyRestore = null;
                 const { camera_configs: configs, camera_failures: failures, sentIds } = action.payload;
+                countApplyEnd(state, sentIds);
                 const kind = action.meta.arg?.kind ?? 'settings';
                 const opens = kind === 'select' || kind === 'rate';  // a pick of a rate also opens and closes cameras
                 if (opens && running) state.selectionSending = [];
@@ -285,6 +289,7 @@ function addCases(builder: ActionReducerMapBuilder<CamerasState>, host: CamerasM
             .addCase(camerasConnectOrUpdate.rejected, (state, action) => {
                 const running = state.loadingIds.includes(action.meta.requestId);  // else it ended after a lost server (T-REQ-204)
                 setLoading(state, loadingEnded(state.loadingIds, action.meta.requestId));
+                countApplyEnd(state, state.applyingIds);
                 if (running) state.applyingIds = [];
                 // 1.8a: a refused settings request puts the applied configs back; not after a lost server did it
                 if (state.applyRestore?.requestId === action.meta.requestId) {

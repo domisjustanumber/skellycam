@@ -23,6 +23,9 @@ export interface CamerasServer {
     closeAll(): Promise<CamerasResponse>;
     /** GET /camera/usb: the USB controllers of the PC with all that is connected to them. None: no USB pop-up. */
     usbTree?(): Promise<CamerasResponse>;
+    /** GET /camera/holders: the program that uses each camera that was refused as in use. The answer is private: a host must
+     * not log it or store it (unix-capture.md 4.13.1 item 4). None: the texts name no program. */
+    cameraHolders?(): Promise<CamerasResponse>;
 }
 
 /** A camera group of the server with only the fields that the module reads, so that a host passes its own group state

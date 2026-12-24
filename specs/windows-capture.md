@@ -329,6 +329,7 @@ the cameras.
 | Control thread | One thread for each camera process [U16]. From the end of the start-up, it reads the controls one time per second with `set_controls({})` (11.4), also during a take (21.6, Q811; it pauses during a take only for a camera model that certify shows it harms), and it applies each live control change (11.2). It sleeps between the reads, with no spin [ring 8.10]. It never waits on the gate. A hung control call blocks only this thread; the loop thread keeps taking frames until the camera process ends (6.6). During an exposure search, it does each set of the search, and it holds its read each second ([`camera-requests.md`](camera-requests.md) 1.3). |
 | Bounded-call workers | One short-lived thread per bounded call [proto bounded.py]. Each joins the multithreaded apartment (MTA) first [agent 43]. |
 | Decode thread (BGR ring) | As [ring 8.2, 8.3]. |
+| Log thread | One for each camera process (4.5). Only this thread waits for the disk or the console of a log line. |
 
 No thread of the camera process spins [ring 8.10]. T-CAP-49 checks this on the shared loop [D48]. T-RING-31,
 the test of the phase 2 loop, is retired [W8].
@@ -340,6 +341,43 @@ the test of the phase 2 loop, is retired [W8].
 | `MediaFoundationSource` | Windows | Section 6. A push source: an async `IMFSourceReader` with an `IMFSourceReaderCallback` [proto mf.py]. |
 | `OpenCVSource` | Linux, macOS; Windows only while the setting of section 14.2 chooses it | A pull source. `read_frame` calls `grab()` and `retrieve()` and returns the BGR image. `replaced_count` stays 0. Section 14. |
 | `FakeSource` | all (tests) | A push source on its own thread with a scripted list of modes, arrival times, controls and faults (section 16.1). |
+
+### 4.5 The log lines of a camera process
+
+A log line must not hold up a thread of a camera process [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). A disk or a console can take 100 ms or
+more for one line, and a console can stop for good (a full pipe, or a person who selects text in a Windows console [NV]).
+
+1. In each camera process, one thread, the log thread, owns the handlers of skellylogs. Each other thread puts its line in
+   a queue in memory and goes on. The code is `skellycam/core/ipc/process_management/log_thread.py`. The main process, the
+   THREAD workers and the QuickCheck process have no log thread.
+2. The line gets its text, the text of its exception, its time and its thread at the call. The text comes before the lock
+   of the queue. `delta_t` is the time between two calls, not between two writes. Two things change for the reader. In the
+   log panel of the UI, `msg` is the finished text, and a traceback is only in `exc_text`. A log call whose arguments do
+   not fit its text gives a normal line with the error, and no "--- Logging error ---" on stderr.
+3. DEBUG and INFO lines are left out when 1000 lines wait. WARNING and above are left out when 2000 lines wait. One WARNING
+   line then gives the count: `<n> log lines left out: the log output was too slow`. It comes before the next line after
+   fewer than 500 lines wait, or at the end of the process.
+4. The log thread calls a handler only for a level that the handler takes. An error of a handler does not stop the thread
+   or the other handlers.
+5. The end of a camera process, in this order. The deadline is `DIAGNOSTICS_FLUSH_S` (1.0 s) from the start of item b; when
+   the loop had no source and item b does not run, it starts at item c.
+   - a. The take ends, then the camera closes (6.9, [`unix-capture.md`](unix-capture.md) 4.3.7).
+   - b. The process closes each queue to the main process that it wrote to, and waits for the messages until 0.2 s before
+     the deadline.
+   - c. It waits for each non-daemon thread with no limit, as Python does. Such a thread saves a take.
+   - d. It waits for the log thread until the deadline, and at least 0.2 s. The log thread writes each line that waits.
+   - e. When all lines are written, the process ends as usual. Else it waits for the results of the take and the configs
+     that are not in their pipe, and ends with `os._exit` and the same exit code.
+6. After item 5d, a line of any thread goes nowhere and does not wait. The handlers never go back to the other threads.
+7. At a hang (6.6), the process waits at most 1.0 s for the log thread, then ends hard. A second thread that also ends the
+   process waits for the same end.
+8. Lines that wait are lost in two cases. No line tells of the loss (23.3). The main process logs the exit code only when it
+   is not 0 and no close of the camera runs.
+   - The process ends with no Python code: a native crash, or a kill. That is a few milliseconds of lines, and seconds of
+     lines on a busy disk.
+   - The deadline of item 5 or the 1.0 s of item 7 runs out. A close of a V4L2 camera writes 11 or 12 lines. At 100 ms for
+     each line, the last ones can be lost. A console that stopped for good loses each line after the one that it holds, also
+     in the log file and in the log panel (23.3).
 
 ## 5. The shared loop
 
@@ -568,8 +606,9 @@ The camera is never opened by its index [D12].
   first frame took 75 to 597 ms (same file, §2.1).
 - On a hang, the camera process first reports the failure (section 12) to the main process. Then it
   ends itself with `os._exit` and a non-zero exit code [D10, proto bounded.py] [agent 16]. It does not
-  call `MFShutdown` or `CoUninitialize`. It does not run the finalisation of the interpreter.
-- On a hang during a recording, the camera process reports, then ends at once. The main process
+  call `MFShutdown` or `CoUninitialize`. It does not run the finalisation of the interpreter. Between the report and the
+  end, it waits at most 1.0 s for its log lines (4.5 item 7) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md).
+- On a hang during a recording, the camera process reports, then ends as above. The main process
   completes its files after the process has ended ([`recorder.md`](recorder.md) 7.4) [R4, M5]. (Changed on 2026-11-20: the
   interim rule U12 is removed.)
 - After the start-up, each control call runs on the control thread (4.3) [U16]. While it hangs, the
@@ -1169,7 +1208,7 @@ records its diagnostics, is marked, and is never revived (Kiyo Pro wedge rule) [
 The camera process of a camera that fails at start reports the failure, closes the camera and ends.
 The process of a camera that dies while no recording runs reports, closes the source with the bounded
 steps of 6.9 and ends. During a recording, it first writes placeholders to the end of the recording
-and ends its camera writer ([`recorder.md`](recorder.md) 7.3) [D38, M1]. After a hang, the process ends at once [R4]. "Apply again" starts a new camera process [agent 22].
+and ends its camera writer ([`recorder.md`](recorder.md) 7.3) [D38, M1]. After a hang, the process ends with no close, at most 1.0 s after its report (4.5 item 7) [R4]. "Apply again" starts a new camera process [agent 22].
 
 A camera that dies while no recording runs is treated as a `failed` camera [U6].
 
@@ -2902,6 +2941,20 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-350 | 3a | fake | The shared loop on a virtual clock, with a source that sets `corrupt`. (1) The first or the end frame of the window of 10.1 and of 10.2 is split, and its first piece comes 0.9 of a period early: 29.3, 29.5 and 30.6 fps in a mode of 30; also with the frames that the loop kept. (2) At 29.5 fps, frame `s_a + 59` is split, or whole with the error flag. (3) The last 3 frames, each frame after the start, and each frame are corrupt. (4) A camera at 28 fps with corrupt images; an end frame 60 ms late that the loop takes after the deadline. (5) Uneven times and no corrupt image, at 30, 60, 120 and 200 fps. (6) The whole start in `MANUAL` and `AUTO` at these rates, with 0 % and 10 % split images, at the mode rate, 10 % above it and 5 % below it. (7) One good image 4 ms early or late, then only corrupt images; the last good frame just below and at half of the window; the first good frame at frame 45 and at frame 46 of the warm-up; a camera 5 % too fast or too slow with few good images. | (1) to (3): the camera passes, and the rate is that of the good frames of the rule. (4) `too_slow` at the same deadline. (5) The rate is equal to the bit to that of the first and the end frame. (6) Only a camera that is too fast fails with `rate-high`, and only one that is too slow with `rate-low`; the search keeps no value of the slow one. (7) The camera at its rate passes. Below half, the end frame ends the window. From frame 46 on, the first frame stays. The wrong rates fail. |
 | T-CAP-351 | 3a | fake | The warning `corrupt_images` ([`camera-requests.md`](camera-requests.md) 1.5). (1) One corrupt image; two within 0.499 s, 0.5 s, 9.9 s and 10.1 s. (2) Each image fails the marks, with and with no error flag; images with no flag, with less than half, half and more than half good. (3) The loop on a virtual clock: two corrupt images 1 s apart, then good images; the same during a recording; a pause; a new open; an open that fails after "apply again"; a failure, also of the control thread while the warning comes; a source with `corrupt_images` `None`. | (1) On only for 0.5 s and 9.9 s. (2) With the flag, on. With no flag, on only when more than half are good. (3) On within 1.1 s, one log line, off 10 to 11.1 s after the last corrupt image. The open and the failure clear it, and each other item stays. `None` gives no warning. |
 | T-CAP-352 | 3a | fake | Through the app: two cameras, the second with the warnings `corrupt_images` and `add_light`. A record start, then a stop. | The start gets 200, and its `warnings` hold only the `corrupt_images` item of the second camera. The live state has the item one time, also after the stop. The log names the camera. |
+| T-CAP-353 | 3a | fake | Two fakes in PROCESS workers record; one delivers 60 fps, so that its loop writes the line of 10.8 each second. The console of the two processes stops until each camera has 120 more images. | Each camera takes these images and stays in `recording`. The fast camera wrote its line of 10.8 in that time. The camera at 30 fps replaces at most 10 images in that time (a stall of the old code replaces 75 or more). |
+| T-CAP-354 | 3a | unit | (1) A handler that waits for an event, and a line. (2) An exception whose text waits for an event, on one thread; a line of another thread. | (1) The log call returns before the event. (2) The second line returns before the event (4.5 item 2). |
+| T-CAP-355 | 3a | unit | The same lines through the handlers of skellylogs directly and through the log thread: arguments, a text with `%`, arguments that do not fit, an exception, two threads, a level that one handler does not take. The log thread is held until all lines wait. | The same text, order, time, thread and exception. `delta_t` is the time between the calls. |
+| T-CAP-356 | 3a | unit | A held handler. (1) 1010 DEBUG lines, then an ERROR line, then the end. (2) The same, then one more line after the queue is empty. (3) 2010 WARNING lines. | (1) and (2): the ERROR line is written, and one WARNING line gives 10 lines left out: at the end, and before the next line. (3) 10 lines left out. |
+| T-CAP-357 | 3a | fake | A guard: it also passes with no log thread. One fake in a PROCESS worker closes. (1) A fast console; (2) a console that takes 100 ms for each line; (3) as (2), with a source that cannot be created. | Each line is in the log file, also the last one. The exit code is 0, and the main process does not end the process by force. |
+| T-CAP-358 | 3a | fake | (1) A guard: it also passes with no log thread. A hang of the control read with a console that takes 100 ms for each line; the loop thread also ends the process. (2) unit: two threads wait for the end of a held log thread. | (1) The exit code is 1, and the line of the failure is in the log file. (2) Both waits end only after the last line is written. |
+| T-CAP-359 | 3a | fake | Two fakes in PROCESS workers record, and their console stops for good. (1) A close of the group in the take; (2) the stop flag of the group, then a close. | The result of each camera arrives. Each sidecar has its `# end` line, and each camera file has one block for each row. Each process ends by itself with exit code 0. (1) No `camera_dead` and no `camera-close-cut`. |
+| T-CAP-360 | 3a | process | A process with a full console pipe that nobody reads. Its target returns while the thread of a take writer runs; 1 s later the writer gets a write error. | Both files of the writer are closed, and the process ends by itself with exit code 0. |
+| T-CAP-361 | 3a | unit | A handler that waits for good; the wait for the end runs out; then a line of another thread. | The wait gives false within its limit. The line returns at once, and the handler does not get it on that thread. |
+| T-CAP-362 | 3a | unit | A filter that raises, a handler that raises and a console that is closed, each before a good handler; two lines. | The good handler gets both lines. |
+| T-CAP-363 | 3a | process | A target that raises `ValueError`, and one that raises `SystemExit(3)`; each with a good console, and with a full pipe that nobody reads. | The exit codes are 1 and 3, and each process ends by itself. With the good console, the log file has the traceback of the first, and the line "exiting uncleanly" of the second. |
+| T-CAP-364 | 3a | fake | A guard: it also passes with no log thread. Two fakes in PROCESS workers record with a console that takes 100 ms for each line; the control read of one hangs; then the stop of the recording. | The process of that camera ends with exit code 1. The main process completes its rows to the stop with `missing` rows, and writes the `# end` line. The other camera records on. |
+| T-CAP-365 | 3a | process | A process with a console that stops for good. It writes a result that is larger than its pipe, and its target returns. The main process reads the result 3 s later. | The process still runs then. The result arrives whole, and the process ends by itself with exit code 0 (4.5 item 5e). |
+| T-CAP-366 | 3a | unit | The end of a process on a test clock: the messages take 0, 0.3, 0.8 and 5 s; and no flush. | The wait for the log lines is 1.0, 0.7, 0.2 and 0.2 s: what is left of the one deadline, at least 0.2 s. With no flush it is 1.0 s (4.5 item 5). |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2934,6 +2987,9 @@ T-CAP-341 and T-CAP-342 come with the teardown of a cancelled start on 2026-12-1
 ([ADR-5XBK](../decisions/entries/5XBK-choices-of-the-cancel-start-lane.md)); their step is 3a.
 T-CAP-350 to T-CAP-352 come with the corrupt images at the ends of a rate window (10.1, 10.2) and with their warning on
 2026-12-23 ([ADR-86DB](../decisions/entries/86DB-choices-of-the-rate-windows-and-the-warning-of-corrupt-images.md)); their step is 3a.
+T-CAP-353 to T-CAP-366 come with the log thread of 4.5 on 2026-12-24
+([ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md)); their file is
+`skellycam/tests/capture/test_log_thread.py`, and their step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
@@ -3081,10 +3137,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 204 (204 / 175 / 175) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 220 (220 / 177 / 177) |
+| 3a | 209 (209 / 180 / 180) | 0 | 0 | 3 (3 / 3 / 3) | 7 (7 / 7 / 7) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 234 (234 / 191 / 191) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 264 (263 / 234 / 234) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 300 (299 / 248 / 248) |
+| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 4 (4 / 4 / 4) | 8 (8 / 8 / 8) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 314 (313 / 262 / 262) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3455,8 +3511,22 @@ Reasons:
 | T-CAP-350 | runs | runs | runs |
 | T-CAP-351 | runs | runs | runs |
 | T-CAP-352 | runs | runs | runs |
+| T-CAP-353 | runs | runs | runs |
+| T-CAP-354 | runs | runs | runs |
+| T-CAP-355 | runs | runs | runs |
+| T-CAP-356 | runs | runs | runs |
+| T-CAP-357 | runs | runs | runs |
+| T-CAP-358 | runs | runs | runs |
+| T-CAP-359 | runs | runs | runs |
+| T-CAP-360 | runs | runs | runs |
+| T-CAP-361 | runs | runs | runs |
+| T-CAP-362 | runs | runs | runs |
+| T-CAP-363 | runs | runs | runs |
+| T-CAP-364 | runs | runs | runs |
+| T-CAP-365 | runs | runs | runs |
+| T-CAP-366 | runs | runs | runs |
 
-Short form: Windows runs 299 tests, Linux 248 and macOS 248 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 313 tests, Linux 262 and macOS 262 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 
@@ -4213,12 +4283,12 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
 - A **streaming other process** is another process (21.2) whose streaming state is "streaming". It makes the
   camera "in use" (Q782, answer (b)).
 - An **attached other process** is another process that is attached and does not stream. It does not make the
-  camera "in use". It gives the warning `camera_attached` with its name (21.8) (Q782). Such a process can change
+  camera "in use". It gives the warning `camera_attached`, and the screen shows its name (21.8) (Q782, Q85). Such a process can change
   the settings of the camera with no stream. 21.6 tells how skellycam finds a change.
 - The name of a process is the file name of its image, with no folder: `OpenProcess` with
   `PROCESS_QUERY_LIMITED_INFORMATION`, then `QueryFullProcessImageNameW`, then the last part of the path [X 3].
-  The folder can hold the user name, so skellycam never keeps, shows or logs it. When a call fails, the name is
-  "another program".
+  The folder can hold the user name, so skellycam never keeps, shows or logs it. When a call fails, there is no
+  name.
 - With no monitor (a build before 1703, or a failed create), the source works as before this section: only the
   HRESULTs of 6.7 tell "in use". The diagnostics key `activity_monitor` is `false` [X 4].
 - [NV] that `OnActivitiesReport` comes again for each process that joins later. [S5] says only that it comes
@@ -4235,7 +4305,7 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
 3. The in-use set of 6.7 gets the sharing-violation code `0x80070020` (`ERROR_SHARING_VIOLATION`) (Q785). It
    gives `camera-in-use` at each open stage, as the other in-use codes do.
 4. When an open fails with `0xC00D3704` (`MF_E_HW_MFT_FAILED_START_STREAMING`), the source reads the newest
-   report (Q785). With a streaming other process, the code is `camera-in-use`, and the reason names the process.
+   report (Q785). With a streaming other process, the code is `camera-in-use`, with the reason of 21.8.
    With no other process seen, or with no monitor, the code stays `camera-in-use`, with the reason "in use by another
    program, or not enough USB bandwidth" [X 6]. The monitor can miss a holder: on 2026-11-10 `activity_after.json`
    (22:05:59Z) did not show Signal, which was a Frame Server client on the C930e until it was closed at about
@@ -4245,13 +4315,13 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
    hardware resources". It was measured one time only, with a process of our own type as the holder
    [M `research/usb_cameras/docs/windows_results_20261113.md` §2.4].
 5. A record start while a camera of the group has a streaming other process gets HTTP 409. The detail names the
-   camera and the process, as T-CAP-19 does for a failed camera [X 7].
+   camera, as T-CAP-19 does for a failed camera [X 7], and not the process (21.8, Q85).
 
 ### 21.5 While the camera is open, and during a take [Q783]
 
 - The monitor runs from the open to the close.
-- A streaming other process that joins while the camera is open gives the warning `camera_shared` at once, with
-  its name. The camera stays open, and it keeps its state (Q783).
+- A streaming other process that joins while the camera is open gives the warning `camera_shared` at once. The
+  screen shows its name (21.8, Q85). The camera stays open, and it keeps its state (Q783).
 - During a take, the take keeps recording (Q783). The camera gets a take mark `camera_shared` (21.7) from the
   first frame after the join to the last frame before the leave, or to the end of the take. Each join gives one
   interval.
@@ -4297,7 +4367,7 @@ of [`certify.md`](certify.md) section 20 verifies each of them (21.9).
   a take mark at the row of the next frame. Outside a take, it gives only the warning.
 - The accepted gap (Q797): on a build with no control monitor, a change by an attached tool is found at the next read
   of 11.4, up to 1 s late; for a model whose read pauses during a take, only the read-back at the take end finds it.
-  The warning `camera_attached` names the tool before the take, so that the person can quit it.
+  The screen names the tool of the warning `camera_attached` before the take (21.8), so that the person can quit it.
 - QX-1 is decided (Q811, answer (b)): see the two items on older builds above.
 
 ### 21.7 The take marks [Q783]
@@ -4307,7 +4377,7 @@ The take marks are warnings of the manifest ([`recorder.md`](recorder.md) 6.6), 
 
 | Code | `detail` |
 |---|---|
-| `camera_shared` | `rows=<a>-<b> by=<name>`: rows of the timing sidecar of that camera. A join before the take start gives `a` = 0. A process that stays to the end gives `b` = the last row. |
+| `camera_shared` | `rows=<a>-<b> by=another program` (no name: 21.8, Q85): rows of the timing sidecar of that camera. A join before the take start gives `a` = 0. A process that stays to the end gives `b` = the last row. |
 | `camera_control_changed` | `row=<k> control=<exposure, gain, focus or other>`, or `row=unknown control=<name>` after the read-back at the take end. The OS does not name the process that changed a control. |
 
 A reader can then flag the frames of that interval. The format of skellyspecs must list the two codes, and
@@ -4315,12 +4385,20 @@ A reader can then flag the frames of that interval. The format of skellyspecs mu
 
 ### 21.8 Messages, and the line before a take [Q758, Q768, Q782]
 
-- The warnings of the status (8.4) [X 12]: `camera_attached` ("<name> is attached to this camera and can change
-  its settings. Quit it before a take."), `camera_shared` ("<name> also streams this camera.") and
+- **The name of a process is on the screen only** (Q85, the user, 2026-12-24) [ADR-02X7](../decisions/entries/02X7-the-name-of-the-program-that-uses-a-camera-on-the-screen-only.md). It never goes into a log, a recording, a report,
+  a failure reason, a warning text, a 409 detail or a manifest. Not built: no code on Windows finds the name today. A build must
+  use the way of Linux ([`unix-capture.md`](unix-capture.md) 4.13.1 item 4): the route `GET /camera/holders` gives the name to the
+  screen, and nothing keeps it.
+- **The way of Linux is not enough for Windows.** It gives a name only for a camera that failed as `camera-in-use`, and it gives none
+  during a recording. 21.3 and 21.5 also need a name for the warnings `camera_attached` and `camera_shared` of a camera that streams,
+  also during a take. On Windows the monitor gives the process, so the route can answer from its last report with no look at the
+  other processes. The build of the Windows part must decide how the route and the UI ask for these cameras.
+- The warnings of the status (8.4) [X 12]: `camera_attached` ("Another program is attached to this camera and can change
+  its settings. Quit it before a take."), `camera_shared` ("Another program also streams this camera.") and
   `control_changed_by_other` ("Another program changed <control>."). Their owners, storage and lifetimes go into
   [`camera-requests.md`](camera-requests.md) 1.5 (owed).
-- The in-use failure names the process where the OS gives it: "in use by <name>. Quit it and try again". With no
-  name: "in use by another program" (D13).
+- The reason of the in-use failure is "in use by another program" (D13), also when the OS gives the name. The screen then shows
+  the text with the name ([`camera-requests.md`](camera-requests.md) 1.8c item 6).
 - The UI shows one line before a take (Q768): "Close other camera apps (for example LogiTune, Razer Synapse, Teams,
   browser tabs)". The UI spec [`preview-4b.md`](preview-4b.md) must take the line (owed). Certify gives the same
   line before a run ([`certify.md`](certify.md) 20.1).
@@ -4346,16 +4424,16 @@ uses a fake activity monitor and a fake control monitor (seams of the fake sourc
 
 | ID | Step | Kind | What it does | Pass criterion |
 |---|---|---|---|---|
-| T-CAP-130 | 3a | fake | The fake monitor reports, before the open: (1) another process that streams; (2) another process that is attached and does not stream; (3) only the own process id; (4) no report in 1 s. | (1) `failed`, code `camera-in-use`, stage `open`, the reason names the process; no `ActivateObject`. (2) `ready`, with the warning `camera_attached` that names it. (3) and (4) `ready` with no warning. |
+| T-CAP-130 | 3a | fake | The fake monitor reports, before the open: (1) another process that streams; (2) another process that is attached and does not stream; (3) only the own process id; (4) no report in 1 s. | (1) `failed`, code `camera-in-use`, stage `open`, the reason is "in use by another program"; no `ActivateObject`. (2) `ready`, with the warning `camera_attached`, with no name (Q85). (3) and (4) `ready` with no warning. |
 | T-CAP-131 | 3a | fake | A streaming other process joins after `ActivateObject` and before the first frame. | `failed`, code `camera-in-use`, stage `first frame`. |
 | T-CAP-132 | 3a | fake | Map `0x80070020` and each code of the in-use set of 6.7 (the map is plain Python, so the test runs on each OS). | Each gives `camera-in-use` at each open stage. |
-| T-CAP-133 | 3a | fake | An open fails with `0xC00D3704`: (1) the monitor shows a streaming other process; (2) it shows none; (3) there is no monitor. | (1) `camera-in-use`, the reason names the process; (2) and (3) `camera-in-use` with the reason "in use by another program, or not enough USB bandwidth"; never `usb-bandwidth` (21.4 item 4). |
-| T-CAP-134 | 3a | fake | Two fakes record 10 s. At 3 s a streaming other process joins the first; it leaves at 6 s. | The take records to the stop with no lost frame; `camera_shared` is in the status from the join to the leave; the manifest has one `camera_shared` with the rows of 3 s to 6 s and the name; the second camera has no mark. |
-| T-CAP-135 | 3a | fake | A record start while a streaming other process is on one camera. | HTTP 409; the detail names the camera and the process; no take starts. |
+| T-CAP-133 | 3a | fake | An open fails with `0xC00D3704`: (1) the monitor shows a streaming other process; (2) it shows none; (3) there is no monitor. | (1) `camera-in-use`, with the reason "in use by another program" and no name (Q85); (2) and (3) `camera-in-use` with the reason "in use by another program, or not enough USB bandwidth"; never `usb-bandwidth` (21.4 item 4). |
+| T-CAP-134 | 3a | fake | Two fakes record 10 s. At 3 s a streaming other process joins the first; it leaves at 6 s. | The take records to the stop with no lost frame; `camera_shared` is in the status from the join to the leave; the manifest has one `camera_shared` with the rows of 3 s to 6 s and no name (Q85); the second camera has no mark. |
+| T-CAP-135 | 3a | fake | A record start while a streaming other process is on one camera. | HTTP 409; the detail names the camera and not the process (Q85); no take starts. |
 | T-CAP-136 | 3a | fake | Build 22621: the fake control monitor sends a change of exposure during a take, and a second change 0.5 s after an own set of exposure. Build 22000: the same take. | 22621: one `control_changed_by_other` and one `camera_control_changed` mark at the row of the next frame; the change after the own set gives nothing. 22000: no `MFCreateCameraControlMonitor` call. |
 | T-CAP-137 | 3a | fake | Build 19045 (Q811). A take where the fake changed exposure from -7 to -5 before the record start; a second take where the fake changes gain at 4.2 s; a third take with focus in auto whose value changes, and whose auto flag another process then turns off. | First take: the warning at the start and a mark at row 0. Second take: the one-second reads go on; one `camera_control_changed` mark at the row of the next frame after the first read that sees the new gain (at most 1 s after 4.2 s); no end read. Third take: no mark for the value of focus in auto; one mark for its auto flag. |
 | T-CAP-146 | 3a | fake | Build 19045. A model whose local record row has `control_read` `harms`; a second model with no such row; a third whose shipped row has `control-read-harms`. A take of 10 s of each; the fake changes gain at 4 s during each. | First model: no control read between the read of the take start and the read of the take end; one mark `row=unknown control=gain`; the status shows the value of the start read. Second model: a read each second, and the mark at the row after the first read that sees the change. Third model: as the first. On build 22621 the first model also has no read during the take, and the control monitor gives the mark. |
-| T-CAP-138 | 3a | fake | The fake name call returns the path of `LogiTuneAgent.exe` in a user folder; then it fails. | The warning text and the log hold `LogiTuneAgent.exe` and no folder; after the failure, "another program". |
+| T-CAP-138 | 3a | fake | Not built (Q85). The fake name call returns the path of `LogiTuneAgent.exe` in a user folder; then it fails. | The answer of `GET /camera/holders` holds `LogiTuneAgent.exe` and no folder; after the failure, no name. The name is in no log line, failure reason, warning text, 409 detail, manifest or certify report. |
 | T-CAP-139 | 3a | fake | `MFCreateSensorActivityMonitor` fails, as on a build before 1703. | The camera opens as before this section; `activity_monitor` is `false`; no warning. |
 | T-CAP-140 | 3a | fake | A process of another camera group of skellycam (another process id) streams the camera. | The rule of an other process: `camera-in-use` (Q796). |
 | T-CAP-141 | 3a | fake | Open and close a camera; then a close that hangs at step 2 of 6.9. | The monitor (and the control monitor on build 22621) stops at step 1 of the close, before the flush; in the hang case it was stopped before the hang. |
@@ -4811,5 +4889,11 @@ entries. Each item that moved from `open-work.md` is word for word. Section 17.3
   simulation gave 8 changes in 60 s, and the log gets one line for each "on".
 - **A healthy camera at 30 fps can stop** (10.3) [ADR-8Z30](../decisions/entries/8Z30-three-slow-windows-in-a-row-stop-a-camera-of-a-recording.md): one lost frame in each of three windows in a row is enough.
   The estimate is one false stop in some thousands of hours of one camera.
+- **One stuck log handler stops all three** (4.5) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). The log thread writes the log file, the log queue of
+  the app and the console one after the other. While a console is stuck, for example because a person selects text in it, no
+  later line gets to the log file or the log panel, also no error. When the console is still stuck at the end of the process,
+  these lines are lost. A log thread of its own for the console removes this. It is a later step.
+- **Lost log lines at the end of a camera process leave no sign** (4.5 item 8) [ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md). The count of the lines
+  left out covers only a full queue. The main process does not know how many lines waited when the 1.0 s ran out.
 - **A stopped camera uses its USB bandwidth until the recording ends** (10.3). When the USB bus made it slow, the next camera
   on the bus can become slow too.

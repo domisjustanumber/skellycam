@@ -76,6 +76,7 @@ from skellycam.core.ipc.frame_ring import (
     check_jpeg,
     rotation_to_cw_deg,
 )
+from skellycam.core.ipc.process_management import log_thread
 from skellycam.core.ipc.pubsub.pubsub_manager import TopicTypes
 from skellycam.core.ipc.pubsub.pubsub_topics import (
     DeviceExtractedConfigMessage,
@@ -97,7 +98,8 @@ RECENT_FRAMES = 1024  # 10.2 [ADR-0R76]: the taken frames that a check gets: a s
 JPEG_Q90 = [int(cv2.IMWRITE_JPEG_QUALITY), 90]  # ring 2.3, 8.8
 DIAGNOSTICS_INTERVAL_NS = 1_000_000_000  # unix-capture.md 4.2 item 2: one dict each second
 DIAGNOSTICS_LIMIT_BYTES = 32 * 1024  # the pickled message; a larger dict is not sent
-DIAGNOSTICS_FLUSH_S = 1.0  # the longest wait of a camera process for its close dict to reach the pipe
+# The longest wait of a camera process, after the close of its camera, for its messages and its log lines.
+DIAGNOSTICS_FLUSH_S = log_thread.END_LIMIT_S
 SEARCH_WARNINGS = ("add_light", "exposure_search_failed", "gain_search_failed")  # 1.5: they clear at the next search
 CORRUPT_IMAGES_TEXT = ("The USB connection is corrupting this camera's images. Plug it straight into the computer, or try "
                        "another cable, port or hub.")  # camera-requests.md 1.5
@@ -1357,11 +1359,13 @@ class CameraLoop:
             self.take.finish(self.failed and self.started, self.gate_count)
 
     def hard_end(self) -> None:
-        """6.6: after a hang, end the camera process at once with no clean-up. The main process completes the
-        files of a take after the process ended (recorder.md 7.4) [R4]. THREAD workers only end the thread."""
+        """6.6: after a hang, end the camera process with no clean-up, after at most 1 s for its log lines (4.5). The main
+        process completes the files of a take after the process ended (recorder.md 7.4) [R4]. THREAD workers only end
+        the thread."""
         if parent_process() is None:
             return
         self.status.update_info(hung=True)  # the take level gives the reason "hang" (recorder.md 7.4)
+        log_thread.finish_before_hard_end()
         os._exit(1)
 
     def _end(self, hung: bool) -> None:
@@ -1465,17 +1469,23 @@ class CameraLoop:
         return data
 
     def _flush_diagnostics(self) -> None:
-        """A camera process waits at most 1 s until its close dict is in the pipe; then it exits anyway, so a full
-        pipe never blocks the exit (the main process reads during the group close). THREAD workers share the
-        queue object with the main process: nothing to flush."""
+        """A camera process waits at most 0.8 s until its close dict, the result of its take and its configs are in their
+        pipes; the log lines get the rest of the 1 s (4.5 item 5). A full pipe of diagnostics never blocks the exit (the
+        main process reads during the group close). THREAD workers share the queue objects with the main process:
+        nothing to flush."""
         if parent_process() is None:
             return
-        deadline = time.monotonic() + DIAGNOSTICS_FLUSH_S
-        for subscription in getattr(self.ipc.pubsub.topics.get(TopicTypes.DIAGNOSTICS), "subscriptions", ()):
-            subscription.close()  # the feeder thread writes what waits, then ends
-            feeder = getattr(subscription, "_thread", None)  # shortcut: a private name of multiprocessing.Queue
-            if feeder is not None:
-                feeder.join(max(0.0, deadline - time.monotonic()))
+        deadline = log_thread.begin_end()
+        # THREAD workers in a child process would share these queues; no product path runs them there.
+        feeders = []
+        for topic in (TopicTypes.DIAGNOSTICS, TopicTypes.RECORDING_FINISHED, TopicTypes.EXTRACTED_CONFIG):
+            for subscription in getattr(self.ipc.pubsub.topics.get(topic), "subscriptions", ()):
+                feeder = getattr(subscription, "_thread", None)  # shortcut: a private name of multiprocessing.Queue
+                if feeder is not None:  # this process wrote to it
+                    subscription.close()  # the feeder thread writes what waits, then ends
+                    feeders.append(feeder)
+        for feeder in feeders:
+            feeder.join(max(0.0, deadline - time.monotonic()))
 
     def _publish_diagnostics(self) -> None:
         """The full dict to the main process. A dict over 32 KiB (pickled) is not sent, and is logged one time.

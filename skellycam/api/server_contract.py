@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, with_config
 from pydantic.json_schema import GenerateJsonSchema
 
 from skellycam.api.http.cameras.camera_router import (
+    CameraHoldersResponse,
     CaptureTimingsSwitch,
     DetectedCamerasResponse,
     UsbTreeResponse,
@@ -281,6 +282,7 @@ class ServerContract(BaseModel):
     capture_timings_message: CaptureTimingsMessage
     detect_response: DetectedCamerasResponse
     usb_response: UsbTreeResponse
+    holders_response: CameraHoldersResponse
     create_camera_group_response: CreateCameraGroupResponse
     exposure_search_response: ExposureSearchResponse
     capture_timings_switch: CaptureTimingsSwitch
