@@ -112,3 +112,33 @@ def test_the_manager_adds_one_start_failure_warning(monkeypatch):
     assert item["kind"] == "start_failure" and item["camera_ids"] == ["891e"]
     assert "891e (USB 2): MJPG 1280×720 at 90 fps" in item["text"] and "sends no frames" in item["text"]
     assert requests == [dict(modes=False)]  # review item 4: the device list only; no camera is activated
+
+
+def _start(monkeypatch, failures):
+    """The warnings of a start of the USB camera 1b2b and the GigE camera 9a9a, when the USB list has only 1b2b."""
+    registry = MagicMock(spec=WorkerRegistry)
+    registry.heartbeat_timestamp = multiprocessing.Value("d", 0.0)
+    manager = manager_module.CameraGroupManager(global_kill_flag=multiprocessing.Value("b", False),
+                                                worker_registry=registry)
+    requested = configs("1b2b", "9a9a")
+    [usb] = detected(**{"1b2b": "USB 3"})
+    gige = SimpleNamespace(camera_id="9a9a", usb_link="unknown", capture_modes=None, backend_name="GigE Vision")
+    manager.detected_cameras = {"1b2b": usb, "9a9a": gige}
+    monkeypatch.setattr(manager, "_check_request", lambda *_: ([], True))
+    monkeypatch.setattr(manager, "_create_and_start",
+                        AsyncMock(return_value=(Mock(spec=CameraGroup, configs=requested), failures)))
+    monkeypatch.setattr(manager_module, "detect_available_cameras", lambda **_: [usb])
+    monkeypatch.setattr(start_failure, "usb_disconnects_since", lambda started: None)
+    return asyncio.run(manager.create_or_update_camera_group(requested))[2]
+
+
+def test_a_gige_camera_beside_a_failed_usb_camera_is_not_called_missing(monkeypatch):
+    """gige-capture.md 4.2: the USB device list has no GigE camera, so its absence there is no USB reset."""
+    [item] = _start(monkeypatch, failure("1b2b", "first frame", "no frame for 2 s"))
+    assert item["camera_ids"] == ["1b2b"]
+    assert "9a9a" not in item["text"] and "reset" not in item["text"]
+
+
+def test_a_failed_gige_camera_gets_no_usb_explanation(monkeypatch):
+    """gige-capture.md 4.2: the causes and the advice of the text are about USB; the failure keeps its own reason."""
+    assert _start(monkeypatch, failure("9a9a", "first frame", "no frame for 2 s")) == []

@@ -12,7 +12,8 @@
    It never writes `PtpEnable`. The record is in the diagnostics only.
 4. A source with the status `Absent` is not in the camera list.
 5. The GigE source has the name `gige`, searches the exposure, and counts the delivered frames as a push source does.
-6. The packet that opens the firewall waits for a change in the viva-genicam fork.
+6. The `start_failure` text leaves out each GigE camera: its causes and its advice are about USB.
+7. The packet that opens the firewall waits for a change in the viva-genicam fork.
 
 ## Reason
 

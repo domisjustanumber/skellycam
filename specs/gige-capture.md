@@ -163,6 +163,10 @@ the chunk data of each frame with this map. The receiver does not hard-code a ch
 
 A device with no serial number uses its MAC address in the path [A].
 
+The `start_failure` text ([`camera-requests.md`](camera-requests.md) 1.5) is about USB, and the device list that it reads
+has no GigE camera. Thus it leaves out each GigE camera, also a failed one, whose failure keeps its own reason
+[ADR-XD5D](../decisions/entries/XD5D-choices-of-the-gige-receiver-update.md).
+
 ### 4.3 Modes
 
 The bridge gives the modes of a source in `BridgeModeList`, as `WxH@fps,fps;WxH@fps`. Each pair of a size and a

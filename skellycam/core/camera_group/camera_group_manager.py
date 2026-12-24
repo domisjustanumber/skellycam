@@ -32,7 +32,7 @@ from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
 from skellycam.core.camera.config.camera_config import CameraConfigs, MAX_MANUAL_EXPOSURE
 from skellycam.core.camera_group.camera_group import CLOSING, REQUEST_RUNS, CameraGroup, RequestRefused, failure_keys, same_config
 from skellycam.core.camera_group.camera_start_failure import describe_start_failure
-from skellycam.core.camera.capture.gige.discovery import with_gige
+from skellycam.core.camera.capture.gige.discovery import BACKEND_NAME as GIGE_BACKEND_NAME, with_gige
 from skellycam.core.camera_group.camera_status import FAILED_STATES, NO_CHANGE_STATES, SEARCHABLE_STATES
 from skellycam.core.camera import identity
 from skellycam.core.device_detection.detect_cameras_devices import CameraDeviceInfo, detect_available_cameras
@@ -298,12 +298,16 @@ class CameraGroupManager:
             camera_group.add_group_warning(item)
         failures, fallback_warnings = await _fall_back_at_60(camera_group, camera_configs, failures, kept, before, counts)
         warnings += fallback_warnings
-        new = {camera_id: failure for camera_id, failure in failures.items() if camera_id not in kept}
+        # gige-capture.md 4.2: the explanation is about USB, and its device list has no GigE camera
+        gige = {camera_id for camera_id, device in self.detected_cameras.items()
+                if getattr(device, "backend_name", None) == GIGE_BACKEND_NAME}
+        new = {camera_id: failure for camera_id, failure in failures.items() if camera_id not in kept | gige}
         if new:
             # One explanation of the failed start, where it adds a cause to the reasons (port from sfn26)
             # Review item 4: the device list only (no camera is activated); the links of the detection before
             links = {camera_id: getattr(device, "usb_link", "unknown") for camera_id, device in self.detected_cameras.items()}
-            text = await asyncio.to_thread(describe_start_failure, new, camera_configs, started,
+            text = await asyncio.to_thread(describe_start_failure, new,
+                                           {k: v for k, v in camera_configs.items() if k not in gige}, started,
                                            lambda: detect_available_cameras(modes=False), links)
             if text:
                 item = dict(kind="start_failure", camera_ids=sorted(new), text=text)
