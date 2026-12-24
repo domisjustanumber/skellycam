@@ -744,14 +744,20 @@ class CameraGroupManager:
 
     def _follow_new_ids(self, cameras: list) -> None:
         """unix-capture.md 4.3.1 step 9: a camera with a serial text gets another `camera_id` when an equal camera comes
-        or goes. A hung or released camera that is still the same `usb_unit` stays that under its new `camera_id`. In
-        place: each group holds the same set (T-CAP-268)."""
+        or goes. A hung or released camera that is still the same `usb_unit` stays that under its new `camera_id`, and so
+        does a camera in the memory of failed cameras. In place: each group holds the same objects (T-CAP-268)."""
         new_ids = {_usb_unit(camera): camera.camera_id for camera in cameras if _usb_unit(camera)}
         for camera_ids in (self.hung_camera_ids, self.released_camera_ids):
             moved = {camera_id: new_ids[self.usb_units[camera_id]] for camera_id in camera_ids
                      if self.usb_units.get(camera_id) in new_ids}
             camera_ids.difference_update(moved)
             camera_ids.update(moved.values())
+        moved = {camera_id: new_ids[self.usb_units[camera_id]] for camera_id in self.closed_failures
+                 if new_ids.get(self.usb_units.get(camera_id), camera_id) != camera_id}
+        entries = {new_id: self.closed_failures.pop(camera_id) for camera_id, new_id in moved.items()}
+        for camera_id, (state, failure) in entries.items():
+            if not blocks((self.closed_failures.get(camera_id) or (None, None))[1]):  # a blocking entry stays (11.3)
+                self.closed_failures[camera_id] = (state, failure and {**failure, "camera_id": camera_id})
 
     def _note_replugs(self, cameras: list) -> None:
         """camera-requests.md 1.8 [U Q1711]: after a detection that completed, a real camera of the last result that it

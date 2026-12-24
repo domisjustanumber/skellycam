@@ -141,3 +141,41 @@ def test_t_unx_203_a_camera_process_that_disowns_its_record_writes_none(monkeypa
                                        open_device=device)
     assert status.restore_record() == {} and "cam" not in capture_source.OPEN_DEVICES
     assert '"exposure": [false, -7]' in restore_store.entry_path(tmp_path, ident["key"]).read_text()
+
+
+WEDGED = ("dead", {"camera_id": "", "stage": "streaming", "reason": "test", "code": "hung"})
+
+
+async def test_t_unx_234_the_memory_of_a_failed_camera_follows_its_new_id(served):  # noqa: F811
+    """T-UNX-234: a wedged camera is in the memory of failed cameras. An equal camera comes, so the wedged one has a new
+    `camera_id`: it blocks under the new one, not under the old one, and an apply with a carry does not open it. When
+    the equal camera goes, it has its old ID and still blocks."""
+    memory = served.manager.closed_failures
+    served.system = Tree((FIRST, EQUAL))
+    alone, = await listed(served)
+    memory[alone] = copy.deepcopy(WEDGED)
+    served.system = Tree((FIRST, EQUAL), (SECOND, EQUAL))
+    for _ in range(2):
+        found = await listed(served, new_only=True)
+        wedged, healthy = sorted(found, key=lambda camera_id: found[camera_id].path)
+        assert set(memory) == {wedged} == set(served.manager.wedged_camera_ids()) and wedged != alone
+        assert memory[wedged] == ("dead", {**WEDGED[1], "camera_id": wedged})
+        assert served.manager._stays_failed(None, (), carry=True) == {wedged}
+    served.system = Tree((FIRST, EQUAL))
+    await listed(served, new_only=True)
+    assert set(memory) == {alone} and served.manager.closed_failures is memory  # each group holds this dict
+
+
+async def test_t_unx_234_a_blocking_entry_of_the_new_id_stays(served):  # noqa: F811
+    """T-UNX-234: the new `camera_id` already has an entry, from an earlier time with two equal cameras. The one that
+    blocks wins; an entry with no failure moves too; another camera keeps its entry."""
+    both = [camera.camera_id for camera in detect.scan(Tree((FIRST, EQUAL), (SECOND, EQUAL))).cameras]
+    for old, new, wins in ((None, WEDGED[1], "old entry"), (WEDGED[1], None, "moved entry")):
+        served.system = Tree((FIRST, EQUAL))
+        alone, = await listed(served)
+        served.manager.closed_failures.update({alone: ("failed", old), both[0]: ("dead", new), "other": ("failed", None)})
+        served.system = Tree((FIRST, EQUAL), (SECOND, EQUAL))
+        await listed(served, new_only=True)
+        assert set(served.manager.closed_failures) == {both[0], "other"}
+        state, failure = served.manager.closed_failures[both[0]]
+        assert failure["code"] == "hung" and state == ("dead" if wins == "old entry" else "failed")
