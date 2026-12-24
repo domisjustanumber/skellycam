@@ -11,6 +11,10 @@ test('the English texts that the user ruled, to the character (ADR-F2KY, camera-
     assert.equal(en.stopRecordingFirst, 'Stop the recording first');
 });
 
+test('the note about two identical cameras, to the character (Q101, ADR-4T9Q)', () => {
+    assert.equal(en.identicalCameras, 'Two identical cameras are connected, so SkellyCam now tells them apart by USB port. Calibrate again, and keep each camera in its port.');
+});
+
 test('T-PRV-57 the texts of the tile controls; the search text is the text of the camera row, to the character', () => {
     assert.equal(en.settingExposure, 'Setting exposure…');
     assert.equal(en.retryCamera, 'Retry');

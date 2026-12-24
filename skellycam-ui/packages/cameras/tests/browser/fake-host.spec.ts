@@ -605,6 +605,39 @@ test('T-REQ-269 the USB pop-up: the bandwidth that each camera and each hub on a
     });
 });
 
+test('T-UNX-238 the note about two identical cameras: shown once, after a recording, gone after it is closed, and not shown again after a restart', async () => {
+    const note = (page: Page) => page.getByRole('alert').filter({hasText: 'Two identical cameras are connected, so SkellyCam now tells them apart by USB port. Calibrate again, and keep each camera in its port.'});
+    const options = {settingsKey: 'freemocap-camera-settings', cameras: 2};
+    const detect = async (page: Page) => {
+        await page.evaluate(() => window['fake-host'].detect());
+        await idle(page);
+    };
+    await withPage(options, async page => {
+        await detect(page);
+        await expect(page.getByText('Camera 0').first()).toBeVisible();
+        await expect(note(page), 'no camera has another ID').toHaveCount(0);
+
+        await page.evaluate(() => { window['fake-host'].rename('cam0', 'port0'); window['fake-host'].record(true); });
+        await detect(page);
+        expect((await cameras(page)).map(c => c.id)).toEqual(['port0', 'cam1']);
+        await expect(note(page), 'not during a recording').toHaveCount(0);
+        await page.evaluate(() => window['fake-host'].record(false));
+        await expect(note(page)).toBeVisible();
+
+        await note(page).getByRole('button', {name: 'Dismiss'}).click();
+        await expect(note(page)).toHaveCount(0);
+        await detect(page);
+        await expect(note(page), 'the server still gives the ID before').toHaveCount(0);
+
+        await page.reload();
+        await page.evaluate(o => window['fake-host'].start(o), options);
+        await page.evaluate(() => window['fake-host'].rename('cam0', 'port0'));
+        await detect(page);
+        expect((await cameras(page)).map(c => c.id)).toEqual(['port0', 'cam1']);
+        await expect(note(page), 'after a restart of the app').toHaveCount(0);
+    });
+});
+
 test('T-REQ-281 a camera in use by a program: the screen asks one time for each failure, and the row, the tile and the USB pop-up name the program as plain text; with no name, no route or an error the text of before stays', async () => {
     const NAMED = 'In use by <b>obs</b> $t(x). Close that program, then retry.', UNNAMED = 'In use by another program. Close that program, then retry.';
     const busy = {stage: 'open', code: 'camera-in-use', reason: 'in use by another program'};

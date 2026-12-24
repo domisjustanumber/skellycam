@@ -5,6 +5,8 @@ each test runs on each system but the tests with `MADE_SYSFS`. Those make a sysf
 
 import os
 import sys
+import threading
+import time
 
 import pytest
 
@@ -275,10 +277,45 @@ def test_t_req_267_a_second_controller_and_names_on_linux(laptop, monkeypatch):
 
 
 @MADE_SYSFS
+def test_t_unx_231_a_stuck_device_costs_only_its_own_name_in_the_tree(laptop, monkeypatch):
+    """T-UNX-231: a read of a name waits for the lock of its device. The tree still comes, with the USB IDs of the stuck
+    device in place of its name, and each other name. The read that waits is on a daemon thread, so it does not stop the end
+    of the server. A camera behind the stuck device has its name."""
+    free, waiting, read = threading.Event(), [], tree._read
+
+    def stuck(path):
+        if path.name in ("product", "manufacturer") and path.parent.name == "1-4":
+            waiting.append(threading.current_thread())
+            free.wait(20)
+        return read(path)
+    monkeypatch.setattr(tree, "_read", stuck)
+    monkeypatch.setattr(tree, "NAMES_LIMIT_S", 0.2)
+    t0 = time.monotonic()
+    try:
+        children = tree.usb_controllers()[0].children[0].children
+        assert time.monotonic() - t0 < 5
+    finally:
+        free.set()
+    assert [child.name for child in children] == ["Camera A", "USB device 1234:5678", "Webcam", "Camera C"]
+    assert [child.name for child in children[1].children] == ["Mouse", "Camera B"]
+    assert waiting and all(thread.daemon for thread in waiting)
+
+
+@MADE_SYSFS
+def test_t_unx_231_the_tree_of_a_detection_reads_no_name(laptop, monkeypatch):
+    seen, read = [], tree._read
+    monkeypatch.setattr(tree, "_read", lambda path: seen.append(path.name) or read(path))
+    assert tree.controllers_of(PATHS)["A"].port == 1
+    assert seen and not {"product", "manufacturer", "serial"} & set(seen)
+
+
+@MADE_SYSFS
 def test_t_req_267_no_ports_for_the_detection_and_no_tree_after_an_error_on_linux(laptop, monkeypatch):
-    """`read_ports` False gives the devices with no port, as on Windows. An error gives an empty list."""
+    """`read_ports` False gives the devices with no port, as on Windows, and with no name of their own: a name can wait for
+    the lock of a stuck device (T-UNX-231). An error gives an empty list."""
     hub = tree.usb_controllers(read_ports=False)[0].children[0]
-    assert hub.ports == [] and [child.name for child in hub.children] == ["Camera A", "USB Hub", "Webcam", "Camera C"]
+    assert hub.ports == [] and len(hub.children) == 4
+    assert all(child.name.startswith("USB device ") for child in hub.children)
     assert hub.children[1].ports == []
     monkeypatch.setattr(tree, "_linux_controllers", lambda read_ports: 1 / 0)
     assert tree.usb_controllers() == []

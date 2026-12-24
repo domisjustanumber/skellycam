@@ -530,6 +530,36 @@ def test_t_unx_215_a_look_only_for_a_camera_that_was_refused_as_busy_and_only_wh
         assert seen == ([[busy]] if looks else [])
 
 
+def test_t_unx_238_the_look_finds_the_node_of_this_camera_and_not_of_an_identical_one(monkeypatch):
+    """T-UNX-238: A keeps its ID while its group is open, and its equal camera B has its port ID."""
+    from skellycam.core.camera.capture.v4l2 import detect
+    from skellycam.tests.capture.test_v4l2_hold import FIRST, SECOND
+    from skellycam.tests.capture.test_v4l2_identity import Tree
+    from skellycam.tests.capture.test_v4l2_model import TWIN, equal
+
+    a, = detect.scan(Tree((FIRST, TWIN))).cameras
+    identity = dict(shared=equal(TWIN, TWIN), pins={a.usb_unit: a.camera_id})
+    both, only_b = Tree((SECOND, TWIN), (FIRST, TWIN)), Tree((SECOND, TWIN))
+    b = next(camera.camera_id for camera in detect.scan(both, **identity).cameras if camera.camera_id != a.camera_id)
+    monkeypatch.setattr(detect, "real_system", lambda: both)
+    assert holders._nodes([a.camera_id, b], **identity) == {a.camera_id: "/dev/video2", b: "/dev/video0"}
+    monkeypatch.setattr(detect, "real_system", lambda: only_b)
+    assert holders._nodes([a.camera_id, b], **identity) == {b: "/dev/video0"}, "A is unplugged"
+
+
+@linux_only
+def test_t_unx_238_the_route_gives_the_look_the_identity_of_the_manager(monkeypatch):
+    failing(monkeypatch, "camera-in-use", IN_USE_REASON)
+    seen = []
+    monkeypatch.setattr(holders, "_nodes", lambda camera_ids, **identity: seen.append(identity) or {})
+    with capture_app(monkeypatch, [FakeScript()]) as app:
+        app.detect()
+        app.apply_all()
+        app.wait_state(app.factory.camera_ids[0], "failed")
+        app.manager.identity_memory.add(["a" * 64])
+        assert asked(app) == {"programs": {}} and seen == [{"shared": {"a" * 64}}]
+
+
 @linux_only
 def test_t_unx_215_a_web_page_gets_no_name(monkeypatch):
     """CORS lets each page read an answer of this server, so the route answers only its own screen and a local program."""

@@ -73,6 +73,19 @@ class V4L2System:
         except OSError:
             return None
 
+    def inode(self, path: str) -> int | None:
+        """The inode number of a sysfs folder: the kernel gives each new folder another one (4.3.1 step 9)."""
+        try:
+            return os.stat(path).st_ino
+        except OSError:
+            return None
+
+    def read_bytes(self, path: str) -> bytes | None:
+        try:
+            return Path(path).read_bytes()
+        except OSError:
+            return None
+
     def exists(self, path: str) -> bool:
         return os.path.exists(path)
 

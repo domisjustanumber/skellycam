@@ -45,6 +45,7 @@ stays [NV] for each other system. What changes:
   The mark is **[D1VF n]**.
 - A corrupt buffer does not feed the clock model of the camera (4.3.9 item 3). The choices of the agent are in
   [ADR-56DX](../decisions/entries/56DX-corrupt-buffers-do-not-feed-the-camera-clock-model.md) (proposed). The mark is **[56DX]**.
+- The three identity texts of a camera, the memory of equal cameras (A-2), the key of its restore file (4.7.1) and the hold of a camera whose ID changes are in [ADR-4T9Q](../decisions/entries/4T9Q-the-usb-port-text-of-a-linux-camera.md) (proposed). The mark is **[4T9Q]**.
 - The two runs on the real cameras for the corrupt images and for the merge gate are in
   [ADR-V9AG](../decisions/entries/V9AG-the-run-for-the-cause-of-the-corrupt-images.md) and
   [ADR-HW6T](../decisions/entries/HW6T-choices-of-the-night-session-on-the-real-cameras.md) (proposed). The marks are **[V9AG n]** and **[HW6T n]**.
@@ -233,23 +234,65 @@ V4L2_CAP_STREAMING` [K10]; detection skips it.
 - Certify: `detect`.
 
 **A-2. Identity from sysfs.** `/sys/class/video4linux/videoN/device` is the VideoControl interface
-of the camera [K10]; its parent is the USB device with `idVendor`, `idProduct`, `busnum`, `devpath`
-(the port chain, for example `2.3`), `speed` and, if the camera has one, `serial`. The `camera_id`
-input is `v4l2:serial:<vid>:<pid>:<serial>:<interface>` when the camera has a serial, else
-`v4l2:port:<busnum>-<devpath>:<interface>` [A, U]. When two detected cameras give the same serial
-input (a firmware fault), both use the port input, and detection logs it; only in that fault case
-does the input of one camera depend on the other cameras [A]. A node with an `index` above 0 in sysfs
-adds `:<index>` to both inputs: each node of one device has the same VideoControl interface. The input of a node
-comes from sysfs only, so that a scan that opens no node gives the same `camera_id` (4.3.1 step 7, 4.3.2 step 1).
-The `/dev/v4l/by-id` names collide for
-identical cameras with no serial [R xplat §2.6 G-ID]; this spec does not use them.
+of the camera [K10]; its parent is the USB device with `idVendor`, `idProduct`, `devnum`, `speed` and, if the camera has
+one, `serial`. The `camera_id` input is the first of these three texts that no other camera of the scan has, and that is
+not in the memory of equal cameras [A, U] [4T9Q]:
+
+1. **The serial text** `v4l2:serial:<vid>:<pid>:<serial>:<interface>`. A serial that looks like a version (`01.00.00`), or that
+   has only zeros, is not the serial of one unit and gives no serial text. A camera with a serial text gets nothing else.
+2. **The model text** `v4l2:model:<vid>:<pid>:<hash>:<interface>`. The hash is the SHA-256 of what the camera says about
+   itself: `bcdDevice`, the `manufacturer` and `product` names, its serial text, and the terminals and units of its
+   VideoControl interface in the file `descriptors` of sysfs. Thus the settings follow the camera to each port. The header of
+   the VideoControl interface, the frame sizes, the intervals and the endpoints are not in it, because they can change with
+   the USB speed. A camera with no serial has this level too: a decision of the user (Q98). The constant
+   `MODEL_WITHOUT_SERIAL` of `detect.py` holds that choice.
+3. **The port text**, for two equal cameras, and for a camera whose model text cannot be made.
+
+A node with an `index` above 0 in sysfs adds `:<index>` to each input: each node of one device has the same VideoControl
+interface. The input of a node comes from sysfs only, so that a scan that opens no node gives the same `camera_id` (4.3.1
+step 7, 4.3.2 step 1).
+
+- **The memory of equal cameras.** When two cameras of one scan have the same serial text or model text, the main process
+  keeps the SHA-256 of that text. From then on no camera is known by it, also when only one of them is plugged in. Thus
+  camera 2 does not get the ID of camera 1. The memory is the folder `camera_identity` of the data folder, with one empty
+  file for each hash. The folder has the mode 0700. A file is never changed or removed, so two servers can use the folder.
+  Only the server of the app has the folder: certify and the tests keep the memory in RAM. When the folder cannot be read
+  or written, the server writes one warning and goes on with the memory in RAM. A hash has no salt. It is in no answer, no
+  log and no report. Code: `skellycam/core/camera/identity_memory.py`.
+- **An open camera keeps its ID.** Each detection gets the `usb_unit` (4.3.1 step 9) and the `camera_id` of each camera of a
+  group. A camera with that `usb_unit` keeps the text that gives this ID, also when an equal camera comes. The first
+  detection after the close gives it its new ID.
+- **A name that the kernel could not read at the plug-in** has a number in the device descriptor and no file in sysfs. The
+  camera then has its port text until the next plug-in, with one log line. A camera with no `descriptors` has it too.
+- **The port text** is `v4l2:port:<vid>:<pid>:<controller>/<half>/<port chain>:<interface>`, for example
+  `v4l2:port:1bcf:2cd1:pci0000:00/14.0/usb2/2.1:1.0`. `<controller>` is each folder between `/sys/devices/` and the root hub
+  `usb<N>`. A folder that is a PCI address keeps only its device and function (`0000:00:14.0` gives `14.0`), and each other
+  name stays. `<half>` is `usb3` when `speed` of the root hub is 5000 or more, else `usb2`. Thus the text has no USB bus
+  number and no PCI bus number: they can change at a start of the computer, or when a card or a dock is added.
+- **The two sides of a socket are two ports.** A USB 3 camera that comes up at USB 2 speed has another port text. The
+  `peer` links of sysfs are not used: some ports have none, the kernel removes a link when one half of a hub goes, and it
+  pairs the ports of most hubs by number only. Two cameras could then have one ID.
+- **The model is in the text**, so another model in the same socket is another camera.
+- **When the place is not known** (another form of the path, or no `speed` of the root hub), the text has the name of the
+  interface folder in its place, with the bus number (`v4l2:port:<vid>:<pid>:1-2.1:1.0`). The scan writes one log line for
+  each such camera. The two forms are never equal: only the first has a `/`.
+- **A node that is not on USB** has no port text. Its input is `v4l2:port:` and the name of its device folder, or of the
+  node (`v4l2:port:video6`).
+- **Two equal cameras.** Detection logs one time that two cameras have the same data and use their port. Only then does the
+  input of one camera depend on the other cameras [A] (10.1).
+
+The `/dev/v4l/by-id` names collide for identical cameras with no serial [R xplat §2.6 G-ID]; this spec does not use them.
+
 - Source: sysfs layout [R naming/README.md, unit-tested on a fake tree only]. [M]: two cameras of one model
   reported the same serial text, and only the port told them apart; the port inputs and the serial input of a third
   camera stayed the same over a port swap and a restart. The `/dev/videoN` numbers followed the order of plugging in.
+  The texts are checked on one laptop with one controller (seven cameras, seven IDs). [M]: one AR0234 went from a hub socket to
+  a port of the laptop, both at 5 Gbit/s, and kept its ID (model text). The IDs of the five other cameras stayed the same. [NV]: a dock, an added card,
+  two controllers, an ARM board, and the model text of one camera at two USB speeds.
   Confidence: medium.
 - If false: no USB IDs (label `nousb-nousb`), or two cameras collide (refused [W D13]).
 - Run-time check: detection refuses two equal `camera_id` values [W 7.1].
-- Diagnostics: `id_source` (`serial`, `id-path`), `has_serial`. No serial, path or port is in the
+- Diagnostics: `id_source` (`serial`, `model`, `id-path`), `has_serial`. No serial, path or port is in the
   diagnostics [cert 9.4].
 - Certify: `<label>:identity:stable` (`id-unstable`), `<label>:identity:unique` (`id-collision`).
 
@@ -947,18 +990,50 @@ In a short-lived `spawn` child, each call bounded, as on Windows [W 7.1, A]:
    `index` that is not a capture node is in this list, and not in the list of a scan that opens the nodes. With
    `known` (the last result), a camera that the scan did not open keeps its row with its modes, when the row has
    the same node path, the same USB vendor and product, and the same USB port folder of sysfs [S48M 2]. Each other
-   camera with no modes has `needs_detect` [W 7.6 items 6, 13, 14]. The read of the sysfs data is one bounded call. The open of a camera also finds a
+   camera with no modes has `needs_detect` [W 7.6 items 6, 13, 14]. The read of the sysfs data is one bounded call (step 10). The open of a camera also finds a
    capture node with an odd `index` by its `camera_id` (a driver that made no metadata node); the scan with no open
    does not list such a node.
 8. **The camera of a hang** [W 7.6 item 16] [S48M 4]. Before each call on a node, the child tells the main process the
    `camera_id` of that node; for a metadata node, the `camera_id` of its capture node. A hang or an end of the child during that call gives a `CaptureFailure` with
    `hung_camera_id`. The manager then holds that camera, and the next detection does not open it.
+9. **The hold also follows the USB device** [4T9Q]. The `camera_id` of a camera with a serial text changes when an equal
+   camera comes or goes (A-2). So each row has a `usb_unit`: the sysfs folder of the USB device, its `devnum`, the inode number of
+   that folder and the `index` of the node. Each plug-in gives a new `devnum`, but the numbers start again when a dock with its
+   own controller comes back. The kernel gives each new sysfs folder another inode number, and the number does not change while
+   the device stays ([the code](https://github.com/gregkh/linux/blob/458c6079fc1d41d564c37679c8ace02cd83ee817/fs/kernfs/dir.c#L660);
+   [NV] with a dock). It is in no answer. A failure of step 8 also has `hung_usb_unit`. For each
+   camera that it holds, the manager keeps the last `usb_unit` and puts it into `hold` beside the `camera_id`. The scan opens
+   no node of a camera whose `camera_id` or `usb_unit` is in `hold`. When a camera that hung, or that was released [W 7.6 item
+   18], is listed with the same `usb_unit` and a new `camera_id`, the new one takes the place of the old one in the set. Thus
+   its row has `hung`, and an apply does not open it. The new row has the old ID in `previous_camera_id`, and it keeps that in the
+   next detections. The UI then gives the settings of the old ID to the new one, unless the new one has its own. When the
+   reason is an identical camera, so that the camera is now known by its port, the row also has `previous_camera_reason`
+   `equal-camera`. The camera list then shows one note, a `Callout` that a person can close [U Q101]: "Two identical cameras are
+   connected, so SkellyCam now tells them apart by USB port. Calibrate again, and keep each camera in its port." The note is due
+   when the UI has no settings under the new ID yet, so it comes one time, also over a restart. During a recording it waits. An entry of the memory of failed cameras ([W 11.3]) moves to the new
+   `camera_id` in the same way, and an entry that blocks wins over one that does not. A camera that is listed under another `camera_id` did not leave USB, so it
+   gets no mark of a replug ([req 1.8]). A real replug gives another `usb_unit`, and the rules of [W 7.6 item 18] apply.
+10. **A stuck USB device costs only its camera** [4T9Q]. A read of `serial`, `manufacturer` or `product` in sysfs waits for the
+   lock of the USB device (read in the kernel source). Thus each device has its own thread for these three texts, and all
+   threads of one scan have one limit of 2 s. A thread that waits does not stop the child: the wait ends with the process.
+   - The kernel reads the texts at the plug-in. So the manager keeps them for each `usb_unit`, and no later scan and no open
+     reads them again. A known camera keeps its ID when its device is stuck. `hung_usb_unit` comes with these texts, so a camera
+     that hung at its first detection is known too.
+   - A camera that is not known, and whose texts do not come in time or cannot be read, is not in the list. No node of it is
+     opened. One log line names its node. It gets no ID of a lower level: it would then have other settings. The next detection
+     tries again.
+   - The texts hold a serial number. They are in no answer, no log and no `repr`.
+   - The detection does not read the name of each USB device for `usb_controller`, because that read has the same wait. The USB
+     tree of `GET /camera/usb` reads the names in the same way, with one limit of 2 s: a stuck device shows its USB IDs.
 
 #### 4.3.2 Open
 
 Each step is a bounded call (A-13). The 15 s ready limit of [W 9.3] applies.
 
-1. The scan of 4.3.1 step 7 in the camera process (no child, sysfs only), and the match by `camera_id` [W 6.2].
+1. The scan of 4.3.1 step 7 in the camera process (no child, sysfs only), and the match by `camera_id` [W 6.2]. The request
+   has the `usb_unit` of the row and the memory of equal cameras (A-2) [4T9Q]. The device with that `usb_unit` has the
+   `camera_id` of the request. When it is gone, a text of the memory matches no other device: `not-found`. A later open in
+   the same camera process takes only the device that this process opened first.
    No match: `not-found`. Two: `open-failed` [W D13]. The open opens no node of another camera (the one exception is a device with capture nodes at `index` 0
    and 1, see 10.1): a call on such a
    node can wait for the lock of a camera that starts (up to 11 s, A-13), and it would touch a camera that the user
@@ -1566,7 +1641,7 @@ tests that change.
 | D-4 | For each control `c` of `exposure`, `gain`, `focus`, `white_balance`, `power_line`: `c_present`, `c_min`, `c_max`, `c_step`, `c_default`, `c_auto_supported`, `c_native_id`, `c_value` (native), `c_auto`, `c_set_rc`, `c_get_rc`, `c_before`, `c_before_auto`; `c_route_proven`; and `exposure_unit` (`log2-s`, `100us`, `seconds`, `ev`, `native`, `native-data`, `none`), `exposure_native_at_m7`, `control_path` (`v4l2`, `cmio-native`, `cmio-absolute`, `cmio-native-data`, `avf-lock`, `ep0`, `iam`, `ks`, `none`), `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s`, `restore_ok`, `restore_failed` (4.7) | yes | yes | yes; `c_min` to `c_auto_supported` from `GetRange` on the IAM route, null on the KS route; null: `c_set_rc`, `c_get_rc`, `c_route_proven`, `exposure_native_at_m7`, `ae_off_ok`, `af_off_ok`, `ae_back_on_after_s` (step 3c and certify) |
 | D-5 | `fail_code`, `native_code` (a number), `native_domain` (`errno`, `hresult`, `nserror`, `osstatus`, `ioreturn`), `call` (4.6.3), `fail_stage`, `failed_calls`, `busy_call`; `call_ms` (the time of the call that failed), `ioctl_request` and `ioctl_size` (Linux: the request number and the struct size that the source sent in that call, A-23), `native_selector` (macOS: the CoreMediaIO property code of that call, as a number) [FS8V 4]; not built [cert 3.5.3]: `first_fail_code` (the code of the first failure of the open, kept when a later hang gives `hung`; the source also keeps the native code of the first failure that had one), `exit_code` (the main process fills it when the camera process ended, as it fills `fail_code`; null while the process runs) | yes | yes | yes |
 | D-6 | `t_enumerate_ms`, `t_open_ms`, `t_set_mode_ms`, `t_buffers_ms`, `t_stream_on_ms`, `t_first_frame_ms`, `t_controls_ms`, `t_close_ms` | yes | yes | yes |
-| D-7 | `id_source` (`serial`, `id-path`, `unique-id`, `mf-link`), `has_serial` | A-2 | M-2 | `mf-link` |
+| D-7 | `id_source` (`serial`, `model`, `id-path`, `unique-id`, `mf-link`), `has_serial` | A-2 | M-2 | `mf-link` |
 | D-8 | `access` (`seat-acl`, `video-group`, `root`, `none`); `tcc` (`granted`, `denied`, `restricted`, `not-determined`); `center_stage`, `portrait`, `studio_light`, `reactions`, `edge_light` | `access` | `tcc`, effects | null |
 | D-9 | `usb_alt` (`usb_link` is in the detection result, [req 3.2]) | sysfs (A-22) | null | null |
 | D-10 | `decoded_by_skellycam`, `encoded_by_skellycam` (the shared loop) | yes | yes | yes |
@@ -1712,6 +1787,12 @@ the record), 6 (the citation of 0) and 7 (4.4.10 filled) are applied here.
   of its own (the Media Foundation source after an error of `OnReadSample`, the fake after its removal)
   restores too, unless the code of that error is a wedge code (for example `device-removed`); a
   `stream-error` or a `usb-bandwidth` error restores.
+- **A record belongs to one device** [4T9Q], not to a `camera_id`: on Linux, two equal cameras can have one `camera_id`, one
+  after the other. The main process keeps the identity text (4.7.1) of the last start with the record. When the row of the
+  last detection has another text at a create, a retry or a select, the record in memory is dropped, and the new start gets the
+  key of the file of its own device. Linux has no notice of a replug, so a row can be old. The open therefore compares the
+  text of the row with the device that it finds. When they are not equal, that camera process reads and writes no record,
+  in memory or on disk, and it still restores what it changes itself. With no row and no earlier start, nothing is compared.
 - The "before" values survive the camera process [ADR-NYT6](../decisions/entries/NYT6-choices-of-fix-lane-2.md).
   The source keeps the shared record `controls_before` of `CameraStatus` (a JSON array that the main
   process makes with the status). For each control that this app changed, it holds the name, the
@@ -1798,13 +1879,15 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Identity input.** The input of the key is the stable identity of the camera that the product has:
   the lower-case Media Foundation link on Windows ([W 7.2]: it holds the USB port, or the serial
   number), the AVFoundation unique ID on macOS (it begins with the USB location ID), and on Linux
-  `v4l2:port:<name>`, where `<name>` is the name of the USB interface folder in sysfs above
-  `/sys/class/video4linux/video<n>/device` (for example `1-2.3:1.0`: the bus, the port chain and the
-  interface, A-2). A `/dev/video<n>` path alone is never an input: its number can change. A camera
-  with no stable input (the index alone, the USB IDs with the index, a Linux path with no sysfs
-  folder) has no file, and no entry is used for it. Thus on Linux the key is the USB port, not the
-  camera unit: a replug into the same port keeps the key, and the file of a port that is not used again
-  stays until the salt changes.
+  the port text of A-2 with the serial text and the model hash of the camera, whatever level its ID has. Thus two cameras that
+  a serial or a model tells apart do not get the record of each other when they change sockets. The detection keeps the input in its row
+  (`restore_text`), and the store
+  uses only that [4T9Q]. The store does not read sysfs through `/dev/video<n>`: after a replug, that number can be another
+  camera, and the camera would get the record of the other one. The input is in no answer, no message, no log and no report. A
+  `/dev/video<n>` path is never an input. A camera with no stable input (the index alone, the USB IDs with the index, a
+  camera that is not on USB, a row of the OpenCV detection on Linux) has no file, and no entry is used for it. Thus on Linux
+  the key is the USB port, the serial text and the model hash: a replug into the same port keeps the key, and the file of a
+  port that is not used again stays until the salt changes.
 - **Key.** The key is the HMAC-SHA-256 (64 hex digits) of the identity input with the salt of the
   folder. The salt is 32 random bytes in the file `.salt` of the folder (hex). Thus the name of a file
   differs on each machine, and a serial number cannot be found from it by a search. The main process
@@ -1850,7 +1933,7 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   of that control at this open (when the source knows the range) drops that control from the record.
   A fault in the use of the record at the first read drops the whole record; it never fails the open.
 - **Two cameras of one model.** The identity input tells them apart: each input above holds the USB
-  port or the serial number. What is left is the case of 4.7: two cameras of one model with no serial
+  port. What is left is the case of 4.7: two cameras of one model with no serial
   number that change ports between two servers. A replug resets most cameras to their own values;
   then the value rule drops the entry.
 - **A damaged file.** A file that cannot be read, that is not JSON, or that has no valid record of
@@ -2255,7 +2338,7 @@ before a take are those of [W 21.8].
      `Cache-Control: no-store`, so that the browser part of the app writes no file.
    - **When.** The server looks only for a camera whose failure now is an `EBUSY` of 4.3.6, never before an open or in the detection
      (Q768) [X 14]. The `camera-in-use` failure of a camera mode that changed during the start gives no look. A recording gives none.
-   - **What it reads.** The node comes from sysfs. The server reads each link of `/proc/<pid>/fd`. For a link into `/dev/` it
+   - **What it reads.** The node comes from sysfs, with the same memory and pins as the detection (A-2) [4T9Q]. The server reads each link of `/proc/<pid>/fd`. For a link into `/dev/` it
      compares the device number. It does not follow another link: a file of a network folder that does not answer would hold it. It opens no camera node. This works only for the processes of the same user: the entries of other users need a
      `PTRACE_MODE_READ_FSCREDS` check [S13].
    - **Who uses the camera.** A program that holds the node open and has it in `/proc/<pid>/maps`, because a stream maps its
@@ -2358,7 +2441,7 @@ gives only the differences.
 
 | Feature | Rule | Linux | macOS |
 |---|---|---|---|
-| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is `v4l2:port:<interface>` (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
+| The restore record of version 2 with `ask` ([W 11.5.3] item 5, 4.7, 4.7.1) | shared code: `ControlRestore` and `restore_store.py` | same; the key input is the port text of A-2, the serial text and the model hash (4.7.1) | same; the key input is `uniqueID` (4.7.1) |
 | Focus and gain: auto off at the open (focus only for a focus value of the config, ADR-GXE9), restore at the last close, kept across a reopen, one write rule at each open, the clamp, no rate check after a live change of focus ([W 11.5]) | phase 7 | the form of 4.3.5 | the form of 4.4.6 |
 | `control_ranges()` and `takes_focus_gain` ([W 11.5.1]) | members that each source states ([W 4.1], [ADR-8ZPD](../decisions/entries/8ZPD-choices-of-the-camera-loop-review-lane.md)) | yes: `takes_focus_gain` true, `control_ranges()` of 4.3.5 | yes: the ranges of 4.4.6 |
 | Exclusive access ([W 21], 4.13) | phase 7 | the RECORD priority and the `EBUSY` rules (4.13.1) | the refusal of a camera in use, the configuration lock, the watch of the flag (4.13.2 items 1 to 4); hog mode only after its probe (item 5) |
@@ -2717,6 +2800,13 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-181 | `capture_timing`, fake, through the app: a block of T-UNX-220, also with real camera processes; the time limit; a false "too fast" one time and each time; a stall of each camera; Ctrl-C with both cameras. | In B, the second camera streams before the open and after the close of the camera under test. No other camera is opened. After a stall, both cameras close and no session starts. |
 | T-UNX-183 | Linux only, fake: the real `V4L2Source`. Each node is also a plain file, with real file numbers and real maps. The process is killed (SIGKILL) after each call at which the two streams run: in the open, while the camera streams, and in the two bandwidth tries of the close. `inotify` shows the release order. Then the same with two wrong variants: maps with `trackfd=False`, and a metadata node that is mapped after the video. | The video is released before the metadata node (4.3.7). The one exception is the `STREAMON` of each bandwidth try, with the reason of 10.1. Each wrong variant gives the wrong order at each kill, so the test finds it. |
 | T-UNX-184 | Linux only, fake: the kills of T-UNX-183, with the file numbers of `/proc/<pid>/fd` just before each kill. | While the camera streams, the highest number of the video is above the highest number of the metadata node. In each variant, the node with the highest number is released first. |
+| T-UNX-197 | fake sysfs with the folders of a laptop: a camera at a root port, behind a hub, on the USB 3 half, with a serial, and with a second capture node. T-UNX-197 to 202 and 230 are in `test_v4l2_identity.py`. | The inputs of A-2 to the character; five IDs. |
+| T-UNX-198 | fake sysfs: two controllers whose USB bus numbers swap, and other PCI bus numbers behind a bridge. | Each camera keeps its ID. One port chain on two controllers gives two IDs. |
+| T-UNX-199 | fake sysfs: controllers that are platform devices, also with a PCI bridge above; `vhci_hcd`; a folder name that only starts like a PCI address. | The names stay in the text, and no two are equal. No log line. |
+| T-UNX-200 | fake sysfs: one port chain on both halves, with and without `peer` links; `speed` of the root hub from `1.5` to `20000`, also as `480.0`. | Two IDs, and the links change nothing. `usb3` from 5000. |
+| T-UNX-201 | fake sysfs: no `speed` of the root hub, or no number; a bus that is not that of the root hub; a longer name; no root hub. | The text with the name of the interface folder and the model; one log line for the camera with the reason. |
+| T-UNX-202 | fake sysfs. (1) Two equal cameras are plugged in again in the other order, and a group starts with no new detection. (2) The scan, the scan with no open and `find`. (3) A camera that is not on USB. (4) A row that stays from the last detection. | (1) Each camera gets the record of its own port. (2) One port text, no node opened by the last two, and the text is not in the row that is sent. (3) No port text and no restore key. (4) It has the port text of this scan. |
+| T-UNX-203 | fake sysfs, no camera (`test_v4l2_record_owner.py`, with T-UNX-234 and 235). A restore record in memory, then the same camera, an equal camera on another port with the same `camera_id`, or no row; at a create, a retry and a select in a running group. An open that finds another device than the row. A camera process that disowns its record. | Only the device that left the record gets it. The start has the key of the file of its own device. The disowned record is not used, not written and not removed from the disk. A running camera is not touched. |
 | T-UNX-204 | fake, virtual clock: the warning `corrupt_images` of [req 1.5] after an open with a hub depth of 0, `None`, 1 and 2 [ADR-F654](../decisions/entries/F654-a-corrupt-image-text-for-a-camera-behind-a-usb-hub.md). | 0 and `None`: the text of before, with no key `behind_hub`. 1 and 2: the text about the hub, with `behind_hub` true. The log has the same text one time. |
 | T-UNX-205 | fake, virtual clock: a camera behind a hub, then a new open on a port of the computer. | Each warning has the text of its open. The place is read one time at each open, and no time while the loop runs. |
 | T-UNX-206 | fake: the open of a source whose `corrupt_images` is `None`. | No read of the place. |
@@ -2738,6 +2828,16 @@ The pass thresholds that this list adds are [A]. They can change when the tests 
 | T-UNX-222 | Linux only, as T-UNX-223 and T-UNX-224: the run reads sysfs. fake sysfs: the check before each step of T-UNX-221. A camera that is absent, in another port or at USB 2 speed; no trial; a full or a slow disk; a stream of another camera; a stop, also in the results of the other app; the two apps. | Each wrong case is refused, and no node is opened. The length keeps 25 GB free. Under 15 min the run has two parts, and under 7.5 min each it is refused. |
 | T-UNX-223 | the checks of T-UNX-221 on rows and folders of the test: late and lost images, images with no time, a camera that stands still for less than 2 s, the steps of a slow pass of the loop, each reason for "not reliable", skipped images with and without another rate, black, broken and repeated images, the time of the heat, the copy of the timing files and of the images with a fault, the delete. | The delete takes only a folder that the run made, straight in the folder of the results and with no link in it. A copy that is not equal deletes nothing. |
 | T-UNX-224 | `capture_timing`, fake, through the app: a trial, also with real camera processes; lost images; one or two refusals for bandwidth; the modes of each step; heat; a fault of the checks; corrupt images; a black image; a wrong rate; a loss before and in the recording; a long run with the length that the check of its step gives; a recording that is judged later, and what cannot be judged; two parts; the two apps, also when one ends early; a camera that is slow in one step of the loop; an error of the first app; Ctrl-C, also in the checks; a stall. | A refusal takes the next smaller set. An unexpected fault, Ctrl-C and a stall keep the recording. Of a black image, only this image and the ones beside it stay. No app records before the cameras of both stream. The slow passes name the camera and the step. The clock data has one row for each buffer. The later judging has the facts and the verdict of the run, names each fact that is not from the live run, and deletes nothing. |
+| T-UNX-230 | fake sysfs: another model in the same socket (another product, another vendor, no readable vendor). | Another ID and another restore key. |
+| T-UNX-231 | fake: a scan with a `usb_unit` in `hold`, then after a replug; a device with two capture nodes. The real detection child with a hang at the capture node and at the metadata node. T-UNX-231 to 233 are in `test_v4l2_hold.py`. Second part (`test_v4l2_stuck_device.py`): one of three cameras whose texts do not return (step 10), at the first scan, at a later one while another camera streams, at an open, after a hang, and in the real child; three such cameras; a text that cannot be read; the USB tree of a detection, and that of `GET /camera/usb` (`test_usb_tree.py`); another device with the same folder and `devnum`. | Neither node of the held camera is opened; after the replug they are; the other capture node is not held. The failure has the `camera_id` and the `usb_unit` of the camera. Second part: the other two cameras are listed with their IDs. The stuck one is not listed and not opened when it is not known, else it keeps its ID and no text is read. One limit for all. The tree shows each other name. Another inode number is another `usb_unit`: its texts are read. |
+| T-UNX-232 | fake, the Detect endpoint with a real manager. (1) A camera with a shared serial hangs alone; an equal camera comes, then goes; then the camera is unplugged and comes back. (2) The equal camera comes between the hang and the second pass. (3) A released camera whose ID changes. A Detect of the user and a rescan. | (1) No detection opens it, its row is `hung` under each ID, and the set of the manager stays the same object; the replug releases it. (2) The second pass does not open it. (3) No rescan opens it; the Detect button does, and then nothing is held. |
+| T-UNX-233 | fake, as T-UNX-232: a camera in the memory of failed cameras; an equal camera comes, then goes; then a real replug, also with the row of the last detection kept. | No rescan opens it or tries again; no mark of a replug before the real one; the kept row has the new `usb_unit`. |
+| T-UNX-234 | fake, as T-UNX-232: a wedged camera of a closed group; an equal camera comes, then goes. The new `camera_id` already has an entry, which blocks or not. | It blocks under its new ID only, and an apply with a carry keeps it closed. The entry that blocks wins. The dict of the manager stays the same object. |
+| T-UNX-235 | fake sysfs: two cameras of one model with their own serial change sockets after a kill of the server, then change back. | No camera gets the record of the other one. Back in its socket, it gets its own. The serial is in no file name, file, log, answer or `repr`. |
+| T-UNX-236 | fake sysfs with `descriptors`. T-UNX-236 to 239 are in `test_v4l2_model.py`. Cameras with no serial or a version as serial, on four ports, also with other lengths, intervals and endpoints; each field changed by itself; a real serial; a name that the kernel could not read; no or bad descriptors. | One ID on each port, and another ID for each changed field. A camera with a real serial has only its serial text. With a missing name or no descriptors: the port text. |
+| T-UNX-237 | fake sysfs: two equal cameras together and alone, with and with no memory; a shared serial on two variants and on two equal cameras; a camera with a pin. | Together, and alone with the memory: the port text. The shared serial goes to the model text, then to the port text. The pin keeps the ID, and the equal camera does not get it. One log line. |
+| T-UNX-238 | fake, a real manager and the open of `V4L2Source`. A is open under its model ID; the equal camera B comes; A is unplugged; a person clicks Retry of A, with and with no new detection. A reopen in one camera process. The close of the group. The UI unit test of the stored settings. | B never opens as A. A reopen finds only the device that the process opened. The look for the program that uses a camera (4.13.1 item 4) finds the node of A or of B, not of the other one (`test_camera_holders.py`). A keeps its ID until the close; then its row has `previous_camera_id` with the reason, and the UI moves the settings. The note of Q101 comes one time: not during a recording, not after it is closed, not at the next detection, not after a restart, and not for another change of an ID (`stored-settings.test.ts`, `fake-host.spec.ts`). Each detection gets the memory and the pins. |
+| T-UNX-239 | the memory of equal cameras in a temporary folder. | One empty file for each text, the modes 0700 and 0600, and a second server reads it. One warning when the folder cannot be read or written. Only the server of the app has the folder. No hash in an answer or a `repr`. |
 | T-UNX-240 | `capture_timing`, not on Windows. (1) A real camera process with a fake source and a console that stops for good gets SIGTERM. (2) A process with a full console pipe gets SIGTERM while it waits for a thread that saves a take ([W 4.5] item 5c). | (1) The camera closes one time, and the process ends by itself with exit code 0. (2) The process ends by itself with exit code 0 after that thread. |
 | T-UNX-241 | `capture_timing`. T-UNX-140 with a console that stops for good before the close ([W 4.5] item 5). | As T-UNX-140: the tries of 0.5 s and 1.5 s and the wait for the log fit in the 3.0 s of the main process. |
 | T-UNX-147 | fake, pure: `corrupt.py` (4.3.3 step 6) [D1VF 1]. The size patterns of the corrupt images of two runs on a USB hub, with the marks set by hand; an image in 2, 3 and 5 pieces; a flagged whole image; an image with no end, with no start, with neither; an empty buffer and a buffer of fill bytes, each with and with no open image; two whole images 1 ms apart. The last 10 s of the counts. | 12 and 38 corrupt images. One number for each image, none for a piece. The fill bytes get none; an empty buffer with no open image gets one. An image with no end and directly after it one with no start get one number: this is the known limit (10.1), not a wish. |
@@ -2844,7 +2944,7 @@ facts of macOS only.
 | T-UNX-95 | fake | A camera whose exposure the open set and whose loop then fails: with `rate-low` (the start-up rate check), with `not-ready`, and with `stalled` (the stall rule of [W 9.5]). | `rate-low` and `not-ready`: the close restores the "before" values, `restore_ok` true; `stalled`: no set at the close, `restore_ok` null (4.7) [ADR-Z7F3](../decisions/entries/Z7F3-choices-of-fix-lane-3.md). |
 | T-UNX-96 | fake | A camera in auto -6 opens in MANUAL -7 with a restore folder; it stalls (no restore); its server goes (a new `CameraGroupManager` with the same folder and the same camera); the new server opens it and closes it. | The file `<key>.json` exists after the first set, with `version` 1, the USB IDs and no path; the second close restores auto -6; the file is gone (4.7.1) [ADR-HQE5](../decisions/entries/HQE5-choices-of-fix-lane-4.md). |
 | T-UNX-97 | fake | The file of a camera holds bytes that are not JSON; JSON of another `version`; a record of the right shape with a wrong type (`"set": {"exposure": [false, "-4"]}`), an unknown control name, and a "before" value outside the range of the camera; a file of a later `version`. | The open and the close have no error, and the camera is `ready`; one log line; a damaged file is removed and a later version stays; no restore of a value of the file (4.7.1). |
-| T-UNX-98 | fake | Two cameras of one model (the same USB IDs), each with its own entry of other "before" values; a new server opens both and closes them. An entry whose USB IDs differ from the camera with its key. The identity input of a Linux camera from a fake sysfs tree, and of a camera with no stable input. | Each camera restores its own "before" values; the entry with other USB IDs is dropped; the Linux input is the port of the USB interface, never `/dev/video<n>`; a camera with no stable input has no file (4.7.1). |
+| T-UNX-98 | fake | Two cameras of one model (the same USB IDs), each with its own entry of other "before" values; a new server opens both and closes them. An entry whose USB IDs differ from the camera with its key. The identity input of a Linux camera with and without a port text, and of a camera with no stable input. | Each camera restores its own "before" values; the entry with other USB IDs is dropped; the Linux input is the `restore_text` of the detection, never `/dev/video<n>`; a camera with no stable input has no file (4.7.1). |
 | T-UNX-99 | fake | A camera whose entry is used; its close restores with no failure. | The file is gone after the close; a later group creates no file before a set (4.7.1). |
 | T-UNX-100 | fake | The camera reads a manual value two steps from the value of the entry at the open of the new server. | The entry is dropped: the file is gone, and the close does not set the "before" value of the entry (4.7, 4.7.1). |
 | T-UNX-101 | fake | The salt, the folder and the camera process: a salt that is missing or damaged; a temporary file of a process that does not run; a folder that cannot be written; the folder that the server of the app gets; a camera process (PROCESS workers) that writes its file and is then killed. | A new salt and no old entry used; the temporary file is removed; the open is `ready` with one log line; `get_or_create_camera_group_manager` gives `default_folder()`; the file of the killed process stays with the values of before (4.7.1). |
@@ -2910,8 +3010,7 @@ tests; it does not repeat the certify spec.
 | certify | 6.7 | 6.7 | — |
 
 The counts do not hold T-UNX-114, 116 and 118 (retired) and T-UNX-102 to 108 and 143 to 146 (6.9). T-UNX-113, 115, 117, 119 to 125
-are not built yet. T-UNX-98 and T-UNX-101 run on each system, but their case of a sysfs tree (98) and their case of
-the POSIX mode bits (101) do not run on Windows
+are not built yet. T-UNX-101 runs on each system, but its case of the POSIX mode bits does not run on Windows
 ([ADR-F6Y6](../decisions/entries/F6Y6-decisions-of-the-user-on-the-counts-and-the-check-of-windows-capture-and-the-log-clean-up-q1355-to-q1363.md),
 Q1360).
 
@@ -2990,14 +3089,14 @@ Whether PyInstaller 6.22.3 collects PyObjC is [NV]; T-UNX-88 finds a gap.
    `previous-process-alive`.
 7. **A slow camera at the 5 s control timeout (A-13).** Plan: 11 s for the probe-and-commit ioctls.
 8. **Bandwidth codes (A-15, M-13).** The reason names the errno; certify records it.
-9. **Identity (A-2, M-2).** A port move gives a serial-less camera a new `camera_id` on Linux and each
+9. **Identity (A-2, M-2).** A port move gives a camera with no serial a new `camera_id` on Linux and each
    camera a new one on macOS, as Windows does for serial-less cameras [W 7.2].
 
 ## 8. Choices of the agent
 
 [ADR-AT04](../decisions/entries/AT04-choices-of-the-linux-and-macos-capture-spec.md) holds them.
 
-1. The `camera_id` inputs of A-2 and M-2; the port fallback only for duplicate serials.
+1. The `camera_id` inputs of A-2 and M-2; the port fallback only for duplicate serials. (Changed: the port text, A-2 [4T9Q].)
 2. Discrete intervals and fixed ranges give exact fractions; a stepwise interval or a rate range gives
    only 29.97, 30 and 60.
 3. Four mmap buffers; two or more accepted. (Changed: the count of A-11 [4WZX 1].)
@@ -3094,8 +3193,39 @@ for word.
 - **A stamp that is one frame early can still pass** (4.3.9 item 2) when each block of a buffer holds the PTS of
   the frame before. [NV]: no camera of [M] did this. A camera that gives two or more blocks only for some frames
   gets the kind `camera` with a stamp only on those frames.
+- **An equal camera that was never seen beside its twin** (A-2) [4T9Q] has the same ID as the twin. It takes the settings and
+  the `camera_key` of the twin, and so its calibration. This is true for a camera with no serial, and for a serial text that
+  several units share, for example `20200316`. The user accepts this for the C930e (Q98). When the two are first seen
+  together, each gets a new ID one time, at the latest at the close of its group. A calibration that names the old key then
+  fits none of them. No detection and no apply opens a hung camera or a failed camera of a closed group then (4.3.1
+  step 9). When the server ends, or the camera is plugged in again, between the close and the
+  next detection, the UI does not move the settings: they are lost. This is accepted. There is no note [U Q101] then either, because
+  the new server does not know the ID before: for example, the twin is plugged in while the app is closed.
+- **The Retry of a camera that is gone** (4.3.2 step 1) [4T9Q] opens an equal camera when no detection saw the two together: they
+  have one ID then. For the OV9281, this lasts until the first detection with both.
+- **One change of the IDs** (A-2) [4T9Q]. With this version, each camera with no serial, and each camera with a version or only
+  zeros as its serial (the AR0234, also with no twin), gets a new ID one time. Its settings go back to the defaults, and an
+  earlier calibration does not match it.
+- **A firmware update** (A-2) [4T9Q] can change the fields of the model text. The camera then has a new ID and the default
+  settings one time.
+- **Two cameras that are only seen as equal by mistake** (A-2) [4T9Q] are known by their ports from then on. This is the safe
+  side: no file is removed from the memory. To clear the memory, a person must close the app, delete the folder
+  `camera_identity`, and start the app: a running server also has the memory in RAM.
+- **`camera_id` has 16 bits** (4.2 item 9). For 7 cameras, the chance that two have one ID is about 1 in 3000. Detection then
+  refuses the whole list.
+- **Two equal cameras with no serial that change sockets** (A-2) [4T9Q] change their IDs too. Each gets the settings and the
+  `camera_key` of the other socket ([`recorder.md`](recorder.md) 6.2), so a calibration that names the key is then of the
+  other camera. Nothing in the USB data tells the two apart. [M]: the two OV9281 gave the same identity and equal values in all 26
+  controls of their extension units (`calbench identify` 0.1.0a1, 3 reads of each camera, GET requests only).
+- **A USB 3 camera that comes up at USB 2 speed** (A-2) [4T9Q]: the fields of the model text are not verified at that speed
+  [NV]. When one is different, the camera has another ID and the default settings. A camera that is known by its port has
+  another ID there.
+- **An old restore file** (4.7.1) [4T9Q]: the port text is a new input of the key, so no camera uses a file that an older version
+  wrote. The file stays until the salt changes.
 - **The scan reads `serial` in sysfs for each camera** (A-2), also at the open of one camera. That read takes the
-  lock of the USB device (read in the kernel source). How long a camera that resets holds it is [NV].
+  lock of the USB device (read in the kernel source). How long a camera that resets holds it is [NV]. A device that the
+  manager does not know can thus be missing in a list, and a scan then takes 2 s more (4.3.1 step 10) [4T9Q]. A known camera
+  whose device is stuck is in the list, and a Detect opens its node: that call can hang, and the rules of step 8 hold the camera.
 - **With capture nodes at `index` 0 and 1 of one device** (no metadata node), the open of the first sends `open`,
   `QUERYCAP` and `close` to the second (4.3.2 step 7), which is another camera. [NV]: no camera of [M] has this
   layout.

@@ -183,6 +183,7 @@ class CameraGroup:
         restore_records: dict | None = None,
         restore_store=None,
         restore_identities: dict | None = None,
+        open_devices: dict | None = None,
         closed_failures: dict | None = None,
         extra_spares: int = 0,
     ) -> "CameraGroup":
@@ -201,6 +202,7 @@ class CameraGroup:
                 restore_records=restore_records,
                 restore_store=restore_store,
                 restore_identities=restore_identities,
+                open_devices=open_devices,
                 closed_failures=closed_failures,
                 extra_spares=extra_spares,
             )

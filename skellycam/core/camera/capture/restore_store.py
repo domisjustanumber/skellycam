@@ -25,7 +25,6 @@ FOLDER_NAME = "camera_restore"
 SALT_NAME = ".salt"
 VERSION = 2  # version 2 adds `ask` (step 3c, 2026-12-08); a file of version 1 still reads
 READ_VERSIONS = (1, 2)
-LINUX_DEVICE = re.compile(r"^/dev/video\d+$")
 MACOS_UNIQUE_ID = re.compile(r"0x[0-9a-f]{16}", re.IGNORECASE)
 TEMPORARY = re.compile(r"^\.(?P<key>[0-9a-f]{64})\.(?P<pid>\d+)\.tmp$")
 _logged: set[tuple[str, str]] = set()
@@ -43,27 +42,17 @@ def _log_once(path: Path, kind: str, text: str) -> None:
         logger.warning(text)
 
 
-def linux_port_input(device_path: str, sys_root: Path = Path("/sys")) -> str | None:
-    """`v4l2:port:<name>` of a `/dev/video<n>` camera: the name of its USB interface folder in sysfs (bus, port chain,
-    interface; A-2), or None when sysfs has no such folder."""
-    device = sys_root / "class" / "video4linux" / Path(device_path).name / "device"
-    try:
-        name = device.resolve(strict=True).name
-    except OSError:
-        return None
-    return f"v4l2:port:{name}" if re.fullmatch(r"\d+-[\d.]+:\d+\.\d+", name) else None
-
-
-def identity_input(device, sys_root: Path = Path("/sys")) -> str | None:
+def identity_input(device) -> str | None:
     """The stable identity input of a detected camera (4.7.1), or None: the Media Foundation link, the AVFoundation
-    unique ID, or the Linux USB interface. Never `/dev/video<n>` alone, the index or the USB IDs with the index."""
+    unique ID, or the port and serial text of the Linux detection (`restore_text`). Never `/dev/video<n>`, the index or the USB
+    IDs with the index. It reads no sysfs: `/dev/video<n>` can be another camera since the detection."""
+    if getattr(device, "restore_text", None):
+        return device.restore_text
     path = getattr(device, "path", None)
     if not path:
         return None
     if path.startswith(r"\\?" + "\\"):
         return path.lower()
-    if LINUX_DEVICE.match(path):
-        return linux_port_input(path, sys_root)
     if MACOS_UNIQUE_ID.fullmatch(path):
         return path.lower()
     return None
@@ -156,10 +145,10 @@ def salt_of(folder) -> bytes | None:
     return _new_salt(folder, replace=state == "damaged")
 
 
-def identity(device, folder=None, salt: bytes | None = None, sys_root: Path = Path("/sys")) -> dict | None:
+def identity(device, folder=None, salt: bytes | None = None) -> dict | None:
     """The key and the USB IDs of a detected camera, as the camera process writes them; None with no stable input or
     no salt. The main process calls it; the camera process never reads the salt."""
-    raw = identity_input(device, sys_root) if device is not None else None
+    raw = identity_input(device) if device is not None else None
     if raw is None:
         return None
     salt = salt if salt is not None else salt_of(folder)
