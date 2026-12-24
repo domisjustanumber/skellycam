@@ -664,7 +664,10 @@ def test_t_unx_208_each_camera_gets_the_text_of_its_own_place(monkeypatch, tmp_p
     first, second = factory.camera_ids
     with v4l2_app(monkeypatch, factory) as app:
         monkeypatch.setattr(product("skellycam.core.camera.capture.camera_loop"), "usb_place",
-                            lambda path: UsbPlace(None, *{"/dev/video0": (0, 0), "/dev/video2": (1, 1)}[path]))
+                            lambda path: UsbPlace(None, *{"/dev/video0": (0, 0), "/dev/video2": (1, 7)}[path]))
+        group_take, of_take = product("skellycam.core.camera_group.group_take"), []
+        monkeypatch.setattr(group_take, "start_take", lambda folder, name, cameras, start=group_take.start_take, **kwargs: (
+            of_take.extend(cameras), start(folder, name, cameras, **kwargs))[1])
         ready_app_steps(app)
         # 6 images apart: at the same moment, both cameras would get the text of the computer (camera-requests.md 1.5)
         factory.feeders[first].faults = ["split", *WAIT, *WAIT, *WAIT, "split"]
@@ -677,6 +680,7 @@ def test_t_unx_208_each_camera_gets_the_text_of_its_own_place(monkeypatch, tmp_p
     assert live == {first: [hub_item(False, first)], second: [hub_item(True, second)]}
     assert started.status_code == 200 and started.json()["warnings"] == [hub_item(False, first), hub_item(True, second)]
     assert [(item["camera_id"], item["behind_hub"]) for item in summary["corrupt_images"]] == [(first, False), (second, True)]
+    assert [camera.hub for camera in of_take] == [0, 7], "the stop answer compares the cameras of one hub (recorder.md 8.2)"
 
 
 @pytest.mark.parametrize("mode", ["MANUAL", "AUTO"])

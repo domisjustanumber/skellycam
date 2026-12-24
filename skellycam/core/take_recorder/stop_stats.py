@@ -72,7 +72,11 @@ def corrupt_images(cameras, rows_per_camera) -> list[dict]:
     times = [None if rows is None or not camera.sees_corrupt else
              [r.arrival_ns for r in rows if r.flags & MISSING and r.source_frame_number is not None]
              for camera, rows in zip(cameras, rows_per_camera)]
-    shared = shared_in_take([_look(*of_camera) for of_camera in zip(cameras, rows_per_camera, times)])
+    try:
+        shared = shared_in_take([_look(*of_camera) for of_camera in zip(cameras, rows_per_camera, times)])
+    except Exception:  # as in `stop_response_fields`: the counts stay
+        logger.exception("the corrupt images at the same moment could not be found")
+        shared = dict.fromkeys((CorruptText.COMPUTER, CorruptText.HUB), [()] * len(times))
     return [{"camera_id": camera.camera_id, "count": None if of_camera is None else len(of_camera),
              "behind_hub": camera.behind_hub, "all_cameras": len(of_all), "hub_cameras": len(of_hub)}
             for camera, of_camera, of_all, of_hub in zip(cameras, times, shared[CorruptText.COMPUTER], shared[CorruptText.HUB])]

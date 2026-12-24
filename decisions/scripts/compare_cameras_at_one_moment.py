@@ -2,14 +2,17 @@
 """ADR-V8VS: the rules of `corrupt.py` and `skipped.py` on made-up faults and on the files of long recordings.
 
     uv run python decisions/scripts/compare_cameras_at_one_moment.py chance
+    uv run python decisions/scripts/compare_cameras_at_one_moment.py bad-cable
     uv run python decisions/scripts/compare_cameras_at_one_moment.py corrupt <folder of a recording> ...
     uv run python decisions/scripts/compare_cameras_at_one_moment.py skipped <folder of a recording> ...
 
 `chance`: two cameras with bad cables that have nothing to do with each other, 10 minutes, 5 seeds. How often do they match, and
-does a text blame the computer? `corrupt`: the live text of each camera, in seconds, and the counts of the report, for the real
+does a text blame the computer? `bad-cable`: one camera with many own faults beside 1 to 3 cameras that are corrupt now and then,
+with no moment of all cameras, and with one each 10 s. How long do the others have the text of the computer? `corrupt`: the live text of each camera, in seconds, and the counts of the report, for the real
 place of the cameras (straight) and for made-up places. `skipped`: the moments at which all cameras skipped images, by the number of
 cameras with a late image, the live texts and the report. Each look goes through the shared cells, one each second. It opens no camera.
 """
+import math
 import random
 import sys
 from bisect import bisect_left, bisect_right
@@ -53,6 +56,30 @@ def chance() -> None:
             looks = [corrupt.Look(of_camera, 600 * S, S // fps, 0, 1) for of_camera in times]
             matches = len(corrupt.shared_images(looks, CorruptText.COMPUTER)[1])
             print(f"  {matches} matches by chance, live {live(times, S // fps, 600 * S, (0, 0))}, report {report(times, S // fps, (600 * S,) * 2, (0, 0))}")
+
+
+def bad_cable() -> None:
+    minutes = 10
+    for each_s, good, takes, cases in ((0, 0.03, 40, [(fps, bad, others) for fps in (30, 120) for bad in (0.1, 0.2, 1, 3, 9) for others in (1, 2, 3)]),
+                                       (0.1, 0.003, 8, [(fps, bad, others) for fps in (30, 120) for bad in (0.3, 1, 3) for others in (1, 2, 3)])):
+        print(f"moments of all cameras: {each_s} a second. Own faults of each other camera: {good} a second")
+        for fps, bad, others in cases:
+            on, reports = 0, 0
+            for seed in range(takes):
+                rng = random.Random(seed)
+                moments = [s + 0.5 for s in range(minutes * 60) if rng.random() < each_s]
+                times = []
+                for rate in (bad, *[good] * others):
+                    offset, at_s = rng.random(), 0.0
+                    found = {math.ceil((at + rng.random() * 0.007) * fps - offset) for at in moments}  # the first image after it
+                    while (at_s := at_s + rng.expovariate(rate)) < minutes * 60:
+                        found.add(int(at_s * fps))
+                    times.append([round((k + offset) * S / fps) + 1 for k in sorted(found)])
+                hubs = (0,) * len(times)
+                on += sum(of_camera.get("computer", 0) for of_camera in live(times, S // fps, minutes * 60 * S, hubs)[1:])
+                reports += any(report(times, S // fps, (minutes * 60 * S,) * len(times), hubs)["computer"][1:])
+            print(f"  {fps} fps, a bad cable with {bad} own faults a second, {others} other cameras: the text of the computer for "
+                  f"{100 * on / (takes * minutes * 60 * others):.2f} % of their time, and in {reports} of {takes} reports")
 
 
 def rows_of(folder: Path) -> list[tuple]:
@@ -114,5 +141,7 @@ def skipped_images(folder: Path) -> None:
 if __name__ == "__main__":
     if sys.argv[1] == "chance":
         chance()
+    if sys.argv[1] == "bad-cable":
+        bad_cable()
     for name in sys.argv[2:]:
         {"corrupt": corrupt_images, "skipped": skipped_images}[sys.argv[1]](Path(name))

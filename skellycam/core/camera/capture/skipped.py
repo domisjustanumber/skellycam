@@ -5,6 +5,7 @@ One late camera makes each camera skip, because the gate waits for it. So a mome
 image, or none of them had one: then the computer was slow to give the images, or to take them.
 """
 
+from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -13,9 +14,12 @@ from skellycam.core.camera.capture.corrupt import APART_NS, SPAN_NS, SPREAD_NS, 
 
 LOG_TEXT = "all cameras skipped images at the same moment"  # as `corrupt.LOG_TEXTS`
 EARLIER = 20  # the images before an image that give the time at which it is due
-SKIPPED_TEXT_ON_ONE_HUB = True  # Q111 is open: False gives no text when all cameras are on one USB hub
+SKIPPED_TEXT_ON_ONE_HUB = True  # the user decided it (Q111); False gives no text when all cameras are on one USB hub
 TAKEN, PERIOD, HUB, SKIPS = range(4)  # the cells of a published look; a skip is 2 x its time, plus 1 when an image was late
-SKIP_CELLS = SKIPS + 64
+MANY_SKIPS = 32  # a limit for the work of a look: with more in 10 s, a camera publishes only the largest skip of each slot
+SLOT_NS = 331_000_000  # of the clock that all cameras share. 32 slots are more than 10 s. No multiple of a frame period, so that
+# the border of the slots does not fall between the same images of the cameras each time
+SKIP_CELLS = SKIPS + MANY_SKIPS
 
 
 def period_of(arrivals: Sequence[int]) -> int:
@@ -26,42 +30,11 @@ def period_of(arrivals: Sequence[int]) -> int:
 def had_late_image(arrivals: Sequence[int], start_ns: int, end_ns: int, period_ns: int) -> bool:
     """If an image that arrived from `start_ns` to `end_ns` came half a period or more after its time. The images before it give
     its time. An image that the driver lost makes the next one late."""
-    for i in range(EARLIER, len(arrivals)):
-        if start_ns <= arrivals[i] <= end_ns:
-            due = sorted(arrivals[i - back] + back * period_ns for back in range(1, EARLIER + 1))[EARLIER // 2]
-            if 2 * (arrivals[i] - due) >= period_ns:
-                return True
+    for i in range(max(EARLIER, bisect_left(arrivals, start_ns)), bisect_right(arrivals, end_ns)):
+        due = sorted(arrivals[i - back] + back * period_ns for back in range(1, EARLIER + 1))[EARLIER // 2]
+        if 2 * (arrivals[i] - due) >= period_ns:
+            return True
     return False
-
-
-class SkippedImages:
-    """The skips of one camera: where the number of an image that the loop takes is not the next one."""
-
-    def __init__(self):
-        self.taken_ns = 0  # the arrival of the last image that the loop took
-        self._number = None  # of the last image, or None when the next one is not compared
-        self._open = deque()  # the time of each skip that `look` did not judge yet
-        self._judged = deque(maxlen=SKIP_CELLS - SKIPS)  # (time, an image was late)
-
-    def add(self, number: int, arrival_ns: int, compare: bool) -> None:
-        """Each image that the loop takes. `compare`: each camera in the gate is `ready`."""
-        if compare and self._number is not None and number > self._number + 1:
-            self._open.append(arrival_ns)
-        self._number = number if compare else None
-        self.taken_ns = arrival_ns
-
-    def pause(self) -> None:
-        """The loop pauses, for example at the start of a recording: the images of the pause are no skip."""
-        self._number = None
-
-    def look(self, arrivals: Sequence[int], spread_ns: int = SPREAD_NS) -> tuple[list[tuple[int, bool]], int, int]:
-        """(the judged skips, up to when they are complete, the measured period). A skip is judged when the image after it
-        is due, so that a late one is in `arrivals` (`CorruptImages.arrivals`)."""
-        period_ns = period_of(arrivals)
-        while self._open and period_ns and arrivals[-1] >= self._open[0] + period_ns:
-            at_ns = self._open.popleft()
-            self._judged.append((at_ns, had_late_image(arrivals, at_ns - period_ns - spread_ns, at_ns + period_ns, period_ns)))
-        return list(self._judged), self._open[0] - 1 if self._open else self.taken_ns, period_ns
 
 
 @dataclass(frozen=True)
@@ -72,6 +45,59 @@ class SkipLook:
     taken_ns: int  # each skip up to here is in `skips`; 0 for a camera that never gave an image
     period_ns: int
     hub: int | None
+
+
+class SkippedImages:
+    """The skips of one camera: where the number of an image that the loop takes is not the next one."""
+
+    def __init__(self, earlier: SkipLook | None = None):
+        """`earlier`: the look of the open before. Its skips stay, so that a late camera that opens again still explains them."""
+        self.taken_ns = earlier.taken_ns if earlier else 0  # the arrival of the last image that the loop took
+        self._number = None  # of the last image, or None when the next one is not compared
+        self._open = deque()  # (time, lost images) of each skip that `look` did not judge yet
+        skips = earlier.skips if earlier else ()
+        self._newest = deque(skips, maxlen=MANY_SKIPS)  # (time, an image was late)
+        self._of_slots = deque(skips, maxlen=MANY_SKIPS)  # the one of each slot that lost the most images
+        self._slot, self._lost = -1, 0  # of the last one in `_of_slots`
+        self._dropped_ns = 0  # the last skip that is not in `_newest`
+
+    def add(self, number: int, arrival_ns: int, compare: bool) -> None:
+        """Each image that the loop takes. `compare`: each camera in the gate is `ready`."""
+        if compare and self._number is not None and number > self._number + 1:
+            self._open.append((arrival_ns, number - self._number - 1))
+        self._number = number if compare else None
+        self.taken_ns = arrival_ns
+
+    def pause(self) -> None:
+        """The loop pauses, for example at the start of a recording: the images of the pause are no skip."""
+        self._number = None
+
+    def look(self, arrivals: Sequence[int], spread_ns: int = SPREAD_NS) -> tuple[list[tuple[int, bool]], int, int]:
+        """(the judged skips, up to when they are complete, the measured period). A skip is judged when the image after it
+        is due, so that a late one is in `arrivals` (`CorruptImages.arrivals`). With more than MANY_SKIPS in the last 10 s, only
+        the one of each slot that lost the most images: the newest ones of two cameras that look at different times have no time in
+        common, and a stop of the computer is the largest skip of its slot on each camera."""
+        period_ns = period_of(arrivals)
+        due = []
+        while self._open and period_ns and arrivals[-1] >= self._open[0][0] + period_ns:
+            due.append(self._open.popleft())
+        for newer, (at_ns, lost) in zip(range(len(due) - 1, -1, -1), due):
+            slot = at_ns // SLOT_NS
+            largest = slot != self._slot or lost > self._lost
+            if newer >= MANY_SKIPS and not largest:
+                self._dropped_ns = at_ns  # no list keeps it, so it is not judged
+                continue
+            skip = (at_ns, had_late_image(arrivals, at_ns - period_ns - spread_ns, at_ns + period_ns, period_ns))
+            if largest:
+                if slot == self._slot:
+                    self._of_slots.pop()
+                self._slot, self._lost = slot, lost
+                self._of_slots.append(skip)
+            if len(self._newest) == MANY_SKIPS:
+                self._dropped_ns = max(self._dropped_ns, self._newest[0][0])
+            self._newest.append(skip)
+        many = self._dropped_ns and self._dropped_ns >= self.taken_ns - SPAN_NS
+        return list(self._of_slots if many else self._newest), self._open[0][0] - 1 if self._open else self.taken_ns, period_ns
 
 
 def write_skips(cells: Cells, skips: Sequence[tuple[int, bool]], taken_ns: int, period_ns: int,
@@ -97,14 +123,16 @@ def moments(looks: Sequence[SkipLook]) -> list[int]:
     """The start of each moment at which all cameras skipped, and all of them or none of them had a late image. A camera counts for
     10 s after its last image. A moment that a camera did not pass yet is not in the list."""
     found: list[int] = []
-    for start_ns in sorted({at_ns for look in looks for at_ns, _ in look.skips}):
-        members = [look for look in looks if 0 < look.taken_ns and look.taken_ns >= start_ns - SPAN_NS]
+    times = [[at_ns for at_ns, _ in look.skips] for look in looks]
+    for start_ns in sorted(set().union(*times)):
+        places = [i for i, look in enumerate(looks) if 0 < look.taken_ns and look.taken_ns >= start_ns - SPAN_NS]
+        members = [looks[i] for i in places]
         if len(members) < 2 or not SKIPPED_TEXT_ON_ONE_HUB and len({look.hub for look in members}) == 1 and members[0].hub:
             continue
         end_ns = start_ns + max(look.period_ns for look in members) + SPREAD_NS
         if found and start_ns - found[-1] <= end_ns - start_ns or any(look.taken_ns < end_ns for look in members):
             continue
-        of_each = [[late for at_ns, late in look.skips if start_ns <= at_ns <= end_ns] for look in members]
+        of_each = [[late for _, late in looks[i].skips[bisect_left(times[i], start_ns):bisect_right(times[i], end_ns)]] for i in places]
         if all(of_each) and len({any(late) for late in of_each}) == 1:
             found.append(start_ns)
     return found

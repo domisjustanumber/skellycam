@@ -14,6 +14,7 @@ from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import accumulate
 
 from skellycam.core.ipc.frame_ring.capture_check import has_end_mark, has_start_mark, walk_to_sos
 
@@ -26,7 +27,9 @@ LOOK_BEHIND_NS = 100_000_000  # an image can be in the source, and not yet in th
 WAIT_NS = 3_000_000_000  # the longest wait for the look of another camera
 KEEP_NS = SPAN_NS + 1_000_000_000  # a published time stays longer than an image of another camera needs it
 LOOKED, PERIOD, HUB, OPENED, BEFORE, TIMES = range(6)  # the cells of a published look; the times are in the cells from TIMES on
+MANY_TIMES = 256  # above it, a look compares no hub beside other places, and no skips: it must stay well under a frame period
 type Cells = ctypes.Array | list[int]  # shared cells; a ctypes array is no `Sequence`
+CHANCE = 0.001  # camera-requests.md 1.5: a match with a bad cable that is more probable than this by chance proves nothing
 LOOK_CELLS = TIMES + 128  # 0.6 s at 200 fps: a full look still reaches the threshold
 
 
@@ -180,33 +183,65 @@ def write_look(cells: Cells, now_ns: int, times: Sequence[int], period_ns: int, 
     cells[LOOKED] = now_ns - LOOK_BEHIND_NS
 
 
-def read_look(cells: Cells, streams: bool) -> Look:
-    """The look of a camera, read in the opposite order of `write_look`."""
+def read_look(cells: Cells, streams: bool, since_ns: int = 0) -> Look:
+    """The look of a camera, read in the opposite order of `write_look`. `since_ns`: older times are not read. A camera that was
+    removed leaves its last times in its cells."""
     looked_ns, opened_ns, before_ns, hub, period_ns = (cells[i] for i in (LOOKED, OPENED, BEFORE, HUB, PERIOD))
-    return Look(sorted(t for t in cells[TIMES:] if t), looked_ns, period_ns, hub - 1 if hub else None, opened_ns, before_ns,
+    return Look(sorted(t for t in cells[TIMES:] if t and t >= since_ns), looked_ns, period_ns, hub - 1 if hub else None, opened_ns, before_ns,
                 streams)
 
 
-def _is_there(look: Look, at_ns: int) -> bool:
-    """If a camera counts at `at_ns`: it streamed then, or in the 10 s before. A camera that starts counts from its open on."""
-    from_ns = at_ns - SPAN_NS
-    return 0 < look.opened_ns <= at_ns and look.looked_ns >= from_ns or 0 < look.before_ns and look.before_ns >= from_ns
+def _width(looks: Sequence[Look]) -> int:
+    return max(look.period_ns for look in looks) + SPREAD_NS
 
 
-def _groups(members: Sequence[Look], text: CorruptText) -> list[list[Look]]:
-    """The cameras that one fault of the computer, or of one USB hub, hits together. With an unknown place there is no group."""
-    hubs = {look.hub for look in members}
-    if None in hubs:
-        return []
-    if text is CorruptText.COMPUTER:
-        groups = [list(members)] if len(hubs) > 1 or hubs == {0} else []  # all on one hub: it is the hub
-    else:
-        groups = [[look for look in members if look.hub == hub] for hub in hubs - {0}]
-    return [group for group in groups if len(group) > 1]
+class _Groups:
+    """The cameras that one fault of the computer, or of one USB hub, hits together, at each time. The same few sets of cameras
+    come again and again, so each set is judged one time."""
+
+    def __init__(self, looks: Sequence[Look], text: CorruptText):
+        self._looks, self._text, self._found = looks, text, {}
+        # A camera counts from its open to 10 s after its last look. One that opens in the window of an image counts too
+        ahead_ns = _width(looks) if looks else 0
+        self._spans = [(look.opened_ns - ahead_ns if look.opened_ns > 0 else 1 << 63, look.looked_ns + SPAN_NS,
+                        look.before_ns + SPAN_NS if look.before_ns > 0 else 0) for look in looks]
+
+    def at(self, at_ns: int) -> list[tuple[int, list[int]]]:
+        """(the window, the places of the cameras in the looks) of each group. With an unknown place there is no group."""
+        there = tuple([opened <= at_ns <= until or at_ns <= before for opened, until, before in self._spans])
+        if there not in self._found:
+            self._found[there] = self._groups([i for i, counts in enumerate(there) if counts])
+        return self._found[there]
+
+    def _groups(self, members: list[int]) -> list[tuple[int, list[int]]]:
+        hub_of = {i: self._looks[i].hub for i in members}
+        hubs = set(hub_of.values())
+        if None in hubs:
+            return []
+        if self._text is CorruptText.COMPUTER:
+            groups = [members] if len(hubs) > 1 or hubs == {0} else []  # all on one hub: it is the hub
+        else:
+            groups = [[i for i in members if hub_of[i] == hub] for hub in hubs - {0}]
+        return [(_width([self._looks[i] for i in group]), group) for group in groups if len(group) > 1]
 
 
-def _width(group: Sequence[Look]) -> int:
-    return max(look.period_ns for look in group) + SPREAD_NS
+def shared_images(looks: Sequence[Look], text: CorruptText) -> list[set[int]]:
+    """For each camera, its corrupt images that all cameras of its group have at the same moment: a window of the longest
+    period and SPREAD_NS holds a corrupt image of each one."""
+    shared: list[set[int]] = [set() for _ in looks]
+    groups = _Groups(looks, text)
+    for start_ns in sorted({t for look in looks for t in look.times}):
+        for width, places in groups.at(start_ns):
+            images = []
+            for i in places:
+                times = looks[i].times
+                images.append(times[bisect_left(times, start_ns):bisect_right(times, start_ns + width)])
+                if not images[-1]:
+                    break
+            else:
+                for i, of_camera in zip(places, images):
+                    shared[i].update(of_camera)
+    return shared
 
 
 def _has(look: Look, start_ns: int, end_ns: int) -> bool:
@@ -214,33 +249,14 @@ def _has(look: Look, start_ns: int, end_ns: int) -> bool:
     return i < len(look.times) and look.times[i] <= end_ns
 
 
-def shared_images(looks: Sequence[Look], text: CorruptText) -> list[set[int]]:
-    """For each camera, its corrupt images that all cameras of its group have at the same moment: a window of the longest
-    period and SPREAD_NS holds a corrupt image of each one."""
-    shared: list[set[int]] = [set() for _ in looks]
-    groups_of: dict[tuple[bool, ...], list] = {}  # the same few sets of members come again and again
-    for start_ns in sorted({t for look in looks for t in look.times}):
-        there = tuple([_is_there(look, start_ns) for look in looks])
-        if there not in groups_of:
-            groups_of[there] = [(group, _width(group), [i for i, look in enumerate(looks) if any(look is each for each in group)])
-                                for group in _groups([look for look, counts in zip(looks, there) if counts], text)]
-        for group, width, places in groups_of[there]:
-            end_ns = start_ns + width
-            if all(_has(look, start_ns, end_ns) for look in group):
-                for i in places:
-                    times = looks[i].times
-                    shared[i].update(times[bisect_left(times, start_ns):bisect_right(times, end_ns)])
-    return shared
-
-
-def _waits(looks: Sequence[Look], look: Look, at_ns: int, now_ns: int, text: CorruptText) -> bool:
-    """If the image of `look` at `at_ns`, which is not shared, can still become shared. One other camera of the group that looked
-    past it and has no corrupt image near it is enough to say no."""
+def _waits(looks: Sequence[Look], groups: _Groups, me: int, at_ns: int, now_ns: int) -> bool:
+    """If the image of camera `me` at `at_ns`, which is not shared, can still become shared. One other camera of the group that
+    looked past it and has no corrupt image near it is enough to say no."""
     if now_ns - at_ns >= WAIT_NS:
         return False
-    for group in _groups([each for each in looks if _is_there(each, at_ns)], text):
-        if any(look is each for each in group):
-            width, others = _width(group), [each for each in group if each is not look]
+    for width, places in groups.at(at_ns):
+        if me in places:
+            others = [looks[i] for i in places if i != me]
             if any(other.looked_ns >= at_ns + width and not _has(other, at_ns - width, at_ns + width) for other in others):
                 return False
             return any(other.streams and other.looked_ns < at_ns + width for other in others)
@@ -268,9 +284,60 @@ def _teams(looks: Sequence[Look], text: CorruptText) -> list[list[int]]:
     return [[i for i, look in enumerate(looks) if look.hub == hub] for hub in {look.hub for look in looks} - {0, None}]
 
 
+def _proven(looks: Sequence[Look], text: CorruptText, me: int, bad: set[int], shared: list[set[int]], own: dict[int, list[int]],
+            known_ns: int = 0) -> set[int]:
+    """The shared images of camera `me` that say something, beside the cameras `bad`, which have faults of their own. Two or more
+    other cameras that match each other are enough: a shared image is one of each camera at the same moment. One camera alone, or
+    the cameras of one hub in the look for the computer, can match a bad camera by chance. `own`: the images that are not shared.
+    `known_ns`: older images are not known."""
+    def enough(good: list[int]) -> bool:
+        hubs = {looks[i].hub for i in good}
+        return len(good) > 1 and (text is CorruptText.HUB or len(hubs) > 1 or hubs == {0})
+
+    groups, proven, single, then = _Groups(looks, text), set(), [], []
+    for t in sorted(shared[me]):
+        for _, places in groups.at(t):
+            if me not in places:
+                continue
+            if enough([i for i in places if i not in bad]):
+                proven.add(t)
+                continue
+            single.append(t)
+            # in a take: a camera that had its own faults at another time. It counts with two moments, as in the live text
+            good = [i for i in places if i not in bad or not _reach(_ends(own[i], t))]
+            if len(good) < len(places) and enough(good):
+                then.append(t)
+    for t in then:
+        if any(APART_NS <= abs(t - other) <= SPAN_NS for other in then[bisect_left(then, t - SPAN_NS):bisect_right(then, t + SPAN_NS)]):
+            proven.add(t)
+    # c: the share of the last 10 s in which an image would match one of the bad cameras. k: the moments in these 10 s
+    around = 2 * _width(looks)
+    others = sorted(t for i in bad for t in own[i])
+    covered = [0, *accumulate(min(around, after - t) for t, after in zip(others, others[1:]))]
+    full_ns = max((looks[i].times[0] for i in bad if len(looks[i].times) >= LOOK_CELLS - TIMES), default=0)
+    moments: list[int] = []
+    for t in single:
+        if not moments or t - moments[-1] >= APART_NS:
+            moments.append(t)
+    for end, t in enumerate(moments):
+        since_ns = max(t - SPAN_NS, known_ns, full_ns)
+        first, last = bisect_left(others, since_ns), bisect_right(others, t) - 1
+        start = bisect_left(moments, t - SPAN_NS)
+        c = (covered[last] - covered[first] + around) / max(t - since_ns, 1) if last >= first else 0.0
+        if end > start and min(c, 1.0) ** (end - start + 1) < CHANCE:
+            proven.update(at_ns for at_ns in single if moments[start] <= at_ns < t + APART_NS)
+    return proven
+
+
+def many_times(looks: Sequence[Look]) -> bool:
+    """If the looks have more than MANY_TIMES images: then a look leaves out a part of its work."""
+    return sum(len(look.times) for look in looks) > MANY_TIMES
+
+
 def corrupt_text(looks: Sequence[Look], me: int, now_ns: int, was: CorruptText) -> CorruptText:
     """The text that camera `me` shows now; `was` is the text that it showed at its last look. First all cameras are
-    compared, then the cameras of its hub. Only the images of `me` since its open count for its text."""
+    compared, then the cameras of its hub. Only the images of `me` since its open count for its text. With more than
+    MANY_TIMES images and cameras on several places, the hub is not compared."""
     since_ns = max(looks[me].opened_ns, now_ns - SPAN_NS)
 
     def mine(times) -> _Ends:
@@ -282,24 +349,39 @@ def corrupt_text(looks: Sequence[Look], me: int, now_ns: int, was: CorruptText) 
         return found
     waiting: list[set[int]] = [set() for _ in looks]  # an image that all cameras can still have is not yet one of the hub
     explained: list[set[int]] = [set() for _ in looks]  # an image of all cameras is no own fault in the look at the hub
+    of_all: list[set[int]] = [set() for _ in looks]  # beside own faults of another camera: not of the computer, and not of the hub
+    alone: set[int] = set()  # the cameras whose own faults reach the threshold
+    # each streaming camera looked past an image before this time, so it does not wait
+    looked_ns = min((look.looked_ns for look in looks if look.streams), default=now_ns) - _width(looks)
+    many = many_times(looks) and len({look.hub for look in looks}) > 1
     for text in (CorruptText.COMPUTER, CorruptText.HUB):
         team = next((team for team in _teams(looks, text) if me in team), None)
-        if team is None:
+        if team is None or many and text is CorruptText.HUB:
             break
         shared = [images - late for images, late in zip(shared_images(looks, text), waiting)]
+        if alone.difference(team):
+            shared = [images - others for images, others in zip(shared, of_all)]
+        groups = _Groups(looks, text)
         for i in team:
-            waiting[i] |= {t for t in looks[i].times if t not in shared[i] and _waits(looks, looks[i], t, now_ns, text)}
+            waiting[i] |= {t for t in looks[i].times if t > looked_ns and t not in shared[i] and _waits(looks, groups, i, t, now_ns)}
         own = {i: set(looks[i].times) - shared[i] - waiting[i] - explained[i] for i in team}
-        if _reach(mine(own[me])) or any(_reach(_ends(sorted(own[i]), now_ns)) for i in team if i != me):
+        alone = {i for i in team if _reach(mine(own[i]) if i == me else _ends(sorted(own[i]), now_ns))}
+        proven = shared[me]
+        if alone and not (me not in alone and was is text and mine(shared[me])):  # a text that shows needs no new proof
+            # an old moment is not judged: a part of the 10 s before it is not known any more
+            fresh = [{t for t in images if t >= now_ns - SPAN_NS} for images in shared]
+            proven = set() if me in alone or max(fresh[me], default=0) < now_ns - WAIT_NS - APART_NS else _proven(
+                looks, text, me, alone, fresh, {i: sorted(own[i]) for i in alone}, now_ns - KEEP_NS)
+        if alone and not mine(proven):
             # each camera has its text of `warns`, or the one of its hub
             found = CorruptText.CAMERA if was is not CorruptText.NONE or _reach(each) else CorruptText.NONE
-            waiting = [set() for _ in looks]
+            waiting, of_all = [set() for _ in looks], shared
             was = CorruptText.HUB if was is CorruptText.COMPUTER else was  # a text that shows does not go for a moment
             continue
-        shared_of_me = mine(shared[me])
+        shared_of_me = mine(proven)
         if shared_of_me and (was is text or _reach(shared_of_me)):
             return text
-        explained = shared
+        explained = of_all = shared
         found = CorruptText.CAMERA if was is CorruptText.CAMERA else CorruptText.NONE
         if mixed is CorruptText.NONE and shared_of_me and _reach(shared_of_me, mine(own[me])):
             mixed = text  # its own images win only when they reach the threshold alone, as in `shared_in_take`
@@ -308,17 +390,28 @@ def corrupt_text(looks: Sequence[Look], me: int, now_ns: int, was: CorruptText) 
 
 def shared_in_take(looks: Sequence[Look]) -> dict[CorruptText, list[set[int]]]:
     """For COMPUTER and for HUB, the shared images of each camera in a whole take. The report does not blame the computer, or a hub,
-    when one of its cameras reaches the threshold at a time of the take with images that are not shared. An image that
-    counts for the computer does not count for a hub."""
+    in the lines of a camera that reaches the threshold at a time of the take with images that are not shared. The other
+    cameras then have only the images of `_proven`. An image that counts for the computer does not count for a hub. Neither does an
+    image of all cameras, when a camera that is not on the hub reaches the threshold alone."""
     kinds = {}
+    explained: list[set[int]] = [set() for _ in looks]
     computer: list[set[int]] = [set() for _ in looks]
+    of_all: list[set[int]] = [set() for _ in looks]
+    alone: set[int] = set()
     for text in (CorruptText.COMPUTER, CorruptText.HUB):
         shared = shared_images(looks, text)
-        kept = set()
+        kept: list[set[int]] = [set() for _ in looks]
         for team in _teams(looks, text):
-            own = [sorted(set(looks[i].times) - shared[i] - computer[i]) for i in team]
-            if not any(_reach(_ends(times, t)) for times in own for t in times):
-                kept.update(team)
-        kinds[text] = [images - computer[i] if i in kept else set() for i, images in enumerate(shared)]
+            if alone.difference(team):
+                for i in team:
+                    shared[i] = shared[i] - of_all[i]
+            own = {i: sorted(set(looks[i].times) - shared[i] - explained[i]) for i in team}
+            bad = {i for i, times in own.items() if any(_reach(_ends(times, t)) for t in times)}
+            for i in set(team) - bad:
+                kept[i] = _proven(looks, text, i, bad, shared, own) if bad else shared[i]
+            if text is CorruptText.COMPUTER:
+                alone, of_all = bad, shared
+                explained = shared if any(kept) else explained
+        kinds[text] = [images - of_computer for images, of_computer in zip(kept, computer)]
         computer = kinds[CorruptText.COMPUTER]
     return kinds

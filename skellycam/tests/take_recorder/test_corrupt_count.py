@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+from skellycam.core.camera.capture import camera_loop
 from skellycam.core.take_recorder.sidecar import GAP, MISSING, Row
 from skellycam.tests.capture.capture_session import capture_app, ready_app_steps
 from skellycam.tests.capture.fake_source import FakeScript
@@ -68,7 +69,9 @@ def test_t_rec_62_the_window_uses_the_longest_period_of_the_take():
 
 
 def test_t_rec_62_no_shared_image_when_a_camera_reaches_the_threshold_alone_at_any_time():
-    assert all_cameras(take({300, 1200, 1230}), take({300})) == [0, 0]
+    assert all_cameras(take({300, 1200, 1230}), take({300})) == [0, 0], "one moment beside a bad cable can be chance"
+    assert all_cameras(take({300, 330, 1200, 1230}), take({300, 330})) == [0, 2], "two moments (Q114)"
+    assert all_cameras(take({300, 1200, 1230}), take({300}), take({300})) == [0, 1, 1], "two cameras that match each other"
     assert all_cameras(take({300, 330}), take({300})) == [1, 1], "one of its own does not reach it"
     assert all_cameras(take({300, 1200, 1210}), take({300})) == [1, 1], "the two of its own are 0.3 s apart: one event"
 
@@ -76,6 +79,23 @@ def test_t_rec_62_no_shared_image_when_a_camera_reaches_the_threshold_alone_at_a
 def test_t_rec_62_a_camera_that_died_counts_for_10_s():
     assert all_cameras(take({500}), take({500}), take({}, last=300)) == [0, 0, 0]
     assert all_cameras(take({700}), take({700}), take({}, last=300)) == [1, 1, 0]
+
+
+def test_t_rec_62_the_first_row_of_a_camera_that_starts_some_ms_later():
+    """Two of four cameras have a corrupt first image. The first image of the two others comes 5 ms later."""
+    later = [row._replace(arrival_ns=row.arrival_ns + 5_000_000) for row in take({})]
+    assert all_cameras(take({0}), take({0}), later, later) == [0, 0, 0, 0]
+    assert all_cameras(take({0}), take({0})) == [1, 1]
+
+
+def test_t_rec_62_an_error_in_the_rule_keeps_the_counts(monkeypatch, caplog):
+    def fails(looks):
+        raise ValueError("a fault of the rule")
+
+    monkeypatch.setattr(rec_module("stop_stats"), "shared_in_take", fails)
+    found = rec_module("stop_stats").corrupt_images([camera("a"), camera("b")], [take({300, 900}), take({300})])
+    assert [(each["count"], each["all_cameras"], each["hub_cameras"]) for each in found] == [(2, 0, 0), (1, 0, 0)]
+    assert "at the same moment could not be found" in caplog.text
 
 
 def test_t_rec_62_a_camera_that_proves_nothing_turns_the_rule_off():
@@ -87,6 +107,7 @@ def test_t_rec_62_a_camera_that_proves_nothing_turns_the_rule_off():
     assert all_cameras(take({300}), None, cameras=good) == [0, 0]
     assert all_cameras(take({300}), take({300}), cameras=[camera("a"), camera("b", hub=None)]) == [0, 0]
     assert all_cameras(take({300}), take(range(0, 1800, 2)), cameras=good) == [0, 0]
+    assert all_cameras(take({5}, 10), take(range(10), 10), cameras=good) == [0, 0], "0.3 s, too short for faults of its own"
 
 
 def test_t_rec_62_the_cameras_of_one_hub():
@@ -105,6 +126,25 @@ def test_t_rec_63_the_field_skipped_images_needs_two_moments_and_no_fault_of_the
     assert [skipped(none, counts) for counts in ([0, 0], [1, 1], [2, 2], [1, 2], [])] == [False, False, True, True, False]
     assert not skipped(computer, [2, 2]), "the text of the computer says the same and more"
     assert skipped(hub, [2, 2])
+
+
+def test_t_rec_63_the_moments_of_the_loops_reach_the_stop_answer(monkeypatch, tmp_path):
+    class TwoMoments:
+        count = 2
+
+        def __init__(self, start_ns):
+            pass
+
+        def add(self, found):
+            pass
+
+    with capture_app(monkeypatch, [FakeScript(), FakeScript()]) as app:
+        monkeypatch.setattr(camera_loop, "TakeMoments", TwoMoments)
+        ready_app_steps(app)
+        assert app.record_start(tmp_path).status_code == 200
+        statuses = list(app.group.cameras.orchestrator.camera_statuses.values())
+        app.wait(lambda: all(status.take_skipped_moments.value == 2 for status in statuses), "each loop counts its moments")
+        assert app.record_stop().json()[0]["skipped_images"] is True
 
 
 def test_t_rec_61_a_source_that_cannot_tell_gives_null_over_http(monkeypatch, tmp_path):

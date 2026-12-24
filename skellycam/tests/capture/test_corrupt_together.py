@@ -76,11 +76,48 @@ def test_t_req_282_two_bad_cables_never_blame_the_computer(fps, share):
         assert texts([replace(each, times=times) for each, times in zip(looks, recent)], now) == today, now
 
 
-def test_t_req_282_a_camera_with_its_own_faults_takes_the_shared_text_from_all():
-    """B has only shared images. While A reaches the threshold alone, B also shows its own text."""
+def test_t_req_282_a_camera_with_its_own_faults_keeps_its_text_and_the_others_have_the_shared_one():
+    """B has only shared images, and A reaches the threshold alone (Q114)."""
     looks = [look(1, 1.7, 2.4, 3), look(1, 3)]
-    assert texts(looks, 4) == [CAMERA, CAMERA] and shared_counts(looks) == [0, 0]
+    assert texts(looks, 4) == [CAMERA, COMPUTER] and shared_counts(looks) == [0, 2]
     assert texts([look(1, 3), look(1, 3)], 4) == [COMPUTER, COMPUTER]
+
+
+@pytest.mark.parametrize("own, moments, expected", [
+    ((3, 4, 5), (1, 9), COMPUTER),  # 3 x 87 ms of 10 s is 0.026, and 0.026 ** 2 is 0.0007
+    ((3, 4, 5, 6), (1, 9), CAMERA),  # 0.035 ** 2 is 0.0012
+    ((3, 4, 5, 6), (1, 5.5, 9), COMPUTER),  # 0.035 ** 3
+])
+def test_t_req_282_a_match_with_a_bad_cable_counts_only_when_chance_is_under_0_001(own, moments, expected):
+    looks = [look(*own, *moments), look(*moments)]
+    assert texts(looks, 9.5) == [CAMERA, expected]
+    assert shared_counts(looks) == [0, len(moments) if expected is COMPUTER else 0]
+
+
+DENSE = [n / 10 for n in range(5, 60)]  # one very bad cable: each image of another camera has one of these near it
+
+
+def test_t_req_282_two_cameras_that_match_each_other_need_no_test_of_chance():
+    assert texts([look(*DENSE), look(1, 3)], 4) == [CAMERA, CAMERA] and shared_counts([look(*DENSE), look(1, 3)]) == [0, 0]
+    looks = [look(*DENSE), look(1, 3), look(1, 3)]
+    assert texts(looks, 4) == [CAMERA, COMPUTER, COMPUTER] and shared_counts(looks) == [0, 2, 2]
+    looks = [look(*DENSE), look(1, 3), look(2, 4)]
+    assert texts(looks, 5) == [CAMERA] * 3 and shared_counts(looks) == [0, 0, 0], "each one matches only the bad camera"
+    looks = on_hubs((0, 1, 1), [DENSE, (1, 3), (1, 3)])
+    assert texts(looks, 4) == [CAMERA] * 3 and shared_counts(looks) == [0, 0, 0], "the hub can make its two cameras match"
+
+
+def test_t_req_282_a_text_that_shows_needs_no_new_proof():
+    """The first of the two moments is older than 10 s, so one is left. The faults of A go on."""
+    looks = [look(1, 1.7, 2.4, 3, 6, 9), look(1, 3)]
+    assert texts(looks, 12, COMPUTER) == [CAMERA, COMPUTER] and texts(looks, 13.1, COMPUTER) == [CAMERA, NONE]
+
+
+def test_t_req_282_own_faults_at_another_time_of_the_take():
+    """C has its own faults at 30 s. At 2 and 4 s, it and B match each other beside the very bad camera, as the live text said."""
+    looks = [look(*DENSE), look(2, 4), look(2, 4, 30, 32)]
+    assert texts(looks, 5) == [CAMERA, COMPUTER, COMPUTER] and shared_counts(looks) == [0, 2, 0]
+    assert shared_counts([look(*DENSE), look(2), look(2, 30, 32)]) == [0, 0, 0], "one moment is not enough then"
 
 
 def test_t_req_282_one_shared_and_one_own_image_together_give_the_shared_text():
@@ -170,11 +207,46 @@ def test_t_req_282_the_computer_or_the_hub(name, hubs, bad, expected):
 
 
 def test_t_req_282_the_own_faults_of_a_straight_camera_leave_the_text_of_the_hub():
-    straight, mates = (1, 1.7, 2.4, 3), [(1, 3), (1, 3)]
-    looks = on_hubs((0, 1, 1), [straight, *mates])
+    mates = [(1, 3), (1, 3)]
+    looks = on_hubs((0, 1, 1), [(1.2, 1.9, 2.6), *mates])
     assert texts(looks, 4) == [CAMERA, HUB, HUB] and shared_counts(looks) == [0, 0, 0] and shared_counts(looks, HUB) == [0, 2, 2]
-    looks = on_hubs((1, 1, 0), [straight, (1, 3), ()])
-    assert texts(looks, 4) == [CAMERA, CAMERA, NONE] and shared_counts(looks, HUB) == [0, 0, 0], "the faults of a camera of the hub"
+    looks = on_hubs((0, 1, 1), [(1, 1.7, 2.4), (1, 3, 5), (1, 3, 5)])
+    assert texts(looks, 6) == [CAMERA, HUB, HUB] and shared_counts(looks) == [0, 0, 0] and shared_counts(looks, HUB) == [0, 2, 2], (
+        "one moment of all cameras, and two of the hub alone")
+    looks = on_hubs((1, 1, 0), [(1, 1.7, 2.4, 3), (1, 3), ()])
+    assert texts(looks, 4) == [CAMERA, HUB, NONE] and shared_counts(looks, HUB) == [0, 2, 0], "the faults of a camera of the hub (Q114)"
+    looks = on_hubs((1, 1, 0), [DENSE, (1, 3), ()])
+    assert texts(looks, 4) == [CAMERA, CAMERA, NONE] and shared_counts(looks, HUB) == [0, 0, 0], "it can be chance"
+
+
+def test_t_req_282_a_moment_of_all_cameras_beside_a_bad_cable_does_not_blame_the_hub():
+    """The straight camera has the moments too, and faults of its own. The two others get the text of the computer (Q114)."""
+    looks = on_hubs((0, 1, 1), [(1, 1.7, 2.4, 3), (1, 3), (1, 3)])
+    assert texts(looks, 4) == [CAMERA, COMPUTER, COMPUTER]
+    assert shared_counts(looks) == [0, 2, 2] and shared_counts(looks, HUB) == [0, 0, 0]
+
+
+def test_t_req_282_an_image_of_all_cameras_is_no_own_fault_in_the_look_at_the_hub():
+    """The straight camera is slow, so the window of all cameras is wider than the one of the hub."""
+    looks = [look(1, 3, hub=1, fps=120), look(1.03, hub=1, fps=120), look(1, fps=30)]
+    assert texts(looks, 4) == [COMPUTER, NONE, NONE] and shared_counts(looks) == [1, 1, 1]
+
+
+def test_t_req_282_a_camera_that_opens_in_the_window_of_an_image_counts():
+    """Two cameras have a corrupt image, and the open of the third one ends some ms later, before the end of the window."""
+    for opened_s, expected in ((1.02, 0), (1.05, 1)):
+        looks = [look(1), look(1), look(opened_s=opened_s)]
+        assert shared_counts(looks) == [expected, expected, 0], opened_s
+
+
+def test_t_req_282_with_very_many_images_the_hub_is_not_compared():
+    """A limit for the work of one look. The cameras of the hub then have the text of today."""
+    for count, expected in ((110, HUB), (128, CAMERA)):
+        bad = [0.5 + n / 200 for n in range(count)]
+        looks = [look(*bad, hub=1, fps=200), look(*bad, hub=1, fps=200), look(1.2, hub=0, fps=200)]
+        assert texts(looks, 1.3)[:2] == [expected] * 2, count
+    looks = [look(*bad, hub=1, fps=200)] * 3
+    assert texts(looks, 1.3) == [HUB] * 3, "with one hub only, the look at the hub is the only one"
 
 
 def test_t_req_282_one_moment_of_the_hub_and_one_of_all_cameras_give_the_text_of_the_hub():
@@ -323,32 +395,23 @@ def live(looks, end_s):
     return shown
 
 
-def reaches_alone(looks, text, team):
-    """If a camera of the team has two images that are not shared, 0.5 to 10 s apart, at any time."""
-    ended = [replace(each, streams=False) for each in looks]
-    shared = corrupt.shared_images(ended, text)
-    if text is HUB:
-        shared = [hub | computer for hub, computer in zip(shared, corrupt.shared_in_take(ended)[COMPUTER])]
-    return any(S // 2 <= b - a <= 10 * S for i in team for a in looks[i].times for b in looks[i].times
-               if a not in shared[i] and b not in shared[i])
-
-
 def agree(looks, end_s):
-    """The report blames the computer, or a hub, only when no camera of it reaches the threshold alone. It has each live text that
-    this leaves. Returns the texts that were live, and the ones of the report."""
-    shown = live(looks, end_s)
-    every, computer, hub = set().union(*shown), shared_counts(looks), shared_counts(looks, HUB)
-    if CAMERA in every or reaches_alone(looks, COMPUTER, range(len(looks))):
-        assert not any(computer), shown
-    elif COMPUTER in every:
-        assert any(computer), shown
+    """For each camera, the report has a text of all cameras or of the hub only when the camera does not reach the threshold alone
+    at any time, and never when it showed only the cable text. Returns the texts that were live, the ones of the report, and the
+    cameras with a live text that the report leaves out."""
+    shown, left_out = live(looks, end_s), []
+    counts = {text: shared_counts(looks, text) for text in (COMPUTER, HUB)}
+    ended = [replace(each, streams=False) for each in looks]
+    of_all, of_hub = (corrupt.shared_images(ended, text) for text in (COMPUTER, HUB))
     for i, of_camera in enumerate(looks):
-        mates = [j for j, other in enumerate(looks) if of_camera.hub and other.hub == of_camera.hub]
-        if any(CAMERA in shown[j] for j in mates) or reaches_alone(looks, HUB, mates):
-            assert not hub[i], shown
-        elif HUB in shown[i]:
-            assert hub[i] or computer[i], shown
-    return every - {NONE}, {text for text, counts in ((COMPUTER, computer), (HUB, hub)) if any(counts)}
+        for text, shared in ((COMPUTER, of_all[i]), (HUB, of_all[i] | of_hub[i])):
+            own = [t for t in of_camera.times if t not in shared]
+            alone = any(S // 2 <= b - a <= 10 * S for a in own for b in own)
+            assert not (alone and counts[text][i]), shown
+            assert not counts[text][i] or CAMERA not in shown[i] or shown[i] & {COMPUTER, HUB}, shown
+            if text in shown[i] and not alone and not counts[COMPUTER][i] and not counts[HUB][i]:
+                left_out.append(i)
+    return set().union(*shown) - {NONE}, {text for text in counts if any(counts[text])}, left_out
 
 
 @pytest.mark.parametrize("name, looks, shown, reported", [
@@ -364,14 +427,15 @@ def agree(looks, end_s):
     ("one of two hubs", [look(20, 22.6, hub=1), look(20, 22.6, hub=1), look(hub=2), look(hub=2)], {HUB}, {HUB}),
 ])
 def test_t_req_286_live_and_report_say_the_same(name, looks, shown, reported):
-    assert agree(looks, 80) == (shown, reported)
+    left_out = [0] if name == "two bad cables that match one time" else []  # one moment proves nothing when the faults of B are known
+    assert agree(looks, 80) == (shown, reported, left_out)
 
 
 def test_t_req_286_live_and_report_say_the_same_for_made_up_takes():
     """300 takes with 2 to 4 cameras, straight and on two hubs: moments of all cameras, moments of the first hub, faults of one
     camera, and in half of them a camera that ends. The images are on a grid of 2.6 s, so that no pair is 8 to 10 s apart: a
     look can miss such a pair (1.5)."""
-    rng, results = random.Random(2), []
+    rng, results, left_out = random.Random(2), [], 0
     for _ in range(300):
         hubs = [rng.choice((0, 0, 1, 1, 2)) for _ in range(rng.randint(2, 4))]
         times = [set() for _ in hubs]
@@ -385,7 +449,11 @@ def test_t_req_286_live_and_report_say_the_same_for_made_up_takes():
         if rng.random() < 0.5:
             ends[0] = 2.6 * rng.randint(5, 35) + 2  # not near 10 s before an image
         looks = [look(*(t for t in of_camera if t < end), looked_s=end, hub=hub) for of_camera, end, hub in zip(times, ends, hubs)]
-        results.append(agree(looks, 125))
+        *found, missing = agree(looks, 125)
+        results.append(tuple(found))
+        assert not missing or CAMERA in found[0] or len({*hubs} - {0}) > 0, "it needs a camera with other images than the others"
+        left_out += bool(missing)
+    assert left_out <= 3, "a take in which faults of a camera at another time take the text out of the report (1.5)"
     for expected in (({CAMERA}, set()), ({COMPUTER}, {COMPUTER}), ({HUB}, {HUB}), (set(), {COMPUTER}), (set(), {HUB})):
         assert expected in results, expected
 
@@ -509,6 +577,39 @@ def test_t_req_283_a_source_that_cannot_tell_keeps_the_text_of_the_others(monkey
     group.until(7)
     assert group.texts() == [[[cable()]], [[cable()]], []]
     assert all(4 < shown[0][0] < 6.3 for shown in group.shown[:2]), "its look is clean, so there is no wait of 3 s"
+
+
+@pytest.mark.parametrize("broken", ["corrupt_text", "write_look"])
+def test_t_req_283_an_error_in_the_rule_ends_no_camera(monkeypatch, caplog, broken):
+    """One log line for each camera, no text, and the images go on. The next open tries it again."""
+    def fails(*args):
+        raise ValueError("a fault of the rule")
+
+    group = Group(monkeypatch, (59, 119), (59, 119))
+    monkeypatch.setattr(camera_loop, broken, fails)
+    group.until(8)
+    lines = [record for record in caplog.records if "the check for corrupt and skipped images failed" in record.getMessage()]
+    assert len(lines) == 2 and group.texts() == [[], []]
+    assert all(loop.status.state == "ready" and not loop.failed and loop.gate_count > 200 for loop in group.loops)
+
+
+def test_t_req_283_a_bad_cable_beside_moments_of_all_cameras(monkeypatch):
+    """Camera 0 has two images of its own before the two moments of both cameras (Q114)."""
+    group = Group(monkeypatch, (20, 40, 59, 119), (59, 119))
+    group.until(9)
+    assert group.texts() == [[[cable()]], [[of_computer()]]]
+
+
+def test_t_req_283_the_old_images_of_removed_cameras_do_not_count_for_the_limit(monkeypatch):
+    """Two very bad cameras that the person removed leave 256 times. The hub of the others still gets its text."""
+    group = Group(monkeypatch, (389, 449), (389, 449), (), (), (), hubs=(1, 1, 0, 0, 0))  # at 13 and 15 s
+    for loop in group.loops[3:]:
+        group.runs.remove(loop)
+        corrupt.write_look(loop.status.corrupt_look, group.start + S, [group.start + n * 5 * MS for n in range(1, 129)], S // 30, 0,
+                           group.start)
+        loop.status.set_state("failed")
+    group.until(18)
+    assert group.texts()[:3] == [[[of_hub()]], [[of_hub()]], []]
 
 
 def test_t_req_283_an_unknown_usb_place_keeps_the_cable_text(monkeypatch):
