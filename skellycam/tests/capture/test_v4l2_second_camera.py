@@ -157,6 +157,18 @@ def test_t_unx_180_the_answers():
     assert (none["answer"], none["chance"], none["ratio"]) == ("not shown", 1.0, None), none
 
 
+def test_t_unx_180_the_interval_with_no_corrupt_image_in_an_arm(tmp_path):
+    none = verdict(shares(24, 0))
+    assert (none["answer"], none["ratio"], none["ratios"]) == ("lower", 0.0, "below 0.05"), none
+    assert verdict(shares(0, 24))["ratios"] == "above 19" and verdict(shares(0, 0))["ratios"] is None
+    usual = verdict(shares(24, 12, noise=4))
+    assert usual["ratios"] == f"{usual['ratio_low']:.2f} to {usual['ratio_high']:.2f}" and 0.3 < usual["ratio_low"] < usual["ratio_high"] < 0.8, usual
+    some_none = [[("A", 24.0 * (number < 3)), ("B", 0.0), ("B", 0.0), ("A", 24.0 * (number < 3))] for number in range(8)]
+    assert verdict(some_none)["ratios"] == "below 0.05 to above 19", verdict(some_none)  # only 3 blocks have a corrupt image: all stays open
+    found = session(tmp_path, lambda kind, at, entry: entry.update(corrupt=0) if kind == MAIN and "".join(orders(BLOCKS))[at - 1] == "B" else None)
+    assert "Ratios that stay possible: below 0.05." in second_camera_run.markdown(found) and found["arms"]["B"]["corrupt"] == 0
+
+
 def test_t_unx_180_a_drift_is_no_effect(monkeypatch):
     for drift in (-0.8, 0.8):
         assert verdict(shares(45, 45, drift=drift))["chance"] == 1.0
@@ -344,6 +356,26 @@ def test_t_unx_181_a_camera_that_stops_ends_the_session(monkeypatch, tmp_path, p
     assert opens.count("2-4") == 1 and not any(node.streaming for node in factory.hub.nodes.values()), opens
     with pytest.raises(Refused, match="part S1 stopped"):
         checked(tmp_path, hub_of())
+
+
+@pytest.mark.capture_timing
+def test_t_unx_181_a_second_camera_that_dies_in_the_pause_keeps_the_other_one_closed(monkeypatch, tmp_path):
+    factory = factory_of()
+
+    def die(run):
+        opened = run._open
+
+        def then_it_dies(label, selected, **more):
+            good = opened(label, selected, **more)
+            if label == SECOND:
+                factory.feeders[run.by_label[SECOND].camera_id].paused.set()
+            return good
+        run._open = then_it_dies
+    with pytest.raises(Stopped, match=f"{SECOND} is dead: stalled"):
+        dry(monkeypatch, tmp_path, factory, on_run=die, closed_s=6.0, look_s=0.3)
+    before = "".join(orders(1)).index("B")  # the starts of the arm A before it
+    opens = [port for port, _ in factory.rates]
+    assert opens == ["2-2.4"] * before + ["2-4"], opens
 
 
 @pytest.mark.capture_timing

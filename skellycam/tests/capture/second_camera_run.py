@@ -149,6 +149,10 @@ class SecondRun(CorruptRun):
             running = [SECOND]
         closed_ns = self._last_off_ns()
         time.sleep(max(0.0, self.closed_s - (time.perf_counter_ns() - closed_ns) / 1e9))
+        self._check(running)  # a second camera that died in this time: no other camera opens
+        if any(self._state(label) not in ("ready", "too_slow") for label in running):
+            self.problems.append(f"start {self.start}: {SECOND} stopped before the start of {MAIN}")
+            return False
         mark, second_alt = time.perf_counter_ns(), self.watch.alt(SECOND)
         if not self._open(MAIN, [*running, MAIN], **more):
             return False
@@ -195,14 +199,25 @@ def chance_of(differ: list[float]) -> float:
 def verdict(blocks: list[list[tuple]]) -> dict:
     """`blocks`: for each whole block, (arm, corrupt images of 1000) of each start."""
     if len(blocks) < LEAST_BLOCKS:
-        return dict(answer="too few blocks", chance=None, ratio=None, ratio_low=None, ratio_high=None)
+        return dict(answer="too few blocks", chance=None, ratio=None, ratio_low=None, ratio_high=None, ratios=None)
     means = [[sum(share for arm, share in block if arm == name) / 2 for name in "AB"] for block in blocks]
     a, b = (sum(pair[index] for pair in means) / len(means) for index in (0, 1))
     chance = chance_of([one - two for one, two in means])
-    left = [ratio for ratio in RATIOS if chance_of([ratio * one - two for one, two in means]) >= ALPHA] if a and b else []
+    left = [ratio for ratio in RATIOS if chance_of([ratio * one - two for one, two in means]) >= ALPHA] if a else []
     return dict(answer="not shown" if chance >= ALPHA else "lower" if b < a else "higher", chance=round(chance, 5),
                 ratio=round(b / a, 3) if a else None, ratio_low=round(left[0], 2) if left else None,
-                ratio_high=round(left[-1], 2) if left else None)
+                ratio_high=round(left[-1], 2) if left else None, ratios=ratios_text(left, a, b))
+
+
+def ratios_text(left: list[float], a: float, b: float) -> str | None:
+    """The interval in words. `RATIOS` has an end: with no corrupt image in B, the test refuses each ratio that it tries."""
+    if not RATIOS or not a and not b:
+        return None
+    below, above = f"below {RATIOS[0]:.2f}", f"above {RATIOS[-1]:.0f}"
+    if not left:
+        return below if b < a else above
+    low, high = below if left[0] == RATIOS[0] else f"{left[0]:.2f}", above if left[-1] == RATIOS[-1] else f"{left[-1]:.2f}"
+    return f"{low} to {high}"
 
 
 def _why_not(arm: dict, looks: set, counts: dict) -> str | None:
@@ -257,8 +272,8 @@ def summarize(results: Path) -> dict:
 
 def markdown(found: dict) -> str:
     keys = ("starts", "images", "corrupt", "per_1000", "starts_with_none")
-    out = [f"Answer: {found['answer']}. Chance {found['chance']}; B/A {found['ratio']}, and the ratios {found['ratio_low']} to "
-           f"{found['ratio_high']} stay possible. {found['blocks']} blocks count.", "",
+    out = [f"Answer: {found['answer']}. Chance {found['chance']}; B/A {found['ratio']}. Ratios that stay possible: {found['ratios']}. "
+           f"{found['blocks']} blocks count.", "",
            "| Arm | Starts | Images | Corrupt | for 1000 | Starts with none |", "|" + "---|" * 6]
     out += ["| " + " | ".join(str(one[key]) for key in ("arm", *keys)) + " |"
             for one in [dict(arm=arm, **facts) for arm, facts in found["arms"].items()]]
