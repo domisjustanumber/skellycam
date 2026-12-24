@@ -206,6 +206,7 @@ class StepFactory(HubFactory):
     too fast. It can go to a camera process, which then makes its own fake."""
 
     FEEDER = CorruptFeeder
+    speeds: dict = {}  # port -> how much faster the camera is than its asked rate
 
     def __init__(self, ports=None, faults=None, fast=0, devnum=7):
         self.ports, self.faults, self.fast = ports, faults or {}, fast
@@ -229,7 +230,7 @@ class StepFactory(HubFactory):
         speed = 1.2 if main and self.fast > 0 else 1.0
         self.fast -= main
         self.rates.append((camera.port, config.framerate))
-        self.feeders[config.camera_id] = self.FEEDER(self.hub, camera, fps=config.framerate, speed=speed,
+        self.feeders[config.camera_id] = self.FEEDER(self.hub, camera, fps=config.framerate, speed=speed * self.speeds.get(camera.port, 1.0),
                                                        faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns)
         return source
 

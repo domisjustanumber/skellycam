@@ -1,5 +1,6 @@
 # script-purpose: local-study (the limits of T-UNX-221 for the rate and for the skipped images, from saved runs)
-"""ADR-Y9XC: how far the cameras are from their asked rate, and how many skipped images the rates do not explain.
+"""ADR-Y9XC: how far the cameras are from their asked rate, how many skipped images the rates do not explain, and the longest time
+between two images.
 
     uv run python decisions/scripts/rates_of_the_fast_run_cameras.py <timing files of the night run> <results of the Linux rate runs>
 
@@ -11,7 +12,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from skellycam.tests.capture.fast_run import losses
+from skellycam.tests.capture.fast_run import losses, stalls
 from skellycam.tests.take_recorder import sidecar_check
 
 NAMES = {"32e4:5234": "Global Shutter", "1bcf:2cd1": "OV9281"}
@@ -34,7 +35,8 @@ def main(night: Path, study: Path) -> None:
         rows = {path.stem: sidecar_check.read(path).rows for path in sorted(folder.glob("*.csv"))}
         found = losses(rows, dict.fromkeys(rows, 0)).values()
         print(f"{folder.parts[-3].split('-')[0]}: rates {sorted(one['rate'] for one in found)}, skipped "
-              f"{sorted(one['not_in_a_row'] for one in found)}, not explained {sorted(one['unexplained'] for one in found)}")
+              f"{sorted(one['not_in_a_row'] for one in found)}, not explained {sorted(one['unexplained'] for one in found)}, "
+              f"longest time {max(ms for one in rows.values() for _, ms in stalls(one, 30.0, 0.0)) * 30 / 1000:.2f} periods")
     ratios = defaultdict(list)
     for path in [*study.glob("*/L-RATE.json"), *study.glob("*/L-SOAK.json")]:
         for key, width, height, asked, fps in modes_of(json.loads(path.read_text())["measurements"]):
