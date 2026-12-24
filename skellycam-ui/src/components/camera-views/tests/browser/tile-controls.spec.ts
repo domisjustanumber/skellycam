@@ -283,7 +283,7 @@ test('T-PRV-67 the pause of the display: no dimming, the pause icon alone; no te
     await expect(cell(page, A.id).getByTestId('camera-tile-paused')).toHaveCount(0);
 });
 
-test('T-PRV-87 the texts of a live tile: the camera at the left, the rate at the right with the dropped frames above it; orange only for a slow rate and for dropped frames', async ({preview}) => {
+test('T-PRV-87 the texts of a live tile: the camera at the left, the rate at the right with the dropped frames of a recording above it; orange only for a slow rate and for dropped frames', async ({preview}) => {
     const {server, page} = await openTwo(preview);
     const [normal, orange] = [await colourOf(page, '--color-text-primary'), await colourOf(page, '--color-status-warning-text')];
     expect(orange, 'two colours').not.toBe(normal);
@@ -300,16 +300,21 @@ test('T-PRV-87 the texts of a live tile: the camera at the left, the rate at the
     expect([n.y, r.y].every(y => y > n.tileHeight * 0.8), 'at the bottom').toBe(true);
 
     // A must keep 60 fps and gives 30: slow. B drops frames and keeps its rate.
-    await server.command({cmd: 'set_counts', camera: A.id, counts: [0, 0, 60]});
     await server.command({cmd: 'set_counts', camera: B.id, counts: [12, 5, 30]});
+    await server.command({cmd: 'set_counts', camera: A.id, counts: [0, 0, 60]});
     await expect(lines(A).nth(1), 'a slow rate is orange').toHaveCSS('color', orange);
     await expect(lines(A)).toHaveText(['', /^(29|30)\.\d fps$/]);
+    await page.waitForTimeout(500);   // the message with the count of B has arrived: two steps of its text
+    await expect(lines(B), 'no dropped count in the preview').toHaveText(['', /^(29|30)\.\d fps$/]);
+    await server.command({cmd: 'set_recording', recording: true});   // no start of this window: as a start through the API
     await expect(lines(B), 'the dropped frames of the take').toHaveText(['5 dropped', /^(29|30)\.\d fps$/]);
     await expect(lines(B).nth(0)).toHaveCSS('color', orange);
     await expect(lines(B).nth(1), 'its rate is normal').toHaveCSS('color', normal);
     const [d, under] = [await boxIn(lines(B).nth(0), cell(page, B.id)), await boxIn(lines(B).nth(1), cell(page, B.id))];
     expect(d.y + d.height, 'the dropped frames above the rate').toBeLessThanOrEqual(under.y + 0.5);
 
+    await server.command({cmd: 'set_recording', recording: false});
+    await expect(lines(B), 'the recording is over').toHaveText(['', /^(29|30)\.\d fps$/]);
     await server.command({cmd: 'set_counts', camera: A.id, counts: [0, 0, 30]});
     await expect(lines(A).nth(1), 'fast enough again').toHaveCSS('color', normal);
 });

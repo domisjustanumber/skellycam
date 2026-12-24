@@ -314,6 +314,7 @@ def scripted_manager(width, height, fps):
         def __init__(self):
             FakeManager.__init__(self, FakeGroup("g1"))
             self.scripted = {}  # camera id -> {"index", "name", "state", "replaced_count"}
+            self.scripted_recording = False
 
         def __repr__(self):
             return f"ScriptedManager({list(self.scripted)})"
@@ -331,7 +332,8 @@ def scripted_manager(width, height, fps):
             # ADR-NYT6 (camera-requests.md 1.5): alive while at least one camera lives (not `failed` or `dead`)
             alive = any(s["state"] not in ("failed", "dead") for s in self.scripted.values())
             return {"camera_groups": {"g1": {"id": "g1", "configs": configs, "cameras": cameras, "alive": alive,
-                                             "recording_in_progress": False, "take_state": "none",
+                                             "recording_in_progress": self.scripted_recording,
+                                             "take_state": "recording" if self.scripted_recording else "none",
                                              "ended_take_summary": None}}}
 
     return ScriptedManager()
@@ -422,6 +424,9 @@ class FakeRingsMode:
         if name == "set_counts":
             dropped, in_take, rate = cmd["counts"]  # as `CameraGroup.capture_counts`; JSON has no float for 30
             self.manager.group().counts[camera_id] = (dropped, in_take, None if rate is None else float(rate))
+            return {}
+        if name == "set_recording":  # only the live state; `set_counts` gives the count of the take
+            self.manager.scripted_recording = bool(cmd["recording"])
             return {}
         if name == "set_replaced":
             self.manager.scripted[camera_id]["replaced_count"] = int(cmd["count"])

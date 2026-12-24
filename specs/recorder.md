@@ -1399,6 +1399,104 @@ choices [ADR-SE4P](../decisions/entries/SE4P-choices-of-the-upstream-development
    unimportable imports `skellycam.__main__` and `skellycam.app`, makes the app and gets `/health`; the microphone
    detection lists the inputs of a fake `sounddevice`; `close_camera_groups` is `close_camera_groups_before_exit`.
 
+### 9.5 The screen stays on during a recording
+
+Added on 2026-12-24 (Q102, Q103; choices [ADR-PYJ0](../decisions/entries/PYJ0-the-screen-stays-on-during-a-recording.md), proposed).
+
+The rules:
+
+1. **The rule (Q102).** During a recording, the Electron app keeps the screen from switching off and the computer from
+   locking by itself. After the recording, the settings of the person apply again. The app changes no setting and needs
+   no administrator rights.
+2. **The block.** The main process holds one block of `powerSaveBlocker` of Electron, of the type
+   `prevent-display-sleep`. `createKeepScreenOn` of `@skellycam/cameras/main` holds at most one block. The host gives it
+   the blocker. The app makes it in `electron/main/services/keep-screen-on.ts`.
+3. **Who asks.** The page sends `isRecording` of its store to the main process (`screen.keepOn`), one time when it loads
+   and then at each change (`sendRecordingToScreen` in `src/store/slices/recording/keep-screen-on.ts`). The store has the
+   value from the live state of the server, not only from the record button. Thus a recording that the API or another
+   client starts has the block too, and so has a recording that runs when the page connects.
+4. **The start and the end.** The block starts when the live state shows the recording, or at the answer of the start
+   request. It ends when the live state shows no recording, or at the answer of the stop request. Thus it holds until
+   the files are saved, also when an error ends the take (8.4).
+5. **Each other end.**
+   - The page crashes, or the window closes: the main process ends the block. The app loads the page again only after
+     the reason `crashed` (item 7).
+   - The page loads again: its first message ends the block. The block starts again at the first live state, when the
+     recording still runs.
+   - The connection to the server drops: the block ends at the first retry that fails. It starts again at the first live
+     state after a later connect. When the first retry connects, the block stays, and the first live state corrects it.
+   - A recording starts and ends between two looks of the server at its state, one second apart, for example a click on
+     "Record" and a stop through the API. No live state shows it. The server also sends `capture_timings` each second. When
+     the store and the last live state differ in the same direction at three of these messages in a row, the store takes the
+     value of the live state (`createRecordingCheck` in `src/store/slices/recording/recording-check.ts`). Thus the block and
+     the record button are right after about 3 s. The same rule covers a recording that starts in the second in which
+     another one stops.
+   - The app ends: the system ends the block with the process.
+6. **Errors.** Electron does not report that the system refused the block. Thus the app shows nothing. An exception of the
+   blocker goes to the log of the app. When the end of the block throws, the main process tries one more time at once, and
+   then again at the next "off". A recording never waits for the block, and it never fails because of it.
+7. **Not covered.** The screen can go off and the computer can lock in these cases. The app shows no warning. The docs page
+   "Beginner Tutorial" names the lock by the person and the closed lid (Q103):
+   - The server records with no SkellyCam window that is connected to it, for example when only a program uses the API.
+     A window in a plain browser gives no block.
+   - A host with its own Electron app, for example FreeMoCap, until it uses `@skellycam/cameras/main`.
+   - The person locks the computer, or closes the lid.
+   - The computer is locked when the recording starts. The block does not wake a screen, and GNOME ignores it while the
+     lock screen is active.
+   - A preview with no recording.
+   - A take of a certify run. It is not in the live state.
+   - The page ended with another reason than `crashed`, for example `oom` or `killed`, and the recording goes on. The app
+     does not load the page again, so nothing asks for the block.
+8. **Limits: a page or a server that hangs.** The block then stays longer than the recording:
+   - The live state comes to the page only, not to the main process. When the page hangs without a crash and the recording
+     ends in that time, the block stays until the page answers again or the window closes.
+   - When the server freezes and its socket stays open, the page gets no message and no close. The block stays until the
+     server goes on, its process ends, or the window closes.
+9. **Systems.** On GNOME 50.1, the block stops the dimming, the switch-off and the automatic lock (one run and code
+   reading, ADR-PYJ0), and the automatic sleep (code reading). After the block, GNOME counts the idle time from zero. [NV] Windows and macOS:
+   the screen stays on by their documents. No document says that the block stops the automatic lock. [NV] Other Linux
+   desktops.
+10. **Tests.** No test uses the real `powerSaveBlocker`, a real screen or the session bus.
+    - T-APP-07 (unit, `packages/cameras/tests/unit/keep-screen-on.test.ts`): at most one block; each "off" ends it; an
+      error of the blocker goes to the log only, and the end of the block is tried again.
+    - T-APP-08 (unit, `src/store/slices/recording/tests/unit/keep-screen-on.test.ts`): the messages of the page at its
+      load, at a recording of another client, at the two answers of the record button, at an end with an error, at a
+      lost connection with a reconnect, at a start that fails, during the save, and at a second recording right after the
+      first.
+    - T-APP-09 (ui-browser, `src/components/camera-config-tree-view/tests/browser/keep-screen-on.spec.ts`): the store of
+      the app sends the messages through a fake bridge, also for a recording that no live state shows.
+    - T-APP-10 (unit, `electron/main/services/tests/unit/keep-screen-on-calls.test.ts`): the message of the page, a crash
+      of the page and the close of the window reach the blocker, through the real `api.ts` and `window-manager.ts` with a
+      fake `electron`.
+    - T-APP-11 (unit, `src/store/slices/recording/tests/unit/recording-check.test.ts`): the check of item 5 gives true only
+      at the third difference in a row, in the two directions. The count starts again after a correction and when the
+      direction changes.
+    - Not tested: the real block of a system.
+
+### 9.6 The time on the record button
+
+Added on 2026-12-24. The user saw 00:00 during a recording that the API started.
+
+1. **One source.** `startedAt` of the recording slice is the start time. After each action, `withStartTime`
+   (`src/store/slices/recording/start-time.ts`) makes it follow `isRecording`. It sets the time when a recording has none.
+   It clears the time when no recording runs. Thus it does not matter who starts or ends the recording.
+2. **The record button.** The time counts from the answer of the start request, or from a live state that comes before it.
+   The next recording starts at 0.
+3. **Limits.** The server sends no start time.
+   - The time counts from the moment when the page learns of the recording. After a reload or a reconnect during a
+     recording, it starts at 0 again.
+   - When another client stops a recording and starts the next one between two looks of the server at its state, the page
+     does not see the change. The time then goes on.
+   - The time uses the clock of the computer. When a person or the system sets that clock during a recording, the time
+     jumps, and it can be negative. This fault is older than this section (`StartStopRecordingButton.tsx`).
+   - When two groups record and one of them ends with an error, the time starts at 0 again for the other group
+     (`recordingAfterAppState` in `ended-take.ts`).
+4. **Tests.**
+   - T-APP-12 (unit, `src/store/slices/recording/tests/unit/start-time.test.ts`): a recording that only the server
+     reports, an end without the button and then a new recording, and the button. The test gives the time.
+   - T-APP-13 (ui-browser, `src/components/camera-config-tree-view/tests/browser/recording-time.spec.ts`): the same three
+     cases in the real sidebar, with the clock of the page moved by the test.
+
 ## 10. Connection to the shared loop (after step 3a)
 
 The module stays apart from the loop until step 3a of phase 3 is joined [R10]. Then one connection
@@ -1884,6 +1982,9 @@ VPF8 and J3QP record that R1 to R5, M1 to M5 and C5, C6 replace their effect.
 
 ### 15.3 Weak points
 
+- The check of 9.5 item 5 counts messages, not time. A page that is more than 3 s behind the server can count three
+  `capture_timings` messages from before the start. The block and the record button are then wrong until the page reads the
+  live state of the recording.
 - The offset method of 6.3 rests on one behaviour of the FFmpeg Matroska muxer (it gives block k to
   the file at block k+1, with `cluster_size_limit=1` also for small blocks). T-REC-10 checks it.
 - The file-object writer (agent 6) differs from the path-based writer of each kill test of the
