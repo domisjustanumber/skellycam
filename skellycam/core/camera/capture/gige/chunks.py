@@ -15,7 +15,7 @@ class ChunkField:
     chunk_id: int
     address: int
     length: int
-    kind: str  # "int" or "float"
+    value_type: str  # "int" or "float"
     big_endian: bool
     signed: bool
 
@@ -25,7 +25,7 @@ class ChunkField:
         if len(piece) != self.length:
             return None
         order = "big" if self.big_endian else "little"
-        if self.kind == "float":
+        if self.value_type == "float":
             code = {4: "f", 8: "d"}.get(self.length)
             if code is None:
                 return None
@@ -68,7 +68,7 @@ def chunk_map(xml: str, names: tuple[str, ...] = CHUNK_FEATURES) -> ChunkMap:
             continue
         out[name] = ChunkField(
             chunk_id=int(chunk_id, 16), address=_number(address), length=_number(length),
-            kind="float" if _local(node.tag) == "FloatReg" else "int",
+            value_type="float" if _local(node.tag) == "FloatReg" else "int",
             big_endian=(_text(node, "Endianess") or "LittleEndian") == "BigEndian",
             signed=(_text(node, "Sign") or "Unsigned") == "Signed")
     return out
@@ -89,7 +89,7 @@ def chunk_values(chunks: dict[int, bytes], fields: ChunkMap) -> dict[str, int | 
 
 def to_wire(fields: ChunkMap) -> dict:
     """Plain values for the broker connection."""
-    return {name: (f.chunk_id, f.address, f.length, f.kind, f.big_endian, f.signed) for name, f in fields.items()}
+    return {name: (f.chunk_id, f.address, f.length, f.value_type, f.big_endian, f.signed) for name, f in fields.items()}
 
 
 def from_wire(values: dict) -> ChunkMap:

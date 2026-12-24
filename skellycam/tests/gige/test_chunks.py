@@ -15,14 +15,14 @@ def test_the_chunk_map_of_the_xml():
     fields = _map()
     assert set(fields) == {"ChunkTimestamp", "ChunkExposureTime", "ChunkGain", "ChunkBridgeTimestampSource"}
     timestamp = fields["ChunkTimestamp"]
-    assert (timestamp.chunk_id, timestamp.address, timestamp.length, timestamp.kind) == (
+    assert (timestamp.chunk_id, timestamp.address, timestamp.length, timestamp.value_type) == (
         fake_bridge.CHUNK_TIMESTAMP, 0, 8, "int")
     assert timestamp.big_endian and not timestamp.signed
     exposure = fields["ChunkExposureTime"]
-    assert (exposure.chunk_id, exposure.length, exposure.kind) == (fake_bridge.CHUNK_EXPOSURE, 8, "float")
+    assert (exposure.chunk_id, exposure.length, exposure.value_type) == (fake_bridge.CHUNK_EXPOSURE, 8, "float")
     assert fields["ChunkGain"].chunk_id == fake_bridge.CHUNK_GAIN
     source = fields["ChunkBridgeTimestampSource"]
-    assert (source.chunk_id, source.length, source.kind) == (fake_bridge.CHUNK_TS_SOURCE, 4, "int")
+    assert (source.chunk_id, source.length, source.value_type) == (fake_bridge.CHUNK_TS_SOURCE, 4, "int")
 
 
 def test_the_chunk_values_are_the_values_that_the_fake_sent():
