@@ -31,19 +31,22 @@ def _config_and_request(camera_id, index, base, **extra) -> tuple:
 def recheck(source, request, before, entry=None) -> str:
     """A plain open; a control that differs from its first "before" value is set back. Returns `healthy`,
     `restored` or `not-restored`; an open that fails raises. `entry`: the folder and the key of the restore file of the
-    camera, which goes after a good result with each control read [ADR-3SRH]."""
+    camera, which goes after a good result [ADR-WZB7]."""
     source.open(request)
     try:
         now = source.set_controls({})
+        # A manual control with no value was absent at the first read. It is never set: a manual ask with no value turns
+        # auto off.
+        known = {name: b["auto"] or b["value"] is not None for name, b in before.items()}
         changes = {name: ControlSetting(auto=b["auto"], value=b["value"]) for name, b in before.items()
-                   if name in now and now[name].present and (now[name].auto != b["auto"]
-                                                             or (not b["auto"] and now[name].value != b["value"]))}
+                   if known[name] and name in now and now[name].present
+                   and (now[name].auto != b["auto"] or (not b["auto"] and now[name].value != b["value"]))}
         got = source.set_controls(changes) if changes else {}
         if not all(got[name].auto == s.auto and (s.auto or got[name].value == s.value) for name, s in changes.items()):
             return "not-restored"
-        # Before the close: while the camera is open here, no other program writes its file. A control that cannot be read
-        # keeps the file: it can be the only copy of the value of the person.
-        if entry is not None and all(name in now and now[name].present for name in before):
+        # Before the close: while the camera is open here, no other program writes its file. A control that is
+        # readable only before or only now keeps the file: it can be the only copy of the value of the person.
+        if entry is not None and all((name in now and now[name].present) == known[name] for name in before):
             restore_store.remove_entry(*entry)
         return "restored" if changes else "healthy"
     finally:

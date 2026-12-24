@@ -446,3 +446,29 @@ def test_t_unx_101_the_salt_and_the_entries_are_for_this_user_only(tmp_path):
                                         "set": {"exposure": [False, -7]}})
     for path in (tmp_path / ".salt", store.entry_path(tmp_path, ident["key"])):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+
+
+@pytest.mark.parametrize("file", ["newer", "missing"])
+def test_t_unx_154_the_file_wins_over_the_record_in_memory(monkeypatch, tmp_path, file):
+    """T-UNX-154: a camera ends with no restore in a server that goes on. Then a check of the camera with the same folder
+    takes the entry, sets -10, and also ends with no restore. The next group of the server uses the file, not its older
+    record, and restores auto -6. With no file (a write that failed) it uses its record in memory."""
+    factory = FakeSourceFactory([FakeScript(controls=AUTO_BEFORE, keeps_controls=True)], clock=VirtualClock())
+    camera_id = factory.camera_ids[0]
+    path = file_of(tmp_path, factory, camera_id)
+    app = server(monkeypatch, factory, tmp_path)
+    try:
+        open_all(app)
+        stall_all(app)
+        app.client.delete("/skellycam/camera/group/close/all")
+        assert exposure(factory, camera_id) == [False, -7] and path.exists()
+        if file == "newer":
+            path.write_text(entry_text(path, record_of([True, True, -6], [False, -10])), encoding="utf-8")
+            factory.logs[camera_id].device_controls["exposure"][1:] = [False, -10]
+        else:
+            path.unlink()
+        open_all(app)
+    finally:
+        end_server(app)
+    assert exposure(factory, camera_id) == [True, -6]
+    assert not path.exists()

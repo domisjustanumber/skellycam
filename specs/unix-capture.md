@@ -1477,9 +1477,11 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
   failure, or a first read that drops each control of the record. The main process removes the file
   of each entry that it drops at a read, and each temporary file whose process does not run (a kill
   between the write and the replace). Phase G of certify removes the file of a camera whose controls it
-  found good or set back ([`certify.md`](certify.md) 8.3) [P [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)].
+  found good or set back ([`certify.md`](certify.md) 8.3) [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
 - **Read (the main process).** At each group creation, the main process reads the file of each camera
-  of the request that has no record in memory. It uses the entry only when the camera of the
+  of the request. A valid entry wins over the record in memory, because a certify run or another server can have written it
+  later. With no valid entry, the record in memory stays in use: the write of the file can have failed [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)].
+  It uses the entry only when the camera of the
   detection result with that key has the `vendor_id` and the `product_id` of the entry (detection
   refuses two equal `camera_id` values). Else it drops the entry. A camera that is not in the
   detection result keeps its file. The source then uses the entry under the rule above: a control
@@ -1506,15 +1508,17 @@ run of 2026-11-23). The agent chose the details [ADR-HQE5](../decisions/entries/
 - **Two servers.** One file for each camera, and a camera is open in one server at a time. The atomic
   replace keeps each file whole. The last writer wins. The same holds for a server and a certify run, also of
   SkellyCam and FreeMoCap, which use one folder. An open that fails because another program holds the camera changes
-  no file: the camera loop reads the controls only after a good open. What is left: a server that has a record in
-  memory does not read the file. When a camera process of that server ended with no restore, and then a camera process
-  of a certify run or of another server also ended with no restore, that server compares the camera with its older
-  record. It can then drop the record and lose the "before" value [P [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)].
+  no file: the camera loop reads the controls only after a good open. What is left [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]:
+  - A write that failed leaves an older file, and that file wins over the newer record in memory. When the camera process
+    also ends with no restore and with no later good write, the value rule can drop the entry, and the "before" value is lost.
+  - A retry of a failed camera in a group that runs uses the record of that group and reads no file.
+  - A certify run or another server restored the camera and removed the file. The older record stays in the memory of the
+    server. It applies only when the person sets the value of that record by hand.
 - **Privacy.** The file holds the key (an HMAC with a salt of this machine), the USB IDs, the time and
   the control values. It holds no path, no link, no user name, no host name, no camera name and no
   serial number, although it is a local file. A tracked file never holds the path of the folder: the
   code finds it with its own function.
-- **Tests.** T-UNX-96 to T-UNX-101 (`skellycam/tests/capture/test_restore_store.py`). For a certify run: T-CERT-598 and
+- **Tests.** T-UNX-96 to T-UNX-101 and T-UNX-154 (`skellycam/tests/capture/test_restore_store.py`). For a certify run: T-CERT-598 and
   T-CERT-605 (`skellycam/tests/certify/test_certify_restore_record.py`).
 
 ### 4.8 Threads
@@ -2264,6 +2268,7 @@ facts of macOS only.
 | T-UNX-99 | fake | A camera whose entry is used; its close restores with no failure. | The file is gone after the close; a later group creates no file before a set (4.7.1). |
 | T-UNX-100 | fake | The camera reads a manual value two steps from the value of the entry at the open of the new server. | The entry is dropped: the file is gone, and the close does not set the "before" value of the entry (4.7, 4.7.1). |
 | T-UNX-101 | fake | The salt, the folder and the camera process: a salt that is missing or damaged; a temporary file of a process that does not run; a folder that cannot be written; the folder that the server of the app gets; a camera process (PROCESS workers) that writes its file and is then killed. | A new salt and no old entry used; the temporary file is removed; the open is `ready` with one log line; `get_or_create_camera_group_manager` gives `default_folder()`; the file of the killed process stays with the values of before (4.7.1). |
+| T-UNX-154 | fake | A camera ends with no restore in a server that goes on. Then the file has a later `set` value, which the camera holds; or the file is missing. The server makes a new group and closes it. | The camera has its "before" value again in both cases, and the file is gone (4.7.1). |
 | T-UNX-79 | fake | `capture_timing`. A paused camera process with `V4L2Source` and with `AVFoundationSource` over the fakes, 10 s. | Process CPU under 2 % of one core (the rule of T-CAP-49). Not calibrated on a hosted runner: a failure is recorded and the user decides [A]. |
 
 ### 6.6 Runner and build tests

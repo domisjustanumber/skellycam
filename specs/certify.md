@@ -4034,7 +4034,7 @@ the camera changed. Since [ADR-BE76](../decisions/entries/BE76-a-certify-cancel-
 **The state of the camera after each end [C8GP 15, 24].** "Before" is the state at the first open of the run: auto
 focus on (the step writes only to such a camera). "Off at `focus_value`" means: manual focus at `focus_value`
 until the person presses "Auto" in the Focus row of SkellyCam, or replugs the camera ([NV] that a replug resets
-focus, T-CAP-287). A later open of SkellyCam does not repair it (no restore record, above). `camera-focus-off`
+focus, T-CAP-287), or until the next use in SkellyCam or FreeMoCap, which restores it from the restore record (above). `camera-focus-off`
 comes for each label in `windows` at the end, and for no other (the notice, above).
 
 | End | Focus of the camera after the run | The report |
@@ -4294,9 +4294,10 @@ this rule replaces the rule above in quick.
 The restore record on disk [U Q608, Q1686]: the product and a certify run keep the restore record of the camera settings
 on disk (9.5), so the next use of a camera restores what this run could not. The rule of `camera-not-restored`
 does not change for it. Phase G restores a camera outside the record. Thus the child of phase G removes the file of a camera that is
-`healthy` or `restored`, while it has the camera open, so that no other program writes the file then [P [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)]. Else a person who later
+`healthy` or `restored`, while it has the camera open, so that no other program writes the file then [P [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)]. Else a person who later
 sets, in another program, exactly the value of the check would lose that value at the next close of SkellyCam. After
-`not-restored` or `replug`, or when a control of the "before" values cannot be read, the file stays. The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
+`not-restored` or `replug`, or when a control is readable only in the "before" values or only now, the file stays. A control
+with no known "before" value (manual with no value: the camera did not have it) is never set. The check `group:restore-after-kill` of 3.6.11 [U Q615] tests it when it is built.
 
 The phase also runs after a crash of an earlier phase, with its own limit of 20 s for each camera
 [A]. The limit of a camera starts at the `ready` of its phase G child. The start of the child has its own limit of
@@ -4721,8 +4722,8 @@ ignore them. The table gives each process that a run starts, and what a Ctrl-C d
     `camera-wedged`.
 13. **Not covered [NV].** Closing the console window (`CTRL_CLOSE_EVENT`), a logoff and, on Linux and macOS, `SIGHUP`
     and `SIGTERM` to the process group are not covered: each process gets its default exit, with no restore and no
-    notice. The server has the same gap. The fix path is the restore record of the camera settings on disk [U Q608]
-    (3.6.6). This lane does not cover these cases [U Q1367].
+    notice. The server has the same gap. The restore record of the camera settings on disk [U Q608, Q1686] is built for both (9.5): the
+    next use of the camera restores it [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md). This lane does not cover these cases [U Q1367].
 14. **The server, not in scope.** `skellycam/__main__.py` takes Ctrl-C in its main process (recorder.md 9.1), and its
     camera processes ignore it. Its one child of `bounded.in_child` is the detection; the server never calls the
     Quick Sync check or the Quick Sync rate. A Ctrl-C during a detection of the server ends that child, as before
@@ -7117,14 +7118,14 @@ same strength or makes it stronger, or is an answer of the owner in
 | T-CERT-595 | 3 OS, unit [9.3.2 rule 4, unix 4.10; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The kill flag that `session_in_child` makes, the two flags of `CheckJob.create`, the flags of `CameraStatus` and the heartbeat. | None has a lock (`get_lock`). |
 | T-CERT-596 | 3 OS, unit [9.3.2 rule 2; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `shutdown()` and then `shutdown_all()` with a main process that stays alive after the kill. | Both return within 2 s in total, and the run is cleared. |
 | T-CERT-597 | 3 OS, unit [9.3.2 rule 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The camera process of the OpenCV source, of Media Foundation and of a source factory; a take with no progress and one that saves; `end_with_caller` with `busy()`. | Only the OpenCV source gets the limit of 14 s. `busy()` is true only while the writer makes progress, and the process ends after it. |
-| T-CERT-598 | 3 OS, fakes, real processes (`certify_slow`) [9.5, ux 4.7.1; [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)] (`skellycam/tests/certify/test_certify_restore_record.py`). (a) The camera process of a run is killed in the take, then the manager of the app opens and closes the camera. (b) An entry of the app is on disk, and the camera holds the value of the app; then a run. (c) A file is in the place of the folder. | (a) The run leaves an entry with the "before" exposure and no name or ID of the camera; the close of the app restores auto exposure, and the entry goes. (b) The close of the run restores auto exposure, and no entry is left. (c) No row is `fail`, and the close restores the camera. |
+| T-CERT-598 | 3 OS, fakes, real processes (`certify_slow`) [9.5, ux 4.7.1; [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)] (`skellycam/tests/certify/test_certify_restore_record.py`). (a) The camera process of a run is killed at the start of the take step, just before the take, then the manager of the app opens and closes the camera. (b) An entry of the app is on disk, and the camera holds the value of the app; then a run. (c) A file is in the place of the folder. | (a) The run leaves an entry with the "before" exposure and no name or ID of the camera; the close of the app restores auto exposure, and the entry goes. (b) The close of the run restores auto exposure, and no entry is left. (c) No row is `fail`, and the close restores the camera. |
 | T-CERT-599 | 3 OS, no camera, a spawn child [9.3.2 rules 2 and 6; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_crash_record.py`). The app closes before the next `refresh()`: the check child crashed, ended with its result not read, or still runs. Then a new manager. Also: a `refresh()` that reaps a check that ended. | Only the crash keeps its record, with the last progress, and the new manager makes its report. The other two leave no record and no report. The `refresh()` removes the record before it waits for the process. |
 | T-CERT-600 | 3 OS, fakes [9.3.2 rule 7, 9.5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A start check begins while the server deletes an old work folder. Then a run that holds the lock, and a cancel in the wait. | The start check runs its checks. The cancel ends the wait at once, the check is `not-run` `cancelled`, and the start check writes no record. |
 | T-CERT-601 | 3 OS, unit [9.3.2 rule 1; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). The read of the progress, the read of the result and the list of the children raise. `kill()` and `end()` with a child that ended by itself and one that lives. | The main process is killed and the run is cleared. The order is: the list, the main process, each child. |
 | T-CERT-602 | 3 OS, unit [9.3.2 rule 2, 22.3 item 5; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). `refresh()` raises `SystemExit`, then `RuntimeError`. | The refresh loop makes the next pass. |
 | T-CERT-603 | 3 OS, fakes, real processes [9.3.2 rule 5, recorder 9; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_close.py`). A server dies hard in a take. Its two camera processes have the limit of the OpenCV source, set to 0.5 s, and the last heartbeat is 8 s old. | Each camera finishes its files with the same number of rows and `# end`, and its process ends. |
 | T-CERT-604 | 3 OS, no camera, a spawn child [22.5 items 2 and 4; [ADR-T66A](../decisions/entries/T66A-choices-of-the-quick-close-of-the-app-during-a-check.md)] (`skellycam/tests/certify/test_certify_app_start_check.py`). A start check whose part of `skellycam` is `not-run` `cameras-busy`; the other parts pass. | No `start-check.json` is written, and the start check is still needed. The lock is open, also after the next status read. |
-| T-CERT-605 | 3 OS, fakes, a spawn child [8.3; [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md)] (`skellycam/tests/certify/test_certify_restore_record.py`). Phase G after a cancel with no clean end, with an entry on disk; then `recheck` alone with each result and with an open that fails. | The entry goes before the close of the camera when the result is `healthy` or `restored`. It stays after `not-restored`, after the failed open, and when a control cannot be read. |
+| T-CERT-605 | 3 OS, fakes, a spawn child [8.3; [ADR-WZB7](../decisions/entries/WZB7-choices-of-the-restore-record-of-a-certify-run.md)] (`skellycam/tests/certify/test_certify_restore_record.py`). Phase G after a cancel with no clean end, with an entry on disk; then `recheck` alone with each result and with an open that fails. | The entry goes before the close of the camera when the result is `healthy` or `restored`. It stays after `not-restored`, after the failed open, and when a control is readable only before or only now. The entry of a camera with no focus goes. A control with no known "before" value gets no set. |
 
 **The changes of 3.6 to the tests above [U Q591 to Q599, Q610 to Q618, A].** Where a row above and this list
 differ, this list is the rule. T-CERT-91 to T-CERT-132 are new. Q624 also changes T-CERT-61 to T-CERT-64:
@@ -8050,8 +8051,8 @@ Each item is word for word. An item that names another source came from that sou
 
 ### 23.3 Weak points
 
-- **The restore files (9.5)** [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md). The probe child of the OpenCV block writes no restore record. A server that has an older
-  record in memory does not read a newer file ([`unix-capture.md`](unix-capture.md) 4.7.1, "Two servers").
+- **The restore files (9.5)** [ADR-3SRH](../decisions/entries/3SRH-a-restore-record-on-disk-for-a-certify-run.md). The probe child of the OpenCV block writes no restore record. A write of a file that
+  failed leaves an older file, which wins over the record in memory ([`unix-capture.md`](unix-capture.md) 4.7.1, "Two servers").
 - **T-CERT-556 can count a child of an earlier step as the encode child** [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md). The cancel thread waits for any new
   descendant of the run; it does not wait for the pid of the encode child. A later fix waits for that pid.
 - **No test of the order of the OpenCV cleanup rows and the flag `restored`** [ADR-HP1T](../decisions/entries/HP1T-choices-of-the-design-of-a-cancel-and-an-interrupt-in-the-h264-rows.md). A build that sets the flag

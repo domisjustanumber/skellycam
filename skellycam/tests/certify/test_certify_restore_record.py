@@ -58,7 +58,8 @@ def _exposure(tmp_path):
 
 
 def _kill_the_camera_process(killed):
-    """A progress callback: in the take it kills each camera process (a child of the session child)."""
+    """A progress callback: at the start of the take step, just before the take, it kills each camera process (a child of
+    the session child)."""
     def progress(message):
         if (message.get("step") or {}).get("name") == "group:take:finished" and not killed:
             for process in psutil.Process().children(recursive=True):
@@ -165,3 +166,32 @@ def test_t_cert_605_the_record_stays_when_a_control_cannot_be_read(tmp_path):
     source = SimpleNamespace(open=lambda request: None, close=lambda restore: None,
                              set_controls=lambda changes: {"exposure": ControlValue(False, False, None)})
     assert phase_g.recheck(source, None, BEFORE, pair) == "healthy" and path.exists()
+
+
+UNKNOWN = {"auto": False, "value": None}  # what the diagnostics give for a control that the camera did not have
+ABSENT = ControlValue(False, False, None)
+
+
+@pytest.mark.parametrize("before, now, asks, stays", [
+    pytest.param(UNKNOWN, ABSENT, None, False, id="no focus on the camera"),
+    pytest.param(UNKNOWN, ControlValue(True, True, 30), None, True, id="focus was not readable before"),
+    pytest.param({"auto": True, "value": 30}, ABSENT, None, True, id="focus is not readable now"),
+    pytest.param({"auto": True, "value": None}, ControlValue(True, False, 30), [True, None], False, id="auto, no value"),
+])
+def test_t_cert_605_a_control_with_no_known_value_is_never_set(tmp_path, before, now, asks, stays):
+    """T-CERT-605: phase G sets the exposure back in each case. It never sets a control whose state before the run is
+    not known: a manual ask with no value turns auto focus off. The entry of a camera with no focus goes; it stays
+    when the focus is readable only before or only now."""
+    path, pair = _entry(tmp_path, _fakes(tmp_path))
+    camera, asked = {"exposure": ControlValue(True, False, -7), "focus": now}, {}
+
+    def set_controls(changes):
+        for name, setting in changes.items():
+            asked[name] = [setting.auto, setting.value]
+            value = camera[name].value if setting.value is None else setting.value
+            camera[name] = ControlValue(True, setting.auto, value)
+        return dict(camera)
+    source = SimpleNamespace(open=lambda request: None, close=lambda restore: None, set_controls=set_controls)
+    assert phase_g.recheck(source, None, {**BEFORE, "focus": before}, pair) == "restored"
+    assert asked == {"exposure": FOUND} | ({"focus": asks} if asks else {})
+    assert path.exists() == stays
