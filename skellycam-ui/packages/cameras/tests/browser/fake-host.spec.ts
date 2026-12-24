@@ -505,7 +505,7 @@ test('T-REQ-245 the USB pop-up: the tree of the server; a hub on a PC port with 
             'Full hubUSB 3.0Out of bandwidth', 'Cam 0 · Camera 0USB 3.0', 'Cam 1 · Camera 1USB 3.0USB port out of bandwidth. Try another PC port.', '2 free ports',
             'Inner hubUSB 2.0', '1 free port',
             'Other hubUSB 3.0', '4 free ports',
-            'Cam 2 · Camera 2USB 2.0In use by another program.', '3 free ports',
+            'Cam 2 · Camera 2USB 2.0In use by another program. Close that program, then retry.', '3 free ports',
             'Controller 2ASMedia xHCI', 'KeyboardUSB 1.0', 'Unknown deviceWindows cannot read this device. Plug it in again.',
         ]);
         const depth = (text: string) => nodes.filter({hasText: text}).evaluate(e => {

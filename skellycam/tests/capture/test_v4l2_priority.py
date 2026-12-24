@@ -209,6 +209,15 @@ def test_t_unx_143_the_end_of_the_process_ends_the_lock(rig, monkeypatch, end): 
 
 # ----- no lock -----
 
+def no_lock_line(camera_id, reason):
+    return (f"Camera {camera_id}: another program can change its settings while SkellyCam uses it. Close other camera "
+            f"programs. ({reason})")
+
+
+def no_lock_lines(caplog):
+    return [line for line in caplog.messages if "can change its settings" in line or "cannot lock" in line]
+
+
 @pytest.mark.parametrize("number", [errno.ENOTTY, errno.EINVAL])
 def test_t_unx_144_a_driver_with_no_priority(rig, caplog, number):  # noqa: F811
     """The open goes on as before, and the camera has no failure."""
@@ -218,7 +227,7 @@ def test_t_unx_144_a_driver_with_no_priority(rig, caplog, number):  # noqa: F811
     data = r.source.diagnostics()
     assert (data["priority_record"], data["fail_code"], data["busy_call"], data["meta_node"]) == (False, None, None, True)
     assert r.source.priority_record is False and OtherProgram(r.system, r.camera).set_control(GAIN, 5) == 0
-    assert caplog.text.count("cannot lock its settings") == 1 and errno.errorcode[number] in caplog.text
+    assert no_lock_lines(caplog) == [no_lock_line(r.camera_id, f"s-priority: {errno.errorcode[number]}")]
 
 
 def test_t_unx_144_an_unplug_at_the_lock(rig, caplog):  # noqa: F811
@@ -226,14 +235,14 @@ def test_t_unx_144_an_unplug_at_the_lock(rig, caplog):  # noqa: F811
     r = rig()
     r.system.before_call["S_PRIORITY"] = lambda: r.system.remove(r.camera)
     assert refuse_open(r, "open-failed").reason == "s-priority: ENODEV"
-    assert "cannot lock its settings" not in caplog.text
+    assert no_lock_lines(caplog) == []
 
 
 def test_t_unx_144_another_driver_gets_no_priority_call(rig, caplog):  # noqa: F811
     r = rig(FakeCamera(0, driver="other").with_controls())
     r.open()
     assert "S_PRIORITY" not in r.calls() and r.source.diagnostics()["priority_record"] is False
-    assert caplog.text.count("cannot lock its settings (its driver is other); another program can change them") == 1
+    assert no_lock_lines(caplog) == [no_lock_line(r.camera_id, "its driver is other")]
     assert r.source.diagnostics()["failed_calls"] == 0
 
 
@@ -258,7 +267,8 @@ def test_t_unx_144_the_second_stream_of_a_device_is_not_blocked(rig, caplog):  #
         for one in (r.source, other):
             data = one.diagnostics()
             assert (data["priority_record"], data["meta_node"], data["fail_code"]) == (None, True, None)
-        assert caplog.text.count("cannot lock its settings (the device has 2 video streams)") == 2
+        assert no_lock_lines(caplog) == [no_lock_line(camera_id, "the device has 2 video streams")
+                                         for camera_id in (r.camera_id, second_id)]
         assert not [call for call in r.system.calls if "S_PRIORITY" in call]
     finally:
         other.close()

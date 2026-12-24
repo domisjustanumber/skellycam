@@ -241,9 +241,9 @@ test('T-REQ-176: the warning messages of focus and gain, each with its text', ()
         ['gainNotSet', 'focusClamped', 'exposureChangedByOther', 'gainChangedByOther', 'focusChangedByOther']);
     assert.equal(en.focusNotSet, 'Could not set the focus.');
     assert.equal(en.gainNotSet, 'Could not set the gain.');
-    assert.equal(en.exposureChangedByOther, 'Another program changed the exposure.');
-    assert.equal(en.gainChangedByOther, 'Another program changed the gain.');
-    assert.equal(en.focusChangedByOther, 'Another program changed the focus.');
+    assert.equal(en.exposureChangedByOther, 'Another program changed the exposure. Close it, then set the exposure again.');
+    assert.equal(en.gainChangedByOther, 'Another program changed the gain. Close it, then set the gain again.');
+    assert.equal(en.focusChangedByOther, 'Another program changed the focus. Close it, then set the focus again.');
     assert.equal(en.focusClamped, 'Focus {{asked}} not supported. Focus set to {{value}}.');
     assert.equal(en.gainClamped, 'Gain {{asked}} not supported. Gain set to {{value}}.');
 });

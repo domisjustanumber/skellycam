@@ -811,20 +811,23 @@ The owners and the lifetimes of the status `warnings` [ADR-AC5B](../decisions/en
 - `start_failure` is one warning item of the apply response (`camera_ids`, `text`), and the server also logs it.
   A USB reset has its own text: Windows reports a USB device disconnection during the start, or a camera is not
   detected after the failure. Else the stages `start stream`, `first frame` and `warm-up` give the "no frames"
-  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. A camera with the code
-  `usb-bandwidth` does not count for these stages: it has its own text (the next item). The device list after
+  text, and the stage `open` gives the "cannot open" text. Each other stage gives no item. A camera with a
+  text for its code (the next item) does not count for these stages. The device list after
   the failure activates no camera, and the USB links come from the detection before the start. The failure
   objects of [cap 12] do not change. The UI does not show the item [[ADR-6T78](../decisions/entries/6T78-choices-of-the-sfn26-integration.md) item 10].
   The log panel of the app shows the line of the log.
-- **The text for `usb-bandwidth`** (2026-12-24) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md). The text follows the code and not the stage, on Linux and on Windows. It
-  comes first in "Why" and "What to try". When a USB reset or the failure of another camera also has a text, that text comes after
-  it. For one camera:
-  - Why: "The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that port can
-    carry, also through a hub."
-  - What to try: "Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A
-    lower resolution or frame rate can also help."
+- **The texts for three codes** (2026-12-24) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md). Such a text follows the code and not the stage. These texts
+  come first in "Why" and "What to try", in the order of this table. When a USB reset or the failure of another camera also has a
+  text, that text comes after them.
 
-  For more cameras, the first text names each of them ("cameras 1b2b and 891e"), and the second starts with "Plug each of them".
+  | Code | Why | What to try |
+  |---|---|---|
+  | `usb-bandwidth` | The USB connection has no room for camera 891e. All cameras on one USB port of the computer share what that port can carry, also through a hub. | Plug it into another USB port of the computer, not into the same hub. Or use fewer cameras on that port. A lower resolution or frame rate can also help. |
+  | `no-access` (only Linux gives it) | Your user has no permission to use camera 891e. | Add your user to the group "video". Then log out and log in again. |
+  | `first-frame-timeout`, on Linux only | Camera 891e opened but sent no image. | Unplug it and plug it in again. If that does not help, try another cable or USB port. |
+
+  For more cameras with one code, the text names each of them ("cameras 1b2b and 891e"), and "Plug it" or "Unplug it" becomes
+  "Plug each of them" or "Unplug each of them". On Windows, `first-frame-timeout` keeps the "no frames" text.
 - The array `CameraStatus.warnings` keeps its job: the items of the recording that runs, written by
   the main process at the record start and cleared at the stop [cap 8.4, 11.3].
 - `serialize()` joins the three arrays into the one list `warnings`. A record start, a stop and
@@ -1657,8 +1660,8 @@ or a size below 1280x720 takes the value of this section.
    - The exposure slider has the range of the camera, up to the longest exposure of the rate (2.4).
 5. **"Copy to N others"** applies the settings to the other cameras at once, with one request. It does not copy focus and
    gain. The buttons "Update Settings" and, for focus, "Auto" are gone.
-6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row and the tile. The row shows the
-   text with at most 90 characters. The tooltip has the stage with the technical reason, then more advice, then the retry
+6. **The messages.** `failureMessage` of `camera-labels.ts` is the one lookup for the row, the tile and the pop-up "USB connections" (3.8).
+   The row shows the text with at most 90 characters. The tooltip has the stage with the technical reason, then more advice, then the retry
    hint.
 
    | Case (failure code, or state) | Text |
@@ -1668,8 +1671,10 @@ or a size below 1280x720 takes the value of this section.
    | A camera with no mode at the chosen rate (2.5) | No 60 fps mode |
    | A camera with no mode at the rate at its picked size (2.5) | No 60 fps at 1080p |
    | `rate-high` | Camera is too fast: 31.4 fps instead of 30. |
-   | `camera-in-use` | In use by another program. |
-   | `stalled` | Images stopped sending. |
+   | `camera-in-use` | In use by another program. Close that program, then retry. |
+   | `no-access` | No permission to use this camera. |
+   | `stalled` | Camera stopped sending images. Unplug it and plug it in again. |
+   | `stream-error` whose reason starts with "stream error" (the V4L2 source) | USB connection to this camera failed. Try another cable, port or hub. |
    | `device-removed` | Camera unplugged. |
    | `not-found` | Camera not found. |
    | `usb-bandwidth` | USB port out of bandwidth. Try another PC port. |
@@ -1683,15 +1688,21 @@ or a size below 1280x720 takes the value of this section.
    | `previous-process-alive`, `not-killed` | Did not close properly. Restart the app. |
    | `disk-stall` | Disk is too slow to record this camera. |
    | `control-failed` | Camera refused its settings. |
-   | each other code | Camera failed: <reason> |
+   | `open-failed` | Camera could not start. Unplug it and plug it in again. |
+   | each other code, and each other `stream-error` | Camera failed: <reason> |
    | the search failed, and the camera is not slow | No working exposure. Try adding light. |
    | `add_light` | Image is dark. Try adding light. |
    | `exposure_clamped` | Exposure -2 not supported. Set to -5. |
    | `control_value_clamped` | Focus 300 not supported. Focus set to 250. (The same form for gain.) |
    | `control_change_failed`, `gain_search_failed` | Could not set the focus. / Could not set the gain. |
    | `no_manual_exposure` | No manual exposure on this camera. |
-   | `control_changed_by_other` | Another program changed the exposure. (The same form for gain and focus.) |
+   | `control_changed_by_other` | Another program changed the exposure. Close it, then set the exposure again. (The same form for gain and focus.) |
    | `corrupt_images` (1.8d) | USB connection is corrupting the images. Try another cable, port or hub. |
+
+   The tooltip of `no-access` also has the advice: Add your user to the group "video". Then log out and log in again. Only the
+   Linux source gives this code, so the UI does not ask for the system. The user accepted the texts for `camera-in-use`,
+   `no-access`, `stalled`, `stream-error`, `open-failed` and `control_changed_by_other` on 2026-12-24 (Q86) [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).
+   A `stream-error` with another reason can be a fault of the program and not of the USB connection, so it keeps its reason.
 
 7. **The row.** The chip of a camera in `CAMERA` is `E: camera`, and in `AUTO` it is `AE` or `AE:-8` (2.5). The row of a camera that is slow while it streams has the
    slow text of item 6, and the text goes when the camera is fast enough again. Dropped frames alone give no message. A
@@ -2967,6 +2978,16 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
   only the camera row shows the warning.
 - Weak point: `start_recording_all_groups` answers `started: true` also with no camera group. When the cameras go away during a
   countdown, the UI thus shows a recording that does not exist. The server does not refuse such a start.
+
+**The texts of a failed camera (2026-12-24), 1.5 and 1.8c [ADR-V39H](../decisions/entries/V39H-the-start-text-follows-the-code-usb-bandwidth.md).** Three texts can be untrue. Each needs more than new words.
+
+- Weak point: `usb-bandwidth` with `ENOMEM`, or with `EIO` from a broken descriptor (A-15 of [`unix-capture.md`](unix-capture.md)), is no full port.
+  It needs a code of its own.
+- Weak point: on Windows, `0xC00D3704` gives "in use by another program", and the cause can be the bandwidth. The words of [cap 21.4]
+  item 4 are not built. They come with the exclusive access.
+- Weak point: the text of a USB reset also comes when a person unplugged one requested camera. The app cannot tell the two cases
+  apart.
+- Not built: a text for a camera that gets the time stamps of the driver after its first images (`no-pts`, `no-fit`).
 
 **The reserved bandwidth in the USB connections (2026-12-23) [ADR-K3Q5](../decisions/entries/K3Q5-choices-of-the-reserved-usb-bandwidth-in-the-usb-connections.md).**
 

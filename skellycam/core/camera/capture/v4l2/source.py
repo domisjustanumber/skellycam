@@ -331,8 +331,8 @@ class V4L2Source:
                     raise
                 self._failed_calls += 1
                 reason = failure.reason
-        logger.warning(f"Camera {self._restore.camera_id}: SkellyCam cannot lock its settings ({reason}); another program "
-                       f"can change them")
+        logger.warning(f"Camera {self._restore.camera_id}: another program can change its settings while SkellyCam uses "
+                       f"it. Close other camera programs. ({reason})")
 
     def _open_meta(self, camera) -> None:
         """4.3.2 step 7: the metadata node streams before the video node starts. A failure closes the node and does
@@ -376,8 +376,8 @@ class V4L2Source:
         except CaptureFailure as failure:
             if failure.hung:
                 raise
-            logger.warning(f"Camera {self._restore.camera_id}: the metadata node gives no time stamps "
-                           f"({failure.reason}); the frames get the buffer time of the driver")
+            logger.warning(f"Camera {self._restore.camera_id} does not give its own image times. SkellyCam uses the times "
+                           f"of the computer. You do not need to do anything. ({failure.reason})")
             self._failed_calls += 1
             self._close_meta()
             self._stamps = Stamps("meta-setup-failed", self._window_ns)

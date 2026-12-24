@@ -32,7 +32,8 @@ async function waitStates(server: UiServer, want: Record<string, string>, timeou
 }
 
 /** The text that the middle of a tile shows for each server state; nothing for `ready`. */
-const SHOWN: Record<string, string> = {starting: 'Opening…', failed: 'Camera failed: in use by another program.', ready: '', dead: 'Images stopped sending.'};
+const SHOWN: Record<string, string> = {starting: 'Opening…', failed: 'Camera could not start. Unplug it and plug it in again.', ready: '',
+    dead: 'Camera stopped sending images. Unplug it and plug it in again.'};
 const shownText = (page: Page, id: string) => page.evaluate(i =>
     document.querySelector(`[data-tile="${i}"] :is(.camera-tile-busy, .callout-text)`)?.textContent ?? '', id);
 
