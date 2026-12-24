@@ -9,10 +9,11 @@ import time
 
 import pytest
 
+from skellycam.core.camera.capture.source import OpenDevice
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.tests.capture.test_v4l2_hold import FIRST, SECOND, listed, opened, served  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_identity import Tree
-from skellycam.tests.capture.test_v4l2_model import C930E, COLOUR, THIRD, remembered, try_open  # noqa: F401 - a fixture
+from skellycam.tests.capture.test_v4l2_model import C930E, COLOUR, THIRD, TWIN, equal, remembered, try_open  # noqa: F401 - a fixture
 
 C922 = dict(vendor="046d", product="085c", serial="A1234BCD", names=(None, "C922 Pro Stream Webcam"))
 PLACES = ((FIRST, C922), (SECOND, C930E), (THIRD, COLOUR))
@@ -104,6 +105,19 @@ def test_t_unx_231_an_open_beside_a_stuck_device_that_nobody_knows(tree, monkeyp
     want = [camera.camera_id for camera in detect.scan(Tree(*PLACES)).cameras]
     tree.stick(1)
     assert [try_open(tree, camera_id, None, monkeypatch) for camera_id in want] == ["/dev/video0", "not-found", "/dev/video4"]
+
+
+def test_t_unx_231_an_open_does_not_find_a_stuck_device_by_its_port(monkeypatch):
+    """T-UNX-231: its port ID is known, but nothing tells which camera is in that port now."""
+    monkeypatch.setattr(detect, "TEXT_LIMIT_S", 0.2)
+    system = StuckTree((FIRST, TWIN), (SECOND, TWIN))
+    first, second = [camera.camera_id for camera in detect.scan(system).cameras]
+    system.stick(1)
+    try:
+        assert [try_open(system, camera_id, OpenDevice(shared=equal(TWIN, TWIN)), monkeypatch)
+                for camera_id in (first, second)] == ["/dev/video0", "not-found"]
+    finally:
+        system.free.set()
 
 
 def test_t_unx_231_all_stuck_devices_share_one_limit(tree):

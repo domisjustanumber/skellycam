@@ -230,6 +230,9 @@ async def test_t_unx_238_a_retry_never_opens_the_equal_camera(remembered, monkey
     device = remembered.manager._open_device
     assert try_open(both, a, device(a), monkeypatch) == "/dev/video0"
     assert try_open(both, b, device(b), monkeypatch) == "/dev/video2"
+    rows_before, remembered.manager.detected_cameras = remembered.manager.detected_cameras, {}
+    assert try_open(both, a, device(a), monkeypatch) == "/dev/video0", "a detection missed it: its node gave an error"
+    remembered.manager.detected_cameras = rows_before
     only_b = remembered.system = Tree((SECOND, TWIN))
     only_b.plug(only_b.cameras[0], SECOND, devnum="6")
     assert try_open(only_b, a, device(a), monkeypatch) == "not-found", "with no new detection"

@@ -180,6 +180,16 @@ async def test_t_unx_233_a_failed_camera_stays_held_and_is_not_replugged_by_a_ne
     assert alone in served.manager.replugged_ids
 
 
+def test_t_unx_233_a_row_that_stays_has_the_texts_of_this_scan(served):
+    """T-UNX-233: the row of a camera that this scan did not open is the old one, but its texts are those of the device that
+    is there now: the next scan does not read that device again."""
+    served.system = Tree((FIRST, EQUAL))
+    camera, = detect.detect_v4l2_cameras()
+    old = camera.model_copy(update={"usb_texts": ("old", None, None)})
+    row, = detect.detect_v4l2_cameras(known={camera.camera_id: old}, hold=frozenset({camera.camera_id}))
+    assert row.modes_read and row.usb_texts == camera.usb_texts
+
+
 async def test_t_unx_233_a_row_that_stays_has_the_usb_device_of_the_last_scan(served):
     """T-UNX-233: a held camera keeps its row of the last detection after a replug. The `usb_unit` in it is the new
     one, so the hold also follows the camera after the replug."""
@@ -189,6 +199,7 @@ async def test_t_unx_233_a_row_that_stays_has_the_usb_device_of_the_last_scan(se
     served.system.plug(served.system.cameras[0], FIRST, devnum="6")
     row, = (await listed(served, new_only=True)).values()
     assert row.modes_read and row.usb_unit.split("#")[1:] == ["6", "1", "0"]
+    assert set(served.manager.usb_texts) == {row.usb_unit}, "the texts of the old plug-in are gone"
     both = served.system = Tree((FIRST, EQUAL), (SECOND, EQUAL))
     both.plug(both.cameras[0], FIRST, devnum="6")
     await listed(served, new_only=True)
