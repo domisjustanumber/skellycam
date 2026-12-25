@@ -1,13 +1,18 @@
-"""T-UNX-225 (specs/unix-capture.md 6.3): the step C4 of T-UNX-221, parts with a recording and with none in turn, on the V4L2 fake.
+"""T-UNX-225 and T-UNX-250 (specs/unix-capture.md 6.3): the steps C4 and C5 of T-UNX-221, parts with a recording and with none in turn, on the
+V4L2 fake, and the writer of C5.
 
-The run on the real cameras is `test_t_unx_221_the_fast_run[C4]` of `test_v4l2_fast.py`, after its trial T4. `corrupt_cause_run.py` states the
+The run on the real cameras is `test_t_unx_221_the_fast_run[C4]` (or `[C5]`) of `test_v4l2_fast.py`, after its trial T4. `corrupt_cause_run.py` states the
 plan and what each result can show. The tests through the app use the modes of T1, because four fake cameras keep that rate.
 """
 
 import json
 import os
 import signal
+import subprocess
+import sys
 import threading
+import time
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +20,9 @@ import pytest
 
 from skellycam.tests.capture import corrupt_cause_run, fast_run
 from skellycam.tests.capture.corrupt_cause_run import (
-    COLUMNS, USB_LINE, CauseRun, SystemLook, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict)
+    COLUMNS, USB_LINE, CauseRun, SystemLook, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict,
+    verdict_of_the_writes)
+from skellycam.tests.capture.disk_writer import DiskWriter, delete_own, files_of
 from skellycam.tests.capture.fast_run import FLAGGED, GLOBAL, OV, PAIR, clock_facts, read_clock
 from skellycam.tests.capture.hub_corrupt_run import MAIN, paths_of_step
 from skellycam.tests.capture.hub_run import EndedByPerson, Refused, Stopped, parse_kernel_lines
@@ -72,7 +79,7 @@ def test_t_unx_225_the_chances_and_the_rule_of_the_docstring():
 def test_t_unx_225_the_summary(tmp_path):
     def part(number, *at_ms):
         flags = [[label, 5, at * MS + index * MS] for at in at_ms for index, label in enumerate((GLOBAL, OV))]
-        return dict(kind="cause part", part="C4", arm=corrupt_cause_run.arm_of(number), number=number, seconds=720.0, begin_ns=1000 * MS, whole=True,
+        return dict(kind="cause part", part="C4", arm=corrupt_cause_run.arm_of("C4", number), number=number, seconds=720.0, begin_ns=1000 * MS, whole=True,
                     ended_by=None, flags=flags, cameras={GLOBAL: dict(lost=0)}, disk=dict(written_mb=80000.0, flushes=9), heat_c=[50, 55, 60], folder=f"C4-{number}",
                     moments=[dict(at_ns=at * MS, after_loop_ms=3.0, after_watch_ms=4.0) for at in at_ms])
     results = tmp_path / "r.jsonl"
@@ -100,16 +107,23 @@ def test_t_unx_225_the_look_at_the_system(tmp_path):
     def values(sectors, flushes):
         (tmp_path / "proc/diskstats").write_text(
             f" 259 0 nvme0n1 10 1 2000 3 20 4 {sectors} 5 2 6 7 0 0 0 0 {flushes} 8\n 259 6 nvme0n1p6 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0\n")
+        (tmp_path / "proc/stat").write_text(f"cpu  {sectors // 1000} 0 6 999 888 0 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n")
+        (tmp_path / "proc/vmstat").write_text(f"pgsteal_kswapd {flushes}\npgsteal_direct 1\npgsteal_anon 77\n")
     (tmp_path / "proc/meminfo").write_text("MemTotal: 1 kB\nDirty:   3000 kB\nWriteback:   500 kB\nWritebackTmp: 9 kB\n")
     (tmp_path / "proc/interrupts").write_text("      CPU0   CPU1\n 126:   5   7  IR-PCI-MSI-0000:00:14.0  0-edge  xhci_hcd\n 127: 9 9 IR-PCI-MSI 0-edge nvme0q0\nERR: 0\n")
     look = SystemLook(tmp_path, root=str(tmp_path))
     values(4000, 30)
     first = look.row(55.0)
+    tick, page = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
     assert dict(zip(COLUMNS, first), monotonic_ns=0) == dict(
+        cpu_busy_s=10 / tick, reclaimed_mb=31 * page / 1e6,  # not idle and not iowait
         monotonic_ns=0, written_mb=2.048, read_mb=1.024, writes=20, flushes=30, in_flight=2, usb_interrupts=12, dirty_mb=3.0, writeback_mb=0.5,
         celsius=55.0, screen_on=False)
     values(2_004_000, 41)
-    assert disk_facts([first, look.row(None)]) == dict(written_mb=1024.0, read_mb=0.0, flushes=11, most_waiting_mb=4, screen_on=0)
+    second = look.row(None)
+    second[0] = first[0] + 10_000_000_000
+    assert disk_facts([first, second]) == dict(written_mb=1024.0, read_mb=0.0, flushes=11, most_waiting_mb=4, screen_on=0, writes=0,
+                                               reclaimed_mb=round(11 * page / 1e6, 1), cores=round(2000 / tick / 10, 2))
     assert disk_facts([first]) == {}
 
 
@@ -161,19 +175,25 @@ def test_t_unx_225_the_bytes_are_kept_by_reference_and_written_at_the_close(tmp_
 
 class Look:
     def row(self, celsius):
-        return [corrupt_cause_run.time.monotonic_ns(), 1.0, 1.0, 1, 1, 0, 1, 1.0, 1.0, celsius, True]
+        return [corrupt_cause_run.time.monotonic_ns(), 1.0, 1.0, 1, 1, 0, 1, 1.0, 1.0, celsius, True, 1.0, 1.0]
 
 
-def dry_cause(monkeypatch, tmp_path, factory=None, parts=4, seconds=2.0, **options):
-    """`dry_fast` for C4. The memory folder is in the folder of the test."""
+def dry_writer(folder, sizes, rate, seconds, keep):
+    """The writer of the run with a small pool. The disk of the tests can have less than the 25 GB that the run keeps free."""
+    assert keep == 25e9, "the writer of the run has another space rule"
+    return DiskWriter(folder, sizes, rate, seconds, 0, pool=2_000_000)
+
+
+def dry_cause(monkeypatch, tmp_path, factory=None, parts=4, seconds=2.0, step="C4", **options):
+    """`dry_fast` for C4 or C5. The memory folder is in the folder of the test."""
     tmp_path.mkdir(exist_ok=True)
     memory = tmp_path.parent / f"{tmp_path.name}-memory"
     memory.mkdir()
     monkeypatch.setitem(fast_run.PLANS, "4", fast_run.PLANS["1"])
     monkeypatch.setattr(fast_run, "PARTS", parts)
     write(tmp_path / "r.jsonl", trial("T4"))
-    return dry_fast(monkeypatch, tmp_path, "C4", factory, seconds=seconds, **{**dict(
-        look=Look(), usb_lines=lambda since: [], memory_folder=memory), **options}), memory
+    return dry_fast(monkeypatch, tmp_path, step, factory, seconds=seconds, **{**dict(
+        make_writer=dry_writer, look=Look(), usb_lines=lambda since: [], memory_folder=memory), **options}), memory
 
 
 def at_part(number, act):
@@ -182,10 +202,11 @@ def at_part(number, act):
         real, seen = run._look_at_the_system, []
 
         def look(celsius):
-            real(celsius)
+            why = real(celsius)
             if run.number == number and not seen:
                 seen.append(1)
                 act(run)
+            return why
         run._look_at_the_system = look
     return on_run
 
@@ -309,3 +330,244 @@ def test_t_unx_225_the_flag_does_not_change_the_other_counts(tmp_path):
     path = Path(tmp_path / "clock-1-a.bin")
     path.write_bytes(b"".join(fast_run.CLOCK_ROW.pack(number, 1, 1, 1, 1, 1, bits) for number, bits in enumerate((PAIR, PAIR | FLAGGED, FLAGGED, 0))))
     assert clock_facts(path) == dict(rows=4, pairs=2, refused=0, restarts=0)
+
+
+# ----- T-UNX-250: the writer of C5, and the step C5 -----
+
+def writer_of(folder, seconds=60.0, keep=0, **options):
+    return DiskWriter(folder, {"a": 50_000, "b": 100_000}, 100.0, seconds, keep, **{**dict(pool=1_000_000), **options})
+
+
+def until(condition, limit_s=10.0):
+    end = time.monotonic() + limit_s
+    while not (found := condition()) and time.monotonic() < end:
+        time.sleep(0.02)
+    return found
+
+
+@pytest.mark.capture_timing
+def test_t_unx_250_the_writer_keeps_its_rate_and_its_folder_and_its_files_grow(tmp_path):
+    (tmp_path / "of-a-person").write_text("x")
+    folder, sizes, contents = tmp_path / "w", [], b""
+    writer = writer_of(folder)
+    assert not folder.exists(), "it writes before the word of the run"
+    writer.go()
+    end = time.monotonic() + 5.0
+    while time.monotonic() < end:
+        time.sleep(0.05)
+        if folder.exists():
+            sizes.append(sum(path.stat().st_size for path in folder.iterdir()))
+            assert {path.name for path in folder.iterdir()} <= {"writer-a.images", "writer-a.rows", "writer-b.images", "writer-b.rows"}
+            contents = max(contents, files_of(folder, "b")[0].read_bytes()[:900_000], key=len) if files_of(folder, "b")[0].exists() else contents
+    assert {path.name for path in tmp_path.iterdir()} == {"w", "of-a-person"}
+    facts = writer.stop()
+    assert facts["mb_s"] == pytest.approx(15.0, rel=0.1) and facts["error"] is None and facts["why"] == "the parent stopped it", facts
+    assert sizes == sorted(sizes) and sizes[-1] > 50_000_000, "the files do not grow the whole time"
+    assert 16 <= facts["fsyncs"] <= 24, "two cameras with two files, each second and at the end"
+    assert len(contents) > 500_000 and len(zlib.compress(contents)) > 0.99 * len(contents), "the bytes compress"
+    time.sleep(0.5)
+    left = {path.name: path.stat().st_size for path in folder.iterdir()}
+    assert len(left) == 4 and sum(left.values()) / 1e6 == pytest.approx(facts["written_mb"], abs=0.1), "the files change or go after the stop"
+    assert writer.stop() == facts and writer.process.poll() is None and folder.exists()
+    assert writer.delete() and writer.delete() and writer.process.returncode == 0
+    assert [path.name for path in tmp_path.iterdir()] == ["of-a-person"]
+
+
+@pytest.mark.parametrize("how, why", [("pipe", "the parent ended it"), ("SIGTERM", "it got SIGTERM"), ("space", "GB are free"),
+                                      ("time", "its longest time is over"), ("error", "FileNotFoundError"), ("SIGKILL", "it ended with no word"), ("delete", "the parent ended it")])
+def test_t_unx_250_each_end_of_the_writer_leaves_no_file(tmp_path, how, why):
+    folder = tmp_path / "w"
+    writer = writer_of(folder, seconds=0.5 if how == "time" else 60.0, keep=10**18 if how == "space" else 0)
+    writer.go()
+    if how in ("pipe", "SIGTERM", "SIGKILL", "delete"):
+        assert until(lambda: folder.exists() and len(list(folder.iterdir())) == 4) and writer.why_ended() is None
+    if how == "pipe":
+        writer.process.stdin.close()
+    elif how == "delete":  # with no stop before
+        writer._say("delete")
+    elif how == "error":  # the folder is there, and a file cannot be made: the plan of a label with a folder in it
+        assert writer.delete()
+        writer = DiskWriter(folder, {"a": 50_000, "no/folder": 50_000}, 100.0, 60.0, 0, pool=1_000_000)
+        writer.go()
+    elif how.startswith("SIG"):
+        writer.process.send_signal(getattr(signal, how))
+    assert why in (until(writer.why_ended) or ""), (writer.facts, how)
+    if how != "SIGKILL":
+        assert until(lambda: not folder.exists()), "it does not delete its files on its own"
+    began = time.monotonic()
+    assert writer.delete() and not folder.exists() and writer.process.returncode is not None and time.monotonic() - began < 6, writer.facts
+
+
+@pytest.mark.parametrize("how", ["SIGTERM", "SIGKILL"])
+def test_t_unx_250_a_writer_that_dies_after_its_stop_leaves_no_file(tmp_path, how):
+    folder = tmp_path / "w"
+    writer = writer_of(folder)
+    writer.go()
+    assert until(lambda: folder.exists() and len(list(folder.iterdir())) == 4)
+    writer.stop()
+    assert folder.exists()
+    writer.process.send_signal(getattr(signal, how))
+    assert writer.delete() and not folder.exists()
+
+
+def test_t_unx_250_an_end_that_comes_with_the_start(tmp_path):
+    for words in (("go",), ()):
+        writer, began = writer_of(tmp_path / "w"), time.monotonic()
+        for word in words:
+            writer._say(word)
+        writer.stop()
+        assert writer.delete()
+        assert time.monotonic() - began < 5 and writer.process.returncode == 0 and not list(tmp_path.iterdir()), words
+
+
+@pytest.mark.parametrize("last", ["", "writer.stop()\n"])
+def test_t_unx_250_the_writer_ends_when_its_parent_dies(tmp_path, last):
+    code = ("import os, signal, sys, time\nfrom pathlib import Path\nfrom skellycam.tests.capture.disk_writer import DiskWriter\n"
+            "folder = Path(sys.argv[1])\nwriter = DiskWriter(folder, {'a': 50000}, 100.0, 60.0, 0, pool=1000000)\n"
+            "keep = os.dup(writer.process.stdin.fileno()); os.set_inheritable(keep, True)\n"
+            "import subprocess; subprocess.Popen(['sleep', '15'], close_fds=False, stdout=subprocess.DEVNULL)\n"  # the pipe stays open after the parent
+            "writer.go()\nwhile not (folder / 'writer-a.rows').exists(): time.sleep(0.01)\n" + last +
+            "print(writer.process.pid, flush=True)\nos.kill(os.getpid(), signal.SIGKILL)")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "w")], stdout=subprocess.PIPE, text=True, timeout=60)
+    assert done.returncode == -signal.SIGKILL and int(done.stdout)
+    assert until(lambda: not list(tmp_path.iterdir())), "the files stay after the death of the parent"
+
+
+def test_t_unx_250_the_delete_takes_only_the_files_of_the_writer(tmp_path):
+    folder, other = tmp_path / "w", tmp_path / "other"
+    for place in (folder, other):
+        place.mkdir()
+        for path in files_of(place, "a"):
+            path.write_bytes(b"x")
+    (folder / "of-a-person").write_text("x")
+    delete_own(folder, ["a"])
+    assert [path.name for path in folder.iterdir()] == ["of-a-person"] and len(list(other.iterdir())) == 2
+    (tmp_path / "link").symlink_to(other)
+    delete_own(tmp_path / "link", ["a"])
+    delete_own(tmp_path / "none", ["a"])
+    assert len(list(other.iterdir())) == 2, "it followed a link"
+    for options in (dict(folder=other), dict(sizes={}), dict(sizes={"a": 0}), dict(rate=0.0), dict(pool=60_000)):
+        with pytest.raises(ValueError, match="cannot start"):
+            DiskWriter(**{**dict(folder=tmp_path / "new", sizes={"a": 50_000}, rate=100.0, seconds=1.0, keep=0, pool=1_000_000), **options})
+    assert not (tmp_path / "new").exists()
+
+
+def test_t_unx_250_the_rule_of_c5():
+    for with_d in (3, 4):
+        assert verdict_of_the_writes(0, 0, with_d, 4).startswith("the writes are enough for the moments on this laptop")
+    for with_d in (1, 2):
+        assert verdict_of_the_writes(7, 4, with_d, 4).startswith("a sign")
+    assert verdict_of_the_writes(5, 3, 0, 3).startswith("these writes are not enough")
+    for few in ((0, 0, 0, 4), (4, 4, 0, 4), (9, 2, 0, 4), (9, 4, 0, 2)):
+        assert verdict_of_the_writes(*few).startswith("no answer"), few
+
+
+def test_t_unx_250_the_summary_of_c5(tmp_path):
+    def part(step, number, moments, **changes):
+        flags = [[label, 5, at * 1000 * MS + index * MS] for at in range(2, 2 + moments) for index, label in enumerate((GLOBAL, OV))]
+        return {**dict(kind="cause part", part=step, arm=corrupt_cause_run.arm_of(step, number), number=number, seconds=720.0, begin_ns=1000 * MS,
+                       whole=True, ended_by=None, flags=flags, cameras={}, disk={}, heat_c=[50, 55, 60], folder=f"{step}-{number}", no_copy=None,
+                       moments=[dict(at_ns=0, after_loop_ms=3.0, after_watch_ms=4.0)] * moments), **changes}
+    results, before = tmp_path / "r.jsonl", tmp_path / "before.jsonl"
+    write(results, *(part("C5", number, 1) for number in range(1, 8)), part("C5", 8, 3, no_copy="the writer gave 80 MB/s, and the recording before it 115"))
+    write(before, *(part("C4", number, number % 2) for number in range(1, 9)))
+    text = corrupt_cause_run.markdown(results, before)
+    assert "- D, with no recording, and with the writes of another process: 3 moments in 36.0 minutes, in 3 of 3 parts" in text, text
+    assert "- part 8 D does not count: the writer gave 80 MB/s" in text and text.count("| 8 D |") == 4, "its row and its moments are not there"
+    assert "the writes are enough for the moments on this laptop" in text, text
+    assert "(B of C4): 0 moments in 48.0 minutes, in 0 of 4 parts" in text and f"{(36 / 84) ** 3:.3f} by the moments, {1 / 35:.3f} by the parts" in text, text
+    assert "as the second argument" in corrupt_cause_run.markdown(results)
+    write(tmp_path / "bad.jsonl", part("C5", 1, 5), part("C5", 2, 2, no_copy="x"))
+    text = corrupt_cause_run.markdown(tmp_path / "bad.jsonl", before)
+    assert "only one has a part that counts" in text and "the rule of the docstring" not in text, text
+
+
+@pytest.mark.capture_timing
+def test_t_unx_250_the_writer_runs_in_each_second_part_only(monkeypatch, tmp_path):
+    seen = {}
+
+    def on_run(run):
+        real = run._look_at_the_system
+
+        def look(celsius):
+            seen.setdefault(run.number, set()).update(path.name for path in tmp_path.iterdir() if path.name.endswith("-writer"))
+            return real(celsius)
+        run._look_at_the_system = look
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C5", seconds=3.0, on_run=on_run)
+    parts, takes = kinds(lines, "cause part"), kinds(lines, "fast take")
+    assert [(one["number"], one["arm"], one["whole"]) for one in parts] == [(1, "A", True), (2, "D", True), (3, "A", True), (4, "D", True)], problems
+    assert problems == [] and len(takes) == len(kinds(lines, "deleted")) == 2, problems
+    assert {number: len(names) for number, names in seen.items()} == {1: 0, 2: 1, 3: 0, 4: 1}, seen
+    for one, take in zip(parts[1::2], takes):
+        assert one["writer"]["mb_s"] == pytest.approx(take["mb_s"], rel=0.05) and one["writer"]["why"] == "the parent stopped it", one["writer"]
+    order = [line["kind"] for line in lines if line["kind"] in ("cause part", "deleted", "writes deleted")]
+    assert order == ["cause part", "deleted", "cause part", "writes deleted"] * 2 and all(one["gone"] for one in kinds(lines, "writes deleted")), order
+    assert parts[0]["writer"] is None and folders(tmp_path) == []
+    text = corrupt_cause_run.markdown(tmp_path / "r.jsonl")
+    assert "**C5**" in text and "**C4**" not in text and "- D, with no recording, and with the writes of another process: " in text, text
+    assert "the writer of part 4: " in text
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("number", [2, 3])
+def test_t_unx_250_a_part_that_would_leave_too_little_room_does_not_start(monkeypatch, tmp_path, number):
+    now = {}
+
+    def on_run(run):
+        at_part(number - 1, lambda run: now.update(on=1))(run)
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C5", seconds=3.0, on_run=on_run,
+                                        free=lambda folder: 25.01e9 if now else 112e9)  # a part takes 0.06 GB
+    assert [one["whole"] for one in kinds(lines, "cause part")] == [True] * (number - 1), problems
+    assert any(f"part {number} did not start: it would leave 2" in text for text in problems) and folders(tmp_path) == [], problems
+
+
+@pytest.mark.capture_timing
+def test_t_unx_250_a_writer_that_is_too_slow_does_not_count(monkeypatch, tmp_path):
+    def slow(folder, sizes, rate, *others):
+        return dry_writer(folder, sizes, 0.8 * rate, *others)
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C5", parts=2, seconds=3.0, make_writer=slow)
+    first, second = kinds(lines, "cause part")
+    assert first["no_copy"] is None and "the writer gave" in second["no_copy"] and second["whole"], second
+    assert any("part 2 does not count: the writer gave" in text for text in problems) and folders(tmp_path) == [], problems
+    assert "- part 2 D does not count: the writer gave" in corrupt_cause_run.markdown(tmp_path / "r.jsonl")
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("how", ["killed", "Ctrl-C", "stalled"])
+def test_t_unx_250_the_writer_ends_with_the_step(monkeypatch, tmp_path, how):
+    factory, writers, open_nodes = FastFactory(faults={"2-2": some, "2-4": some} if how == "killed" else {}), [], []
+
+    def act(run):
+        writer, delete = run.writer, run.writer.delete
+        writers.append(writer)
+        writer.delete = lambda *arguments: open_nodes.append(len(factory.hub.handles)) or delete(*arguments)
+        if how == "killed":
+            threading.Timer(1.0, writer.process.kill).start()
+        elif how == "Ctrl-C":
+            threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+        else:
+            for feeder in factory.feeders.values():
+                feeder.paused.set()
+
+    def run():
+        return dry_cause(monkeypatch, tmp_path, factory, step="C5", seconds=6.0, on_run=at_part(2, act), workers="thread" if how == "stalled" else "process")
+    if how == "killed":
+        (problems, _, _), _ = run()
+        assert any("the writer ended before the part: it ended with no word" in text for text in problems), problems
+        assert "part 3 did not start, because part 2 did not end well" in problems, problems
+    else:
+        with pytest.raises(EndedByPerson if how == "Ctrl-C" else Stopped):
+            run()
+    writer, = writers
+    assert writer.process.returncode is not None and folders(tmp_path) == [], "the writer or its files stay"
+    assert open_nodes == [0], "the files went before the cameras closed"  # with camera processes, the hub of this process has no handle
+    lines = read(tmp_path / "r.jsonl")
+    parts = kinds(lines, "cause part")
+    assert len(parts) == (2 if how == "killed" else 1), "a later part started, or a part has no row"
+    if how == "killed":
+        last = parts[-1]
+        assert not last["whole"] and "it ended with no word" in last["no_copy"] and "it ended with no word" in last["ended_by"], last
+        assert last["flags"] and all(one["buffers"] for one in last["cameras"].values()), "the images of the part are lost"
+    if how == "stalled":
+        order = [line["kind"] for line in lines if line["kind"] in ("stopped", "writes deleted", "end")]
+        assert order[-3:] == ["stopped", "writes deleted", "end"], order

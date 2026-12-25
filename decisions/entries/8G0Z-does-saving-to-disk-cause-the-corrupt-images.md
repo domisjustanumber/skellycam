@@ -18,7 +18,11 @@
 6. The step keeps the bytes of each buffer with the error flag and of the good buffer before it, at most 40 pairs for each camera and
    part, outside the repository. They show how well a check of the JPEG data finds a corrupt image: Windows has no error flag. The step
    holds a reference to the bytes, and it writes them after the stream.
-7. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
+7. The step C5 asks the next question: is it the writes, or the work of the recorder? It has 8 parts in turn: A as in C4, and D with no
+   recording and a small process that writes the same MB/s with the same pieces and `fsync` calls. The docstring of
+   `skellycam/tests/capture/disk_writer.py` states its limits and what it does not copy. Its files grow as those of a recording, to about 80 GB for a part, and they go
+   after the part. A part whose writer ends too early or gives less than 95 % of the MB/s does not count.
+8. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
 
 ## Reason
 
@@ -34,5 +38,7 @@ The run is not done at the date of this entry. Its result gets an entry of its o
 
 ## Alternatives rejected
 
+- A writer with a fixed set of files of at most 4 GB, which it writes again and again: the kernel then frees much less old file memory
+  than in a recording. No moment in D would then not tell the recorder from this work of the kernel.
 - A third arm that writes to a file system in memory: a part has about 80 GB.
 - A comparison with the rate of the runs before: that rate comes from only 7 moments, and it differs between the parts (2, 3, 2 and 0).

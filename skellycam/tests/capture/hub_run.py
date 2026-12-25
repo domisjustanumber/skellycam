@@ -521,10 +521,13 @@ def run_part(app, system, found: HubSet, files: Files, part: str, on_run=None, k
         stopped(error)
         raise
     finally:
-        files.record(part=part, kind="end", problems=run.problems + reasons, seconds=round(time.time() - started, 1),
-                     usb_alt={camera.label: system.read_text(camera.alt_path) for camera in found.cameras},
-                     longest_read_gap_ms=round(run.watch.longest_ms, 1) if run.watch is not None else None,
-                     kernel_lines=kernel(started))
+        try:
+            run.after_the_close()
+        finally:
+            files.record(part=part, kind="end", problems=run.problems + reasons, seconds=round(time.time() - started, 1),
+                         usb_alt={camera.label: system.read_text(camera.alt_path) for camera in found.cameras},
+                         longest_read_gap_ms=round(run.watch.longest_ms, 1) if run.watch is not None else None,
+                         kernel_lines=kernel(started))
     return run.problems
 
 
@@ -582,6 +585,9 @@ class HubRun:
                 time.sleep(self.gap_s)
         finally:
             self.watch.stop()
+
+    def after_the_close(self) -> None:
+        """After the app closed the cameras, also after an error."""
 
     def _steps(self):
         """The method that runs one round: `(part, number)`."""
