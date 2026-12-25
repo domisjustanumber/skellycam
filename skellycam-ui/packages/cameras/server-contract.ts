@@ -29,6 +29,7 @@ export type WarningKind =
   | "mixed_rate"
   | "no_manual_exposure"
   | "ring_not_closed"
+  | "skipped_images"
   | "start_failure";
 /**
  * This interface was referenced by `ServerContract`'s JSON-Schema
@@ -261,6 +262,7 @@ export interface GroupWarning {
   asked?: number;
   value?: number;
   behind_hub?: boolean;
+  cause?: "computer" | "hub";
   text: string;
 }
 /**
@@ -572,6 +574,7 @@ export interface StopRecordingResponse {
   frame_duration_stats: StatsSummary;
   inter_camera_grab_range_ms_stats: StatsSummary;
   corrupt_images: CorruptImageCount[];
+  skipped_images: boolean;
 }
 /**
  * A statistic with no data is NaN in the router model, which JSON gives as null (preview-4b.md 5.10).
@@ -596,4 +599,6 @@ export interface CorruptImageCount {
   camera_id: string;
   count: number | null;
   behind_hub: boolean;
+  all_cameras: number;
+  hub_cameras: number;
 }

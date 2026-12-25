@@ -7,7 +7,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
@@ -16,7 +16,7 @@ from skellycam.core.take_recorder.camera_key import camera_key_and_label
 from skellycam.core.take_recorder.completion import complete_pair
 from skellycam.core.take_recorder.mkv import MkvFile
 from skellycam.core.take_recorder.placeholder import JpegLayout, can_build, parse_sof
-from skellycam.core.take_recorder.stop_stats import corrupt_images, stop_response_fields
+from skellycam.core.take_recorder.stop_stats import corrupt_images, skipped_images, stop_response_fields
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ class TakeCamera:
     controls: dict  # {"exposure": (log2 seconds, auto), "gain": (value, auto), "focus": (value, auto)}
     sees_corrupt: bool = False  # false: the source cannot tell a corrupt image (8.2)
     behind_hub: bool = False  # for the stop answer only (8.2): no file of the take holds it
+    hub: int | None = field(default=None, repr=False)  # `UsbPlace.hub`, for the counts of the stop answer: no file and no answer holds it
 
 
 @dataclass(frozen=True)
@@ -193,12 +194,13 @@ class Take:
         return complete_pair(mkv, spec.csv_path, frame_count, self.writer, spec.header, csv=csv)
 
     def finish(self, results, *, frame_count, ended_by_error=None, dead_cameras=None,
-               error_camera=None, running_cameras=()) -> TakeSummary:
+               error_camera=None, running_cameras=(), skipped_moments=()) -> TakeSummary:
         """The end of the take (8.1 step 5). The caller passes a result, or None, for each camera only
         after the camera's writer ended or its process was joined [review B2]. `error_camera` is the
         `camera_id` of the camera of `ended_by_error`, when the caller knows it (F-5). The files of each
         camera of `running_cameras` (a process that a kill did not end) are not completed (8.1 step 4), and
-        the manifest then stays `recording` with a `take_error` for that camera."""
+        the manifest then stays `recording` with a `take_error` for that camera. `skipped_moments` has the count of
+        each camera loop (`take_skipped_moments`)."""
         dead_cameras = dead_cameras or {}
         # 7.4 for each camera first, then the strict reads (8.1 step 5). Each camera on its own: a fault
         # of one camera is logged and reported, and never stops the others or the manifest.
@@ -267,6 +269,7 @@ class Take:
         stop = stop_response_fields(read_rows, recording_name=self.rec, recording_path=self.folder,
                                     frame_count=frame_count)
         stop["corrupt_images"] = corrupt_images([files.camera for files in self.camera_files], read_rows)
+        stop["skipped_images"] = skipped_images(stop["corrupt_images"], skipped_moments)
         return TakeSummary(stop_response=stop, results=list(results), warnings=warnings)
 
     @staticmethod

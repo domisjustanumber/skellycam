@@ -1,5 +1,5 @@
 // The public surface of @skellycam/cameras (specs/shared-packages.md 5.3, 7). A name that this file does not export is
-// not public. `./labels` is the label file alone, for a host file that the Node test runner loads (no .tsx).
+// not public. `./labels` and `./corrupt-images` are one file each, for a host file that the Node test runner loads (no .tsx).
 // The screens
 export {CameraConfigSidebarPanel} from './camera-config-tree-view/CameraConfigSidebarPanel.tsx';
 export {CameraViewsGrid} from './camera-views/CameraViewsGrid.tsx';
