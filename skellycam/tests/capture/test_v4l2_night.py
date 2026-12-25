@@ -54,7 +54,7 @@ import pytest
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.core.camera_group.camera_group import CameraGroup
-from skellycam.tests.capture import capture_hardware, hub_run, night_run
+from skellycam.tests.capture import capture_hardware, hub_run, night_run, run_linux
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.capture_session import CaptureApp
@@ -135,7 +135,7 @@ def checked(tmp_path, step, hub=None, held=(), **options):
 
 
 def test_t_unx_171_the_cameras_of_each_step(monkeypatch, tmp_path):
-    monkeypatch.setattr(night_run, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
 
     def ports(step, **options):
         found, facts = checked(tmp_path, step, **options)
@@ -157,7 +157,7 @@ def test_t_unx_171_the_cameras_of_each_step(monkeypatch, tmp_path):
 
 
 def test_t_unx_171_when_a_step_does_not_start(monkeypatch, tmp_path):
-    monkeypatch.setattr(night_run, "package_temperature", lambda: None)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: None)
     for step, options, text in (
             ("N7", {}, "'N7' is no step"),
             ("N2", dict(hub=hub_of({**PORTS, "4-2": C922})), f"step N2 needs {SECOND}"),
@@ -304,7 +304,7 @@ def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="t
         monkeypatch.setattr(night_run, "format_problems", lambda folder, place: [])
     if workers == "thread":
         monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
-    monkeypatch.setattr(night_run, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
     monkeypatch.setattr(detect, "_meta_path", detect._meta_path)
     monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)
     tmp_path.mkdir(exist_ok=True)
@@ -420,7 +420,7 @@ def test_t_unx_173_the_wrong_things_are_problems(monkeypatch, tmp_path, step):
             return SimpleNamespace(status_code=200, text="", json=lambda: body)
         monkeypatch.setattr(run.app, "record_stop", changed)
         run.free = lambda folder: free.pop() if free else 1e9
-        monkeypatch.setattr(night_run, "memory_mb", lambda names, skip=(): dict(main=used.append(used[-1] + 300) or used[-1]))
+        monkeypatch.setattr(run_linux, "memory_mb", lambda names, skip=(): dict(main=used.append(used[-1] + 300) or used[-1]))
         run.sample_s = 0.0
     problems, lines, _ = dry_night(monkeypatch, tmp_path, step, on_run=wrong, seconds=30.0)
     assert any("less than 25 GB are free" in text for text in problems), problems
@@ -738,10 +738,10 @@ def test_t_unx_174_a_board_sensor_near_its_critical_trip_ends_the_load(tmp_path)
             (zone / f"trip_point_{index}_type").write_text(f"{kind}\n")
             (zone / f"trip_point_{index}_temp").write_text(f"{limit}\n")
     text = "the zone TSKN at 90.05 C (critical at 95.05 C)"
-    assert night_run.zones_near_a_trip(str(tmp_path)) == [text]
+    assert run_linux.zones_near_a_trip(str(tmp_path)) == [text]
     files = Files(tmp_path / "r.jsonl", test=TEST)
     with Load(files, lambda: 70.0, count=1, hot_s=0.2, period_s=0.05,
-              zones=partial(night_run.zones_near_a_trip, str(tmp_path))) as load:
+              zones=partial(run_linux.zones_near_a_trip, str(tmp_path))) as load:
         end = time.monotonic() + 20
         while not load.too_hot and time.monotonic() < end:
             time.sleep(0.02)

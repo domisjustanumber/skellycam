@@ -44,6 +44,9 @@ step only holds a reference to it, so nothing is copied while the cameras stream
 outside the repository. No other camera image is kept. For each buffer the result tells: the check of the product for a source
 with no error flag, a full decode, and the warnings of libjpeg.
 
+**Not on Windows.** There only the JPEG marks can show a corrupt image to each arm, and they found 0 of 10 images with the error flag
+(specs/windows-capture.md 16.9 item 14).
+
     uv run python -m skellycam.tests.capture.corrupt_cause_run <results>.jsonl
 
 prints the result.
@@ -63,9 +66,10 @@ from itertools import pairwise
 from pathlib import Path
 
 from skellycam.core.camera.capture.corrupt import CorruptImages
-from skellycam.tests.capture.fast_run import FLAGGED, PLANS, FastRun, read_clock, spread
-from skellycam.tests.capture.hub_run import EndedByPerson, _utc, kernel_lines
+from skellycam.tests.capture.fast_run import PLANS, FastRun, read_clock, spread
+from skellycam.tests.capture.hub_run import EndedByPerson, _utc
 from skellycam.tests.capture.night_run import StepEnds, entries_of
+from skellycam.tests.capture.run_platform import FLAGGED, here
 
 TOGETHER_NS, LEAST_MOMENTS, LEAST_PARTS, MOST_COPIES = 20_000_000, 5, 3, 40
 # a line of the kernel about USB. "Failed to query" comes when a camera is opened, and "resubmit ... (-1)" when a stream stops
@@ -80,29 +84,6 @@ def arm_of(number: int) -> str:
 
 # ----- the system beside the images -----
 
-class SystemLook:
-    """The values of `COLUMNS`, from files of the kernel only. The counters count from the start of the computer."""
-
-    def __init__(self, folder: Path, root: str = "/"):
-        self.root = Path(root)
-        device = os.stat(folder).st_dev
-        place = Path(os.path.realpath(self.root / f"sys/dev/block/{os.major(device)}:{os.minor(device)}"))
-        self.disk = place.parent.name if (place / "partition").exists() else place.name  # only a whole disk counts its flushes
-        self.screens = list(self.root.glob("sys/class/drm/*/dpms"))
-
-    def _lines(self, name: str) -> list[list[str]]:
-        return [line.split() for line in (self.root / "proc" / name).read_text().splitlines()]
-
-    def row(self, celsius) -> list:
-        now = time.monotonic_ns()
-        disk = next(([int(value) for value in line[3:]] for line in self._lines("diskstats") if line[2] == self.disk), None)
-        memory = {line[0]: int(line[1]) / 1000 for line in self._lines("meminfo") if line[0] in ("Dirty:", "Writeback:")}
-        interrupts = sum(int(value) for line in self._lines("interrupts") if line and line[-1].startswith("xhci") for value in line[1:] if value.isdigit())
-        screen = any(path.read_text().strip() == "On" for path in self.screens)
-        counts = [None] * 5 if disk is None else [disk[6] * 512 / 1e6, disk[2] * 512 / 1e6, disk[4], disk[15] if len(disk) > 15 else None, disk[8]]
-        return [now, *counts, interrupts, memory.get("Dirty:"), memory.get("Writeback:"), celsius, screen]
-
-
 def disk_facts(rows: list) -> dict:
     """What the whole disk did between the first and the last row, and the most memory that waited for it."""
     if len(rows) < 2 or rows[0][1] is None:
@@ -110,7 +91,8 @@ def disk_facts(rows: list) -> dict:
     first, last = (dict(zip(COLUMNS, row)) for row in (rows[0], rows[-1]))
     return dict(written_mb=round(last["written_mb"] - first["written_mb"], 1), read_mb=round(last["read_mb"] - first["read_mb"], 1),
                 flushes=None if last["flushes"] is None else last["flushes"] - first["flushes"],
-                most_waiting_mb=round(max(row[7] + row[8] for row in rows)), screen_on=sum(row[10] for row in rows) / len(rows))
+                most_waiting_mb=None if rows[0][7] is None else round(max(row[7] + row[8] for row in rows)),
+                screen_on=None if None in (on := [row[10] for row in rows]) else sum(on) / len(rows))
 
 
 # ----- the moments -----
@@ -248,10 +230,10 @@ class CauseRun(FastRun):
     """`FastRun`, with a recording in each odd part and none in each even part."""
     kept_images = 0  # only `with_copies` keeps images
 
-    def __init__(self, *arguments, look=None, usb_lines=partial(kernel_lines, about=USB_LINE), memory_folder="/dev/shm", **options):
+    def __init__(self, *arguments, look=None, usb_lines=None, memory_folder=None, **options):
         super().__init__(*arguments, **options)
-        self.look, self.usb_lines = look or SystemLook(self.files.results.parent), usb_lines
-        self.memory = Path(tempfile.mkdtemp(prefix=f"skellycam-{self.part}-", dir=memory_folder))
+        self.look, self.usb_lines = look or here().SystemLook(self.files.results.parent), usb_lines or partial(here().system_lines, about=USB_LINE)
+        self.memory = Path(tempfile.mkdtemp(prefix=f"skellycam-{self.part}-", dir=memory_folder or here().memory_folder()))
         self.rows, self.watch_ns, self.lines, self.done, self.part_since = [], [], [], [], time.time()
 
     @property

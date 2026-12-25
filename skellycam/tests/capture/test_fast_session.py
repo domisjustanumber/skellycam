@@ -1,0 +1,488 @@
+"""T-UNX-245 to 248 (specs/unix-capture.md 6.3): the one command of the hardware suite, `fast_session.py`, with no camera. Small programs
+stand in for the step processes, so the start, the stop file, the time limit and the end by force are real, on each system."""
+
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+
+import psutil
+import pytest
+
+from skellycam.core.camera.capture import source as capture_source
+from skellycam.core.camera.capture.restore_store import default_folder
+from skellycam.core.camera.capture.source import CaptureFailure
+from skellycam.tests.capture import fast_run, fast_session, hub_run, restore_run, run_linux, run_platform
+from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory, VirtualClock
+from skellycam.tests.capture.fast_session import (
+    FOUND, PROFILE, STOP, Session, finished, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one)
+from skellycam.tests.capture.hub_run import EndedByPerson, Files
+from skellycam.tests.capture.machine_profile import LAPTOP_LINUX
+from skellycam.tests.capture.night_run import entries_of
+from skellycam.tests.capture.restore_run import STORE, RestoreRun, cameras_not_back
+from skellycam.tests.capture.run_platform import Refused
+from skellycam.tests.capture.test_restore_store import AUTO_BEFORE, end_server, exposure, file_of, open_all, server, stall_all
+from skellycam.tests.capture.test_run_platform import ON_LINUX
+from skellycam.tests.capture.test_run_windows import CAMERAS, FakeWindows, on_windows  # noqa: F401 - a fixture
+from skellycam.tests.capture.test_v4l2_fast import FastHub
+
+# a step process: it writes the lines of a step, and it can wait for the file STOP, or for ever
+STEP = """
+import json, pathlib, sys, time
+folder, part, how = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+results = folder / ("results-b.jsonl" if part.endswith("B") else "results.jsonl")
+def line(kind, **more):
+    with results.open("a") as file:
+        file.write(json.dumps(dict(test="T-UNX-221", part=part, kind=kind, utc="", **more)) + "\\n")
+line("cameras")
+print("the output of", part, flush=True)
+while how == "for ever" or how == "until STOP" and not (folder / "STOP").exists():
+    time.sleep(0.02)
+if part == "restore" and how == "good":
+    for path in pathlib.Path(sys.argv[4]).glob("*.json"):
+        path.unlink()
+line({"T": "trial", "F": "long run", "C": "cause run", "r": "restored"}[part[0]] if how == "good" else "stopped" if how == "stops" else "ended by a person", reason="x")
+line("end")
+sys.exit({"good": 0, "stops": 3, "refused": 2}.get(how, 4))
+"""
+
+
+@pytest.fixture
+def handlers():
+    """Ctrl-C as in a program that a person starts: a worker of `pytest-xdist` can ignore it. Then the handlers of before."""
+    old = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    for number, handler in old.items():
+        signal.signal(number, handler)
+
+
+def when_they_run(folder, count, act):
+    """Call `act` when `count` step processes wrote their first line."""
+    def wait():
+        end = time.monotonic() + 30
+        while len(parts_that_ran(folder)) < count and time.monotonic() < end:
+            time.sleep(0.02)
+        act()
+    threading.Thread(target=wait, daemon=True).start()
+
+
+@pytest.fixture
+def session(tmp_path):
+    said = []
+
+    def make(how=None, folder=tmp_path, **options):
+        how = how or {}
+
+        def command(folder, part):
+            return [sys.executable, "-c", STEP, str(folder), part, how.get(part, "good"), str(tmp_path / STORE)]
+        made = Session(folder, said.append, command=command, **{**dict(cool_s=0.0, tick_s=0.02, end_s=20.0, store=tmp_path / STORE), **options})
+        made.said = said
+        return made
+    return make
+
+
+def parts_that_ran(folder):
+    return [entry["part"] for name in ("results.jsonl", "results-b.jsonl") for entry in entries_of(folder / name) if entry["kind"] == "cameras"]
+
+
+# ----- T-UNX-245: the session -----
+
+def test_t_unx_245_a_second_start_goes_on(session, tmp_path):
+    assert session().run(["T1"]) and parts_that_ran(tmp_path) == ["T1"]
+    made = session()
+    c4 = [step for step in fast_run.STEPS if step == "C4"]  # not on Windows
+    assert made.run(["T1", "T5", "F1", *c4]), made.said
+    assert parts_that_ran(tmp_path) == ["T1", "T5A", "F1", *c4, "T5B"] and "T1 is finished in this folder" in made.said
+    assert all(finished(tmp_path / "results.jsonl", step) for step in ("T1", "T5", "F1", *c4)) and not finished(tmp_path / "results.jsonl", "F2")
+    outs = {path.name.rsplit("-", 1)[0]: path.read_text() for path in tmp_path.glob("*.out")}
+    assert set(outs) == {"T1", "T5A", "T5B", "F1", *c4} and "the output of T5B" in outs["T5B"], outs
+
+
+def test_t_unx_245_the_stop_file_ends_the_step_and_the_session(session, tmp_path):
+    made = session(dict(F5A="until STOP", F5B="until STOP"))
+    when_they_run(tmp_path, 2, (tmp_path / STOP).touch)
+    assert not made.run(["F5", "F1"]) and sorted(parts_that_ran(tmp_path)) == ["F5A", "F5B"], made.said
+    assert made.said[-1] == "the session ends in F5: there is a file STOP" and not finished(tmp_path / "results.jsonl", "F5")
+    assert not session().run(["F1"]), "it starts no step while the file is there"
+    (tmp_path / STOP).unlink()
+    assert session().run(["F5", "F1"]) and finished(tmp_path / "results.jsonl", "F5"), "a step that a person ended runs again"
+
+
+def test_t_unx_245_the_time_limit(session, tmp_path):
+    made = session(dict(T1="until STOP"), limits=dict(T=0.3))
+    assert not made.run(["T1", "T2"]) and "the session ends in T1: it is over its limit of 0.3 s" in made.said, made.said
+    assert parts_that_ran(tmp_path) == ["T1"] and any("T1 ended by a person" in text for text in made.said)
+
+
+def test_t_unx_245_a_step_that_does_not_end(session, tmp_path):
+    made = session(dict(T1="for ever"), end_s=0.3)
+    when_they_run(tmp_path, 1, (tmp_path / STOP).touch)
+    assert not made.run(["T1", "T2"]) and "1 processes were ended by force" in made.said[-1], made.said
+    (tmp_path / STOP).unlink()
+    made = session()
+    assert not made.run(["T1"]) and "part T1 has no end line" in made.said[-1], "a person must look at the cameras first"
+
+
+def test_t_unx_245_a_stop_of_a_camera_holds_for_each_later_step(session, tmp_path):
+    made = session(dict(T1="stops"))
+    assert not made.run(["T1", "T2"]) and parts_that_ran(tmp_path) == ["T1"], made.said
+    assert "the session ends before T2: part T1 stopped: x" in made.said[-1], made.said
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill gives no Ctrl-C to one process there")
+def test_t_unx_245_ctrl_c(session, handlers, tmp_path):
+    made = session(dict(T1="until STOP"))
+    when_they_run(tmp_path, 1, lambda: os.kill(os.getpid(), signal.SIGINT))
+    assert not made.run(["T1", "T2"]) and made.said[-1] == "the session ends in T1: Ctrl-C", made.said
+    assert (tmp_path / STOP).exists() and parts_that_ran(tmp_path) == ["T1"], "the step got the end from the file"
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def test_t_unx_245_the_tree(tmp_path):
+    def git(*arguments):
+        return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a", "-c", "core.hooksPath=none", *arguments], cwd=tmp_path, check=True,
+                              capture_output=True, text=True).stdout.strip()
+    git("init")
+    (tmp_path / "a").write_text("1")
+    git("add", "a")
+    git("commit", "-m", "a")
+    head = git("rev-parse", "HEAD")
+    refuse_wrong_tree(head, tmp_path)
+    refuse_wrong_tree(head[:8], tmp_path)
+    for commit in ("", head[:4], "0" * 40):
+        with pytest.raises(Refused, match="not at the commit"):
+            refuse_wrong_tree(commit, tmp_path)
+    (tmp_path / "b").write_text("1")
+    with pytest.raises(Refused, match="is not clean"):
+        refuse_wrong_tree(head, tmp_path)
+
+
+# ----- T-UNX-246: P0, the profile and one step process -----
+
+@pytest.fixture
+def calm(monkeypatch, tmp_path):
+    """The lock and the restore files of the machine go to the folder of the test, and `/tmp` can be a file system in memory."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(restore_run, "machine_store", lambda: tmp_path / STORE)
+    monkeypatch.delenv("SKELLYCAM_HARDWARE_CAMERAS", raising=False)
+    for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial", "SKELLYCAM_HARDWARE_HOLD"):
+        monkeypatch.delenv(name, raising=False)
+    for module in {run_linux, run_platform.here()}:
+        monkeypatch.setattr(module, "file_system", lambda place, mounts=None: "a disk")
+        monkeypatch.setattr(module, "on_ac_power", lambda: True)
+
+
+def test_t_unx_246_p0_on_windows_and_the_profile(monkeypatch, on_windows, calm, tmp_path, capsys):  # noqa: F811
+    monkeypatch.setattr(run_platform.here(), "real_system", lambda: on_windows)
+    if sys.platform != "win32":
+        monkeypatch.setattr(run_platform.here(), "lock", run_linux.lock)
+    monkeypatch.setattr(fast_session, "places_here", lambda folder: places_here(folder, "win32"))
+    folder = tmp_path / "results"
+    assert main([str(folder), "p0"]) == 2
+    text = capsys.readouterr().out
+    assert "2-1: 1532:0e05 at 5000 Mbit/s, the Kiyo Pro, which this suite never opens" in text and "are not confirmed" in text, text
+    assert "A long run ends when" in text and "This system does not measure: the images that the driver lost" in text, text
+    profile = json.loads((folder / FOUND).read_text())
+    found = profile["cameras"]
+    assert profile["machine"] == "" and [entry["label"] for entry in found] == ["Global-Shutter", "main-AR0234", "second-AR0234", "OV9281"]
+    assert places_here(folder, "win32") is None and places_here(folder, "linux") == ("laptop", LAPTOP_LINUX)
+    assert main([str(folder), "confirm"]) == 2 and "a name" in capsys.readouterr().out, "a person must name the machine"
+    profile["machine"] = "laptop"
+    found[0]["usb_id"] = "1532:0e05"
+    (folder / FOUND).write_text(json.dumps(profile))
+    assert main([str(folder), "confirm"]) == 2 and not (folder / PROFILE).exists(), "the Kiyo Pro is in no profile"
+    found[0]["usb_id"] = "32e4:5234"
+    (folder / FOUND).write_text(json.dumps(profile))
+    assert main([str(folder), "confirm"]) == 0
+    machine, places = places_here(folder, "win32")
+    assert machine == "laptop"
+    assert [place.port for place in places] == ["2-3.4", "1-18", "1-17", "1-2"]
+    monkeypatch.setattr(fast_run, "PLACES", {place.label: place for place in places})
+    capsys.readouterr()
+    assert p0(on_windows, folder, places) == []
+    monkeypatch.setattr(run_platform.here(), "on_ac_power", lambda: False)
+    monkeypatch.setattr(run_platform.here(), "thermal_zones", lambda: {})
+    gone = FakeWindows({port: more for port, more in CAMERAS.items() if port != "1-2"})
+    assert p0(gone, folder, places) == ["the computer runs on its battery", "OV9281 is not at 1-2. Found there: no camera"]
+    assert "NO LONG RUN CAN START. Windows gives no thermal zone" in capsys.readouterr().out
+
+
+@ON_LINUX
+def test_t_unx_246_the_command(monkeypatch, calm, handlers, tmp_path, capsys):
+    folder, ran = tmp_path / "results", []
+    monkeypatch.setattr(run_linux, "real_system", FastHub)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "zones_near_a_trip", lambda: [])
+    monkeypatch.setattr(run_linux, "stay_awake", contextlib.nullcontext)
+    monkeypatch.setattr(fast_session, "refuse_wrong_tree", lambda commit: ran.append(commit) or "abcdef0123")
+    monkeypatch.setattr(fast_session.Session, "run", lambda self, steps: ran.append(steps) or True)
+    folder.mkdir()
+    (folder / STOP).touch()
+    assert main([str(folder), "--commit", "abcdef0"]) == 0, capsys.readouterr().out
+    assert ran == ["abcdef0", ["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4"]] and not (folder / STOP).exists()
+    assert "the session starts at the commit abcdef0" in (folder / "session.log").read_text()
+    assert main([str(folder), "T9"]) == 2 and "no step T9" in capsys.readouterr().out
+    for name, text in (("session", "another session"), ("first", "a step of an earlier session"), ("second", "a step of an earlier session")):
+        with machine_lock(name):
+            assert main([str(folder), "T1", "--commit", "abcdef0"]) == 2
+            out = capsys.readouterr().out
+            assert text in out and f"process {os.getpid()}" in out, "a person must know which process hangs"
+    monkeypatch.setenv("OneDrive", str(tmp_path))
+    assert main([str(folder), "T1", "--commit", "abcdef0"]) == 2 and "OneDrive" in capsys.readouterr().out
+    assert [one for one in ran if one != "abcdef0"] == [["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4"]], "a refused start runs nothing"
+
+
+@ON_LINUX
+@pytest.mark.parametrize("how, code, kind", [
+    (lambda: [], 0, None), (lambda: ["a problem"], 1, None), (Refused("no"), 2, "refused"), (hub_run.Stopped("x"), 3, None), (EndedByPerson("x"), 4, None)])
+def test_t_unx_246_one_step_process(monkeypatch, calm, handlers, tmp_path, capsys, how, code, kind):
+    asked = []
+
+    def run_step(app, system, found, facts, files, step):
+        asked.append((app, sorted(found.allowed), step))
+        if isinstance(how, BaseException):
+            raise how
+        return how()
+    monkeypatch.setattr(run_linux, "real_system", FastHub)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "guarded_app", lambda monkeypatch, system, allowed: SimpleNamespace(allowed=allowed, manager=SimpleNamespace()))
+    monkeypatch.setattr(run_linux, "refuse_when_in_use", lambda system, found, proc: None)
+    monkeypatch.setattr(fast_run.shutil, "disk_usage", lambda folder: SimpleNamespace(free=112 * 10**9))
+    monkeypatch.setattr(fast_run, "run_step", run_step)
+    monkeypatch.setattr(fast_session, "interrupt_at", lambda *_: None)
+    monkeypatch.setenv("SKELLYCAM_HARDWARE_RESULTS", str(tmp_path / "results.jsonl"))
+    assert run_one(tmp_path, "T1") == code, capsys.readouterr().out
+    (app, ports, step), = asked
+    assert app.manager.restore_store == tmp_path / STORE, "a dead run must leave the values of before"
+    assert app.allowed == {"2-3": "32e4:5234", "2-2": "1bcf:2d50", "2-4": "1bcf:2d50", "1-1": "1bcf:2cd1"} and ports == sorted(app.allowed) and step == "T1"
+    assert [entry["kind"] for entry in entries_of(tmp_path / "results.jsonl")] == ([kind] if kind else [])
+    assert "The log: " in capsys.readouterr().out
+    with machine_lock("first"):  # another step process that still runs
+        assert run_one(tmp_path, "T1") == 2 and len(asked) == 1
+
+
+def test_t_unx_246_the_file_stop_is_one_ctrl_c(tmp_path):
+    """In a process of its own: a Ctrl-C of this one would end pytest. While the step ignores a Ctrl-C, it waits."""
+    code = ("import pathlib, signal, sys, threading, time\nfrom skellycam.tests.capture.fast_session import interrupt_at\n"
+            "stop = pathlib.Path(sys.argv[1])\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "threading.Thread(target=interrupt_at, args=(stop,), daemon=True).start()\nstop.touch()\ntime.sleep(1.2)\nprint('not cut')\n"
+            "signal.signal(signal.SIGINT, signal.default_int_handler)\ntry:\n    for _ in range(100):\n        time.sleep(0.1)\nexcept KeyboardInterrupt:\n"
+            "    print('one')\ntime.sleep(1.2)\nprint('end')")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / STOP)], capture_output=True, text=True, timeout=120)
+    assert done.stdout.split("\n")[-4:-1] == ["not cut", "one", "end"], (done.stdout, done.stderr[-2000:])
+
+
+def test_t_unx_246_the_results_folder(tmp_path):
+    files = Files(tmp_path / "results.jsonl", tmp_path / "session.log")
+    files.log("a")
+    assert (tmp_path / "session.log").read_text().endswith(" a\n") and not finished(tmp_path / "results.jsonl", "T1")
+
+
+def test_t_unx_246_a_step_ends_when_its_session_is_gone(tmp_path):
+    """The close of the console, a logoff of the shell or an end by force of the session gives no file STOP. On Linux the dead session here
+    is a zombie, because nobody waits for it."""
+    code = ("import pathlib, signal, subprocess, sys, threading, time\nimport psutil\nfrom skellycam.tests.capture.fast_session import interrupt_at\n"
+            "signal.signal(signal.SIGINT, signal.default_int_handler)\nsession = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "threading.Thread(target=interrupt_at, args=(pathlib.Path(sys.argv[1]), psutil.Process(session.pid)), daemon=True).start()\n"
+            "time.sleep(1.2)\nprint('runs')\nsession.kill()\ntry:\n    time.sleep(30)\nexcept KeyboardInterrupt:\n    print('ends')")
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / STOP)], capture_output=True, text=True, timeout=120)
+    assert done.stdout.split()[-2:] == ["runs", "ends"], (done.stdout, done.stderr[-2000:])
+
+
+# ----- T-UNX-247: a run that died left changed controls -----
+
+def left(folder, name="a"):
+    (folder / STORE).mkdir(exist_ok=True)
+    (folder / STORE / f"{name}.json").write_text("{}")
+
+
+def test_t_unx_247_the_restore_comes_before_each_step(session, tmp_path):
+    left(tmp_path)
+    made = session()
+    assert made.run(["T1"]) and parts_that_ran(tmp_path) == ["restore", "T1"], made.said
+    assert any("the controls of these cameras are back" in text for text in made.said), made.said
+    assert session().run(["T2"]) and parts_that_ran(tmp_path) == ["restore", "T1", "T2"], "with no such file, no camera opens for it"
+
+
+def test_t_unx_247_the_restore_also_runs_after_a_run_with_no_end(session, tmp_path):
+    """The run died, so a person must clear its part. The controls go back before that."""
+    Files(tmp_path / "results.jsonl", test=fast_run.TEST).record(part="F1", kind="cameras")
+    left(tmp_path)
+    made = session()
+    assert not made.run(["T1"]) and parts_that_ran(tmp_path) == ["F1", "restore"], made.said
+    assert "part F1 has no end line" in made.said[-1] and not list((tmp_path / STORE).glob("*.json")), made.said
+
+
+def test_t_unx_247_a_new_folder_sees_the_restore_files_of_the_old_one(session, tmp_path):
+    """After a new checkout the old folder is refused. The run that died in it left its files in one place for the machine."""
+    left(tmp_path)
+    other = tmp_path / "the next commit"
+    other.mkdir()
+    made = session(folder=other)
+    assert made.run(["T1"]) and parts_that_ran(other) == ["restore", "T1"] and not list((tmp_path / STORE).glob("*.json")), made.said
+
+
+def test_t_unx_247_the_place_of_the_restore_files(calm, tmp_path):
+    assert Session(tmp_path / "a", print).store == Session(tmp_path / "b", print).store == tmp_path / STORE
+
+
+def test_t_unx_247_the_place_is_not_that_of_the_app():
+    """The files of the app can be of cameras that this suite never opens."""
+    place = restore_run.machine_store()
+    assert place.name == STORE and place.parent == default_folder().parent and place != default_folder()
+
+
+def test_t_unx_247_a_camera_whose_controls_are_not_back_blocks_nothing(session, tmp_path):
+    left(tmp_path)
+    made = session()
+
+    def command(folder, part, real=made.command):
+        if part != "restore":
+            return real(folder, part)
+        code = ("import sys\nfrom pathlib import Path\nfrom skellycam.tests.capture.hub_run import Files\n"
+                "Files(Path(sys.argv[1]) / 'results.jsonl', test='T-UNX-221').record(part='restore', kind='restored', cameras=['b'], dropped=['c'], "
+                "not_back={'a': ['a.json']}, why={'a': 'open-failed'}, others=0)")
+        return [sys.executable, "-c", code, str(folder)]
+    made.command = command
+    assert made.run(["T1"]) and parts_that_ran(tmp_path) == ["T1"], made.said
+    text = "\n".join(made.said)
+    assert "the controls of these cameras are back: b" in text and "no step opens these cameras: a (open-failed)" in text, text
+    assert "the record of these cameras was not usable" in text and "c" in text, text
+    results = tmp_path / "results.jsonl"
+    assert cameras_not_back(results, tmp_path / STORE) == {"a"} == cameras_not_back(tmp_path / "results-b.jsonl", tmp_path / STORE)
+    (tmp_path / STORE / "a.json").unlink()
+    assert cameras_not_back(results, tmp_path / STORE) == set()
+
+
+@pytest.mark.parametrize("how, text", [("refused", "the restore did not do its work"), ("stopped before", "part T1 stopped: a camera hangs")])
+def test_t_unx_247_no_step_runs_with_changed_controls(session, tmp_path, how, text):
+    left(tmp_path)
+    if how == "stopped before":  # a camera that hangs gets no call
+        Files(tmp_path / "results.jsonl", test=fast_run.TEST).record(part="T1", kind="stopped", reason="a camera hangs")
+    made = session(dict(restore=how))
+    assert not made.run(["T1"]) and text in made.said[-1], made.said
+    assert "T1" not in parts_that_ran(tmp_path) and list((tmp_path / STORE).glob("*.json"))
+
+
+@pytest.mark.parametrize("case", ["good", "a small mode only", "it cannot open", "a damaged file", "a file of an equal camera"])
+def test_t_unx_247_the_restore_run_sets_the_values_of_before(monkeypatch, on_windows, tmp_path, case):  # noqa: F811
+    """The product keeps the values of before. After a kill, `RestoreRun` opens the camera and closes it."""
+    store = tmp_path / STORE
+    factory = FakeSourceFactory([FakeScript(controls=AUTO_BEFORE, keeps_controls=True)] * 2, clock=VirtualClock())
+    dead, other = factory.camera_ids[:2]
+    first = server(monkeypatch, factory, store)
+    try:
+        open_all(first)
+        stall_all(first)
+    finally:
+        end_server(first)
+    path, second = file_of(store, factory, dead), file_of(store, factory, other)
+    second.unlink()  # only one camera has a file
+    if case == "a damaged file":
+        path.write_text("{not json")
+    elif case == "a file of an equal camera":  # its key is that of another port
+        second.with_name("c" * 64 + ".json").write_text(json.dumps(dict(version=2, vendor_id=0xFEED, product_id=1)))
+    assert exposure(factory, dead) == [False, -7]
+    monkeypatch.setattr(hub_run, "end_children", lambda: ([], []))
+    monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)
+    app = server(monkeypatch, factory, store)
+    if case == "a small mode only":
+        monkeypatch.setattr(restore_run, "least_mode", lambda modes: None)
+    if case == "it cannot open":
+        make = app.manager.source_factory
+
+        def broken(config):
+            source = make(config)
+
+            def refuse(request):
+                raise CaptureFailure("open", "no such mode")
+            source.open = refuse
+            return source
+        app.manager.source_factory = broken
+
+    def close_dict_arrives(loop):  # a camera process flushes its last diagnostics before it ends; a thread does not
+        end = time.monotonic() + 2.0
+        while app.group_or_none() and app.group_or_none().diagnostics(loop.camera_id).get("t_close_ms") is None and time.monotonic() < end:
+            time.sleep(0.005)
+    monkeypatch.setattr("skellycam.core.camera.capture.camera_loop.CameraLoop._flush_diagnostics", close_dict_arrives)
+    infos = {info.camera_id: info for info in factory.device_infos()}
+    cameras = [hub_run.HubCamera(label=label, camera_id=camera_id, usb_id=f"{infos[camera_id].vendor_id:04x}:{infos[camera_id].product_id:04x}",
+                                 port=label, usb3=True, path="", meta_path=None, alt_path=None, reserved={})
+               for label, camera_id in (("a", dead), ("b", other))]
+    files = Files(tmp_path / "results.jsonl", test=fast_run.TEST)
+    problems = hub_run.run_part(app, on_windows, hub_run.HubSet("none", cameras, {}), files, "restore", kernel=lambda since: [],
+                                make=lambda *arguments, **options: RestoreRun(*arguments, store=store, gap_s=0.0, limit_s=20.0, **options))
+    lines = entries_of(files.results)
+    done, = [line for line in lines if line["kind"] == "restored"]
+    opened = [list(line["cameras"]) for line in lines if line["kind"] == "request"]
+    assert problems == [] and not [line for line in lines if line["kind"] == "stopped"], lines
+    if case == "a damaged file":
+        assert (done["cameras"], done["dropped"], done["not_back"], opened) == ([], ["a"], {}, []), "a dropped record is no restore"
+    elif case == "it cannot open":
+        assert (done["cameras"], done["dropped"], done["not_back"]) == ([], [], {"a": [path.name]}) and done["why"]["a"], done
+        assert path.exists(), "the next start tries again"
+    else:
+        assert exposure(factory, dead) == [True, -6] and not path.exists()
+        assert (done["cameras"], done["dropped"], opened) == (["a"], [], [["a"]]), "the other camera did not open"
+        assert set(done["not_back"]) == ({"b"} if case == "a file of an equal camera" else set()), done
+
+
+# ----- T-UNX-248: one folder has one machine, one system and one commit -----
+
+RUN = dict(system="win32", machine="laptop", commit="abcdef0123", profile="0011")
+
+
+def test_t_unx_248_a_folder_of_another_run_is_refused(tmp_path):
+    folder = tmp_path / "results"
+    folder.mkdir()
+    refuse_another_run(folder, RUN)
+    files = Files(folder / "results.jsonl", test=fast_run.TEST)
+    files.record(kind="session", **RUN)
+    files.record(kind="trial", part="T1")
+    refuse_another_run(folder, RUN)
+    for key, other in (("system", "linux"), ("machine", "desktop"), ("commit", "9" * 40), ("profile", "0022")):
+        with pytest.raises(Refused) as reason:
+            refuse_another_run(folder, {**RUN, key: other})
+        assert f"the {key} {RUN[key]}" in str(reason.value) and f"{other[:8]}" in str(reason.value), reason.value
+        assert str(tmp_path) in str(reason.value), "it names a folder to use"
+    assert "- the session: win32, laptop, commit abcdef0123" in fast_run.markdown(folder / "results.jsonl")
+
+
+def test_t_unx_248_an_old_folder_stays_readable_and_gets_no_new_step(tmp_path):
+    Files(tmp_path / "results-b.jsonl", test=fast_run.TEST).record(kind="end", part="T5B", problems=[], seconds=60.0)
+    with pytest.raises(Refused, match="do not tell the system, the machine and the commit"):
+        refuse_another_run(tmp_path, RUN)
+    assert "- T5B: ended after 60 s" in fast_run.markdown(tmp_path / "results.jsonl")
+
+
+def test_t_unx_248_a_refused_step_is_not_done(session, tmp_path):
+    made = session(dict(T1="refused"))
+    made.command = lambda folder, part: [sys.executable, "-c", f"raise SystemExit({2 if part == 'T1' else 0})"]
+    assert made.run(["T1", "T2"]) and made.not_done == ["T1"], made.said
+
+
+@ON_LINUX
+@pytest.mark.parametrize("whole, not_done, code, text", [
+    (True, [], 0, "each step ran and ended"), (True, ["T1", "F2"], 1, "these steps did not do their work: T1, F2"), (False, [], 1, "the session ended early")])
+def test_t_unx_248_the_exit_code(monkeypatch, calm, handlers, tmp_path, whole, not_done, code, text):
+    monkeypatch.setattr(run_linux, "real_system", FastHub)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "zones_near_a_trip", lambda: [])
+    monkeypatch.setattr(run_linux, "stay_awake", contextlib.nullcontext)
+    monkeypatch.setattr(fast_session, "refuse_wrong_tree", lambda commit: "abcdef0123")
+
+    def run(self, steps):
+        self.not_done = not_done
+        return whole
+    monkeypatch.setattr(fast_session.Session, "run", run)
+    folder = tmp_path / "results"
+    assert main([str(folder), "--commit", "abcdef0"]) == code and text in (folder / "session.log").read_text()
+    line, = entries_of(folder / "results.jsonl")
+    assert (line["kind"], line["system"], line["machine"], line["commit"]) == ("session", sys.platform, "laptop", "abcdef0123") and line["profile"]

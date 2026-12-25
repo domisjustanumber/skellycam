@@ -22,7 +22,6 @@ import logging
 import math
 import os
 import queue
-import signal
 import statistics
 import sys
 import threading
@@ -34,12 +33,9 @@ from pathlib import Path
 from typing import NamedTuple, NoReturn
 
 from skellycam.core.camera.capture.corrupt import Part
-from skellycam.core.camera.capture.v4l2 import abi, detect, meta
-from skellycam.core.camera.capture.v4l2.clock import _signed
-from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, port_and_id
 from skellycam.tests.capture.hub_run import (
-    AROUND, RATE, EndedByPerson, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _hubs_of, _other_half, _reserved_mbit_s,
-    Watch, _utc, refuse_after_a_stop, refuse_when_in_use, run_part)
+    AROUND, RATE, EndedByPerson, HubCamera, HubRun, HubSet, Stopped, _hubs_of, _other_half, _utc, refuse_after_a_stop, run_part)
+from skellycam.tests.capture.run_platform import EXCLUDED, MODELS, Refused, here
 
 TEST = "T-UNX-160"
 STEPS = ("01-A", "02-B", "03-A", "04-C", "05-A", "06-B", "07-A", "08-C", "09-A", "10-F", "11-A", "12-J", "13-A", "14-E")
@@ -91,8 +87,10 @@ def lines_of(path: Path) -> list[dict]:
 def set_of_step(system, step: str, main_name: str, before: dict | None, boot: int | None) -> tuple[HubSet, dict]:
     """(the cameras that the step opens, the facts of their places). `main_name`: a part of the name of the camera under
     test. `before`: `place_of` the session. Raises `Refused` with what a person must move. It opens no node."""
+    from skellycam.tests.capture.run_linux import alt_paths, port_and_id, reserved_mbit_s, scan
+
     arm, cameras = arm_of(step), []
-    for camera in detect.scan(system, probe=False).cameras:
+    for camera in scan(system):
         port, usb_id = port_and_id(camera)
         if port:
             speed = float(system.read_text(f"{camera.usb_dir}/speed") or 0)
@@ -161,20 +159,19 @@ def set_of_step(system, step: str, main_name: str, before: dict | None, boot: in
                for item in (fast if arm == "C" else ())]
     ours = []
     for label, (at, usb_id, fps, camera) in chosen:
-        paths = _alt_paths(system, camera)
+        paths = alt_paths(system, camera)
         if len(paths) != 1:
             refuse(f"{label} at {at} has {len(paths)} VideoStreaming interfaces")
         ours.append(HubCamera(label=label, camera_id=camera.camera_id, usb_id=usb_id, port=at, usb3=fps >= 5000,
                               path=camera.path, meta_path=camera.meta_path, alt_path=paths[0],
-                              reserved=_reserved_mbit_s(system, camera.usb_dir, paths[0], f"{label} at {at}")))
+                              reserved=reserved_mbit_s(system, camera.usb_dir, paths[0], f"{label} at {at}")))
     allowed = {camera.port for camera in ours}
-    neighbours = {at: _alt_paths(system, camera) for at, _, _, camera in cameras if at not in allowed}
+    neighbours = {at: alt_paths(system, camera) for at, _, _, camera in cameras if at not in allowed}
     return HubSet(half, ours, neighbours), facts
 
 
 def name_of(camera) -> str:
-    """The name in sysfs. The driver can give a name two times: `DCXIN Camera: DCXIN Camera`."""
-    return camera.name.split(":")[0].strip()
+    return here().product_text(camera)
 
 
 def refuse_held(environ) -> None:
@@ -186,9 +183,11 @@ def refuse_held(environ) -> None:
 def find_camera(system_now, main_name: str, say, sleep=time.sleep, seconds: float = 120.0) -> bool | None:
     """Tell which AR0234 a person unplugs: True when it is the camera under test, None when nobody does it in time.
     `system_now()` gives the system of each look. It reads sysfs and opens no node."""
+    from skellycam.tests.capture.run_linux import port_and_id, scan
+
     def look():
         system = system_now()
-        return {port: name_of(camera) for camera in detect.scan(system, probe=False).cameras
+        return {port: name_of(camera) for camera in scan(system)
                 for port, usb_id in [port_and_id(camera)] if MODELS.get(usb_id) == "AR0234"}
     before = look()
     say(f"The AR0234 cameras: {'; '.join(f'{name} at {port}' for port, name in sorted(before.items())) or 'none'}. "
@@ -235,6 +234,8 @@ def headers(data: bytes) -> tuple[list, list, list]:
     """([flags in hex, how many follow each other], each PTS in order, the PTS of each whole header) of a metadata buffer.
     A packet can come with no UVC header: the driver then reads image bytes as the header, and its PTS is wrong
     ([M] ADR-V9AG). The length in a whole header is that of the fields that its flags name, and at most 12."""
+    from skellycam.core.camera.capture.v4l2 import meta
+
     found, whole, offset = meta.blocks(data), [], 0
     for block in found:
         fields = (4 if block.pts is not None else 0) + (6 if block.stc is not None else 0)
@@ -254,6 +255,10 @@ class ImageCounts:
     the product. The one difference: the PTS shows the open case (no end, then no start), and here it is two images."""
 
     def __init__(self):
+        from skellycam.core.camera.capture.v4l2.abi import UVC_STREAM_ERR
+        from skellycam.core.camera.capture.v4l2.clock import _signed
+
+        self._error_bit, self._signed = UVC_STREAM_ERR, _signed
         self.counts = dict.fromkeys(
             ("buffers", "bytes", "images", "corrupt", "split", "cut", "flag_only", "no_start", "no_end", "early", "pieces",
              "flagged", "flagged_with_error_bit", "open_cases", "pieces_with_no_pts", "sequence_gaps"), 0)
@@ -280,7 +285,7 @@ class ImageCounts:
         c["buffers"] += 1
         c["bytes"] += buffer.size
         c["flagged"] += buffer.flagged
-        c["flagged_with_error_bit"] += buffer.flagged and any(int(value, 16) & abi.UVC_STREAM_ERR for value, _ in flags)
+        c["flagged_with_error_bit"] += buffer.flagged and any(int(value, 16) & self._error_bit for value, _ in flags)
         self.first_ns = buffer.arrival_ns if self.first_ns is None else self.first_ns
         self.last_ns = buffer.arrival_ns
         if buffer.part == Part.EARLY.value:
@@ -334,12 +339,12 @@ class ImageCounts:
     def facts(self) -> dict:
         """The last image is not in the counts: its later pieces can still come."""
         too_many = too_few = 0
-        steps = [_signed(b[1] - a[1]) for a, b in zip(self._numbers, self._numbers[1:]) if b[0] == a[0] + 1]
+        steps = [self._signed(b[1] - a[1]) for a, b in zip(self._numbers, self._numbers[1:]) if b[0] == a[0] + 1]
         period = statistics.median(steps) if steps else 0
         images = 0
         if period > 0:
             for a, b in zip(self._numbers, self._numbers[1:]):
-                made = round(_signed(b[1] - a[1]) / period)  # images that the camera made, by its own clock
+                made = round(self._signed(b[1] - a[1]) / period)  # images that the camera made, by its own clock
                 images += made
                 too_few += max(made - (b[0] - a[0]), 0)
                 too_many += max(b[0] - a[0] - made, 0)
@@ -357,6 +362,9 @@ class Recorder:
     driver. A thread of its own reads the metadata, counts and writes; each line is on the disk some milliseconds later."""
 
     def __init__(self, source, path: Path, tag: dict):
+        from skellycam.core.camera.capture.v4l2.abi import BUF_FLAG_ERROR
+
+        self.error_flag = BUF_FLAG_ERROR
         self.source, self.path, self.tag = source, Path(path), tag
         self.queue, self.metas, self.seen = queue.SimpleQueue(), {}, None
         self.counts, self.before, self.after = ImageCounts(), deque(maxlen=AROUND), 0
@@ -399,7 +407,7 @@ class Recorder:
         data, meta_flagged = self.metas.pop(buffer.sequence, (None, False))
         number = self.source._count - 1 if part in (Part.IMAGE, Part.PIECE) else None
         self.queue.put(Buffer(part.value if part else "first", number, buffer.sequence, buffer.bytesused,
-                               bool(buffer.flags & abi.BUF_FLAG_ERROR), marks, head, tail,
+                               bool(buffer.flags & self.error_flag), marks, head, tail,
                                buffer.timestamp.tv_sec * 1_000_000_000 + buffer.timestamp.tv_usec * 1000, arrival_ns, data,
                                meta_flagged, corrupt))
         if self.thread is None:
@@ -503,14 +511,7 @@ class CorruptRun(HubRun):
         try:
             super().run()
         except KeyboardInterrupt:
-            # Ctrl-C or SIGTERM: a normal close that checks the controls. A second Ctrl-C must not cut it
-            old = signal.signal(signal.SIGINT, signal.SIG_IGN)
-            try:
-                self.watch = Watch(self.app, self.system, self.cameras)  # `super().run()` stopped its own
-                self._close()
-            finally:
-                self.watch.stop()
-                signal.signal(signal.SIGINT, old)
+            self._close_after_a_signal()
             raise EndedByPerson("a person ended the step") from None
         self._after()
 
@@ -588,7 +589,7 @@ def check_step(system, results: Path, step: str, main_name: str, boot: int | Non
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
     refuse_after_a_stop(results, TEST)
     found, facts = set_of_step(system, step, main_name, place_of(results), boot)
-    refuse_when_in_use(system, found, proc)
+    here().refuse_when_in_use(system, found, proc)
     return found, facts
 
 

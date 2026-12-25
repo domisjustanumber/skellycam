@@ -7,9 +7,10 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 | F2 | all four at 1280x720 | 120 |
 | F3 | the three USB 3 cameras at 1920x1080, the OV9281 at 1280x720 | 60 |
 | F4 | as F3 | 120 |
-| C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan | 120 |
+| C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan. Not on Windows | 120 |
 | F5A and F5B | the two AR0234 and the OV9281 at 1280x720 and 120, and beside them the Global Shutter at 1280x720 and 200 | 120, 200 |
 
+- **The cameras** come from `machine_profile.py`, with any number of cameras. The table and the next lines are for the laptop under Linux.
 - **The places** (laptop port: camera): 1: OV9281, 2: AR0234 DCXIN, 3: Global Shutter, 4: AR0234 DECXIN. The DCXIN drops off port 1,
   probably because of the USB 3 link there. The OV9281 is a USB 2 camera and does not use the USB 3 wires. The cause is not proven, so
   a fault of the OV9281 can come from the port.
@@ -30,7 +31,8 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 
 **What "reliable" means, written before the run.** A run is reliable when all of this is true. Else the summary gives each reason:
 
-1. Each camera of the trial recorded for the whole time, and none failed, stalled or changed its state. F5: beside the other app.
+1. Each camera of the trial recorded for the whole time, and none failed, stalled or changed its state. F5: beside the other app. A camera
+   that has no mode for the step is not in it, and the verdict names it.
 2. The driver lost no image from the start to the stop of the recording.
 3. The app skipped no image without a reason. The group takes the rate of its slowest camera, so the app skips images of each faster
    one. The difference of the two rates explains that number to `MOST_UNEXPLAINED` images.
@@ -43,8 +45,14 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 6. Each image has a time. The one named cause of an image with no time is a corrupt image: at most 3 images for each.
 7. The processes use at most 100 MB more memory in the last 5 minutes than in the first 5.
 8. The controls are back and no USB reservation stays.
-9. The heat did not end the run: 100 C for more than 60 s does. Only 10 s below 97 C start that time again.
+9. The heat did not end the run: 100 C for more than 60 s does. Only 10 s below 97 C start that time again. On a system that cannot measure
+   the heat of the processor, a sign that the processor is throttled counts as 100 C. With no such sign, or with a heat sensor that did not
+   move in the trial, only the trials of 60 s run (`refuse_with_no_heat_stop`). Sensors that give nothing for 60 s end a long run too.
 10. Each other check of the night run holds: the CSV, equal row counts, the number of rows, the reader of the player.
+
+A value that this system cannot measure (`NOT_MEASURED` of its module, see `run_platform.py`) is null and gives no reason. A run with such a
+value and with no reason has the verdict "NO FAULT FOUND" with the names of these values, and `reliable` is null. Then two estimates help:
+`lost_by_time`, the images that are missing by the stamps, and the warnings of the JPEG decoder for one image of each second.
 
 A loss is a result and no fault of this script. After the checks, the timing files go to the folder `kept`, and the recording is
 deleted, but not when a check failed that is not in `RESULTS`: then a person must look at the images.
@@ -53,16 +61,17 @@ deleted, but not when a check failed that is not in `RESULTS`: then a person mus
 
 prints the summary as Markdown. When the checks of a long run failed after its line `take`, `judge <folder>` behind this command does
 the checks again from the files and the lines of the run, and deletes nothing. `delete <folder>` then deletes a recording that can go.
+`compare <other results>.jsonl <step>` prints the last recording of one step of both files side by side.
 """
 
 import filecmp
 import json
 import os
-import queue
 import re
 import shutil
 import statistics
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -74,28 +83,22 @@ from types import SimpleNamespace
 
 from skellycam.core.camera.capture.camera_loop import CameraLoop
 from skellycam.core.camera.capture.modes import same_rate_class
-from skellycam.core.camera.capture.v4l2 import detect
-from skellycam.core.camera.capture.v4l2.abi import BUF_FLAG_ERROR
-from skellycam.tests.capture.camera_guard import Refused, port_and_id
-from skellycam.tests.capture.hub_corrupt_run import MAIN, name_of, paths_of_step
+from skellycam.tests.capture.hub_corrupt_run import paths_of_step
 from skellycam.tests.capture.hub_run import (
-    EndedByPerson, Files, HubCamera, HubRun, HubSet, Stopped, _alt_paths, _reserved_mbit_s, _utc, only_run, refuse_after_a_stop,
-    refuse_when_in_use, run_part)
+    EndedByPerson, Files, HubCamera, HubRun, HubSet, Stopped, _utc, least_mode, only_run, refuse_after_a_stop, run_part)
+from skellycam.tests.capture.machine_profile import FULL, HD, cameras_of_this_machine
 from skellycam.tests.capture.night_run import (
-    GB, KEEP_GB, MB, MEMORY_LIMIT_MB, SECOND, NightRun, Step, StepEnds, entries_of, memory_change, memory_mb, out_of_the_night,
-    package_temperature, zones_near_a_trip)
+    GB, KEEP_GB, MB, MEMORY_LIMIT_MB, NightRun, Step, StepEnds, entries_of, memory_change, out_of_the_night)
+from skellycam.tests.capture.run_platform import CLOCK_ROW, LINUX_MEASURES, MODULES, PAIR, REFUSED, RESTARTED, Refused, RowFile, here
 from skellycam.tests.take_recorder import sidecar_check
 
 TEST = "T-UNX-221"
 GLOBAL, OV = "Global-Shutter", "OV9281"
-# label -> (USB id, name in sysfs or None, port, speed)
-PLACES = {GLOBAL: ("32e4:5234", None, "2-3", 5000), MAIN: ("1bcf:2d50", "DCXIN Camera", "2-2", 5000),
-          SECOND: ("1bcf:2d50", "DECXIN Camera", "2-4", 5000), OV: ("1bcf:2cd1", None, "1-1", 480)}
-LEAVE_OUT = (SECOND, MAIN, GLOBAL)
-HD, FULL = (1280, 720), (1920, 1080)
-ALL_HD, ALL_FULL = dict.fromkeys(PLACES, HD), {**dict.fromkeys(PLACES, FULL), OV: HD}
+PLACES = {place.label: place for place in cameras_of_this_machine()}
+LEAVE_OUT = tuple(place.label for place in reversed(PLACES.values()) if place.usb3)
 TRIAL_S, LONG_S, LEAST_S = 60.0, 1800.0, 900.0
 PART_S, PARTS = 720.0, 8  # of a step C
+TRIAL_GB = 15  # the most that a trial of four cameras writes
 MARGIN = 1.15  # an image can become larger than in the trial
 FULL_HEAT_C, FULL_HEAT_S, COOL_C, COOL_S = 100.0, 60.0, 97.0, 10.0
 # the saved runs of these cameras: 0.994 to 1.004 of the asked rate, and -2.4 to 0 images that the rates do not explain [ADR-Y9XC]
@@ -107,12 +110,13 @@ SLOW_PASS = 1.25  # a camera waits at the gate for the slowest one, so a normal 
 KEPT_IMAGES = 20
 LEFT = ("leaving", "end", "refused")  # the lines of an app of F5 that ends or that did not start
 FAULTS = ("black", "broken", "repeated")  # of an image that is not marked as lost
+BLOCK = 31  # images of `lost_by_time`. Odd, so that the middle is the value of one image
 WATCH_S = 1.0  # the time between two reads of the watch in a recording
 NO_TIME_PER_CORRUPT = 3
 # the checks of `check_camera` whose failure is a result of the run. After each other one, the recording stays for a person
 RESULTS = ("the driver lost no buffer", "each skipped image is a replaced one, with a warning", "rows for 90 % of the time",
            "a `sample_ns` in 9 of 10 rows (with corrupt images: in half)", "more memory at the end", "the recording ended after",
-           "images are black", "images are broken", "images are repeated")
+           "images are black", "images are broken", "images are repeated", "images give a decode warning")
 # `reasons_of` has these checks itself. The first one counts from the open to the close, and not only in the recording
 OWN = ("the driver lost no buffer", "it is `recording` to the stop", "the controls are back", "no USB reservation after the close",
        "more memory at the end")
@@ -123,17 +127,44 @@ class Plan:
     text: str
     fps: float
     sizes: dict = field(hash=False)
+    without: dict = field(default_factory=dict, hash=False)  # {label: why} of each camera that has no mode for it
 
 
-PLANS = {"1": Plan("720p at 60 fps, all four", 60.0, ALL_HD), "2": Plan("720p at 120 fps, all four", 120.0, ALL_HD),
-         "3": Plan("1080p at 60 fps, the OV9281 at 720p", 60.0, ALL_FULL),
-         "4": Plan("1080p at 120 fps, the OV9281 at 720p", 120.0, ALL_FULL),
-         "5A": Plan("720p at 120 fps beside F5B", 120.0, {label: HD for label in (MAIN, SECOND, OV)}),
-         "5B": Plan("720p at 200 fps beside F5A", 200.0, {GLOBAL: HD})}
-STEPS = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the long run'}: {plan.text}", "all",
-                                 TRIAL_S if kind == "T" else LONG_S, memory=kind == "F")
-         for kind in "TF" for number, plan in PLANS.items()}
-STEPS["C4"] = Step(f"with and without a recording, in turn: {PLANS['4'].text}", "all", PART_S)
+def plans_of(places: dict) -> dict:
+    """The steps for the cameras of a profile. Step 5 needs cameras for each of its two apps."""
+    all_of_them = f"all {'four' if len(places) == 4 else len(places)}"
+    hd, large = dict.fromkeys(places, HD), {label: place.large for label, place in places.items()}
+    small = [label for label, place in places.items() if place.large == HD]
+    full = "1080p at {} fps" + (f", the {', '.join(small)} at 720p" if small else "")
+
+    def plan(text, fps, sizes) -> Plan:
+        """A camera that has no mode for the step, by its profile, is not in it."""
+        lacking = {label: f"no mode {width}x{height} at {fps:g} fps, by the profile" for label, (width, height) in sizes.items()
+                   if f"{width}x{height}@{fps:g}" in places[label].lacks}
+        return Plan(text, fps, {label: size for label, size in sizes.items() if label not in lacking}, lacking)
+    plans = {"1": plan(f"720p at 60 fps, {all_of_them}", 60.0, hd), "2": plan(f"720p at 120 fps, {all_of_them}", 120.0, hd),
+             "3": plan(full.format(60), 60.0, large), "4": plan(full.format(120), 120.0, large)}
+    second = {label: place.second_app_fps for label, place in places.items() if place.second_app_fps is not None}
+    if second and len(second) < len(places):
+        fps = float(next(iter(second.values())))
+        two = {"5A": plan("720p at 120 fps beside F5B", 120.0, {label: HD for label in places if label not in second}),
+               "5B": plan(f"720p at {fps:g} fps beside F5A", fps, dict.fromkeys(second, HD))}
+        plans |= two if all(one.sizes for one in two.values()) else {}
+    return {number: one for number, one in plans.items() if one.sizes}
+
+
+def steps_of(plans: dict) -> dict:
+    steps = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the long run'}: {plan.text}", "all",
+                                     TRIAL_S if kind == "T" else LONG_S, memory=kind == "F")
+             for kind in "TF" for number, plan in plans.items()}
+    # C4 counts corrupt images: Windows has no mark of the driver, and shows too few. `here()` would load the part of the system at the import
+    if "4" in plans and MODULES.get(sys.platform) != "run_windows":
+        steps["C4"] = Step(f"with and without a recording, in turn: {plans['4'].text}", "all", PART_S)
+    return steps
+
+
+PLANS = plans_of(PLACES)
+STEPS = steps_of(PLANS)
 
 
 # ----- before the first open: sysfs only -----
@@ -172,27 +203,39 @@ def free_of(folder: Path) -> int:
 
 def cameras_of(system, labels) -> HubSet:
     """The cameras `labels`, each in its place. Raises `Refused`. It opens no node."""
-    ours = []
-    seen = {port: (usb_id, camera) for camera in detect.scan(system, probe=False).cameras for port, usb_id in [port_and_id(camera)] if port}
+    ours, system_part = [], here()
+    seen = {port: (usb_id, camera) for camera in system_part.scan(system) for port, usb_id in [system_part.port_and_id(camera)] if port}
     for label in labels:
-        usb_id, name, port, speed = PLACES[label]
-        found_id, camera = seen.pop(port, (None, None))
-        if found_id != usb_id or name is not None and name_of(camera) != name:
-            raise Refused(f"{label} is not at {port}. Found there: {name_of(camera) if camera else 'no camera'}")
-        now = float(system.read_text(f"{camera.usb_dir}/speed") or 0)
-        if now != speed:
-            raise Refused(f"{label} at {port} runs at {now:g} Mbit/s, not at {speed}: push both plugs in fully")
-        paths = _alt_paths(system, camera)
-        if len(paths) != 1:
-            raise Refused(f"{label} at {port} has {len(paths)} VideoStreaming interfaces")
-        ours.append(HubCamera(label=label, camera_id=camera.camera_id, usb_id=usb_id, port=port, usb3=speed >= 5000, path=camera.path,
-                              meta_path=camera.meta_path, alt_path=paths[0],
-                              reserved=_reserved_mbit_s(system, camera.usb_dir, paths[0], f"{label} at {port}")))
-    return HubSet("none", ours, {port: _alt_paths(system, camera) for port, (_, camera) in seen.items()})
+        place = PLACES[label]
+        found_id, camera = seen.pop(place.port, (None, None))
+        text = system_part.product_text(camera) if camera else "no camera"
+        if found_id != place.usb_id or place.product is not None and text != place.product:
+            raise Refused(f"{label} is not at {place.port}. Found there: {text}")
+        now = system_part.speed_of(system, camera)
+        if now != place.speed:
+            raise Refused(f"{label} at {place.port} runs at {now:g} Mbit/s, not at {place.speed}: push both plugs in fully")
+        ours.append(HubCamera(label=label, camera_id=camera.camera_id, usb_id=place.usb_id, port=place.port, usb3=place.usb3,
+                              path=camera.path, meta_path=camera.meta_path,
+                              **system_part.usb_facts(system, camera, f"{label} at {place.port}")))
+    return HubSet("none", ours, {port: system_part.alt_paths(system, camera) for port, (_, camera) in seen.items()})
 
 
-def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_of) -> tuple[HubSet, dict]:
-    """(the cameras, the facts of the step). `Refused` when the step cannot start. It opens no node."""
+def refuse_with_no_heat_stop(results: Path, step: str) -> None:
+    """No long run without a way to end it when the computer is too hot. A trial of 60 s can run where the system cannot measure the heat."""
+    unknown, long = "heat" in here().NOT_MEASURED, step[0] in "FC"
+    why = here().no_heat_stop()
+    if why is None and unknown and long:
+        trial = next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "fast take" and entry["part"] == f"T{step[1:]}"), None)
+        heat = trial and trial["heat_c"]
+        if not heat or heat[0] == heat[2]:
+            why = f"the heat sensor gave one number in the whole trial T{step[1:]} ({heat[0] if heat else None} C), so it can be a fixed number"
+    if why and (long or not unknown):
+        raise Refused(f"{why}: only the trials of 60 s can run" if unknown else why)
+
+
+def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_of, not_back=frozenset()) -> tuple[HubSet, dict]:
+    """(the cameras, the facts of the step). `Refused` when the step cannot start. It opens no node. `not_back`: the cameras with controls
+    that a dead run changed. They stay closed."""
     if step not in STEPS:
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
     peer, plan, trial = peer_of(results, step), PLANS[step[1:]], None
@@ -201,9 +244,11 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
     free_gb = free(results.parent) / GB
     facts = dict(seconds=TRIAL_S, parts=1, clock=True, free_gb=round(free_gb, 1))
     out = {why.split(" is out")[0] for path in both_files(results) for why in out_of_the_night(path).values()}
-    labels = [label for label in plan.sizes if label not in out]
+    labels = [label for label in plan.sizes if label not in out and label not in not_back]
     if step[0] == "C" and out & set(plan.sizes):
         raise Refused(f"step {step} compares parts with the same cameras, and {', '.join(sorted(out))} failed before")
+    if step[0] == "C" and set(not_back) & set(plan.sizes):
+        raise Refused(f"step {step} compares parts with the same cameras, and the controls of {', '.join(sorted(not_back))} are not back")
     if step[0] in "FC":
         trial = trial_of(results, step)
         if trial is None:
@@ -223,132 +268,34 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
                           f"2 x {facts['seconds'] / 60:.0f} minutes. Ask the user")
         if trial["disk_mb_s"] < 2 * mb_s:
             raise Refused(f"the disk writes {trial['disk_mb_s']} MB/s, and step {step} needs 2 times {mb_s:.0f} MB/s")
-    elif free_gb < KEEP_GB + 15:
-        raise Refused(f"{free_gb:.0f} GB are free, and a trial can write 15 GB: {KEEP_GB:g} GB must stay")
+    elif free_gb < KEEP_GB + (trial_gb := TRIAL_GB * max(1, len(labels) / 4)):
+        raise Refused(f"{free_gb:.0f} GB are free, and a trial can write {trial_gb:.0f} GB: {KEEP_GB:g} GB must stay")
     if step[0] == "C" and labels != list(plan.sizes):
         raise Refused(f"step {step} needs all its cameras, and the trial had only {', '.join(labels)}")
     if not labels:
-        raise Refused(f"step {step} has no camera left: {', '.join(sorted(out))} failed before")
-    if package_temperature() is None:
-        raise Refused("sysfs does not give the temperature of the processor")
+        raise Refused(f"step {step} has no camera left: {', '.join(sorted(out | set(not_back)))} failed before, or the controls are not back")
+    refuse_with_no_heat_stop(results, step)
     found = cameras_of(system, labels)
     if peer:  # the other app opens these cameras, before or after this check
-        theirs = {PLACES[label][2] for label in PLANS["5B" if step[1:] == "5A" else "5A"].sizes}
+        theirs = {PLACES[label].port for label in PLANS["5B" if step[1:] == "5A" else "5A"].sizes}
         found = HubSet(found.hub, found.cameras, {port: paths for port, paths in found.neighbours.items() if port not in theirs})
-    refuse_when_in_use(system, found, proc)
+    here().refuse_when_in_use(system, found, proc)
     return found, dict(facts, left_out=[label for label in plan.sizes if label not in labels])
 
 
 def disk_speed(folder: Path, size_mb: int = 1000) -> float:
     """The MB/s of the disk, with the time until the data is on it. The file is new, and it goes again."""
     path, block, began = Path(folder) / f"disk-speed-{os.getpid()}.tmp", os.urandom(8_000_000), time.monotonic()
-    with path.open("xb") as file:
-        try:
+    file = path.open("xb")
+    try:
+        with file:
             for _ in range(size_mb // 8):
                 file.write(block)
             file.flush()
             os.fsync(file.fileno())
             return round(size_mb // 8 * 8 / (time.monotonic() - began), 1)
-        finally:
-            path.unlink()
-
-
-# ----- the clock data, in the camera process -----
-
-CLOCK_ROW = struct.Struct("<IqqqqqB")  # sequence, arrival, driver time, PTS, clock value of the SCR, its time in ns, bits. -1: none
-# the model got a pair; it did not use it; the model started again with it; the driver marked the buffer as corrupt
-PAIR, REFUSED, RESTARTED, FLAGGED = 1, 2, 4, 8
-
-
-class RowFile:
-    """Adds bytes to a file. A thread of its own writes, so that the thread that measures does not wait for the disk."""
-
-    def __init__(self, path: Path):
-        self.path, self.queue, self.thread = Path(path), queue.SimpleQueue(), None
-
-    def add(self, rows: bytes) -> None:
-        self.queue.put(rows)
-        if self.thread is None:
-            self.thread = threading.Thread(target=self._write, name=self.path.stem, daemon=True)
-            self.thread.start()
-
-    def _write(self) -> None:
-        with self.path.open("ab") as file:
-            while (rows := self.queue.get()) is not None:
-                file.write(rows)
-                file.flush()
-
-    def close(self, until: float) -> None:
-        """Wait for the last rows, at most until this time of `time.monotonic`."""
-        if self.thread is not None:
-            self.queue.put(None)
-            self.thread.join(max(0.0, until - time.monotonic()))
-            self.thread = None
-
-
-class ClockData:
-    """What the clock model of one open gets, for each buffer. The capture thread packs one row, and a `RowFile` writes. The
-    product parses the metadata; this reads the result. In the kind `driver`, the product reads no metadata, so there is no PTS."""
-
-    def __init__(self, source, path: Path):
-        self.source, self.file, self.rows = source, RowFile(path), bytearray()
-        self.hooked, self.parts, self.pair = None, {}, None
-        self.count = self.cost_ns = self.most_ns = 0
-        self._on_buffer, self._read_meta = source._on_buffer, source._read_meta
-        source._on_buffer, source._read_meta = self.on_buffer, self.read_meta
-
-    def _hook(self) -> None:
-        """The stamps are new at each open."""
-        stamps = self.source._stamps
-        if self.hooked is stamps:
-            return
-        self.hooked, model = stamps, stamps.model
-        add_meta, add = stamps.add_meta, model.add
-
-        def meta_seen(sequence, data, flagged=False):
-            add_meta(sequence, data, flagged)
-            if sequence in stamps._parts:
-                self.parts[sequence] = stamps._parts[sequence][0].pts
-                while len(self.parts) > 64:
-                    del self.parts[next(iter(self.parts))]
-
-        def pair_seen(stc, ns):
-            refused = model.rejected
-            add(stc, ns)
-            self.pair = stc, ns, PAIR | (REFUSED if model.rejected != refused else 0) | (RESTARTED if len(model.pairs) <= 1 else 0)
-        stamps.add_meta, model.add = meta_seen, pair_seen
-
-    def read_meta(self, meta_handle) -> None:
-        self._hook()
-        self._read_meta(meta_handle)
-
-    def on_buffer(self, video, meta_handle, buffer, arrival_ns: int) -> None:
-        self._hook()
-        self.pair = None
-        self._on_buffer(video, meta_handle, buffer, arrival_ns)
-        began = time.perf_counter_ns()
-        stc, ns, bits = self.pair or (-1, -1, 0)
-        bits |= FLAGGED if buffer.flags & BUF_FLAG_ERROR else 0
-        pts = self.parts.pop(buffer.sequence, None)
-        self.rows += CLOCK_ROW.pack(buffer.sequence, arrival_ns, buffer.timestamp.tv_sec * 1_000_000_000 + buffer.timestamp.tv_usec * 1000,
-                                    -1 if pts is None else pts, stc, ns, bits)
-        self.count += 1
-        if self.count % 500 == 0:
-            self._hand_over()
-        cost = time.perf_counter_ns() - began
-        self.cost_ns, self.most_ns = self.cost_ns + cost, max(self.most_ns, cost)
-
-    def _hand_over(self) -> None:
-        self.file.add(bytes(self.rows))
-        self.rows.clear()
-
-    def close(self, until: float) -> None:
-        if self.count:
-            self._hand_over()
-            self.file.close(until)
-            facts = dict(rows=self.count, cost_us=round(self.cost_ns / self.count / 1000, 1), most_us=round(self.most_ns / 1000, 1))
-            self.file.path.with_suffix(".json").write_text(json.dumps(facts))
-            self.count = 0
+    finally:  # after the close: Windows deletes no open file
+        path.unlink()
 
 
 # ----- the slow passes of the camera loop, in the camera process -----
@@ -453,7 +400,7 @@ def clocked_source(make, folder, start: int, labels: dict, clock: bool, config):
     """A `source_factory`: the source of `make` with `PassData` around the loop that calls it, and with `clock` also `ClockData`. The main
     process waits 3 s for a camera process that ends. So both files get their last rows in one second."""
     source, loop, name = make(config), loop_of_this_call(), f"{start}-{labels[config.camera_id]}.bin"
-    data = [ClockData(source, Path(folder) / f"clock-{name}")] if clock else []
+    data = [here().ClockData(source, Path(folder) / f"clock-{name}")] if clock else []
     if loop is not None:
         passes = getattr(loop, "pass_data", None)  # a reopen gives a new source to the same loop
         if passes is None:
@@ -527,6 +474,30 @@ def stalls(rows, fps: float) -> dict:
                 over=[one for one in found if one[1] > limit])
 
 
+def lost_by_time(rows) -> int | None:
+    """How many images are missing by the stamps: an estimate for a system that gives no number of lost images. One gap tells little: the
+    stamps under Linux come in steps of 4 ms, so at 120 fps a good gap is 8 or 12 ms. So this takes the images in blocks. In a block, the
+    middle of (the images that the time asks for) - (the images that came) has no jitter. Each lost image makes this number larger by one in
+    all blocks after it. `level` follows the slow drift of the camera clock. The period is the middle of the slopes of the blocks. An image
+    that came and that the app skipped is not lost: its number is in the count. A loss in the first 15 or the last 15 images does not
+    show: it is less than half of a block."""
+    own = [row for row in rows if row.sample_ns is not None and row.source_frame_number is not None]
+    if len(own) < 2 * BLOCK:
+        return None
+    points = [(row.source_frame_number - own[0].source_frame_number, row.sample_ns - own[0].sample_ns) for row in own]
+    blocks = [points[at:at + BLOCK] for at in (*range(0, len(points) - BLOCK, BLOCK), len(points) - BLOCK)]
+    period = statistics.median(statistics.linear_regression(*zip(*block)).slope for block in blocks)
+    if period <= 0:
+        return None
+    lost, level = 0, None
+    for block in blocks:
+        late = statistics.median(time_ns / period - number for number, time_ns in block) - lost
+        level = late if level is None else level
+        new = round(late - level)
+        lost, level = lost + new, level + (late - new - level) / 4
+    return max(0, lost)
+
+
 def losses(rows: dict, lost: dict) -> dict:
     """{label: what the camera gave and what the app skipped}. `rows`: of each camera of one recording. `lost`: the images that the
     driver lost in it, or None. The rate comes from the numbers and the arrival times of the images of the camera itself."""
@@ -535,8 +506,8 @@ def losses(rows: dict, lost: dict) -> dict:
         own = [row for row in own if row.source_frame_number is not None]
         seconds = (own[-1].arrival_ns - own[0].arrival_ns) / 1e9 if len(own) > 1 else 0.0
         span = own[-1].source_frame_number - own[0].source_frame_number if own else 0
-        found[label] = dict(lost=lost[label], rate=round(span / seconds, 4) if seconds > 0 else None,
-                            seconds=seconds, not_in_a_row=span + 1 - len(own) if own else 0)
+        found[label] = dict(lost=lost[label], lost_by_time=lost_by_time(own) if lost[label] is None else None,
+                            rate=round(span / seconds, 4) if seconds > 0 else None, seconds=seconds, not_in_a_row=span + 1 - len(own) if own else 0)
     slowest = min((one["rate"] for one in found.values() if one["rate"] is not None), default=0.0)
     for one in found.values():
         explained = ((one["rate"] or 0.0) - slowest) * one.pop("seconds")
@@ -552,7 +523,7 @@ def image_faults(video: Path, rows, size: tuple[int, int], fps: float) -> dict:
     import numpy
 
     good = [(number, row) for number, row in enumerate(rows) if not row.missing]
-    found = dict(decoded=0, **dict.fromkeys(FAULTS, 0), at=[])
+    found, looked_at = dict(decoded=0, **dict.fromkeys(FAULTS, 0), at=[]), []
     if not good:
         return found
     small = statistics.median(row.byte_size for _, row in good) / 2
@@ -573,11 +544,40 @@ def image_faults(video: Path, rows, size: tuple[int, int], fps: float) -> dict:
             if index % max(1, round(fps)) and row.byte_size >= small:
                 continue
             found["decoded"] += 1
+            looked_at.append((number, row))
             image = cv2.imdecode(numpy.frombuffer(data(row), numpy.uint8), cv2.IMREAD_COLOR)
             if image is None or image.shape[1::-1] != size:
                 fault("broken", number)
             elif int(image.max()) <= 2:  # as `is_black` of the night run
                 fault("black", number)
+    if "error_flag_frames" in here().NOT_MEASURED:  # else the driver marks a corrupt image
+        warnings = decode_warnings(video, looked_at)
+        found["decode_warnings"] = len(warnings)
+        found["at"] += [["decode warning", number] for number in warnings][:20 - len(found["at"])]
+    return found
+
+
+DECODE = """
+import json, os, sys
+import cv2, numpy
+with open(sys.argv[1], "rb") as file:
+    for number, at, size in json.load(sys.stdin):
+        os.write(2, f"\\nimage {number}\\n".encode())
+        file.seek(at)
+        cv2.imdecode(numpy.frombuffer(file.read(size), numpy.uint8), cv2.IMREAD_COLOR)
+"""
+
+
+def decode_warnings(video: Path, rows: list[tuple]) -> dict:
+    """{the number of a row: the warnings of libjpeg} for the images `rows`, as (number, row). OpenCV writes the warnings to the error output
+    of its process only, so a child process decodes. That also works where OpenCV has its own C runtime."""
+    done = subprocess.run([sys.executable, "-c", DECODE, str(video)], text=True, errors="replace", capture_output=True, check=True,
+                          input=json.dumps([[number, row.byte_offset, row.byte_size] for number, row in rows]))
+    found = {}
+    for part in done.stderr.split("\nimage ")[1:]:
+        number, _, text = part.partition("\n")
+        if text.strip():
+            found[int(number)] = " ".join(text.split())
     return found
 
 
@@ -588,13 +588,14 @@ class HeatLimit:
     def __init__(self, limit_s: float):
         self.limit_s, self.hot_since, self.cool_since = limit_s, None, None
 
-    def over(self, now: float, celsius: float | None, near) -> bool:
-        """`near`: the other zones near their critical trip. A temperature that cannot be read counts as hot."""
-        if near or celsius is None or celsius >= FULL_HEAT_C:
+    def over(self, now: float, celsius: float | None, near, unknown_is_hot: bool = True) -> bool:
+        """`near`: the other zones near their critical trip. A temperature that cannot be read counts as hot, but not in a trial on a system
+        that does not measure it: there only `near` counts."""
+        if near or (unknown_is_hot if celsius is None else celsius >= FULL_HEAT_C):
             self.cool_since = None
             self.hot_since = now if self.hot_since is None else self.hot_since
             return now - self.hot_since > self.limit_s
-        if celsius >= COOL_C:
+        if celsius is not None and celsius >= COOL_C:
             self.cool_since = None
         elif self.cool_since is None:
             self.cool_since = now
@@ -606,6 +607,7 @@ class HeatLimit:
 def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: dict | None, missing=(), problems=()) -> list[str]:
     """Why the run is not reliable: the points of the docstring. `facts`: of `check_camera`, `losses` and `stalls`, with `asked_fps`.
     `steps`: of `intervals`. `problems`: of the recording, of its images and of the checks of the night run."""
+    unknown = here().NOT_MEASURED
     found = [f"{label} did not record" for label in missing]
     if ran_s < asked_s - 2:
         found.append(f"it recorded {ran_s:.0f} s of {asked_s:.0f} s")
@@ -613,17 +615,23 @@ def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: d
         rate, no_time = one["rate"], steps[label]["no_time"]
         found += [f"{label}: {text}" for text, wrong in (
             (f"its states were {', '.join(one['states'])}", one["states"] != ["recording"]),
-            (f"the driver lost {one['lost']} images in the recording", one["lost"] != 0),
+            (f"the driver lost {one['lost']} images in the recording", one["lost"] != 0 and "sequence_lost" not in unknown),
+            (f"about {one.get('lost_by_time')} images are missing by its time gaps", "sequence_lost" in unknown and one.get("lost_by_time")),
             (f"the app skipped {one['unexplained']} images that its rate does not explain", one["unexplained"] > MOST_UNEXPLAINED),
             (f"its rate was {rate} fps, not {one['asked_fps']:g}", rate is None or abs(rate / one["asked_fps"] - 1) > RATE_LIMIT),
             (f"it stood still {len(one['stalls']['over'])} times, [s, ms]: {one['stalls']['over'][:5]}", one["stalls"]["over"]),
             (f"{one['corrupt']} images are corrupt", one["corrupt"]),
             (f"{no_time} images have no time", no_time > NO_TIME_PER_CORRUPT * one["corrupt"]),
             ("its controls are not back", one["restore_ok"] is not True),
-            ("a USB reservation stayed", one["usb_alt_left"] != 0)) if wrong]
+            ("a USB reservation stayed", one["usb_alt_left"] != 0 and "usb_alt" not in unknown)) if wrong]
     if memory is not None and memory["more_mb"] > MEMORY_LIMIT_MB:
         found.append(f"{memory['more_mb']:g} MB more memory at the end")
     return found + [text for text in problems if text not in found and not any(own in text for own in OWN)]
+
+
+def verdict_of(reasons: list[str]) -> bool | None:
+    """The value `reliable`. None: no fault, and this system could not measure everything."""
+    return False if reasons else None if here().NOT_MEASURED else True
 
 
 def spread(values: list) -> list | None:
@@ -642,7 +650,7 @@ def keep_the_timing(folder: Path, kept: Path) -> list[str]:
             target = Path(kept) / path.relative_to(folder)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-            with target.open("rb") as file:
+            with target.open("rb+") as file:  # Windows needs the right to write for this
                 os.fsync(file.fileno())
             if not filecmp.cmp(path, target, shallow=False):
                 raise OSError(f"the copy of {path.name} is not equal")
@@ -663,16 +671,6 @@ def keep_faulty(video: Path, rows, at: list, kept: Path, label: str, room: int) 
             file.seek(rows[number].byte_offset)
             (Path(kept) / f"{label}-row-{number}.jpg").write_bytes(file.read(rows[number].byte_size))
     return len(wanted)
-
-
-def sync_all(folder: Path) -> None:
-    """Put each file and each folder below `folder` on the disk."""
-    for path in [*Path(folder).rglob("*"), Path(folder), Path(folder).parent]:
-        handle = os.open(path, os.O_RDONLY)
-        try:
-            os.fsync(handle)
-        finally:
-            os.close(handle)
 
 
 def delete_recording(folder: Path, inside: Path, made: list[Path]) -> int:
@@ -697,12 +695,13 @@ class FastRun(NightRun):
     TABLE, kept_images = STEPS, KEPT_IMAGES
     saves = True  # this part has a recording
 
-    def __init__(self, app, system, cameras, files, part, *, facts, kept, peer=None, temperature=package_temperature,
-                 zones=zones_near_a_trip, hot_s=FULL_HEAT_S, disk=disk_speed, **options):
+    def __init__(self, app, system, cameras, files, part, *, facts, kept, peer=None, temperature=None, zones=None,
+                 hot_s=FULL_HEAT_S, disk=disk_speed, **options):
         self.plan, self.trial, self.facts = PLANS[part[1:]], part[0] == "T", facts
         super().__init__(app, system, cameras, files, part, **{**dict(seconds=facts["seconds"], blocks=max(2, facts["parts"])), **options})
         self.fps, self.clock, self.kept, self.peer = self.plan.fps, facts["clock"], Path(kept), peer
-        self.temperature, self.zones, self.hot_s, self.disk = temperature, zones, hot_s, disk
+        self.temperature, self.zones = temperature or here().package_temperature, zones or here().zones_near_a_trip
+        self.hot_s, self.disk = hot_s, disk
         self.wanted, self.made, self.first, self.disk_mb_s = [camera.label for camera in cameras], [], None, None
         self.whole = False  # the last part ended as planned, and its checks are done
         self.ready_at = None  # F5A: when its cameras were ready, until the other app stopped
@@ -728,10 +727,13 @@ class FastRun(NightRun):
             config = self.configs[camera.label]
             self.configs[camera.label] = config.model_copy(update=dict(
                 framerate=rate, resolution=type(config.resolution)(width=wanted[0], height=wanted[1]),
-                exposure_mode="CAMERA" if camera.label == GLOBAL else "MANUAL"))
+                exposure_mode="CAMERA" if PLACES[camera.label].auto_exposure else "MANUAL"))
         self.files.record(part=self.part, kind="modes", cameras={
             label: f"{config.resolution.width}x{config.resolution.height}@{config.framerate:g}, exposure {config.exposure_mode}"
             for label, config in self.configs.items()})
+
+    def _base_mode(self, modes) -> tuple | None:
+        return least_mode(modes)
 
     def _request(self, name, labels, **more):
         for config in (self.configs[label] for label in labels):
@@ -751,6 +753,9 @@ class FastRun(NightRun):
 
     def _place(self) -> Path:
         return self.kept / self.folder.name
+
+    def _others_stream(self, label) -> bool:
+        return self.part[1:] == "5B" or super()._others_stream(label)  # F5B starts when the cameras of F5A stream
 
     def _start_together(self) -> list[str]:
         """As in the night, but a refusal for bandwidth takes the next smaller set of `LEAVE_OUT`. A second trial starts with the
@@ -938,14 +943,18 @@ class FastRun(NightRun):
                 heat.append(self.temperature())
                 self._look_at_the_system(heat[-1])
                 near = [text for text in self.zones() if "x86_pkg_temp" not in text]
-                if limit.over(now, heat[-1], near):
-                    ended_by = f"it was hot for more than {self.hot_s:g} s: {', '.join([f'the processor at {heat[-1]} C', *near])}"
+                if not self.trial and (unread := here().no_heat_stop()):  # sensors that fail in a long run also end it
+                    near.append(unread)
+                unknown_is_hot = not self.trial or "heat" not in here().NOT_MEASURED
+                if limit.over(now, heat[-1], near, unknown_is_hot):
+                    processor = [f"the processor at {heat[-1]} C"] if heat[-1] is not None or unknown_is_hot else []
+                    ended_by = f"it was hot for more than {self.hot_s:g} s: {', '.join([*processor, *near])}"
                 done = self._peer_ends_this() if self.peer is not None else None
                 ended_by = ended_by or done
                 if now >= next_sample or ended_by:
                     next_sample = now + self.sample_s
                     cpu.append(psutil.cpu_percent(percpu=True))
-                    samples.append((now, memory_mb(self._processes())))
+                    samples.append((now, here().memory_mb(self._processes())))
                     self._note(self._state_line(now, names, cpu[-1], heat[-1], samples[-1][1]))
                 if ended_by:
                     self.problems.append(f"the recording ended after {now:.0f} s: {ended_by}")
@@ -1000,8 +1009,10 @@ class FastRun(NightRun):
                               clock=self.clock, disk_mb_s=self.disk_mb_s)
         if not self.trial:
             minutes = f"{self.seconds / 60:.3g} min"
+            verdicts = {reliable for _, reliable in self.takes} | ({False} if len(self.takes) != self.parts else set())
             self.files.record(part=self.part, kind="long run", parts=len(self.takes), of=self.parts,
-                              reliable=len(self.takes) == self.parts and all(reliable for _, reliable in self.takes),
+                              reliable=False if False in verdicts else None if None in verdicts else True,
+                              not_measured=list(here().NOT_MEASURED.values()), without=self.plan.without,
                               text=f"{self.parts} x {minutes}, not continuous" if self.parts > 1 else f"{minutes}, in one recording",
                               ran_s=[seconds for seconds, _ in self.takes])
 
@@ -1037,25 +1048,29 @@ class FastRun(NightRun):
                                 stalls=stalls(rows[label], config.framerate))
             self.problems += [f"{label}: {images[name]} images are {name}. The first rows with a fault: {images['at'][:5]}"
                               for name in FAULTS if images[name]]
+            if images.get("decode_warnings"):
+                self.problems.append(f"{label}: {images['decode_warnings']} of {images['decoded']} images give a decode warning. "
+                                     f"The first rows with a fault: {images['at'][:5]}")
             if images["at"] and room:
                 room -= keep_faulty(files[self.by_label[label].camera_id][0], rows[label], images["at"], self._place() / "faulty",
                                     label, room)
         memory = memory_change(take["samples"])
         reasons = reasons_of(facts, steps, take["asked"], take["seconds"], memory if self.step.memory else None,
                              [label for label in self.wanted if label not in facts], self.problems[self.mark:])
-        lost = sum((one["lost"] or 0) + (round(one["unexplained"]) if one["unexplained"] > MOST_UNEXPLAINED else 0)
-                   for one in facts.values())
+        lost = sum(((one["lost_by_time"] if one["lost"] is None else one["lost"]) or 0)
+                   + (round(one["unexplained"]) if one["unexplained"] > MOST_UNEXPLAINED else 0) for one in facts.values())
         sizes = {label: files[self.by_label[label].camera_id][0].stat().st_size for label in facts}
         result = dict(mb_s=round(sum(sizes.values()) / MB / take["seconds"], 2), cameras=list(facts), lost=lost)
         whole = not take["ended_by"] and take["seconds"] >= take["asked"] - 2
         self.first, self.whole = self.first or dict(result, whole=whole), whole
-        self.takes.append((round(take["seconds"], 1), not reasons))
+        self.takes.append((round(take["seconds"], 1), verdict_of(reasons)))
         clock = {label: clock_facts(self._place() / f"clock-{take['start']}-{label}.bin") for label in facts} if self.clock else None
         passes = {label: pass_facts(self._place() / f"passes-{take['start']}-{label}.bin", rows[label]) for label in facts}
-        self.files.record(part=self.part, kind="fast take", passes=passes, folder=self.folder.name, reliable=not reasons, reasons=reasons, **result,
+        self.files.record(part=self.part, kind="fast take", passes=passes, folder=self.folder.name, reliable=verdict_of(reasons), reasons=reasons,
+                          not_measured=list(here().NOT_MEASURED.values()), measures=here().MEASURES, without=self.plan.without, **result,
                           seconds=round(take["seconds"], 1), number=self.number, parts=self.parts, intervals=steps,
                           losses={label: {key: one[key] for key in (
-                              "lost", "rate", "not_in_a_row", "explained", "unexplained", "stalls", "images")}
+                              "lost", "lost_by_time", "rate", "not_in_a_row", "explained", "unexplained", "stalls", "images")}
                                   for label, one in facts.items()}, clock=clock, heat_c=spread(take["heat"]),
                           cpu=spread([mean for mean, _ in take["cpu"]]), core=spread([most for _, most in take["cpu"]]),
                           image_kb={label: round(sizes[label] / 1000 / one["rows"], 1) for label, one in facts.items() if one["rows"]})
@@ -1067,7 +1082,7 @@ class FastRun(NightRun):
 
     def _copy_and_delete(self) -> None:
         names = keep_the_timing(self.folder, self._place())
-        sync_all(self._place())  # also the clock data, which is there only
+        here().sync_all(self._place())  # also the clock data, which is there only
         self.files.log(f"the copies of {len(names)} files are equal; delete the recording {self.folder.name}")
         size = delete_recording(self.folder, self.files.results.parent, self.made)
         self.files.record(part=self.part, kind="deleted", folder=self.folder.name, gb=round(size / GB, 2), kept=names)
@@ -1143,7 +1158,8 @@ class JudgedRun(FastRun):
             live={label: dict(replaced_count=one["replaced"], measured_fps=one["fps"]) for label, one in facts.items()},
             cpu=[state["cpu"] for state in states], heat=[state["heat"] for state in states],
             ended_by=next((text for text in self.problems if text.startswith(LIVE_PROBLEMS[0])), None),
-            lost={label: one["sequence_lost"] - states[0]["lost"][label] for label, one in facts.items()})
+            lost={label: None if None in (one["sequence_lost"], states[0]["lost"][label]) else one["sequence_lost"] - states[0]["lost"][label]
+                  for label, one in facts.items()})
 
     @staticmethod
     def _cameras_of(folder: Path, labels: list) -> tuple[list, dict]:
@@ -1151,11 +1167,11 @@ class JudgedRun(FastRun):
         found = json.loads((folder / "take" / "take_info.json").read_text(encoding="utf-8"))["camera_configs"]
         cameras, configs = [], {}
         for label in labels:
-            usb_id, name, port, speed = PLACES[label]
-            (key, one), = [(key, one) for key, one in found.items() if usb_id == f"{one['device']['vendor_id']}:{one['device']['product_id']}"
-                           and name in (None, one["device"]["os_name"].split(":")[0].strip())]
+            place = PLACES[label]
+            (key, one), = [(key, one) for key, one in found.items() if place.usb_id == f"{one['device']['vendor_id']}:{one['device']['product_id']}"
+                           and place.product in (None, one["device"]["os_name"].split(":")[0].strip())]
             asked = one["requested"]
-            cameras.append(SimpleNamespace(label=label, camera_id=key[:4], usb_id=usb_id, port=port, usb3=speed >= 5000))
+            cameras.append(SimpleNamespace(label=label, camera_id=key[:4], usb_id=place.usb_id, port=place.port, usb3=place.usb3))
             configs[label] = SimpleNamespace(camera_index=one["device"]["os_index"], framerate=float(asked["framerate"]),
                                              resolution=SimpleNamespace(width=asked["width"], height=asked["height"]))
         return cameras, configs
@@ -1167,7 +1183,8 @@ class JudgedRun(FastRun):
         if not found:
             raise Refused("the log has no state line of this recording: it cannot be judged")
         return [dict(s=float(match[2]), heat=None if match[3] == "None" else float(match[3]), cpu=(float(match[4]), float(match[5])),
-                     mb=float(match[6]), lost={text.split(" ")[0]: int(re.search(r"lost (\d+)", text)[1]) for text in match[7].split("; ")})
+                     mb=float(match[6]), lost={text.split(" ")[0]: json.loads(re.search(r"lost (\d+|None)", text)[1].replace("None", "null"))
+                                                 for text in match[7].split("; ")})
                 for match in found]
 
     def _copy_and_delete(self) -> None:
@@ -1197,9 +1214,73 @@ def delete(results: Path, name: str) -> None:
 
 # ----- the summary -----
 
+def entries_of_both(results: Path) -> list[dict]:
+    """The lines of a results file, and of the file of the second app beside it."""
+    return [entry for path in (Path(results), Path(results).with_name(f"{Path(results).stem}-b{Path(results).suffix}"))
+            for entry in entries_of(path)]
+
+
+def lost_text(own: dict) -> str:
+    """`own`: of `losses`. A system can give no number of lost images."""
+    return f"about {own['lost_by_time']}, by the time gaps" if own["lost"] is None and own.get("lost_by_time") is not None else str(own["lost"])
+
+
+def verdict_text(entry: dict) -> str:
+    """`entry`: a line `fast take` or `long run`."""
+    text = "RELIABLE"
+    if entry["reliable"] is None:
+        text = f"NO FAULT FOUND (not measured: {', '.join(entry['not_measured'])})"
+    elif not entry["reliable"]:
+        text = ": ".join(["NOT RELIABLE", *filter(None, ["; ".join(entry.get("reasons", ()))])])
+    return "".join([text, *(f", without {label} ({why})" for label, why in entry.get("without", {}).items())])
+
+
+def compare(results: Path, other: Path, step: str) -> str:
+    """The last recording of `step` in two results files, side by side, for example of one machine under Linux and under Windows. A value that
+    each system measures in its own way has its kind in the row, and two kinds are not comparable (`MEASURES`)."""
+    sides, sessions = [], []
+    for path in (results, other):
+        entries = entries_of_both(path)
+        fast = next((entry for entry in reversed(entries) if entry.get("kind") == "fast take" and entry["part"] == step), None)
+        if fast is None:
+            raise Refused(f"{Path(path).name} has no recording of the step {step}")
+        system = next(entry for entry in reversed(entries[:entries.index(fast)]) if entry.get("kind") == "cameras" and entry["part"] == step)
+        take = next(entry for entry in entries if entry.get("kind") == "take" and entry["folder"] == fast["folder"])
+        sides.append((fast, take["cameras"], system["kernel"]))
+        sessions.append(next((entry for entry in reversed(entries) if entry.get("kind") == "session"), {}))
+
+    def row(camera, name, values, kind=None):
+        """`kind`: a key of `MEASURES`."""
+        kinds = [fast.get("measures", LINUX_MEASURES)[kind] for fast, _, _ in sides] if kind else [None]
+        if len(set(kinds)) > 1:
+            return camera, f"{name}: not comparable", *(f"{value} ({text})" for value, text in zip(values, kinds))
+        return camera, f"{name}, by {kinds[0]}" if kind else name, *values
+    rows = [row("", "the version of the system", [system for _, _, system in sides]),
+            *(row("", f"the {key}", [session.get(key) for session in sessions]) for key in ("machine", "commit")),
+            row("", "verdict", [verdict_text(fast) for fast, _, _ in sides]),
+            *(row("", name, [fast[key] for fast, _, _ in sides], kind) for name, key, kind in (
+                ("seconds", "seconds", None), ("MB/s", "mb_s", None), ("heat, C", "heat_c", "heat"), ("CPU, %", "cpu", None),
+                ("busiest core, %", "core", None)))]
+    values = {
+        "rows": lambda fast, cameras, label: cameras[label]["rows"],
+        "lost by the driver": lambda fast, cameras, label: lost_text(fast["losses"][label]),
+        "skipped by the app, not explained": lambda fast, cameras, label: fast["losses"][label]["unexplained"],
+        "corrupt": lambda fast, cameras, label: cameras[label]["corrupt"],
+        "black, broken, repeated": lambda fast, cameras, label: ", ".join(str(fast["losses"][label]["images"][name]) for name in FAULTS),
+        "no time": lambda fast, cameras, label: fast["intervals"][label]["no_time"],
+        "rate": lambda fast, cameras, label: fast["losses"][label]["rate"],
+        "longest time between two images, [s, ms]": lambda fast, cameras, label: fast["losses"][label].get("stalls", {}).get("longest"),
+        "KB of an image": lambda fast, cameras, label: fast["image_kb"].get(label)}
+    kinds = {"lost by the driver": "lost", "corrupt": "corrupt", "rate": "rate", "longest time between two images, [s, ms]": "still"}
+    for label in dict.fromkeys(label for fast, _, _ in sides for label in fast["cameras"]):
+        rows += [row(label, name, [value(fast, cameras, label) if label in fast["losses"] else "not in this run" for fast, cameras, _ in sides],
+                     kinds.get(name)) for name, value in values.items()]
+    return "\n".join([f"Step {step}. A: {results}. B: {other}.", "", "| Camera | Value | A | B |", "|" + "---|" * 4,
+                      *("| " + " | ".join(map(str, row)) + " |" for row in rows)])
+
+
 def markdown(results: Path) -> str:
-    entries = [entry for path in (Path(results), Path(results).with_name(f"{Path(results).stem}-b{Path(results).suffix}"))
-               for entry in entries_of(path)]
+    entries = entries_of_both(results)
     out = ["| Step | Camera | Rows | Lost by the driver | Skipped by the app: all, not explained, share of that | Corrupt | "
            "Black, broken, repeated | No time | Rate | Stamp ms: middle, most | Long | KB |",
            "|" + "---|" * 12]
@@ -1210,7 +1291,7 @@ def markdown(results: Path) -> str:
                 steps = entry["intervals"][label]
                 stamp, own = steps["stamp"] or {}, entry["losses"][label]
                 out.append("| " + " | ".join(map(str, (
-                    entry["part"], label, one["rows"], own["lost"], f"{own['not_in_a_row']}, {own['unexplained']}, "
+                    entry["part"], label, one["rows"], lost_text(own), f"{own['not_in_a_row']}, {own['unexplained']}, "
                     f"{max(own['unexplained'], 0) / max(one['rows'] + own['not_in_a_row'], 1):.4%}", one["corrupt"],
                     ", ".join(str(own["images"][name]) for name in FAULTS), steps["no_time"], own["rate"],
                     f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
@@ -1220,7 +1301,7 @@ def markdown(results: Path) -> str:
         kind, part = entry.get("kind"), entry.get("part")
         if kind == "fast take":
             of = f" part {entry['number']} of {entry['parts']}" if entry["parts"] > 1 else ""
-            out.append(f"- {part}{of}: {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE: ' + '; '.join(entry['reasons'])}. "
+            out.append(f"- {part}{of}: {verdict_text(entry)}. "
                        f"{entry['seconds']:.0f} s, {entry['mb_s']} MB/s; [least, mean, most] heat {entry['heat_c']} C, CPU {entry['cpu']} %, "
                        f"busiest core {entry['core']} %")
             if "judged" in entry:
@@ -1236,7 +1317,7 @@ def markdown(results: Path) -> str:
                     out.append(f"  - {label}: {one['slow']} slow passes of the loop, by the longest step {one['by_step']}. "
                                f"The longest, [s, ms, step, ms of it, ms of a control call beside it]: {one['longest'][:3]}")
         elif kind == "long run":
-            out.append(f"- {part}, the long run: {entry['text']}. {'RELIABLE' if entry['reliable'] else 'NOT RELIABLE'}. "
+            out.append(f"- {part}, the long run: {entry['text']}. {verdict_text(entry)}. "
                        f"{entry['parts']} of {entry['of']} recordings, of {entry['ran_s']} s")
         elif kind == "left out":
             out.append(f"- {part}, not started: {entry['cameras']}; left out: {entry.get('for_good')}")
@@ -1245,6 +1326,11 @@ def markdown(results: Path) -> str:
         elif kind == "judged":
             out.append(f"- {part}, {entry['folder']} judged later: it {'can go' if entry['can_go'] else 'stays'}. "
                        f"Problems: {'; '.join(entry['problems']) or 'none'}")
+        elif kind == "session":
+            out.append(f"- the session: {entry['system']}, {entry['machine']}, commit {entry['commit']}, profile {entry['profile']}")
+        elif kind == "restored":
+            out.append(f"- the controls of a run that died are back: {', '.join(entry['cameras']) or 'none'}. Not back, so closed: "
+                       f"{', '.join(entry['not_back']) or 'none'}. The record was not usable: {', '.join(entry['dropped']) or 'none'}")
         elif kind == "end":
             out.append(f"- {part}: ended after {entry['seconds']:.0f} s. Problems: {'; '.join(entry['problems']) or 'none'}")
     return "\n".join(out)
@@ -1252,6 +1338,9 @@ def markdown(results: Path) -> str:
 
 if __name__ == "__main__":
     results_, *call = sys.argv[1:]
-    if call:
-        {"judge": judge, "delete": delete}[call[0]](Path(results_), call[1])
-    print(markdown(Path(results_)))
+    if call[:1] == ["compare"]:
+        print(compare(Path(results_), Path(call[1]), call[2]))
+    else:
+        if call:
+            {"judge": judge, "delete": delete}[call[0]](Path(results_), call[1])
+        print(markdown(Path(results_)))
