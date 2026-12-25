@@ -22,9 +22,12 @@ import { errorDetail } from '../error-detail.ts';
 import { CAMERA_UNCHECKED, CAMERA_UNCHECKED_EVENT, type NotNowModel, type UncheckedModel, uncheckedEventDetail, uncheckedRefusal, withNotNow } from './unchecked-gate.ts';
 import {
     loadPersistedCameraSettings,
-    savePersistedCameraSettings,
     storedAutoResolution,
     storedDesiredConfig,
+    storedEntry,
+    storeListedCameras,
+    usbModelOf,
+    type PersistedCameraSettings,
     type PersistedCameraSettingsMap,
 } from './camera-settings-storage.ts';
 
@@ -60,28 +63,30 @@ export const detectCameras = createAsyncThunk<
             // Storage was corrupted and has been cleared — proceed with defaults
         }
 
-        const detectedIds = new Set(data.cameras.map(c => c.camera_id));
         // The live state of each camera comes from the last app state: a detection does not reset it (the server sends
         // the app state only when it changes).
         const live = cameraStatesFromAppState(host.live(getState()).cameraGroups);
         const groupOpen = Object.keys(live).length > 0;
 
-        // Prune persisted entries for cameras that are no longer detected
-        const prunedPersisted: PersistedCameraSettingsMap = {};
-        for (const [id, settings] of Object.entries(persisted)) {
-            if (detectedIds.has(id)) {
-                prunedPersisted[id] = settings;
-            }
+        // The entry of each detected camera. The same device can have had another ID in the detection before: its settings go
+        // to the new one (unix-capture.md 4.3.1 step 9), and the entry of the old ID goes, so that no other camera gets it.
+        const savedOf: PersistedCameraSettingsMap = {};
+        const moved: string[] = [];
+        for (const { camera_id: id, previous_camera_id: previousId, vendor_id, product_id } of data.cameras) {
+            const usbModel = usbModelOf(vendor_id, product_id);
+            const entry = storedEntry(persisted, id, usbModel) ?? (previousId ? storedEntry(persisted, previousId, usbModel) : undefined);
+            if (entry) savedOf[id] = entry;
+            if (previousId && !data.cameras.some(camera => camera.camera_id === previousId)) moved.push(previousId);
         }
-        savePersistedCameraSettings(host.storageKeys.settings, prunedPersisted);
+        // An absent camera keeps its entry (Q116)
+        storeListedCameras(host.storageKeys.settings, savedOf, moved);
 
         return data.cameras.map((serverCamera): Camera => {
             const cameraId = serverCamera.camera_id;
-            // The same device had another ID in the detection before: its settings go to the new one (unix-capture.md 4.3.1 step 9)
             const previousId = serverCamera.previous_camera_id ?? '';
             const own = existingCameras.find(cam => cam.id === cameraId);
             const existing = own ?? existingCameras.find(cam => cam.id === previousId);
-            const saved = prunedPersisted[cameraId] ?? persisted[previousId];
+            const saved = savedOf[cameraId] as PersistedCameraSettings | undefined;
 
             const defaultConfig = createDefaultCameraConfig(
                 cameraId,
@@ -110,7 +115,7 @@ export const detectCameras = createAsyncThunk<
                 ...(live[cameraId] ?? NOT_IN_GROUP),
                 selected,
                 // one time: from now on the list and the store have settings under the new ID (Q101)
-                nowKnownByPort: serverCamera.previous_camera_reason === 'equal-camera' && !own && !(cameraId in prunedPersisted),
+                nowKnownByPort: serverCamera.previous_camera_reason === 'equal-camera' && !own && !(cameraId in persisted),
                 autoResolution: existing ? existing.autoResolution : !saved || storedAutoResolution(saved),
                 rateTookTick: existing?.rateTookTick,
                 deviceInfo: {

@@ -275,10 +275,14 @@ const cameraList = {
     /** T-REQ-210 to T-REQ-212: the stored settings (localStorage) of each camera. */
     stored: () => loadPersistedCameraSettings(camerasHost.storageKeys.settings),
 
-    /** T-REQ-212: the stored settings equal the entries of the rows of the list. */
+    /** T-REQ-212: the stored settings of each row of the list equal the entry of the row. An absent camera can have one too. */
     storedFollowsList(): boolean {
+        const stored = loadPersistedCameraSettings(camerasHost.storageKeys.settings);
         const rows = Object.fromEntries(store.getState().cameras.cameras.map(c => [c.id, buildPersistedEntry(c.desiredConfig, c.selected || !!c.rateTookTick, c.autoResolution)]));
-        return JSON.stringify(rows) === JSON.stringify(loadPersistedCameraSettings(camerasHost.storageKeys.settings));
+        return Object.entries(rows).every(([id, entry]) => {
+            const {lastSeen, usbModel: _usbModel, ...own} = stored[id] ?? {};
+            return lastSeen !== undefined && JSON.stringify(own) === JSON.stringify(entry);
+        });
     },
 
     /** T-REQ-142: a live state with no camera group and `device_changes` set. */

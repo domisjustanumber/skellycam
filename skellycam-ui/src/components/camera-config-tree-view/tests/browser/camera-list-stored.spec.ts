@@ -90,7 +90,8 @@ test('T-REQ-212 after a tick, a setting, a refused apply, a detection and a clam
         await page.evaluate(() => window['camera-list'].releaseDetect(0, {drop: ['cam2']}));
         await idle(page);
         await follows(page, 'a detection');
-        expect(Object.keys(await stored(page)).sort(), 'a camera that is gone has no stored settings').toEqual(['cam0', 'cam1']);
+        expect(Object.keys(await stored(page)).sort(), 'a camera that is gone keeps its stored settings (Q116)').toEqual(['cam0', 'cam1', 'cam2']);
+        expect((await stored(page)).cam2.selected).toBe(false);
 
         await page.evaluate(() => window['camera-list'].desire('cam1', {focus: 300}));
         const FOCUS = {present: true, auto: false, value: 30, min: 0, max: 250, step: 5, default: 0};

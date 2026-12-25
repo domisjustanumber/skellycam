@@ -418,7 +418,8 @@ createCamerasReducer({ isServerState, isServerGone, isRecordingStopped }, storag
   its `AGENTS.md` at its switch (FreeMoCap work).
 - **Saved settings.** The stored form of SkellyCam holds in both apps, under the key `storageKeys.settings` of the
   host [U 9]: `skellycam-camera-settings` and `freemocap-camera-settings`, the keys of today. FreeMoCap converts its
-  old stored entries one time at its switch (FreeMoCap work).
+  old stored entries one time at its switch (FreeMoCap work). How long an entry stays is in
+  [`camera-requests.md`](camera-requests.md) 1.8a [U Q116].
 - **Virtual-camera filter** [S3 13] [S3 18]. The package holds `filterVirtualCameras`. Its default is true: virtual
   cameras are not in the list, as in FreeMoCap today. The package stores it as a JSON boolean under
   `storageKeys.filterVirtual`: `skellycam-filter-virtual-cameras`, and `freemocap:cameras.filterVirtualCameras` (the
