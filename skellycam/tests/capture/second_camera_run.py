@@ -37,12 +37,11 @@ import time
 from functools import partial
 from pathlib import Path
 
-from skellycam.core.camera.capture.v4l2 import detect
-from skellycam.tests.capture.camera_guard import MODELS, Refused, port_and_id
 from skellycam.tests.capture.hub_corrupt_run import MAIN, CorruptRun, lines_of, name_of, paths_of_step, recorded_source
-from skellycam.tests.capture.hub_run import (
-    RATE, HubCamera, HubSet, Watch, _alt_paths, _hubs_of, _reserved_mbit_s, refuse_after_a_stop, refuse_when_in_use, run_part)
+from skellycam.tests.capture.hub_run import RATE, HubCamera, HubSet, Watch, _hubs_of, refuse_after_a_stop, run_part
 from skellycam.tests.capture.night_run import SECOND, entries_of
+from skellycam.tests.capture.run_linux import alt_paths, port_and_id, refuse_when_in_use, scan, usb_facts
+from skellycam.tests.capture.run_platform import MODELS, Refused
 
 TEST, PART = "T-UNX-220", "S1"
 PLACES = {MAIN: ("DCXIN Camera", "2-2.4"), SECOND: ("DECXIN Camera", "2-4")}  # the name and the USB port
@@ -63,7 +62,7 @@ def check_run(system, results: Path, proc: str = "/proc") -> HubSet:
     refuse_after_a_stop(results, TEST)
     if any(entry.get("kind") == "arm" for entry in entries_of(results)):
         raise Refused("this results file already has a session: give a new one")
-    cameras = {port_and_id(camera)[0]: camera for camera in detect.scan(system, probe=False).cameras if port_and_id(camera)[0]}
+    cameras = {port_and_id(camera)[0]: camera for camera in scan(system) if port_and_id(camera)[0]}
     seen = "; ".join(f'{MODELS.get(port_and_id(camera)[1], "camera")} "{name_of(camera)}" at {port}'
                      for port, camera in sorted(cameras.items()))
     ours = []
@@ -74,15 +73,11 @@ def check_run(system, results: Path, proc: str = "/proc") -> HubSet:
         speed = system.read_text(f"{camera.usb_dir}/speed")
         if speed != "5000":
             raise Refused(f"{label} at {port} runs at {speed} Mbit/s, and the run needs 5000")
-        paths = _alt_paths(system, camera)
-        if len(paths) != 1:
-            raise Refused(f"{label} at {port} has {len(paths)} VideoStreaming interfaces")
         ours.append(HubCamera(label=label, camera_id=camera.camera_id, usb_id=port_and_id(camera)[1], port=port, usb3=True,
-                              path=camera.path, meta_path=camera.meta_path, alt_path=paths[0],
-                              reserved=_reserved_mbit_s(system, camera.usb_dir, paths[0], f"{label} at {port}")))
+                              path=camera.path, meta_path=camera.meta_path, **usb_facts(system, camera, f"{label} at {port}")))
     allowed = {camera.port for camera in ours}
     found = HubSet(_hubs_of(ours[0].port)[0], ours,
-                   {port: _alt_paths(system, camera) for port, camera in cameras.items() if port not in allowed})
+                   {port: alt_paths(system, camera) for port, camera in cameras.items() if port not in allowed})
     refuse_when_in_use(system, found, proc)
     return found
 

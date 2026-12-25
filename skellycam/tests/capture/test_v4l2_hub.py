@@ -75,7 +75,7 @@ from skellycam.core.camera.capture import camera_loop
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.source import CaptureFailure, CaptureRequest
 from skellycam.core.camera.capture.v4l2 import abi, detect
-from skellycam.tests.capture import capture_hardware, hub_run
+from skellycam.tests.capture import capture_hardware, hub_run, run_linux, run_platform
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, OnlyTheSet, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.fake_v4l2 import USB_ROOT, FakeCamera, FakeV4L2System
@@ -84,6 +84,12 @@ from skellycam.tests.capture.test_v4l2_shared_loop import Feeder, V4L2AppFactory
 
 ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="the hub test runs on Linux")
 HELD_NAMES = [part.strip().lower() for part in os.environ.get("SKELLYCAM_HARDWARE_HOLD", "").split(",") if part.strip()]
+
+
+@pytest.fixture(autouse=True)
+def the_linux_parts(monkeypatch):
+    """The cameras here are fakes of V4L2, on each system."""
+    monkeypatch.setitem(run_platform.MODULES, sys.platform, "run_linux")
 
 
 @pytest.mark.camera_hardware
@@ -113,7 +119,7 @@ def run_on_the_cameras(monkeypatch, files, part):
         if reason is not None:
             files.record(part=part, kind="skipped", reason=reason)
             pytest.skip(reason)
-        hub_run.refuse_when_in_use(system, found)
+        run_linux.refuse_when_in_use(system, found)
     except Refused as reason:
         files.record(part=part, kind="refused", reason=str(reason))
         pytest.fail(f"the hub test does not start, and it opened no camera: {reason}")
@@ -221,7 +227,7 @@ def dry_run(monkeypatch, tmp_path, hub, part, usb3=False, break_run=None, kernel
     monkeypatch.setattr(capture_source, "FRAME_LOG_ROWS", capture_source.FRAME_LOG_ROWS)  # the run makes it longer
     found = hub_run.set_of_part(hub, part, usb3=usb3)
     assert hub_run.not_for(part, found.count) is None
-    hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "no_proc"))
+    run_linux.refuse_when_in_use(hub, found, proc=str(tmp_path / "no_proc"))
     ours = {camera.camera_id for camera in found.cameras}
     factory.infos = [info if info.camera_id in ours else info.model_copy(update=dict(modes_read=False))
                      for info in factory.infos]
@@ -662,6 +668,21 @@ def test_t_unx_142_a_child_that_still_runs_ends_the_run(monkeypatch, tmp_path):
     assert f"still run: Camera0-{OV2}-Worker" in files.log_path.read_text(encoding="utf-8")
 
 
+def test_t_unx_142_a_log_that_cannot_be_written_does_not_skip_the_close(monkeypatch, tmp_path):
+    """For example on a full disk."""
+    files, closed = Files(tmp_path / "r.jsonl"), []
+    monkeypatch.setattr(multiprocessing, "active_children", lambda: [])
+
+    def full(path, line):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(files, "_append", full)
+    with hub_run.closed_at_the_end(SimpleNamespace(close=lambda: closed.append(1)), files):
+        files.log("record: stop")  # a line before a stop or a close must not skip it
+    assert closed == [1]
+    with pytest.raises(OSError, match="No space left"):  # a result that is lost ends the run
+        files.record(kind="a")
+
+
 # ----- the start of a part -----
 
 def items(*parts):
@@ -1009,27 +1030,27 @@ def test_t_unx_142_a_camera_in_use_refuses_the_run(tmp_path):
     folder = tmp_path / "123" / "fd"
     folder.mkdir(parents=True)
     (tmp_path / "123" / "comm").write_text("other-app\n")
-    hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path))
+    run_linux.refuse_when_in_use(hub, found, proc=str(tmp_path))
     os.symlink("/dev/video3", folder / "7")  # the metadata node of the second OV9281
     with pytest.raises(Refused, match="other-app has b-OV9281 at 3-1.2 open"):
-        hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path))
+        run_linux.refuse_when_in_use(hub, found, proc=str(tmp_path))
     hub.set_alt(hub.cameras[6], 10)
     with pytest.raises(Refused, match="the held camera at 3-1.4 has the alternate setting 10"):
-        hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "none"))
+        run_linux.refuse_when_in_use(hub, found, proc=str(tmp_path / "none"))
     hub.set_alt(hub.cameras[2], 9)
     with pytest.raises(Refused, match="c-C922 at 3-1.3 has the alternate setting 9"):
-        hub_run.refuse_when_in_use(hub, found, proc=str(tmp_path / "none"))
+        run_linux.refuse_when_in_use(hub, found, proc=str(tmp_path / "none"))
 
 
 def test_t_unx_142_the_kernel_lines_and_the_sent_bytes():
     entry = dict(__REALTIME_TIMESTAMP="1000000", _HOSTNAME="secret-host")
     text = "\n".join(json.dumps({**entry, "MESSAGE": message}) for message in (
         "usb 1-4.2: Not enough bandwidth for altsetting 9", "usb 1-4.2: SerialNumber: 123", [1, 2]))
-    assert hub_run.parse_kernel_lines(text) == [
+    assert run_linux.parse_kernel_lines(text) == [
         ["1970-01-01T00:00:01.000+00:00", "usb 1-4.2: Not enough bandwidth for altsetting 9"]]
     damaged = text + '\n{"MESSAGE": "Not enough bandwidth"}\n{"MESS\n[]'
-    assert hub_run.parse_kernel_lines(damaged)[0][1].startswith("usb 1-4.2: Not enough")
-    assert hub_run.parse_kernel_lines(damaged)[1:] == ["3 lines of the journal cannot be read"]
+    assert run_linux.parse_kernel_lines(damaged)[0][1].startswith("usb 1-4.2: Not enough")
+    assert run_linux.parse_kernel_lines(damaged)[1:] == ["3 lines of the journal cannot be read"]
     # 60 frames of 100 kB in 2 s; a frame with the error flag has a negative size
     assert hub_run.sent_mbit_s([[i, i, 0, i * 33_333_333, -100_000 if i % 3 else 100_000] for i in range(61)]) == 24.0
     assert hub_run.sent_mbit_s([]) is None

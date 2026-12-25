@@ -12,15 +12,9 @@ from types import SimpleNamespace
 
 from skellycam.core.camera.capture.v4l2 import detect
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
+from skellycam.tests.capture.run_platform import EXCLUDED, KIYO_PRO, MODELS, Refused
 
-KIYO_PRO = "1532:0e05"  # [37MS 7]: it stays closed, but for one planned open
 KIYO_PRO_SETTING = "SKELLYCAM_HARDWARE_OPEN_KIYO_PRO"
-MODELS = {"1bcf:2cd1": "OV9281", "1bcf:2d50": "AR0234", "32e4:5234": "AR0234", "046d:085c": "C922", "046d:0843": "C930e"}
-EXCLUDED = {KIYO_PRO: "Kiyo Pro", "4c4a:4a55": "generic"}  # [37MS 7, 8]: the hub test never opens them
-
-
-class Refused(Exception):
-    """The run does not start: the cameras or the settings are not as the test needs them. No camera was opened."""
 
 
 def port_and_id(camera) -> tuple[str, str]:

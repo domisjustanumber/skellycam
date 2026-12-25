@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 from skellycam.core.camera.capture import source as capture_source
-from skellycam.tests.capture import capture_hardware, corrupt_cause_run, fast_run, hub_run, night_run
+from skellycam.tests.capture import capture_hardware, corrupt_cause_run, fast_run, hub_run, night_run, run_linux
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.fake_source import synthetic_jpeg, with_comment
@@ -145,8 +145,7 @@ class FastFactory(StepFactory):
 
 @pytest.fixture(autouse=True)
 def cool(monkeypatch, own_children):  # noqa: F811
-    monkeypatch.setattr(fast_run, "package_temperature", lambda: 50.0)
-    monkeypatch.setattr(night_run, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
 
 
 def checked(tmp_path, step, hub=None, free=112e9, name="r.jsonl"):
@@ -214,9 +213,9 @@ def test_t_unx_222_when_a_step_does_not_start(monkeypatch, tmp_path):
         seconds=float, parts=int, mb_s=float, disk_mb_s=float), "F1 of 2026-12-24 had an int, and its checks refused it"
     refused("F1", "only 2 x 7 minutes. Ask the user", free=54e9)
     refused("F2", "the disk writes 100 MB/s")
-    monkeypatch.setattr(fast_run, "package_temperature", lambda: None)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: None)
     refused("T1", "the temperature")
-    monkeypatch.setattr(fast_run, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
     write(results, dict(kind="out for the night", part="T1", camera=SECOND, port="2-4", code="open-failed"))
     assert [camera.label for camera in checked(tmp_path, "F1")[0].cameras] == [GLOBAL, MAIN, OV]
     write(results, dict(kind="stopped", part="T2", reason="x"))
@@ -677,6 +676,67 @@ def test_t_unx_224_a_refusal_for_bandwidth_takes_the_next_smaller_set(monkeypatc
     assert f"{SECOND} did not record" in kinds(lines, "fast take")[0]["reasons"]
     found, facts = checked(tmp_path, "F1")
     assert [camera.label for camera in found.cameras] == cameras and SECOND in facts["left_out"]
+
+
+@pytest.mark.capture_timing
+def test_t_unx_249_in_use_or_no_bandwidth(monkeypatch, tmp_path):
+    """Windows can give one code for both. While another camera of the set streams, it can be the bandwidth: the next smaller set starts, and
+    the camera can open again in the next step. Here `EBUSY` stands in for that code."""
+    real = FastHub._streamon
+
+    def busy(hub, *arguments):
+        try:
+            real(hub, *arguments)
+        except OSError as error:
+            raise OSError(errno.EBUSY, "Device or resource busy") from error
+    monkeypatch.setattr(FastHub, "_streamon", busy)
+    monkeypatch.setattr(run_linux, "refused_for_bandwidth", lambda code, native_code, others_stream: native_code == errno.EBUSY and others_stream)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(room=2), workers="thread")
+    assert not kinds(lines, "out for the night") and kinds(lines, "trial")[0]["cameras"] == [GLOBAL, MAIN, OV], (problems, lines)
+    assert len(checked(tmp_path, "T2")[0].cameras) == 4, "the next step tries each camera again"
+
+
+@pytest.mark.capture_timing
+def test_t_unx_249_a_mode_that_is_gone_stays_a_reason(monkeypatch, tmp_path):
+    """The profile gives the camera this mode, so a camera that does not have it is a fault."""
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", FastFactory(slow=True), workers="thread")
+    one = kinds(lines, "fast take")[0]
+    assert problems == [] and one["reliable"] is False and one["without"] == {} and f"{OV} did not record" in one["reasons"], (problems, one)
+    write(tmp_path / "f" / "r.jsonl", trial())
+    _, lines, _ = dry_fast(monkeypatch, tmp_path / "f", "F1", FastFactory(slow=True), workers="thread")
+    assert f"{OV} did not record" in kinds(lines, "fast take")[0]["reasons"], "it was in the trial"
+
+
+def test_t_unx_249_a_camera_whose_controls_are_not_back_stays_closed(tmp_path):
+    hub = FastHub()
+    write(tmp_path / "r.jsonl", trial("T4"))
+    found, facts = check_step(hub, tmp_path / "r.jsonl", "T1", proc=str(tmp_path / "no_proc"), free=lambda folder: 112e9, not_back={MAIN})
+    assert MAIN not in [camera.label for camera in found.cameras] and facts["left_out"] == facts["closed"] == [MAIN]
+    with pytest.raises(Refused, match=f"the controls of {MAIN} are not back"):
+        check_step(hub, tmp_path / "r.jsonl", "C4", proc=str(tmp_path / "no_proc"), free=lambda folder: 112e9, not_back={MAIN})
+
+
+@pytest.mark.capture_timing
+def test_t_unx_249_the_verdict_names_a_camera_that_stayed_closed(monkeypatch, tmp_path):
+    """Also a long run after its controls are back: the trial had no such camera, so the run has none."""
+    real, not_back = check_step, {MAIN}
+    monkeypatch.setitem(globals(), "check_step", lambda *arguments, **options: real(*arguments, **options, not_back=set(not_back)))
+    why = f"{MAIN} stayed closed, because its controls were not back"
+    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", workers="thread")
+    one = kinds(lines, "fast take")[0]
+    assert one["reliable"] is False and one["reasons"][0] == why and why in fast_run.markdown(tmp_path / "r.jsonl"), one
+    assert kinds(lines, "trial")[0]["closed"] == [MAIN]
+    not_back.clear()
+    facts = checked(tmp_path, "F1")[1]
+    assert facts["closed"] == [MAIN] and checked(tmp_path, "T1")[1]["closed"] == [], "a new trial has each camera again"
+
+
+def test_t_unx_249_the_least_mode():
+    def mode(width, height, *rates):
+        return dict(width=width, height=height, framerates=list(rates))
+    assert hub_run.least_mode([mode(640, 480, 30.0), mode(1920, 1080, 30.0, 60.0), mode(1280, 720, 15.0, 60.0, 30.00003)]) == (1280, 720, 30.00003)
+    assert hub_run.least_mode([mode(1280, 720, 60.0, 120.0)]) == (1280, 720, 60.0), "a camera needs no mode at 30 fps"
+    assert hub_run.least_mode([mode(1280, 720, 25.0), mode(640, 480, 60.0)]) is None
 
 
 @pytest.mark.capture_timing

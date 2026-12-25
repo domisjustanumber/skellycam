@@ -22,13 +22,15 @@ import pytest
 from skellycam.core.take_recorder.sidecar import MISSING, Row
 from skellycam.tests.capture import corrupt_cause_run, disk_writer, fast_run
 from skellycam.tests.capture.corrupt_cause_run import (
-    COLUMNS, USB_LINE, CauseRun, SystemLook, against_the_driver, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict,
+    COLUMNS, USB_LINE, CauseRun, against_the_driver, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict,
     verdict_of, why_not_all)
 from skellycam.tests.capture.disk_writer import DiskWriter, MemoryFreer, delete_folder, delete_own, files_of
-from skellycam.tests.capture.fast_run import FLAGGED, GLOBAL, OV, PAIR, clock_facts, read_clock
+from skellycam.tests.capture.fast_run import GLOBAL, OV, PAIR, clock_facts, read_clock
 from skellycam.tests.capture.hub_corrupt_run import MAIN, paths_of_step
-from skellycam.tests.capture.hub_run import EndedByPerson, Refused, Stopped, parse_kernel_lines
+from skellycam.tests.capture.hub_run import EndedByPerson, Refused, Stopped
 from skellycam.tests.capture.night_run import SECOND
+from skellycam.tests.capture.run_linux import SystemLook, parse_kernel_lines
+from skellycam.tests.capture.run_platform import FLAGGED
 from skellycam.tests.capture.test_v4l2_fast import (
     PORTS, FastFactory, FastHub, checked, cool, dry_fast, folders, pytestmark, trial, write)  # noqa: F401 - a fixture and the mark
 from skellycam.tests.capture.test_v4l2_hub import kinds, own_children  # noqa: F401 - a fixture

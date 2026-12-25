@@ -276,6 +276,9 @@ this work.
 
 The self-test is `skellycam.certify(level)` ([specs/certify.md](specs/certify.md)). Mark a fact not
 verified with `[NV]`.
+One exception: the hardware suite of [`specs/windows-capture.md`](specs/windows-capture.md#169-the-hardware-suite-on-the-computers-of-the-user-u) 16.9
+can run on the laptop of the user in Windows and on the Windows desktop of the user, and on no other computer
+([ADR-25WH](decisions/entries/25WH-the-hardware-suite-also-runs-on-the-two-windows-computers-of-the-user.md)).
 The pre-commit hook runs `tools/check_other_systems.py` on the files that the commit adds, and
 `uv run pytest tools/tests` and CI run it on each tracked file. It gives the same result on each
 system. It refuses a script outside the product code that names or guards for any system, unless
