@@ -42,7 +42,20 @@
 
 ## Evidence
 
-The run is not done at the date of this entry. Its result gets an entry of its own.
+C4 ran two times, and C5 and C7 one time, in the night to 2026-12-25 on one laptop. C6 did not run.
+[8G0Z-results-of-one-night.md](../evidence/8G0Z-results-of-one-night.md) has the numbers, the script and the limits.
+
+- **The recording has a part in it.** A moment of all four cameras came in 11 of 15 parts with a recording as now (24 moments in 176.5 minutes), and in none of 8
+  parts with no recording.
+- **The writes of another process are not enough.** D had no moment of all cameras in 4 parts. Its one moment is the second fault.
+- **The `fsync` each second has a part in it.** In C7, A had 3 moments in 3 parts, and the clock near 1 s in each part. W and N had no moment and no clock. The three
+  moments came 6.5 to 7.5 ms after the start of an `fsync`.
+- **Limits.** C7 has 3 parts of 11.7 minutes for each arm, on one laptop with one disk. That W is clean by luck has a chance of 1.9 % with the share of the parts A of the
+  night, and of 4.3 % by the parts of both arms.
+- **Open.** W changes the amount of data that waits and the kind of write, so why it helps is not known. The cause in the USB controller, the disk or the kernel is not known.
+- **A second fault** gives truncated images of one or two cameras beside a pause of the cameras. It came 10 times, 4 of them with no recording.
+- **Windows.** The check of the product finds 16 of the 113 images that the Linux driver marked, and libjpeg warns for 23 others. Of the moments of all cameras, the check of the
+  product finds 3 of 96 images.
 
 ## Alternatives rejected
 
