@@ -22,7 +22,8 @@ The laptop of the user under Linux needs no such file. A camera of `EXCLUDED`, f
 
 **Stop.** Ctrl-C, SIGTERM (Linux) or a file `<folder>/STOP` ends the recording, closes the cameras and sets the controls back. Then the
 session ends. A step that is over its time limit ends in the same way, and the session with it. A step process that still runs `END_S` later is
-ended by force: then look at the cameras. The next start deletes the file `STOP`.
+ended by force: then look at the cameras. So is a process that a step started, for example a camera process, when it still runs `ALONE_S` after
+its step ended or crashed. The next start deletes the file `STOP`.
 
 **When the session dies**, for example because a person closes its console, each step ends in the same way: it looks if the session still runs.
 On Windows a step has a console of its own with no window, so the 5 s that Windows gives at the close of a console do not count for it
@@ -71,6 +72,7 @@ SESSION = "SKELLYCAM_HARDWARE_SESSION"  # the process number of the session, for
 RUN_KEYS = ("system", "machine", "commit", "profile")
 LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4 and C5: 8 parts of 12 minutes, and the checks of 4 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
+ALONE_S = 30.0  # the time that a process gets to close its camera and end after its step ended
 LAST_LINE = {"T": "trial", "F": "long run", "C": "cause run"}  # the line of a step that did its work
 
 
@@ -285,6 +287,33 @@ def end_by_force(children: dict, limit_s: float = 30.0) -> tuple[list[str], list
     return parts, [f"process {process.pid}" for process in found if not gone(process)]
 
 
+def of_this_session() -> list[psutil.Process]:
+    """Each process of the steps of this session, also after its step crashed: the environment that `start` gives goes on to each process
+    that a step starts, and holds the number of this session. The environment of a process of another user can be closed to us: it is not ours
+    (https://psutil.readthedocs.io/en/latest/#psutil.Process.environ). No other program has this mark."""
+    found = []
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.Error, OSError):
+            if process.pid != os.getpid() and process.environ().get(SESSION) == str(os.getpid()) and not gone(process):
+                found.append(process)
+    return found
+
+
+def end_what_is_alone(wait_s: float, limit_s: float = 30.0) -> tuple[list[str], list[str]]:
+    """After the step processes ended: wait for the processes that they started, then end them by force. Gives (those that it had to end,
+    those that still run)."""
+    end = time.monotonic() + wait_s
+    while (found := of_this_session()) and time.monotonic() < end:
+        time.sleep(0.1)
+    for process in found:
+        with contextlib.suppress(psutil.Error):
+            process.kill()
+    end = time.monotonic() + limit_s
+    while any(not gone(process) for process in found) and time.monotonic() < end:
+        time.sleep(0.02)
+    return [f"process {process.pid}" for process in found], [f"process {process.pid}" for process in found if not gone(process)]
+
+
 class Session:
     def __init__(self, folder: Path, say, *, command=command_of, limits=None, end_s: float = END_S, cool_s: float = COOL_S, tick_s: float = 1.0,
                  store: Path | None = None):
@@ -360,7 +389,7 @@ class Session:
         """Why the session ends in this step, or None."""
         limit_s, clock, children, outs = self.limits[step[0]], time.strftime("%H%M%S"), {}, {}
         self.say(f"start {step}, limit {limit_s:g} s, heat {here().package_temperature()} C")
-        began, why, forced, left = time.monotonic(), None, [], []
+        began, why, forced, alone, left = time.monotonic(), None, [], [], []
         try:
             for part in parts_of(step):
                 outs[part] = Path(here().memory_folder()) / f"skellycam-{os.getpid()}-{part}-{clock}.out"
@@ -380,9 +409,16 @@ class Session:
                 while any(child.poll() is None for child in children.values()) and time.monotonic() < end:
                     time.sleep(self.tick_s)
             forced, left = end_by_force(children)
+            alone, stay = end_what_is_alone(ALONE_S)
+            left = sorted({*left, *stay})
+            for name in left:
+                self.say(f"{name} of {step} still runs")
             for part, out in outs.items():
-                if out.exists():
-                    shutil.move(out, self.folder / f"{part}-{clock}.out")
+                try:
+                    if out.exists():
+                        shutil.move(out, self.folder / f"{part}-{clock}.out")
+                except OSError as reason:  # on Windows, for example, a process that still runs holds it
+                    self.say(f"the output of {part} stays in {out}: {type(reason).__name__}")
         finally:
             for number, handler in old.items():
                 signal.signal(number, handler)
@@ -390,9 +426,11 @@ class Session:
         self.say(f"end {step} after {time.monotonic() - began:.0f} s: {codes}")
         if any(child.returncode not in (0, 1) for child in children.values()):
             self.not_done.append(step)
+        still = f" These still run: {', '.join(left)}." if left else ""
         if forced:
-            still = f" These still run: {', '.join(left)}." if left else ""
             return f"{' and '.join(forced)} did not end, so it was ended by force with all its processes.{still} Look at the cameras before the next start"
+        if alone:
+            return f"{step} ended, but {', '.join(alone)} that it started did not, so it was ended by force.{still} Look at the cameras before the next start"
         return why
 
 
@@ -406,6 +444,8 @@ def gone(process: psutil.Process) -> bool:
         return not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
     except psutil.NoSuchProcess:
         return True
+    except (psutil.Error, OSError):  # the system does not let us look: unknown is not gone
+        return False
 
 
 def interrupt_at(stop: Path, session: psutil.Process | None = None) -> None:

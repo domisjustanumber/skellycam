@@ -3800,6 +3800,8 @@ Not verified:
 - [NV] The HRESULT of a camera that gets no bandwidth, and if it is `0xC00D3704`.
 - [NV] A step goes on and closes its cameras when the console of its session closes. A program that ends all processes of a
   job, for example a terminal, can end the step too. Then the next start sets the controls back.
+- [NV] After a crash of a step, the session finds the processes that the step started by their environment. T-UNX-245 checks it
+  with small programs, not with camera processes that hold a camera.
 - [NV] Each run of the suite on a Windows computer with cameras, with the hold of the other cameras and the start of Media
   Foundation in the camera processes.
 - [NV] If a thermal zone or the clock limit shows a throttled processor on the two computers. A processor that slows itself

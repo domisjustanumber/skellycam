@@ -44,6 +44,7 @@ def test_t_unx_226_the_shared_files_need_no_v4l2():
 
 
 def test_t_unx_227_each_part_has_the_whole_interface(monkeypatch):
+    assert run_platform.MODULES == {"linux": "run_linux", "win32": "run_windows"}, "without its part, a system skips the tests of the suite"
     for part in (run_linux, run_windows):
         assert [name for name in INTERFACE if not callable(getattr(part, name, None))] == [], part.__name__
         assert set(part.NOT_MEASURED) <= set(CAN_BE_MISSING), part.__name__

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -21,7 +22,7 @@ from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.tests.capture import fast_run, fast_session, hub_run, restore_run, run_linux, run_platform
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory, VirtualClock
 from skellycam.tests.capture.fast_session import (
-    FOUND, PROFILE, STOP, Session, end_by_force, finished, gone, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one)
+    FOUND, PROFILE, SESSION, STOP, Session, end_by_force, finished, gone, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one)
 from skellycam.tests.capture.hub_run import EndedByPerson, Files
 from skellycam.tests.capture.machine_profile import LAPTOP_LINUX
 from skellycam.tests.capture.night_run import entries_of
@@ -40,11 +41,13 @@ results = folder / ("results-b.jsonl" if part.endswith("B") else "results.jsonl"
 def line(kind, **more):
     with results.open("a") as file:
         file.write(json.dumps(dict(test="T-UNX-221", part=part, kind=kind, utc="", **more)) + "\\n")
-if how == "for ever":  # with a child of its own, as the camera processes of a step
+if how in ("for ever", "crashes"):  # with a child of its own, as the camera processes of a step
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     (folder / "processes.json").write_text(json.dumps([os.getpid(), child.pid]))
 line("cameras")
 print("the output of", part, flush=True)
+if how == "crashes":  # no end line, and nothing ends its child
+    os._exit(9)
 while how == "for ever" or how == "until STOP" and not (folder / "STOP").exists():
     time.sleep(0.02)
 if part == "restore" and how == "good":
@@ -66,15 +69,14 @@ def handlers():
         signal.signal(number, handler)
 
 
-def when_they_run(folder, count, act):
-    """Call `act` when `count` step processes wrote their first line. Never after a time-out: the test is then over, and a Ctrl-C would end
-    pytest in another test."""
+def when_they_run(folder, count, act, limit_s=30.0):
+    """Call `act` when `count` step processes wrote their first line. After a time-out, the file STOP ends the session instead, so the test
+    fails in some seconds and does not wait for the time limit of the step. Never `act`: a late Ctrl-C would end pytest in another test."""
     def wait():
-        end = time.monotonic() + 30
+        end = time.monotonic() + limit_s
         while len(parts_that_ran(folder)) < count and time.monotonic() < end:
             time.sleep(0.02)
-        if len(parts_that_ran(folder)) >= count:
-            act()
+        (act if len(parts_that_ran(folder)) >= count else (folder / STOP).touch)()
     threading.Thread(target=wait, daemon=True).start()
 
 
@@ -149,6 +151,67 @@ def test_t_unx_245_a_step_that_does_not_end(session, tmp_path):
     (tmp_path / STOP).unlink()
     made = session()
     assert not made.run(["T1"]) and "part T1 has no end line" in made.said[-1], "a person must look at the cameras first"
+
+
+def test_t_unx_245_a_step_that_starts_too_late_for_its_test(session, tmp_path):
+    acted, made = [], session(dict(T1="until STOP"))
+    when_they_run(tmp_path, 2, lambda: acted.append(1), limit_s=0.2)
+    assert not made.run(["T1"]) and made.said[-1] == "the session ends in T1: there is a file STOP" and not acted, made.said
+
+
+def test_t_unx_245_a_step_that_crashes_leaves_no_process(monkeypatch, session, tmp_path):
+    """A camera process can hold its camera after a crash of its step. A program that is not of this session stays."""
+    monkeypatch.setattr(fast_session, "ALONE_S", 0.3)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, SESSION: "1"})
+    try:
+        made = session(dict(T1="crashes"))
+        assert not made.run(["T1", "T2"]) and parts_that_ran(tmp_path) == ["T1"], made.said
+        step, child = json.loads((tmp_path / "processes.json").read_text())
+        assert not runs(step) and not runs(child), "the process that the step started still runs"
+        text = made.said[-1]  # on Windows it names more processes: the launcher and the real Python
+        assert "T1 ended, but process" in text and f"process {child}" in text and "still run" not in text, made.said
+        assert other.poll() is None and made.not_done == ["T1"]
+    finally:
+        other.kill()
+        other.wait(30)
+
+
+def test_t_unx_245_a_process_that_ends_by_itself_after_its_step(monkeypatch, session, tmp_path):
+    """For example a camera process that closes its camera because its app is gone: it is not ended by force."""
+    looks = []
+    monkeypatch.setattr(fast_session, "of_this_session", lambda: looks.append(1) or ([psutil.Process()] if len(looks) < 3 else []))
+    monkeypatch.setattr(psutil.Process, "kill", lambda process: pytest.fail("ended by force"))
+    made = session()
+    assert made.run(["T1"]) and len(looks) == 3, made.said
+
+
+def test_t_unx_245_the_output_of_a_process_that_stays(monkeypatch, session, tmp_path):
+    """On Windows a process that still runs can hold its .out file. The log must name the process and the file."""
+    def held(source, target):
+        assert any("process 7 of T1 still runs" in text for text in made.said), "the log names the process first"
+        raise PermissionError(13, "another program uses the file")
+    monkeypatch.setattr(fast_session, "end_by_force", lambda children: (["T1"], ["process 7"]))
+    monkeypatch.setattr(fast_session.shutil, "move", held)
+    made = session()
+    assert not made.run(["T1"]) and "These still run: process 7." in made.said[-1], made.said
+    lines = [text for text in made.said if "the output of T1 stays in" in text]
+    assert len(lines) == 1 and "PermissionError" in lines[0], made.said
+    Path(lines[0].split(" stays in ")[1].split(": PermissionError")[0]).unlink()
+
+
+def test_t_unx_245_a_session_that_does_not_let_a_step_look(monkeypatch, tmp_path):
+    """The step must still see the file STOP: unknown is not gone."""
+    def denied(process):
+        raise psutil.AccessDenied(process.pid)
+    monkeypatch.setattr(psutil.Process, "status", denied)
+    assert not gone(psutil.Process())
+    ended = threading.Event()
+    monkeypatch.setattr(fast_session._thread, "interrupt_main", ended.set)
+    monkeypatch.setattr(signal, "getsignal", lambda number: signal.default_int_handler)
+    threading.Thread(target=interrupt_at, args=(tmp_path / STOP, psutil.Process()), daemon=True).start()
+    assert not ended.wait(0.8), "nothing asked for the end"
+    (tmp_path / STOP).touch()
+    assert ended.wait(10)
 
 
 def test_t_unx_245_a_process_that_stays_after_the_end_by_force(monkeypatch):
