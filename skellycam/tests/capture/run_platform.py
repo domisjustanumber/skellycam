@@ -75,7 +75,8 @@ class Refused(Exception):
 def here() -> ModuleType:
     """The module of this system. A test can change `MODULES`."""
     if sys.platform not in MODULES:
-        raise Refused(f"the runs on the real cameras have no part for the system {sys.platform}")
+        raise Refused(f"the runs on the real cameras have no part for the system {sys.platform}. They run on Linux and Windows only. "
+                      "Each other computer uses the certify run")
     return importlib.import_module(f"{__package__}.{MODULES[sys.platform]}")
 
 

@@ -8,13 +8,18 @@ folder of the results: after a new checkout the session takes another folder, an
 `RestoreRun` opens each camera with such a file alone, and closes it: the product then sets the values of the file back. A camera that cannot
 open is reported in the line `restored`, and no step opens it until a later start sets its controls back (`cameras_not_back`). A camera that
 hangs, or whose restore fails, stops the session as in each other run: a person must look at it.
+
+The product uses a record only for a control that still holds the value of the dead run. When the camera holds another value, for example after
+a replug, the product drops the record and sets nothing. The line `restored` names such a camera in `dropped`, not in `cameras`.
 """
 
 import json
+import time
 from pathlib import Path
 
 from skellycam.core.camera.capture import restore_store
 from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
+from skellycam.tests.capture.capture_hardware import first_read_ran
 from skellycam.tests.capture.hub_run import EndedByPerson, HubRun, least_mode
 
 STORE, PART = "hardware_suite_restore", "restore"
@@ -49,8 +54,8 @@ def _usb_id(path: Path) -> str | None:
 class RestoreRun(HubRun):
     def __init__(self, *arguments, store, **options):
         super().__init__(*arguments, **{**dict(rounds=1), **options})
-        self.store, self.dead, self.why = Path(store), [], {}
-        self.every = list(self.cameras)
+        self.store, self.dead, self.why = Path(store), {}, {}  # `dead`: {label: the record of its file}
+        self.every, self.dropped = list(self.cameras), []
 
     def _base_mode(self, modes) -> tuple | None:
         """Each mode does: this is no measurement."""
@@ -73,10 +78,21 @@ class RestoreRun(HubRun):
         return self._one_camera
 
     def _one_camera(self, part, number) -> None:
-        self._request("set the controls back", [self.dead[number - 1]])  # the close sets them back, and it stops the run when that fails
+        label = list(self.dead)[number - 1]
+        self._request("set the controls back", [label])  # the close sets them back, and it stops the run when that fails
+        if label not in self.why and not self._takes(label, self.dead[label].get("before", {})):
+            self.dropped.append(label)
+
+    def _takes(self, label, before: dict) -> bool:
+        """If the source sets each control of the record back at its close: its own values of before are then those of the record."""
+        end = time.monotonic() + 5.0
+        while not first_read_ran(data := self._diagnostics(label)) and time.monotonic() < end:
+            time.sleep(0.02)
+        return bool(before) and all(data.get(f"{name}_before_auto") == auto and (auto or data.get(f"{name}_before") == value)
+                                    for name, (_, auto, value) in before.items())
 
     def run(self) -> None:
-        rows, names, dropped = self.app.manager.detected_cameras, {}, []
+        rows, names = self.app.manager.detected_cameras, {}
         for camera in self.every:
             row = rows.get(camera.camera_id)
             ident = restore_store.identity(row, self.store) if row is not None else None
@@ -87,9 +103,9 @@ class RestoreRun(HubRun):
             # as the product does before an open: it removes a file with a record that it cannot use
             usable = restore_store.read_entries(self.store, [camera.camera_id], rows, {camera.camera_id: ident})
             if there and not path.exists():
-                dropped.append(camera.label)
+                self.dropped.append(camera.label)
             if usable and camera.label in self.by_label:
-                self.dead.append(camera.label)
+                self.dead[camera.label] = usable[camera.camera_id]
         self.rounds = len(self.dead)
         try:
             super().run()
@@ -98,10 +114,10 @@ class RestoreRun(HubRun):
             raise EndedByPerson("a person ended the restore") from None
         left = {path.name: path for path in files_left(self.store)}
         not_back = {label: [name] for label, name in names.items() if name in left}
-        back = [label for label in self.dead if label not in not_back]
+        back = [label for label in self.dead if label not in not_back and label not in self.dropped]
         others = [path for name, path in left.items() if name not in names.values()]
         for path in others:  # of a camera at another place: it can be each camera of this model
             for camera in self.every:
                 if camera.usb_id == _usb_id(path) and camera.label not in back:
                     not_back.setdefault(camera.label, []).append(path.name)
-        self.files.record(part=self.part, kind="restored", cameras=back, dropped=dropped, not_back=not_back, why=self.why, others=len(others))
+        self.files.record(part=self.part, kind="restored", cameras=back, dropped=self.dropped, not_back=not_back, why=self.why, others=len(others))
