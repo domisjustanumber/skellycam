@@ -95,7 +95,7 @@ from skellycam.tests.capture.hub_run import (
 from skellycam.tests.capture.machine_profile import FULL, HD, cameras_of_this_machine
 from skellycam.tests.capture.night_run import (
     GB, KEEP_GB, MB, MEMORY_LIMIT_MB, NightRun, Step, StepEnds, entries_of, memory_change, out_of_the_night)
-from skellycam.tests.capture.run_platform import CLOCK_ROW, LINUX_MEASURES, MODULES, PAIR, REFUSED, RESTARTED, Refused, RowFile, here
+from skellycam.tests.capture.run_platform import CLOCK_ROW, LINUX_MEASURES, MODULES, PAIR, REFUSED, RESTARTED, Refused, RowFile, here, safe_output
 from skellycam.tests.take_recorder import sidecar_check
 
 TEST = "T-UNX-221"
@@ -1096,6 +1096,7 @@ class FastRun(NightRun):
             raise EndedByPerson("a person ended the step in the checks of its files") from None
         except Exception as error:  # noqa: BLE001 - see above
             self.problems.append(self.files.named(f"the checks failed, so the recording stays: {type(error).__name__}: {error}"))
+            self.files.record(part=self.part, kind="stays", folder=self.folder.name, reason=self.problems[-1])
         finally:
             self.take = None
 
@@ -1148,6 +1149,7 @@ class FastRun(NightRun):
         unexpected = [text for text in self.problems[before:] if not any(known in text for known in RESULTS)]
         if unexpected:
             self.files.log(f"the recording {self.folder.name} stays, because of: {'; '.join(unexpected)}")
+            self.files.record(part=self.part, kind="stays", folder=self.folder.name, reason="; ".join(unexpected))
         else:
             self._copy_and_delete()
 
@@ -1430,11 +1432,16 @@ def markdown(results: Path) -> str:
     return "\n".join(out)
 
 
-if __name__ == "__main__":
-    results_, *call = sys.argv[1:]
+def main(arguments: list[str]) -> None:
+    safe_output()
+    results, *call = arguments
     if call[:1] == ["compare"]:
-        print(compare(Path(results_), Path(call[1]), call[2]))
+        print(compare(Path(results), Path(call[1]), call[2]))
     else:
         if call:
-            {"judge": judge, "delete": delete}[call[0]](Path(results_), call[1])
-        print(markdown(Path(results_)))
+            {"judge": judge, "delete": delete}[call[0]](Path(results), call[1])
+        print(markdown(Path(results)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

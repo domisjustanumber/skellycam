@@ -2,8 +2,10 @@
 stand in for the step processes, so the start, the stop file, the time limit and the end by force are real, on each system."""
 
 import contextlib
+import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -19,7 +21,7 @@ import pytest
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.restore_store import default_folder
 from skellycam.core.camera.capture.source import CaptureFailure
-from skellycam.tests.capture import fast_run, fast_session, hub_run, restore_run, run_linux, run_platform
+from skellycam.tests.capture import fast_run, fast_session, hub_run, late_images, night_run, restore_run, run_linux, run_platform
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory, VirtualClock
 from skellycam.tests.capture.fast_session import (
     FOUND, PROFILE, SESSION, STOP, Session, end_by_force, finished, gone, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one)
@@ -45,6 +47,13 @@ if how in ("for ever", "crashes"):  # with a child of its own, as the camera pro
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     (folder / "processes.json").write_text(json.dumps([os.getpid(), child.pid]))
 line("cameras")
+if how in ("not read", "stays", "cut"):
+    (folder / (part + "-1")).mkdir()
+    line("recording", folder=part + "-1")
+    if how != "cut":
+        line("take", folder=part + "-1", player=dict(error="TimeoutExpired" if how == "not read" else None))
+        line("stays", folder=part + "-1", reason="the reason of " + part)
+    how = "good"
 print("the output of", part, flush=True)
 if how == "crashes":  # no end line, and nothing ends its child
     os._exit(9)
@@ -133,6 +142,42 @@ def test_t_unx_245_the_stop_file_ends_the_step_and_the_session(session, tmp_path
     assert not session().run(["F1"]), "it starts no step while the file is there"
     (tmp_path / STOP).unlink()
     assert session().run(["F5", "F1"]) and finished(tmp_path / "results.jsonl", "F5"), "a step that a person ended runs again"
+
+
+@pytest.mark.parametrize("errors, tries, goes_on", [([None], 1, True), (["x", None], 2, True), (["x", "OSError"], 2, False)])
+def test_t_unx_245_a_recording_that_the_reader_does_not_read(monkeypatch, session, tmp_path, errors, tries, goes_on):
+    """One error can be an accident. When Node.js does not work any more, each later recording would stay on the disk too."""
+    asked = []
+    monkeypatch.setattr(night_run, "player_reads", lambda folder, limit_s: asked.append(list(folder.iterdir())) or dict(error=errors[len(asked) - 1]))
+    made = session(dict(T5B="not read"), reader_s=0.01)
+    assert made.run(["T1", "T5", "F1"]) is goes_on, made.said
+    assert asked == [[]] * tries and ("F1" in parts_that_ran(tmp_path)) is goes_on, "it tries an empty folder"
+    assert "the recording T5B-1 stays: the reason of T5B" in made.said
+    if not goes_on:
+        assert "the session ends in T5: Node.js does not read a recording any more (OSError)" in made.said[-1]
+
+
+def test_t_unx_245_the_log_names_each_recording_that_stays(monkeypatch, session, tmp_path):
+    monkeypatch.setattr(night_run, "player_reads", lambda folder, limit_s: pytest.fail("the reader had no error"))
+    made = session(dict(T1="stays", T2="cut"))
+    assert made.run(["T1", "T2", "T3"]), made.said
+    assert [text for text in made.said if "the recording" in text] == [
+        "the recording T1-1 stays: the reason of T1", "the recording T2-1 stays: its step ended before its checks"]
+
+
+@pytest.mark.parametrize("name", ["cv2", "numpy"])
+def test_t_unx_246_a_package_that_does_not_load(name):
+    """On Windows, OpenCV can need the Visual C++ runtime. The command must tell it, and not end with a traceback."""
+    code = f"import runpy, sys\nsys.modules[{name!r}] = None\nrunpy.run_module('skellycam.tests.capture.fast_session', run_name='__main__')"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 2 and "Visual C++" in done.stdout and name in done.stdout and "Traceback" not in done.stderr, done
+
+
+@pytest.mark.parametrize("output", ["print('no json')", "print('[1]')", "import os; os.write(1, bytes([255, 254]))"])
+def test_t_unx_246_an_output_of_node_that_is_no_json(monkeypatch, tmp_path, output):
+    real = subprocess.run
+    monkeypatch.setattr(night_run.subprocess, "run", lambda call, **options: real([sys.executable, "-c", output], **options))
+    assert "Node.js gave" in night_run.player_reads(tmp_path)["error"]
 
 
 def test_t_unx_245_the_time_limit(session, tmp_path):
@@ -271,8 +316,14 @@ def test_t_unx_245_the_tree(tmp_path):
         with pytest.raises(Refused, match="not at the commit"):
             refuse_wrong_tree(commit, tmp_path)
     (tmp_path / "b").write_text("1")
-    with pytest.raises(Refused, match="is not clean"):
+    with pytest.raises(Refused, match=r"is not clean: \?\? b"):
         refuse_wrong_tree(head, tmp_path)
+
+
+def test_t_unx_245_no_git(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(Refused, match="git does not start.*install Git"):
+        refuse_wrong_tree("abcdef0", tmp_path)
 
 
 # ----- T-UNX-246: P0, the profile and one step process -----
@@ -288,6 +339,57 @@ def calm(monkeypatch, has_a_part, tmp_path):
     for module in {run_linux, run_platform.here()}:
         monkeypatch.setattr(module, "file_system", lambda place, mounts=None: "a disk")
         monkeypatch.setattr(module, "on_ac_power", lambda: True)
+    monkeypatch.setattr(fast_session, "missing_tools", lambda: [])
+
+
+@pytest.mark.parametrize("read, text", [
+    (dict(error="FileNotFoundError"), "Node.js does not read a recording (FileNotFoundError): install Node.js 26.13.1"),
+    (dict(state="complete", frameCount=0), None)])
+def test_t_unx_246_p0_tries_each_tool(monkeypatch, has_a_part, tmp_path, read, text):
+    monkeypatch.setattr(night_run, "player_reads", lambda folder, limit_s: read)
+    monkeypatch.setattr(run_platform.here(), "system_lines", lambda since_s: [])
+    found = fast_session.missing_tools()
+    assert len(found) == (text is not None) and all(text in one for one in found), found
+    monkeypatch.setattr(fast_run, "DECODE", "raise SystemExit(3)")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    found = [one for one in fast_session.missing_tools() if "Node.js" not in one]
+    assert len(found) == 2 and all(part in one for part, one in zip(("the decoder", "install Git"), found)), found
+    monkeypatch.setattr(run_platform.here(), "STEP_MODULE", "skellycam.no_such_module")
+    module, = fast_session.missing_tools()
+    assert "skellycam.no_such_module" in module and "uv sync --frozen" in module, module
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_t_unx_246_the_reader_reads_an_empty_folder(tmp_path):
+    read = night_run.player_reads(tmp_path)
+    assert (read.get("error"), read["frameCount"], read["cameras"]) == (None, 0, []), read
+
+
+def test_t_unx_246_a_missing_tool_refuses_the_start(monkeypatch, on_windows, calm, tmp_path, capsys):  # noqa: F811
+    monkeypatch.setattr(fast_session, "missing_tools", lambda: ["install Node.js"])
+    assert "install Node.js" in p0(on_windows, tmp_path, None) and "The tools of the steps work" not in capsys.readouterr().out
+    monkeypatch.setattr(fast_session, "missing_tools", lambda: [])
+    assert "install Node.js" not in p0(on_windows, tmp_path, None) and "The tools of the steps work" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("program", ["p0", "the summary", "the late images"])
+def test_t_unx_246_a_camera_name_through_a_pipe(monkeypatch, on_windows, calm, tmp_path, program):  # noqa: F811
+    """Python writes to a pipe on Windows in the code page, for example cp1252, which does not have each letter of a camera name."""
+    name = "\u30ab\u30e1\u30e9"
+    monkeypatch.setattr(run_platform.here(), "real_system", lambda: on_windows)
+    if sys.platform != "win32":
+        monkeypatch.setattr(run_platform.here(), "lock", run_linux.lock)
+    monkeypatch.setattr(fast_session, "places_here", lambda folder: places_here(folder, "win32"))
+    monkeypatch.setattr(run_platform.here(), "product_text", lambda camera: name)
+    monkeypatch.setattr(fast_run, "markdown", lambda results: name)
+    monkeypatch.setattr(late_images, "table", lambda results: name)
+    pipe = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", write_through=True)
+    monkeypatch.setattr(sys, "stdout", pipe)
+    if program == "p0":
+        assert main([str(tmp_path / "results"), "p0"]) == 2
+    else:
+        (fast_run if program == "the summary" else late_images).main(["r.jsonl"])
+    assert "\\u30ab\\u30e1\\u30e9" in pipe.buffer.getvalue().decode("cp1252")
 
 
 def test_t_unx_246_p0_on_windows_and_the_profile(monkeypatch, on_windows, calm, tmp_path, capsys):  # noqa: F811
@@ -598,7 +700,7 @@ def test_t_unx_253_the_length_of_each_long_run(monkeypatch, tmp_path, free_gb, t
 
 @ON_LINUX
 def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp_path, capsys):
-    ran, asked, after, known = [], [], [600], [True]
+    ran, asked, after, known = [], [], [300], [True]
     monkeypatch.setattr(run_linux, "real_system", FastHub)
     monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
     monkeypatch.setattr(run_linux, "zones_near_a_trip", lambda: [])
@@ -610,12 +712,12 @@ def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp
     lit, dark = tmp_path / "lit", tmp_path / "dark"
     assert main([str(lit), "T1", "--commit", "abcdef0"]) == 0 and main([str(dark), "--dark", "--commit", "abcdef0"]) == 0, capsys.readouterr().out
     assert asked == [True, False] and ran == [["T1"], ["T2", "T5", "T4", "F2", "F5", "F4"]]
-    assert "The screen may go off: after 10 min with no input" in capsys.readouterr().out
+    assert "The screen may go off: after 5 min with no input" in capsys.readouterr().out
     assert [entries_of(folder / "results.jsonl")[0]["mode"] for folder in (lit, dark)] == ["usual", "dark"]
     assert ", dark, the screen may go off" in fast_run.markdown(dark / "results.jsonl")
     assert main([str(lit), "--dark", "--commit", "abcdef0"]) == 2 and "the mode usual, not dark" in capsys.readouterr().out
-    after[0] = 1200
-    assert main([str(dark), "p0", "--dark"]) == 2 and "off only after 20 min" in capsys.readouterr().out
+    after[0] = 600
+    assert main([str(dark), "p0", "--dark"]) == 2 and "off only after 10 min" in capsys.readouterr().out
     after[0] = None  # Linux reads no setting. On Windows, it is a reason
     assert main([str(dark), "p0", "--dark"]) == 0 and "at a time that is not known" in capsys.readouterr().out
     monkeypatch.setattr(run_linux, "TELLS_SCREEN_TIME", True)
@@ -624,7 +726,7 @@ def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp
     after[0] = 0
     assert main([str(dark), "p0", "--dark"]) == 2 and "never turns the screen off" in capsys.readouterr().out
     assert main([str(lit), "p0"]) == 0, "the setting has no effect on the usual session"
-    after[0], known[0] = 600, None
+    after[0], known[0] = 300, None
     assert main([str(dark), "p0", "--dark"]) == 2 and "does not tell if the screen is on" in capsys.readouterr().out
     assert len(ran) == 2, "a refused start runs nothing"
 

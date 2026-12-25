@@ -342,18 +342,22 @@ console.log(JSON.stringify({...take, frameCount, cameras: cameras.map(c => Objec
 """
 
 
-def player_reads(folder: Path) -> dict:
+def player_reads(folder: Path, limit_s: float = 300) -> dict:
     """What the reader of the player gives for a take folder, or `{"error": text}`."""
     player = Path(__file__).resolve().parents[3] / "skellycam-ui" / "packages" / "player"
     paths = [(player / name).as_uri() for name in ("tests/fixtures/node-take-files.ts", "reader/take.ts")]
     try:
         done = subprocess.run(["node", "--experimental-strip-types", "--input-type=module", "-e", PLAYER, str(folder), *paths],
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit_s)
     except (OSError, subprocess.TimeoutExpired) as error:
         return dict(error=type(error).__name__)
     if done.returncode:
         return dict(error=next((line for line in done.stderr.splitlines() if "Error" in line), "node failed")[:300])
-    return json.loads(done.stdout)
+    try:
+        read = json.loads(done.stdout)
+    except ValueError:
+        read = None
+    return read if isinstance(read, dict) else dict(error=f"Node.js gave an output that is no answer: {done.stdout[:100]!r}")
 
 
 def player_problems(read: dict, rows: int, missing: list[int]) -> list[str]:

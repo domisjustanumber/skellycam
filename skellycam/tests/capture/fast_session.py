@@ -10,7 +10,8 @@ Each start does this:
 1. It checks that the worktree is clean and at the commit `--commit`, and that no other session and no step of a dead session runs on this
    computer. It also checks that `<folder>` has no results of another system, machine, commit or camera profile.
 2. P0: it lists the cameras with their places and speeds, the disk, the power, the heat stop, and the length of each long run whose trial is
-   in the folder. P0 opens no camera.
+   in the folder. It tries each tool that a step uses (`missing_tools`), for example Node.js, and refuses the start when one does not work. P0
+   opens no camera.
 3. It sets the controls back that a dead run left changed (`restore_run.py`), and a line in the log tells it. No step runs before that.
 4. It runs each step that is not finished in `<folder>`. So a second start goes on after the last finished step. For a new run of a
    finished step, use a new folder. The computer does not sleep in this time.
@@ -22,7 +23,7 @@ Each start does this:
 
 **`--dark`** is for a run with the screen off: images came late on this laptop under Linux while its screen was off. The suite then keeps the
 computer awake and does not keep the screen on. It changes no setting: the screen goes off by the setting of the user, after some minutes with no
-mouse and no keyboard. With no step, the steps are `DARK_STEPS`. The session does not start when that setting is "never" or over 15 minutes, when
+mouse and no keyboard. With no step, the steps are `DARK_STEPS`. The session does not start when that setting is "never" or over 5 minutes, when
 Windows does not tell the setting, or when the system does not tell if the screen is on. It needs a folder of its own. The results tell for each
 recording if the screen was on. With no `--dark`, Windows
 keeps the screen on. The Linux part has never promised that.
@@ -45,12 +46,17 @@ hangs, the text of the refused start names its process, and a person decides.
 A step that is refused for another reason does not end the session. The output of a step is in `<folder>/<step>-<time>.out`; while the step
 runs, it is in `memory_folder()`, so on Linux it makes no write to the disk.
 
+**A recording that stays.** A recording with an unexpected fault is not deleted, and `session.log` names it and the reason. After an error of the
+reader of the player, the session tries the reader on an empty folder, two times. When it does not work, the session ends: else the recordings
+of a night fill the disk, and the later long runs do not start.
+
 The exit code: 0 when each step ran and ended, 1 when the session ended early or a step did not do its work, 2 when it did not start.
 """
 
 import _thread
 import argparse
 import contextlib
+import importlib
 import json
 import os
 import re
@@ -64,14 +70,24 @@ import time
 import traceback
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
-import psutil
+try:
+    import cv2
+    import numpy
+    import psutil
+except ImportError as error:  # the files of the suite below import them too
+    if __name__ != "__main__":
+        raise
+    print(f"The session does not start, and it opened no camera: {error}. Run `uv sync --frozen`. When it still comes on Windows, install the Microsoft "
+          "Visual C++ Redistributable (x64)")
+    sys.exit(2)
 
 from skellycam.tests.capture.machine_profile import FULL, HD, LAPTOP, LAPTOP_LINUX, SETTING, hash_of, read_profile
 from skellycam.tests.capture import restore_run
 from skellycam.tests.capture.restore_run import PART as RESTORE
 from skellycam.tests.capture.restore_run import RestoreRun, cameras_not_back, files_left
-from skellycam.tests.capture.run_platform import EXCLUDED, MODELS, Refused, here
+from skellycam.tests.capture.run_platform import EXCLUDED, MODELS, Refused, here, safe_output
 
 # `fast_run` reads the profile at its import. So each function here imports it, after `main` set the profile
 ROOT = Path(__file__).parents[3]
@@ -83,25 +99,37 @@ RUN_KEYS = ("system", "machine", "commit", "profile", "mode")
 DARK_STEPS = ("T2", "T5", "T4", "F2", "F5", "F4")  # the trials first: the screen can go off in them
 LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C: 8 or 9 parts of 12 minutes, and the checks of at most 9 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
-DARK_AFTER_S = 900  # the screen must be off before the first long run of a dark session
+# what a step imports only when it runs, with `STEP_MODULE` of the part of the system
+STEP_MODULES = ("av", "cv2", "pytest", "fastapi.testclient", "skellycam.api.http.cameras.camera_router", "skellycam.core.camera.camera_worker",
+                "skellycam.core.take_recorder", "skellycam.tests.capture.corrupt_cause_run")
+NODE = "26.13.1"  # of the CI (.github/workflows/player.yml)
+# F2 must be dark from its first image. In the lit run on Linux that image came 432 s after the start of T2, and about 75 s later when T4 needs a second
+# trial. The time counts from the last input of the user, who waits for the line "start T2". So 10 min are too long; Windows offers 5 min
+DARK_AFTER_S = 300
+READER_S = 30.0  # between two tries of the reader of the player
 ALONE_S = 30.0  # the time that a process gets to close its camera and end after its step ended
 LAST_LINE = {"T": "trial", "F": "long run", "C": "cause run"}  # the line of a step that did its work
 
 
 # ----- what is there: no camera is opened -----
 
+def git(root: Path, *arguments: str) -> str:
+    try:
+        done = subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, errors="replace")
+    except OSError as error:
+        raise Refused(f"git does not start ({type(error).__name__}): install Git, and open a new console") from None
+    if done.returncode:
+        raise Refused(f"git {arguments[0]} failed: {done.stderr.strip()[:200]}")
+    return done.stdout.strip()
+
+
 def refuse_wrong_tree(commit: str, root: Path = ROOT) -> str:
     """The whole commit."""
-    def git(*arguments) -> str:
-        done = subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True)
-        if done.returncode:
-            raise Refused(f"git {arguments[0]} failed: {done.stderr.strip()[:200]}")
-        return done.stdout.strip()
-    head = git("rev-parse", "HEAD")
+    head = git(root, "rev-parse", "HEAD")
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit) or not head.startswith(commit):
         raise Refused(f"the worktree is at {head}, not at the commit {commit!r}")
-    if git("status", "--porcelain"):
-        raise Refused("the worktree is not clean")
+    if changed := git(root, "status", "--porcelain"):
+        raise Refused(f"the worktree is not clean: {', '.join(changed.splitlines()[:3])}")
     return head
 
 
@@ -172,6 +200,48 @@ def plug_text(system) -> list[str]:
     return lines or ["  no camera"]
 
 
+def reader_error() -> str | None:
+    """The error of the reader of the player on an empty folder. It loads all its code, and finds no recording."""
+    from skellycam.tests.capture import night_run
+
+    with tempfile.TemporaryDirectory() as empty:
+        return night_run.player_reads(Path(empty), limit_s=60).get("error")
+
+
+def missing_tools() -> list[str]:
+    """Try what a step starts or imports only when it runs, on something small. Gives what does not work, and what to install. It must show
+    while the user is there: with no Node.js, for example, no recording of a night is reliable, and each one stays on the disk."""
+    wrong = []
+    for name in (*STEP_MODULES, here().STEP_MODULE):
+        try:
+            importlib.import_module(name)
+        except Exception as error:  # noqa: BLE001 - each error is a reason
+            wrong.append(f"{name} cannot be imported ({type(error).__name__}: {error}): run `uv sync --frozen`. On Windows, a package can also need the "
+                         "Microsoft Visual C++ Redistributable (x64)")
+    if wrong:
+        return wrong  # the rest needs these packages
+    from skellycam.tests.capture import fast_run
+
+    if error := reader_error():
+        wrong.append(f"Node.js does not read a recording ({error}): install Node.js {NODE}, and open a new console")
+    with tempfile.TemporaryDirectory() as place:
+        image = cv2.imencode(".jpg", numpy.random.default_rng(1).integers(0, 255, (240, 320, 3), numpy.uint8))[1].tobytes()
+        middle, video = len(image) // 2, Path(place) / "image"
+        video.write_bytes(image[:middle] + image[middle + 500:])  # damaged, so libjpeg gives a warning
+        try:
+            if not fast_run.decode_warnings(video, [(0, SimpleNamespace(byte_offset=0, byte_size=len(image) - 500))]):
+                print("The decoder gives no warning for a damaged image here, so 0 decode warnings in a result say nothing.")
+        except (OSError, subprocess.SubprocessError) as error:
+            wrong.append(f"the decoder does not run: {error}")
+    try:
+        git(ROOT, "rev-parse", "HEAD")
+    except Refused as reason:
+        wrong.append(str(reason))
+    if isinstance(lines := here().system_lines(time.time()), str):
+        print(f"The log of the system cannot be read, so the results do not have its lines: {lines}")
+    return wrong
+
+
 def lengths(folder: Path) -> list[str]:
     """How long each long run with a good trial in `folder` is with the free space of now."""
     from skellycam.tests.capture import fast_run
@@ -204,6 +274,9 @@ def p0(system, folder: Path, places, dark: bool = False) -> list[str]:
     if part.NOT_MEASURED:
         print(f"This system does not measure: {', '.join(part.NOT_MEASURED.values())}. It also does not tell which program uses a "
               "camera: close each other program that can use one.")
+    wrong += (tools := missing_tools())
+    if not tools:
+        print("The tools of the steps work: Node.js, git, the decoder and each package.")
     if long := lengths(folder):
         print("\n".join(["The long runs with the free space of now:", *(f"  {text}" for text in long)]))
     if power is False:
@@ -361,10 +434,10 @@ def end_what_is_alone(wait_s: float, limit_s: float = 30.0) -> tuple[list[str], 
 
 class Session:
     def __init__(self, folder: Path, say, *, command=command_of, limits=None, end_s: float = END_S, cool_s: float = COOL_S, tick_s: float = 1.0,
-                 store: Path | None = None):
+                 store: Path | None = None, reader_s: float = READER_S):
         self.folder, self.results, self.stop = folder, folder / "results.jsonl", folder / STOP
         self.say, self.command, self.limits = say, command, limits or LIMIT_S
-        self.end_s, self.cool_s, self.tick_s = end_s, cool_s, tick_s
+        self.end_s, self.cool_s, self.tick_s, self.reader_s = end_s, cool_s, tick_s, reader_s
         self.store = store or restore_run.machine_store()
         self.not_done = []  # the steps that were refused, or that ended with an error
 
@@ -432,7 +505,11 @@ class Session:
 
     def _step(self, step: str) -> str | None:
         """Why the session ends in this step, or None."""
+        from skellycam.tests.capture.fast_run import both_files
+        from skellycam.tests.capture.night_run import entries_of
+
         limit_s, clock, children, outs = self.limits[step[0]], time.strftime("%H%M%S"), {}, {}
+        lines = {path: len(entries_of(path)) for path in both_files(self.results)}
         self.say(f"start {step}, limit {limit_s:g} s, heat {here().package_temperature()} C")
         began, why, forced, alone, left = time.monotonic(), None, [], [], []
         try:
@@ -473,12 +550,31 @@ class Session:
         self.say(f"end {step} after {time.monotonic() - began:.0f} s: {codes}")
         if any(child.returncode not in (0, 1) for child in children.values()):
             self.not_done.append(step)
+        new = [entry for path, count in lines.items() for entry in entries_of(path)[count:]]
+        reasons = {entry["folder"]: entry["reason"] for entry in new if entry.get("kind") == "stays"}
+        for entry in new:
+            if entry.get("kind") == "recording" and (self.folder / entry["folder"]).exists():
+                self.say(f"the recording {entry['folder']} stays: {reasons.get(entry['folder'], 'its step ended before its checks')}")
         still = f" These still run: {', '.join(left)}." if left else ""
         if forced:
             return f"{' and '.join(forced)} did not end, so it was ended by force with all its processes.{still} Look at the cameras before the next start"
         if alone:
             return f"{step} ended, but {', '.join(alone)} that it started did not, so it was ended by force.{still} Look at the cameras before the next start"
+        if why is None and any((entry.get("player") or {}).get("error") for entry in new if entry.get("kind") == "take"):
+            return self._node_fails()
         return why
+
+    def _node_fails(self) -> str | None:
+        """Why the session ends after an error of the reader of the player, or None: one error, or one recording that it cannot read, ends no night."""
+        try:
+            for number in range(2):
+                time.sleep(self.reader_s if number else 0)
+                if (error := reader_error()) is None:
+                    self.say("the reader of the player failed one time, and it works now: the session goes on")
+                    return None
+        except KeyboardInterrupt:
+            return "Ctrl-C"
+        return f"Node.js does not read a recording any more ({error}), so each later recording would stay on the disk and fill it"
 
 
 # ----- one part, in its own process -----
@@ -581,6 +677,7 @@ def main(arguments=None) -> int:
     parser.add_argument("--dark", action="store_true", help="the screen may go off by the setting of the user")
     parser.add_argument("--part", help=argparse.SUPPRESS)  # this program starts itself with it
     asked = parser.parse_args(arguments)
+    safe_output()
     folder = asked.folder.resolve()
     if asked.part:
         return run_one(folder, asked.part)

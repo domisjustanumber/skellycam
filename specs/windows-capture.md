@@ -3717,7 +3717,11 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
    - Each start writes a line `session` with the system, the name of the machine, the commit, the hash of the camera
      profile and the mode (`usual` or `dark`, item 16). The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
      folder with older results and no such line stays readable, but no step can run in it.
-   - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera.
+   - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera. It also tries each tool that a
+     step uses: Node.js with the reader of the player, git, the decoder in a child process and each package. The session does not
+     start when one of them does not work, and the text names what to install.
+   - A recording with an unexpected fault stays on the disk. `session.log` names it and the reason. After an error of the reader
+     of the player, the session tries the reader on an empty folder, two times. It ends when the reader does not work.
    - It runs the steps one after the other, each with a time limit and with a pause of 60 s after it. The computer does not
      sleep in this time.
    - Ctrl-C or a file `STOP` in the results folder closes the cameras and sets the controls back. A step does the same when
@@ -3775,7 +3779,8 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
       with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` and without `ES_DISPLAY_REQUIRED`. On Linux it holds only the lock `sleep` of
       `systemd-inhibit`.
     - The suite changes no power plan and no time of the screen. The screen goes off by the setting of the user. P0 reads
-      this setting on Windows. The session does not start when the setting is "never", not known, or over 15 minutes.
+      this setting on Windows. The session does not start when the setting is "never", not known, or over 5 minutes. With
+      10 minutes, the first image of F2 can still have the screen on: in the lit run on Linux it came 7 min 12 s after the start.
     - With no step, the steps are T2, T5, T4, F2, F5 and F4. The session needs a folder of its own.
     - Each recording of each session has the state of the screen: on, off, changed with its times, or not known. On Windows
       the state is the notification
@@ -3799,7 +3804,7 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 2. Before the first open of a camera, look at the camera permission of Windows: Settings, "Privacy & security", "Camera". "Camera
    access" and "Let desktop apps access your camera" must be on [NV]. Close each other program that can hold a camera, for
    example a browser, a video call, OBS or the Windows app Camera. Windows does not tell the suite which program uses a camera.
-3. Run `p0`. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
+3. Install Git, uv and Node.js 26.13.1. Run `p0`: it names a tool that does not work. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
    Camera`), and that each OV9281 has its own port. Check that the text calls the Razer Kiyo Pro a camera that the suite
    never opens. Then confirm the profile.
 4. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
@@ -3820,6 +3825,8 @@ Not verified:
 
 - [NV] The shared files import on Windows. T-UNX-226 blocks the modules, but it ran only on Linux.
 - [NV] The warnings of libjpeg reach the pipe of the child process on Windows, where the OpenCV wheel has its own C runtime.
+  P0 decodes a damaged image, and tells when no warning comes.
+- [NV] If OpenCV or PyAV needs the Visual C++ Redistributable on a computer that never had it.
 - [NV] The estimate of the lost images with the stamps of Media Foundation.
 - [NV] The HRESULT of a camera that gets no bandwidth, and if it is `0xC00D3704`.
 - [NV] A step goes on and closes its cameras when the console of its session closes. A program that ends all processes of a
@@ -3840,7 +3847,15 @@ Not verified:
   down without Windows shows in neither one.
 - [NV] The events that Windows writes for a USB fault.
 - [NV] The share of the corrupt images that the JPEG marks and libjpeg find on another computer or with another kind of
-  damage. Item 14 has only 54 images of one night.
+  damage. Item 14 has only 113 images of one night.
+
+Weak points:
+
+- `late_images.py` leaves a camera out of the whole recording when 31 or more of its images in a row came late. The table names the
+  camera, the time and this reason. Such a long hold is itself an effect: do not read "not known" as "no late images".
+- P0 gives the lengths of the long runs from the free space only. A slow disk or a missing heat stop can still refuse the run.
+- Only an error of the reader of the player can end the session because of the disk. A recording that stays for another unexpected
+  fault takes free space from the later steps.
 
 ## 17. Measurements, open points, weak points
 

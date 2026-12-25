@@ -83,6 +83,12 @@ def here() -> ModuleType:
     return importlib.import_module(f"{__package__}.{MODULES[sys.platform]}")
 
 
+def safe_output() -> None:
+    """Windows writes to a pipe or a file in its code page. A letter of a camera name that the code page does not have must not end the program."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
+
 # ----- the clock data: each system writes the same rows -----
 
 CLOCK_ROW = struct.Struct("<IqqqqqB")  # sequence, arrival, driver time, PTS, clock value of the SCR, its time in ns, bits. -1: none

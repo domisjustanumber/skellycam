@@ -9,6 +9,7 @@ import json
 import platform
 import random
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import replace
@@ -245,8 +246,11 @@ def test_t_unx_254_a_lost_image_makes_no_late_image(lost, seen, jitter_ms):
 
 
 def test_t_unx_254_what_is_not_certain_is_left_out():
-    assert late_images.late_of(clock_of(extra_ms=4.0, extra_from=3000)) is None, "half a period is no lost image"
-    assert late_images.late_of(clock_of(count=40)) is None and late_images.late_of([]) is None and late_images.late_of(clock_of(extra_ms=-8.34, extra_from=3000)) is None
+    for rows, text in ((clock_of(extra_ms=4.0, extra_from=3000), "no whole number"), (clock_of(count=40), "only 40 images"), ([], "only 0 images"),
+                       (clock_of(extra_ms=-8.34, extra_from=3000), "earlier than"),
+                       (clock_of(late=dict.fromkeys(range(3000, 3040), 10.0)), "images came late for about 0.3 s in a row, from about 25 s")):
+        one = late_images.late_of(rows)
+        assert isinstance(one, str) and text in one, one
     found = late_images.late_of(clock_of(late={2000: 9.0}, lost=(4000,), stamps=False))
     assert found["stamp"] is None and len(found["arrival"]) == 1, "with no stamps the arrivals tell it"
 
@@ -317,6 +321,12 @@ def test_t_unx_253_the_screen_goes_off_in_a_recording(monkeypatch, tmp_path):
     text = late_images.table(tmp_path / "r.jsonl")
     assert re.findall(r"^\| (\S+) \| (\w+) \|", text, re.MULTILINE)[1:] == [(fast["folder"], "on"), (fast["folder"], "off")], text
     assert "is not certain: " in text, text
+    # a recording with an unexpected fault stays, and nobody copies its rows to `kept`
+    shutil.move(tmp_path / "kept" / fast["folder"] / "take", tmp_path / fast["folder"] / "take")
+    assert late_images.table(tmp_path / "r.jsonl") == text
+    shutil.rmtree(tmp_path / fast["folder"])
+    text = late_images.table(tmp_path / "r.jsonl")
+    assert f"| {fast['folder']} | not read: " in text and "Left out" in text, text
     log = paths_of_step(tmp_path / "r.jsonl", "T1")[0].read_text()
     assert "GB free, screen on; " in log and "GB free, screen off; " in log, log
 

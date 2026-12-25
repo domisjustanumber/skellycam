@@ -22,6 +22,7 @@ from skellycam.tests.capture.camera_guard import guard, port_and_id  # noqa: F40
 from skellycam.tests.capture.run_platform import FLAGGED, LINUX_MEASURES, PAIR, REFUSED, RESTARTED, ClockRows, Refused
 
 NOT_MEASURED: dict[str, str] = {}
+STEP_MODULE = "skellycam.core.camera.capture.v4l2.source"  # P0 tries to import it
 MEASURES = LINUX_MEASURES
 KERNEL_LINE = re.compile(r"not enough (bandwidth|host controller resources)", re.IGNORECASE)
 NEAR_A_TRIP_C = 5.0  # another thermal zone this near its critical trip is hot too: there the computer turns itself off

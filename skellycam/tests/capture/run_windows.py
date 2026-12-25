@@ -34,6 +34,7 @@ from skellycam.core.device_detection import usb_tree
 from skellycam.core.device_detection.usb_connection import usb_link, usb_product_text
 from skellycam.tests.capture.run_platform import EXCLUDED, FLAGGED, ClockRows, Refused
 
+STEP_MODULE = "skellycam.core.camera.capture.media_foundation.source"  # P0 tries to import it
 NOT_MEASURED = {"sequence_lost": "the images that the driver lost", "error_flag_frames": "the mark of the driver on a corrupt image, so most corrupt images are not seen",
                 "usb_alt": "the USB reservation after the close", "ts_kind": "the kind of the time of an image",
                 "heat": "the temperature of the processor"}
