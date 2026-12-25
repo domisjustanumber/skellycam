@@ -35,6 +35,7 @@ from skellycam.tests.capture.test_v4l2_fast import (
     PORTS, FastFactory, FastHub, checked, cool, dry_fast, folders, pytestmark, trial, write)  # noqa: F401 - a fixture and the mark
 from skellycam.tests.capture.test_v4l2_hub import kinds, own_children  # noqa: F401 - a fixture
 from skellycam.tests.capture.test_v4l2_hub_corrupt import read, some
+from skellycam.tests.take_recorder import sidecar_check
 
 MS = 1_000_000
 
@@ -193,6 +194,9 @@ def dry_freer(name, seconds, **limits):
     return MemoryFreer(name, seconds, **{**dict(least=0, head=256 << 10, tail=512 << 10), **limits})
 
 
+OWN = f"skellycam-test-{os.getpid()}"  # another worker of pytest-xdist runs such tests at the same time
+
+
 def in_memory(name="skellycam-C6-"):
     return sorted(path.name for path in Path("/dev/shm").glob(f"{name}*"))
 
@@ -233,6 +237,8 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
         assert isinstance(run, CauseRun)
         real = run.app.record_start
         run.app.record_start = lambda folder: started.append((run.number, folder.name)) or real(folder)
+        stop = run.app.record_stop  # late, as on a slow machine: the recording then has rows of after the time of the part
+        run.app.record_stop = lambda: time.sleep(0.3) or stop()
     for name in ("C4-1-20260101T000000", "of-a-person"):  # also one with the name of an earlier run
         (tmp_path / name).mkdir()
         (tmp_path / name / "keep.mkv").write_bytes(b"x")
@@ -251,6 +257,8 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
         assert len(list(place.glob("clock-*.bin"))) == 4 and len(list(place.rglob("*.csv"))) == (4 if one["arm"] == "A" else 0), one
         images = [path for path in place.rglob("*") if path.suffix in (".mkv", ".jpg")]
         assert images and {path.parent for path in images} == {place / "flagged"}, "another image of a camera stays"
+        recorded = [{row.arrival_ns + int(csv.header["take_start_host_ns"]): row.missing for row in csv.rows}
+                    for csv in map(sidecar_check.read, place.rglob("*.csv"))]
         for label, facts in one["cameras"].items():
             rows = [row for path in place.glob(f"clock-*-{label}.bin") for row in read_clock(path)]
             own = [flag for flag in one["flags"] if flag[0] == label]
@@ -261,9 +269,14 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
             assert copies == set(sorted(at for _, at in of_all)[:corrupt_cause_run.MOST_COPIES]), "not each flagged buffer has its bytes"
             assert facts["buffers"] >= 90 and facts["lost"] == 0, facts
             if one["arm"] == "A":
-                end = one["begin_ns"] + one["seconds"] * 1e9 - 50 * MS  # `seconds` is rounded. The recorder runs on for a moment after the part
-                after = sum(end <= at < end + 500 * MS and [label, number, at] not in own for number, at in of_all)
-                assert takes[one["folder"]][label]["corrupt"] <= facts["flagged"] + after, (facts, takes)
+                its, = [csv for csv in recorded if csv.keys() <= {row[1] for row in rows}]  # each row is a buffer of this camera
+                black = {at for at, missing in its.items() if missing}
+                assert black == {at for _, at in of_all} & its.keys(), "a flagged buffer is not a black frame, or a black frame has no flag"
+                assert takes[one["folder"]][label]["corrupt"] == len(black) > 0 or label not in (MAIN, SECOND), (facts, takes)
+                assert max(its) > one["begin_ns"] + (one["seconds"] + 0.1) * 1e9, "the recording did not run on after the part"
+            # the count of the part is exact: each other flagged buffer came before it, or after its end. `seconds` is rounded
+            counted, end = {at for _, _, at in own}, one["begin_ns"] + one["seconds"] * 1e9 - 50 * MS
+            assert all(at < one["begin_ns"] or at >= end for _, at in of_all if at not in counted), (one["begin_ns"], end, of_all)
         system = json.loads((place / "system.json").read_text())
         assert len(system["rows"]) > 5 and system["watch_ns"] and system["columns"] == list(COLUMNS)
     assert list(memory.iterdir()) == [], "data stays in the memory"
@@ -606,7 +619,7 @@ def freer():
     made = []
 
     def make(**options):
-        made.append(MemoryFreer("skellycam-test", **{**dict(seconds=60.0, least=0, head=MIB, tail=2 * MIB), **options}))
+        made.append(MemoryFreer(OWN, **{**dict(seconds=60.0, least=0, head=MIB, tail=2 * MIB), **options}))
         return made[-1]
     yield make
     for one in made:
@@ -660,7 +673,7 @@ def test_t_unx_251_each_limit_is_reported_and_the_memory_is_still_freed(monkeypa
     if how == "least":
         with pytest.raises(ValueError, match="of memory are available"):
             freer(least=10**17)
-        assert in_memory("skellycam-test-") == [], "a helper that did not start left its folder"
+        assert in_memory(f"{OWN}-") == [], "a helper that did not start left its folder"
         monkeypatch.setattr(disk_writer, "available_memory", lambda: 10**18)  # only on this side: the process sees the real value
     one = freer(**dict(most=dict(most=4_000_000), least=dict(least=10**17), time=dict(seconds=0.5), SIGTERM={})[how])
     if how == "most":

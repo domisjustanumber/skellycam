@@ -53,6 +53,7 @@ import pytest
 
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.v4l2 import detect
+from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.core.camera_group.camera_group import CameraGroup
 from skellycam.tests.capture import capture_hardware, hub_run, night_run, run_linux
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
@@ -63,8 +64,9 @@ from skellycam.tests.capture.hub_run import EndedByPerson, Files, Refused, Stopp
 from skellycam.tests.capture.night_run import SECOND, STEPS, TEST, Load, StepEnds, Stick
 from skellycam.tests.capture.test_v4l2_hub import (
     AR0234, C922, DCXIN, GENERIC, KIYO, OTHER, OV9281, kinds, own_children)  # noqa: F401 - a fixture
-from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptHub, StepFactory, read, some
+from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptHub, MadeUp, StepFactory, hold_the_machine, read, some
 from skellycam.tests.capture.test_v4l2_shared_loop import v4l2_app
+from skellycam.tests.take_recorder import sidecar_check
 from skellycam.tests.take_recorder.sidecar_check import Row
 
 COOL = partial(Load, count=1, temperature=lambda: 50.0, zones=lambda: [])
@@ -314,7 +316,10 @@ def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="t
     found, facts = checked(tmp_path, step, factory.hub)
     ours = {camera.camera_id for camera in found.cameras}
     factory.infos = [info.model_copy(update=dict(modes_read=info.camera_id in ours)) for info in factory.infos]
+    factory.made_up = MadeUp(len(factory.camera_ids))
     with v4l2_app(monkeypatch, factory, workers=workers) as app:
+        factory.made_up.watch(app)
+
         def close_dict_arrives(loop):  # a camera process flushes its last diagnostics before it ends
             end = time.monotonic() + 2.0
             while app.group.diagnostics(loop.camera_id).get("t_close_ms") is None and time.monotonic() < end:
@@ -534,6 +539,48 @@ def test_t_unx_173_a_camera_whose_modes_were_not_read_is_out_for_the_night(monke
     assert ("4-1.4" in checked(tmp_path, "N4")[0].allowed) is modes_read
     text = f"{MAIN} is out for the night: modes-not-read (the detection could not read its modes)"
     assert problems == ([] if modes_read else [text]), problems
+
+
+def after_the_record_start(act):
+    """An `on_run` that calls `act(run)` when the recording runs."""
+    def on_run(run):
+        start = run.app.record_start
+
+        def record_start(folder):
+            answer = start(folder)
+            act(run)
+            return answer
+        run.app.record_start = record_start
+    return on_run
+
+
+@pytest.mark.capture_timing
+def test_t_unx_173_a_machine_that_stands_still_costs_no_row(monkeypatch, tmp_path):
+    """As a CI runner did on 2026-12-25: the recording then had 39 of 41 rows."""
+    held = []
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", on_run=after_the_record_start(lambda run: held.append(hold_the_machine([os.getpid()]))))
+    assert held[0].wait(10) == 0
+    take, = kinds(lines, "take")
+    gaps = sorted(b.arrival_ns - a.arrival_ns for path in tmp_path.rglob("*.csv") for rows in [sidecar_check.read(path).rows]
+                  for a, b in zip(rows, rows[1:]))
+    assert gaps[-1] > 95e6, "the machine did not stand still"
+    assert problems == [], (problems, take)
+
+
+@pytest.mark.capture_timing
+def test_t_unx_173_an_app_that_is_too_slow_still_loses_its_rows(monkeypatch, tmp_path):
+    """The feeders are in time, so nothing is made up."""
+    real, recording, slept = V4L2Source.read_frame, threading.Event(), set()
+
+    def read_frame(source, timeout_s):
+        if recording.is_set() and source not in slept:
+            slept.add(source)
+            time.sleep(0.6)
+        return real(source, timeout_s)
+    monkeypatch.setattr(V4L2Source, "read_frame", read_frame)
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", on_run=after_the_record_start(lambda run: recording.set()))
+    assert len(slept) == len(kinds(lines, "take")[0]["cameras"]) == 6
+    assert sum("rows for 90 % of the time at 30 fps" in text for text in problems) == len(kinds(lines, "take")[0]["cameras"]), problems
 
 
 @pytest.mark.capture_timing

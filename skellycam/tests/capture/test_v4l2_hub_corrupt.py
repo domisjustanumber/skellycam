@@ -48,9 +48,11 @@ import math
 import os
 import random
 import signal
+import subprocess
 import sys
 import threading
 import time
+from multiprocessing.sharedctypes import RawArray, RawValue
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -172,11 +174,47 @@ def none(image):
     return None
 
 
-class CorruptFeeder(Feeder):
-    """Frames at `fps` with the fault of `faults(image)`."""
+class MadeUp:
+    """The time that the fake cameras stood still, because the whole machine did, for example a CI runner. A feeder then gave all late images at
+    once, the app keeps only the newest one, and the check "rows for 90 % of the time" measured the machine. In a recording, a feeder that is
+    more than one image late now goes on from there at its rate, and the stop waits until it gave each image that was due before the stop.
 
-    def __init__(self, system, camera, *, fps, faults, speed=1.0, **options):
-        self.period_ns, self.faults = round(1e9 / fps / speed), faults
+    An app that is too slow gets no help: its feeder is not late, so the app loses the same images as before. The arrays also go to the camera
+    processes, which inherit them."""
+
+    LIMIT_S = 20.0
+
+    def __init__(self, count):
+        self.next_ns, self.recording = RawArray("q", count), RawValue("b", 0)  # when the next image of each camera is due with no stop of the machine, 0: no stream
+
+    def watch(self, app):
+        start, stop = app.record_start, app.record_stop
+
+        def record_start(folder):
+            self.recording.value = 1
+            return start(folder)
+
+        def record_stop():
+            now, end = time.perf_counter_ns(), time.monotonic() + self.LIMIT_S
+            while any(0 < at <= now for at in self.next_ns) and time.monotonic() < end:
+                time.sleep(0.01)
+            self.recording.value = 0
+            return stop()
+        app.record_start, app.record_stop = record_start, record_stop
+
+
+def hold_the_machine(pids, times=5, for_s=0.1):
+    """Stops these processes `times` times, as a machine that stands still. Each stop is short, because an image that is on its way to the
+    app waits too: with more than 200 ms from its `sample_ns` to its arrival, it is a fault for the checks."""
+    names = " ".join(map(str, pids))
+    return subprocess.Popen(["sh", "-c", f"sleep 0.15; kill -STOP {names}; sleep {for_s}; kill -CONT {names}; " * times])
+
+
+class CorruptFeeder(Feeder):
+    """Frames at `fps` with the fault of `faults(image)`. `made_up` and `index`: see `MadeUp`."""
+
+    def __init__(self, system, camera, *, fps, faults, speed=1.0, made_up=None, index=0, **options):
+        self.period_ns, self.faults, self.made_up, self.index = round(1e9 / fps / speed), faults, made_up, index
         super().__init__(system, camera, **options)
 
     @staticmethod
@@ -189,16 +227,28 @@ class CorruptFeeder(Feeder):
             if not node.streaming:
                 self.stop.wait(0.002)
                 continue
-            start, image, sequence = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0
+            start, held, image, sequence = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0, 0
             while node.streaming and not self.stop.is_set():
-                buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns,
-                                            start_ns=start + image * self.period_ns)[0]
+                in_recording = self.made_up is not None and self.made_up.recording.value
+                if not in_recording:
+                    start, held = start + held, 0
+                due = start + image * self.period_ns
+                if self.made_up is not None:
+                    self.made_up.next_ns[self.index] = due
+                buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns, start_ns=due + held)[0]
                 buffer.data = self.image(data, image)
                 time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
+                late = time.perf_counter_ns() - buffer.arrival_ns
+                if in_recording and late > self.period_ns:  # the camera stood still too, so its times are later
+                    held += late
+                    buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns, start_ns=due + held)[0]
+                    buffer.data = self.image(data, image)
                 buffers = faulty(buffer, self.faults(image))
                 if not self.paused.is_set():
                     self.system.push(self.camera, *buffers)
                 image, sequence = image + 1, sequence + len(buffers)
+            if self.made_up is not None:
+                self.made_up.next_ns[self.index] = 0
 
 
 class StepFactory(HubFactory):
@@ -207,6 +257,7 @@ class StepFactory(HubFactory):
 
     FEEDER = CorruptFeeder
     speeds: dict = {}  # port -> how much faster the camera is than its asked rate
+    made_up = None
 
     def __init__(self, ports=None, faults=None, fast=0, devnum=7):
         self.ports, self.faults, self.fast = ports, faults or {}, fast
@@ -222,7 +273,8 @@ class StepFactory(HubFactory):
 
     def __call__(self, config):
         source = super().__call__(config)
-        camera = self.hub.cameras[self.camera_ids.index(config.camera_id)]
+        index = self.camera_ids.index(config.camera_id)
+        camera = self.hub.cameras[index]
         old = self.feeders[config.camera_id]
         old.stop.set()
         old.thread.join(5)
@@ -231,7 +283,7 @@ class StepFactory(HubFactory):
         self.fast -= main
         self.rates.append((camera.port, config.framerate))
         self.feeders[config.camera_id] = self.FEEDER(self.hub, camera, fps=config.framerate, speed=speed * self.speeds.get(camera.port, 1.0),
-                                                       faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns)
+                                                       faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns, made_up=self.made_up, index=index)
         return source
 
 
