@@ -185,10 +185,11 @@ def on_ac_power(root: str = "/sys/class/power_supply") -> bool | None:
 
 
 @contextlib.contextmanager
-def stay_awake():
-    """`systemd-inhibit` holds the lock while its command runs, and `cat` runs until its input closes."""
+def stay_awake(screen_on: bool = True):
+    """`systemd-inhibit` holds the lock while its command runs, and `cat` runs until its input closes. The lock `idle` can keep the screen on in
+    some desktops, so it is not there when the screen may go off. The lock `sleep` also holds against a sleep that the desktop asks for."""
     try:
-        holder = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=skellycam", "--why=a test of the cameras", "cat"],
+        holder = subprocess.Popen(["systemd-inhibit", f"--what={'idle:' if screen_on else ''}sleep", "--who=skellycam", "--why=a test of the cameras", "cat"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
     except OSError as error:
         raise Refused(f"nothing can keep the computer awake: {type(error).__name__}") from None
@@ -200,6 +201,20 @@ def stay_awake():
     finally:
         holder.stdin.close()
         holder.wait(10)
+
+
+def screen_on(root: str | Path = "/") -> bool | None:
+    """The state that the kernel holds for each connector. With no connector, or with one that cannot be read, it is not known."""
+    try:
+        states = [path.read_text().strip() for path in Path(root).glob("sys/class/drm/*/dpms")]
+    except OSError:
+        return None
+    return "On" in states if states else None
+
+
+def screen_off_after() -> int | None:
+    """Each desktop has its own setting for it, and this suite reads none of them."""
+    return None
 
 
 def memory_mb(names: dict, skip=()) -> dict:
@@ -262,7 +277,6 @@ class SystemLook:
         device = os.stat(folder).st_dev
         place = Path(os.path.realpath(self.root / f"sys/dev/block/{os.major(device)}:{os.minor(device)}"))
         self.disk = place.parent.name if (place / "partition").exists() else place.name  # only a whole disk counts its flushes
-        self.screens = list(self.root.glob("sys/class/drm/*/dpms"))
 
     def _lines(self, name: str) -> list[list[str]]:
         return [line.split() for line in (self.root / "proc" / name).read_text().splitlines()]
@@ -272,12 +286,11 @@ class SystemLook:
         disk = next(([int(value) for value in line[3:]] for line in self._lines("diskstats") if line[2] == self.disk), None)
         memory = {line[0]: int(line[1]) / 1000 for line in self._lines("meminfo") if line[0] in ("Dirty:", "Writeback:")}
         interrupts = sum(int(value) for line in self._lines("interrupts") if line and line[-1].startswith("xhci") for value in line[1:] if value.isdigit())
-        screen = any(path.read_text().strip() == "On" for path in self.screens)
         busy = next(line for line in self._lines("stat") if line[0] == "cpu")[1:9]  # user, nice, system, idle, iowait, irq, softirq, steal
         busy_s = sum(int(value) for index, value in enumerate(busy) if index not in (3, 4)) / os.sysconf("SC_CLK_TCK")
         reclaimed = sum(int(line[1]) for line in self._lines("vmstat") if line[0] in ("pgsteal_kswapd", "pgsteal_direct")) * os.sysconf("SC_PAGE_SIZE") / 1e6
         counts = [None] * 5 if disk is None else [disk[6] * 512 / 1e6, disk[2] * 512 / 1e6, disk[4], disk[15] if len(disk) > 15 else None, disk[8]]
-        return [now, *counts, interrupts, memory.get("Dirty:"), memory.get("Writeback:"), celsius, screen, busy_s, reclaimed]
+        return [now, *counts, interrupts, memory.get("Dirty:"), memory.get("Writeback:"), celsius, screen_on(self.root), busy_s, reclaimed]
 
 
 # ----- the clock data, in the camera process -----

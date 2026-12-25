@@ -34,7 +34,9 @@ function of a shared file that only a Linux run calls, for example the hub test,
 | `SystemLook(folder)` | an object whose `row(celsius)` gives the values of `COLUMNS` of `corrupt_cause_run.py`, also if the screen is on |
 | `ClockData(source, path)` | the hook in the capture source that writes one `CLOCK_ROW` for each buffer. It has `close(until)` |
 | `guarded_app(monkeypatch, system, allowed)` | the app of the product with the real cameras. It opens only the cameras of `allowed`, {port: USB id} |
-| `stay_awake()` | nothing (`with stay_awake():`). The computer does not sleep in it, and Windows keeps the screen on too |
+| `stay_awake(screen_on)` | nothing (`with stay_awake(True):`). The computer does not sleep in it. True: Windows keeps the screen on too. False: nothing of the suite keeps it on |
+| `screen_on()` | if the screen is on, or None when the system does not tell it. A dimmed screen is on |
+| `screen_off_after()` | the seconds with no input after which the system turns the screen off on mains power, by the setting of the user. 0: never. None: not known |
 
 `NOT_MEASURED` of each module names what this system cannot measure: a key of `CAN_BE_MISSING`, and a text for the summary. Such a value is
 null in the results and is never a fault. A null value with a key that is not in it stays a fault. `MEASURES` tells how each system
@@ -54,7 +56,8 @@ from types import ModuleType
 MODULES = {"linux": "run_linux", "win32": "run_windows"}
 INTERFACE = ("real_system", "scan", "port_and_id", "product_text", "speed_of", "alt_paths", "usb_facts", "usb_setting", "refuse_when_in_use",
              "refused_for_bandwidth", "close_tries", "system_version", "system_lines", "package_temperature", "zones_near_a_trip", "no_heat_stop",
-             "on_ac_power", "memory_mb", "file_system", "memory_folder", "lock", "sync_all", "SystemLook", "ClockData", "guarded_app", "stay_awake")
+             "on_ac_power", "memory_mb", "file_system", "memory_folder", "lock", "sync_all", "SystemLook", "ClockData", "guarded_app", "stay_awake",
+             "screen_on", "screen_off_after")
 
 # the images that the driver lost; its mark of a corrupt image; the USB setting after the close; the kind of a time; the heat of the processor
 CAN_BE_MISSING = ("sequence_lost", "error_flag_frames", "usb_alt", "ts_kind", "heat")

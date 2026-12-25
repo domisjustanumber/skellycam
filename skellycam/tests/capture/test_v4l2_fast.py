@@ -592,7 +592,7 @@ def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="pr
                 on_run(run)
         problems = fast_run.run_step(app, factory.hub, found, facts, files, step, on_run=started, kernel=lambda since: [], **{**dict(
             settle_s=0.5, sample_s=0.3, tick_s=0.1, gap_s=0.0, limit_s=20.0, free_s=0.5, free=lambda folder: 112e9,
-            temperature=lambda: 50.0, zones=lambda: [], disk=lambda folder: 900.0), **options})
+            temperature=lambda: 50.0, zones=lambda: [], screen=lambda: True, disk=lambda folder: 900.0), **options})
     assert not any(node.streaming for node in factory.hub.nodes.values()) and factory.hub.handles == {}, "a node is open"
     return problems, read(results), factory
 
@@ -634,7 +634,7 @@ def test_t_unx_224_a_trial_with_camera_processes(monkeypatch, tmp_path):
         assert (place / f"passes-1-{label}.bin").exists() and fast["passes"][label]["slow"] == sum(fast["passes"][label]["by_step"].values()), fast["passes"]
     text = fast_run.markdown(tmp_path / "r.jsonl")
     assert "the longest time between two images" in text and "not measured" not in text, text
-    del fast["passes"]
+    del fast["passes"], fast["screen"]
     for one in fast["losses"].values():
         del one["stalls"]
     (tmp_path / "old.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
@@ -1093,7 +1093,7 @@ def test_t_unx_224_a_recording_is_judged_later(monkeypatch, tmp_path):
     write(results, trial("T2"))
     with monkeypatch.context() as broken:
         broken_checks(broken, live)
-        problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0)
+        problems, lines, _ = dry_fast(monkeypatch, tmp_path, "F2", seconds=3.0, screen=lambda: False)
     assert any("the checks failed" in text for text in problems) and not kinds(lines, "fast take"), problems
     folder, = folders(tmp_path)
     before = {path: path.stat().st_mtime_ns for path in (tmp_path / folder).rglob("*")}
@@ -1112,6 +1112,7 @@ def test_t_unx_224_a_recording_is_judged_later(monkeypatch, tmp_path):
     assert new[0]["cameras"] == take["cameras"] and new[0]["player"] == take["player"]
     assert new[1]["heat_c"] == [50.0, 50.0, 50.0] and new[1]["cpu"] and new[1]["core"] and new[1]["reliable"] is not bool(new[1]["reasons"])
     assert (new[2]["parts"], new[2]["of"], new[2]["reliable"]) == (1, 1, new[1]["reliable"])
+    assert new[1]["screen"] == dict(state="off", seen=[[0.0, False]]) and new[2]["screens"] == ["screen off"], "from the log lines"
     assert "judged later" in fast_run.markdown(results)
     assert checked(tmp_path, "F2"), "the lines of the judging lock the next step"
     (tmp_path / "F2-1-other").mkdir()
@@ -1155,7 +1156,7 @@ def test_t_unx_224_two_parts_when_the_disk_holds_less_than_15_minutes(monkeypatc
     assert order == ["recording", "deleted", "recording", "deleted"], "the first part must go before the second one"
     whole, = kinds(lines, "long run")
     assert whole["text"] == "2 x 0.05 min, not continuous" and whole["parts"] == 2, whole
-    assert "F2, the long run: 2 x 0.05 min, not continuous" in fast_run.markdown(tmp_path / "r.jsonl")
+    assert "F2, the long run, screen on: 2 x 0.05 min, not continuous" in fast_run.markdown(tmp_path / "r.jsonl")
     monkeypatch.setattr(night_run, "player_reads", lambda folder: dict(error="broken"))
     (tmp_path / "two").mkdir()
     write(tmp_path / "two" / "r.jsonl", trial("T2", mb_s=100.0))

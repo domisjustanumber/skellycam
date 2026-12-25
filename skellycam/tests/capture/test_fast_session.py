@@ -552,7 +552,7 @@ def test_t_unx_247_the_restore_run_sets_the_values_of_before(monkeypatch, on_win
 
 # ----- T-UNX-248: one folder has one machine, one system and one commit -----
 
-RUN = dict(system="win32", machine="laptop", commit="abcdef0123", profile="0011")
+RUN = dict(system="win32", machine="laptop", commit="abcdef0123", profile="0011", mode="usual")
 
 
 def test_t_unx_248_a_folder_of_another_run_is_refused(tmp_path):
@@ -563,12 +563,40 @@ def test_t_unx_248_a_folder_of_another_run_is_refused(tmp_path):
     files.record(kind="session", **RUN)
     files.record(kind="trial", part="T1")
     refuse_another_run(folder, RUN)
-    for key, other in (("system", "linux"), ("machine", "desktop"), ("commit", "9" * 40), ("profile", "0022")):
+    for key, other in (("system", "linux"), ("machine", "desktop"), ("commit", "9" * 40), ("profile", "0022"), ("mode", "dark")):
         with pytest.raises(Refused) as reason:
             refuse_another_run(folder, {**RUN, key: other})
         assert f"the {key} {RUN[key]}" in str(reason.value) and f"{other[:8]}" in str(reason.value), reason.value
         assert str(tmp_path) in str(reason.value), "it names a folder to use"
     assert "- the session: win32, laptop, commit abcdef0123" in fast_run.markdown(folder / "results.jsonl")
+
+
+@ON_LINUX
+def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp_path, capsys):
+    ran, asked, after, known = [], [], [600], [True]
+    monkeypatch.setattr(run_linux, "real_system", FastHub)
+    monkeypatch.setattr(run_linux, "package_temperature", lambda: 50.0)
+    monkeypatch.setattr(run_linux, "zones_near_a_trip", lambda: [])
+    monkeypatch.setattr(run_linux, "stay_awake", lambda screen_on: asked.append(screen_on) or contextlib.nullcontext())
+    monkeypatch.setattr(run_linux, "screen_off_after", lambda: after[0])
+    monkeypatch.setattr(run_linux, "screen_on", lambda: known[0])
+    monkeypatch.setattr(fast_session, "refuse_wrong_tree", lambda commit: "abcdef0123")
+    monkeypatch.setattr(fast_session.Session, "run", lambda self, steps: ran.append(steps) or True)
+    lit, dark = tmp_path / "lit", tmp_path / "dark"
+    assert main([str(lit), "T1", "--commit", "abcdef0"]) == 0 and main([str(dark), "--dark", "--commit", "abcdef0"]) == 0, capsys.readouterr().out
+    assert asked == [True, False] and ran == [["T1"], ["T2", "T5", "T4", "F2", "F5", "F4"]]
+    assert "The screen may go off: after 10 min with no input" in capsys.readouterr().out
+    assert [entries_of(folder / "results.jsonl")[0]["mode"] for folder in (lit, dark)] == ["usual", "dark"]
+    assert ", dark, the screen may go off" in fast_run.markdown(dark / "results.jsonl")
+    assert main([str(lit), "--dark", "--commit", "abcdef0"]) == 2 and "the mode usual, not dark" in capsys.readouterr().out
+    after[0] = None
+    assert main([str(dark), "p0", "--dark"]) == 0 and "at a time that is not known" in capsys.readouterr().out
+    after[0] = 0
+    assert main([str(dark), "p0", "--dark"]) == 2 and "never turns the screen off" in capsys.readouterr().out
+    assert main([str(lit), "p0"]) == 0, "the setting has no effect on the usual session"
+    after[0], known[0] = 600, None
+    assert main([str(dark), "p0", "--dark"]) == 2 and "does not tell if the screen is on" in capsys.readouterr().out
+    assert len(ran) == 2, "a refused start runs nothing"
 
 
 def test_t_unx_248_an_old_folder_stays_readable_and_gets_no_new_step(tmp_path):

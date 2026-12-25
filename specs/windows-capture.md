@@ -3714,8 +3714,8 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
    Its docstring gives the use:
    - It checks that the worktree is clean and at the expected commit, and that no other session runs on the computer. Each
      step process holds a lock of its own, so a step that lives longer than its session also stops a new session.
-   - Each start writes a line `session` with the system, the name of the machine, the commit and the hash of the camera
-     profile. The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
+   - Each start writes a line `session` with the system, the name of the machine, the commit, the hash of the camera
+     profile and the mode (`usual` or `dark`, item 16). The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
      folder with older results and no such line stays readable, but no step can run in it.
    - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera.
    - It runs the steps one after the other, each with a time limit and with a pause of 60 s after it. The computer does not
@@ -3767,6 +3767,25 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
 15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
     not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
     bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.
+16. The option `--dark` is for a session with the screen off. On this laptop under Linux, images came late while the screen
+    was off. The question is if Windows on the same laptop shows it too.
+    - The suite keeps the system awake and does not keep the screen on. On Windows it calls
+      [`SetThreadExecutionState`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate)
+      with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` and without `ES_DISPLAY_REQUIRED`. On Linux it holds only the lock `sleep` of
+      `systemd-inhibit`.
+    - The suite changes no power plan and no time of the screen. The screen goes off by the setting of the user. P0 reads
+      this setting on Windows. The session does not start when the setting is "never".
+    - With no step, the steps are T2, T5, T4, F2, F5 and F4. The session needs a folder of its own.
+    - Each recording of each session has the state of the screen: on, off, changed with its times, or not known. On Windows
+      the state is the notification
+      [`GUID_SESSION_DISPLAY_STATUS`](https://learn.microsoft.com/en-us/windows/win32/power/power-setting-guids). On Linux it
+      is the file `dpms` of each connector in sysfs. The run looks at it about once a second.
+    - A state that the system did not tell in the whole recording is "not known", and never "off". `--dark` does not start
+      when the system tells no state.
+    - The summary has one table for each state. A long run with two recordings names the state of each one.
+    - The verdict does not count images that are only some ms late. `decisions/scripts/long_runs_and_the_screen.py` counts
+      them from the folder `kept`, as for the Linux result
+      ([ADR-Y9XC](../decisions/entries/Y9XC-the-long-fast-runs.md)). [NV] Its limit of 3 ms fits the times of Windows.
 
 The first steps on a Windows computer, before the first long run. `fast_session.py` runs P0 and the trials:
 
@@ -3790,7 +3809,7 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 9. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
    `decode_warnings`. A good trial with a value other than 0 in one of the last two shows an error of the estimate.
 
-The tests are T-UNX-226 to T-UNX-229 and T-UNX-242 to T-UNX-249 of [`unix-capture.md`](unix-capture.md) 6.3.
+The tests are T-UNX-226 to T-UNX-229, T-UNX-242 to T-UNX-249 and T-UNX-253 of [`unix-capture.md`](unix-capture.md) 6.3.
 
 Not verified:
 
@@ -3802,6 +3821,14 @@ Not verified:
   job, for example a terminal, can end the step too. Then the next start sets the controls back.
 - [NV] After a crash of a step, the session finds the processes that the step started by their environment. T-UNX-245 checks it
   with small programs, not with camera processes that hold a camera.
+- [NV] The screen goes off in a session with `--dark` while cameras stream on Windows, and the notification then arrives in the
+  step process. The step has a console with no window. The test on a Windows computer with no camera shows only that the
+  calls work. Another program can keep the screen on: then the recordings have the state "on".
+- [NV] The suite reads the setting of the active power plan. A rule of a company or a program of the laptop maker can turn the
+  screen off at another time. The state in the results is then still right.
+- [NV] The laptop stays awake with the screen off when it has Modern Standby. The
+  [documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest) names a limit only for
+  a computer on its battery, and the suite does not start on the battery.
 - [NV] Each run of the suite on a Windows computer with cameras, with the hold of the other cameras and the start of Media
   Foundation in the camera processes.
 - [NV] If a thermal zone or the clock limit shows a throttled processor on the two computers. A processor that slows itself

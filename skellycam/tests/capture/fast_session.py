@@ -1,6 +1,6 @@
 """One command for the runs of `fast_run.py` on the real cameras, on Linux and on Windows (specs/windows-capture.md 16.9).
 
-    uv run python -m skellycam.tests.capture.fast_session <folder> --commit <SHA> [step ...]
+    uv run python -m skellycam.tests.capture.fast_session <folder> --commit <SHA> [--dark] [step ...]
 
 `<folder>` is on a disk, outside the repository, and holds the results. The steps are T1 to T5 (trials of 60 s), F1 to F5 (long runs)
 and C4 and C5 (not on Windows); `fast_run.py` tells what each one is. T5 and F5 start two apps at the same time. With no step, all of them run in this order.
@@ -17,6 +17,12 @@ Each start does this:
 `<folder>/cameras-found.json`. Read it, give the machine a name that is not its host name, correct the labels and the sizes, and confirm it one time:
 
     uv run python -m skellycam.tests.capture.fast_session <folder> confirm
+
+**`--dark`** is for a run with the screen off: images came late on this laptop under Linux while its screen was off. The suite then keeps the
+computer awake and does not keep the screen on. It changes no setting: the screen goes off by the setting of the user, after some minutes with no
+mouse and no keyboard. With no step, the steps are `DARK_STEPS`. The session does not start when that setting is "never", or when the system does
+not tell if the screen is on. It needs a folder of its own. The results tell for each recording if the screen was on. With no `--dark`, Windows
+keeps the screen on. The Linux part has never promised that.
 
 The laptop of the user under Linux needs no such file. A camera of `EXCLUDED`, for example the Razer Kiyo Pro, is never in a profile.
 
@@ -69,7 +75,8 @@ ROOT = Path(__file__).parents[3]
 MODULE = "skellycam.tests.capture.fast_session"
 PROFILE, FOUND, STOP = "cameras.json", "cameras-found.json", "STOP"
 SESSION = "SKELLYCAM_HARDWARE_SESSION"  # the process number of the session, for a step
-RUN_KEYS = ("system", "machine", "commit", "profile")
+RUN_KEYS = ("system", "machine", "commit", "profile", "mode")
+DARK_STEPS = ("T2", "T5", "T4", "F2", "F5", "F4")  # the trials first: the screen can go off in them
 LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4 and C5: 8 parts of 12 minutes, and the checks of 4 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
 ALONE_S = 30.0  # the time that a process gets to close its camera and end after its step ended
@@ -104,7 +111,7 @@ def refuse_another_run(folder: Path, run: dict) -> None:
     if entries and not old:
         differs = ["results that do not tell the system, the machine and the commit"]
     if differs:
-        other = folder.with_name("-".join((run["machine"], run["system"], run["commit"][:8], run["profile"][:6])))
+        other = folder.with_name("-".join((run["machine"], run["system"], run["commit"][:8], run["profile"][:6], *(["dark"] if run["mode"] == "dark" else []))))
         raise Refused(f"{folder} has {', '.join(dict.fromkeys(differs))}. Use the folder {other}")
 
 
@@ -160,7 +167,7 @@ def plug_text(system) -> list[str]:
     return lines or ["  no camera"]
 
 
-def p0(system, folder: Path, places) -> list[str]:
+def p0(system, folder: Path, places, dark: bool = False) -> list[str]:
     """Print what is there. Gives why no step can start. `places`: of the profile, or None."""
     from skellycam.core.certify.disk import disk_kind
     from skellycam.tests.capture import fast_run
@@ -180,6 +187,13 @@ def p0(system, folder: Path, places) -> list[str]:
               "camera: close each other program that can use one.")
     if power is False:
         wrong.append("the computer runs on its battery")
+    if dark:
+        after = part.screen_off_after()
+        print(f"The screen may go off: {'at a time that is not known' if after is None else f'after {after / 60:g} min with no input'}")
+        if after == 0:
+            wrong.append("the setting of this computer never turns the screen off. The suite does not change it: ask the user")
+        if part.screen_on() is None:
+            wrong.append("this computer does not tell if the screen is on, so a run with a dark screen shows nothing")
     if places is None:
         write_found(system, folder)
         wrong.append(f"the cameras of this computer are not confirmed. Give the machine a name and correct {folder / FOUND}, then run this command with `confirm`")
@@ -531,6 +545,7 @@ def main(arguments=None) -> int:
     parser.add_argument("folder", type=Path, help="the folder of the results, outside the repository")
     parser.add_argument("steps", nargs="*", help="for example T1 F1, or `p0`, or `confirm`; none: all")
     parser.add_argument("--commit", help="the commit that must be checked out")
+    parser.add_argument("--dark", action="store_true", help="the screen may go off by the setting of the user")
     parser.add_argument("--part", help=argparse.SUPPRESS)  # this program starts itself with it
     asked = parser.parse_args(arguments)
     folder = asked.folder.resolve()
@@ -553,7 +568,7 @@ def main(arguments=None) -> int:
                                           "SKELLYCAM_HARDWARE_LOG": str(folder / "session.log")})
         only_p0 = asked.steps == ["p0"]
         every = list(dict.fromkeys(step[:2] for step in fast_run.STEPS))
-        steps = [] if only_p0 else asked.steps or every
+        steps = [] if only_p0 else asked.steps or (list(DARK_STEPS) if asked.dark else every)
         if unknown := [step for step in steps if step not in every]:
             raise Refused(f"no step {', '.join(unknown)} for the cameras of this computer: it has {', '.join(every)}")
         lock, run = machine_lock("session"), None
@@ -562,9 +577,9 @@ def main(arguments=None) -> int:
         if not only_p0:
             head = refuse_wrong_tree(asked.commit or "")
             if places is not None:  # else P0 refuses
-                run = dict(system=sys.platform, machine=machine, commit=head, profile=hash_of(places))
+                run = dict(system=sys.platform, machine=machine, commit=head, profile=hash_of(places), mode="dark" if asked.dark else "usual")
                 refuse_another_run(folder, run)
-        if wrong := p0(here().real_system(), folder, places):
+        if wrong := p0(here().real_system(), folder, places, asked.dark):
             raise Refused("; ".join(wrong))
         if only_p0:
             return 0
@@ -579,7 +594,7 @@ def main(arguments=None) -> int:
         signal.signal(signal.SIGTERM, end)
         (folder / STOP).unlink(missing_ok=True)
         files.record(kind="session", **run)
-        with here().stay_awake():
+        with here().stay_awake(not asked.dark):
             say(f"the session starts at the commit {asked.commit}: {', '.join(steps)}")
             session = Session(folder, say)
             whole = session.run(steps)
