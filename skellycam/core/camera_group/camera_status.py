@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from multiprocessing import parent_process
 from typing import Any, Literal, get_args
 
+from skellycam.core.camera.capture.corrupt import LOOK_CELLS
+from skellycam.core.camera.capture.skipped import SKIP_CELLS
+
 logger = logging.getLogger(__name__)
 
 # The camera states of specs/windows-capture.md, section 8.1. "recording" is `ready` with a recording that runs.
@@ -55,6 +58,11 @@ class CameraStatus:
     # One more at each pass of the shared loop and at least each 0.5 s of a wait in the recorder: the signal of
     # the main-process stall watch (unix-capture.md 4.10).
     alive_count: Any = field(default_factory=lambda: multiprocessing.Value("q", 0, lock=False))
+    # camera-requests.md 1.5: what this camera tells the others for `corrupt_images` and `skipped_images`. The camera process
+    # writes them with no lock (`write_look`, `write_skips`). `reset_for_start` keeps them: the old images still count.
+    corrupt_look: Any = field(default_factory=lambda: multiprocessing.Array("q", LOOK_CELLS, lock=False))
+    skip_look: Any = field(default_factory=lambda: multiprocessing.Array("q", SKIP_CELLS, lock=False))
+    take_skipped_moments: Any = field(default_factory=lambda: multiprocessing.Value("q", 0, lock=False))  # recorder.md 8.2
     # JSON that the camera process writes: failure, mode, measured_fps, controls, source (8.4), layout, hung
     # (recorder.md 6.4, 7.4). The main process writes `failure` only after the camera process ended, or when
     # the stall watch ends the process (unix-capture.md 4.10).

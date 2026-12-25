@@ -1,9 +1,9 @@
-// ui-browser tests T-REQ-273 to T-REQ-276 and T-REQ-279 (specs/camera-requests.md 1.8d): the corrupt images of a camera in its row, in
+// ui-browser tests T-REQ-273 to T-REQ-276, T-REQ-279 and T-REQ-285 (specs/camera-requests.md 1.8d): the corrupt images of a camera in its row, in
 // the question before a recording, beside the record button and in the dialog after a recording. The harness page
 // `camera-list` with the real sidebar of the app (both record buttons) and a fake server.
 import {expect, test} from '@playwright/test';
 import type {ElectronApplication, Page} from '@playwright/test';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {launch, runLogged} from '@skellycam/player/tests/browser/harness.ts';
@@ -12,6 +12,11 @@ const ADVICE = "The USB connection is corrupting this camera's images. Plug it s
 const corrupt = (id: string) => ({kind: 'corrupt_images', camera_ids: [id], text: ADVICE});
 const HUB_ADVICE = "This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer.";
 const behindHub = (id: string) => ({kind: 'corrupt_images', camera_ids: [id], text: HUB_ADVICE, behind_hub: true});
+const {corruptComputer: COMPUTER, corruptAllOnHub: ALL_ON_HUB, skippedImages: SKIPPED} = JSON.parse(
+    readFileSync(new URL('../../../../../packages/cameras/locales/en-english.json', import.meta.url), 'utf8')) as Record<string, string>;
+const caused = (id: string, cause: string) => ({kind: 'corrupt_images', camera_ids: [id], text: 'for the log', cause});
+const together = (id: string) => caused(id, 'computer'), onHub = (id: string) => caused(id, 'hub');
+const skipped = (id: string) => ({kind: 'skipped_images', camera_ids: [id], text: 'for the log'});
 const HUB_LOST = "It's connected through a USB hub. Plug it straight into the computer.";
 const AUTO_GAIN = 'gain is on automatic and can change during the recording. Set it again in the camera settings.';
 const CAM0 = 'Camera 0 · Logitech BRIO', CAM1 = 'Camera 1 · Razer Kiyo Pro';
@@ -331,5 +336,75 @@ test('T-REQ-279 each camera gets the advice of its own place: the row, the quest
         await panelButton(page).click();
         await expect(page.getByRole('dialog', {name: 'Recording Complete!'}).locator('.callout-warning p')).toHaveText(
             [`${CAM0}: 1 image was corrupt and is lost.`, `${CAM1}: 3 images were corrupt and are lost. ${HUB_LOST}`]);
+    });
+});
+
+test('T-REQ-285 a text of several cameras: whole in each row, and one time in the question, beside the record button and after a recording', async () => {
+    test.setTimeout(60_000);
+    const blank = {median: null, mean: null, std: null, min: null, max: null};
+    await withPage(async page => {
+        for (const [item, text] of [[together, COMPUTER], [onHub, ALL_ON_HUB], [skipped, SKIPPED]] as const) {
+            await page.evaluate(s => window['camera-list'].liveStatus(s), {cam0: {warnings: [item('cam0')]}, cam1: {warnings: [item('cam1')]}});
+            for (const n of [0, 1]) {
+                const message = page.locator('.camera-item-row').nth(n).locator('.camera-message');
+                await expect(message, 'whole, with no cut, and not the text for the log').toHaveText(text);
+                await expect(message).toHaveClass(/text-warning/);
+                await expect(message).toHaveAttribute('title', text);
+            }
+        }
+
+        await openSidebar(page);
+        const places = (items: {camera_ids: string[]}[]) => page.evaluate(
+            statuses => window['camera-list'].sidebarState(statuses, {}), Object.fromEntries(items.map(item => [item.camera_ids[0], {warnings: [item]}])));
+        const body = question(page).locator('.modal-body');
+        await places([together('cam0'), together('cam1')]);
+        await panelButton(page).click();
+        await expect(body, 'one time, and no other sentence').toHaveText(COMPUTER);
+        await question(page).getByRole('button', {name: 'Cancel'}).click();
+        await places([onHub('cam0'), onHub('cam1')]);
+        await panelButton(page).click();
+        await expect(body, 'the hub, one time, and no other sentence').toHaveText(ALL_ON_HUB);
+        await question(page).getByRole('button', {name: 'Cancel'}).click();
+        const before = await starts(page);
+        await places([skipped('cam0'), skipped('cam1')]);
+        await panelButton(page).click();
+        await expect.poll(() => starts(page), 'skipped images alone ask no question').toBe(before + 1);
+        await expect(question(page)).toHaveCount(0);
+        await state(page, [], {recording_in_progress: true, take_state: 'recording'});  // else the button waits for this start
+        await state(page);
+        // a second camera group can have another text
+        await places([together('cam0'), corrupt('cam1')]);
+        await panelButton(page).click();
+        await expect(body).toContainText(COMPUTER);
+        await expect(body).toContainText(`The USB connection corrupted images from ${CAM1} in the last`);
+        await question(page).getByRole('button', {name: 'Cancel'}).click();
+
+        const dialog = page.getByRole('dialog', {name: 'Recording Complete!'});
+        const lines = dialog.locator('.callout-warning p');
+        const record = async (counts: unknown, skips?: boolean) => {
+            await places([]);
+            await page.evaluate(answers => Object.assign(window['camera-list'], answers), {
+                startAnswer: {started: true, warnings: [together('cam0'), together('cam1')]},
+                stopAnswer: [{
+                    recording_name: 'take', recording_path: 'recordings/take', number_of_cameras: 2, number_of_frames: 90, total_duration_sec: 3,
+                    mean_framerate: 30, mean_inter_camera_sync_ms: 1, framerate_stats: blank, frame_duration_stats: blank,
+                    inter_camera_grab_range_ms_stats: blank, corrupt_images: counts, skipped_images: skips,
+                }],
+            });
+            await panelButton(page).click();
+            await expect(sidebar(page).locator('.record-group .callout-warning p'), 'one line with no camera name').toHaveText([COMPUTER]);
+            await state(page, [], {recording_in_progress: true, take_state: 'recording'});
+            await panelButton(page).click();
+            await expect(dialog).toBeVisible();
+        };
+        // the hub sentence stays only for a camera that also has an image of its own
+        await record([{camera_id: 'cam0', count: 3, behind_hub: true, all_cameras: 3, hub_cameras: 0}, {camera_id: 'cam1', count: 4, behind_hub: true, all_cameras: 1, hub_cameras: 2}]);
+        await expect(lines).toHaveText([`${CAM0}: 3 images were corrupt and are lost.`, `${CAM1}: 4 images were corrupt and are lost. ${HUB_LOST}`, COMPUTER, ALL_ON_HUB]);
+        await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+        await record([{camera_id: 'cam0', count: 0, behind_hub: false}, {camera_id: 'cam1', count: 0, behind_hub: false}], true);
+        await expect(lines, 'only skipped images').toHaveText([SKIPPED]);
+        await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+        await record([{camera_id: 'cam0', count: 1, behind_hub: false, all_cameras: 0}, {camera_id: 'cam1', count: 1, behind_hub: false}]);
+        await expect(lines, 'no shared image').toHaveText([`${CAM0}: 1 image was corrupt and is lost.`, `${CAM1}: 1 image was corrupt and is lost.`]);
     });
 });

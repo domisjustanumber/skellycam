@@ -136,23 +136,49 @@ USB_CONTROLLER_FILES = {"vendor": "0x8086\n", "device": "0xA36D\n", "class": "0x
 
 def test_linux_place_of_a_camera_on_a_root_port(tmp_path):
     _fake_sysfs_camera(tmp_path, ["3-2"], USB_CONTROLLER_FILES)
-    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace("8086:a36d", 0)
+    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace("8086:a36d", 0, 0)
 
 
 def test_linux_place_of_a_camera_behind_one_hub(tmp_path):
     _fake_sysfs_camera(tmp_path, ["3-1", "3-1.4"], USB_CONTROLLER_FILES)
-    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace("8086:a36d", 1)
+    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace("8086:a36d", 1, 3 << 8 | 1)
 
 
 def test_linux_place_has_no_controller_when_the_controller_is_not_on_pci(tmp_path):
     """An ARM SoC controller is a platform device: it has no files `vendor` and `device`."""
     _fake_sysfs_camera(tmp_path, ["1-1", "1-1.2", "1-1.2.3"], {})
-    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace(None, 2)
+    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace(None, 2, 1 << 8 | 1)
+
+
+@pytest.mark.parametrize("peer", [True, False])
+def test_linux_number_of_the_hub_joins_the_two_sides_of_a_usb_3_port(tmp_path, peer):
+    """A USB 3 hub is one device on the bus of USB 2 and one on the bus of USB 3. The link `peer` of the port joins them."""
+    controller = tmp_path / "devices" / "0000:00:14.0"
+    ports = [controller / f"usb{bus}" / f"{bus}-0:1.0" / f"usb{bus}-port{port}" for bus in (3, 4) for port in (1, 2)]
+    cameras = [("video0", 3, "3-1/3-1.4"), ("video2", 4, "4-1/4-1.2/4-1.2.1"), ("video4", 3, "3-2/3-2.1"), ("video6", 4, "4-3")]
+    try:
+        for port in ports:
+            port.mkdir(parents=True)
+        for one, other in ((0, 2), (1, 3), (2, 0), (3, 1)) if peer else ():
+            (ports[one] / "peer").symlink_to(ports[other])
+        for video, bus, folder in cameras:
+            interface = controller / f"usb{bus}" / folder / f"{folder.split('/')[-1]}:1.0"
+            interface.mkdir(parents=True)
+            (tmp_path / "class" / "video4linux" / video).mkdir(parents=True)
+            (tmp_path / "class" / "video4linux" / video / "device").symlink_to(interface)
+    except OSError:  # Windows: no colon in a name, and no right to make symbolic links
+        pytest.skip("the fake sysfs tree needs symbolic links and colons")
+    slow, fast, second, straight = (connection._linux_usb_place(f"/dev/{video}", sys_root=tmp_path).hub for video, _, _ in cameras)
+    assert (slow == fast) == peer and second not in (slow, fast) and straight == 0 and min(slow, fast, second) > 0
+
+
+def test_the_number_of_the_hub_is_not_in_the_text_of_a_place():
+    assert "769" not in repr(connection.UsbPlace("8086:a36d", 1, 769))
 
 
 def test_linux_place_refuses_a_pci_device_that_is_not_a_usb_controller(tmp_path):
     _fake_sysfs_camera(tmp_path, ["3-2"], {"vendor": "0x8086\n", "device": "0xa36d\n", "class": "0x060400\n"})
-    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace(None, 0)
+    assert connection._linux_usb_place("/dev/video2", sys_root=tmp_path) == connection.UsbPlace(None, 0, 0)
 
 
 def test_linux_place_of_a_missing_device_is_unknown(tmp_path):
@@ -176,7 +202,9 @@ WINDOWS_CONTROLLER = r"PCI\VEN_8086&DEV_A36D&SUBSYS_00000000&REV_10\3&11583659&0
     ([r"USB\VID_046D&PID_0825\SERIAL"], (None, None)),
 ], ids=["root_port", "one_hub", "two_hubs", "composite_interface", "no_pci_node", "walk_stopped"])
 def test_windows_place_from_the_device_instance_ids(ids, expected):
-    assert connection.windows_place_from_ids(ids, 0x046D, 0x0825) == connection.UsbPlace(*expected)
+    place = connection.windows_place_from_ids(ids, 0x046D, 0x0825)
+    assert (place.controller, place.hub_depth) == expected
+    assert place.hub == (0 if expected[1] == 0 else None), "the number of a hub is not verified on Windows"
 
 
 @pytest.mark.parametrize(("location", "expected"), [

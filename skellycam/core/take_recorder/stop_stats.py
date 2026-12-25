@@ -3,9 +3,12 @@ import logging
 import math
 import statistics
 
+from skellycam.core.camera.capture.corrupt import CorruptText, Look, shared_in_take
 from skellycam.core.take_recorder.sidecar import MISSING
 
 logger = logging.getLogger(__name__)
+
+START_NS = 10**12  # the start of a take in the rule of `corrupt.py`, where a time of 0 is "never"
 
 
 def duration_s(rows_per_camera) -> float | None:
@@ -63,15 +66,40 @@ def _per_frame(rows_per_camera):
 def corrupt_images(cameras, rows_per_camera) -> list[dict]:
     """The field `corrupt_images` (8.2) [86DB]: the corrupt images of each `TakeCamera` in the take. A corrupt image has
     a `missing` row with a source frame number; a row of a camera that died has none (7.3). None: the source cannot tell,
-    or the sidecar could not be read. `behind_hub`: the camera was behind a USB hub at its open."""
-    return [{"camera_id": camera.camera_id, "count": None if rows is None or not camera.sees_corrupt else
-             sum(1 for r in rows if r.flags & MISSING and r.source_frame_number is not None),
-             "behind_hub": camera.behind_hub}
-            for camera, rows in zip(cameras, rows_per_camera)]
+    or the sidecar could not be read. `behind_hub`: the camera was behind a USB hub at its open. `all_cameras` and
+    `hub_cameras`: the images of `count` that all cameras, or all cameras of its USB hub, have at the same moment
+    (camera-requests.md 1.5)."""
+    times = [None if rows is None or not camera.sees_corrupt else
+             [r.arrival_ns for r in rows if r.flags & MISSING and r.source_frame_number is not None]
+             for camera, rows in zip(cameras, rows_per_camera)]
+    try:
+        shared = shared_in_take([_look(*of_camera) for of_camera in zip(cameras, rows_per_camera, times)])
+    except Exception:  # as in `stop_response_fields`: the counts stay
+        logger.exception("the corrupt images at the same moment could not be found")
+        shared = dict.fromkeys((CorruptText.COMPUTER, CorruptText.HUB), [()] * len(times))
+    return [{"camera_id": camera.camera_id, "count": None if of_camera is None else len(of_camera),
+             "behind_hub": camera.behind_hub, "all_cameras": len(of_all), "hub_cameras": len(of_hub)}
+            for camera, of_camera, of_all, of_hub in zip(cameras, times, shared[CorruptText.COMPUTER], shared[CorruptText.HUB])]
+
+
+def _look(camera, rows, times) -> Look:
+    """The camera in the rule of `corrupt.py`. A camera that cannot tell, or whose sidecar could not be read, has no corrupt image but
+    counts. So does one with half or more of its images corrupt: it can have its own JPEG form."""
+    num, den = camera.nominal_rate
+    of_images = [START_NS + r.arrival_ns for r in rows or () if r.source_frame_number is not None and r.arrival_ns is not None]
+    first, last = (of_images[0], of_images[-1]) if of_images else (0, 0) if rows is not None else (1, 2**63 - 1)
+    times = sorted(START_NS + t for t in times or () if t is not None)
+    return Look(times if 2 * len(times) < len(of_images) else (), last, round(1e9 * den / num), camera.hub, first)
+
+
+def skipped_images(corrupt: list[dict], moments_of_cameras) -> bool:
+    """The field `skipped_images` (8.2): all cameras skipped images at the same moment, two times or more. Not beside
+    `all_cameras`, whose text says the same and more. A camera that left the take has fewer moments."""
+    return max(moments_of_cameras, default=0) >= 2 and not any(item["all_cameras"] for item in corrupt)
 
 
 def stop_response_fields(rows_per_camera, *, recording_name, recording_path, frame_count) -> dict:
-    """Each field of `StopRecordingResponse` but `corrupt_images`. `rows_per_camera` holds the rows of the strict read of each
+    """Each field of `StopRecordingResponse` but `corrupt_images` and `skipped_images`. `rows_per_camera` holds the rows of the strict read of each
     sidecar, or None for a sidecar that could not be read: then each statistic is NaN. A `missing` row is
     left out of each statistic. A value with no data is NaN (a float field that JSON gives as null); a
     fault is logged, never raised."""

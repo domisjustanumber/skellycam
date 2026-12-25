@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from skellycam import __version__
+from skellycam.core.camera.capture.corrupt import read_look
 from skellycam.core.camera.capture.modes import take_fraction
 from skellycam.core.camera_group.camera_orchestrator import FRAME_LOCK_WAIT_S
 from skellycam.core.camera_group.camera_status import FAILED_STATES
@@ -177,6 +178,7 @@ class GroupTake:
             self.take = take
             for camera_id in self.recording_ids:
                 statuses[camera_id].update_info(writer_failure=None)
+                statuses[camera_id].take_skipped_moments.value = 0
                 statuses[camera_id].take_replaced_count.value = 0  # before the spec goes out, so before the first frame
             sent = True  # from here, a camera can have a writer
             self.group.ipc.pubsub.topics[TopicTypes.RECORDING_INFO].publish(RecordingInfoMessage(take_specs=specs))
@@ -235,7 +237,8 @@ class GroupTake:
 
     def _take_camera(self, camera_id: CameraIdString, device) -> TakeCamera:
         """The take facts of one camera (recorder.md 4.2, 6.7) from its config, status and detection."""
-        config, info = self.group.configs[camera_id], self.group.cameras.orchestrator.camera_statuses[camera_id].info_dict()
+        status = self.group.cameras.orchestrator.camera_statuses[camera_id]
+        config, info = self.group.configs[camera_id], status.info_dict()
         mode, layout, controls = info.get("mode") or {}, info.get("layout"), info.get("controls") or {}
         if mode.get("fps_num"):
             rate = take_fraction(mode["fps_num"], mode["fps_den"])
@@ -262,7 +265,8 @@ class GroupTake:
                            # the recording format has no word for CAMERA; `controls` gives the auto flag of the camera
                            exposure_mode="manual" if config.exposure_mode == "MANUAL" else "auto"),
             controls={name: (value["value"], value["auto"]) for name, value in controls.items() if value.get("present")},
-            sees_corrupt=bool(info.get("sees_corrupt")), behind_hub=bool(info.get("behind_hub")))
+            sees_corrupt=bool(info.get("sees_corrupt")), behind_hub=bool(info.get("behind_hub")),
+            hub=read_look(status.corrupt_look, False).hub)
 
     async def _await_writers(self) -> None:
         """Wait, paused, until each live camera of the take started its writer: row 0 is then one agreed group
@@ -342,7 +346,9 @@ class GroupTake:
             error, error_camera = self.take_error or (None, None)
             summary = await asyncio.to_thread(
                 take.finish, [results.get(camera_id) for camera_id in self.recording_ids], frame_count=frame_count,
-                ended_by_error=error, dead_cameras=dead, error_camera=error_camera, running_cameras=running)
+                ended_by_error=error, dead_cameras=dead, error_camera=error_camera, running_cameras=running,
+                skipped_moments=[statuses[camera_id].take_skipped_moments.value for camera_id in self.recording_ids
+                                 if camera_id in statuses])
         finally:
             self.take = self.take_error = None
             orchestrator.first_recording_frame_number.value = -1

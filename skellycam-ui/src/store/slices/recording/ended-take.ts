@@ -1,4 +1,5 @@
 // The label file alone (no .tsx): the node unit test loads this file directly.
+import { causeKey } from '@skellycam/cameras/corrupt-images';
 import { cameraLabel, labelText } from '@skellycam/cameras/labels';
 
 /** The fields of a camera group in the live state for a take that ended by itself with an error (recorder.md 8.4). */
@@ -47,10 +48,15 @@ export function withCameraLabel(serverText: string, cameraId: string | null | un
 export const takeErrorText = (notice: EndedTakeNotice, cameras: LabelledCamera[]): string =>
     withCameraLabel(notice.takeError, notice.cameraId, cameras);
 
-/** The warnings of the start answer of the recording that runs, for both record buttons (camera-requests.md 1.8d). */
-export function startWarningTexts(recording: { isRecording: boolean; startWarnings: { camera_ids: string[]; text: string }[] },
-                                  cameras: LabelledCamera[]): string[] {
-    return recording.isRecording ? recording.startWarnings.map(item => withCameraLabel(item.text, item.camera_ids[0], cameras)) : [];
+/** The warnings of the start answer of the recording that runs, for both record buttons (camera-requests.md 1.8d). `t` is of the
+ * texts of `@skellycam/cameras`: a text of several cameras comes one time, with no camera label. */
+export function startWarningTexts(recording: { isRecording: boolean; startWarnings: { kind?: string; cause?: string; camera_ids: string[]; text: string }[] },
+                                  cameras: LabelledCamera[], t: (key: string) => string): string[] {
+    if (!recording.isRecording) return [];
+    return [...new Set(recording.startWarnings.map(item => {
+        const key = causeKey(item);
+        return key ? t(key) : withCameraLabel(item.text, item.camera_ids[0], cameras);
+    }))];
 }
 
 /** The changes of the recording slice for one app state; the slice assigns them. parseSummary checks the stop fields. */

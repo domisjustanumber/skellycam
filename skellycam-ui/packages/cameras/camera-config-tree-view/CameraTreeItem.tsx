@@ -12,7 +12,7 @@ import { HELP_KEYS, cameraLabel, failureMessage, labelText, linkChip, rowMessage
 import { exposureRowText, serverModeRate, serverStatusOf } from "../store/exposure-row.ts";
 import { deviceRowNote, selectionRowKey } from "../store/camera-updates.ts";
 import { controlChips } from "../store/control-row.ts";
-import { CORRUPT_IMAGES } from "../store/corrupt-images.ts";
+import { causeKey, CORRUPT_IMAGES } from "../store/corrupt-images.ts";
 import { fpsText, modeAtRate, shortSizeText, slowKey } from "../store/frame-rates.ts";
 import { useSlowRate } from "../store/useSlowRate.tsx";
 import { UsbTreeModal } from "./UsbTreeModal.tsx";
@@ -108,10 +108,12 @@ export const CameraTreeItem: React.FC<CameraTreeItemProps> = ({ camera }) => {
     const slowRate = useSlowRate(camera.id);
     const control = controlChips(warnings)[0];  // a focus or gain warning, with its text as the tooltip (1.8, step 3c)
     const corrupt = warnings.find(item => item.kind === CORRUPT_IMAGES);  // before the exposure message (1.8d)
+    const togetherKey = causeKey(corrupt ?? warnings.find(item => item.kind === 'skipped_images') ?? {});  // a text of several cameras
     // The one message of the row, by priority (ADR-8Y9N): a problem is orange, a state is gray. Each text shares this line,
     // so a tick, an open and a warning change no row height.
     const message: { text: string; problem: boolean; title?: string; whole?: boolean } | null =
         blocked ? { text: t(blocked === 'rate' ? 'noRateMode' : 'noRateAtSize', { fps: fpsText(camera.desiredConfig.framerate), size: shortSizeText(size) }), problem: false }
+        : togetherKey ? { text: t(togetherKey), problem: true, title: t(togetherKey), whole: true }
         : corrupt?.behind_hub ? { text: t('corruptImagesHub'), problem: true, title: labelText(corrupt.text ?? '', cameras), whole: true }
         : corrupt ? { text: t('corruptImages'), problem: true, title: labelText(corrupt.text ?? '', cameras) }
         : exposureKey ? { text: t(exposureKey, { fps: +modeRate.toFixed(2), measured: server?.measured_fps?.toFixed(1) ?? '?', ...clampedExposure }), problem: PROBLEM_KEYS.has(exposureKey), title: tooltipOfKey(exposureKey) }

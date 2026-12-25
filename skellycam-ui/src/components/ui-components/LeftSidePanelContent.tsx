@@ -33,7 +33,8 @@ export const CollapsedToolbar: React.FC<{
     // as the record button of RecordingInfoPanel: no start while a camera searches its exposure (camera-requests.md 1.8)
     const adjusting = useAppSelector((state) => anyAdjusting(state.connection.cameraGroups));
     const recording = useAppSelector((state) => state.recording);
-    const startWarnings = startWarningTexts(recording, useAppSelector(selectCameras));
+    const {t: ofCameras} = useTranslation('cameras');
+    const startWarnings = startWarningTexts(recording, useAppSelector(selectCameras), ofCameras);
 
     return (
         <div className="collapsed-sidebar items-center flex flex-col items-center w-full h-full pt-1 gap-1"       >

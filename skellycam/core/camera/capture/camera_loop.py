@@ -3,6 +3,7 @@
 One loop in each camera process serves each source (D6). The loop reads the time only through the
 module name `perf_counter_ns`, so that a test can give it a virtual clock (ADR-HP7D item 12).
 """
+import contextlib
 import hashlib
 import logging
 import os
@@ -45,9 +46,19 @@ from skellycam.core.camera.capture.exposure_search import (
     longest_exposure,
     search_values,
 )
+from skellycam.core.camera.capture.corrupt import KEEP_NS, LOG_TEXTS, CorruptText, corrupt_text, many_times, read_look, write_look
 from skellycam.core.camera.capture.failure_codes import WEDGE_CODES
 from skellycam.core.camera.capture.loop_timings import LoopTimings
 from skellycam.core.camera.capture.modes import NO_FLOOR_MODE, NO_SIZE_MODE, RAW_FORMATS, at_floor, same_rate_class, size_at_floor
+from skellycam.core.camera.capture.skipped import (
+    LOG_TEXT,
+    SkippedImages,
+    TakeMoments,
+    moments,
+    read_skips,
+    skips_text,
+    write_skips,
+)
 from skellycam.core.camera.capture.source import (
     BOUNDED_CALL_LIMIT_S,
     CONTROL_NAMES,
@@ -67,7 +78,7 @@ from skellycam.core.camera.config.image_resolution import ImageResolution
 from skellycam.core.camera_group.camera_group_ipc import CameraGroupIPC
 from skellycam.core.camera_group.camera_orchestrator import CameraOrchestrator
 from skellycam.core.camera_group.camera_setup_failure import CameraSetupFailure
-from skellycam.core.camera_group.camera_status import SEARCHABLE_STATES
+from skellycam.core.camera_group.camera_status import FAILED_STATES, GATE_STATES, SEARCHABLE_STATES
 from skellycam.core.device_detection.usb_connection import UsbPlace, usb_place
 from skellycam.core.ipc.frame_ring import (
     ERROR_FLAGS,
@@ -152,8 +163,13 @@ def needs_reopen(requested: CameraConfig, current: CameraConfig) -> bool:
 class CameraLoop:
     encoder = None  # the JPEG encoder of a YUY2 or NV12 open (13.2); a class default for a loop that a test builds
     _warnings_lock = threading.Lock()  # the loop and the control thread both write `camera_warnings`; one per process
-    corrupt_warned = False  # the warning `corrupt_images` is on (camera-requests.md 1.5)
+    corrupt_shown = CorruptText.NONE  # the text of the warning `corrupt_images` that is on (camera-requests.md 1.5)
+    image_check_failed = False  # an error in the code of these two warnings: they stay off until the next open (1.5)
+    skips_shown = False  # the warning `skipped_images` is on (1.5)
     behind_hub = False  # one USB hub or more is between the camera and the computer, read at each open (1.5)
+    hub: int | None = None  # `UsbPlace.hub`, read with it; it goes to no file, no log and no answer
+    opened_ns = 0  # the time of the open (1.5)
+    take_moments: TakeMoments | None = None  # the skipped images of the take that runs (recorder.md 8.2)
     control_stuck = False  # a control call still ran after the wait of the stop: no close of this loop restores (11.5.3)
 
     def __init__(self, source_factory, config, ipc, orchestrator, update_sub, shm_sub, recording_sub):
@@ -173,6 +189,7 @@ class CameraLoop:
         self.last_arrival = 0
         self.last_number = -1
         self.recent_frames: deque[tuple[int, int, bool]] = deque(maxlen=RECENT_FRAMES)  # (sfn, arrival, corrupt)
+        self.skipped = SkippedImages()  # camera-requests.md 1.5
         self.last_wait_end = 0  # the end of the last wait of the loop at the gate or in `give` (recorder.md 5.2)
         # 10.7: (sfn, arrival, gate wait total, read wait total) of each taken frame; the totals only grow
         self.take_log: deque[tuple[int, int, int, int]] = deque(maxlen=RECENT_FRAMES)
@@ -282,7 +299,7 @@ class CameraLoop:
         if now >= self.next_diagnostics_ns:
             self.next_diagnostics_ns = now + DIAGNOSTICS_INTERVAL_NS
             self._publish_diagnostics()
-            self._watch_corrupt_images(now)
+            self._check_images(self._watch_images, now)
         self._check_updates()
         if self.search is not None:
             self._search_step()
@@ -293,6 +310,7 @@ class CameraLoop:
             if not self.status.is_paused.value:
                 self._publish_layout()  # a take starts paused: the take level reads the layout then
                 self.status.is_paused.value = True
+            self.skipped.pause()
             time.sleep(0.05)  # T-CAP-49: a paused camera process uses under 2 % of one core
             return
         self.status.is_paused.value = False
@@ -362,7 +380,7 @@ class CameraLoop:
 
     def _start_up(self) -> None:
         self.started = self.opening_check = False
-        self._warn_corrupt_images(False)  # also an item that "apply again" kept
+        self._clear_image_warnings()  # also an item that "apply again" kept
         self.encoded = self.decoded_closed = self.dht_inserted = 0  # the counters of D-10 and D-11 count each open
         self._arm_hashes(None)  # the hashes of an earlier open go; the first `ready` arms a new set
         self.wait_ns = self.gate_ns = 0  # capture-timings.md 3.1: the start-up reads are not measured
@@ -382,15 +400,20 @@ class CameraLoop:
                                                  height=config.resolution.height, framerate=config.framerate,
                                                  capture_fourcc=config.capture_fourcc,
                                                  device=OPEN_DEVICES.get(self.camera_id)))
+        self.opened_ns = perf_counter_ns()
         # The first read takes the kept "before" of a reopen (windows-capture.md 11.5.3 item 6). It comes before each
         # check that can end this start, so that the close restores focus and gain
         self.stage = "set controls"
         readback = self.source.set_controls({})
         # at the open, so that no pass of the loop waits for it; not for a source with no such warning (macOS runs `ioreg`).
         # Before `last_arrival`, so that a slow read takes no time of the stall watch
-        self.behind_hub = self.source.corrupt_images is not None and (read_usb_place(opened.device_path).hub_depth or 0) > 0
+        place = UsbPlace() if self.source.corrupt_images is None else read_usb_place(opened.device_path)
+        self.behind_hub, self.hub = (place.hub_depth or 0) > 0, place.hub
         self.last_arrival, self.last_number = perf_counter_ns(), -1
         self.recent_frames.clear()  # the source frame numbers start again at each open
+        self.image_check_failed = False
+        self.skipped = SkippedImages(read_skips(self.status.skip_look))  # a new process has the skips of the old one too
+        self.skipped.open(self.opened_ns)
         self.take_log.clear()
         # 10.2 [ADR-9K4F]: a reopen ends the check, also one whose live change the loop did not read yet. An old deadline
         # set `too_slow` inside the warm-up, and the stall watch then ended a healthy camera
@@ -402,6 +425,7 @@ class CameraLoop:
             raise CaptureFailure("set mode", NO_SIZE_MODE, code="below-floor")  # 14.1, 22.2 [YQN1 4]: a size under the floor
         # D22; with no reported rate (OpenCV), the requested rate and 30 for "auto" (ADR-PDD3 W2)
         self.reference_rate = rate or (config.framerate if config.framerate > 0 else rate_check.AUTO_REFERENCE_FPS)
+        self._check_images(self._publish_looks, self.opened_ns)  # before the first frame: the others count this camera from its open on
         opencv = self.source.name == "opencv"
         self.status.update_info(mode=dict(width=opened.width, height=opened.height, fps_num=opened.fps_num,
                                           fps_den=opened.fps_den, format=opened.format),
@@ -659,23 +683,80 @@ class CameraLoop:
                     if item.get("kind") not in kinds or (controls is not None and item.get("control") not in controls)]
             self.status.set_warning_items(kept + list(items), "camera_warnings")
 
-    def _watch_corrupt_images(self, now: int) -> None:
-        """camera-requests.md 1.5 [86DB]: the warning `corrupt_images`, about each second, also in a pause and a recording."""
-        images = self.source.corrupt_images
-        if images is None or self.failed or images.warns(now, self.corrupt_warned) == self.corrupt_warned:
+    def _check_images(self, step: Callable, *args) -> None:
+        """The one door to the code of the warnings `corrupt_images` and `skipped_images` (1.5): an error in it ends no camera. It
+        gives one log line, and the two warnings are off until the next open."""
+        if self.image_check_failed:
             return
-        self._warn_corrupt_images(not self.corrupt_warned)
-        if self.failed:  # the control thread reported a failure in this call
-            self._warn_corrupt_images(False)
+        try:
+            step(*args)
+        except Exception:
+            self.image_check_failed = True
+            logger.exception(f"Camera {self.camera_id}: the check for corrupt and skipped images failed. It is off until the next open")
+            with contextlib.suppress(Exception):
+                self._clear_image_warnings()
 
-    def _warn_corrupt_images(self, on: bool) -> None:
-        self.corrupt_warned = on
-        text = CORRUPT_IMAGES_HUB_TEXT if self.behind_hub else CORRUPT_IMAGES_TEXT
-        hub = dict(behind_hub=True) if self.behind_hub else {}
-        self._replace_warnings(("corrupt_images",), [
-            dict(kind="corrupt_images", camera_ids=[self.camera_id], text=text, **hub)] if on else [])
-        if on:
+    def _publish_looks(self, now: int) -> tuple[bool, bool]:
+        """camera-requests.md 1.5 "Several cameras at the same moment" and `skipped_images`: tell the other cameras the corrupt
+        images and the skips of the last seconds. It returns if this camera has some."""
+        images, period_ns = self.source.corrupt_images, round(1e9 / self.reference_rate) if self.reference_rate else 0
+        # a source that cannot tell a corrupt image gives no arrivals too: its look is clean
+        times, arrivals = ((), ()) if images is None else (images.counted(now), images.arrivals())
+        write_look(self.status.corrupt_look, now, times, period_ns, self.hub, self.opened_ns)
+        skips, taken_ns, measured_ns = self.skipped.look(arrivals)
+        write_skips(self.status.skip_look, skips, taken_ns, measured_ns or period_ns, self.hub, self.skipped.since_ns)
+        return bool(times), bool(skips)
+
+    def _watch_images(self, now: int) -> None:
+        """1.5 [86DB]: the warnings `corrupt_images` and `skipped_images`, about each second, also in a pause and a recording. A
+        camera with no such image needs no look of the others."""
+        if self.failed:
+            return
+        corrupt, skips = self._publish_looks(now)
+        statuses = list(self.orchestrator.camera_statuses.values()) if corrupt or skips else []
+        text, found, many = CorruptText.NONE, [], False
+        if corrupt:
+            looks = [read_look(status.corrupt_look, status.state not in (None, *FAILED_STATES), now - KEEP_NS) for status in statuses]
+            many = many_times(looks)  # then the skips wait: a limit for the work of a look
+            me = next(i for i, status in enumerate(statuses) if status is self.status)
+            text = corrupt_text(looks, me, now, self.corrupt_shown)
+        if skips and not many:
+            found = moments([read_skips(status.skip_look) for status in statuses])
+        if self.take_moments is not None:
+            self.take_moments.add(found)
+            self.status.take_skipped_moments.value = self.take_moments.count
+        # the text of the computer says the same and more. A moment before the open gives this camera no text: its settings are new
+        skipped = text is not CorruptText.COMPUTER and skips_text([at_ns for at_ns in found if at_ns >= self.opened_ns], now, self.skips_shown)
+        if text is not self.corrupt_shown:
+            self._warn_corrupt_images(text)
+        if skipped != self.skips_shown:
+            self._warn_skipped_images(skipped)
+        if self.failed:  # the control thread reported a failure in this call
+            self._clear_image_warnings()
+
+    def _warn_corrupt_images(self, shown: CorruptText) -> None:
+        self.corrupt_shown = shown
+        if shown is CorruptText.CAMERA:
+            text = CORRUPT_IMAGES_HUB_TEXT if self.behind_hub else CORRUPT_IMAGES_TEXT
+            of_cause = dict(behind_hub=True) if self.behind_hub else {}
+        else:
+            text, of_cause = LOG_TEXTS.get(shown), dict(cause=shown.value)
+        self._show_image_warning("corrupt_images", text, **of_cause)
+
+    def _warn_skipped_images(self, on: bool) -> None:
+        self.skips_shown = on
+        self._show_image_warning("skipped_images", LOG_TEXT if on else None)
+
+    def _show_image_warning(self, kind: str, text: str | None, **of_cause) -> None:
+        """`text` None: the warning goes away."""
+        self._replace_warnings((kind,), [] if text is None else [
+            dict(kind=kind, camera_ids=[self.camera_id], text=text, **of_cause)])
+        if text is not None:
             logger.warning(f"Camera {self.camera_id}: {text}")
+
+    def _clear_image_warnings(self) -> None:
+        self._warn_corrupt_images(CorruptText.NONE)
+        self._warn_skipped_images(False)
 
     def _wait_pass(self) -> None:
         """`waiting` (9.4): keep the stream, take no frame to the rings, join the gate with the others."""
@@ -861,6 +942,12 @@ class CameraLoop:
         for frame in [frame for frame in self.recent_frames if frame[1] > after_ns]:
             self._feed_check(*frame)
 
+    def _count_skip(self, frame: CapturedFrame, should_record: bool) -> None:
+        """camera-requests.md 1.5: a camera of the gate that is not `ready` makes the others wait, so that is no skip."""
+        self.take_moments = (self.take_moments or TakeMoments(frame.arrival_ns)) if should_record else None
+        self.skipped.add(frame.source_frame_number, frame.arrival_ns, not any(
+            status.state != "ready" and status.in_gate for status in list(self.orchestrator.camera_statuses.values())))
+
     def _measured_brightness(self, payload: bytes, image, flags: int) -> float | None:
         """`brightness` in the bracket of `exposure_search_brightness` (capture-timings.md 3.1)."""
         timing = self.timing
@@ -977,6 +1064,7 @@ class CameraLoop:
             self.status.take_replaced_count.value = replaced - self.take_base
         else:
             self.take_base = None
+        self._check_images(self._count_skip, frame, should_record)
         self._log_drops(frame, should_record)
         self.recent_frames.append((frame.source_frame_number, frame.arrival_ns, frame.corrupt))
         self.take_log.append((frame.source_frame_number, frame.arrival_ns, self.gate_total_ns, self.read_total_ns))
@@ -1344,8 +1432,8 @@ class CameraLoop:
         self.status.update_info(failure={**failure.facts, "camera_id": report.camera_id, "stage": report.stage,
                                          "reason": report.reason[:2048], "code": failure.code})
         self.ipc.report_setup_failure(report)
-        if self.corrupt_warned:  # the text of the failure takes its place (camera-requests.md 1.5)
-            self._warn_corrupt_images(False)
+        if self.corrupt_shown is not CorruptText.NONE or self.skips_shown:  # the text of the failure takes its place (1.5)
+            self._clear_image_warnings()
         self.failure_code, self.failure_stage = failure.code, report.stage
         if at_end and not self.started:
             self.end_state = "failed"

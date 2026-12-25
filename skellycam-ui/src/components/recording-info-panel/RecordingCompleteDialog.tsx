@@ -58,12 +58,18 @@ export const RecordingCompleteDialog: React.FC = () => {
     const navigate = useNavigate();
     const { api } = useElectronIPC();
     const { t } = useTranslation();
+    const { t: ofCameras } = useTranslation('cameras');
     const cameras = useAppSelector(selectCameras);
     const completionData = useAppSelector((state) => state.recording.completionData);
 
     if (!completionData) return null;
 
     const lost = completionData.corrupt_images.filter(item => item.count);  // 0 and null (not known) show nothing
+    const together = [  // the texts of several cameras, each one time (camera-requests.md 1.8d)
+        completionData.corrupt_images.some(item => item.all_cameras > 0) && 'corruptComputer',
+        completionData.corrupt_images.some(item => item.hub_cameras > 0) && 'corruptAllOnHub',
+        completionData.skipped_images && 'skippedImages',
+    ].filter(key => key !== false);
 
     const handleClose = () => dispatch(recordingCompletionDismissed());
 
@@ -128,14 +134,15 @@ export const RecordingCompleteDialog: React.FC = () => {
                 ].filter(Boolean).join(' · ')}
             </p>
 
-            {lost.length > 0 && (
+            {lost.length + together.length > 0 && (
                 <Callout tone="warning">
                     {lost.map(item => (
                         <p key={item.camera_id}>
                             {t('corruptImagesLost', { camera: cameraLabelOf(item.camera_id, cameras), count: item.count! })}
-                            {item.behind_hub && ` ${t('corruptImagesLostHub')}`}
+                            {item.behind_hub && item.count! > item.all_cameras + item.hub_cameras && ` ${t('corruptImagesLostHub')}`}
                         </p>
                     ))}
+                    {together.map(key => <p key={key}>{ofCameras(key)}</p>)}
                 </Callout>
             )}
 

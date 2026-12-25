@@ -1,5 +1,5 @@
 // Run: node --experimental-strip-types --test packages/cameras/tests/unit/corrupt-images.test.ts
-// T-REQ-271 and T-REQ-278 (specs/camera-requests.md 1.8d): the cameras that the question names, and the texts of the package.
+// T-REQ-271, T-REQ-278 and T-REQ-284 (specs/camera-requests.md 1.8d): the cameras that the question names, and the texts of the package.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -44,4 +44,26 @@ test('T-REQ-278: the texts of a camera behind a hub, to the character', () => {
     assert.equal(en.corruptImagesHub, "This camera's images are getting corrupted, and it's connected through a USB hub. Plug it straight into the computer.");
     assert.equal(en.corruptQuestionHub_one, '{{cameras}} is connected through a USB hub. Plug it straight into the computer.');
     assert.equal(en.corruptQuestionHub_other, '{{cameras}} are connected through a USB hub. Plug them straight into the computer.');
+});
+
+test('T-REQ-284: the cause gives the text; a camera with a cause is in no list of the other texts', async () => {
+    const { causeKey, corruptCameraLabels, corruptCauseKeys } = await import('../../store/corrupt-images.ts');
+    const item = (cause?: string, kind = 'corrupt_images') => ({ status: { warnings: [{ kind, text: 'for the log: computer hub', ...(cause && { cause }) }] } });
+    const groups: Parameters<typeof corruptCauseKeys>[0] = [
+        { cameras: { a1b2: item('hub'), ffff: item('hub'), c3c6: item() } },
+        { cameras: { d4d4: item('computer'), e5e5: item(undefined, 'skipped_images') } },
+    ];
+    assert.deepEqual(corruptCauseKeys(groups), ['corruptAllOnHub', 'corruptComputer'], 'each one time, and skipped images ask no question');
+    assert.deepEqual(corruptCameraLabels(groups, cameras), ['Camera 1 · USB Camera']);
+    assert.deepEqual(corruptCameraLabels(groups, cameras, true), []);
+    assert.deepEqual([{ kind: 'corrupt_images', cause: 'computer' }, { kind: 'corrupt_images', cause: 'hub' }, { kind: 'skipped_images' },
+        { kind: 'corrupt_images' }, { kind: 'corrupt_images', cause: 'new' }, { kind: 'add_light' }].map(warning => causeKey(warning)),
+        ['corruptComputer', 'corruptAllOnHub', 'skippedImages', undefined, undefined, undefined], 'a cause that this UI does not know gives the text of the cable');
+    assert.deepEqual(corruptCameraLabels([{ cameras: { c3c6: item('new') } }], cameras), ['Camera 1 · USB Camera']);
+});
+
+test('T-REQ-284: the texts of several cameras, to the character', () => {
+    assert.equal(en.corruptComputer, 'The computer could not keep up for a moment, and all cameras got a corrupt image. Use a lower frame rate or resolution to avoid black frames in recordings.');
+    assert.equal(en.corruptAllOnHub, 'All cameras on the USB hub got a corrupt image at the same moment. Plug them straight into the computer to avoid black frames in recordings.');
+    assert.equal(en.skippedImages, 'The computer could not keep up for a moment. Keep the screen on, or use a lower frame rate or resolution.');
 });

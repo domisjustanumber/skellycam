@@ -42,7 +42,7 @@ import plistlib
 import re
 import struct
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -268,6 +268,7 @@ APPLE_CONTROLLER = re.compile(r"^Apple[A-Za-z0-9]{1,40}$")
 APPLE_XHCI_CLASS = re.compile(r"^Apple[A-Za-z0-9]*USBXHCI$")  # the xHCI driver class, for example AppleT8103USBXHCI
 USB_CONTROLLER_CLASS = 0x0C03  # PCI base class 0x0c (serial bus), subclass 0x03 (USB)
 LINUX_USB_DEVICE_NAME = re.compile(r"^\d+-(?P<ports>\d+(?:\.\d+)*)$")  # for example 3-1.4: bus 3, ports 1.4
+LINUX_ROOT_PORT_NAME = re.compile(r"^usb(\d+)-port(\d+)$")  # for example usb3-port1
 WINDOWS_USB_DEVICE_ID = re.compile(r"^USB\\VID_(?P<vid>[0-9A-F]{4})&PID_(?P<pid>[0-9A-F]{4})(?P<rest>[^\\]*)\\",
                                    re.IGNORECASE)
 WINDOWS_PCI_ID = re.compile(r"^PCI\\VEN_(?P<vendor>[0-9A-F]{4})&DEV_(?P<device>[0-9A-F]{4})", re.IGNORECASE)
@@ -277,9 +278,11 @@ REGISTRY_CHILDREN = "IORegistryEntryChildren"
 
 @dataclass(frozen=True)
 class UsbPlace:
-    """The place of a USB camera. Each value is None when it is not known."""
+    """The place of a USB camera. Each value is None when it is not known. `hub` is a number for the first USB hub below the
+    computer, and 0 with no hub. It is only to compare cameras of this computer: no log line, file or answer holds it."""
     controller: str | None = None
     hub_depth: int | None = None
+    hub: int | None = field(default=None, repr=False)
 
 
 def usb_place(device_path: str | None) -> UsbPlace:
@@ -314,13 +317,16 @@ def _linux_usb_place(device_path: str, sys_root: Path = Path("/sys")) -> UsbPlac
         return UsbPlace()
     stops = {sys_root, sys_root.resolve()}
     resolved = device.resolve()
-    controller, hub_depth = None, None
+    controller, hub_depth, hub = None, None, None
     for directory in (resolved, *resolved.parents):
         if directory in stops:
             break
         name = LINUX_USB_DEVICE_NAME.fullmatch(directory.name)
-        if hub_depth is None and name:
+        if name and hub_depth is None:
             hub_depth = name.group("ports").count(".")  # the first such folder is the USB device of the camera
+            hub = 0
+        if name and hub_depth and "." not in name.group("ports"):  # the hub in a port of the computer
+            hub = _linux_root_port(directory)
         if (directory / "vendor").is_file() and (directory / "device").is_file():  # the first PCI device above
             class_file = directory / "class"
             if class_file.is_file() and int(class_file.read_text().strip(), 16) >> 8 == USB_CONTROLLER_CLASS:
@@ -328,7 +334,16 @@ def _linux_usb_place(device_path: str, sys_root: Path = Path("/sys")) -> UsbPlac
                 product = (directory / "device").read_text().strip().lower().removeprefix("0x")
                 controller = checked_controller(f"{vendor}:{product}")
             break
-    return UsbPlace(controller, hub_depth)
+    return UsbPlace(controller, hub_depth, hub)
+
+
+def _linux_root_port(device: Path) -> int:
+    """A number for the port of the computer that holds the USB device folder, for example .../usb3/3-1. A USB 3 hub is two
+    devices on two buses, one for each speed. The link `peer` joins the two sides of the port, and the smaller one counts."""
+    bus, port = device.name.split("-")
+    peer = device.parent / f"{bus}-0:1.0" / f"usb{bus}-port{port}" / "peer"
+    sides = [f"usb{bus}-port{port}"] + ([peer.resolve().name] if peer.exists() else [])
+    return min(int(b) << 8 | int(p) for b, p in (LINUX_ROOT_PORT_NAME.fullmatch(side).groups() for side in sides))
 
 
 def windows_place_from_ids(ids: list[str], vendor: int, product: int) -> UsbPlace:
@@ -347,15 +362,16 @@ def windows_place_from_ids(ids: list[str], vendor: int, product: int) -> UsbPlac
     device = next((index for index, instance in enumerate(upper) if is_camera_device(instance)), None)
     root = next((index for index, instance in enumerate(upper)
                  if index > (device if device is not None else -1) and instance.startswith("USB\\ROOT_HUB")), None)
-    hub_depth = None
+    hub_depth = hub = None
     if device is not None and root is not None:
         hub_depth = sum(1 for instance in upper[device + 1:root] if instance.startswith("USB\\"))
+        hub = None if hub_depth else 0  # [NV]: the two sides of a USB 3 hub are two hubs here, and nothing joins them yet
     controller = None
     if root is not None and root + 1 < len(upper):
         match = WINDOWS_PCI_ID.match(upper[root + 1])
         if match:
             controller = checked_controller(f"{match.group('vendor')}:{match.group('device')}".lower())
-    return UsbPlace(controller, hub_depth)
+    return UsbPlace(controller, hub_depth, hub)
 
 
 def _windows_usb_place(device_path: str) -> UsbPlace:
