@@ -36,7 +36,13 @@ disk after the close of each part. A freeze of the computer loses the data of it
 
 **Stops.** The rules of `fast_run.py` hold: a lost camera, heat, less than 25 GB free, a part that did not end well or a recording that
 must stay end the step, and no later part starts. The step also ends when a part has a USB line in the kernel log. The four cameras
-must run in each part. No camera image is kept, also not one with a fault.
+must run in each part.
+
+**The bytes of the corrupt images.** Windows has no error flag. So the step also keeps the bytes of each buffer with the error flag and of
+the good buffer before it, at most `MOST_COPIES` pairs for each camera and part. The product makes one `bytes` object of each buffer. The
+step only holds a reference to it, so nothing is copied while the cameras stream. The files go to `kept/<part>/flagged/` of the results,
+outside the repository. No other camera image is kept. For each buffer the result tells: the check of the product for a source
+with no error flag, a full decode, and the warnings of libjpeg.
 
     uv run python -m skellycam.tests.capture.corrupt_cause_run <results>.jsonl
 
@@ -56,11 +62,12 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
+from skellycam.core.camera.capture.corrupt import CorruptImages
 from skellycam.tests.capture.fast_run import FLAGGED, PLANS, FastRun, read_clock, spread
 from skellycam.tests.capture.hub_run import EndedByPerson, _utc, kernel_lines
 from skellycam.tests.capture.night_run import StepEnds, entries_of
 
-TOGETHER_NS, LEAST_MOMENTS, LEAST_PARTS = 20_000_000, 5, 3
+TOGETHER_NS, LEAST_MOMENTS, LEAST_PARTS, MOST_COPIES = 20_000_000, 5, 3, 40
 # a line of the kernel about USB. "Failed to query" comes when a camera is opened, and "resubmit ... (-1)" when a stream stops
 USB_LINE = re.compile(r"^(?!.*(?:Failed to query|Failed to resubmit video URB \(-1\))).*(?:usb|uvc|xhci)", re.IGNORECASE)
 COLUMNS = ("monotonic_ns", "written_mb", "read_mb", "writes", "flushes", "in_flight", "usb_interrupts", "dirty_mb", "writeback_mb",
@@ -153,11 +160,93 @@ def verdict(in_a: int, in_b: int, with_a: int) -> str:
     return f"no answer: this needs {LEAST_MOMENTS} moments in A, in {LEAST_PARTS} parts"
 
 
+# ----- the bytes of the corrupt images -----
+
+def with_copies(make, folder: Path, start: int, labels: dict, config):
+    """A `source_factory`: the source of `make`, and at its close the bytes of the buffers with the error flag, each with the last good one
+    before it. `folder` is in memory. The product gives each buffer as a new `bytes` object, so a reference is enough."""
+    source, label = make(config), labels[config.camera_id]
+    on_buffer, close, good, pairs, hooked = source._on_buffer, source.close, None, [], None
+
+    def hook(*arguments):
+        nonlocal hooked
+        if source._join is not hooked:  # new at each open
+            hooked = source._join
+            hooked.add = partial(seen, hooked.add)
+        on_buffer(*arguments)
+
+    def seen(add, payload, arrival_ns, flagged):
+        nonlocal good
+        if not flagged:
+            good = arrival_ns, payload
+        elif len(pairs) < MOST_COPIES:
+            pairs.append((good, (arrival_ns, payload)))
+            good = None  # one file for each buffer
+        return add(payload, arrival_ns, flagged)
+
+    def close_all(*arguments, **options):
+        try:
+            close(*arguments, **options)
+        finally:
+            for pair in pairs:
+                for kind, one in zip(("good", "flagged"), pair):
+                    if one is not None:
+                        (Path(folder) / "flagged").mkdir(exist_ok=True)
+                        (Path(folder) / "flagged" / f"{start}-{label}-{one[0]}-{kind}.jpg").write_bytes(one[1])
+            pairs.clear()
+    source._on_buffer, source.close = hook, close_all
+    return source
+
+
+def libjpeg_of(data: bytes) -> tuple[bool, str]:
+    """(a full decode gives an image, the warnings). OpenCV writes the warnings of libjpeg to the error output of the process only."""
+    import cv2
+    import numpy
+
+    with tempfile.TemporaryFile() as file:
+        old = os.dup(2)
+        os.dup2(file.fileno(), 2)
+        try:
+            image = cv2.imdecode(numpy.frombuffer(data, numpy.uint8), cv2.IMREAD_COLOR) if data else None
+        finally:
+            os.dup2(old, 2)
+            os.close(old)
+        file.seek(0)
+        return image is not None, " ".join(file.read().decode(errors="replace").split())
+
+
+def checks_of(data: bytes) -> dict:
+    """What a source with no error flag can tell of one image. `product`: the rule of `CorruptImages` for such a source."""
+    images = CorruptImages()
+    images.add_frame(0, data)
+    decoded, warnings = libjpeg_of(data)
+    return dict(product=bool(images.count), decode_fails=not decoded, libjpeg=warnings)
+
+
+def copies_text(kept: Path, parts: list[dict]) -> list[str]:
+    """A row for each kept buffer, and the counts."""
+    out, counts = [], {kind: Counter() for kind in ("flagged", "good")}
+    for part in parts:
+        for path in sorted((Path(kept) / part["folder"] / "flagged").glob("*.jpg"), key=lambda path: int(path.stem.rsplit("-", 2)[1])):
+            name, at_ns, kind = path.stem.rsplit("-", 2)
+            found = checks_of(path.read_bytes())
+            counts[kind].update(buffers=1, product=found["product"], decode_fails=found["decode_fails"], libjpeg=bool(found["libjpeg"]),
+                                none=not any(found.values()))
+            out.append(f"| {part['number']} {part['arm']} | {name.split('-', 1)[1]} | {(int(at_ns) - part['begin_ns']) / 1e9:.3f} | {kind} | "
+                       f"{path.stat().st_size} | {found['product']} | {found['decode_fails']} | {found['libjpeg'] or 'none'} |")
+    if not out:
+        return ["", "No buffer with the error flag was kept."]
+    return ["", "| Part | Camera | s in the part | Buffer | Bytes | The product calls it corrupt | The decode fails | Warning of libjpeg |",
+            "|" + "---|" * 8, *out, "",
+            *(f"- {kind} buffers: {count['buffers']}. The product calls {count['product']} corrupt, the decode fails for {count['decode_fails']}, "
+              f"libjpeg warns for {count['libjpeg']}, and no check finds {count['none']}" for kind, count in counts.items())]
+
+
 # ----- the run -----
 
 class CauseRun(FastRun):
     """`FastRun`, with a recording in each odd part and none in each even part."""
-    kept_images = 0
+    kept_images = 0  # only `with_copies` keeps images
 
     def __init__(self, *arguments, look=None, usb_lines=partial(kernel_lines, about=USB_LINE), memory_folder="/dev/shm", **options):
         super().__init__(*arguments, **options)
@@ -171,6 +260,11 @@ class CauseRun(FastRun):
 
     def _data_place(self) -> Path:
         return self.memory / self.folder.name
+
+    def _make(self):
+        make = super()._make()
+        labels = {camera.camera_id: camera.label for camera in self.cameras}
+        return partial(with_copies, make, self._data_place(), self.start, labels)
 
     def _look_at_the_system(self, celsius) -> None:
         self.rows.append(self.look.row(celsius))
@@ -312,7 +406,7 @@ def markdown(results: Path) -> str:
     whole = sum(one["whole"] for one in parts)
     if whole < len(parts) or len(parts) % 2:
         out.append(f"- the run is not complete: {len(parts)} parts, {whole} of them whole")
-    return "\n".join(out)
+    return "\n".join(out + copies_text(Path(results).parent / "kept", parts))
 
 
 if __name__ == "__main__":

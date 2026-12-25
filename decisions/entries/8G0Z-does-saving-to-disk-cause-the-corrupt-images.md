@@ -15,7 +15,10 @@
    freeze of the computer loses the data of one part.
 5. The result uses the moments of this run only, and not the rate of the runs before. It gives the chance by the moments and by the
    parts. The moments come in groups, so the chance by the parts is the safe one.
-6. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
+6. The step keeps the bytes of each buffer with the error flag and of the good buffer before it, at most 40 pairs for each camera and
+   part, outside the repository. They show how well a check of the JPEG data finds a corrupt image: Windows has no error flag. The step
+   holds a reference to the bytes, and it writes them after the stream.
+7. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
 
 ## Reason
 

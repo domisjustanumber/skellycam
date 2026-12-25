@@ -9,6 +9,7 @@ import os
 import signal
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -72,7 +73,7 @@ def test_t_unx_225_the_summary(tmp_path):
     def part(number, *at_ms):
         flags = [[label, 5, at * MS + index * MS] for at in at_ms for index, label in enumerate((GLOBAL, OV))]
         return dict(kind="cause part", part="C4", arm=corrupt_cause_run.arm_of(number), number=number, seconds=720.0, begin_ns=1000 * MS, whole=True,
-                    ended_by=None, flags=flags, cameras={GLOBAL: dict(lost=0)}, disk=dict(written_mb=80000.0, flushes=9), heat_c=[50, 55, 60],
+                    ended_by=None, flags=flags, cameras={GLOBAL: dict(lost=0)}, disk=dict(written_mb=80000.0, flushes=9), heat_c=[50, 55, 60], folder=f"C4-{number}",
                     moments=[dict(at_ns=at * MS, after_loop_ms=3.0, after_watch_ms=4.0) for at in at_ms])
     results = tmp_path / "r.jsonl"
     assert "No part" in corrupt_cause_run.markdown(results)
@@ -119,6 +120,41 @@ def test_t_unx_225_which_lines_of_the_kernel_end_the_step():
     lines = "".join(json.dumps(dict(MESSAGE=text, __REALTIME_TIMESTAMP="1")) + "\n" for text in texts)
     assert [text for _, text in parse_kernel_lines(lines, USB_LINE)] == list(texts[3:])
     assert parse_kernel_lines(lines) == [], "the rule of the other runs is as before"
+
+
+def damaged(jpeg, where):
+    middle = len(jpeg) // 2
+    return dict(good=jpeg, cut=jpeg[:middle], lost=jpeg[:middle] + jpeg[middle + 2000:], tail=jpeg[middle:], none=b"")[where]
+
+
+def test_t_unx_225_what_each_check_finds_in_damaged_images():
+    import cv2
+    import numpy
+    noise = numpy.random.default_rng(1).integers(0, 255, (90, 160, 3), numpy.uint8)
+    jpeg = cv2.imencode(".jpg", cv2.resize(noise, (1280, 720)))[1].tobytes()
+    found = {where: corrupt_cause_run.checks_of(damaged(jpeg, where)) for where in ("good", "cut", "lost", "tail", "none")}
+    assert found["good"] == dict(product=False, decode_fails=False, libjpeg=""), found
+    assert found["cut"]["product"] and found["tail"]["product"] and found["tail"]["decode_fails"] and found["none"]["decode_fails"], found
+    assert not found["lost"]["product"] and not found["lost"]["decode_fails"], "bytes lost in the middle: only libjpeg can tell it"
+    assert "Corrupt JPEG data" in found["lost"]["libjpeg"], found
+
+
+def test_t_unx_225_the_bytes_are_kept_by_reference_and_written_at_the_close(tmp_path):
+    given, closed, answers = [], [], []
+    source = SimpleNamespace(_join=None, _on_buffer=lambda *one: answers.append(source._join.add(*one)), close=lambda: closed.append(1))
+    assert corrupt_cause_run.with_copies(lambda config: source, tmp_path, 3, {"id": "cam"}, SimpleNamespace(camera_id="id")) is source
+    buffers = [(b"first", 1, False), (b"good", 2, False), (b"bad", 3, True), (b"bad too", 4, True)] + [
+        (b"x", number, True) for number in range(5, 100)]
+    source._join = SimpleNamespace(add=lambda *arguments: given.append(arguments) or "answer")  # new at the open
+    for one in buffers:
+        source._on_buffer(*one)
+    assert answers == ["answer"] * len(buffers) and given == buffers, "the product gets another value"
+    assert given[1][0] is buffers[1][0] and not list(tmp_path.iterdir()), "a write while the camera streams"
+    source.close()
+    source.close()
+    names = {path.name: path.read_bytes() for path in (tmp_path / "flagged").iterdir()}
+    assert closed == [1, 1] and len(names) == corrupt_cause_run.MOST_COPIES + 1, names
+    assert (names["3-cam-2-good.jpg"], names["3-cam-3-flagged.jpg"], names["3-cam-4-flagged.jpg"]) == (b"good", b"bad", b"bad too")
 
 
 # ----- through the app, on the fake -----
@@ -179,12 +215,16 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
     for one in parts:
         place = tmp_path / "kept" / one["folder"]
         assert len(list(place.glob("clock-*.bin"))) == 4 and len(list(place.rglob("*.csv"))) == (4 if one["arm"] == "A" else 0), one
-        assert not [path for path in place.rglob("*") if path.suffix in (".mkv", ".jpg")], "an image of a camera stays"
+        images = [path for path in place.rglob("*") if path.suffix in (".mkv", ".jpg")]
+        assert images and {path.parent for path in images} == {place / "flagged"}, "another image of a camera stays"
         for label, facts in one["cameras"].items():
             rows = [row for path in place.glob(f"clock-*-{label}.bin") for row in read_clock(path)]
             own = [flag for flag in one["flags"] if flag[0] == label]
             assert bool(facts["flagged"]) == (label in (MAIN, SECOND)) and len(own) == facts["flagged"], (one["arm"], facts)
-            assert {(row[0], row[1]) for row in rows if row[6] & FLAGGED} >= {(number, at) for _, number, at in own}
+            of_all = {(row[0], row[1]) for row in rows if row[6] & FLAGGED}
+            assert of_all >= {(number, at) for _, number, at in own}
+            copies = {int(path.stem.split("-")[-2]) for path in images if label in path.name and path.stem.endswith("flagged")}
+            assert copies == set(sorted(at for _, at in of_all)[:corrupt_cause_run.MOST_COPIES]), "not each flagged buffer has its bytes"
             assert facts["buffers"] >= 90 and facts["lost"] == 0, facts
             if one["arm"] == "A":
                 assert takes[one["folder"]][label]["corrupt"] <= facts["flagged"], (facts, takes)
@@ -193,7 +233,8 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
     assert list(memory.iterdir()) == [], "data stays in the memory"
     log = paths_of_step(tmp_path / "r.jsonl", "C4")[0].read_text()
     assert log.count("recording: 0 s, 50.0 C") >= 4 and log.count(" no recording: start") == 2, "the state lines of each part"
-    assert "- B, with no recording: " in corrupt_cause_run.markdown(tmp_path / "r.jsonl")
+    text = corrupt_cause_run.markdown(tmp_path / "r.jsonl")
+    assert "- B, with no recording: " in text and "- good buffers: " in text and "The product calls 0 corrupt" in text, text
 
 
 @pytest.mark.capture_timing
