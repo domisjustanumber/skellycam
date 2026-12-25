@@ -242,7 +242,7 @@ def refuse_with_no_heat_stop(results: Path, step: str) -> None:
 
 def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_of, not_back=frozenset()) -> tuple[HubSet, dict]:
     """(the cameras, the facts of the step). `Refused` when the step cannot start. It opens no node. `not_back`: the cameras with controls
-    that a dead run changed. They stay closed."""
+    that a dead run changed. They stay closed, and `closed` of the facts names them: also those that were closed in the trial."""
     if step not in STEPS:
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
     peer, plan, trial = peer_of(results, step), PLANS[plan_of(step)], None
@@ -287,7 +287,9 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
         theirs = {PLACES[label].port for label in PLANS["5B" if step[1:] == "5A" else "5A"].sizes}
         found = HubSet(found.hub, found.cameras, {port: paths for port, paths in found.neighbours.items() if port not in theirs})
     here().refuse_when_in_use(system, found, proc)
-    return found, dict(facts, left_out=[label for label in plan.sizes if label not in labels])
+    closed = set(not_back) | set((trial or {}).get("closed", ()))
+    return found, dict(facts, left_out=[label for label in plan.sizes if label not in labels],
+                       closed=[label for label in plan.sizes if label in closed and label not in labels])
 
 
 def disk_speed(folder: Path, size_mb: int = 1000) -> float:
@@ -1021,7 +1023,7 @@ class FastRun(NightRun):
             self._check_or_note()
         if self.trial and self.first is not None and self.first["whole"]:
             self.files.record(part=self.part, kind="trial", **{key: self.first[key] for key in ("mb_s", "cameras", "lost")},
-                              clock=self.clock, disk_mb_s=self.disk_mb_s)
+                              clock=self.clock, disk_mb_s=self.disk_mb_s, closed=self.facts.get("closed", []))
         if not self.trial:
             minutes = f"{self.seconds / 60:.3g} min"
             verdicts = {reliable for _, reliable in self.takes} | ({False} if len(self.takes) != self.parts else set())
@@ -1070,8 +1072,9 @@ class FastRun(NightRun):
                 room -= keep_faulty(files[self.by_label[label].camera_id][0], rows[label], images["at"], self._place() / "faulty",
                                     label, room)
         memory = memory_change(take["samples"])
-        reasons = reasons_of(facts, steps, take["asked"], take["seconds"], memory if self.step.memory else None,
-                             [label for label in self.wanted if label not in facts], self.problems[self.mark:])
+        closed = [f"{label} stayed closed, because its controls were not back" for label in self.facts.get("closed", ())]
+        reasons = closed + reasons_of(facts, steps, take["asked"], take["seconds"], memory if self.step.memory else None,
+                                      [label for label in self.wanted if label not in facts], self.problems[self.mark:])
         lost = sum(((one["lost_by_time"] if one["lost"] is None else one["lost"]) or 0)
                    + (round(one["unexplained"]) if one["unexplained"] > MOST_UNEXPLAINED else 0) for one in facts.values())
         sizes = {label: files[self.by_label[label].camera_id][0].stat().st_size for label in facts}
@@ -1157,7 +1160,8 @@ class JudgedRun(FastRun):
         files.names = {camera.camera_id: camera.label for camera in cameras}
         super().__init__(SimpleNamespace(manager=SimpleNamespace(source_factory=None)), None, cameras, files, part,
                          buffers=paths_of_step(results, part)[1], folder=folder, kept=Path(results).parent / "kept",
-                         facts=dict(seconds=float(recording["seconds"]), parts=recording["parts"], clock=step["clock"]))
+                         facts=dict(seconds=float(recording["seconds"]), parts=recording["parts"], clock=step["clock"],
+                                    closed=step.get("closed", [])))
         self.configs, self.wanted = configs, list(line("cameras", before)["cameras"])
         self.made, self.number, self.start, self.mark, self.clean = [folder], recording["number"], asked["start"], 0, False
         self.problems = [text for text in end["problems"] if text.startswith(LIVE_PROBLEMS)]
@@ -1345,7 +1349,7 @@ def markdown(results: Path) -> str:
             out.append(f"- the session: {entry['system']}, {entry['machine']}, commit {entry['commit']}, profile {entry['profile']}")
         elif kind == "restored":
             out.append(f"- the controls of a run that died are back: {', '.join(entry['cameras']) or 'none'}. Not back, so closed: "
-                       f"{', '.join(entry['not_back']) or 'none'}. The record was not usable: {', '.join(entry['dropped']) or 'none'}")
+                       f"{', '.join(entry['not_back']) or 'none'}. The record was not used: {', '.join(entry['dropped']) or 'none'}")
         elif kind == "end":
             out.append(f"- {part}: ended after {entry['seconds']:.0f} s. Problems: {'; '.join(entry['problems']) or 'none'}")
     return "\n".join(out)

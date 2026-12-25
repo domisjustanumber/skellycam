@@ -711,9 +711,24 @@ def test_t_unx_249_a_camera_whose_controls_are_not_back_stays_closed(tmp_path):
     hub = FastHub()
     write(tmp_path / "r.jsonl", trial("T4"))
     found, facts = check_step(hub, tmp_path / "r.jsonl", "T1", proc=str(tmp_path / "no_proc"), free=lambda folder: 112e9, not_back={MAIN})
-    assert MAIN not in [camera.label for camera in found.cameras] and facts["left_out"] == [MAIN]
+    assert MAIN not in [camera.label for camera in found.cameras] and facts["left_out"] == facts["closed"] == [MAIN]
     with pytest.raises(Refused, match=f"the controls of {MAIN} are not back"):
         check_step(hub, tmp_path / "r.jsonl", "C4", proc=str(tmp_path / "no_proc"), free=lambda folder: 112e9, not_back={MAIN})
+
+
+@pytest.mark.capture_timing
+def test_t_unx_249_the_verdict_names_a_camera_that_stayed_closed(monkeypatch, tmp_path):
+    """Also a long run after its controls are back: the trial had no such camera, so the run has none."""
+    real, not_back = check_step, {MAIN}
+    monkeypatch.setitem(globals(), "check_step", lambda *arguments, **options: real(*arguments, **options, not_back=set(not_back)))
+    why = f"{MAIN} stayed closed, because its controls were not back"
+    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", workers="thread")
+    one = kinds(lines, "fast take")[0]
+    assert one["reliable"] is False and one["reasons"][0] == why and why in fast_run.markdown(tmp_path / "r.jsonl"), one
+    assert kinds(lines, "trial")[0]["closed"] == [MAIN]
+    not_back.clear()
+    facts = checked(tmp_path, "F1")[1]
+    assert facts["closed"] == [MAIN] and checked(tmp_path, "T1")[1]["closed"] == [], "a new trial has each camera again"
 
 
 def test_t_unx_249_the_least_mode():

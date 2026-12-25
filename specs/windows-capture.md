@@ -3724,7 +3724,8 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
      ([`unix-capture.md`](unix-capture.md) 4.7.1), here in the folder `hardware_suite_restore` beside the folder of the app. All results
      folders of the machine use this one folder. After an end by force of the step, a logoff, a restart or a loss of power,
      nothing can set the controls back at that time. The next start does it before its first step, and tells it. A camera
-     that cannot open then stays closed in each step until a later start sets its controls back.
+     that cannot open then stays closed in each step until a later start sets its controls back. The verdict names it, and
+     the run is not reliable. A camera that holds other values than the dead run left gets no set, and the log names it.
    - A second start goes on after the last finished step.
    - The exit code is 1 when a step was refused or ended with an error.
 4. The suite tests only modes of 1280x720 and more at 30 fps and more.
@@ -3756,10 +3757,11 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
     says so. Windows gives no temperature of the processor. There, a thermal zone of the firmware or a limit of the
     processor clock that shows a throttled processor for 60 s ends the recording. A thermal zone whose temperature did not
     change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run.
-14. The steps C4 and C5 do not run on Windows. They count the corrupt images, and Windows gives no mark of the driver on
-    them. The Linux driver marked 39 images as corrupt in C5. The check of the product for a source with no such mark found 7 of
-    them, libjpeg gave a warning for 8, and no check found 24 (one night, this laptop). Thus most corrupt images of this kind
-    are not seen on Windows, and the verdict of each run there says so.
+14. The steps C4 and C5 do not run on Windows. They count the corrupt images, and Windows gives no mark of the driver
+    on them. The Linux driver marked 39 images as corrupt in C5. The check of the product for a source with no such
+    mark found 7 of them, libjpeg gave a warning for 8, and no check found 24. In a later run of that night (C7) the
+    driver marked 15: the check of the product found 4, and no check found 9 (this laptop). Thus most corrupt images
+    of this kind are not seen on Windows, and the verdict of each run there says so.
 15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
     not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
     bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.
@@ -3768,19 +3770,22 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 
 1. Run `uv run pytest skellycam/tests/capture/test_run_platform.py skellycam/tests/capture/test_run_windows.py
    skellycam/tests/capture/test_fast_session.py`. T-UNX-243 makes the calls of Windows, and opens no camera.
-2. Run `p0`. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
+2. Before the first open of a camera, look at the camera permission of Windows: Settings, "Privacy & security", "Camera". "Camera
+   access" and "Let desktop apps access your camera" must be on [NV]. Close each other program that can hold a camera, for
+   example a browser, a video call, OBS or the Windows app Camera. Windows does not tell the suite which program uses a camera.
+3. Run `p0`. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
    Camera`), and that each OV9281 has its own port. Check that the text calls the Razer Kiyo Pro a camera that the suite
    never opens. Then confirm the profile.
-3. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
+4. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
    zone lets the processor run at less than 100 % when it is idle.
-4. Run T1. Make the file `STOP` in the recording. Check that the results have `restore_ok` for each camera, that the folder
+5. Run T1. Make the file `STOP` in the recording. Check that the results have `restore_ok` for each camera, that the folder
    `hardware_suite_restore` has no `.json` file, and that no process of the suite still runs.
-5. Run T1 in a new folder. Pull the plug of one camera in the recording. Check that each other camera closes and that the
+6. Run T1 in a new folder. Pull the plug of one camera in the recording. Check that each other camera closes and that the
    next start is refused with a text. This step needs a person.
-6. Run T1 in a new folder. Close the console in the recording. Check that the step ends and that the controls are back.
-7. Run T2 in a new folder. When a camera is refused, read its `errno` in the line `request`: it is the HRESULT of a refused
+7. Run T1 in a new folder. Close the console in the recording. Check that the step ends and that the controls are back.
+8. Run T2 in a new folder. When a camera is refused, read its `errno` in the line `request`: it is the HRESULT of a refused
    bandwidth, or of another cause.
-8. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
+9. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
    `decode_warnings`. A good trial with a value other than 0 in one of the last two shows an error of the estimate.
 
 The tests are T-UNX-226 to T-UNX-229 and T-UNX-242 to T-UNX-249 of [`unix-capture.md`](unix-capture.md) 6.3.
@@ -3799,7 +3804,7 @@ Not verified:
   down without Windows shows in neither one.
 - [NV] The events that Windows writes for a USB fault.
 - [NV] The share of the corrupt images that the JPEG marks and libjpeg find on another computer or with another kind of
-  damage. Item 14 has only 39 images of one night.
+  damage. Item 14 has only 54 images of one night.
 
 ## 17. Measurements, open points, weak points
 

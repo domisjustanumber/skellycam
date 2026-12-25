@@ -109,10 +109,10 @@ def refuse_another_run(folder: Path, run: dict) -> None:
 def machine_lock(name: str):
     """`with machine_lock(...):` for `session`, and for the step processes `first` and `second`: a step holds its own lock, because it can
     live longer than its session. The system frees a lock also when the process ends by force. The file holds the number of the process."""
-    path = Path(tempfile.gettempdir()) / f"skellycam-hardware-suite-{name}.lock"
+    part, path = here(), Path(tempfile.gettempdir()) / f"skellycam-hardware-suite-{name}.lock"
     file = path.open("ab")
     try:
-        here().lock(file)
+        part.lock(file)
     except BlockingIOError:
         file.close()
         holder = f"process {path.read_text() or '(not known)'}"
@@ -262,20 +262,27 @@ def start(folder: Path, results: Path, part: str, out: Path, command) -> subproc
                                      "PYTHONIOENCODING": "utf-8"})
 
 
-def end_by_force(children: list) -> list[str]:
-    """End the step processes that still run, and the processes that they started. Gives their names."""
-    found = []
-    for child in children:
+def end_by_force(children: dict, limit_s: float = 30.0) -> tuple[list[str], list[str]]:
+    """End the step processes that still run, and each process that they started. `children`: {part: its process}. Gives (the parts that did
+    not end by themselves, the processes that still run after it). It counts parts: how many processes a step has depends on the system. On
+    Windows the Python of a virtual environment is a launcher that starts the real Python, and a console host can come with it [NV]."""
+    parts, found = [], []
+    for part, child in children.items():
         if child.poll() is None:
+            parts.append(part)
             with contextlib.suppress(psutil.Error):
-                found += [*psutil.Process(child.pid).children(recursive=True), psutil.Process(child.pid)]
+                process = psutil.Process(child.pid)
+                found += [*process.children(recursive=True), process]
     for process in found:
         with contextlib.suppress(psutil.Error):
             process.kill()
-    for child in children:
+    end = time.monotonic() + limit_s
+    for child in children.values():
         with contextlib.suppress(subprocess.TimeoutExpired):
-            child.wait(30)
-    return [f"process {process.pid}" for process in found]
+            child.wait(max(0.0, end - time.monotonic()))
+    while any(not gone(process) for process in found) and time.monotonic() < end:
+        time.sleep(0.02)
+    return parts, [f"process {process.pid}" for process in found if not gone(process)]
 
 
 class Session:
@@ -329,7 +336,7 @@ class Session:
         done = next((entry for entry in reversed(entries_of(self.results)) if entry.get("kind") == "restored"), {})
         self.say(f"the controls of these cameras are back: {', '.join(done.get('cameras', ())) or 'none'}")
         if dropped := done.get("dropped"):
-            self.say(f"the record of these cameras was not usable, so look at their controls: {', '.join(dropped)}")
+            self.say(f"the record of these cameras was not used, so look at their controls: {', '.join(dropped)}")
         if closed := done.get("not_back"):
             self.say(f"no step opens these cameras: {', '.join(f'{label} ({done['why'].get(label, 'its controls are not back')})' for label in closed)}")
         if left := files_left(self.store):
@@ -353,7 +360,7 @@ class Session:
         """Why the session ends in this step, or None."""
         limit_s, clock, children, outs = self.limits[step[0]], time.strftime("%H%M%S"), {}, {}
         self.say(f"start {step}, limit {limit_s:g} s, heat {here().package_temperature()} C")
-        began, why, forced = time.monotonic(), None, []
+        began, why, forced, left = time.monotonic(), None, [], []
         try:
             for part in parts_of(step):
                 outs[part] = Path(here().memory_folder()) / f"skellycam-{os.getpid()}-{part}-{clock}.out"
@@ -372,7 +379,7 @@ class Session:
                 end = time.monotonic() + self.end_s
                 while any(child.poll() is None for child in children.values()) and time.monotonic() < end:
                     time.sleep(self.tick_s)
-            forced = end_by_force(list(children.values()))
+            forced, left = end_by_force(children)
             for part, out in outs.items():
                 if out.exists():
                     shutil.move(out, self.folder / f"{part}-{clock}.out")
@@ -384,7 +391,8 @@ class Session:
         if any(child.returncode not in (0, 1) for child in children.values()):
             self.not_done.append(step)
         if forced:
-            return f"{len(forced)} processes were ended by force. Look at the cameras before the next start"
+            still = f" These still run: {', '.join(left)}." if left else ""
+            return f"{' and '.join(forced)} did not end, so it was ended by force with all its processes.{still} Look at the cameras before the next start"
         return why
 
 
@@ -490,6 +498,7 @@ def main(arguments=None) -> int:
         return run_one(folder, asked.part)
     lock = None
     try:
+        here()  # it refuses a system with no part, before anything is made
         folder.mkdir(parents=True, exist_ok=True)
         refuse_a_cloud_folder(folder)
         if asked.steps == ["confirm"]:
