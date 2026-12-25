@@ -1518,9 +1518,16 @@ and the memory of a copy that was not sent are gone. The texts of this section o
     there are more than 50, the ones with the oldest time go. A listed camera never goes, also with more than 50 listed.
   - An entry of an older version has no `lastSeen`. It loads, and it counts as the oldest. An older version ignores the new
     fields, and its first detection deletes the entries of absent cameras, as before.
-  - An entry also has `usbModel`, the USB vendor and product IDs. A camera of another model with the same ID gets the defaults, and its
-    entry replaces the old one. With OpenCV on Linux, the ID comes from the number of the video node, so two cameras can have one
+  - Limit: the times come from the clock of the computer. After the clock was set back, a camera that was seen since then has an older
+    time than the others. With more than 50 cameras, it can go first.
+  - An entry also has `usbModel`, the USB vendor and product IDs. A camera of another model with the same ID gets the defaults when the
+    list has no row with that ID, and its entry replaces the old one. With OpenCV on Linux, the ID comes from the number of the video node, so two cameras can have one
     ID, one after the other. When one of the two has no USB IDs, the entry loads.
+  - Limit: a row of the list keeps its settings at a detection by its ID only, with no look at the model. When a camera is exchanged for
+    another on the same video node with no detection between the two, for example while the sidebar is closed, the new camera keeps the
+    settings of the old row at the next detection, and they are stored for it. This fault is older than the rule of Q116.
+  - Limit: a camera that comes back at the next start of the app has its stored tick and its stored rate. When it is the first ticked
+    camera of the list, its rate is the choice of the selector (`chosenRate`, 2.8), and thus the rate of all cameras.
   - When a camera gets a new ID ([`unix-capture.md`](unix-capture.md) 4.3.1 step 9), its entry goes to the new ID, unless that one has its own. The entry
     of the old ID is deleted, unless another listed camera has that ID.
   - A virtual camera is not stored.

@@ -13,7 +13,8 @@
 **These are choices of the agent.**
 
 2. **A time in each entry** (`lastSeen`). A listed camera never goes. An entry with no time counts as the oldest.
-3. **The USB model in each entry** (`usbModel`). A camera of another model with the same ID gets the defaults.
+3. **The USB model in each entry** (`usbModel`). A camera of another model with the same ID gets the defaults, when the list has no
+   row with that ID.
 4. **The entry of an old ID is deleted** when the settings move to the new ID of the camera.
 5. **A virtual camera is not stored.**
 
