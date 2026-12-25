@@ -133,7 +133,7 @@ from skellycam.tests.capture.fast_run import MOST_UNEXPLAINED, PLANS, FastRun, k
 from skellycam.tests.capture.fsync_cause import proof_of, read_writers, result_of_c7, why_not_the_arm, with_arm
 from skellycam.tests.capture.hub_run import EndedByPerson, _utc
 from skellycam.tests.capture.night_run import GB, KEEP_GB, MB, StepEnds, entries_of
-from skellycam.tests.capture.run_platform import FLAGGED, here
+from skellycam.tests.capture.run_platform import FLAGGED, here, safe_output
 
 TOGETHER_NS, LEAST_MOMENTS, LEAST_PARTS, MOST_COPIES = 20_000_000, 5, 3, 40
 # a line of the kernel about USB. "Failed to query" comes when a camera is opened, and "resubmit ... (-1)" when a stream stops
@@ -691,4 +691,5 @@ def result_of(results: Path, step: str, parts: list[dict], quiet: list[dict]) ->
 
 
 if __name__ == "__main__":
+    safe_output()
     print(markdown(*map(Path, sys.argv[1:])))

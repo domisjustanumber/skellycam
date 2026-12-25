@@ -3714,10 +3714,14 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
    Its docstring gives the use:
    - It checks that the worktree is clean and at the expected commit, and that no other session runs on the computer. Each
      step process holds a lock of its own, so a step that lives longer than its session also stops a new session.
-   - Each start writes a line `session` with the system, the name of the machine, the commit and the hash of the camera
-     profile. The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
+   - Each start writes a line `session` with the system, the name of the machine, the commit, the hash of the camera
+     profile and the mode (`usual` or `dark`, item 16). The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
      folder with older results and no such line stays readable, but no step can run in it.
-   - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera.
+   - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera. It also tries each tool that a
+     step uses: Node.js with the reader of the player, git, the decoder in a child process and each package. The session does not
+     start when one of them does not work, and the text names what to install.
+   - A recording with an unexpected fault stays on the disk. `session.log` names it and the reason. After an error of the reader
+     of the player, the session tries the reader on an empty folder, two times. It ends when the reader does not work.
    - It runs the steps one after the other, each with a time limit and with a pause of 60 s after it. The computer does not
      sleep in this time.
    - Ctrl-C or a file `STOP` in the results folder closes the cameras and sets the controls back. A step does the same when
@@ -3768,6 +3772,31 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
 15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
     not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
     bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.
+16. The option `--dark` is for a session with the screen off. On this laptop under Linux, images came late while the screen
+    was off. The question is if Windows on the same laptop shows it too.
+    - The suite keeps the system awake and does not keep the screen on. On Windows it calls
+      [`SetThreadExecutionState`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate)
+      with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` and without `ES_DISPLAY_REQUIRED`. On Linux it holds only the lock `sleep` of
+      `systemd-inhibit`.
+    - The suite changes no power plan and no time of the screen. The screen goes off by the setting of the user. P0 reads
+      this setting on Windows. The session does not start when the setting is "never", not known, or over 5 minutes. With
+      10 minutes, the first image of F2 can still have the screen on: in the lit run on Linux it came 7 min 12 s after the start.
+    - With no step, the steps are T2, T5, T4, F2, F5 and F4. The session needs a folder of its own.
+    - Each recording of each session has the state of the screen: on, off, changed with its times, or not known. On Windows
+      the state is the notification
+      [`GUID_SESSION_DISPLAY_STATUS`](https://learn.microsoft.com/en-us/windows/win32/power/power-setting-guids). On Linux it
+      is the file `dpms` of each connector in sysfs. The run looks at it about once a second.
+    - A state that the system did not tell in the whole recording is "not known", and never "off". `--dark` does not start
+      when the system tells no state.
+    - The summary has one table for each state. A long run with two recordings names the state of each one.
+    - The verdict does not count images that are only some ms late. `late_images.py` counts them, apart for each state of the
+      screen. It is the measure of the Linux result ([ADR-Y9XC](../decisions/entries/Y9XC-the-long-fast-runs.md)), with one
+      change. Windows gives no number to a lost image, so the tool first corrects the numbers of the images. When this is not
+      certain, it leaves the camera out and names it.
+    - It counts by the stamp and by the arrival. [NV] If the stamp of Windows shows an image that came late. A stamp of the
+      clock of the camera does not show it. So a dark session with no late image by the stamp proves nothing alone. Compare
+      also the times between two arrivals of the two sessions, one with the screen on and one with `--dark`, which run back to
+      back (`compare`).
 
 The first steps on a Windows computer, before the first long run. `fast_session.py` runs P0 and the trials:
 
@@ -3776,9 +3805,9 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 2. Before the first open of a camera, look at the camera permission of Windows: Settings, "Privacy & security", "Camera". "Camera
    access" and "Let desktop apps access your camera" must be on [NV]. Close each other program that can hold a camera, for
    example a browser, a video call, OBS or the Windows app Camera. Windows does not tell the suite which program uses a camera.
-3. Run `p0`. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
+3. Install Git, uv and Node.js 26.13.1. Run `p0`: it names a tool that does not work. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
    Camera`), and that each OV9281 has its own port. Check that the text calls the Razer Kiyo Pro a camera that the suite
-   never opens. Then confirm the profile.
+   never opens. `cameras-found.json` also holds the camera that is built into a laptop: delete its entry. Then confirm the profile.
 4. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
    zone lets the processor run at less than 100 % when it is idle.
 5. Run T1. Make the file `STOP` in the recording. Check that the results have `restore_ok` for each camera, that the folder
@@ -3791,23 +3820,49 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 9. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
    `decode_warnings`. A good trial with a value other than 0 in one of the last two shows an error of the estimate.
 
-The tests are T-UNX-226 to T-UNX-229 and T-UNX-242 to T-UNX-249 of [`unix-capture.md`](unix-capture.md) 6.3.
+The tests are T-UNX-226 to T-UNX-229, T-UNX-242 to T-UNX-249, T-UNX-253 and T-UNX-254 of [`unix-capture.md`](unix-capture.md) 6.3.
 
 Not verified:
 
 - [NV] The shared files import on Windows. T-UNX-226 blocks the modules, but it ran only on Linux.
 - [NV] The warnings of libjpeg reach the pipe of the child process on Windows, where the OpenCV wheel has its own C runtime.
+  P0 decodes a damaged image, and tells when no warning comes.
+- [NV] If OpenCV or PyAV needs the Visual C++ Redistributable on a computer that never had it.
 - [NV] The estimate of the lost images with the stamps of Media Foundation.
 - [NV] The HRESULT of a camera that gets no bandwidth, and if it is `0xC00D3704`.
 - [NV] A step goes on and closes its cameras when the console of its session closes. A program that ends all processes of a
   job, for example a terminal, can end the step too. Then the next start sets the controls back.
+- [NV] After a crash of a step, the session finds the processes that the step started by their environment. T-UNX-245 checks it
+  with small programs, not with camera processes that hold a camera.
+- [NV] The screen goes off in a session with `--dark` while cameras stream on Windows, and the notification then arrives in the
+  step process. The step has a console with no window. The test on a Windows computer with no camera shows only that the
+  calls work. Another program can keep the screen on: then the recordings have the state "on".
+- [NV] The suite reads the setting of the active power plan. A rule of a company or a program of the laptop maker can turn the
+  screen off at another time. The state in the results is then still right.
+- [NV] The laptop stays awake with the screen off when it has Modern Standby. The
+  [documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest) names a limit only for
+  a computer on its battery, and the suite does not start on the battery.
 - [NV] Each run of the suite on a Windows computer with cameras, with the hold of the other cameras and the start of Media
   Foundation in the camera processes.
 - [NV] If a thermal zone or the clock limit shows a throttled processor on the two computers. A processor that slows itself
   down without Windows shows in neither one.
 - [NV] The events that Windows writes for a USB fault.
 - [NV] The share of the corrupt images that the JPEG marks and libjpeg find on another computer or with another kind of
-  damage. Item 14 has only 54 images of one night.
+  damage. Item 14 has only 113 images of one night.
+
+Weak points:
+
+- `late_images.py` can leave a camera out of the whole recording when 16 or more of its images in a row came late by more than half
+  a period. With 16 in a row this is so at 16 of 31 places, and with 31 or more always. The table names the camera, the time and this reason. Such a long hold is itself an effect: do not read "not known" as "no late images".
+- A second start of a session with `--dark` in the same folder skips the finished trials. F2 can then begin at once, with the
+  screen still on, and the result says "changed". Take a new folder, so that the trials run first.
+- [NV] The cause of one failure of a dry test. On 2026-12-25, `test_t_unx_225_a_lost_camera_stops_the_session_in_each_arm[2]`
+  failed one time on Linux: for about 0.5 s, the images of all four made-up cameras came up to 329 ms late, and the normal
+  value is 28 ms. The witness process showed no stop of the machine. Five more runs of the test and one run of its file were good.
+  The made-up cameras and the app share one process there. With real cameras, each camera has its own process.
+- P0 gives the lengths of the long runs from the free space only. A slow disk or a missing heat stop can still refuse the run.
+- Only an error of the reader of the player can end the session because of the disk. A recording that stays for another unexpected
+  fault takes free space from the later steps.
 
 ## 17. Measurements, open points, weak points
 

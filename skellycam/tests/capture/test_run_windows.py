@@ -1,15 +1,17 @@
 """The Windows part of the hardware suite (specs/windows-capture.md 16.9), with no camera.
 
 T-UNX-242: with fakes, on each system. T-UNX-243: the calls of Windows, on a Windows computer with no camera, for example the CI.
-T-UNX-244: the heat rule: no long run without a heat stop.
+T-UNX-244: the heat rule: no long run without a heat stop. T-UNX-253: what keeps Windows awake, and when it turns the screen off.
 """
 
+import ctypes
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -221,6 +223,46 @@ def test_t_unx_243_a_step_has_its_own_console(tmp_path):
     assert seen and os.getpid() not in seen, "the step is in the console of the session"
 
 
+class FakeCall:
+    def __init__(self, act):
+        self.act = act  # `argtypes` and `restype` can be set
+
+    def __call__(self, *arguments):
+        return self.act(*arguments)
+
+
+@pytest.mark.parametrize("screen_on, flags", [(True, 0x80000003), (False, 0x80000001)])
+def test_t_unx_253_what_keeps_windows_awake(monkeypatch, screen_on, flags):
+    """0x80000000: until the next call; 0x1: the system stays awake; 0x2: the screen stays on."""
+    calls = []
+    kernel32 = SimpleNamespace(SetThreadExecutionState=FakeCall(lambda state: calls.append(state) or 0x80000000))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: kernel32, raising=False)
+    with run_windows.stay_awake(screen_on):
+        assert calls == [flags]
+    assert calls == [flags, 0x80000000], "after it, the thread asks for nothing"
+
+
+@pytest.mark.parametrize("no_scheme, code, seconds, answer", [(0, 0, 600, 600), (0, 0, 0, 0), (0, 2, 600, None), (2, 0, 600, None)])
+def test_t_unx_253_when_windows_turns_the_screen_off(monkeypatch, no_scheme, code, seconds, answer):
+    freed = []
+
+    def read(root, scheme, group, setting, value):
+        assert bytes(group._obj.bytes) == uuid.UUID("7516b95f-f776-4464-8c53-06167f40cc99").bytes_le
+        assert bytes(setting._obj.bytes) == uuid.UUID("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e").bytes_le
+        value._obj.value = seconds
+        return code
+    libraries = dict(powrprof=SimpleNamespace(PowerGetActiveScheme=FakeCall(lambda root, scheme: no_scheme), PowerReadACValueIndex=FakeCall(read)),
+                     kernel32=SimpleNamespace(LocalFree=FakeCall(freed.append)))
+    monkeypatch.setattr(ctypes, "WinDLL", libraries.get, raising=False)
+    assert run_windows.screen_off_after() == answer and len(freed) == (0 if no_scheme else 1)
+
+
+def test_t_unx_253_the_screen_on_windows(monkeypatch, on_windows):
+    for state in (True, False, None):
+        monkeypatch.setattr(run_windows, "_screen", lambda: SimpleNamespace(on=state))
+        assert run_windows.screen_on() is state
+
+
 @ON_WINDOWS
 def test_t_unx_243_the_state_of_the_computer(tmp_path):
     assert run_windows.memory_mb({})["main"] > 1
@@ -236,8 +278,11 @@ def test_t_unx_243_the_state_of_the_computer(tmp_path):
     assert look.screen.code == 0 and len(look.row(None)) == len(COLUMNS)
     assert run_windows.system_version(None).startswith("Windows 10.")
     assert abs(time.monotonic_ns() - time.perf_counter_ns()) < 1e9, "the runs compare the two clocks"
-    with run_windows.stay_awake():
-        pass
+    for screen_on in (True, False):
+        with run_windows.stay_awake(screen_on):
+            pass
+    assert run_windows.screen_on() in (True, False, None)
+    assert (after := run_windows.screen_off_after()) is None or after >= 0
 
 
 @ON_WINDOWS

@@ -57,6 +57,9 @@ A value that this system cannot measure (`NOT_MEASURED` of its module, see `run_
 value and with no reason has the verdict "NO FAULT FOUND" with the names of these values, and `reliable` is null. Then two estimates help:
 `lost_by_time`, the images that are missing by the stamps, and the warnings of the JPEG decoder for one image of each second.
 
+**The screen.** Each recording has its state: on, off, changed (with the times), or not known. The summary has one table for each state. A
+state that the system did not tell in the whole recording is "not known", and never "off".
+
 A loss is a result and no fault of this script. After the checks, the timing files go to the folder `kept`, and the recording is
 deleted, but not when a check failed that is not in `RESULTS`: then a person must look at the images.
 
@@ -92,7 +95,7 @@ from skellycam.tests.capture.hub_run import (
 from skellycam.tests.capture.machine_profile import FULL, HD, cameras_of_this_machine
 from skellycam.tests.capture.night_run import (
     GB, KEEP_GB, MB, MEMORY_LIMIT_MB, NightRun, Step, StepEnds, entries_of, memory_change, out_of_the_night)
-from skellycam.tests.capture.run_platform import CLOCK_ROW, LINUX_MEASURES, MODULES, PAIR, REFUSED, RESTARTED, Refused, RowFile, here
+from skellycam.tests.capture.run_platform import CLOCK_ROW, LINUX_MEASURES, MODULES, PAIR, REFUSED, RESTARTED, Refused, RowFile, here, safe_output
 from skellycam.tests.take_recorder import sidecar_check
 
 TEST = "T-UNX-221"
@@ -115,6 +118,7 @@ PEER_S, PEER_CLOSE_S, PEER_CHECK_S = 240.0, 60.0, 900.0
 STALL_PERIODS, STALL_LATE_MS = 3.0, 25.0  # the longest time in the night run is 1.46 periods, 15 ms late [ADR-Y9XC]
 SLOW_PASS = 1.25  # a camera waits at the gate for the slowest one, so a normal pass is a little longer than the period of a fast one
 KEPT_IMAGES = 20
+SCREEN = {True: "on", False: "off", None: "not known"}
 LEFT = ("leaving", "end", "refused")  # the lines of an app of F5 that ends or that did not start
 FAULTS = ("black", "broken", "repeated")  # of an image that is not marked as lost
 BLOCK = 31  # images of `lost_by_time`. Odd, so that the middle is the value of one image
@@ -209,6 +213,12 @@ def length_of(mb_s: float, free_gb: float) -> float:
     return min(LONG_S, max(0.0, (free_gb - KEEP_GB) * GB / (mb_s * MARGIN * MB)))
 
 
+def parts_and_seconds(mb_s: float, free_gb: float) -> tuple[int, float]:
+    """(how many recordings, the length of each one) of a step F. 0: it does not start."""
+    seconds = float(round(length_of(mb_s, free_gb)))
+    return 1 if seconds >= LEAST_S else 2 if seconds * 2 >= LEAST_S else 0, seconds
+
+
 def free_of(folder: Path) -> int:
     return shutil.disk_usage(folder).free
 
@@ -277,10 +287,11 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
             raise Refused(f"step {step} needs a good trial of the other app, in {peer.name}")
         mb_s = trial["mb_s"] + (beside["mb_s"] if beside else 0)
         labels = [label for label in labels if label in trial["cameras"]]
-        facts |= dict(seconds=float(round(length_of(mb_s, free_gb))), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
+        parts, seconds = parts_and_seconds(mb_s, free_gb)
+        facts |= dict(seconds=seconds, mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if step[0] == "C":
             facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS_OF.get(step, PARTS))
-        elif facts["seconds"] < LEAST_S:
+        elif parts != 1:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
             raise Refused(f"step {step} writes {mb_s:.0f} MB/s, and {free_gb:.0f} GB are free: with {KEEP_GB:g} GB kept, that is only "
@@ -650,6 +661,21 @@ def reasons_of(facts: dict, steps: dict, asked_s: float, ran_s: float, memory: d
     return found + [text for text in problems if text not in found and not any(own in text for own in OWN)]
 
 
+def screen_facts(seen: list) -> dict:
+    """`seen`: [s from the start of the recording, on] at the start and at each change. A state that is not known at one time makes the state
+    of the whole recording not known: it is never "off" by a guess."""
+    states = {on for _, on in seen}
+    return dict(state="not known" if None in states or not states else "changed" if len(states) > 1 else "on" if True in states else "off", seen=seen)
+
+
+def screen_text(entry: dict) -> str:
+    """`entry`: a line `fast take`."""
+    facts = entry.get("screen") or screen_facts([])
+    if facts["state"] == "changed":
+        return "screen " + ", ".join(f"{'on' if on else 'off'} at {seconds:g} s" for seconds, on in facts["seen"])
+    return f"screen {facts['state']}"
+
+
 def verdict_of(reasons: list[str]) -> bool | None:
     """The value `reliable`. None: no fault, and this system could not measure everything."""
     return False if reasons else None if here().NOT_MEASURED else True
@@ -717,12 +743,14 @@ class FastRun(NightRun):
     saves = True  # this part has a recording
 
     def __init__(self, app, system, cameras, files, part, *, facts, kept, peer=None, temperature=None, zones=None,
-                 hot_s=FULL_HEAT_S, disk=disk_speed, **options):
+                 screen=None, hot_s=FULL_HEAT_S, disk=disk_speed, **options):
         self.plan, self.trial, self.facts = PLANS[plan_of(part)], part[0] == "T", facts
         super().__init__(app, system, cameras, files, part, **{**dict(seconds=facts["seconds"], blocks=max(2, facts["parts"])), **options})
         self.fps, self.clock, self.kept, self.peer = self.plan.fps, facts["clock"], Path(kept), peer
         self.temperature, self.zones = temperature or here().package_temperature, zones or here().zones_near_a_trip
-        self.hot_s, self.disk = hot_s, disk
+        self.hot_s, self.disk, self.screen = hot_s, disk, screen or here().screen_on
+        self.screen()  # Windows then has time to tell the first state
+        self.screens = []  # the state in each checked recording
         self.wanted, self.made, self.first, self.disk_mb_s = [camera.label for camera in cameras], [], None, None
         self.whole = False  # the last part ended as planned, and its checks are done
         self.ready_at = None  # F5A: when its cameras were ready, until the other app stopped
@@ -955,7 +983,7 @@ class FastRun(NightRun):
         self.files.record(part=self.part, kind="recording" if self.saves else "no recording", cameras=names, folder=self.folder.name, number=self.number, parts=self.parts,
                           seconds=self.seconds)
         began, states, warned, samples = time.monotonic(), {label: set() for label in names}, set(), []
-        cpu, heat, limit, ended_by, next_sample = [], [], HeatLimit(self.hot_s), None, 0.0
+        cpu, heat, limit, ended_by, next_sample, screen = [], [], HeatLimit(self.hot_s), None, 0.0, []
         psutil.cpu_percent(percpu=True)  # the first call gives no value
         self.watch.pace(WATCH_S)
         try:
@@ -971,6 +999,9 @@ class FastRun(NightRun):
                 elif self.free(self.folder.parent) < KEEP_GB * GB:
                     ended_by = f"less than {KEEP_GB:g} GB are free"
                 heat.append(self.temperature())
+                on = self.screen()
+                if not screen or screen[-1][1] != on:
+                    screen.append([round(now, 1), on])
                 ended_by = self._look_at_the_system(heat[-1]) or ended_by
                 near = [text for text in self.zones() if "x86_pkg_temp" not in text]
                 if not self.trial and (unread := here().no_heat_stop()):  # sensors that fail in a long run also end it
@@ -985,7 +1016,7 @@ class FastRun(NightRun):
                     next_sample = now + self.sample_s
                     cpu.append(psutil.cpu_percent(percpu=True))
                     samples.append((now, here().memory_mb(self._processes())))
-                    self._note(self._state_line(now, names, cpu[-1], heat[-1], samples[-1][1]))
+                    self._note(self._state_line(now, names, cpu[-1], heat[-1], samples[-1][1], screen[-1][1]))
                 if ended_by:
                     self.problems.append(f"the recording ended after {now:.0f} s: {ended_by}")
                 if ended_by or done is not None:
@@ -1008,7 +1039,7 @@ class FastRun(NightRun):
         after = self._lost(names, new_counts=True)
         self.take = dict(names=names, states=states, warned=warned, samples=samples, seconds=seconds, live=live,
                          began=began, answer=response.json()[0] if self.saves else None,
-                         cpu=[(statistics.mean(cores), max(cores)) for cores in cpu], heat=heat, start=self.start, asked=self.seconds, ended_by=ended_by,
+                         cpu=[(statistics.mean(cores), max(cores)) for cores in cpu], heat=heat, start=self.start, asked=self.seconds, ended_by=ended_by, screen=screen,
                          lost={label: None if None in (lost[label], after[label]) else after[label] - lost[label] for label in names})
         self.files.record(part=self.part, kind="recorded")
         if self.peer is not None:
@@ -1026,7 +1057,7 @@ class FastRun(NightRun):
     def _note(self, line: str) -> None:
         self.files.log(line)
 
-    def _state_line(self, now, names, cpu, heat, memory) -> str:
+    def _state_line(self, now, names, cpu, heat, memory, screen) -> str:
         """One line each 10 s, on the disk at once: after a freeze of the computer it is the last thing that is known."""
         cameras = []
         for label in names:
@@ -1034,7 +1065,7 @@ class FastRun(NightRun):
             cameras.append(f"{label} {status['state']} {status.get('measured_fps')} fps, lost {data.get('sequence_lost')}, "
                            f"replaced {status.get('replaced_count')}, corrupt {data.get('error_flag_frames')}")
         return (f"recording: {now:.0f} s, {heat} C, CPU {statistics.mean(cpu):.0f} % (most {max(cpu):.0f}), {sum(memory.values()):.0f} MB, "
-                f"{self.free(self.folder.parent) / GB:.1f} GB free; {'; '.join(cameras)}")
+                f"{self.free(self.folder.parent) / GB:.1f} GB free, screen {SCREEN[screen]}; {'; '.join(cameras)}")
 
     # ----- the checks, the copy and the delete -----
 
@@ -1051,7 +1082,7 @@ class FastRun(NightRun):
                               reliable=False if False in verdicts else None if None in verdicts else True,
                               not_measured=list(here().NOT_MEASURED.values()), without=self.plan.without,
                               text=f"{self.parts} x {minutes}, not continuous" if self.parts > 1 else f"{minutes}, in one recording",
-                              ran_s=[seconds for seconds, _ in self.takes])
+                              ran_s=[seconds for seconds, _ in self.takes], screens=self.screens)
 
     def _check_or_note(self) -> None:
         """An error of the checks is a problem, and no stop: each camera is closed and good. The recording then stays."""
@@ -1065,6 +1096,7 @@ class FastRun(NightRun):
             raise EndedByPerson("a person ended the step in the checks of its files") from None
         except Exception as error:  # noqa: BLE001 - see above
             self.problems.append(self.files.named(f"the checks failed, so the recording stays: {type(error).__name__}: {error}"))
+            self.files.record(part=self.part, kind="stays", folder=self.folder.name, reason=self.problems[-1])
         finally:
             self.take = None
 
@@ -1102,11 +1134,13 @@ class FastRun(NightRun):
         whole = not take["ended_by"] and take["seconds"] >= take["asked"] - 2
         self.first, self.whole = self.first or dict(result, whole=whole), whole
         self.takes.append((round(take["seconds"], 1), verdict_of(reasons)))
+        screen = screen_facts(take["screen"])
+        self.screens.append(screen_text(dict(screen=screen)))
         clock = {label: clock_facts(self._place() / f"clock-{take['start']}-{label}.bin") for label in facts} if self.clock else None
         passes = {label: pass_facts(self._place() / f"passes-{take['start']}-{label}.bin", rows[label]) for label in facts}
         self.files.record(part=self.part, kind="fast take", passes=passes, folder=self.folder.name, reliable=verdict_of(reasons), reasons=reasons,
                           not_measured=list(here().NOT_MEASURED.values()), measures=here().MEASURES, without=self.plan.without, **result,
-                          seconds=round(take["seconds"], 1), number=self.number, parts=self.parts, intervals=steps,
+                          seconds=round(take["seconds"], 1), number=self.number, parts=self.parts, screen=screen, intervals=steps,
                           losses={label: {key: one[key] for key in (
                               "lost", "lost_by_time", "rate", "not_in_a_row", "explained", "unexplained", "stalls", "images")}
                                   for label, one in facts.items()}, clock=clock, heat_c=spread(take["heat"]),
@@ -1115,6 +1149,7 @@ class FastRun(NightRun):
         unexpected = [text for text in self.problems[before:] if not any(known in text for known in RESULTS)]
         if unexpected:
             self.files.log(f"the recording {self.folder.name} stays, because of: {'; '.join(unexpected)}")
+            self.files.record(part=self.part, kind="stays", folder=self.folder.name, reason="; ".join(unexpected))
         else:
             self._copy_and_delete()
 
@@ -1142,6 +1177,7 @@ def run_step(app, system, found: HubSet, facts: dict, files, step: str, **option
 # the state lines are `_state_line`
 NOT_LIVE = ("the heat and the CPU are of the log lines of each 10 s, the CPU in whole %",
             "the memory is the sum of all processes in whole MB, from the same lines",
+            "the screen is of the same lines, so a change shows up to 10 s late",
             "the images that the driver lost are counted from the first of these lines to the close",
             "the states, the warnings, the counts of the stop answer, the controls and the USB reservation are those of the line `take` of the run")
 STATE = re.compile(r"(\S+) recording: (\d+) s, (\S+) C, CPU (\d+) % \(most (\d+)\), (\d+) MB, [^;]*; (.*)")
@@ -1196,6 +1232,7 @@ class JudgedRun(FastRun):
             answer=dict(corrupt_images=[dict(camera_id=camera_id, count=facts[label]["corrupt_in_the_answer"]) for camera_id, label in ids.items()]),
             live={label: dict(replaced_count=one["replaced"], measured_fps=one["fps"]) for label, one in facts.items()},
             cpu=[state["cpu"] for state in states], heat=[state["heat"] for state in states],
+            screen=[[state["s"], state["screen"]] for number, state in enumerate(states) if not number or state["screen"] != states[number - 1]["screen"]],
             ended_by=next((text for text in self.problems if text.startswith(LIVE_PROBLEMS[0])), None),
             lost={label: None if None in (one["sequence_lost"], states[0]["lost"][label]) else one["sequence_lost"] - states[0]["lost"][label]
                   for label, one in facts.items()})
@@ -1222,7 +1259,7 @@ class JudgedRun(FastRun):
         if not found:
             raise Refused("the log has no state line of this recording: it cannot be judged")
         return [dict(s=float(match[2]), heat=None if match[3] == "None" else float(match[3]), cpu=(float(match[4]), float(match[5])),
-                     mb=float(match[6]), lost={text.split(" ")[0]: json.loads(re.search(r"lost (\d+|None)", text)[1].replace("None", "null"))
+                     mb=float(match[6]), screen={"on": True, "off": False}.get((re.search(r", screen (on|off|not known);", match[0]) or [""] * 2)[1]), lost={text.split(" ")[0]: json.loads(re.search(r"lost (\d+|None)", text)[1].replace("None", "null"))
                                                  for text in match[7].split("; ")})
                 for match in found]
 
@@ -1274,6 +1311,10 @@ def verdict_text(entry: dict) -> str:
     return "".join([text, *(f", without {label} ({why})" for label, why in entry.get("without", {}).items())])
 
 
+def arrivals(fast: dict, label: str, *names) -> str:
+    return ", ".join(str((fast["intervals"][label]["arrival"] or {}).get(name)) for name in names)
+
+
 def compare(results: Path, other: Path, step: str) -> str:
     """The last recording of `step` in two results files, side by side, for example of one machine under Linux and under Windows. A value that
     each system measures in its own way has its kind in the row, and two kinds are not comparable (`MEASURES`)."""
@@ -1297,6 +1338,7 @@ def compare(results: Path, other: Path, step: str) -> str:
     rows = [row("", "the version of the system", [system for _, _, system in sides]),
             *(row("", f"the {key}", [session.get(key) for session in sessions]) for key in ("machine", "commit")),
             row("", "verdict", [verdict_text(fast) for fast, _, _ in sides]),
+            *([row("", "the screen", [screen_text(fast) for fast, _, _ in sides])] if any("screen" in fast for fast, _, _ in sides) else []),
             *(row("", name, [fast[key] for fast, _, _ in sides], kind) for name, key, kind in (
                 ("seconds", "seconds", None), ("MB/s", "mb_s", None), ("heat, C", "heat_c", "heat"), ("CPU, %", "cpu", None),
                 ("busiest core, %", "core", None)))]
@@ -1309,6 +1351,8 @@ def compare(results: Path, other: Path, step: str) -> str:
         "no time": lambda fast, cameras, label: fast["intervals"][label]["no_time"],
         "rate": lambda fast, cameras, label: fast["losses"][label]["rate"],
         "longest time between two images, [s, ms]": lambda fast, cameras, label: fast["losses"][label].get("stalls", {}).get("longest"),
+        "time between two arrivals, ms: middle, 99 % and most": lambda fast, cameras, label: arrivals(fast, label, "median_ms", "p99_ms", "most_ms"),
+        "arrivals after more than 1.5 periods": lambda fast, cameras, label: arrivals(fast, label, "long"),
         "KB of an image": lambda fast, cameras, label: fast["image_kb"].get(label)}
     kinds = {"lost by the driver": "lost", "corrupt": "corrupt", "rate": "rate", "longest time between two images, [s, ms]": "still"}
     for label in dict.fromkeys(label for fast, _, _ in sides for label in fast["cameras"]):
@@ -1318,29 +1362,39 @@ def compare(results: Path, other: Path, step: str) -> str:
                       *("| " + " | ".join(map(str, row)) + " |" for row in rows)])
 
 
-def markdown(results: Path) -> str:
-    entries = entries_of_both(results)
+def table_of(fasts: list[dict], takes: dict) -> list[str]:
     out = ["| Step | Camera | Rows | Lost by the driver | Skipped by the app: all, not explained, share of that | Corrupt | "
            "Black, broken, repeated | No time | Rate | Stamp ms: middle, most | Long | KB |",
            "|" + "---|" * 12]
+    for entry in fasts:
+        for label, one in takes[entry["folder"]].items():
+            steps = entry["intervals"][label]
+            stamp, own = steps["stamp"] or {}, entry["losses"][label]
+            out.append("| " + " | ".join(map(str, (
+                entry["part"], label, one["rows"], lost_text(own), f"{own['not_in_a_row']}, {own['unexplained']}, "
+                f"{max(own['unexplained'], 0) / max(one['rows'] + own['not_in_a_row'], 1):.4%}", one["corrupt"],
+                ", ".join(str(own["images"][name]) for name in FAULTS), steps["no_time"], own["rate"],
+                f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
+                entry["image_kb"].get(label)))) + " |")
+    return out
+
+
+def markdown(results: Path) -> str:
+    """The recordings with the screen on and with the screen off have their own tables. A file with no state of the screen prints as before."""
+    entries = entries_of_both(results)
     takes = {entry["folder"]: entry["cameras"] for entry in entries if entry.get("kind") == "take"}
-    for entry in entries:
-        if entry.get("kind") == "fast take":
-            for label, one in takes[entry["folder"]].items():
-                steps = entry["intervals"][label]
-                stamp, own = steps["stamp"] or {}, entry["losses"][label]
-                out.append("| " + " | ".join(map(str, (
-                    entry["part"], label, one["rows"], lost_text(own), f"{own['not_in_a_row']}, {own['unexplained']}, "
-                    f"{max(own['unexplained'], 0) / max(one['rows'] + own['not_in_a_row'], 1):.4%}", one["corrupt"],
-                    ", ".join(str(own["images"][name]) for name in FAULTS), steps["no_time"], own["rate"],
-                    f"{stamp.get('median_ms')}, {stamp.get('most_ms')}", stamp.get("long"),
-                    entry["image_kb"].get(label)))) + " |")
+    fasts, told = [entry for entry in entries if entry.get("kind") == "fast take"], any("screen" in entry for entry in entries)
+    groups = {}
+    for state, head in (("on", "on"), ("off", "off"), ("changed", "changed in the recording"), ("not known", "not known")):
+        groups[head] = [entry for entry in fasts if (entry.get("screen") or screen_facts([]))["state"] == state]
+    out = table_of(fasts, takes) if not told else [line for head, own in groups.items() if own for line in ("", f"## Screen {head}", "", *table_of(own, takes))]
     out.append("")
     for entry in entries:
         kind, part = entry.get("kind"), entry.get("part")
         if kind == "fast take":
             of = f" part {entry['number']} of {entry['parts']}" if entry["parts"] > 1 else ""
-            out.append(f"- {part}{of}: {verdict_text(entry)}. "
+            screen = f", {screen_text(entry)}" if told else ""
+            out.append(f"- {part}{of}{screen}: {verdict_text(entry)}. "
                        f"{entry['seconds']:.0f} s, {entry['mb_s']} MB/s; [least, mean, most] heat {entry['heat_c']} C, CPU {entry['cpu']} %, "
                        f"busiest core {entry['core']} %")
             if "judged" in entry:
@@ -1356,7 +1410,9 @@ def markdown(results: Path) -> str:
                     out.append(f"  - {label}: {one['slow']} slow passes of the loop, by the longest step {one['by_step']}. "
                                f"The longest, [s, ms, step, ms of it, ms of a control call beside it]: {one['longest'][:3]}")
         elif kind == "long run":
-            out.append(f"- {part}, the long run: {entry['text']}. {verdict_text(entry)}. "
+            screens = entry.get("screens", [])
+            screen = "".join(f", one part {text}" for text in screens) if len(set(screens)) > 1 else "".join(f", {text}" for text in screens[:1])
+            out.append(f"- {part}, the long run{screen}: {entry['text']}. {verdict_text(entry)}. "
                        f"{entry['parts']} of {entry['of']} recordings, of {entry['ran_s']} s")
         elif kind == "left out":
             out.append(f"- {part}, not started: {entry['cameras']}; left out: {entry.get('for_good')}")
@@ -1366,7 +1422,8 @@ def markdown(results: Path) -> str:
             out.append(f"- {part}, {entry['folder']} judged later: it {'can go' if entry['can_go'] else 'stays'}. "
                        f"Problems: {'; '.join(entry['problems']) or 'none'}")
         elif kind == "session":
-            out.append(f"- the session: {entry['system']}, {entry['machine']}, commit {entry['commit']}, profile {entry['profile']}")
+            out.append(f"- the session: {entry['system']}, {entry['machine']}, commit {entry['commit']}, profile {entry['profile']}"
+                       f"{', dark, the screen may go off' if entry.get('mode') == 'dark' else ''}")
         elif kind == "restored":
             out.append(f"- the controls of a run that died are back: {', '.join(entry['cameras']) or 'none'}. Not back, so closed: "
                        f"{', '.join(entry['not_back']) or 'none'}. The record was not used: {', '.join(entry['dropped']) or 'none'}")
@@ -1375,11 +1432,16 @@ def markdown(results: Path) -> str:
     return "\n".join(out)
 
 
-if __name__ == "__main__":
-    results_, *call = sys.argv[1:]
+def main(arguments: list[str]) -> None:
+    safe_output()
+    results, *call = arguments
     if call[:1] == ["compare"]:
-        print(compare(Path(results_), Path(call[1]), call[2]))
+        print(compare(Path(results), Path(call[1]), call[2]))
     else:
         if call:
-            {"judge": judge, "delete": delete}[call[0]](Path(results_), call[1])
-        print(markdown(Path(results_)))
+            {"judge": judge, "delete": delete}[call[0]](Path(results), call[1])
+        print(markdown(Path(results)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

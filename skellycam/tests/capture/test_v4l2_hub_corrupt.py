@@ -316,7 +316,8 @@ class CorruptFeeder(Feeder):
             if not node.streaming:
                 self.stop.wait(0.002)
                 continue
-            start, held, image, sequence, before = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0, 0, 0
+            start, held, image, sequence = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0, 0
+            before = 0 if made_up is None else made_up.stopped_ns  # a stop before this start is not in its times
             while node.streaming and not self.stop.is_set():
                 in_recording = made_up is not None and made_up.recording
                 if not in_recording:

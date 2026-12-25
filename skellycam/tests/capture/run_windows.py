@@ -34,6 +34,7 @@ from skellycam.core.device_detection import usb_tree
 from skellycam.core.device_detection.usb_connection import usb_link, usb_product_text
 from skellycam.tests.capture.run_platform import EXCLUDED, FLAGGED, ClockRows, Refused
 
+STEP_MODULE = "skellycam.core.camera.capture.media_foundation.source"  # P0 tries to import it
 NOT_MEASURED = {"sequence_lost": "the images that the driver lost", "error_flag_frames": "the mark of the driver on a corrupt image, so most corrupt images are not seen",
                 "usb_alt": "the USB reservation after the close", "ts_kind": "the kind of the time of an image",
                 "heat": "the temperature of the processor"}
@@ -287,13 +288,15 @@ def on_ac_power() -> bool | None:
 
 
 @contextlib.contextmanager
-def stay_awake():
-    """The product keeps the screen on in a recording too. The state belongs to the thread that calls. It does not stop a person who closes
-    the lid. https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate"""
+def stay_awake(screen_on: bool = True):
+    """The desktop app of the product (Electron) also keeps the screen on in a recording. The Python part, which this suite runs, does not.
+    With `screen_on` False, only the system stays awake, and the screen goes off by the
+    setting of the user. The state belongs to the thread that calls. It does not stop a person who closes the lid.
+    https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate"""
     continuous, system, display = 0x80000000, 0x1, 0x2
     call = ctypes.WinDLL("kernel32").SetThreadExecutionState
     call.argtypes, call.restype = [wintypes.DWORD], wintypes.DWORD
-    if not call(continuous | system | display):
+    if not call(continuous | system | (display if screen_on else 0)):
         raise Refused("Windows does not let this program keep the computer awake")
     try:
         yield
@@ -366,15 +369,13 @@ class Screen:
     SETTING = "2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5"
 
     def __init__(self):
-        import uuid
-
         kind = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.c_void_p)
 
         class Subscribe(ctypes.Structure):  # DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS
             _fields_ = [("callback", kind), ("context", ctypes.c_void_p)]
         self.on, self.handle = None, ctypes.c_void_p()
         self.subscribe = Subscribe(kind(self._seen), None)  # it must live as long as Windows can call it
-        guid = _Guid((ctypes.c_ubyte * 16)(*uuid.UUID(self.SETTING).bytes_le))
+        guid = _guid(self.SETTING)
         self.powrprof = ctypes.WinDLL("powrprof")
         self.code = self.powrprof.PowerSettingRegisterNotification(
             ctypes.byref(guid), 2, ctypes.byref(self.subscribe), ctypes.byref(self.handle))  # 2: DEVICE_NOTIFY_CALLBACK
@@ -387,7 +388,40 @@ class Screen:
 
 @functools.cache
 def _screen() -> Screen:
-    return Screen()
+    """One for each process. The first value comes from another thread, so wait for it."""
+    screen, end = Screen(), time.monotonic() + 2.0
+    while screen.on is None and screen.code == 0 and time.monotonic() < end:
+        time.sleep(0.01)
+    return screen
+
+
+def screen_on() -> bool | None:
+    return _screen().on
+
+
+def _guid(text: str) -> _Guid:
+    import uuid
+
+    return _Guid((ctypes.c_ubyte * 16)(*uuid.UUID(text).bytes_le))
+
+
+TELLS_SCREEN_TIME = True
+
+
+def screen_off_after() -> int | None:
+    """It reads the setting of the active power plan and changes nothing. A program can keep the screen on longer.
+    https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powergetactivescheme
+    https://learn.microsoft.com/en-us/windows/win32/api/powrprof/nf-powrprof-powerreadacvalueindex
+    https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/display-settings-display-idle-timeout"""
+    powrprof, scheme, seconds = ctypes.WinDLL("powrprof"), ctypes.c_void_p(), wintypes.DWORD()
+    if powrprof.PowerGetActiveScheme(None, ctypes.byref(scheme)):
+        return None
+    display, off_after = _guid("7516b95f-f776-4464-8c53-06167f40cc99"), _guid("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e")
+    code = powrprof.PowerReadACValueIndex(None, scheme, ctypes.byref(display), ctypes.byref(off_after), ctypes.byref(seconds))
+    free = ctypes.WinDLL("kernel32").LocalFree
+    free.argtypes = [ctypes.c_void_p]
+    free(scheme)
+    return None if code else seconds.value
 
 
 class SystemLook:
@@ -409,7 +443,8 @@ class SystemLook:
 
 class ClockData(ClockRows):
     """One row for each image that Media Foundation gives: its number, its arrival and the time of the sample as the source gives it, also
-    when the product does not use that time. The number counts the images that came, so a lost image makes no gap in it. The bit `FLAGGED`
+    when the product does not use that time. The number counts the images that came, so a lost image makes no gap in it: `late_images.py`
+    corrects it. The bit `FLAGGED`
     is the check of the JPEG marks, which the product makes for each image anyway. The file `.json` also has the number of images that came
     after a gap, as Media Foundation tells it (`MFSampleExtension_Discontinuity`).
 
