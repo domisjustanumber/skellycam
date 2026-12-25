@@ -9,6 +9,8 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 | F4 | as F3 | 120 |
 | C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan | 120 |
 | C5 | as C4, but beside the parts with no recording a small process writes to the disk what a recording writes | 120 |
+| C6 | as C4, but each second recording goes to a folder in memory, and nothing of it reaches the disk | 120 |
+| C7 | as C4, but 9 parts with a recording: as now, with an early write of each image, and with no `fsync` each second. `fsync_cause.py` has its plan | 120 |
 | F5A and F5B | the two AR0234 and the OV9281 at 1280x720 and 120, and beside them the Global Shutter at 1280x720 and 200 | 120, 200 |
 
 - **The places** (laptop port: camera): 1: OV9281, 2: AR0234 DCXIN, 3: Global Shutter, 4: AR0234 DECXIN. The DCXIN drops off port 1,
@@ -96,7 +98,7 @@ LEAVE_OUT = (SECOND, MAIN, GLOBAL)
 HD, FULL = (1280, 720), (1920, 1080)
 ALL_HD, ALL_FULL = dict.fromkeys(PLACES, HD), {**dict.fromkeys(PLACES, FULL), OV: HD}
 TRIAL_S, LONG_S, LEAST_S = 60.0, 1800.0, 900.0
-PART_S, PARTS = 720.0, 8  # of a step C
+PART_S, PARTS, PARTS_OF = 720.0, 8, {"C7": 9}  # of a step C. C7 has three arms
 MARGIN = 1.15  # an image can become larger than in the trial
 FULL_HEAT_C, FULL_HEAT_S, COOL_C, COOL_S = 100.0, 60.0, 97.0, 10.0
 # the saved runs of these cameras: 0.994 to 1.004 of the asked rate, and -2.4 to 0 images that the rates do not explain [ADR-Y9XC]
@@ -136,6 +138,8 @@ STEPS = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the l
          for kind in "TF" for number, plan in PLANS.items()}
 STEPS["C4"] = Step(f"with and without a recording, in turn: {PLANS['4'].text}", "all", PART_S)
 STEPS["C5"] = Step(f"with a recording, and with other writes to the disk, in turn: {PLANS['4'].text}", "all", PART_S)
+STEPS["C6"] = Step(f"with a recording on the disk, and with one in memory, in turn: {PLANS['4'].text}", "all", PART_S)
+STEPS["C7"] = Step(f"with a recording, with an early write of each image, and with no fsync each second, in turn: {PLANS['4'].text}", "all", PART_S)
 
 
 def plan_of(step: str) -> str:
@@ -222,7 +226,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
         labels = [label for label in labels if label in trial["cameras"]]
         facts |= dict(seconds=float(round(length_of(mb_s, free_gb))), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if step[0] == "C":
-            facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS)
+            facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS_OF.get(step, PARTS))
         elif facts["seconds"] < LEAST_S:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
@@ -791,10 +795,18 @@ class FastRun(NightRun):
         self.number, self.whole = number, False
         self.folder = self.folder.parent / f"{part}-{number}-{time.strftime('%Y%m%dT%H%M%S')}"
         if self.saves:
-            self.folder.mkdir()
-            self.made.append(self.folder)
+            self._new_folder()
         names = self._start_beside() if self.peer is not None else self._start_together()
         self._record(names)
+
+    def _new_folder(self) -> None:
+        self.folder.mkdir()
+        self.made.append(self.folder)
+
+    @property
+    def record_folder(self) -> Path:
+        """Where the app records."""
+        return self.folder
 
     def _second_trial(self) -> bool:
         """A trial that lost images runs again with no clock data, to compare the two. F5 has one trial. Each long run has the clock data:
@@ -920,7 +932,7 @@ class FastRun(NightRun):
                        f"{'until the other app ends' if beside else f'{self.seconds:g} s'}, with {', '.join(names)}")
         lost = self._lost(names)
         if self.saves:
-            response = self.app.record_start(self.folder)
+            response = self.app.record_start(self.record_folder)
             if response.status_code != 200:
                 raise StepEnds(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
         self._time_begins()

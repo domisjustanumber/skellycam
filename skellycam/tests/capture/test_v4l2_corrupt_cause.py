@@ -1,7 +1,7 @@
-"""T-UNX-225 and T-UNX-250 (specs/unix-capture.md 6.3): the steps C4 and C5 of T-UNX-221, parts with a recording and with none in turn, on the
-V4L2 fake, and the writer of C5.
+"""T-UNX-225, T-UNX-250 and T-UNX-251 (specs/unix-capture.md 6.3): the steps C4, C5 and C6 of T-UNX-221, parts with a recording and with none in
+turn, on the V4L2 fake, the writer of C5 and the recording in memory of C6.
 
-The run on the real cameras is `test_t_unx_221_the_fast_run[C4]` (or `[C5]`) of `test_v4l2_fast.py`, after its trial T4. `corrupt_cause_run.py` states the
+The run on the real cameras is `test_t_unx_221_the_fast_run[C4]` (or `[C5]`, `[C6]`) of `test_v4l2_fast.py`, after its trial T4. `corrupt_cause_run.py` states the
 plan and what each result can show. The tests through the app use the modes of T1, because four fake cameras keep that rate.
 """
 
@@ -13,16 +13,18 @@ import sys
 import threading
 import time
 import zlib
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from skellycam.tests.capture import corrupt_cause_run, fast_run
+from skellycam.core.take_recorder.sidecar import MISSING, Row
+from skellycam.tests.capture import corrupt_cause_run, disk_writer, fast_run
 from skellycam.tests.capture.corrupt_cause_run import (
-    COLUMNS, USB_LINE, CauseRun, SystemLook, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict,
-    verdict_of_the_writes)
-from skellycam.tests.capture.disk_writer import DiskWriter, delete_own, files_of
+    COLUMNS, USB_LINE, CauseRun, SystemLook, against_the_driver, chance_of_parts, chance_of_split, disk_facts, moments_of, ms_after, verdict,
+    verdict_of, why_not_all)
+from skellycam.tests.capture.disk_writer import DiskWriter, MemoryFreer, delete_folder, delete_own, files_of
 from skellycam.tests.capture.fast_run import FLAGGED, GLOBAL, OV, PAIR, clock_facts, read_clock
 from skellycam.tests.capture.hub_corrupt_run import MAIN, paths_of_step
 from skellycam.tests.capture.hub_run import EndedByPerson, Refused, Stopped, parse_kernel_lines
@@ -108,7 +110,7 @@ def test_t_unx_225_the_look_at_the_system(tmp_path):
         (tmp_path / "proc/diskstats").write_text(
             f" 259 0 nvme0n1 10 1 2000 3 20 4 {sectors} 5 2 6 7 0 0 0 0 {flushes} 8\n 259 6 nvme0n1p6 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0\n")
         (tmp_path / "proc/stat").write_text(f"cpu  {sectors // 1000} 0 6 999 888 0 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n")
-        (tmp_path / "proc/vmstat").write_text(f"pgsteal_kswapd {flushes}\npgsteal_direct 1\npgsteal_anon 77\n")
+        (tmp_path / "proc/vmstat").write_text(f"pgsteal_kswapd {flushes}\npgsteal_direct 1\npgsteal_anon 77\npswpin 5\npswpout {flushes}\n")
     (tmp_path / "proc/meminfo").write_text("MemTotal: 1 kB\nDirty:   3000 kB\nWriteback:   500 kB\nWritebackTmp: 9 kB\n")
     (tmp_path / "proc/interrupts").write_text("      CPU0   CPU1\n 126:   5   7  IR-PCI-MSI-0000:00:14.0  0-edge  xhci_hcd\n 127: 9 9 IR-PCI-MSI 0-edge nvme0q0\nERR: 0\n")
     look = SystemLook(tmp_path, root=str(tmp_path))
@@ -116,14 +118,14 @@ def test_t_unx_225_the_look_at_the_system(tmp_path):
     first = look.row(55.0)
     tick, page = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
     assert dict(zip(COLUMNS, first), monotonic_ns=0) == dict(
-        cpu_busy_s=10 / tick, reclaimed_mb=31 * page / 1e6,  # not idle and not iowait
+        cpu_busy_s=10 / tick, reclaimed_mb=31 * page / 1e6, swapped_out_mb=30 * page / 1e6, swapped_in_mb=5 * page / 1e6,  # not idle and not iowait
         monotonic_ns=0, written_mb=2.048, read_mb=1.024, writes=20, flushes=30, in_flight=2, usb_interrupts=12, dirty_mb=3.0, writeback_mb=0.5,
         celsius=55.0, screen_on=False)
     values(2_004_000, 41)
     second = look.row(None)
     second[0] = first[0] + 10_000_000_000
     assert disk_facts([first, second]) == dict(written_mb=1024.0, read_mb=0.0, flushes=11, most_waiting_mb=4, screen_on=0, writes=0,
-                                               reclaimed_mb=round(11 * page / 1e6, 1), cores=round(2000 / tick / 10, 2))
+                                               reclaimed_mb=round(11 * page / 1e6, 1), swapped_out_mb=round(11 * page / 1e6, 1), swapped_in_mb=0.0, cores=round(2000 / tick / 10, 2))
     assert disk_facts([first]) == {}
 
 
@@ -175,7 +177,7 @@ def test_t_unx_225_the_bytes_are_kept_by_reference_and_written_at_the_close(tmp_
 
 class Look:
     def row(self, celsius):
-        return [corrupt_cause_run.time.monotonic_ns(), 1.0, 1.0, 1, 1, 0, 1, 1.0, 1.0, celsius, True, 1.0, 1.0]
+        return [corrupt_cause_run.time.monotonic_ns(), 1.0, 1.0, 1, 1, 0, 1, 1.0, 1.0, celsius, True, 1.0, 1.0, 1.0, 1.0]
 
 
 def dry_writer(folder, sizes, rate, seconds, keep):
@@ -184,8 +186,17 @@ def dry_writer(folder, sizes, rate, seconds, keep):
     return DiskWriter(folder, sizes, rate, seconds, 0, pool=2_000_000)
 
 
+def dry_freer(name, seconds, **limits):
+    """The helper of the run, for small recordings. It frees all but the first 256 kB and the last 512 kB of a file."""
+    return MemoryFreer(name, seconds, **{**dict(least=0, head=256 << 10, tail=512 << 10), **limits})
+
+
+def in_memory(name="skellycam-C6-"):
+    return sorted(path.name for path in Path("/dev/shm").glob(f"{name}*"))
+
+
 def dry_cause(monkeypatch, tmp_path, factory=None, parts=4, seconds=2.0, step="C4", **options):
-    """`dry_fast` for C4 or C5. The memory folder is in the folder of the test."""
+    """`dry_fast` for C4, C5 or C6. The memory folder is in the folder of the test."""
     tmp_path.mkdir(exist_ok=True)
     memory = tmp_path.parent / f"{tmp_path.name}-memory"
     memory.mkdir()
@@ -193,7 +204,7 @@ def dry_cause(monkeypatch, tmp_path, factory=None, parts=4, seconds=2.0, step="C
     monkeypatch.setattr(fast_run, "PARTS", parts)
     write(tmp_path / "r.jsonl", trial("T4"))
     return dry_fast(monkeypatch, tmp_path, step, factory, seconds=seconds, **{**dict(
-        make_writer=dry_writer, look=Look(), usb_lines=lambda since: [], memory_folder=memory), **options}), memory
+        make_writer=dry_writer, make_freer=dry_freer, look=Look(), usb_lines=lambda since: [], memory_folder=memory), **options}), memory
 
 
 def at_part(number, act):
@@ -248,7 +259,9 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
             assert copies == set(sorted(at for _, at in of_all)[:corrupt_cause_run.MOST_COPIES]), "not each flagged buffer has its bytes"
             assert facts["buffers"] >= 90 and facts["lost"] == 0, facts
             if one["arm"] == "A":
-                assert takes[one["folder"]][label]["corrupt"] <= facts["flagged"], (facts, takes)
+                end = one["begin_ns"] + one["seconds"] * 1e9 - 50 * MS  # `seconds` is rounded. The recorder runs on for a moment after the part
+                after = sum(end <= at < end + 500 * MS and [label, number, at] not in own for number, at in of_all)
+                assert takes[one["folder"]][label]["corrupt"] <= facts["flagged"] + after, (facts, takes)
         system = json.loads((place / "system.json").read_text())
         assert len(system["rows"]) > 5 and system["watch_ns"] and system["columns"] == list(COLUMNS)
     assert list(memory.iterdir()) == [], "data stays in the memory"
@@ -454,12 +467,12 @@ def test_t_unx_250_the_delete_takes_only_the_files_of_the_writer(tmp_path):
 
 def test_t_unx_250_the_rule_of_c5():
     for with_d in (3, 4):
-        assert verdict_of_the_writes(0, 0, with_d, 4).startswith("the writes are enough for the moments on this laptop")
+        assert verdict_of("C5", 0, 0, with_d, 4).startswith("the writes are enough for the moments on this laptop")
     for with_d in (1, 2):
-        assert verdict_of_the_writes(7, 4, with_d, 4).startswith("a sign")
-    assert verdict_of_the_writes(5, 3, 0, 3).startswith("these writes are not enough")
+        assert verdict_of("C5", 7, 4, with_d, 4).startswith("a sign")
+    assert verdict_of("C5", 5, 3, 0, 3).startswith("these writes are not enough")
     for few in ((0, 0, 0, 4), (4, 4, 0, 4), (9, 2, 0, 4), (9, 4, 0, 2)):
-        assert verdict_of_the_writes(*few).startswith("no answer"), few
+        assert verdict_of("C5", *few).startswith("no answer"), few
 
 
 def test_t_unx_250_the_summary_of_c5(tmp_path):
@@ -533,16 +546,21 @@ def test_t_unx_250_a_writer_that_is_too_slow_does_not_count(monkeypatch, tmp_pat
 
 
 @pytest.mark.capture_timing
-@pytest.mark.parametrize("how", ["killed", "Ctrl-C", "stalled"])
-def test_t_unx_250_the_writer_ends_with_the_step(monkeypatch, tmp_path, how):
+@pytest.mark.parametrize("step, how", [*((step, how) for step in ("C5", "C6") for how in ("killed", "Ctrl-C", "stalled")), ("C6", "hangs"), ("C6", "crashes")])
+def test_t_unx_250_and_251_the_helper_process_ends_with_the_step(monkeypatch, tmp_path, step, how):
     factory, writers, open_nodes = FastFactory(faults={"2-2": some, "2-4": some} if how == "killed" else {}), [], []
+    last_word = "no sign of life for 3 s" if how == "hangs" else "it ended with no word"
 
     def act(run):
-        writer, delete = run.writer, run.writer.delete
+        writer, delete = run.helper, run.helper.delete
         writers.append(writer)
         writer.delete = lambda *arguments: open_nodes.append(len(factory.hub.handles)) or delete(*arguments)
         if how == "killed":
             threading.Timer(1.0, writer.process.kill).start()
+        elif how == "hangs":
+            writer.process.send_signal(signal.SIGSTOP)
+        elif how == "crashes":  # it deletes its folder before it ends
+            delete_folder(writer.folder)
         elif how == "Ctrl-C":
             threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
         else:
@@ -550,24 +568,268 @@ def test_t_unx_250_the_writer_ends_with_the_step(monkeypatch, tmp_path, how):
                 feeder.paused.set()
 
     def run():
-        return dry_cause(monkeypatch, tmp_path, factory, step="C5", seconds=6.0, on_run=at_part(2, act), workers="thread" if how == "stalled" else "process")
-    if how == "killed":
+        return dry_cause(monkeypatch, tmp_path, factory, step=step, seconds=9.0 if how == "hangs" else 6.0, on_run=at_part(2, act), workers="thread" if how == "stalled" else "process")
+    if how in ("killed", "hangs", "crashes"):
         (problems, _, _), _ = run()
-        assert any("the writer ended before the part: it ended with no word" in text for text in problems), problems
+        assert any(f"{writers[0].ENDS}: {last_word}" in text for text in problems), problems
         assert "part 3 did not start, because part 2 did not end well" in problems, problems
     else:
         with pytest.raises(EndedByPerson if how == "Ctrl-C" else Stopped):
             run()
     writer, = writers
-    assert writer.process.returncode is not None and folders(tmp_path) == [], "the writer or its files stay"
+    assert writer.process.returncode is not None and folders(tmp_path) == [] and not writer.folder.exists(), "the process or its files stay"
     assert open_nodes == [0], "the files went before the cameras closed"  # with camera processes, the hub of this process has no handle
     lines = read(tmp_path / "r.jsonl")
     parts = kinds(lines, "cause part")
-    assert len(parts) == (2 if how == "killed" else 1), "a later part started, or a part has no row"
-    if how == "killed":
+    assert len(parts) == (2 if how in ("killed", "hangs", "crashes") else 1), "a later part started, or a part has no row"
+    if how in ("killed", "hangs", "crashes"):
         last = parts[-1]
-        assert not last["whole"] and "it ended with no word" in last["no_copy"] and "it ended with no word" in last["ended_by"], last
-        assert last["flags"] and all(one["buffers"] for one in last["cameras"].values()), "the images of the part are lost"
+        assert not last["whole"] and last_word in last["no_copy"] and last_word in last["ended_by"], last
+        assert how != "hangs" or 2.5 <= last["seconds"] < 6.0, "the recording did not end within seconds"
+        assert how != "killed" or last["flags"]
+        assert all(one["buffers"] for one in last["cameras"].values()), "the images of the part are lost"
     if how == "stalled":
         order = [line["kind"] for line in lines if line["kind"] in ("stopped", "writes deleted", "end")]
         assert order[-3:] == ["stopped", "writes deleted", "end"], order
+
+
+# ----- T-UNX-251: the recording in memory of C6 -----
+
+MIB = 1 << 20
+
+
+@pytest.fixture
+def freer():
+    """A maker of helpers with a folder in /dev/shm. Each one is gone after the test."""
+    made = []
+
+    def make(**options):
+        made.append(MemoryFreer("skellycam-test", **{**dict(seconds=60.0, least=0, head=MIB, tail=2 * MIB), **options}))
+        return made[-1]
+    yield make
+    for one in made:
+        one.delete()
+        assert not one.folder.exists() and one.process.returncode is not None
+
+
+def grow(path, mib):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab", buffering=0) as file:
+        for number in range(mib):
+            file.write(bytes([number % 251 + 1]) * MIB)
+            time.sleep(0.005)
+
+
+def held(path):
+    return path.stat().st_blocks * 512
+
+
+def test_t_unx_251_the_memory_goes_behind_the_write_position_and_nothing_else_changes(freer, tmp_path):
+    assert any(line.split()[1:3] == ["/dev/shm", "tmpfs"] for line in Path("/proc/mounts").read_text().splitlines()), "this folder is not in memory"
+    one, other = freer(), freer()
+    assert one.folder.parent == Path("/dev/shm") and one.folder != other.folder
+    other.stop()  # its folder is one of someone else for the first helper
+    grow(other.folder / "other.mkv", 8)
+    video, rows = one.folder / "take" / "a.mkv", one.folder / "take" / "a.csv"
+    grow(rows, 8)
+    (one.folder / "link.mkv").symlink_to(other.folder / "other.mkv")
+    (one.folder / "linked").symlink_to(other.folder)
+    grow(video, 40)
+    assert until(lambda: held(video) <= 3 * MIB), held(video)
+    assert video.stat().st_size == 40 * MIB and held(rows) == 8 * MIB and held(other.folder / "other.mkv") == 8 * MIB
+    with video.open("rb") as file:
+        data = file.read()
+    assert data[:MIB] == bytes([1]) * MIB and data[-2 * MIB:] == bytes([39]) * MIB + bytes([40]) * MIB, "the first or the last bytes changed"
+    assert not any(data[MIB:-2 * MIB]), "the middle still has its data"
+    grow(video, 10)
+    assert until(lambda: held(video) <= 3 * MIB) and video.stat().st_size == 50 * MIB, "it stops with the first free"
+    assert one.why_ended() is None
+    facts = one.stop()
+    assert facts["why"] == disk_writer.STOPPED and facts["error"] is None and facts["freed_mb"] == pytest.approx(47 * MIB / 1e6, abs=0.1), facts
+    grow(video, 5)
+    time.sleep(0.5)
+    assert held(video) >= 8 * MIB, "it frees memory after its stop"
+    assert one.delete() and (other.folder / "other.mkv").stat().st_size == 8 * MIB, "the delete followed a link"
+
+
+@pytest.mark.parametrize("how, why", [("most", "holds more than 0.004 GB"), ("least", "of memory are available"), ("time", "its longest time is over"),
+                                      ("SIGTERM", "it got SIGTERM")])
+def test_t_unx_251_each_limit_is_reported_and_the_memory_is_still_freed(monkeypatch, freer, how, why):
+    if how == "least":
+        with pytest.raises(ValueError, match="of memory are available"):
+            freer(least=10**17)
+        assert in_memory("skellycam-test-") == [], "a helper that did not start left its folder"
+        monkeypatch.setattr(disk_writer, "available_memory", lambda: 10**18)  # only on this side: the process sees the real value
+    one = freer(**dict(most=dict(most=4_000_000), least=dict(least=10**17), time=dict(seconds=0.5), SIGTERM={})[how])
+    if how == "most":
+        assert one.why_ended() is None
+        grow(one.folder / "a.csv", 8)  # not freed
+    elif how == "SIGTERM":
+        one.process.send_signal(signal.SIGTERM)
+    assert why in (until(one.why_ended) or ""), one.facts
+    grow(one.folder / "a.mkv", 20)  # the app still writes until the run ends the part
+    assert until(lambda: held(one.folder / "a.mkv") <= 3 * MIB) and one.process.poll() is None
+    assert one.stop() == one.facts and one.delete()
+
+
+def test_t_unx_251_a_helper_that_hangs_is_ended_by_force(monkeypatch, freer):
+    one, began = freer(), time.monotonic()
+    one.process.send_signal(signal.SIGSTOP)
+    assert until(one.why_ended) == "no sign of life for 3 s" and time.monotonic() - began < 5
+    grow(one.folder / "a.mkv", 4)
+    assert one.stop() == dict(why="no sign of life for 3 s") and one.delete() and not one.folder.exists() and time.monotonic() - began < 7
+    for limit, why in ((dict(most=1_000_000), "holds more than 0.001 GB"), (dict(least=10**10), "less than 10 GB of memory are available")):
+        monkeypatch.setattr(disk_writer, "available_memory", lambda: 10**11)
+        other = freer(**limit)
+        other.process.send_signal(signal.SIGSTOP)
+        time.sleep(0.3)
+        if "least" in limit:
+            monkeypatch.setattr(disk_writer, "available_memory", lambda: 10**9)
+        else:
+            grow(other.folder / "a.csv", 4)
+        assert why in other.why_ended(), "the run does not look at the limits itself"
+        other.process.send_signal(signal.SIGCONT)
+
+
+@pytest.mark.parametrize("how", ["pipe", "SIGKILL", "delete", "stop, SIGTERM", "stop, SIGKILL"])
+def test_t_unx_251_each_end_deletes_the_folder(freer, how):
+    one = freer()
+    grow(one.folder / "take" / "a.mkv", 4)
+    if how.startswith("stop"):
+        one.stop()
+        assert (one.folder / "take" / "a.mkv").exists()
+    if "SIG" in how:
+        one.process.send_signal(getattr(signal, how.split()[-1]))
+        one.process.wait(10)
+    elif how == "pipe":
+        one.process.stdin.close()
+    if "SIGKILL" not in how and how != "delete":
+        assert until(lambda: not one.folder.exists()), "it does not delete its folder on its own"
+    if how == "SIGKILL":
+        assert until(one.why_ended) == "it ended with no word"
+    assert one.delete() and not one.folder.exists()
+
+
+def test_t_unx_251_the_folder_goes_when_the_parent_dies():
+    code = ("import os, signal\nfrom skellycam.tests.capture.disk_writer import MemoryFreer\n"
+            "one = MemoryFreer('skellycam-test', 60.0, least=0)\n(one.folder / 'a.mkv').write_bytes(b'x' * 1000000)\n"
+            "print(one.folder, flush=True)\nos.kill(os.getpid(), signal.SIGKILL)")
+    done = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, timeout=60)
+    folder = Path(done.stdout.strip())
+    assert done.returncode == -signal.SIGKILL and folder.name.startswith("skellycam-test-")
+    assert until(lambda: not folder.exists()), "the folder stays after the death of the parent"
+
+
+def test_t_unx_251_the_rows_of_the_recorder_against_the_driver():
+    """Camera `a` has 100 images a second and `b` 101. The recorder keeps one row of each camera for each image of `a`."""
+    def made(change=lambda rows, buffers: None, flagged=()):
+        buffers = {label: [[number, 5_000 * MS + round(number * 1e9 / rate), 0, 0, 0, 0, FLAGGED * ((label, number) in flagged)] for number in range(rate * 10)]
+                   for label, rate in (("a", 100), ("b", 101))}
+        rows = {label: [Row(number, one[0] + 7, one[1] - 1_000 * MS, None, MISSING * bool(one[6]), 0, 1) for number, one in enumerate(own)]
+                for label, own in buffers.items()}
+        rows["b"] = [row for number, row in enumerate(rows["b"]) if number % 101 != 50]
+        change(rows, buffers)
+        found = against_the_driver(rows, 1_000 * MS, buffers)
+        return found, why_not_all(found, 5_000 * MS, 14_900 * MS, len(flagged))
+
+    def drop(label, first, count):
+        def change(rows, buffers):
+            del rows[label][first:first + count]
+        return change
+
+    def no_image(rows, buffers):
+        rows["a"][300] = rows["a"][300]._replace(flags=MISSING)
+
+    def no_time(rows, buffers):
+        rows["a"][300] = rows["a"][300]._replace(arrival_ns=None, flags=MISSING)
+
+    def no_buffer(rows, buffers):
+        del buffers["b"][300]
+    found, why = made()
+    assert why is None and found["b"]["given"] - found["b"]["rows"] == 10 and abs(found["b"]["unexplained"]) < 1.5, found
+    assert made(flagged=[("a", 300)])[1] is None, "a corrupt image must not take the part out of the result"
+    assert "skipped" in made(drop("a", 300, 4))[1] and made(drop("a", 300, 4), flagged=[("a", 100)])[1] is None
+    assert "1 rows have no image, and their buffers have no error flag" in made(no_image)[1]
+    assert "1 rows are no buffer of the driver" in made(no_time)[1] and "1 rows are no buffer of the driver" in made(no_buffer)[1]
+    assert "do not cover the part" in made(drop("a", 0, 100))[1] and "do not cover the part" in made(drop("b", 900, 200))[1]
+    assert against_the_driver({"a": []}, 0, {"a": []})["a"]["rows"] == 0
+
+
+def test_t_unx_251_the_rule_of_c6():
+    for with_r in (3, 4):
+        assert verdict_of("C6", 0, 0, with_r, 4).startswith("the recorder without the disk is enough for the moments on this laptop")
+    for with_r in (1, 2):
+        assert verdict_of("C6", 7, 4, with_r, 4).startswith("a sign that the recorder")
+    assert verdict_of("C6", 5, 3, 0, 3).startswith("the recorder without the disk is not enough for the frequent moments")
+    for few in ((0, 0, 0, 4), (4, 4, 0, 4), (9, 2, 0, 4), (9, 4, 0, 2)):
+        assert verdict_of("C6", *few).startswith("no answer"), few
+
+
+@pytest.mark.capture_timing
+def test_t_unx_251_each_second_part_records_only_to_memory(monkeypatch, tmp_path):
+    seen = {}
+
+    def on_run(run):
+        real = run._look_at_the_system
+
+        def look(celsius):
+            seen.setdefault(run.number, []).append((folders(tmp_path), in_memory()))
+            return real(celsius)
+        run._look_at_the_system = look
+    (problems, lines, _), memory = dry_cause(monkeypatch, tmp_path, FastFactory(faults={"2-2": some, "2-4": some}), step="C6", seconds=4.0, on_run=on_run)
+    parts = kinds(lines, "cause part")
+    assert [(one["number"], one["arm"], one["whole"]) for one in parts] == [(1, "A", True), (2, "R", True), (3, "A", True), (4, "R", True)], problems
+    assert problems == [] and len(kinds(lines, "fast take")) == len(kinds(lines, "deleted")) == 2, problems
+    for number, looks in seen.items():
+        for on_disk, held_now in looks:
+            assert (len(on_disk), len(held_now)) == ((1, 0) if number % 2 else (0, 1)), (number, on_disk, held_now)
+    for one in parts[1::2]:
+        recorded, helper = one["recorded"], one["freer"]
+        assert one["no_copy"] is None and "error flags only" in one["checked"] and recorded["closed"], one
+        assert {camera["rows"] for camera in recorded["cameras"].values()} == {recorded["images"]} and recorded["images"] >= 4.0 * 20, recorded
+        assert helper["why"] == disk_writer.STOPPED and helper["freed_mb"] > 0 and helper["most_held_mb"] < recorded["mb"], (helper, recorded)
+        assert sum(facts["flagged"] for facts in one["cameras"].values()) > 0, "the error flags of the part are lost"
+        place = tmp_path / "kept" / one["folder"]
+        assert len(list(place.rglob("*.csv"))) == 4 and not list(place.rglob("*.mkv")), "its rows are not kept, or an image file is"
+    assert parts[0]["writer"] is None and "recorded" not in parts[0]
+    assert folders(tmp_path) == [] and in_memory() == [] and list(memory.iterdir()) == []
+    text = corrupt_cause_run.markdown(tmp_path / "r.jsonl")
+    assert "**C6**" in text and "- R, with a recording in memory, and nothing of it on the disk: " in text and "- part 4 R was judged by the clock data" in text, text
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("how, why", [("held", "holds more than 0.001 GB"), ("available", "of memory are available")])
+def test_t_unx_251_too_much_memory_ends_the_part(monkeypatch, tmp_path, how, why):
+    limits = dict(most=1_000_000) if how == "held" else dict(least=10**17)
+    monkeypatch.setattr(disk_writer, "available_memory", lambda: 10**18)
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C6", seconds=6.0, make_freer=partial(dry_freer, **limits))
+    first, second = kinds(lines, "cause part")
+    assert not second["whole"] and why in second["ended_by"] and why in second["no_copy"] and second["cameras"], second
+    assert "part 3 did not start, because part 2 did not end well" in problems and in_memory() == [] and folders(tmp_path) == [], problems
+
+
+@pytest.mark.capture_timing
+def test_t_unx_251_no_room_in_memory_starts_no_camera(monkeypatch, tmp_path):
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C6", make_freer=partial(dry_freer, least=10**17))
+    assert len(kinds(lines, "cause part")) == 1 and any("the helper that frees the memory did not start: only" in text for text in problems), problems
+    assert in_memory() == []
+
+
+@pytest.mark.capture_timing
+@pytest.mark.parametrize("how, why", [("skipped", "skipped 50 images"), ("missing", "3 rows have no image"), ("rows", "did not end well"),
+                                      ("cut", "did not end well"), ("disk", "MB, which is more than 0.5 %")])
+def test_t_unx_251_a_part_that_is_no_copy_does_not_count(monkeypatch, tmp_path, how, why):
+    real, facts_of, parts = CauseRun._recorded, corrupt_cause_run.disk_facts, []
+
+    def recorded(run, take, buffers):
+        found = real(run, take, buffers)
+        if how in ("skipped", "missing", "rows"):
+            found["cameras"][OV][dict(skipped="unexplained", missing="missing", rows="rows")[how]] = dict(skipped=50, missing=3, rows=1)[how]
+        return dict(found, closed=False) if how == "cut" else found
+    monkeypatch.setattr(CauseRun, "_recorded", recorded)
+    if how == "disk":
+        monkeypatch.setattr(corrupt_cause_run, "disk_facts", lambda rows: parts.append(1) or dict(facts_of(rows), written_mb=[80_000, 401][len(parts) - 1]))
+    (problems, lines, _), _ = dry_cause(monkeypatch, tmp_path, step="C6", parts=2, seconds=3.0)
+    second = kinds(lines, "cause part")[1]
+    assert why in second["no_copy"] and any(f"part 2 does not count: {second['no_copy']}" in text for text in problems), second
+    assert "- part 2 R does not count: " in corrupt_cause_run.markdown(tmp_path / "r.jsonl") and in_memory() == []

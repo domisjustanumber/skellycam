@@ -22,7 +22,15 @@
    recording and a small process that writes the same MB/s with the same pieces and `fsync` calls. The docstring of
    `skellycam/tests/capture/disk_writer.py` states its limits and what it does not copy. Its files grow as those of a recording, to about 80 GB for a part, and they go
    after the part. A part whose writer ends too early or gives less than 95 % of the MB/s does not count.
-8. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
+8. The step C6 asks if the recorder needs the disk for the moments. It has 8 parts in turn: A as in C4, and R with a recording into a folder in memory.
+   A small process frees the memory of the image files behind the write position. The product does not change. The image files have holes, so R is judged by
+   the clock data and the error flags only. A part R does not count when the rows of the recorder do not agree
+   with the buffers of the driver, or when the disk gets more than 0.5 % of the MB of the part A before it.
+9. The step C7 asks if the `fsync` of the recorder, once a second for each camera, is the cause. It has 9 parts with a recording, A W N in turn. A is as
+   now. In W the writer also starts the write of each image at once. In N there is no `fsync` each second, only the one at the end. The test changes the writer
+   in the camera processes, and the product does not change. A part whose counts of the calls do not agree with its arm does not count. The docstring of
+   `skellycam/tests/capture/fsync_cause.py` states what each result means and its limits.
+10. The step ends when a part does not end well, when a camera is missing, or when the kernel log has a USB line in a part.
 
 ## Reason
 
