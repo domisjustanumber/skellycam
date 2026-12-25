@@ -429,7 +429,7 @@ def test_t_unx_223_both_files_of_a_camera_share_one_second_at_the_close(monkeypa
     source = SimpleNamespace(_stamps=stamps, _on_buffer=lambda *a: None, _read_meta=None, set_controls=None, close=lambda: closed.append(1))
     config = SimpleNamespace(camera_id="a", framerate=120)
     fast_run.clocked_source(lambda config: source, tmp_path, 1, {"a": "cam"}, True, config)
-    source._on_buffer(None, None, SimpleNamespace(sequence=1, timestamp=SimpleNamespace(tv_sec=1, tv_usec=1)), 5)
+    source._on_buffer(None, None, SimpleNamespace(sequence=1, flags=0, timestamp=SimpleNamespace(tv_sec=1, tv_usec=1)), 5)
     loop.pass_data.file.add(b"row")
     began = time.monotonic()
     source.close()
