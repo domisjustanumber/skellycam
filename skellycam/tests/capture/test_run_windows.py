@@ -135,11 +135,11 @@ def test_t_unx_242_the_small_answers(on_windows):
     # MF_E_HW_MFT_FAILED_START_STREAMING: another program has the camera, or the bus has no room
     assert refused("camera-in-use", 0xC00D3704, True) and not refused("camera-in-use", 0xC00D3704, False)
     assert not refused("camera-in-use", 0xC00D3EA3, True), "this one is a camera in use only"
-    row = run_windows.SystemLook(Path(".")).row(45.0) if sys.platform == "win32" else [1, 5.0, 2.0, 3, None, None, None, None, None, 45.0, True]
+    row = run_windows.SystemLook(Path(".")).row(45.0) if sys.platform == "win32" else [1, 5.0, 2.0, 3, None, None, None, None, None, 45.0, True, None, None]
     assert len(row) == len(COLUMNS)
     facts = disk_facts([row, [row[0] + 1, row[1] + 7, *row[2:]]])
     assert (facts["written_mb"], facts["most_waiting_mb"], facts["flushes"], facts["screen_on"]) == (7.0, None, None, 1.0), facts
-    assert disk_facts([[*row[:-1], None]] * 2)["screen_on"] is None
+    assert disk_facts([[*row[:10], None, *row[11:]]] * 2)["screen_on"] is None and facts["cores"] is None
 
 
 def event(provider, number, data, at="2026-12-24T20:00:00.1234567Z"):
@@ -276,7 +276,7 @@ def take_line(step, heat):
 def test_t_unx_244_no_long_run_without_a_heat_stop(monkeypatch, on_windows, tmp_path):
     results = tmp_path / "r.jsonl"
     write(results, take_line("T1", [45.0, 60.2, 71.0]), take_line("T2", [27.8, 27.8, 27.8]), take_line("T3", None), take_line("T4", [45.0, 50.0, 52.0]))
-    for step in ("T1", "T2", "F1", "C4"):
+    for step in ("T1", "T2", "F1", "C4", "C5"):
         fast_run.refuse_with_no_heat_stop(results, step)
     for step in ("F2", "F3"):
         with pytest.raises(Refused, match="can be a fixed number: only the trials of 60 s can run"):
@@ -289,9 +289,9 @@ def test_t_unx_244_no_long_run_without_a_heat_stop(monkeypatch, on_windows, tmp_
             fast_run.refuse_with_no_heat_stop(results, step)
 
 
-def test_t_unx_225_no_step_c4_on_windows(on_windows):
-    """The step counts corrupt images, and Windows shows too few of them. The verdict of each other step says so."""
-    assert "C4" not in fast_run.steps_of(fast_run.PLANS) and "F4" in fast_run.steps_of(fast_run.PLANS)
+def test_t_unx_225_no_step_c4_and_c5_on_windows(on_windows):
+    """The steps count corrupt images, and Windows shows too few of them. The verdict of each other step says so."""
+    assert not {"C4", "C5"} & set(fast_run.steps_of(fast_run.PLANS)) and "F4" in fast_run.steps_of(fast_run.PLANS)
     text = fast_run.verdict_text(dict(reliable=None, not_measured=list(run_windows.NOT_MEASURED.values()), reasons=[]))
     assert text.startswith("NO FAULT FOUND") and "most corrupt images are not seen" in text
 

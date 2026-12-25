@@ -8,6 +8,7 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 | F3 | the three USB 3 cameras at 1920x1080, the OV9281 at 1280x720 | 60 |
 | F4 | as F3 | 120 |
 | C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan. Not on Windows | 120 |
+| C5 | as C4, but beside the parts with no recording a small process writes to the disk what a recording writes. Not on Windows | 120 |
 | F5A and F5B | the two AR0234 and the OV9281 at 1280x720 and 120, and beside them the Global Shutter at 1280x720 and 200 | 120, 200 |
 
 - **The cameras** come from `machine_profile.py`, with any number of cameras. The table and the next lines are for the laptop under Linux.
@@ -157,14 +158,20 @@ def steps_of(plans: dict) -> dict:
     steps = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the long run'}: {plan.text}", "all",
                                      TRIAL_S if kind == "T" else LONG_S, memory=kind == "F")
              for kind in "TF" for number, plan in plans.items()}
-    # C4 counts corrupt images: Windows has no mark of the driver, and shows too few. `here()` would load the part of the system at the import
+    # C4 and C5 count corrupt images: Windows has no mark of the driver, and shows too few. `here()` would load the part of the system at the import
     if "4" in plans and MODULES.get(sys.platform) != "run_windows":
         steps["C4"] = Step(f"with and without a recording, in turn: {plans['4'].text}", "all", PART_S)
+        steps["C5"] = Step(f"with a recording, and with other writes to the disk, in turn: {plans['4'].text}", "all", PART_S)
     return steps
 
 
 PLANS = plans_of(PLACES)
 STEPS = steps_of(PLANS)
+
+
+def plan_of(step: str) -> str:
+    """The key of `PLANS`. Each step C has the cameras, the modes and the trial of F4."""
+    return "4" if step[0] == "C" else step[1:]
 
 
 # ----- before the first open: sysfs only -----
@@ -188,7 +195,7 @@ def peer_of(results: Path, step: str) -> Path | None:
 
 def trial_of(results: Path, step: str) -> dict | None:
     """The last good trial of a long run."""
-    return next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "trial" and entry["part"] == f"T{step[1:]}"),
+    return next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "trial" and entry["part"] == f"T{plan_of(step)}"),
                 None)
 
 
@@ -225,10 +232,10 @@ def refuse_with_no_heat_stop(results: Path, step: str) -> None:
     unknown, long = "heat" in here().NOT_MEASURED, step[0] in "FC"
     why = here().no_heat_stop()
     if why is None and unknown and long:
-        trial = next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "fast take" and entry["part"] == f"T{step[1:]}"), None)
+        trial = next((entry for entry in reversed(entries_of(results)) if entry.get("kind") == "fast take" and entry["part"] == f"T{plan_of(step)}"), None)
         heat = trial and trial["heat_c"]
         if not heat or heat[0] == heat[2]:
-            why = f"the heat sensor gave one number in the whole trial T{step[1:]} ({heat[0] if heat else None} C), so it can be a fixed number"
+            why = f"the heat sensor gave one number in the whole trial T{plan_of(step)} ({heat[0] if heat else None} C), so it can be a fixed number"
     if why and (long or not unknown):
         raise Refused(f"{why}: only the trials of 60 s can run" if unknown else why)
 
@@ -238,7 +245,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
     that a dead run changed. They stay closed."""
     if step not in STEPS:
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
-    peer, plan, trial = peer_of(results, step), PLANS[step[1:]], None
+    peer, plan, trial = peer_of(results, step), PLANS[plan_of(step)], None
     for path in both_files(results):  # a stop of one app also holds for each step of the other
         refuse_after_a_stop(path, TEST, beside=f"{step[0]}5{'B' if step[2:] == 'A' else 'A'}" if path == peer else None)
     free_gb = free(results.parent) / GB
@@ -252,7 +259,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
     if step[0] in "FC":
         trial = trial_of(results, step)
         if trial is None:
-            raise Refused(f"step {step} needs a good trial T{step[1:]} in the same results file")
+            raise Refused(f"step {step} needs a good trial T{plan_of(step)} in the same results file")
         beside = trial_of(peer, f"F5{'B' if step[2] == 'A' else 'A'}") if peer else None
         if peer and beside is None:
             raise Refused(f"step {step} needs a good trial of the other app, in {peer.name}")
@@ -697,7 +704,7 @@ class FastRun(NightRun):
 
     def __init__(self, app, system, cameras, files, part, *, facts, kept, peer=None, temperature=None, zones=None,
                  hot_s=FULL_HEAT_S, disk=disk_speed, **options):
-        self.plan, self.trial, self.facts = PLANS[part[1:]], part[0] == "T", facts
+        self.plan, self.trial, self.facts = PLANS[plan_of(part)], part[0] == "T", facts
         super().__init__(app, system, cameras, files, part, **{**dict(seconds=facts["seconds"], blocks=max(2, facts["parts"])), **options})
         self.fps, self.clock, self.kept, self.peer = self.plan.fps, facts["clock"], Path(kept), peer
         self.temperature, self.zones = temperature or here().package_temperature, zones or here().zones_near_a_trip
@@ -921,6 +928,7 @@ class FastRun(NightRun):
             response = self.app.record_start(self.folder)
             if response.status_code != 200:
                 raise StepEnds(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
+        self._time_begins()
         self.since, self.recording_since = _utc(), time.time()
         self.files.record(part=self.part, kind="recording" if self.saves else "no recording", cameras=names, folder=self.folder.name, number=self.number, parts=self.parts,
                           seconds=self.seconds)
@@ -941,7 +949,7 @@ class FastRun(NightRun):
                 elif self.free(self.folder.parent) < KEEP_GB * GB:
                     ended_by = f"less than {KEEP_GB:g} GB are free"
                 heat.append(self.temperature())
-                self._look_at_the_system(heat[-1])
+                ended_by = self._look_at_the_system(heat[-1]) or ended_by
                 near = [text for text in self.zones() if "x86_pkg_temp" not in text]
                 if not self.trial and (unread := here().no_heat_stop()):  # sensors that fail in a long run also end it
                     near.append(unread)
@@ -971,6 +979,7 @@ class FastRun(NightRun):
                 response = self.app.record_stop()
                 self.files.log(f"record: the stop gave {response.status_code}")
             self.watch.pace(self.watch.PERIOD_S)
+            self._time_ends()
         if self.saves and response.status_code != 200:
             raise StepEnds(f"the record stop gave {response.status_code}: {self.files.named(response.text[:300])}")
         live = {label: self.app.status(self.by_label[label].camera_id) for label in names}
@@ -983,8 +992,14 @@ class FastRun(NightRun):
         if self.peer is not None:
             self._wait_before_the_close()
 
-    def _look_at_the_system(self, celsius) -> None:
-        """Each pass of the loop of a recording, about once a second."""
+    def _time_begins(self) -> None:
+        """After the start of a recording, or where it would start."""
+
+    def _time_ends(self) -> None:
+        """After the stop of a recording, or where it would stop. Also after an error."""
+
+    def _look_at_the_system(self, celsius) -> str | None:
+        """Each pass of the loop of a recording, about once a second. A text ends the recording."""
 
     def _note(self, line: str) -> None:
         self.files.log(line)

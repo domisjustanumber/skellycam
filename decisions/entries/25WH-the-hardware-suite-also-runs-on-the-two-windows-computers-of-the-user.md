@@ -20,9 +20,9 @@ we'll do the same again on another Windows desktop machine and do all of the cha
    desktop, so you can have even more cameras at the same time". Thus the set of cameras must not be fixed.
 5. A choice of the agent, not of the user: a value that a system cannot measure is null, is listed, and is never a fault.
    The verdict of such a run is "NO FAULT FOUND" with the names of these values.
-6. A choice of the agent, not of the user: the step C4 does not run on Windows. It counts corrupt images, and Windows gives no
-   mark of the driver on them. Of 10 images that the Linux driver marked, the start and end marks of the JPEG were good in all
-   10, and libjpeg gave a warning for 3 (10 images, one evening, this laptop). The verdict on Windows says that most
+6. A choice of the agent, not of the user: the steps C4 and C5 do not run on Windows. They count corrupt images, and Windows
+   gives no mark of the driver on them. The Linux driver marked 39 images in C5. The check of the product found 7 of them,
+   libjpeg gave a warning for 8, and no check found 24 (one night, this laptop). The verdict on Windows says that most
    corrupt images are not seen.
 
 ## Reason

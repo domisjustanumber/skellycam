@@ -28,7 +28,8 @@ from skellycam.tests.capture.test_v4l2_hub import AR0234, GLOBAL_SHUTTER, kinds,
 from skellycam.tests.take_recorder import sidecar_check
 
 ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="it reads a fake sysfs, or it runs the Linux part")
-SHARED = ("run_platform", "machine_profile", "hub_run", "hub_corrupt_run", "night_run", "fast_run", "corrupt_cause_run", "restore_run")
+SHARED = ("run_platform", "machine_profile", "hub_run", "hub_corrupt_run", "night_run", "fast_run", "corrupt_cause_run", "restore_run",
+          "disk_writer")
 V4L2_ONLY = ("fcntl", "skellycam.tests.capture.run_linux", "skellycam.tests.capture.camera_guard", *(
     f"skellycam.core.camera.capture.v4l2.{name}" for name in ("abi", "clock", "detect", "device", "meta", "source", "stamps")))
 UNKNOWN = {key: f"the value {key}" for key in CAN_BE_MISSING}

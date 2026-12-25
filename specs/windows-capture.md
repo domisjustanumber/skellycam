@@ -3701,7 +3701,7 @@ T-REQ-169 and T-REQ-178 to T-REQ-180.
 
 ### 16.9 The hardware suite on the computers of the user [U]
 
-The hardware suite is the fast runs T-UNX-221 of [`unix-capture.md`](unix-capture.md) 6.3, with the step C4 on Linux only. The user asked
+The hardware suite is the fast runs T-UNX-221 of [`unix-capture.md`](unix-capture.md) 6.3, with the steps C4 and C5 on Linux only. The user asked
 for the same tests in Windows on the same laptop, and then on a Windows desktop
 ([ADR-25WH](../decisions/entries/25WH-the-hardware-suite-also-runs-on-the-two-windows-computers-of-the-user.md)).
 
@@ -3756,10 +3756,10 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
     says so. Windows gives no temperature of the processor. There, a thermal zone of the firmware or a limit of the
     processor clock that shows a throttled processor for 60 s ends the recording. A thermal zone whose temperature did not
     change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run.
-14. The step C4 does not run on Windows. It counts the corrupt images, and Windows gives no mark of the driver on them. Of
-    10 images that the Linux driver marked as corrupt, the check of the JPEG marks found 0, because the start and the end
-    marks were good in all 10. libjpeg gave a warning for 3 of them (10 images, one evening, this laptop). Thus most corrupt images
-    of this kind are not seen on Windows, and the verdict of each run there says so.
+14. The steps C4 and C5 do not run on Windows. They count the corrupt images, and Windows gives no mark of the driver on
+    them. The Linux driver marked 39 images as corrupt in C5. The check of the product for a source with no such mark found 7 of
+    them, libjpeg gave a warning for 8, and no check found 24 (one night, this laptop). Thus most corrupt images of this kind
+    are not seen on Windows, and the verdict of each run there says so.
 15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
     not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
     bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.
@@ -3799,7 +3799,7 @@ Not verified:
   down without Windows shows in neither one.
 - [NV] The events that Windows writes for a USB fault.
 - [NV] The share of the corrupt images that the JPEG marks and libjpeg find on another computer or with another kind of
-  damage. Item 14 has only 10 images.
+  damage. Item 14 has only 39 images of one night.
 
 ## 17. Measurements, open points, weak points
 

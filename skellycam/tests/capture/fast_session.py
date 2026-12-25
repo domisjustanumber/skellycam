@@ -3,7 +3,7 @@
     uv run python -m skellycam.tests.capture.fast_session <folder> --commit <SHA> [step ...]
 
 `<folder>` is on a disk, outside the repository, and holds the results. The steps are T1 to T5 (trials of 60 s), F1 to F5 (long runs)
-and C4 (not on Windows); `fast_run.py` tells what each one is. T5 and F5 start two apps at the same time. With no step, all of them run in this order.
+and C4 and C5 (not on Windows); `fast_run.py` tells what each one is. T5 and F5 start two apps at the same time. With no step, all of them run in this order.
 Each start does this:
 
 1. It checks that the worktree is clean and at the commit `--commit`, and that no other session and no step of a dead session runs on this
@@ -69,7 +69,7 @@ MODULE = "skellycam.tests.capture.fast_session"
 PROFILE, FOUND, STOP = "cameras.json", "cameras-found.json", "STOP"
 SESSION = "SKELLYCAM_HARDWARE_SESSION"  # the process number of the session, for a step
 RUN_KEYS = ("system", "machine", "commit", "profile")
-LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4: 8 parts of 12 minutes, and the checks of 4 recordings
+LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4 and C5: 8 parts of 12 minutes, and the checks of 4 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
 LAST_LINE = {"T": "trial", "F": "long run", "C": "cause run"}  # the line of a step that did its work
 

@@ -226,7 +226,7 @@ def test_t_unx_246_the_command(monkeypatch, calm, handlers, tmp_path, capsys):
     folder.mkdir()
     (folder / STOP).touch()
     assert main([str(folder), "--commit", "abcdef0"]) == 0, capsys.readouterr().out
-    assert ran == ["abcdef0", ["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4"]] and not (folder / STOP).exists()
+    assert ran == ["abcdef0", ["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4", "C5"]] and not (folder / STOP).exists()
     assert "the session starts at the commit abcdef0" in (folder / "session.log").read_text()
     assert main([str(folder), "T9"]) == 2 and "no step T9" in capsys.readouterr().out
     for name, text in (("session", "another session"), ("first", "a step of an earlier session"), ("second", "a step of an earlier session")):
@@ -236,7 +236,7 @@ def test_t_unx_246_the_command(monkeypatch, calm, handlers, tmp_path, capsys):
             assert text in out and f"process {os.getpid()}" in out, "a person must know which process hangs"
     monkeypatch.setenv("OneDrive", str(tmp_path))
     assert main([str(folder), "T1", "--commit", "abcdef0"]) == 2 and "OneDrive" in capsys.readouterr().out
-    assert [one for one in ran if one != "abcdef0"] == [["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4"]], "a refused start runs nothing"
+    assert [one for one in ran if one != "abcdef0"] == [["T1", "T2", "T3", "T4", "T5", "F1", "F2", "F3", "F4", "F5", "C4", "C5"]], "a refused start runs nothing"
 
 
 @ON_LINUX
