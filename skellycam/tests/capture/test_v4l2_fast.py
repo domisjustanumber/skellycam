@@ -9,6 +9,7 @@ step, and each T step comes before its F step:
     SKELLYCAM_HARDWARE=1 SKELLYCAM_HARDWARE_RESULTS=<folder>/results.jsonl systemd-inhibit --what=idle:sleep \
         uv run pytest -s "skellycam/tests/capture/test_v4l2_fast.py::test_t_unx_221_the_fast_run[T1]"
 
+- C4 needs the trial T4. `corrupt_cause_run.py` states its plan, and `test_v4l2_corrupt_cause.py` has its tests.
 - T5A and T5B (and F5A and F5B) run at the same time, in two terminals. The results file of the B step is `<name>-b.jsonl`.
 - SIGTERM to the pytest process ends the recording, closes the cameras and sets the controls back, as Ctrl-C. Give it 60 s before a
   SIGKILL. Such a recording stays, and a person deletes it.
@@ -27,7 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 from skellycam.core.camera.capture import source as capture_source
-from skellycam.tests.capture import capture_hardware, fast_run, hub_run, night_run
+from skellycam.tests.capture import capture_hardware, corrupt_cause_run, fast_run, hub_run, night_run
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
 from skellycam.tests.capture.capture_hardware import HardwareApp
 from skellycam.tests.capture.fake_source import synthetic_jpeg, with_comment
@@ -70,6 +71,8 @@ def test_t_unx_221_the_fast_run(monkeypatch, request, step):
             raise
         finally:
             print(f"\n{fast_run.markdown(files.results)}\n\nThe log: {files.log_path}")
+            if step[0] == "C":
+                print(corrupt_cause_run.markdown(files.results))
         assert not problems, problems
 
 

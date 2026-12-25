@@ -317,8 +317,8 @@ def refuse_when_in_use(system, found: HubSet, proc: str = "/proc") -> None:
 
 # ----- the kernel -----
 
-def kernel_lines(since_s: float) -> list | str:
-    """The lines of the kernel about USB bandwidth since a time (`time.time()`), or why they cannot be read. The JSON
+def kernel_lines(since_s: float, about: re.Pattern = KERNEL_LINE) -> list | str:
+    """The lines of the kernel about USB bandwidth, or `about`, since a time (`time.time()`), or why they cannot be read. The JSON
     form of the journal has the text apart from the host name."""
     try:
         done = subprocess.run(["journalctl", "-k", "-o", "json", "--no-pager", "--since", f"@{since_s:.3f}"],
@@ -327,16 +327,16 @@ def kernel_lines(since_s: float) -> list | str:
         return f"the journal cannot be read: {type(error).__name__}"
     if done.returncode:
         return f"the journal cannot be read: exit code {done.returncode}"
-    return parse_kernel_lines(done.stdout)
+    return parse_kernel_lines(done.stdout, about)
 
 
-def parse_kernel_lines(text: str) -> list:
+def parse_kernel_lines(text: str, about: re.Pattern = KERNEL_LINE) -> list:
     found, damaged = [], 0
     for line in text.splitlines():
         try:
             entry = json.loads(line)
             message = entry.get("MESSAGE")
-            if isinstance(message, str) and KERNEL_LINE.search(message):
+            if isinstance(message, str) and about.search(message):
                 found.append([_utc(int(entry["__REALTIME_TIMESTAMP"]) / 1e6), message])
         except (ValueError, KeyError, TypeError, AttributeError):
             damaged += 1
