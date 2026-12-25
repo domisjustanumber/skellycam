@@ -42,17 +42,24 @@ jobs:
       matrix:
         os: ${{ fromJSON((github.event_name == 'push' || github.base_ref == 'dom/native-jpeg') && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
         python-version: ["3.13.18"]
-        shard: ${{ fromJSON(github.base_ref == 'dom/native-jpeg' && '["all"]' || '["certify-focus", "certify", "capture", "rest"]') }}
+        shard: ${{ fromJSON(github.base_ref == 'dom/native-jpeg' && '["all"]' || '["certify-focus", "certify", "capture", "capture-linux", "rest"]') }}
+        # on macOS, the shard `capture` runs them too: few of its runners exist (ADR-N14T) [ADR-KVP0]
+        exclude:
+          - os: macos-15
+            shard: capture-linux
     env:
       # The shard `rest` takes each file that no other shard names, so a new test folder always runs. The quick tier
-      # (shard `all`) does not use these paths. tools/tests/test_workflows.py checks that no file is in two shards.
+      # (shard `all`) does not use these paths. `capture-linux` holds the longest V4L2 tests, and `capture` ignores them.
+      # tools/tests/test_workflows.py checks that each file is in one shard on each system.
       SHARD_PATHS: >-
         ${{ fromJSON('{
         "certify-focus": "skellycam/tests/certify/test_certify_focus_stops.py skellycam/tests/certify/test_certify_focus_faults.py",
         "certify": "skellycam/tests/certify --ignore=skellycam/tests/certify/test_certify_focus_stops.py --ignore=skellycam/tests/certify/test_certify_focus_faults.py",
-        "capture": "skellycam/tests/capture skellycam/tests/preview",
+        "capture": "skellycam/tests/capture skellycam/tests/preview --ignore=skellycam/tests/capture/test_v4l2_fast.py --ignore=skellycam/tests/capture/test_v4l2_hub.py --ignore=skellycam/tests/capture/test_v4l2_hub_corrupt.py --ignore=skellycam/tests/capture/test_v4l2_night.py --ignore=skellycam/tests/capture/test_v4l2_quick_close.py --ignore=skellycam/tests/capture/test_v4l2_second_camera.py",
+        "capture-linux": "skellycam/tests/capture/test_v4l2_fast.py skellycam/tests/capture/test_v4l2_hub.py skellycam/tests/capture/test_v4l2_hub_corrupt.py skellycam/tests/capture/test_v4l2_night.py skellycam/tests/capture/test_v4l2_quick_close.py skellycam/tests/capture/test_v4l2_second_camera.py",
+        "capture-macos": "skellycam/tests/capture skellycam/tests/preview",
         "rest": "skellycam/tests/ --ignore=skellycam/tests/certify --ignore=skellycam/tests/capture --ignore=skellycam/tests/preview"
-        }')[matrix.shard] }}
+        }')[matrix.os == 'macos-15' && matrix.shard == 'capture' && 'capture-macos' || matrix.shard] }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
