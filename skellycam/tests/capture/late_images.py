@@ -6,7 +6,8 @@ It is the measure of `decisions/scripts/long_runs_and_the_screen.py` [ADR-Y9XC]:
 clock of its camera, and a "moment" has late images of at least three cameras within 30 ms. That script fits a line through the numbers of the
 images. Windows gives each image that came the next number, so a lost image makes no gap there, and the fit then calls good images late. Here each
 number first gets the images that are missing before it (`true_numbers`). When that is not certain, the camera is left out of the whole recording,
-and the table names it with the reason. One reason is important: 31 or more images in a row that all came late look like a lost image that comes back.
+and the table names it with the reason. One reason is important: images in a row that all came late by more than half a period look like a lost
+image that comes back. 31 or more of them always do it, and 16 to 30 do it at 16 to 30 of 31 places, because the middle is that of 31 images.
 
 It gives the measure two times: by the stamp of the image and by its arrival in the app. A stamp of the clock of the camera does not show that an
 image came late to the computer. [NV] If the stamp of Windows shows it. It opens no camera and changes no file.

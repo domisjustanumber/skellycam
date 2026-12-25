@@ -251,6 +251,8 @@ def test_t_unx_254_what_is_not_certain_is_left_out():
                        (clock_of(late=dict.fromkeys(range(3000, 3040), 10.0)), "images came late for about 0.3 s in a row, from about 25 s")):
         one = late_images.late_of(rows)
         assert isinstance(one, str) and text in one, one
+    for count, places in ((15, 0), (16, 16), (31, 31)):  # as the docstring and 16.9 say
+        assert sum(isinstance(late_images.late_of(clock_of(count=1240, late=dict.fromkeys(range(at, at + count), 10.0))), str) for at in range(620, 651)) == places
     found = late_images.late_of(clock_of(late={2000: 9.0}, lost=(4000,), stamps=False))
     assert found["stamp"] is None and len(found["arrival"]) == 1, "with no stamps the arrivals tell it"
 

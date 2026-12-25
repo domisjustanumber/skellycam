@@ -3851,8 +3851,10 @@ Not verified:
 
 Weak points:
 
-- `late_images.py` leaves a camera out of the whole recording when 31 or more of its images in a row came late. The table names the
-  camera, the time and this reason. Such a long hold is itself an effect: do not read "not known" as "no late images".
+- `late_images.py` can leave a camera out of the whole recording when 16 or more of its images in a row came late by more than half
+  a period. With 16 in a row this is so at 16 of 31 places, and with 31 or more always. The table names the camera, the time and this reason. Such a long hold is itself an effect: do not read "not known" as "no late images".
+- A second start of a session with `--dark` in the same folder skips the finished trials. F2 can then begin at once, with the
+  screen still on, and the result says "changed". Take a new folder, so that the trials run first.
 - P0 gives the lengths of the long runs from the free space only. A slow disk or a missing heat stop can still refuse the run.
 - Only an error of the reader of the player can end the session because of the disk. A recording that stays for another unexpected
   fault takes free space from the later steps.

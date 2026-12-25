@@ -73,6 +73,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
+    import av  # noqa: F401 - only to see that it loads
     import cv2
     import numpy
     import psutil
@@ -204,7 +205,7 @@ def reader_error() -> str | None:
     """The error of the reader of the player on an empty folder. It loads all its code, and finds no recording."""
     from skellycam.tests.capture import night_run
 
-    with tempfile.TemporaryDirectory() as empty:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
         return night_run.player_reads(Path(empty), limit_s=60).get("error")
 
 
@@ -224,7 +225,7 @@ def missing_tools() -> list[str]:
 
     if error := reader_error():
         wrong.append(f"Node.js does not read a recording ({error}): install Node.js {NODE}, and open a new console")
-    with tempfile.TemporaryDirectory() as place:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
         image = cv2.imencode(".jpg", numpy.random.default_rng(1).integers(0, 255, (240, 320, 3), numpy.uint8))[1].tobytes()
         middle, video = len(image) // 2, Path(place) / "image"
         video.write_bytes(image[:middle] + image[middle + 500:])  # damaged, so libjpeg gives a warning

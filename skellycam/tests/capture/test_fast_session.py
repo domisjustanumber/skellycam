@@ -165,7 +165,7 @@ def test_t_unx_245_the_log_names_each_recording_that_stays(monkeypatch, session,
         "the recording T1-1 stays: the reason of T1", "the recording T2-1 stays: its step ended before its checks"]
 
 
-@pytest.mark.parametrize("name", ["cv2", "numpy"])
+@pytest.mark.parametrize("name", ["av", "cv2", "numpy"])
 def test_t_unx_246_a_package_that_does_not_load(name):
     """On Windows, OpenCV can need the Visual C++ runtime. The command must tell it, and not end with a traceback."""
     code = f"import runpy, sys\nsys.modules[{name!r}] = None\nrunpy.run_module('skellycam.tests.capture.fast_session', run_name='__main__')"
