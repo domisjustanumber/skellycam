@@ -58,6 +58,7 @@ import argparse
 import contextlib
 import importlib
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -71,6 +72,9 @@ import traceback
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+
+if __name__ == "__main__":  # as `skellycam/__main__.py`: with "fork", the default of Linux before Python 3.14, the app refuses each camera
+    multiprocessing.set_start_method("spawn", force=True)
 
 try:
     import av  # noqa: F401 - only to see that it loads
@@ -550,9 +554,10 @@ class Session:
                 signal.signal(number, handler)
         codes = ", ".join(f"{part} {CODES.get(child.poll(), f'code {child.returncode}')}" for part, child in children.items())
         self.say(f"end {step} after {time.monotonic() - began:.0f} s: {codes}")
-        if any(child.returncode not in (0, 1) for child in children.values()):
-            self.not_done.append(step)
         new = [entry for path, count in lines.items() for entry in entries_of(path)[count:]]
+        nothing = step != RESTORE and (not finished(self.results, step) or any(entry.get("kind") == "long run" and entry.get("parts") == 0 for entry in new))
+        if nothing or any(child.returncode not in (0, 1) for child in children.values()):  # `nothing`: for example, no camera started
+            self.not_done.append(step)
         reasons = {entry["folder"]: entry["reason"] for entry in new if entry.get("kind") == "stays"}
         for entry in new:
             if entry.get("kind") == "recording" and (self.folder / entry["folder"]).exists():

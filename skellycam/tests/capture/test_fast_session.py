@@ -24,7 +24,7 @@ from skellycam.core.camera.capture.source import CaptureFailure
 from skellycam.tests.capture import fast_run, fast_session, hub_run, late_images, night_run, restore_run, run_linux, run_platform
 from skellycam.tests.capture.fake_source import FakeScript, FakeSourceFactory, VirtualClock
 from skellycam.tests.capture.fast_session import (
-    FOUND, PROFILE, SESSION, STOP, Session, end_by_force, finished, gone, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one)
+    FOUND, PROFILE, SESSION, STOP, Session, end_by_force, finished, gone, interrupt_at, machine_lock, main, p0, places_here, refuse_another_run, refuse_wrong_tree, run_one, start)
 from skellycam.tests.capture.hub_run import EndedByPerson, Files
 from skellycam.tests.capture.machine_profile import LAPTOP_LINUX
 from skellycam.tests.capture.night_run import entries_of
@@ -62,6 +62,11 @@ while how == "for ever" or how == "until STOP" and not (folder / "STOP").exists(
 if part == "restore" and how == "good":
     for path in pathlib.Path(sys.argv[4]).glob("*.json"):
         path.unlink()
+if how == "no recording":
+    line("long run", parts=0, of=1)
+if how in ("no camera", "no recording"):  # it starts, and no camera gives images: a problem, and no stop
+    line("end")
+    sys.exit(1)
 line({"T": "trial", "F": "long run", "C": "cause run", "r": "restored"}[part[0]] if how == "good" else "stopped" if how == "stops" else "ended by a person", reason="x")
 line("end")
 sys.exit({"good": 0, "stops": 3, "refused": 2}.get(how, 4))
@@ -514,6 +519,21 @@ def test_t_unx_246_one_step_process(monkeypatch, calm, handlers, tmp_path, capsy
         assert run_one(tmp_path, "T1") == 2 and len(asked) == 1
 
 
+def test_t_unx_246_a_step_process_can_start_camera_processes(monkeypatch, has_a_part, tmp_path):
+    """The real step process, as the session starts it. The conftest of pytest sets "spawn" for each test, and a step has no pytest: with "fork", the
+    app refuses each camera. The process ends before it looks for a camera."""
+    for name in ("TMPDIR", "TEMP", "TMP"):  # the lock of the step
+        monkeypatch.setenv(name, str(tmp_path))
+    code = ("import multiprocessing, runpy, sys\nfrom skellycam.tests.capture import hub_corrupt_run\n"
+            "def refuse(environ):\n    print('the start method:', multiprocessing.get_start_method())\n    raise hub_corrupt_run.Refused('a test')\n"
+            "hub_corrupt_run.refuse_held = refuse\n"
+            f"sys.argv = sys.argv[1:]\nrunpy.run_module({fast_session.MODULE!r}, run_name='__main__', alter_sys=True)")
+    child = start(tmp_path, tmp_path / "results.jsonl", "T1", tmp_path / "a.out", lambda folder, part: [
+        sys.executable, "-c", code, "fast_session", str(folder), "--part", part])
+    assert child.wait(120) == 2, (tmp_path / "a.out").read_text(encoding="utf-8")
+    assert "the start method: spawn" in (tmp_path / "a.out").read_text(encoding="utf-8")
+
+
 def test_t_unx_246_the_file_stop_is_one_ctrl_c(tmp_path):
     """In a process of its own: a Ctrl-C of this one would end pytest. While the step ignores a Ctrl-C, it waits."""
     code = ("import pathlib, signal, sys, threading, time\nfrom skellycam.tests.capture.fast_session import interrupt_at\n"
@@ -763,8 +783,15 @@ def test_t_unx_248_an_old_folder_stays_readable_and_gets_no_new_step(tmp_path):
 
 def test_t_unx_248_a_refused_step_is_not_done(session, tmp_path):
     made = session(dict(T1="refused"))
-    made.command = lambda folder, part: [sys.executable, "-c", f"raise SystemExit({2 if part == 'T1' else 0})"]
+    good = made.command
+    made.command = lambda folder, part: [sys.executable, "-c", "raise SystemExit(2)"] if part == "T1" else good(folder, part)
     assert made.run(["T1", "T2"]) and made.not_done == ["T1"], made.said
+
+
+def test_t_unx_248_a_step_with_no_recording_is_not_done(session):
+    """No camera started. That is a problem of the step, with the code 1, as a recording with a lost image. The session must not say "each step ran"."""
+    made = session(dict(T1="no camera", F1="no recording"))
+    assert made.run(["T1", "T2", "F1"]) and made.not_done == ["T1", "F1"], made.said
 
 
 @ON_LINUX

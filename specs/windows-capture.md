@@ -3856,6 +3856,10 @@ Weak points:
   a period. With 16 in a row this is so at 16 of 31 places, and with 31 or more always. The table names the camera, the time and this reason. Such a long hold is itself an effect: do not read "not known" as "no late images".
 - A second start of a session with `--dark` in the same folder skips the finished trials. F2 can then begin at once, with the
   screen still on, and the result says "changed". Take a new folder, so that the trials run first.
+- [NV] The cause of one failure of a dry test. On 2026-12-25, `test_t_unx_225_a_lost_camera_stops_the_session_in_each_arm[2]`
+  failed one time on Linux: for about 0.5 s, the images of all four made-up cameras came up to 329 ms late, and the normal
+  value is 28 ms. The witness process showed no stop of the machine. Five more runs of the test and one run of its file were good.
+  The made-up cameras and the app share one process there. With real cameras, each camera has its own process.
 - P0 gives the lengths of the long runs from the free space only. A slow disk or a missing heat stop can still refuse the run.
 - Only an error of the reader of the player can end the session because of the disk. A recording that stays for another unexpected
   fault takes free space from the later steps.
