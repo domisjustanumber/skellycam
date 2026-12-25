@@ -407,15 +407,36 @@ def test_t_unx_244_the_graphics_chip_beside_a_fixed_zone(monkeypatch, on_windows
         fast_run.refuse_with_no_heat_stop(tmp_path / "r.jsonl", "F1")
 
 
-def test_t_unx_244_nvml_that_fails_is_no_cool_chip(monkeypatch):
-    def nvml(code=0):
+def test_t_unx_244_each_read_of_the_graphics_chip_is_a_new_one(monkeypatch):
+    """An NVML that stays open can give one old number. One that fails is no cool chip."""
+    def nvml(calls, start=0, count=1, code=0):
+        def chips(out):
+            out._obj.value = count
+            return 0
+
         def temperature(handle, sensor, out):
-            out._obj.value = 51
+            out._obj.value = 50 + len(calls)
             return code
-        return SimpleNamespace(nvmlDeviceGetTemperature=temperature)
-    for found, heat in ((None, []), ((nvml(), []), [None]), ((nvml(), [None]), [None]), ((nvml(), ["chip"]), [51.0]), ((nvml(code=15), ["chip"]), [None])):
-        monkeypatch.setattr(run_windows, "_graphics", lambda found=found: found)
-        assert run_windows.graphics_heat() == heat
+        return SimpleNamespace(nvmlInit_v2=lambda: calls.append("start") or start, nvmlDeviceGetCount_v2=chips, nvmlDeviceGetHandleByIndex_v2=lambda *_: 0,
+                               nvmlDeviceGetTemperature=temperature, nvmlShutdown=lambda: calls.append("end"))
+
+    def use_nvml(**options):
+        calls = []
+        monkeypatch.setattr(run_windows.ctypes, "WinDLL", lambda name: nvml(calls, **options), raising=False)
+        monkeypatch.setattr(run_windows, "_GRAPHICS", SimpleNamespace(at=None, heat=[]))
+        return calls
+    calls = use_nvml()
+    assert run_windows.graphics_heat() == run_windows.graphics_heat() == [51.0] and calls == ["start", "end"], "a read of less than 10 s ago"
+    run_windows._GRAPHICS.at -= run_windows.GRAPHICS_S
+    assert run_windows.graphics_heat() == [53.0] and calls == ["start", "end"] * 2
+    for options in (dict(start=9), dict(count=0), dict(code=15)):
+        use_nvml(**options)
+        assert run_windows.graphics_heat() == [None], options
+
+    def missing(name):
+        raise OSError(name)
+    monkeypatch.setattr(run_windows.ctypes, "WinDLL", missing, raising=False)
+    assert run_windows._read_graphics() == []
 
 
 def test_t_unx_244_a_heat_that_is_not_known_is_no_cool_processor():

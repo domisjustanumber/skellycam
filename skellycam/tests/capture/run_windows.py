@@ -45,6 +45,7 @@ MEASURES = {"lost": "the gaps between the stamps", "corrupt": "the JPEG marks", 
 HW_START_FAILED = 0xC00D3704  # MF_E_HW_MFT_FAILED_START_STREAMING of mferror.h. [NV] if Windows gives it for a refused bandwidth
 SPEEDS = {"USB 1": 12.0, "USB 2": 480.0, "USB 3": 5000.0}  # the least of each class
 GRAPHICS_HOT_C = 85.0  # a choice for the laptop of the user, whose thermal zone gives one fixed number. It is no value of NVIDIA
+GRAPHICS_S = 10.0  # between two reads of the graphics chip: `FULL_HEAT_S` of `fast_run.py` is 60 s
 LOCK_AT = 1 << 40  # a byte far behind the end of each file: the lock of Windows also stops the reads and writes of its bytes
 SYSTEM_LINE = re.compile(r"usb|Kernel-Power|Processor-Power|WHEA", re.IGNORECASE)
 EVENT = "{http://schemas.microsoft.com/win/2004/08/events/event}"
@@ -242,33 +243,40 @@ def thermal_zones() -> dict[str, tuple]:
     return {name: (round(kelvin[name] - 273.15, 1) if kelvin.get(name) else None, limit) for name, limit in limits.items()}
 
 
-@functools.cache
-def _graphics() -> tuple | None:
-    """(NVML, the handle of each NVIDIA graphics chip), or None with no NVIDIA driver. No handles, when NVML does not start.
+def _read_graphics() -> list[float | None]:
+    """The temperature of each NVIDIA graphics chip in C, None for one that gives none. Empty: this computer has no NVIDIA driver.
+    NVML starts and ends for each read. On the laptop of the user, an NVML that stays open gave one old number for 38 s, while the chip went from
+    52 to 58 C. A new start gave each change. It takes about 0.5 s there.
     No administrator is needed. https://docs.nvidia.com/deploy/nvml-api/group__nvmlDeviceQueries.html"""
     try:
         nvml = ctypes.WinDLL("nvml")
     except OSError:
-        return None
-    count, handles = ctypes.c_uint(0), []
-    if nvml.nvmlInit_v2() or nvml.nvmlDeviceGetCount_v2(ctypes.byref(count)):
-        return nvml, []
-    for number in range(count.value):
-        handle = ctypes.c_void_p()
-        handles.append(None if nvml.nvmlDeviceGetHandleByIndex_v2(ctypes.c_uint(number), ctypes.byref(handle)) else handle)
-    return nvml, handles
+        return []
+    if nvml.nvmlInit_v2():
+        return [None]
+    try:
+        count, out = ctypes.c_uint(0), []
+        if nvml.nvmlDeviceGetCount_v2(ctypes.byref(count)):
+            return [None]
+        for number in range(count.value):
+            handle, celsius = ctypes.c_void_p(), ctypes.c_uint(0)
+            wrong = nvml.nvmlDeviceGetHandleByIndex_v2(ctypes.c_uint(number), ctypes.byref(handle)) or nvml.nvmlDeviceGetTemperature(
+                handle, 0, ctypes.byref(celsius))  # 0: NVML_TEMPERATURE_GPU, and as an answer NVML_SUCCESS
+            out.append(None if wrong else float(celsius.value))
+        return out or [None]
+    finally:
+        nvml.nvmlShutdown()
+
+
+_GRAPHICS = SimpleNamespace(at=None, heat=[])
 
 
 def graphics_heat() -> list[float | None]:
-    """The temperature of each NVIDIA graphics chip in C, None for one that gives none. Empty: this computer has no NVIDIA driver."""
-    if (found := _graphics()) is None:
-        return []
-    (nvml, handles), out = found, []
-    for handle in handles:
-        celsius = ctypes.c_uint(0)
-        good = handle is not None and nvml.nvmlDeviceGetTemperature(handle, 0, ctypes.byref(celsius)) == 0  # 0: NVML_TEMPERATURE_GPU, NVML_SUCCESS
-        out.append(float(celsius.value) if good else None)
-    return out or [None]
+    """`_read_graphics` of at most `GRAPHICS_S` ago. A recording asks more than once a second."""
+    if _GRAPHICS.at is None or time.monotonic() - _GRAPHICS.at >= GRAPHICS_S:
+        _GRAPHICS.heat = _read_graphics()
+        _GRAPHICS.at = time.monotonic()
+    return list(_GRAPHICS.heat)
 
 
 def package_temperature() -> float | None:
