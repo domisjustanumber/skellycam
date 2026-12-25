@@ -1,4 +1,4 @@
-"""The steps C4 and C5 of T-UNX-221 (specs/unix-capture.md 6.3, ADR-8G0Z): does saving to disk cause the corrupt images that hit several
+"""The steps C4 to C7 of T-UNX-221 (specs/unix-capture.md 6.3, ADR-8G0Z): does saving to disk cause the corrupt images that hit several
 cameras at the same moment at 1080p and 120 fps? And if so, is it the writes, or the work of the recorder?
 
 `fast_run.py` starts, watches, closes and checks the cameras. This module adds the parts with no recording, the measurements beside
@@ -57,10 +57,47 @@ no recording, 0 of the 4 parts of C4 had one.
 - A part of D counts only when its writer ran to the end and gave 95 % or more of the MB/s of the recording before. The result names each
   part that does not count, and shows its moments.
 
+**The parts of C6.** 8 parts in turn, A R A R A R A R. A is as in C4. In R the app records as always, but into a folder in memory (/dev/shm). The small
+process `MemoryFreer` of `disk_writer.py` frees the memory of the images behind the write position. So the recorder does its full work, and
+nothing of the recording reaches the disk. R differs from A in these points:
+
+- No write to the disk, no interrupt of the disk, and no work of the kernel to bring the data there.
+- An `fsync` returns at once, so the recorder never waits for the disk.
+- The kernel does not free old file memory on its own (`reclaimed_mb`). The process frees it, about 5 times a second. The recording has about 0.4 GB of
+  memory at a time, and a recording on the disk fills all free memory.
+- After R there is no delete of 80 GB, so A follows R with nearly no pause.
+
+The image files of R have holes. So R has no check of its images: its row uses only the clock data and the error flags, as B, and says so in `checked`. The
+row also has what the recorder reports: the number of images, the rows of each camera and the size of the files.
+
+**What a result of C6 can show, written before the run.** The same moments. Until now 9 of 12 parts with a recording had a moment, 0 of 8 parts with no
+recording and no writes, and 1 of 4 parts D.
+
+- "The recorder without the disk is enough on this laptop": moments in 3 or more parts of R. If this is the whole cause, the answer comes in about
+  3 of 4 runs. The table and the chance tell if R has them about as often as A.
+- "A sign that the recorder without the disk is enough": moments in 1 or 2 parts of R. This is no proof: 4 parts are few.
+- Each moment in R also includes the work of the helper process: it frees the memory of 115 MB each second. So "the recorder" in these answers
+  is the recorder together with the helper.
+- "The recorder without the disk is not enough for the frequent moments": no moment in R, with 3 or more whole parts of R, and 5 or more in A in 3 or more parts. With the
+  1 of 4 parts of D, this tells that the frequent moments need both: the recorder, and the writes or the work of the kernel for them. It tells nothing of
+  rare moments: at the rate of D, 0 of 4 parts comes in about 32 % of the runs. Even if R never has a moment, this answer comes in at most about 3 of 4 runs.
+- "No answer": each other result.
+- R is also compared with the parts B of C4, as D in C5. 3 of 4 parts against 0 of 8 has a chance of 1 in 55.
+- A part of R counts only when the helper ran to the end, and when the rows of the recorder agree with the clock data. Each row must be a buffer of the
+  driver, by its arrival time. A row can be `missing` only for a buffer with the error flag. The images that the recorder skipped must come from the
+  different rates of the cameras, up to 2 images and 2 more for each time with corrupt images: in C5 a moment gave up to 1.5 of them. The rows must
+  cover the part. The whole disk must get less than 0.5 % of the MB of the part A before it. In C4 a part with no recording gave 13 to 27 MB.
+- The table has the MB that went to the swap file and came from it. The swap file is on the same disk.
+
+**The parts of C7.** 9 parts in turn, A W N A W N A W N, all with a recording on the disk. It asks if the `fsync` of the recorder is the cause.
+`fsync_cause.py` has its plan, what each result means, and its analysis.
+
 **Stops.** The rules of `fast_run.py` hold: a lost camera, heat, less than 25 GB free, a part that did not end well or a recording that
 must stay end the step, and no later part starts. A part that writes does not start when it would leave less than 25 GB free. The step also
-ends when a part has a USB line in the kernel log. The four cameras must run in each part. A writer that ends too early ends its part. The part
-keeps its row, and no later part starts. After a lost camera the app closes the cameras first. Then the files of the writer go.
+ends when a part has a USB line in the kernel log. The four cameras must run in each part. A helper process that ends too early ends its part. In R,
+more than 3 GB in the folder in memory, less than 6 GB of available memory and a helper with no sign of life for 3 s also end the part. The run looks
+at all three itself, about once a second. The part keeps its row, and no later part starts.
+After a lost camera the app closes the cameras first. Then the files of the helper process go.
 
 **The bytes of the corrupt images.** Windows has no error flag. So the step also keeps the bytes of each buffer with the error flag and of
 the good buffer before it, at most `MOST_COPIES` pairs for each camera and part. The product makes one `bytes` object of each buffer. The
@@ -68,7 +105,7 @@ step only holds a reference to it, so nothing is copied while the cameras stream
 outside the repository. No other camera image is kept. For each buffer the result tells: the check of the product for a source
 with no error flag, a full decode, and the warnings of libjpeg.
 
-**Not on Windows.** There only the JPEG marks can show a corrupt image to each arm, and they miss most of the images with the error flag
+**On Linux only.** On Windows only the JPEG marks can show a corrupt image to each arm, and they miss most of the images with the error flag
 (specs/windows-capture.md 16.9 item 14).
 
     uv run python -m skellycam.tests.capture.corrupt_cause_run <results>.jsonl [<results of C4>.jsonl ...]
@@ -90,8 +127,10 @@ from itertools import pairwise
 from pathlib import Path
 
 from skellycam.core.camera.capture.corrupt import CorruptImages
-from skellycam.tests.capture.disk_writer import STOPPED, DiskWriter
-from skellycam.tests.capture.fast_run import PLANS, FastRun, read_clock, spread
+from skellycam.core.take_recorder.sidecar import MISSING, read_strict
+from skellycam.tests.capture.disk_writer import STOPPED, DiskWriter, MemoryFreer
+from skellycam.tests.capture.fast_run import MOST_UNEXPLAINED, PLANS, FastRun, keep_the_timing, read_clock, spread
+from skellycam.tests.capture.fsync_cause import proof_of, read_writers, result_of_c7, why_not_the_arm, with_arm
 from skellycam.tests.capture.hub_run import EndedByPerson, _utc
 from skellycam.tests.capture.night_run import GB, KEEP_GB, MB, StepEnds, entries_of
 from skellycam.tests.capture.run_platform import FLAGGED, here
@@ -100,13 +139,16 @@ TOGETHER_NS, LEAST_MOMENTS, LEAST_PARTS, MOST_COPIES = 20_000_000, 5, 3, 40
 # a line of the kernel about USB. "Failed to query" comes when a camera is opened, and "resubmit ... (-1)" when a stream stops
 USB_LINE = re.compile(r"^(?!.*(?:Failed to query|Failed to resubmit video URB \(-1\))).*(?:usb|uvc|xhci)", re.IGNORECASE)
 COLUMNS = ("monotonic_ns", "written_mb", "read_mb", "writes", "flushes", "in_flight", "usb_interrupts", "dirty_mb", "writeback_mb",
-           "celsius", "screen_on", "cpu_busy_s", "reclaimed_mb")
-ARMS = {"C4": "AB", "C5": "AD"}  # the arms of a step, in turn
-TEXTS = {"A": "with a recording", "B": "with no recording", "D": "with no recording, and with the writes of another process"}
+           "celsius", "screen_on", "cpu_busy_s", "reclaimed_mb", "swapped_out_mb", "swapped_in_mb")
+ARMS = {"C4": "AB", "C5": "AD", "C6": "AR", "C7": "AWN"}  # the arms of a step, in turn
+ON_DISK = "AWN"  # the arms with a recording on the disk
+TEXTS = {"A": "with a recording", "B": "with no recording", "D": "with no recording, and with the writes of another process",
+         "R": "with a recording in memory, and nothing of it on the disk"}
+CHECKED_R = "the clock data and the error flags only, because the image files have holes"
 
 
 def arm_of(step: str, number: int) -> str:
-    return ARMS[step][(number - 1) % 2]
+    return ARMS[step][(number - 1) % len(ARMS[step])]
 
 
 # ----- the system beside the images -----
@@ -121,7 +163,7 @@ def disk_facts(rows: list) -> dict:
     def change(name):  # None: the system does not give it
         return None if last[name] is None else round(last[name] - first[name], 1)
     return dict(written_mb=change("written_mb"), read_mb=change("read_mb"), flushes=change("flushes"), writes=change("writes"),
-                reclaimed_mb=change("reclaimed_mb"),
+                reclaimed_mb=change("reclaimed_mb"), swapped_out_mb=change("swapped_out_mb"), swapped_in_mb=change("swapped_in_mb"),
                 cores=None if last["cpu_busy_s"] is None else
                 round((last["cpu_busy_s"] - first["cpu_busy_s"]) / (last["monotonic_ns"] - first["monotonic_ns"]) * 1e9, 2),
                 most_waiting_mb=None if rows[0][7] is None else round(max(row[7] + row[8] for row in rows)),
@@ -175,16 +217,59 @@ def verdict(in_a: int, in_b: int, with_a: int) -> str:
     return f"no answer: this needs {LEAST_MOMENTS} moments in A, in {LEAST_PARTS} parts"
 
 
-def verdict_of_the_writes(in_a: int, with_a: int, with_d: int, whole_d: int) -> str:
-    """The rule of C5. `with_a`, `with_d`: the parts with a moment. `whole_d`: the whole parts of D. Only parts that count."""
-    if with_d >= LEAST_PARTS:
-        return f"the writes are enough for the moments on this laptop: they came in {with_d} parts with no recorder"
-    if with_d:
-        return f"a sign that the writes are enough, and no proof: moments in only {with_d} of the parts with no recorder"
-    if in_a >= LEAST_MOMENTS and with_a >= LEAST_PARTS and whole_d >= LEAST_PARTS:
-        return "these writes are not enough: the work of the recorder is left, alone or together with the writes"
-    return (f"no answer: this needs a moment in D, or {LEAST_MOMENTS} moments in A, in {LEAST_PARTS} parts, and {LEAST_PARTS} whole parts of D "
+def verdict_of(step: str, in_a: int, with_a: int, with_it: int, whole: int) -> str:
+    """The rule of C5 and C6. `with_a`, `with_it`: the parts of A and of the other arm with a moment. `whole`: the whole parts of the other arm. Only
+    parts that count."""
+    arm = ARMS[step][1]
+    what, less = dict(
+        D=("the writes are enough", "these writes are not enough: the work of the recorder is left, alone or together with the writes"),
+        R=("the recorder without the disk is enough", "the recorder without the disk is not enough for the frequent moments: the writes, or the work of the kernel for them, are needed too"))[arm]
+    if with_it >= LEAST_PARTS:
+        return f"{what} for the moments on this laptop: they came in {with_it} parts {arm}"
+    if with_it:
+        return f"a sign that {what}, and no proof: moments in only {with_it} of the parts {arm}"
+    if in_a >= LEAST_MOMENTS and with_a >= LEAST_PARTS and whole >= LEAST_PARTS:
+        return less
+    return (f"no answer: this needs a moment in {arm}, or {LEAST_MOMENTS} moments in A, in {LEAST_PARTS} parts, and {LEAST_PARTS} whole parts of {arm} "
             "that count")
+
+
+# ----- the rows of the recorder against the buffers of the driver -----
+
+def against_the_driver(rows: dict, start_ns: int, buffers: dict) -> dict:
+    """{label: the rows of the recorder against the clock data}. `rows`: of each camera of one recording. `start_ns`: their time 0. `buffers`: the
+    clock data. A row and its buffer have the same arrival time.
+
+    - `not_given`: rows that are no buffer of the driver, or that have no time.
+    - `missing`: rows with no image, for a buffer with no error flag.
+    - `unexplained`: images that the recorder skipped, less those of the different rates, as in `losses`."""
+    found = {}
+    for label, own in rows.items():
+        at = {row.arrival_ns + start_ns: row for row in own if row.arrival_ns is not None}
+        first, last = min(at, default=0), max(at, default=0)
+        given = {one[1]: one[6] for one in buffers[label] if first <= one[1] <= last}
+        found[label] = dict(rows=len(own), given=len(given), first_ns=first, last_ns=last, not_given=len(own) - len(at.keys() & given.keys()),
+                            missing=sum(bool(row.flags & MISSING) and not given.get(when, 0) & FLAGGED for when, row in at.items()),
+                            rate=(len(given) - 1) / (last - first) * 1e9 if last > first else 0.0)
+    slowest = min((one["rate"] for one in found.values()), default=0.0)
+    for one in found.values():
+        explained = (one["rate"] - slowest) * (one["last_ns"] - one["first_ns"]) / 1e9
+        one["unexplained"] = round(one["given"] - (one["rows"] - one["not_given"]) - explained, 1)
+        one["rate"] = round(one["rate"], 4)
+    return found
+
+
+def why_not_all(found: dict, begin_ns: int, end_ns: int, groups: int) -> str | None:
+    """Why the rows are not those of a full recording. `groups`: how many times the part had corrupt images. Each one can cost some images."""
+    room = MOST_UNEXPLAINED + 2 * groups
+    for label, one in found.items():
+        for why, wrong in ((f"{one['not_given']} rows are no buffer of the driver", one["not_given"]),
+                           (f"{one['missing']} rows have no image, and their buffers have no error flag", one["missing"]),
+                           (f"it skipped {one['unexplained']} images that the rates do not explain, and {room:g} are allowed", one["unexplained"] > room),
+                           ("its rows do not cover the part", one["first_ns"] > begin_ns + 5e8 or one["last_ns"] < end_ns - 5e8)):
+            if wrong:
+                return f"{label}: {why}"
+    return None
 
 
 # ----- the bytes of the corrupt images -----
@@ -272,19 +357,32 @@ def copies_text(kept: Path, parts: list[dict]) -> list[str]:
 # ----- the run -----
 
 class CauseRun(FastRun):
-    """`FastRun`, with a recording in each odd part and none in each even part. In C5, `DiskWriter` runs in each even part."""
+    """`FastRun`, with a recording in each odd part and none in each even part. In C5, `DiskWriter` runs in each
+    even part. In C6 each even part records into the folder of `MemoryFreer`. In C7 each part has a recording, and `with_arm` changes its writer."""
     kept_images = 0  # only `with_copies` keeps images
 
-    def __init__(self, *arguments, look=None, usb_lines=None, memory_folder=None, make_writer=DiskWriter, **options):
+    def __init__(self, *arguments, look=None, usb_lines=None, memory_folder=None, make_writer=DiskWriter, make_freer=MemoryFreer, **options):
         super().__init__(*arguments, **options)
         self.look, self.usb_lines = look or here().SystemLook(self.files.results.parent), usb_lines or partial(here().system_lines, about=USB_LINE)
-        self.make_writer, self.writer, self.writer_facts = make_writer, None, None
+        self.make_writer, self.make_freer, self.helper, self.helper_facts = make_writer, make_freer, None, None
         self.memory = Path(tempfile.mkdtemp(prefix=f"skellycam-{self.part}-", dir=memory_folder or here().memory_folder()))
         self.rows, self.watch_ns, self.lines, self.done, self.part_since = [], [], [], [], time.time()
 
     @property
+    def arm(self) -> str:
+        return arm_of(self.part, self.number)
+
+    @property
     def saves(self) -> bool:
-        return arm_of(self.part, self.number) == "A"
+        return self.arm in ON_DISK + "R"
+
+    def _new_folder(self) -> None:
+        if self.arm in ON_DISK:
+            super()._new_folder()
+
+    @property
+    def record_folder(self) -> Path:
+        return self.helper.folder if self.arm == "R" else self.folder
 
     def _data_place(self) -> Path:
         return self.memory / self.folder.name
@@ -292,12 +390,13 @@ class CauseRun(FastRun):
     def _make(self):
         make = super()._make()
         labels = {camera.camera_id: camera.label for camera in self.cameras}
-        return partial(with_copies, make, self._data_place(), self.start, labels)
+        make = partial(with_copies, make, self._data_place(), self.start, labels)
+        return partial(with_arm, make, self._data_place(), self.start, labels, self.arm) if self.part == "C7" else make
 
     def _look_at_the_system(self, celsius) -> str | None:
         self.rows.append(self.look.row(celsius))
-        why = self.writer.why_ended() if self.writer is not None else None
-        return f"the writer ended before the part: {why}" if why else None
+        why = self.helper.why_ended() if self.helper is not None else None
+        return f"{self.helper.ENDS}: {why}" if why else None
 
     def _note(self, line: str) -> None:
         self.lines.append(f"{_utc()} {line}")
@@ -324,7 +423,7 @@ class CauseRun(FastRun):
             return False
         if lines := self.usb_lines(self.part_since):  # also a text that tells why it cannot be read
             raise StepEnds(f"part {number} did not start, because of the kernel log: {lines if isinstance(lines, str) else lines[:3]}")
-        if arm_of(self.part, number) != "B" and (left := self.free(self.folder.parent) / GB - self.facts["mb_s"] * self.seconds * MB / GB) < KEEP_GB:
+        if arm_of(self.part, number) in ON_DISK + "D" and (left := self.free(self.folder.parent) / GB - self.facts["mb_s"] * self.seconds * MB / GB) < KEEP_GB:
             raise StepEnds(f"part {number} did not start: it would leave {left:.1f} GB free, and {KEEP_GB:g} GB must stay")
         self.part_since = time.time()
         return True
@@ -345,34 +444,43 @@ class CauseRun(FastRun):
         except (OSError, ValueError) as error:
             raise StepEnds(f"the writer did not start: {error}") from error
 
+    def _new_freer(self) -> MemoryFreer:
+        try:
+            return self.make_freer(f"skellycam-{self.folder.name}", self.seconds + 120)
+        except (OSError, ValueError) as error:
+            raise StepEnds(f"the helper that frees the memory did not start: {error}") from error
+
     def _time_begins(self) -> None:
-        if self.writer is not None:
-            self.writer.go()
+        if self.arm == "D":
+            self.helper.go()
 
     def _time_ends(self) -> None:
-        if self.writer is None or self.writer_facts is not None:
+        if self.helper is None or self.helper_facts is not None:
             return
-        if sys.exception() is not None:
-            self.writer.stop(0.0)  # no wait for its last fsync: the cameras must close
-        else:
-            self.writer_facts = self.writer.stop()
-            self.files.log(f"the writer: {self.writer_facts}")
+        if sys.exception() is None:
+            self.helper_facts = self.helper.stop()
+            self.files.log(f"the helper process: {self.helper_facts}")
+        elif self.arm == "D":
+            self.helper.stop(0.0)  # no wait for its last fsync: the cameras must close
+        # in R the app can still write after an error, so the process goes on to free memory until the delete
 
     def _delete_the_writes(self) -> bool:
-        """End the writer and delete its files. False: something of them stays."""
-        writer, self.writer = self.writer, None
-        if writer is None:
+        """End the helper process and delete its files. False: something of them stays."""
+        helper, self.helper = self.helper, None
+        if helper is None:
             return True
-        gone = writer.delete()
-        self.files.record(part=self.part, kind="writes deleted", folder=writer.folder.name, gone=gone)
+        gone = helper.delete()
+        self.files.record(part=self.part, kind="writes deleted", folder=helper.folder.name, gone=gone)
         if not gone:
-            self.problems.append(f"the writer or its folder {writer.folder.name} is still there")
+            self.problems.append(f"the helper process or its folder {helper.folder.name} is still there")
         return gone
 
     def _start_together(self) -> list[str]:
-        self.writer_facts = None
-        if arm_of(self.part, self.number) == "D":
-            self.writer = self._new_writer()  # its bytes are ready before a camera streams
+        self.helper_facts = None
+        if self.arm == "D":
+            self.helper = self._new_writer()  # its bytes are ready before a camera streams
+        elif self.arm == "R":
+            self.helper = self._new_freer()
         names = super()._start_together()
         if set(names) != set(self.plan.sizes):
             raise StepEnds(f"each part needs the same cameras, and only {', '.join(names)} run")
@@ -414,41 +522,86 @@ class CauseRun(FastRun):
         whole = not take["ended_by"] and take["seconds"] >= take["asked"] - 2
         self._write_the_part(take, whole)
         self.done.append(whole)
-        if self.saves:
+        if self.no_copy:
+            self.problems.append(f"part {self.number} does not count: {self.no_copy}")
+        if self.arm in ON_DISK:
             super()._check_the_take()  # it sets `whole`, and deletes the recording
-        else:
-            self.problems += [f"{label}: its states were {sorted(map(str, states))} with no recording"
-                              for label, states in take["states"].items() if states != {"ready"}]
-            if why := self._no_copy():
-                self.problems.append(f"part {self.number} does not count: {why}")
-            self.whole = self._delete_the_writes() and whole
+            return
+        expected = {"recording"} if self.arm == "R" else {"ready"}
+        self.problems += [f"{label}: its states were {sorted(map(str, states))} in a part {self.arm}"
+                          for label, states in take["states"].items() if states != expected]
+        if self.arm == "R":
+            try:
+                keep_the_timing(self.record_folder, self._place())
+            except OSError as error:  # a helper that crashed took the folder with it
+                self.problems.append(f"the rows of the recorder of part {self.number} are not kept: {error}")
+            here().sync_all(self._place())
+        self.whole = self._delete_the_writes() and whole
 
-    def _no_copy(self) -> str | None:
-        """Why a part D is no copy of the recording before it. Such a part does not count in the result."""
-        if arm_of(self.part, self.number) != "D":
+    def _last(self, kind: str, arm: str | None = None) -> dict:
+        """The last line of this kind of the step. Only a part A writes the lines `fast take`."""
+        return next(entry for entry in reversed(entries_of(self.files.results))
+                    if entry.get("kind") == kind and entry["part"] == self.part and arm in (None, entry.get("arm")))
+
+    def _recorded(self, take, buffers: dict) -> dict:
+        """What the recorder reports of a part R, against the clock data `buffers`. Nothing reads its image files."""
+        from skellycam.tests.capture.capture_session import take_files
+
+        try:
+            files = take_files(self.record_folder)
+            pairs = {label: files[self.by_label[label].camera_id] for label in take["names"]}
+            read = {label: read_strict(timing) for label, (_, timing) in pairs.items()}
+            starts = {int(re.search(rb"^# take_start_host_ns=(\d+)$", one.data, re.MULTILINE)[1]) for one in read.values()}
+            start_ns, = starts
+            return dict(images=take["answer"]["number_of_frames"], closed=all(one.has_end for one in read.values()),
+                        mb=round(sum(video.stat().st_size for video, _ in pairs.values()) / MB, 1),
+                        cameras=against_the_driver({label: one.rows for label, one in read.items()}, start_ns, buffers))
+        except Exception as error:  # noqa: BLE001 - the row of the part must stay
+            return dict(error=self.files.named(f"{type(error).__name__}: {error}"))
+
+    def _why_no_copy(self, recorded: dict | None, disk: dict, begin_ns: int, end_ns: int, groups: int) -> str | None:
+        """Why a part D or R is no copy of the recording before it. Such a part does not count in the result."""
+        if self.arm not in "DR":
             return None
-        facts = self.writer_facts or dict(why="it gave no facts")
+        facts = self.helper_facts or dict(why="it gave no facts")
         if facts["why"] != STOPPED or facts.get("error"):
-            return f"the writer did not run to the end of the part: {facts.get('error') or facts['why']}"
-        asked = next(entry["mb_s"] for entry in reversed(entries_of(self.files.results)) if entry.get("kind") == "fast take" and entry["part"] == self.part)
-        return f"the writer gave {facts['mb_s']} MB/s, and the recording before it {asked}" if facts["mb_s"] < 0.95 * asked else None
+            return f"{'the writer' if self.arm == 'D' else 'the helper'} did not run to the end of the part: {facts.get('error') or facts['why']}"
+        if self.arm == "D":
+            asked = self._last("fast take")["mb_s"]
+            return f"the writer gave {facts['mb_s']} MB/s, and the recording before it {asked}" if facts["mb_s"] < 0.95 * asked else None
+        if "error" in recorded or not recorded["closed"] or {one["rows"] for one in recorded["cameras"].values()} != {recorded["images"]}:
+            return f"the recorder did not end well: {recorded}"
+        if why := why_not_all(recorded["cameras"], begin_ns, end_ns, groups):
+            return f"the recorder does not agree with the driver: {why}"
+        before = self._last("cause part", "A")["disk"]
+        if disk.get("written_mb", 0) > 0.005 * before.get("written_mb", 0):
+            return f"the disk got {disk['written_mb']} MB, which is more than 0.5 % of the {before.get('written_mb')} MB of the part before"
+        return None
 
     def _write_the_part(self, take: dict, whole: bool) -> None:
         begin_ns, end_ns = (round(at * 1e9) for at in (take["began"], take["began"] + take["seconds"]))
         flags, cameras = [], {}
+        buffers = {label: read_clock(self._place() / f"clock-{take['start']}-{label}.bin") for label in take["names"]}
         for label in take["names"]:
-            rows = [row for row in read_clock(self._place() / f"clock-{take['start']}-{label}.bin") if begin_ns <= row[1] < end_ns]
+            rows = [row for row in buffers[label] if begin_ns <= row[1] < end_ns]
             own = [[label, row[0], row[1]] for row in rows if row[6] & FLAGGED]
             cameras[label] = dict(buffers=len(rows), flagged=len(own), lost=take["lost"][label],
                                   rate=round((rows[-1][0] - rows[0][0]) / (rows[-1][1] - rows[0][1]) * 1e9, 3) if len(rows) > 1 else None)
             flags += own
         moments, _ = moments_of(flags)
-        loop_ns = [row[0] for row in self.rows]
+        loop_ns, disk = [row[0] for row in self.rows], disk_facts(self.rows)
+        recorded = self._recorded(take, buffers) if self.arm == "R" else None
+        self.no_copy = self._why_no_copy(recorded, disk, begin_ns, end_ns, len(groups_of(flags)))
+        if self.part == "C7":
+            more = dict(proof=proof_of(read_writers(self._place(), take["start"], take["names"])))
+            self.no_copy = why_not_the_arm(self.arm, more["proof"], take["names"], take["seconds"], {label: one["buffers"] for label, one in cameras.items()})
+        else:
+            more = dict(freer=self.helper_facts, recorded=recorded, checked=CHECKED_R) if self.arm == "R" else dict(writer=self.helper_facts)
         self.files.record(
-            part=self.part, kind="cause part", arm=arm_of(self.part, self.number), number=self.number, folder=self.folder.name, whole=whole,
+            part=self.part, kind="cause part", arm=self.arm, number=self.number, folder=self.folder.name, whole=whole,
             ended_by=take["ended_by"], seconds=round(take["seconds"], 1), begin_ns=begin_ns, cameras=cameras, flags=flags,
             moments=[dict(at_ns=group[0][2], after_loop_ms=ms_after(group[0][2], loop_ns), after_watch_ms=ms_after(group[0][2], self.watch_ns))
-                     for group in moments], heat_c=spread(take["heat"]), disk=disk_facts(self.rows), writer=self.writer_facts, no_copy=self._no_copy(),
+                     for group in moments], heat_c=spread(take["heat"]), disk=disk, no_copy=self.no_copy, **more,
             # the longest pass of each loop: a pass that waits is a sign too
             longest_s={name: round(max((b - a for a, b in pairwise(times)), default=0) / 1e9, 3)
                        for name, times in (("loop", loop_ns), ("watch", self.watch_ns))})
@@ -461,10 +614,14 @@ def parts_of(results: Path, step: str) -> list[dict]:
 
 
 def markdown(results: Path, *before: Path) -> str:
-    """The result of each step. `before`: results files of C4. Their parts B are compared with D."""
+    """The result of each step. `before`: results files of C4. Their parts B are compared with D and R."""
     steps = {step: parts_of(Path(results), step) for step in ARMS}
     quiet = [one for path in before for one in parts_of(Path(path), "C4") if one["arm"] == "B"]
-    return "\n\n".join(result_of(Path(results), step, parts, quiet) for step, parts in steps.items() if parts) or "No part of C4 or C5 is done."
+    kept, c7 = Path(results).parent / "kept", steps.pop("C7")
+    texts = [result_of(Path(results), step, parts, quiet) for step, parts in steps.items() if parts]
+    if c7:
+        texts.append("\n".join([result_of_c7(kept, c7, groups_of), *copies_text(kept, c7)]))
+    return "\n\n".join(texts) or "No part of the steps C4 to C7 is done."
 
 
 def total_of(parts: list[dict]) -> dict:
@@ -482,18 +639,18 @@ def chances(a: dict, b: dict) -> str:
     return f"{split:.3f} by the moments, {in_parts:.3f} by the parts (the moments come in groups, so use the second one)"
 
 
-def against_quiet(d: dict, b: dict) -> str:
-    """D of C5 against B of C4."""
-    if not d["minutes"] or not b["minutes"]:
-        return "- D is not compared with parts that have no recording and no writes: give a results file with parts B of C4 as the second argument"
-    return (f"- D against the parts with no recording and no writes (B of C4): {b['moments']} moments in {b['minutes']:.1f} minutes, in {b['with_one']} of "
-            f"{b['parts']} parts. The chance that so many or more are in D when the two are equal: {chances(d, b)}. B did not run in turn with D")
+def against_quiet(name: str, arm: dict, b: dict) -> str:
+    """D of C5 or R of C6 against B of C4."""
+    if not arm["minutes"] or not b["minutes"]:
+        return f"- {name} is not compared with parts that have no recording and no writes: give a results file with parts B of C4 as the second argument"
+    return (f"- {name} against the parts with no recording and no writes (B of C4): {b['moments']} moments in {b['minutes']:.1f} minutes, in {b['with_one']} of "
+            f"{b['parts']} parts. The chance that so many or more are in {name} when the two are equal: {chances(arm, b)}. B did not run in turn with {name}")
 
 
 def result_of(results: Path, step: str, parts: list[dict], quiet: list[dict]) -> str:
     first_arm, other_arm = ARMS[step]
     labels = list(PLANS["4"].sizes)
-    out = [f"**{step}**", "", f"| Part | Minutes | Moments | Corrupt alone: {', '.join(labels)} | Lost by the driver | Written MB, writes, flushes | Busy cores | Freed file memory MB | Heat C | Ended early by |",
+    out = [f"**{step}**", "", f"| Part | Minutes | Moments | Corrupt alone: {', '.join(labels)} | Lost by the driver | Written MB, writes, flushes | Busy cores | Freed file memory, swapped out, swapped in MB | Heat C | Ended early by |",
            "|" + "---|" * 10]
     total = {arm: total_of([one for one in parts if one["arm"] == arm]) for arm in ARMS[step]}
     times = []
@@ -502,7 +659,7 @@ def result_of(results: Path, step: str, parts: list[dict], quiet: list[dict]) ->
         out.append(f"| {one['number']} {one['arm']} | {one['seconds'] / 60:.1f} | {len(moments)} | {', '.join(str(alone.get(label, 0)) for label in labels)} | "
                    f"{', '.join(str(one['cameras'].get(label, {}).get('lost')) for label in labels)} | "
                    f"{', '.join(str(one['disk'].get(key)) for key in ('written_mb', 'writes', 'flushes'))} | {one['disk'].get('cores')} | "
-                   f"{one['disk'].get('reclaimed_mb')} | {one['heat_c']} | {one['ended_by'] or ''} |")
+                   f"{', '.join(str(one['disk'].get(key)) for key in ('reclaimed_mb', 'swapped_out_mb', 'swapped_in_mb'))} | {one['heat_c']} | {one['ended_by'] or ''} |")
         for group, facts in zip(moments, one["moments"]):
             at_ns, first = group[0][2], (group[0][2] - one["begin_ns"]) / 1e9
             times.append(f"| {one['number']} {one['arm']} | {first:.3f} | {first % 1:.3f} | {at_ns / 1e9 % 1:.3f} | {facts['after_loop_ms']} | "
@@ -518,12 +675,15 @@ def result_of(results: Path, step: str, parts: list[dict], quiet: list[dict]) ->
             out.append(f"- the chance that so many or more are in A when the two arms are equal: {chances(a, b)}")
         out.append("- the rule of the docstring: " + (
             verdict(a["moments"], b["moments"], a["with_one"]) if step == "C4"
-            else verdict_of_the_writes(a["moments"], a["with_one"], b["with_one"], b["whole"])))
+            else verdict_of(step, a["moments"], a["with_one"], b["with_one"], b["whole"])))
     else:
         out.append("- no result: only one arm ran, or only one has a part that counts")
-    if step == "C5":
-        out.append(against_quiet(b, total_of(quiet)))
+    if step != "C4":
+        out.append(against_quiet(other_arm, b, total_of(quiet)))
     out += [f"- the writer of part {one['number']}: {one['writer']}" for one in parts if one.get("writer")]
+    for one in parts:
+        if one["arm"] == "R":
+            out += [f"- part {one['number']} R was judged by {one['checked']}. The recorder reports {one['recorded']}. The helper: {one['freer']}"]
     whole = sum(one["whole"] for one in parts)
     if whole < len(parts) or len(parts) % 2:
         out.append(f"- the run is not complete: {len(parts)} parts, {whole} of them whole")

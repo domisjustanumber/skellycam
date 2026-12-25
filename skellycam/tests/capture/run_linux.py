@@ -291,9 +291,10 @@ class SystemLook:
         interrupts = sum(int(value) for line in self._lines("interrupts") if line and line[-1].startswith("xhci") for value in line[1:] if value.isdigit())
         busy = next(line for line in self._lines("stat") if line[0] == "cpu")[1:9]  # user, nice, system, idle, iowait, irq, softirq, steal
         busy_s = sum(int(value) for index, value in enumerate(busy) if index not in (3, 4)) / os.sysconf("SC_CLK_TCK")
-        reclaimed = sum(int(line[1]) for line in self._lines("vmstat") if line[0] in ("pgsteal_kswapd", "pgsteal_direct")) * os.sysconf("SC_PAGE_SIZE") / 1e6
+        freed_and_swapped = (sum(int(line[1]) for line in self._lines("vmstat") if line[0] in names) * os.sysconf("SC_PAGE_SIZE") / 1e6
+                              for names in (("pgsteal_kswapd", "pgsteal_direct"), ("pswpout",), ("pswpin",)))
         counts = [None] * 5 if disk is None else [disk[6] * 512 / 1e6, disk[2] * 512 / 1e6, disk[4], disk[15] if len(disk) > 15 else None, disk[8]]
-        return [now, *counts, interrupts, memory.get("Dirty:"), memory.get("Writeback:"), celsius, screen_on(self.root), busy_s, reclaimed]
+        return [now, *counts, interrupts, memory.get("Dirty:"), memory.get("Writeback:"), celsius, screen_on(self.root), busy_s, *freed_and_swapped]
 
 
 # ----- the clock data, in the camera process -----

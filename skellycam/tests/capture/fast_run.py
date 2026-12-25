@@ -7,8 +7,10 @@ in the laptop. `test_v4l2_fast.py` tells how to run it, and `NightRun` of `night
 | F2 | all four at 1280x720 | 120 |
 | F3 | the three USB 3 cameras at 1920x1080, the OV9281 at 1280x720 | 60 |
 | F4 | as F3 | 120 |
-| C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan. Not on Windows | 120 |
-| C5 | as C4, but beside the parts with no recording a small process writes to the disk what a recording writes. Not on Windows | 120 |
+| C4 | as F4, in 8 parts of up to 12 min: with a recording and with none, in turn. `corrupt_cause_run.py` has its plan. Linux only, as C5 to C7 | 120 |
+| C5 | as C4, but beside the parts with no recording a small process writes to the disk what a recording writes | 120 |
+| C6 | as C4, but each second recording goes to a folder in memory, and nothing of it reaches the disk | 120 |
+| C7 | as C4, but 9 parts with a recording: as now, with an early write of each image, and with no `fsync` each second. `fsync_cause.py` has its plan | 120 |
 | F5A and F5B | the two AR0234 and the OV9281 at 1280x720 and 120, and beside them the Global Shutter at 1280x720 and 200 | 120, 200 |
 
 - **The cameras** come from `machine_profile.py`, with any number of cameras. The table and the next lines are for the laptop under Linux.
@@ -101,8 +103,12 @@ GLOBAL, OV = "Global-Shutter", "OV9281"
 PLACES = {place.label: place for place in cameras_of_this_machine()}
 LEAVE_OUT = tuple(place.label for place in reversed(PLACES.values()) if place.usb3)
 TRIAL_S, LONG_S, LEAST_S = 60.0, 1800.0, 900.0
-PART_S, PARTS = 720.0, 8  # of a step C
+PART_S, PARTS, PARTS_OF = 720.0, 8, {"C7": 9}  # of a step C. C7 has three arms
 TRIAL_GB = 15  # the most that a trial of four cameras writes
+# the steps of `corrupt_cause_run.py`, on Linux only
+CAUSE_STEPS = {"C4": "with and without a recording", "C5": "with a recording, and with other writes to the disk",
+               "C6": "with a recording on the disk, and with one in memory",
+               "C7": "with a recording, with an early write of each image, and with no fsync each second"}
 MARGIN = 1.15  # an image can become larger than in the trial
 FULL_HEAT_C, FULL_HEAT_S, COOL_C, COOL_S = 100.0, 60.0, 97.0, 10.0
 # the saved runs of these cameras: 0.994 to 1.004 of the asked rate, and -2.4 to 0 images that the rates do not explain [ADR-Y9XC]
@@ -162,10 +168,9 @@ def steps_of(plans: dict) -> dict:
     steps = {f"{kind}{number}": Step(f"{'a trial of 60 s' if kind == 'T' else 'the long run'}: {plan.text}", "all",
                                      TRIAL_S if kind == "T" else LONG_S, memory=kind == "F")
              for kind in "TF" for number, plan in plans.items()}
-    # C4 and C5 count corrupt images: Windows has no mark of the driver, and shows too few. `here()` would load the part of the system at the import
-    if "4" in plans and MODULES.get(sys.platform) != "run_windows":
-        steps["C4"] = Step(f"with and without a recording, in turn: {plans['4'].text}", "all", PART_S)
-        steps["C5"] = Step(f"with a recording, and with other writes to the disk, in turn: {plans['4'].text}", "all", PART_S)
+    # `here()` would load the part of the system at the import
+    if "4" in plans and MODULES.get(sys.platform) == "run_linux":
+        steps |= {step: Step(f"{text}, in turn: {plans['4'].text}", "all", PART_S) for step, text in CAUSE_STEPS.items()}
     return steps
 
 
@@ -250,11 +255,18 @@ def refuse_with_no_heat_stop(results: Path, step: str) -> None:
         raise Refused(f"{why}: only the trials of 60 s can run" if unknown else why)
 
 
+def why_no_step(step: str) -> str:
+    if step in CAUSE_STEPS and MODULES.get(sys.platform) != "run_linux":
+        return (f"step {step} runs on Linux only: it counts the corrupt images by the error flag of the Linux driver, and "
+                f"{'Windows' if sys.platform == 'win32' else sys.platform} has none")
+    return f"{step!r} is no step; the steps are {', '.join(STEPS)}"
+
+
 def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_of, not_back=frozenset()) -> tuple[HubSet, dict]:
     """(the cameras, the facts of the step). `Refused` when the step cannot start. It opens no node. `not_back`: the cameras with controls
     that a dead run changed. They stay closed, and `closed` of the facts names them: also those that were closed in the trial."""
     if step not in STEPS:
-        raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
+        raise Refused(why_no_step(step))
     peer, plan, trial = peer_of(results, step), PLANS[plan_of(step)], None
     for path in both_files(results):  # a stop of one app also holds for each step of the other
         refuse_after_a_stop(path, TEST, beside=f"{step[0]}5{'B' if step[2:] == 'A' else 'A'}" if path == peer else None)
@@ -278,7 +290,7 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
         parts, seconds = parts_and_seconds(mb_s, free_gb)
         facts |= dict(seconds=seconds, mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if step[0] == "C":
-            facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS)
+            facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS_OF.get(step, PARTS))
         elif parts != 1:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
@@ -826,10 +838,18 @@ class FastRun(NightRun):
         self.number, self.whole = number, False
         self.folder = self.folder.parent / f"{part}-{number}-{time.strftime('%Y%m%dT%H%M%S')}"
         if self.saves:
-            self.folder.mkdir()
-            self.made.append(self.folder)
+            self._new_folder()
         names = self._start_beside() if self.peer is not None else self._start_together()
         self._record(names)
+
+    def _new_folder(self) -> None:
+        self.folder.mkdir()
+        self.made.append(self.folder)
+
+    @property
+    def record_folder(self) -> Path:
+        """Where the app records."""
+        return self.folder
 
     def _second_trial(self) -> bool:
         """A trial that lost images runs again with no clock data, to compare the two. F5 has one trial. Each long run has the clock data:
@@ -955,7 +975,7 @@ class FastRun(NightRun):
                        f"{'until the other app ends' if beside else f'{self.seconds:g} s'}, with {', '.join(names)}")
         lost = self._lost(names)
         if self.saves:
-            response = self.app.record_start(self.folder)
+            response = self.app.record_start(self.record_folder)
             if response.status_code != 200:
                 raise StepEnds(f"the record start gave {response.status_code}: {self.files.named(response.text[:300])}")
         self._time_begins()

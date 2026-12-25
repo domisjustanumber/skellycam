@@ -3703,7 +3703,7 @@ T-REQ-169 and T-REQ-178 to T-REQ-180.
 
 ### 16.9 The hardware suite on the computers of the user [U]
 
-The hardware suite is the fast runs T-UNX-221 of [`unix-capture.md`](unix-capture.md) 6.3, with the steps C4 and C5 on Linux only. The user asked
+The hardware suite is the fast runs T-UNX-221 of [`unix-capture.md`](unix-capture.md) 6.3, with the steps C4 to C7 on Linux only. The user asked
 for the same tests in Windows on the same laptop, and then on a Windows desktop
 ([ADR-25WH](../decisions/entries/25WH-the-hardware-suite-also-runs-on-the-two-windows-computers-of-the-user.md)).
 
@@ -3759,11 +3759,12 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
     says so. Windows gives no temperature of the processor. There, a thermal zone of the firmware or a limit of the
     processor clock that shows a throttled processor for 60 s ends the recording. A thermal zone whose temperature did not
     change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run.
-14. The steps C4 and C5 do not run on Windows. They count the corrupt images, and Windows gives no mark of the driver
-    on them. The Linux driver marked 39 images as corrupt in C5. The check of the product for a source with no such
-    mark found 7 of them, libjpeg gave a warning for 8, and no check found 24. In a later run of that night (C7) the
-    driver marked 15: the check of the product found 4, and no check found 9 (this laptop). Thus most corrupt images
-    of this kind are not seen on Windows, and the verdict of each run there says so.
+14. The steps C4 to C7 do not run on Windows, and the refusal tells why. They count the corrupt images, and Windows gives no mark of the driver
+    on them. In the four runs of one night, the Linux driver marked 113 images as corrupt. The check of the product for a
+    source with no such mark found 16 of them, libjpeg gave a warning for 23 others, and no check found 74 (this laptop,
+    [ADR-8G0Z](../decisions/entries/8G0Z-does-saving-to-disk-cause-the-corrupt-images.md)). Of the 96 images of the moments
+    of all four cameras, the check of the product found 3. Thus most corrupt images of this kind are not seen on Windows, and
+    the verdict of each run there says so.
 15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
     not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
     bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.

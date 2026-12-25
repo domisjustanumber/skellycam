@@ -32,7 +32,7 @@ from skellycam.tests.take_recorder import sidecar_check
 
 ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="it reads a fake sysfs, or it runs the Linux part")
 SHARED = ("run_platform", "machine_profile", "hub_run", "hub_corrupt_run", "night_run", "fast_run", "corrupt_cause_run", "restore_run",
-          "disk_writer", "late_images")
+          "disk_writer", "fsync_cause", "late_images")
 V4L2_ONLY = ("fcntl", "skellycam.tests.capture.run_linux", "skellycam.tests.capture.camera_guard", *(
     f"skellycam.core.camera.capture.v4l2.{name}" for name in ("abi", "clock", "detect", "device", "meta", "source", "stamps")))
 UNKNOWN = {key: f"the value {key}" for key in CAN_BE_MISSING}
@@ -44,6 +44,15 @@ def test_t_unx_226_the_shared_files_need_no_v4l2():
             f"for name in {SHARED!r}:\n    importlib.import_module('skellycam.tests.capture.' + name)\nprint('all')")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0 and done.stdout.split()[-1:] == ["all"], done.stderr[-2000:]
+
+
+def test_t_unx_226_the_test_files_of_the_cause_steps_load_with_no_fcntl():
+    """The steps C4 to C7 run on Linux only. On Windows and macOS their test files must load, and then skip."""
+    code = ("import importlib, sys\nimport cv2_enumerate_cameras, skellycam.core.take_recorder.folder_files\nsys.modules['fcntl'] = None\n"
+            "for name in ('test_v4l2_corrupt_cause', 'test_v4l2_fsync_cause'):\n"
+            "    print(name, importlib.import_module('skellycam.tests.capture.' + name).pytestmark.name)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and done.stdout.split()[-4:] == ["test_v4l2_corrupt_cause", "skipif", "test_v4l2_fsync_cause", "skipif"], done.stderr[-2000:]
 
 
 def test_t_unx_227_each_part_has_the_whole_interface(monkeypatch):
