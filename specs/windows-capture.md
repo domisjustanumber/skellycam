@@ -3807,7 +3807,7 @@ The first steps on a Windows computer, before the first long run. `fast_session.
    example a browser, a video call, OBS or the Windows app Camera. Windows does not tell the suite which program uses a camera.
 3. Install Git, uv and Node.js 26.13.1. Run `p0`: it names a tool that does not work. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
    Camera`), and that each OV9281 has its own port. Check that the text calls the Razer Kiyo Pro a camera that the suite
-   never opens. Then confirm the profile.
+   never opens. `cameras-found.json` also holds the camera that is built into a laptop: delete its entry. Then confirm the profile.
 4. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
    zone lets the processor run at less than 100 % when it is idle.
 5. Run T1. Make the file `STOP` in the recording. Check that the results have `restore_ok` for each camera, that the folder

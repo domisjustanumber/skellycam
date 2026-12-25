@@ -204,6 +204,13 @@ def test_t_unx_245_a_step_that_starts_too_late_for_its_test(session, tmp_path):
     assert not made.run(["T1"]) and made.said[-1] == "the session ends in T1: there is a file STOP" and not acted, made.said
 
 
+def test_t_unx_245_a_step_that_sees_the_stop_before_its_session(session, tmp_path):
+    """The step looks at the file more often than the session. It can end before the session looks again: that is a stop too."""
+    made = session(dict(T1="until STOP"), tick_s=1.0)
+    when_they_run(tmp_path, 1, (tmp_path / STOP).touch)
+    assert not made.run(["T1"]) and made.said[-1] == "the session ends in T1: there is a file STOP", made.said
+
+
 def test_t_unx_245_a_step_that_crashes_leaves_no_process(monkeypatch, session, tmp_path):
     """A camera process can hold its camera after a crash of its step. A program that is not of this session stays."""
     monkeypatch.setattr(fast_session, "ALONE_S", 0.3)
@@ -363,6 +370,22 @@ def test_t_unx_246_p0_tries_each_tool(monkeypatch, has_a_part, tmp_path, read, t
 def test_t_unx_246_the_reader_reads_an_empty_folder(tmp_path):
     read = night_run.player_reads(tmp_path)
     assert (read.get("error"), read["frameCount"], read["cameras"]) == (None, 0, []), read
+
+
+def test_t_unx_246_p0_with_the_real_tools(monkeypatch, has_a_part, handlers, tmp_path, capsys):
+    """The command `p0` as a person starts it, on this computer: the real calls of the system, the real tools and the real Node.js. The other tests
+    replace a part of them. It opens no camera. The locks go to the folder of the test."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    for name in ("SKELLYCAM_HARDWARE_CAMERAS", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        monkeypatch.delenv(name, raising=False)
+    if run_platform.here().file_system(tmp_path) in (None, "tmpfs", "ramfs"):
+        monkeypatch.setattr(run_platform.here(), "file_system", lambda place, mounts=None: "a disk")
+    code, text = fast_session.main([str(tmp_path / "runs"), "p0"]), capsys.readouterr().out
+    assert code in (0, 2) and "No camera is opened" in text and "The cameras that are plugged in:" in text, text
+    if shutil.which("node"):
+        assert "The tools of the steps work: Node.js, git, the decoder and each package." in text, text
+    else:
+        assert code == 2 and "Node.js does not read a recording (FileNotFoundError): install Node.js 26.13.1" in text, text
 
 
 def test_t_unx_246_a_missing_tool_refuses_the_start(monkeypatch, on_windows, calm, tmp_path, capsys):  # noqa: F811

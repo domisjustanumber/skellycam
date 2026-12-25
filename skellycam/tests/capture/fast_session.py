@@ -206,7 +206,7 @@ def reader_error() -> str | None:
     from skellycam.tests.capture import night_run
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
-        return night_run.player_reads(Path(empty), limit_s=60).get("error")
+        return night_run.player_reads(Path(empty), limit_s=60.0).get("error")
 
 
 def missing_tools() -> list[str]:
@@ -520,6 +520,7 @@ class Session:
             while why is None and any(child.poll() is None for child in children.values()):
                 why = self._asked() or (f"it is over its limit of {limit_s:g} s" if time.monotonic() - began > limit_s else None)
                 time.sleep(self.tick_s)
+            why = why or self._asked()  # a step can see the file, and end, before this process looks again
         except KeyboardInterrupt:
             why = "Ctrl-C"
         # from here on a second Ctrl-C must not cut the end of a step

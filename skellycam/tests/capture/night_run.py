@@ -342,7 +342,7 @@ console.log(JSON.stringify({...take, frameCount, cameras: cameras.map(c => Objec
 """
 
 
-def player_reads(folder: Path, limit_s: float = 300) -> dict:
+def player_reads(folder: Path, limit_s: float = 300.0) -> dict:
     """What the reader of the player gives for a take folder, or `{"error": text}`."""
     player = Path(__file__).resolve().parents[3] / "skellycam-ui" / "packages" / "player"
     paths = [(player / name).as_uri() for name in ("tests/fixtures/node-take-files.ts", "reader/take.ts")]
