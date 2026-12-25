@@ -22,8 +22,8 @@ function of a shared file that only a Linux run calls, for example the hub test,
 | `close_tries(t_close_ms)` | how many tries to free the bandwidth a close of this length had |
 | `system_version(system)` | the version of the system, for the results |
 | `system_lines(since_s, about)` | the lines of the system log about USB since a time, or a text that tells why they cannot be read |
-| `package_temperature()` | the heat of the processor in C, or None. Windows: of the hottest thermal zone of the firmware |
-| `zones_near_a_trip()` | a text for each other sensor that is near its limit. Windows: for each sign that the processor is throttled |
+| `package_temperature()` | the heat of the processor in C, or None. Windows: of the hottest of the thermal zones of the firmware and the NVIDIA graphics chips |
+| `zones_near_a_trip()` | a text for each other sensor that is near its limit. Windows: for each sign that the processor is throttled, and for a hot graphics chip |
 | `no_heat_stop()` | why nothing here can end a run that is too hot, or None |
 | `on_ac_power()` | False when the computer runs on its battery. None: not known, or it has no battery |
 | `memory_mb(names, skip)` | {the name of a process: its memory in MB} of this process and its children |

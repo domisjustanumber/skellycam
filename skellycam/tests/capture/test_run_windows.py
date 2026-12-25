@@ -89,6 +89,7 @@ def on_windows(monkeypatch):
     monkeypatch.setitem(run_platform.MODULES, sys.platform, "run_windows")
     monkeypatch.setattr(run_windows, "thermal_zones", lambda: {"TZ00": (45.0, 100.0)})
     monkeypatch.setattr(run_windows, "processor_limit", lambda: (2800, 2800))
+    monkeypatch.setattr(run_windows, "graphics_heat", lambda: [])
     monkeypatch.setattr(run_windows, "_screen", lambda: SimpleNamespace(on=True))
     return FakeWindows(CAMERAS)
 
@@ -267,9 +268,10 @@ def test_t_unx_253_the_screen_on_windows(monkeypatch, on_windows):
 def test_t_unx_243_the_state_of_the_computer(tmp_path):
     assert run_windows.memory_mb({})["main"] > 1
     assert run_windows.on_ac_power() in (True, False, None)
-    zones = run_windows.thermal_zones()
-    assert all(0 <= limit <= 100 for _, limit in zones.values()) and (run_windows.no_heat_stop() is None) == any(
-        celsius is not None for celsius, _ in zones.values())
+    zones, graphics = run_windows.thermal_zones(), run_windows.graphics_heat()
+    assert all(0 <= limit <= 100 for _, limit in zones.values()) and all(celsius is None or 0 < celsius < 120 for celsius in graphics)
+    assert (run_windows.no_heat_stop() is None) == (None not in graphics and bool(graphics or any(
+        celsius is not None for celsius, _ in zones.values())))
     limit = run_windows.processor_limit()
     assert limit is None or 0 < limit[0] and 0 < limit[1]
     assert isinstance(run_windows.zones_near_a_trip(), list)
@@ -376,6 +378,7 @@ def test_t_unx_244_counters_that_fail_give_no_heat_stop(monkeypatch):
     """A counter that fails in a run is no cool processor."""
     def fails():
         raise OSError("a performance counter gave 0x800007D5")
+    monkeypatch.setattr(run_windows, "graphics_heat", lambda: [])
     monkeypatch.setattr(run_windows, "_thermal_counters", lambda: SimpleNamespace(read=fails))
     assert run_windows.thermal_zones() == {} and run_windows.package_temperature() is None
     assert "Windows gives no thermal zone" in run_windows.no_heat_stop()
@@ -384,6 +387,35 @@ def test_t_unx_244_counters_that_fail_give_no_heat_stop(monkeypatch):
     monkeypatch.setattr(run_windows, "processor_limit", lambda: None)
     assert run_windows.thermal_zones() == {"TZ00": (None, 100.0)} and run_windows.package_temperature() is None, "never 0 C"
     assert run_windows.zones_near_a_trip() == [] and "temperature" in run_windows.no_heat_stop()
+
+
+def test_t_unx_244_the_graphics_chip_beside_a_fixed_zone(monkeypatch, on_windows, tmp_path):
+    """The zone of the laptop of the user gives 24.9 C at each load."""
+    monkeypatch.setattr(run_windows, "thermal_zones", lambda: {"THM": (24.9, 100.0)})
+    limit = fast_run.HeatLimit(60.0)
+    for celsius, near in ((49.0, False), (84.0, False), (85.0, True), (97.0, True)):
+        monkeypatch.setattr(run_windows, "graphics_heat", lambda celsius=celsius: [celsius])
+        assert run_windows.package_temperature() == celsius and run_windows.no_heat_stop() is None
+        assert bool(run_windows.zones_near_a_trip()) == near, celsius
+    assert [limit.over(now, 85.0, run_windows.zones_near_a_trip()) for now in (0.0, 60.0, 61.0)] == [False, False, True]
+    # a chip that gives nothing: the fixed zone does not take its place, and a long run is refused, also after a good trial
+    monkeypatch.setattr(run_windows, "graphics_heat", lambda: [None])
+    assert run_windows.package_temperature() is None and "graphics chip gives no temperature" in run_windows.no_heat_stop()
+    write(tmp_path / "r.jsonl", take_line("T1", [49.0, 52.0, 55.0]))
+    fast_run.refuse_with_no_heat_stop(tmp_path / "r.jsonl", "T1")
+    with pytest.raises(Refused, match="graphics chip gives no temperature"):
+        fast_run.refuse_with_no_heat_stop(tmp_path / "r.jsonl", "F1")
+
+
+def test_t_unx_244_nvml_that_fails_is_no_cool_chip(monkeypatch):
+    def nvml(code=0):
+        def temperature(handle, sensor, out):
+            out._obj.value = 51
+            return code
+        return SimpleNamespace(nvmlDeviceGetTemperature=temperature)
+    for found, heat in ((None, []), ((nvml(), []), [None]), ((nvml(), [None]), [None]), ((nvml(), ["chip"]), [51.0]), ((nvml(code=15), ["chip"]), [None])):
+        monkeypatch.setattr(run_windows, "_graphics", lambda found=found: found)
+        assert run_windows.graphics_heat() == heat
 
 
 def test_t_unx_244_a_heat_that_is_not_known_is_no_cool_processor():

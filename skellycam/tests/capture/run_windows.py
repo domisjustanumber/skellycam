@@ -9,7 +9,9 @@ reserved USB bandwidth, and more of the USB speed than its class: 5000 stands fo
 **Heat.** Windows gives no temperature of the processor. It gives the thermal zones of the firmware, with the part of the full speed that
 each zone still allows (https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/examples--requirements-and-diagnostics),
 and the limit of the processor clock (`processor_limit`). [NV] A processor that slows itself down, with no part of Windows in it, shows in
-neither one. A computer with no thermal zone has no heat stop.
+neither one. A computer with no thermal zone has no heat stop. A zone can also be a fixed number of the firmware. So the temperature of each
+NVIDIA graphics chip counts too: it is not the processor, but it is in the same case. `GRAPHICS_HOT_C` on it is a sign of too much heat, and
+a chip that gives no temperature is a sign too, never a cool one.
 """
 
 import contextlib
@@ -39,9 +41,10 @@ NOT_MEASURED = {"sequence_lost": "the images that the driver lost", "error_flag_
                 "usb_alt": "the USB reservation after the close", "ts_kind": "the kind of the time of an image",
                 "heat": "the temperature of the processor"}
 MEASURES = {"lost": "the gaps between the stamps", "corrupt": "the JPEG marks", "rate": "the images that came",
-            "still": "with the time of a lost image", "heat": "the hottest thermal zone of the firmware"}
+            "still": "with the time of a lost image", "heat": "the hottest of the thermal zones of the firmware and the graphics chip"}
 HW_START_FAILED = 0xC00D3704  # MF_E_HW_MFT_FAILED_START_STREAMING of mferror.h. [NV] if Windows gives it for a refused bandwidth
 SPEEDS = {"USB 1": 12.0, "USB 2": 480.0, "USB 3": 5000.0}  # the least of each class
+GRAPHICS_HOT_C = 85.0  # a choice for the laptop of the user, whose thermal zone gives one fixed number. It is no value of NVIDIA
 LOCK_AT = 1 << 40  # a byte far behind the end of each file: the lock of Windows also stops the reads and writes of its bytes
 SYSTEM_LINE = re.compile(r"usb|Kernel-Power|Processor-Power|WHEA", re.IGNORECASE)
 EVENT = "{http://schemas.microsoft.com/win/2004/08/events/event}"
@@ -239,9 +242,42 @@ def thermal_zones() -> dict[str, tuple]:
     return {name: (round(kelvin[name] - 273.15, 1) if kelvin.get(name) else None, limit) for name, limit in limits.items()}
 
 
+@functools.cache
+def _graphics() -> tuple | None:
+    """(NVML, the handle of each NVIDIA graphics chip), or None with no NVIDIA driver. No handles, when NVML does not start.
+    No administrator is needed. https://docs.nvidia.com/deploy/nvml-api/group__nvmlDeviceQueries.html"""
+    try:
+        nvml = ctypes.WinDLL("nvml")
+    except OSError:
+        return None
+    count, handles = ctypes.c_uint(0), []
+    if nvml.nvmlInit_v2() or nvml.nvmlDeviceGetCount_v2(ctypes.byref(count)):
+        return nvml, []
+    for number in range(count.value):
+        handle = ctypes.c_void_p()
+        handles.append(None if nvml.nvmlDeviceGetHandleByIndex_v2(ctypes.c_uint(number), ctypes.byref(handle)) else handle)
+    return nvml, handles
+
+
+def graphics_heat() -> list[float | None]:
+    """The temperature of each NVIDIA graphics chip in C, None for one that gives none. Empty: this computer has no NVIDIA driver."""
+    if (found := _graphics()) is None:
+        return []
+    (nvml, handles), out = found, []
+    for handle in handles:
+        celsius = ctypes.c_uint(0)
+        good = handle is not None and nvml.nvmlDeviceGetTemperature(handle, 0, ctypes.byref(celsius)) == 0  # 0: NVML_TEMPERATURE_GPU, NVML_SUCCESS
+        out.append(float(celsius.value) if good else None)
+    return out or [None]
+
+
 def package_temperature() -> float | None:
-    """[NV] if a zone is near the processor. Some firmware gives a fixed number: `no_heat_stop` of a long run looks at the trial."""
-    return max((celsius for celsius, _ in thermal_zones().values() if celsius is not None), default=None)
+    """[NV] if a zone is near the processor. Some firmware gives a fixed number: `no_heat_stop` of a long run looks at the trial. None when a
+    graphics chip gives no temperature: the fixed number of a zone must not take its place."""
+    graphics = graphics_heat()
+    if None in graphics:
+        return None
+    return max([*graphics, *(celsius for celsius, _ in thermal_zones().values() if celsius is not None)], default=None)
 
 
 class _ProcessorPower(ctypes.Structure):
@@ -263,12 +299,15 @@ def zones_near_a_trip() -> list[str]:
     limit = processor_limit()
     if limit is not None and limit[0] < limit[1]:
         found.append(f"Windows limits the processor to {limit[0]} of {limit[1]} MHz")
-    return found
+    return found + [f"the graphics chip is at {celsius:g} C, and its limit here is {GRAPHICS_HOT_C:g} C" for celsius in graphics_heat()
+                    if celsius is not None and celsius >= GRAPHICS_HOT_C]
 
 
 def no_heat_stop() -> str | None:
-    zones = thermal_zones()
-    if any(celsius is not None for celsius, _ in zones.values()):
+    graphics, zones = graphics_heat(), thermal_zones()
+    if None in graphics:
+        return "a graphics chip gives no temperature, so nothing here can tell that the computer is too hot"
+    if graphics or any(celsius is not None for celsius, _ in zones.values()):
         return None
     return f"Windows gives no {'temperature' if zones else 'thermal zone'} of this computer, so nothing here can tell that the processor is too hot"
 

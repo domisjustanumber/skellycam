@@ -3762,7 +3762,10 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
 13. No long run starts without a heat stop. When the system gives no sign of the heat, only the trials of 60 s run, and P0
     says so. Windows gives no temperature of the processor. There, a thermal zone of the firmware or a limit of the
     processor clock that shows a throttled processor for 60 s ends the recording. A thermal zone whose temperature did not
-    change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run.
+    change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run. The thermal zone of
+    the laptop of the user gives 24.9 C at each load. So the temperature of each NVIDIA graphics chip counts on Windows too: 85 C
+    or more for 60 s ends a long run, and a chip that gives no temperature counts as hot. The value 85 C is a choice. The chip is
+    not the processor, so its temperature does not show how hot the processor is.
 14. The steps C4 to C7 do not run on Windows, and the refusal tells why. They count the corrupt images, and Windows gives no mark of the driver
     on them. In the four runs of one night, the Linux driver marked 113 images as corrupt. The check of the product for a
     source with no such mark found 16 of them, libjpeg gave a warning for 23 others, and no check found 74 (this laptop,
