@@ -3,7 +3,8 @@
     uv run python -m skellycam.tests.capture.fast_session <folder> --commit <SHA> [step ...]
 
 `<folder>` is on a disk, outside the repository, and holds the results. The steps are T1 to T5 (trials of 60 s), F1 to F5 (long runs)
-and C4 and C5 (not on Windows); `fast_run.py` tells what each one is. T5 and F5 start two apps at the same time. With no step, all of them run in this order.
+and C4 to C7 (on Linux only); `fast_run.py` tells what each one is. T5 and F5 start two apps at the same time. With no step, all of them run in this order,
+but C6 and C7 run only when a person names them.
 Each start does this:
 
 1. It checks that the worktree is clean and at the commit `--commit`, and that no other session and no step of a dead session runs on this
@@ -68,8 +69,9 @@ ROOT = Path(__file__).parents[3]
 MODULE = "skellycam.tests.capture.fast_session"
 PROFILE, FOUND, STOP = "cameras.json", "cameras-found.json", "STOP"
 SESSION = "SKELLYCAM_HARDWARE_SESSION"  # the process number of the session, for a step
+BY_NAME = ("C6", "C7")  # together about 4 hours more: they ask about one fault, not if a computer is good
 RUN_KEYS = ("system", "machine", "commit", "profile")
-LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4 and C5: 8 parts of 12 minutes, and the checks of 4 recordings
+LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C: 8 or 9 parts of 12 minutes, and the checks of at most 9 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
 LAST_LINE = {"T": "trial", "F": "long run", "C": "cause run"}  # the line of a step that did its work
 
@@ -513,9 +515,10 @@ def main(arguments=None) -> int:
                                           "SKELLYCAM_HARDWARE_LOG": str(folder / "session.log")})
         only_p0 = asked.steps == ["p0"]
         every = list(dict.fromkeys(step[:2] for step in fast_run.STEPS))
-        steps = [] if only_p0 else asked.steps or every
+        steps = [] if only_p0 else asked.steps or [step for step in every if step not in BY_NAME]
         if unknown := [step for step in steps if step not in every]:
-            raise Refused(f"no step {', '.join(unknown)} for the cameras of this computer: it has {', '.join(every)}")
+            why = "".join(f". {fast_run.why_no_step(step)}" for step in unknown if step in fast_run.CAUSE_STEPS)
+            raise Refused(f"no step {', '.join(unknown)} for the cameras of this computer: it has {', '.join(every)}{why}")
         lock, run = machine_lock("session"), None
         for name in ("first", "second"):
             machine_lock(name).close()

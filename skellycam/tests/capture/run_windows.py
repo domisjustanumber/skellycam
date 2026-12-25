@@ -392,7 +392,7 @@ def _screen() -> Screen:
 
 class SystemLook:
     """Windows gives no number of flushes, of requests in flight, of USB interrupts, of the memory that waits for the disk and of
-    the file memory that it frees without administrator rights: these values are null. So is the time of the processor. The disk values are the sum of all disks."""
+    the file memory that it frees without administrator rights, and none of the swap file: these values are null. So is the time of the processor. The disk values are the sum of all disks."""
 
     def __init__(self, folder: Path):
         self.screen = _screen()
@@ -402,7 +402,7 @@ class SystemLook:
 
         now, disk = time.monotonic_ns(), psutil.disk_io_counters()
         counts = [None] * 3 if disk is None else [disk.write_bytes / 1e6, disk.read_bytes / 1e6, disk.write_count]
-        return [now, *counts, None, None, None, None, None, celsius, self.screen.on, None, None]
+        return [now, *counts, None, None, None, None, None, celsius, self.screen.on, None, None, None, None]
 
 
 # ----- the clock data, in the camera process -----

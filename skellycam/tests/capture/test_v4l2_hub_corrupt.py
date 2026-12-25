@@ -43,12 +43,16 @@ Ctrl-C ends a step, and the next step can start. After a stop, a freeze or a kil
 how a person clears the stop. Then start the same step again, or the next one.
 """
 
+import contextlib
 import json
 import math
+import mmap
 import os
 import random
 import signal
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -59,6 +63,7 @@ import pytest
 from skellycam.core.camera.capture import source as capture_source
 from skellycam.core.camera.capture.source import CaptureRequest
 from skellycam.core.camera.capture.v4l2 import abi, detect
+from skellycam.core.camera.capture.v4l2 import source as v4l2_source
 from skellycam.core.camera.capture.v4l2.source import V4L2Source
 from skellycam.tests.capture import capture_hardware, hub_corrupt_run, hub_run
 from skellycam.tests.capture.camera_guard import KIYO_PRO_SETTING, guard, refuse_the_kiyo_pro
@@ -135,8 +140,28 @@ class CorruptHub(FakeHub):
             self.files[f"{USB_ROOT}/{camera.port}/devnum"] = str(devnum)
             if camera.product == "2d50":
                 camera.formats = [(MJPG, [(WIDTH, HEIGHT, [(1, 30), (1, 60), (1, 120), (1, 200)]), (640, 480, [(1, 30)])])]
+        self.made_up = None
         if not calls:
             self.calls.clear()
+
+    def _dqbuf(self, node, handle, buffer):
+        with self._condition:
+            image = node.pending[0] if node.pending and not node.meta else None
+            super()._dqbuf(node, handle, buffer)
+        _taken.image = self.made_up, image
+
+
+_taken = threading.local()  # the image that this thread, the one of a source, took last
+
+
+def arrival_clock():
+    """The clock of `V4L2Source` for the arrival of the image that it took. A stop of the machine while the image was on its way to the app is
+    not in it: see `MadeUp`."""
+    (made_up, image), _taken.image = getattr(_taken, "image", (None, None)), (None, None)
+    now = time.perf_counter_ns()
+    if made_up is None or image is None or not made_up.recording or now - image.arrival_ns < WAIT_NS:
+        return now
+    return now - max(0, min(now - image.arrival_ns, made_up.stopped_since(getattr(image, "stopped_ns", made_up.stopped_ns))))
 
 
 def meta_of(buffer, error=False, own=False):
@@ -172,11 +197,112 @@ def none(image):
     return None
 
 
-class CorruptFeeder(Feeder):
-    """Frames at `fps` with the fault of `faults(image)`."""
+WAIT_NS = 20_000_000  # an image that waits less for the app is not looked at
+LEAST_STOP_NS = 10_000_000  # a shorter pause of the witness is no stop of the machine
+WITNESS = """
+import mmap, os, sys, time
+values, parent = memoryview(mmap.mmap(os.open(sys.argv[1], os.O_RDWR), 0)).cast("q"), os.getppid()
+last = time.perf_counter_ns()
+while os.getppid() == parent:
+    time.sleep(0.002)
+    now = time.perf_counter_ns()
+    if now - last > %d:
+        values[1] += now - last - 2_000_000
+    values[0] = last = now
+""" % LEAST_STOP_NS
 
-    def __init__(self, system, camera, *, fps, faults, speed=1.0, **options):
-        self.period_ns, self.faults = round(1e9 / fps / speed), faults
+
+class MadeUp:
+    """The time that the fake cameras stood still, because the whole machine did, for example a CI runner. A feeder then gave all late images at
+    once, the app keeps only the newest one, and the check "rows for 90 % of the time" measured the machine. In a recording, a feeder that is
+    more than one image late now goes on from there at its rate, and the stop waits until it gave each image that was due before the stop. The
+    arrival of an image that was on its way to the app has no stop in it (`arrival_clock`).
+
+    A witness tells if the machine stood still: a small process of its own that wakes each 2 ms and adds up its pauses. The feeders are in the
+    process of the camera loop, so code of the app that holds the GIL makes them late too. The witness then runs on, nothing is made up, and
+    the app loses the same images as before."""
+
+    LIMIT_S = 20.0
+
+    def __init__(self, count):
+        handle, self.path = tempfile.mkstemp(prefix="skellycam-witness-")
+        os.truncate(handle, 8 * (3 + count))
+        os.close(handle)
+        self._mapped, self.witness = None, subprocess.Popen([sys.executable, "-I", "-S", "-c", WITNESS, self.path])
+        assert self.stopped_since(0) >= 0 and self.values[0], "the witness does not run"
+
+    def __getstate__(self):  # to a camera process
+        return dict(path=self.path, _mapped=None, witness=None)
+
+    @property
+    def values(self):
+        """The last sign of the witness, the time that it stood still, if a recording runs, and for each camera when its next image is due with
+        no stop of the machine (0: no stream)."""
+        if self._mapped is None:
+            with open(self.path, "r+b") as file:
+                self._mapped = memoryview(mmap.mmap(file.fileno(), 0)).cast("q")
+        return self._mapped
+
+    @property
+    def stopped_ns(self):
+        return self.values[1]
+
+    @property
+    def recording(self):
+        return bool(self.values[2])
+
+    def stopped_since(self, before_ns):
+        """How long the witness stood still since its count was `before_ns`. A stop that is not in the count yet makes its last sign old: this then
+        waits for the next one. With a new sign it does not wait, because in one process with 6 cameras each wait makes all of them late."""
+        now, end = time.perf_counter_ns(), time.monotonic() + 5.0
+        while self.values[0] < now - LEAST_STOP_NS and time.monotonic() < end:
+            time.sleep(0.001)
+        return self.stopped_ns - before_ns
+
+    def due(self, index, at_ns):
+        self.values[3 + index] = at_ns
+
+    def watch(self, app):
+        start, stop = app.record_start, app.record_stop
+
+        def record_start(folder):
+            self.values[2] = 1
+            return start(folder)
+
+        def record_stop():
+            now, end = time.perf_counter_ns(), time.monotonic() + self.LIMIT_S
+            while any(0 < at <= now for at in self.values[3:]) and time.monotonic() < end:
+                time.sleep(0.01)
+            self.values[2] = 0
+            return stop()
+        app.record_start, app.record_stop = record_start, record_stop
+
+    def hold_the_machine(self, *pids, times=5, for_s=0.1):
+        """Stops these processes and the witness `times` times, as a machine that stands still."""
+        names = " ".join(map(str, (self.witness.pid, *pids)))
+        return subprocess.Popen(["sh", "-c", f"sleep 0.15; kill -STOP {names}; sleep {for_s}; kill -CONT {names}; " * times])
+
+    def close(self):
+        self.witness.kill()
+        self.witness.wait()
+        os.unlink(self.path)
+
+
+@contextlib.contextmanager
+def made_up(factory):
+    factory.made_up, real = MadeUp(len(factory.camera_ids)), v4l2_source.perf_counter_ns
+    try:
+        yield factory.made_up
+    finally:
+        v4l2_source.perf_counter_ns = real
+        factory.made_up.close()
+
+
+class CorruptFeeder(Feeder):
+    """Frames at `fps` with the fault of `faults(image)`. `made_up` and `index`: see `MadeUp`."""
+
+    def __init__(self, system, camera, *, fps, faults, speed=1.0, made_up=None, index=0, **options):
+        self.period_ns, self.faults, self.made_up, self.index = round(1e9 / fps / speed), faults, made_up, index
         super().__init__(system, camera, **options)
 
     @staticmethod
@@ -184,21 +310,38 @@ class CorruptFeeder(Feeder):
         return data
 
     def _run(self):
-        node, data = self.system.node(self.camera), synthetic_jpeg(WIDTH, HEIGHT)
+        node, data, made_up = self.system.node(self.camera), synthetic_jpeg(WIDTH, HEIGHT), self.made_up
+        on_its_way_ns = self.system.frames(1, start_ns=0)[0].arrival_ns
         while not self.stop.is_set():
             if not node.streaming:
                 self.stop.wait(0.002)
                 continue
-            start, image, sequence = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0
+            start, held, image, sequence, before = time.perf_counter_ns() + self.period_ns + self.phase_ns, 0, 0, 0, 0
             while node.streaming and not self.stop.is_set():
-                buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns,
-                                            start_ns=start + image * self.period_ns)[0]
+                in_recording = made_up is not None and made_up.recording
+                if not in_recording:
+                    start, held = start + held, 0
+                due = start + image * self.period_ns
+                if made_up is not None:
+                    made_up.due(self.index, due)
+                    stopped = made_up.stopped_ns
+                time.sleep(max(0.0, (due + held + on_its_way_ns - time.perf_counter_ns()) / 1e9))
+                late = time.perf_counter_ns() - due - held - on_its_way_ns
+                if in_recording and late > self.period_ns:
+                    held += max(0, min(late, made_up.stopped_since(before)))
+                    before = made_up.stopped_ns
+                elif made_up is not None:  # in time: an earlier stop has no part in the next images
+                    before = stopped
+                buffer = self.system.frames(1, first=sequence, period_ns=self.period_ns, start_ns=due + held)[0]
                 buffer.data = self.image(data, image)
-                time.sleep(max(0.0, (buffer.arrival_ns - time.perf_counter_ns()) / 1e9))
                 buffers = faulty(buffer, self.faults(image))
+                for one in buffers:
+                    one.stopped_ns = before  # the stops of the machine that its times have in them
                 if not self.paused.is_set():
                     self.system.push(self.camera, *buffers)
                 image, sequence = image + 1, sequence + len(buffers)
+            if made_up is not None:
+                made_up.due(self.index, 0)
 
 
 class StepFactory(HubFactory):
@@ -207,6 +350,7 @@ class StepFactory(HubFactory):
 
     FEEDER = CorruptFeeder
     speeds: dict = {}  # port -> how much faster the camera is than its asked rate
+    made_up = None
 
     def __init__(self, ports=None, faults=None, fast=0, devnum=7):
         self.ports, self.faults, self.fast = ports, faults or {}, fast
@@ -222,7 +366,10 @@ class StepFactory(HubFactory):
 
     def __call__(self, config):
         source = super().__call__(config)
-        camera = self.hub.cameras[self.camera_ids.index(config.camera_id)]
+        index = self.camera_ids.index(config.camera_id)
+        camera = self.hub.cameras[index]
+        if self.made_up is not None:  # here, because a camera process has its own modules and its own fake
+            self.hub.made_up, v4l2_source.perf_counter_ns = self.made_up, arrival_clock
         old = self.feeders[config.camera_id]
         old.stop.set()
         old.thread.join(5)
@@ -231,7 +378,7 @@ class StepFactory(HubFactory):
         self.fast -= main
         self.rates.append((camera.port, config.framerate))
         self.feeders[config.camera_id] = self.FEEDER(self.hub, camera, fps=config.framerate, speed=speed * self.speeds.get(camera.port, 1.0),
-                                                       faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns)
+                                                       faults=self.faults.get(camera.port, none), phase_ns=old.phase_ns, made_up=self.made_up, index=index)
         return source
 
 
@@ -269,6 +416,30 @@ def read(path):
     text = Path(path).read_text(encoding="utf-8")
     assert "SECRET" not in text, "a serial in the results"
     return [json.loads(line) for line in text.splitlines() if line]
+
+
+def test_t_unx_173_only_a_stop_of_the_machine_is_not_in_the_arrival_time():
+    """An image waits for the app for more than 0.25 s. The app was slow, or the machine stood still for 0.25 s of it."""
+    factory = StepFactory()
+    with made_up(factory) as one:
+        one.values[2] = 1
+
+        def waited(stop):
+            image = factory.hub.frames(1, start_ns=time.perf_counter_ns())[0]
+            image.stopped_ns = one.stopped_ns
+            if stop:
+                assert one.hold_the_machine(times=1, for_s=0.25).wait(10) == 0
+            else:
+                time.sleep(0.4)
+            _taken.image, now = (one, image), time.perf_counter_ns()
+            return (now - image.arrival_ns) / 1e9, (arrival_clock() - image.arrival_ns) / 1e9
+        real, given = waited(stop=False)
+        assert given >= real > 0.3, "the clock hides a slow app"
+        real, given = waited(stop=True)
+        assert real > 0.35 and 0.2 < real - given < 0.3, (real, given)
+        _taken.image = one, None
+        assert arrival_clock() >= time.perf_counter_ns() - 50_000_000
+    assert not os.path.exists(one.path) and one.witness.returncode is not None
 
 
 # ----- T-UNX-161: the places of the cameras -----
