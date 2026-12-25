@@ -37,6 +37,7 @@ and no step deletes a file. A step does not start when less than 25 GB would sta
   trip, for 20 s.
 """
 
+import ctypes
 import errno
 import inspect
 import json
@@ -64,7 +65,7 @@ from skellycam.tests.capture.hub_run import EndedByPerson, Files, Refused, Stopp
 from skellycam.tests.capture.night_run import SECOND, STEPS, TEST, Load, StepEnds, Stick
 from skellycam.tests.capture.test_v4l2_hub import (
     AR0234, C922, DCXIN, GENERIC, KIYO, OTHER, OV9281, kinds, own_children)  # noqa: F401 - a fixture
-from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptHub, MadeUp, StepFactory, hold_the_machine, read, some
+from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptHub, StepFactory, made_up, read, some
 from skellycam.tests.capture.test_v4l2_shared_loop import v4l2_app
 from skellycam.tests.take_recorder import sidecar_check
 from skellycam.tests.take_recorder.sidecar_check import Row
@@ -316,9 +317,8 @@ def dry_night(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="t
     found, facts = checked(tmp_path, step, factory.hub)
     ours = {camera.camera_id for camera in found.cameras}
     factory.infos = [info.model_copy(update=dict(modes_read=info.camera_id in ours)) for info in factory.infos]
-    factory.made_up = MadeUp(len(factory.camera_ids))
-    with v4l2_app(monkeypatch, factory, workers=workers) as app:
-        factory.made_up.watch(app)
+    with made_up(factory) as time_of_machine, v4l2_app(monkeypatch, factory, workers=workers) as app:
+        time_of_machine.watch(app)
 
         def close_dict_arrives(loop):  # a camera process flushes its last diagnostics before it ends
             end = time.monotonic() + 2.0
@@ -557,8 +557,9 @@ def after_the_record_start(act):
 @pytest.mark.capture_timing
 def test_t_unx_173_a_machine_that_stands_still_costs_no_row(monkeypatch, tmp_path):
     """As a CI runner did on 2026-12-25: the recording then had 39 of 41 rows."""
-    held = []
-    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", on_run=after_the_record_start(lambda run: held.append(hold_the_machine([os.getpid()]))))
+    held, factory = [], StepFactory(PORTS, {"4-1.4": some})
+    act = after_the_record_start(lambda run: held.append(factory.made_up.hold_the_machine(os.getpid())))
+    problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", factory, on_run=act)
     assert held[0].wait(10) == 0
     take, = kinds(lines, "take")
     gaps = sorted(b.arrival_ns - a.arrival_ns for path in tmp_path.rglob("*.csv") for rows in [sidecar_check.read(path).rows]
@@ -568,14 +569,18 @@ def test_t_unx_173_a_machine_that_stands_still_costs_no_row(monkeypatch, tmp_pat
 
 
 @pytest.mark.capture_timing
-def test_t_unx_173_an_app_that_is_too_slow_still_loses_its_rows(monkeypatch, tmp_path):
-    """The feeders are in time, so nothing is made up."""
+@pytest.mark.parametrize("holds_the_gil", [False, True])
+def test_t_unx_173_an_app_that_is_too_slow_still_loses_its_rows(monkeypatch, tmp_path, holds_the_gil):
+    """With the GIL, the feeders are late too. But the witness of `MadeUp` is not, so nothing is made up."""
     real, recording, slept = V4L2Source.read_frame, threading.Event(), set()
 
     def read_frame(source, timeout_s):
         if recording.is_set() and source not in slept:
             slept.add(source)
-            time.sleep(0.6)
+            if not holds_the_gil:
+                time.sleep(1.0)
+            elif len(slept) == 1:
+                ctypes.PyDLL(None).usleep(999_999)  # `PyDLL` keeps the GIL
         return real(source, timeout_s)
     monkeypatch.setattr(V4L2Source, "read_frame", read_frame)
     problems, lines, _ = dry_night(monkeypatch, tmp_path, "N1", on_run=after_the_record_start(lambda run: recording.set()))

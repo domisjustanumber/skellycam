@@ -42,7 +42,7 @@ from skellycam.tests.capture.hub_run import EndedByPerson, Files, Refused, Stopp
 from skellycam.tests.capture.night_run import SECOND
 from skellycam.tests.capture.test_v4l2_hub import (
     AR0234, C922, DCXIN, GLOBAL_SHUTTER, KIYO, OV9281, HubFactory, kinds, own_children)  # noqa: F401 - a fixture
-from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptFeeder, CorruptHub, MadeUp, StepFactory, hold_the_machine, read, some
+from skellycam.tests.capture.test_v4l2_hub_corrupt import CorruptFeeder, CorruptHub, StepFactory, made_up, read, some
 from skellycam.tests.capture.test_v4l2_shared_loop import v4l2_app
 
 # the run reads sysfs, and two processes add lines to files: on Windows such lines and the paths are different
@@ -579,9 +579,8 @@ def dry_fast(monkeypatch, tmp_path, step, factory=None, on_run=None, workers="pr
         found, facts = checked(tmp_path, step, factory.hub, name=name)
     ours = {camera.camera_id for camera in found.cameras}
     factory.infos = [info.model_copy(update=dict(modes_read=info.camera_id in ours)) for info in factory.infos]
-    factory.made_up = MadeUp(len(factory.camera_ids))
-    with v4l2_app(monkeypatch, factory, workers=workers) as app:
-        factory.made_up.watch(app)
+    with made_up(factory) as time_of_machine, v4l2_app(monkeypatch, factory, workers=workers) as app:
+        time_of_machine.watch(app)
 
         def close_dict_arrives(loop):  # a camera process flushes its last diagnostics before it ends
             end = time.monotonic() + 2.0
@@ -671,17 +670,17 @@ def test_t_unx_224_lost_images_in_the_trial_give_a_trial_with_no_clock_data(monk
 
 @pytest.mark.capture_timing
 def test_t_unx_224_a_machine_that_stands_still_costs_no_row(monkeypatch, tmp_path):
-    held = []
+    held, factory = [], FastFactory()
 
     def on_run(run):
         start = run.app.record_start
 
         def record_start(folder):
             answer_ = start(folder)
-            held.append(hold_the_machine([os.getpid(), *(child.pid for child in multiprocessing.active_children())]))
+            held.append(factory.made_up.hold_the_machine(os.getpid(), *(child.pid for child in multiprocessing.active_children())))
             return answer_
         run.app.record_start = record_start
-    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=on_run)
+    problems, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", factory, on_run=on_run)
     assert all(one.wait(10) == 0 for one in held)
     take = kinds(lines, "fast take")[-1]
     assert problems == [], (problems, kinds(lines, "take"))

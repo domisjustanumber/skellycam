@@ -43,11 +43,16 @@ The printer of C4 and C5 counts each moment of two or more cameras, so also the 
 | | A | W | N |
 |---|---|---|---|
 | Moments of all cameras | 3 in 2 parts | 0 | 0 |
-| Parts with a clock near 1 s | 3 of 3 | 0 | 0 |
-| Lone late stamps | 515 (346, 53, 116) | 39 | 101 |
+| Clock near 1 s, by part | yes (weak), yes, yes | too few stamps in each part | too few stamps, no, no |
+| Lone late stamps | 515 (346, 53, 116) | 39 (10, 18, 11) | 101 (22, 49, 30) |
 | Median of an `fsync` pair, by camera and part | 14.5 to 68.8 ms | 9.8 to 10.3 ms | none each second |
 | Longest `fsync` pair | 159.3 ms | 29.8 ms | |
 
+- **The clock.** The share of the late stamps in the best window, against the share by chance, is 0.15 against 0.09 in part 1 of A, 0.66 against 0.19 in part 4 and 0.85
+  against 0.13 in part 7. So the clock of part 1 is weak, and its moment is outside the window. The moment of part 1 is thus no sign for the clock. The two moments of part 7
+  are in the window.
+- **W has no result of the clock test.** The test needs 30 late stamps, and W had 10 to 18 in a part. That is "too few stamps", not "no clock". W has far fewer late stamps
+  than A, and this is a result of its own. Part 3 of N also had too few.
 - The early writes of W had no error in 1,009,468 calls. The longest one took 5.88 ms.
 - **The place of the moments.** The three moments of C7 are inside an `fsync` of the main AR0234, and two of them also inside one of the OV9281. The first corrupt buffer came 6.5 to
   7.5 ms after the start. The printer says 4 ms, because it takes 3 ms off for the time between the loss and the end of the buffer. The `fsync` calls cover 14 % of the time.
@@ -56,7 +61,7 @@ The printer of C4 and C5 counts each moment of two or more cameras, so also the 
 
 - That W is clean only by luck has a chance of 1.9 %, when 4 of 15 (the parts A of the night with no moment) is the true share. That share is itself measured. By the parts of
   both arms the chance is 4.3 %. With the parts of C7 alone it is 20 %. N has the same numbers.
-- The clock near 1 s, in 3 of 3 parts of A and in 0 of 3 of W, has a chance of 5 % by the parts.
+- The clock near 1 s cannot be compared between A and W, because W had too few late stamps for the test. The rule counts such a part as one with no clock.
 - 3 parts for each arm are few. It is one laptop, one disk, one kernel and one night. A clean arm shows that the fault is rare there, not that it is gone.
 - **Why W helps is open.** W changes two things at one time: how much data waits (6 MB, not 108 MB), and the kind of write (the kernel starts a small write after each image, and
   the `fsync` finds little). C7 cannot tell them apart.

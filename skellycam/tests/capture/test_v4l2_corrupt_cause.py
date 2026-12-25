@@ -272,11 +272,13 @@ def test_t_unx_225_the_arms_take_turns_and_only_the_recordings_of_the_run_go(mon
                 its, = [csv for csv in recorded if csv.keys() <= {row[1] for row in rows}]  # each row is a buffer of this camera
                 black = {at for at, missing in its.items() if missing}
                 assert black == {at for _, at in of_all} & its.keys(), "a flagged buffer is not a black frame, or a black frame has no flag"
-                assert takes[one["folder"]][label]["corrupt"] == len(black) > 0 or label not in (MAIN, SECOND), (facts, takes)
+                assert takes[one["folder"]][label]["corrupt"] == len(black), (facts, takes)
+                assert bool(black) == (label in (MAIN, SECOND)), (label, black)
                 assert max(its) > one["begin_ns"] + (one["seconds"] + 0.1) * 1e9, "the recording did not run on after the part"
-            # the count of the part is exact: each other flagged buffer came before it, or after its end. `seconds` is rounded
-            counted, end = {at for _, _, at in own}, one["begin_ns"] + one["seconds"] * 1e9 - 50 * MS
-            assert all(at < one["begin_ns"] or at >= end for _, at in of_all if at not in counted), (one["begin_ns"], end, of_all)
+            # the part counts each flagged buffer in its time, and no other. `seconds` is rounded to 0.1 s
+            counted, begin, end = {at for _, _, at in own}, one["begin_ns"], one["begin_ns"] + one["seconds"] * 1e9
+            assert all(begin <= at < end + 50 * MS for at in counted), (begin, end, own)
+            assert all(at < begin or at >= end - 50 * MS for _, at in of_all if at not in counted), (begin, end, of_all)
         system = json.loads((place / "system.json").read_text())
         assert len(system["rows"]) > 5 and system["watch_ns"] and system["columns"] == list(COLUMNS)
     assert list(memory.iterdir()) == [], "data stays in the memory"

@@ -48,8 +48,8 @@ C4 ran two times, and C5 and C7 one time, in the night to 2026-12-25 on one lapt
 - **The recording has a part in it.** A moment of all four cameras came in 11 of 15 parts with a recording as now (24 moments in 176.5 minutes), and in none of 8
   parts with no recording.
 - **The writes of another process are not enough.** D had no moment of all cameras in 4 parts. Its one moment is the second fault.
-- **The `fsync` each second has a part in it.** In C7, A had 3 moments in 3 parts, and the clock near 1 s in each part. W and N had no moment and no clock. The three
-  moments came 6.5 to 7.5 ms after the start of an `fsync`.
+- **The `fsync` each second has a part in it.** In C7, A had 3 moments in 2 of 3 parts, and the clock near 1 s in each part (weak in one). W and N had no moment. W had too few late
+  stamps for the clock test, and N had no clock in 2 parts and too few in 1. The three moments came 6.5 to 7.5 ms after the start of an `fsync`.
 - **Limits.** C7 has 3 parts of 11.7 minutes for each arm, on one laptop with one disk. That W is clean by luck has a chance of 1.9 % with the share of the parts A of the
   night, and of 4.3 % by the parts of both arms.
 - **Open.** W changes the amount of data that waits and the kind of write, so why it helps is not known. The cause in the USB controller, the disk or the kernel is not known.
