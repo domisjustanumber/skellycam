@@ -3794,8 +3794,9 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
       change. Windows gives no number to a lost image, so the tool first corrects the numbers of the images. When this is not
       certain, it leaves the camera out and names it.
     - It counts by the stamp and by the arrival. [NV] If the stamp of Windows shows an image that came late. A stamp of the
-      clock of the camera does not show it. So a dark night with no late image by the stamp proves nothing alone. Compare
-      also the times between two arrivals of both nights (`compare`).
+      clock of the camera does not show it. So a dark session with no late image by the stamp proves nothing alone. Compare
+      also the times between two arrivals of the two sessions, one with the screen on and one with `--dark`, which run back to
+      back (`compare`).
 
 The first steps on a Windows computer, before the first long run. `fast_session.py` runs P0 and the trials:
 
