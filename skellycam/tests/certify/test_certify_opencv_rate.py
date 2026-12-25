@@ -840,10 +840,15 @@ def test_t_cert_164_a_camera_wedged_in_the_session_is_not_opened(monkeypatch, tm
         done(dict(name=name, result="fail", reason="hung", module=units[0].module))
         fact("release", (units[0].label, "camera-wedged"))
     monkeypatch.setattr(session_host, "run_session", hung_session)
-    factory = fakes(c922_like(), good())  # the other camera: no 1280x720 mode, so its probe ends at once (`no-mode`)
+    factory = fakes(c922_like(), good())
     devices = devices_of(factory, (0xFEED, 1, "Cam"), (0xFEED, 2, "Other cam"))
     created = []
-    seam = dict(devices=devices, thread=True, factory=lambda config: created.append(config.camera_id) or factory(config))
+
+    def make(config):
+        created.append(config.camera_id)
+        return factory(config)
+    make.clock = factory.clock  # the probe takes its time from here. The real clock is far ahead of that of the fake
+    seam = dict(devices=devices, thread=True, factory=make)
     (tmp_path / "recordings").mkdir()
     report = run.run("full", devices=devices, manager=SimpleNamespace(source_factory=factory), opencv=seam,
                      opencv_checks=True, **paths(tmp_path))
