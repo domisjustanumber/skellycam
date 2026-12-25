@@ -865,33 +865,37 @@ def test_t_unx_224_f5b_ends_when_f5a_ended(monkeypatch, tmp_path, last):
 
 
 @pytest.mark.capture_timing
-@pytest.mark.parametrize("step, where", [("camera", ("skellycam.core.camera.capture.v4l2.source.V4L2Source", "read_frame")),
-                                         ("recorder", ("skellycam.core.camera.capture.take_sink.TakeSink", "give")),
-                                         ("log", ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_log_drops")),
-                                         ("ring", ("skellycam.core.ipc.frame_ring.writer.FrameRingWriter", "write")),
-                                         ("updates", ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_check_updates"))])
-def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp_path, step, where):
-    """One camera stands still for 0.2 s in one step. The others wait for it at the gate."""
-    module, name = where[0].rsplit(".", 1)
-    owner, calls = getattr(importlib.import_module(module), name), []
-    real = getattr(owner, where[1])
+def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp_path):
+    """One camera stands still for 0.2 s in one step, and 0.6 s later in the next one. The others wait for it at the gate."""
+    owners = {"camera": ("skellycam.core.camera.capture.v4l2.source.V4L2Source", "read_frame"),
+              "recorder": ("skellycam.core.camera.capture.take_sink.TakeSink", "give"),
+              "log": ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_log_drops"),
+              "ring": ("skellycam.core.ipc.frame_ring.writer.FrameRingWriter", "write"),
+              "updates": ("skellycam.core.camera.capture.camera_loop.CameraLoop", "_check_updates")}
+    threads, at, calls = [], {}, {}  # `at` and `calls`: of each step, when it stands still
 
-    def slow(self, *arguments, **options):
-        if threading.current_thread() in slow.threads and time.monotonic() > slow.at:
-            slow.at = float("inf")
-            calls.append(time.perf_counter_ns())
-            time.sleep(0.2)
-        return real(self, *arguments, **options)
-    slow.threads, slow.at = [], float("inf")
-    monkeypatch.setattr(owner, where[1], slow)
+    def patch(step, path, method):
+        module, name = path.rsplit(".", 1)
+        owner = getattr(importlib.import_module(module), name)
+        real = getattr(owner, method)
+
+        def slow(self, *arguments, **options):
+            if threading.current_thread() in threads and step not in calls and time.monotonic() > at[step]:
+                calls[step] = time.perf_counter_ns()
+                time.sleep(0.2)
+            return real(self, *arguments, **options)
+        monkeypatch.setattr(owner, method, slow)
+    for step, where in owners.items():
+        patch(step, *where)
 
     def one_camera(run):
         real_start = run.app.record_start
 
         def start(folder):
             answer_ = real_start(folder)
-            slow.threads[:] = [thread for thread in threading.enumerate() if thread is loops[MAIN]]
-            slow.at = time.monotonic() + 1.0
+            now = time.monotonic()
+            at.update({step: now + 1.0 + 0.6 * number for number, step in enumerate(owners)})
+            threads[:] = [thread for thread in threading.enumerate() if thread is loops[MAIN]]
             return answer_
         run.app.record_start = start
     loops, make = {}, fast_run.PassData.__init__
@@ -900,17 +904,19 @@ def test_t_unx_224_the_slow_passes_name_the_camera_and_the_step(monkeypatch, tmp
         make(self, loop, path, period_ns)
         loops[path.stem.split("-", 2)[2]] = threading.current_thread()
     monkeypatch.setattr(fast_run.PassData, "__init__", seen)
-    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, workers="thread", seconds=3.0)
+    _, lines, _ = dry_fast(monkeypatch, tmp_path, "T1", on_run=one_camera, workers="thread", seconds=5.0)
     fast = kinds(lines, "fast take")[0]
-    assert calls and set(fast["passes"]) == {GLOBAL, MAIN, SECOND, OV}, (calls, fast["passes"])
-    middle, steps, place = calls[0] + 100_000_000, fast_run.STEPS_OF_A_PASS, tmp_path / "kept" / fast["folder"]
+    assert set(calls) == set(owners) and set(fast["passes"]) == {GLOBAL, MAIN, SECOND, OV}, (calls, fast["passes"])
+    steps, place = fast_run.STEPS_OF_A_PASS, tmp_path / "kept" / fast["folder"]
     start = max(int(path.name.split("-")[1]) for path in place.glob("passes-*"))  # a camera that was refused gets a second start
-    for label in fast["passes"]:  # the pass of each camera that was active in the middle of the 0.2 s
-        one, = [one for one in fast_run.read_passes(place / f"passes-{start}-{label}.bin")
-                if one["end_ns"] - 1000 * one["total"] < middle < one["end_ns"]]
-        assert max(steps, key=one.get) == (step if label == MAIN else "gate"), (label, one)
-        assert label != MAIN or one[step] >= 200_000, one
-    assert any(entry[2] == step and entry[3] >= 200 for entry in fast["passes"][MAIN]["longest"]), fast["passes"][MAIN]
+    for label in fast["passes"]:
+        passes = fast_run.read_passes(place / f"passes-{start}-{label}.bin")
+        for step, called_ns in calls.items():  # the pass that was active in the middle of the 0.2 s
+            one, = [one for one in passes if one["end_ns"] - 1000 * one["total"] < called_ns + 100_000_000 < one["end_ns"]]
+            assert max(steps, key=one.get) == (step if label == MAIN else "gate"), (label, step, one)
+            assert label != MAIN or one[step] >= 200_000, (step, one)
+    for step in owners:
+        assert any(entry[2] == step and entry[3] >= 200 for entry in fast["passes"][MAIN]["longest"]), (step, fast["passes"][MAIN])
 
 
 @pytest.mark.capture_timing

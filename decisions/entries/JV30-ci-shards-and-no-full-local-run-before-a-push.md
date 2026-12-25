@@ -4,6 +4,7 @@
 "Choices of the lane" are choices of the agent.
 [ADR-P26C](P26C-the-tests-before-a-push-and-the-watch-of-the-push-ci.md) changes the row "Before a push" (no run on
 the merged head) and the words "Nobody waits for it" of the row "After a push".
+[ADR-KVP0](KVP0-a-shard-for-the-longest-v4l2-tests.md) adds a fifth shard to item 1 of the choices of the lane.
 
 ## Decision
 

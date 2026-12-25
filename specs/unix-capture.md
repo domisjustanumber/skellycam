@@ -2186,11 +2186,11 @@ The signal and the watch [ADR-AC5B](../decisions/entries/AC5B-choices-of-the-thi
 
 ### 4.11 CI
 
-- The shard `capture` of `test.yml` (Windows and Linux) and the job `capture-macos` run the new fake-layer tests
-  [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
+- The shards `capture` and `capture-linux` of `test.yml` (Windows and Linux) and the job `capture-macos` run the new fake-layer tests
+  [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md) [ADR-KVP0](../decisions/entries/KVP0-a-shard-for-the-longest-v4l2-tests.md).
 - The timing tests (T-UNX-18, T-UNX-45, T-UNX-75, T-UNX-79) have the marker `capture_timing`, which the macOS
   job runs in its own step (capture.yml) [A].
-- The Linux job of that shard also runs `capture_linux_runner` tests (6.3). One step runs `sudo modprobe vivid ||
+- The Linux job of the shard `capture` also runs `capture_linux_runner` tests (6.3). One step runs `sudo modprobe vivid ||
   true`; the `v4l2_vivid` tests skip without a vivid node. Whether a hosted runner can load vivid is
   not known [K23] [NV]; no done item depends on it.
 - `capture-macos` also runs `capture_macos_runner` tests; `uv sync` installs PyObjC through its markers.

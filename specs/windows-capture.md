@@ -2446,7 +2446,8 @@ and each set forces auto exposure.
   `.github/workflows/ring-arm64.yml`: the same pinned actions (by full SHA), uv `0.13.7`, Python
   `3.13.18`, `permissions: contents: read`, a concurrency group.
 - Trigger: only by hand. The workflow has one job, `capture-macos`. `test.yml` runs the same tests on Windows and
-  Linux, in its shard `capture` [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md).
+  Linux, in its shards `capture` and `capture-linux` [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md)
+  [ADR-KVP0](../decisions/entries/KVP0-a-shard-for-the-longest-v4l2-tests.md).
 - The selection is `uv run pytest skellycam/tests/capture skellycam/tests/preview -m "not camera_hardware
   and not capture_local"`. It holds the fake-source tests and the OpenCV-source tests [D47, U20].
 - The Windows job of the shard `capture` of `test.yml` also loads the Media Foundation module (T-CAP-46). The
@@ -2474,8 +2475,9 @@ and each set forces auto exposure.
   `fail-fast: false`
   ([ADR-QF7V](../decisions/entries/QF7V-choices-of-the-test-workflow-on-dom-integration.md)).
 - The shards [ADR-JV30](../decisions/entries/JV30-ci-shards-and-no-full-local-run-before-a-push.md): the full tier of `test.yml` has one job for each shard and system. The shards are
-  `certify-focus` (the two files of the focus step), `certify`, `capture` (with `skellycam/tests/preview`) and
-  `rest`. The shard `rest` takes each test file that no other shard names. Each test file is in exactly one shard
+  `certify-focus` (the two files of the focus step), `certify`, `capture` (with `skellycam/tests/preview`),
+  `capture-linux` (the six longest `test_v4l2_*.py` files) and `rest`. macOS has no job `capture-linux`: its shard `capture` also
+  runs these six files [ADR-KVP0](../decisions/entries/KVP0-a-shard-for-the-longest-v4l2-tests.md). The shard `rest` takes each test file that no other shard names. On each system, each test file is in exactly one shard
   (`tools/tests/test_workflows.py`). The pace step runs on a pull request into `main` or `development` and by hand.
   It does not run on a push. The shard `rest` and the quick tier get skellyspecs for T-REC-37.
 - The time limits [ADR-9NRJ](../decisions/entries/9NRJ-time-limits-of-the-quick-tests-and-the-ci-jobs.md): `test.yml` sets `SKELLYCAM_QUICK_LIMIT_S` to 30. A test

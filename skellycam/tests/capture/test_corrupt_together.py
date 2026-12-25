@@ -4,6 +4,7 @@ answer on the same images. No camera and no real wait."""
 
 import random
 from dataclasses import replace
+from itertools import islice
 
 import pytest
 
@@ -395,8 +396,9 @@ def test_t_req_282_a_full_look_keeps_the_newest_times_and_gives_the_text_of_the_
 # ----- T-REQ-286: the live rule and the rule of the stop answer on the same images -----
 
 def live(looks, end_s):
-    """Each text that a camera shows, with one look each second, through the shared cells. A camera ends at its `looked_ns`."""
-    published, was = [cells() for _ in looks], [NONE] * len(looks)
+    """Each text that a camera shows, with one look each second, through the shared cells. A camera ends at its `looked_ns`. The
+    cells have 16 places for times, and no camera here has so many in 11 s: with all 128, the test takes longer."""
+    published, was = [[0] * (corrupt.TIMES + 16) for _ in looks], [NONE] * len(looks)
     shown = [set() for _ in looks]
     for tick in range(end_s * len(looks)):
         me, now = tick % len(looks), START_NS + tick * S // len(looks)
@@ -405,6 +407,9 @@ def live(looks, end_s):
             continue
         recent = [t for t in of_camera.times if now - corrupt.SPAN_NS <= t <= now]
         corrupt.write_look(published[me], now, recent, of_camera.period_ns, of_camera.hub, START_NS)
+        if not recent:  # then the rule gives no text, whatever the others have
+            was[me] = NONE
+            continue
         read = [corrupt.read_look(found, now <= other.looked_ns) for found, other in zip(published, looks)]
         was[me] = corrupt.corrupt_text(read, me, now, was[me])
         shown[me].add(was[me])
@@ -447,11 +452,11 @@ def test_t_req_286_live_and_report_say_the_same(name, looks, shown, reported):
     assert agree(looks, 80) == (shown, reported, left_out)
 
 
-def test_t_req_286_live_and_report_say_the_same_for_made_up_takes():
+def made_up_takes():
     """300 takes with 2 to 4 cameras, straight and on two hubs: moments of all cameras, moments of the first hub, faults of one
     camera, and in half of them a camera that ends. The images are on a grid of 2.6 s, so that no pair is 8 to 10 s apart: a
     look can miss such a pair (1.5)."""
-    rng, results, left_out = random.Random(2), [], 0
+    rng = random.Random(2)
     for _ in range(300):
         hubs = [rng.choice((0, 0, 1, 1, 2)) for _ in range(rng.randint(2, 4))]
         times = [set() for _ in hubs]
@@ -464,12 +469,24 @@ def test_t_req_286_live_and_report_say_the_same_for_made_up_takes():
         ends = [FAR] * len(hubs)
         if rng.random() < 0.5:
             ends[0] = 2.6 * rng.randint(5, 35) + 2  # not near 10 s before an image
-        looks = [look(*(t for t in of_camera if t < end), looked_s=end, hub=hub) for of_camera, end, hub in zip(times, ends, hubs)]
+        yield hubs, [look(*(t for t in of_camera if t < end), looked_s=end, hub=hub) for of_camera, end, hub in zip(times, ends, hubs)]
+
+
+# In how many takes of each part the report leaves out a live text, because of faults of a camera at another time (1.5). The seed
+# fixes the takes, so these are the measured counts. Their sum must stay 3 or less: that is the limit for all 300 takes
+MOST_LEFT_OUT = (1, 0, 1, 0, 0)
+
+
+@pytest.mark.parametrize("part, most", list(enumerate(MOST_LEFT_OUT)))
+def test_t_req_286_live_and_report_say_the_same_for_made_up_takes(part, most):
+    """In parts, because a quick test has a limit of 30 s in CI (ADR-9NRJ)."""
+    results, left_out = [], 0
+    for hubs, looks in islice(made_up_takes(), part, None, len(MOST_LEFT_OUT)):
         *found, missing = agree(looks, 125)
         results.append(tuple(found))
         assert not missing or CAMERA in found[0] or len({*hubs} - {0}) > 0, "it needs a camera with other images than the others"
         left_out += bool(missing)
-    assert left_out <= 3, "a take in which faults of a camera at another time take the text out of the report (1.5)"
+    assert left_out <= most
     for expected in (({CAMERA}, set()), ({COMPUTER}, {COMPUTER}), ({HUB}, {HUB}), (set(), {COMPUTER}), (set(), {HUB})):
         assert expected in results, expected
 

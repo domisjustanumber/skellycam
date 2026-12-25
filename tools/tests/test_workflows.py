@@ -8,8 +8,9 @@
   macOS job: `test.yml` runs their tests on Windows and Linux (ADR-JV30). No workflow names the retired name
   `dom/integration` (ADR-V7TV: Q1097, Q1134).
 - The shards (ADR-JV30): the full tier of `test.yml` splits `skellycam/tests/` into the shards of `SHARD_PATHS`, one
-  job for each shard and system. Each test file is in exactly one shard. The last shard takes each file that no other
-  shard names, so a new folder runs. The quick tier has one job for each system.
+  job for each shard and system. On each system, each test file is in exactly one shard. The last shard takes each file
+  that no other shard names, so a new folder runs. The quick tier has one job for each system. macOS has no job
+  `capture-linux`: its shard `capture` has the paths of `capture-macos`, which holds both (ADR-KVP0).
 - macOS by hand on the product branch (ADR-N14T, ADR-C47T, ADR-QF7V): on a push, `capture-macos` and
   `recorder-macos` do not run; `player-macos` does not run on a push to `dom/native-jpeg` but runs on a pull
   request into `main` or `development`; `test.yml` runs on Windows and Linux on a push and also on macOS on a pull
@@ -216,13 +217,27 @@ WHOLE, SHARD = "skellycam/tests/", "${{ env.SHARD_PATHS }}"  # the paths of the 
 PATHS = r"pytest (skellycam/tests/|\$\{\{ env\.SHARD_PATHS \}\}) "
 
 
+MACOS_SHARD = "matrix.os == 'macos-15' && matrix.shard == 'capture' && 'capture-macos' || matrix.shard"
+MACOS_EXCLUDE = "        exclude:\n          - os: macos-15\n            shard: capture-linux\n"
+
+
 def check_shards(text: str) -> None:
-    """Each test file is in exactly one shard of the full tier, and the quick tier has the one job `all`."""
+    """On each system, each test file is in exactly one shard of the full tier. The quick tier has the one job `all`."""
     quick, full = re.search(r"^        shard: \$\{\{ fromJSON\(github\.base_ref == 'dom/native-jpeg' && '(.+?)' \|\| '(.+?)'\) \}\}$",
                             text, re.MULTILINE).groups()
-    shards = json.loads(re.search(r"SHARD_PATHS: >-\s+\$\{\{ fromJSON\('(.+?)'\)\[matrix\.shard\] \}\}", text, re.DOTALL).group(1))
+    found = re.search(r"SHARD_PATHS: >-\s+\$\{\{ fromJSON\('(.+?)'\)\[" + re.escape(MACOS_SHARD) + r"\] \}\}", text, re.DOTALL)
+    assert found, "the paths of each shard, with `capture-macos` for the shard `capture` on macOS"
+    paths = json.loads(found.group(1))
     assert json.loads(quick) == ["all"]
-    assert json.loads(full) == list(shards)
+    assert text.count(MACOS_EXCLUDE) == text.count("exclude:") == 1
+    jobs = {"macos-15": [name for name in json.loads(full) if name != "capture-linux"], "the other systems": json.loads(full)}
+    assert {"capture-macos", *json.loads(full)} == set(paths)
+    for system, names in jobs.items():
+        check_shards_of(text, {name: paths["capture-macos" if (system, name) == ("macos-15", "capture") else name] for name in names})
+
+
+def check_shards_of(text: str, shards: dict[str, str]) -> None:
+    """Each test file is in exactly one of `shards`, {name: its paths}."""
 
     def holds(path: str, file: str) -> bool:
         return file == path or file.startswith(path.rstrip("/") + "/")
@@ -237,7 +252,7 @@ def check_shards(text: str) -> None:
                 found.append(name)
         assert len(found) == 1, f"{file}: shards {found}"
         if file.startswith("skellycam/tests/take_recorder/"):  # the shard with the checkout of T-REC-37 and the D: temp folder
-            assert set(re.findall(r"matrix\.shard == '([^']+)'", text)) == set(found), file
+            assert set(re.findall(r"matrix\.shard == '([^']+)'", text.replace(MACOS_SHARD, ""))) == set(found), file
     assert text.count(f"pytest {WHOLE}") == 2, "only the two quick steps name the whole folder"
     assert list(shards.values())[-1].split()[0] == WHOLE, "the last shard takes each file that no other shard names"
 
@@ -326,11 +341,16 @@ BROKEN = [
     (check_quick_tier, "not sample_data and not capture_timing and not camera_hardware", "not sample_data and not capture_timing"),
     (check_quick_tier, f"pytest {SHARD} -m \"not pace and not capture_local", f"pytest {SHARD} -n 4 --dist loadgroup -m \"not pace and not capture_local"),
     (check_quick_tier, f"pytest {SHARD} -m \"not pace and not capture_local", "pytest skellycam/tests/ -m \"not pace and not capture_local"),
-    (check_shards, "skellycam/tests/capture skellycam/tests/preview", "skellycam/tests/capture"),
+    (check_shards, "skellycam/tests/capture skellycam/tests/preview --ignore", "skellycam/tests/capture --ignore"),
+    (check_shards, 'skellycam/tests/capture skellycam/tests/preview"', 'skellycam/tests/capture"'),
+    (check_shards, " --ignore=skellycam/tests/capture/test_v4l2_fast.py", ""),
+    (check_shards, '"skellycam/tests/capture/test_v4l2_fast.py ', '"'),
+    (check_shards, MACOS_EXCLUDE, ""),
+    (check_shards, " && 'capture-macos' ||", " && 'capture' ||"),
     (check_shards, " --ignore=skellycam/tests/preview", ""),
     (check_shards, "&& matrix.shard == 'rest'\n", "&& matrix.shard == 'capture'\n"),
     (check_shards, f'pytest {SHARD} -m "pace', 'pytest skellycam/tests/ -m "pace'),
-    (check_shards, '"certify", "capture", "rest"]', '"certify", "rest"]'),
+    (check_shards, '"certify", "capture", "capture-linux", "rest"]', '"certify", "capture", "rest"]'),
     (check_quick_tier, f"if: ${{{{ !cancelled() && {QUICK_IF} }}}}", f"if: {QUICK_IF}"),
     (check_quick_tier, f"if: {FULL_IF}", f"if: {QUICK_IF}"),
     (check_quick_tier, f"if: {QUICK_IF}", "if: always()"),
