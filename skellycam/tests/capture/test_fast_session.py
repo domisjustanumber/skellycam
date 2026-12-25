@@ -31,7 +31,7 @@ from skellycam.tests.capture.run_platform import Refused
 from skellycam.tests.capture.test_restore_store import AUTO_BEFORE, end_server, exposure, file_of, open_all, server, stall_all
 from skellycam.tests.capture.test_run_platform import ON_LINUX
 from skellycam.tests.capture.test_run_windows import CAMERAS, FakeWindows, on_windows  # noqa: F401 - a fixture
-from skellycam.tests.capture.test_v4l2_fast import FastHub
+from skellycam.tests.capture.test_v4l2_fast import FastHub, trial, write
 
 # a step process: it writes the lines of a step, and it can wait for the file STOP, or for ever
 STEP = """
@@ -171,6 +171,7 @@ def test_t_unx_245_a_step_that_crashes_leaves_no_process(monkeypatch, session, t
         text = made.said[-1]  # on Windows it names more processes: the launcher and the real Python
         assert "T1 ended, but process" in text and f"process {child}" in text and "still run" not in text, made.said
         assert other.poll() is None and made.not_done == ["T1"]
+        assert fast_session.of_this_session()[0] == []
     finally:
         other.kill()
         other.wait(30)
@@ -179,10 +180,21 @@ def test_t_unx_245_a_step_that_crashes_leaves_no_process(monkeypatch, session, t
 def test_t_unx_245_a_process_that_ends_by_itself_after_its_step(monkeypatch, session, tmp_path):
     """For example a camera process that closes its camera because its app is gone: it is not ended by force."""
     looks = []
-    monkeypatch.setattr(fast_session, "of_this_session", lambda: looks.append(1) or ([psutil.Process()] if len(looks) < 3 else []))
+    monkeypatch.setattr(fast_session, "of_this_session", lambda: looks.append(1) or (([psutil.Process()] if len(looks) < 3 else []), 2))
     monkeypatch.setattr(psutil.Process, "kill", lambda process: pytest.fail("ended by force"))
     made = session()
     assert made.run(["T1"]) and len(looks) == 3, made.said
+    assert "the system does not show 2 Python processes, so a process of T1 can still run among them" in made.said, made.said
+
+
+def test_t_unx_245_a_process_that_the_system_does_not_show(monkeypatch):
+    def denied():
+        raise psutil.AccessDenied(1)
+    now = psutil.Process().create_time() + 1
+    names = [("python.exe", denied, now), ("Python 3.13", denied, now), ("explorer.exe", denied, now), ("python3", dict, now), ("python3", denied, 0.0)]
+    monkeypatch.setattr(psutil, "process_iter", lambda: [
+        SimpleNamespace(pid=-1, name=lambda name=name: name, environ=environ, create_time=lambda at=at: at) for name, environ, at in names])
+    assert fast_session.of_this_session() == ([], 2), "only the Python processes that started after this session count"
 
 
 def test_t_unx_245_the_output_of_a_process_that_stays(monkeypatch, session, tmp_path):
@@ -571,6 +583,19 @@ def test_t_unx_248_a_folder_of_another_run_is_refused(tmp_path):
     assert "- the session: win32, laptop, commit abcdef0123" in fast_run.markdown(folder / "results.jsonl")
 
 
+@pytest.mark.parametrize("free_gb, texts", [
+    (300.0, ["F1: 30 min", "F2: 30 min", "F5: 30 min"]), (60.0, ["F1: 25 min", "F2: 2 x 8 min", "F5: 2 x 12 min"]),
+    (45.0, ["F1: 2 x 14 min", "F2: it does not start: too little free space", "F5: it does not start"])])
+def test_t_unx_253_the_length_of_each_long_run(monkeypatch, tmp_path, free_gb, texts):
+    monkeypatch.setattr(fast_run, "free_of", lambda folder: int(free_gb * 1e9))
+    assert fast_session.lengths(tmp_path) == [], "no trial ran yet"
+    write(tmp_path / "results.jsonl", trial("T1", mb_s=20.0), trial("T2", mb_s=60.0), trial("T5A", mb_s=35.0))
+    assert [text[:2] for text in fast_session.lengths(tmp_path)] == ["F1", "F2"], "F5 needs the trials of both apps"
+    write(tmp_path / "results-b.jsonl", trial("T5B", mb_s=8.0))
+    found = fast_session.lengths(tmp_path)
+    assert len(found) == 3 and all(text in one for text, one in zip(texts, found)), found
+
+
 @ON_LINUX
 def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp_path, capsys):
     ran, asked, after, known = [], [], [600], [True]
@@ -589,8 +614,13 @@ def test_t_unx_253_a_session_with_a_dark_screen(monkeypatch, calm, handlers, tmp
     assert [entries_of(folder / "results.jsonl")[0]["mode"] for folder in (lit, dark)] == ["usual", "dark"]
     assert ", dark, the screen may go off" in fast_run.markdown(dark / "results.jsonl")
     assert main([str(lit), "--dark", "--commit", "abcdef0"]) == 2 and "the mode usual, not dark" in capsys.readouterr().out
-    after[0] = None
+    after[0] = 1200
+    assert main([str(dark), "p0", "--dark"]) == 2 and "off only after 20 min" in capsys.readouterr().out
+    after[0] = None  # Linux reads no setting. On Windows, it is a reason
     assert main([str(dark), "p0", "--dark"]) == 0 and "at a time that is not known" in capsys.readouterr().out
+    monkeypatch.setattr(run_linux, "TELLS_SCREEN_TIME", True)
+    assert main([str(dark), "p0", "--dark"]) == 2 and "does not tell when it turns the screen off" in capsys.readouterr().out
+    monkeypatch.setattr(run_linux, "TELLS_SCREEN_TIME", False)
     after[0] = 0
     assert main([str(dark), "p0", "--dark"]) == 2 and "never turns the screen off" in capsys.readouterr().out
     assert main([str(lit), "p0"]) == 0, "the setting has no effect on the usual session"

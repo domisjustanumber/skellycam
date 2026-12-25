@@ -212,6 +212,9 @@ def screen_on(root: str | Path = "/") -> bool | None:
     return "On" in states if states else None
 
 
+TELLS_SCREEN_TIME = False  # each desktop has its own setting
+
+
 def screen_off_after() -> int | None:
     """Each desktop has its own setting for it, and this suite reads none of them."""
     return None

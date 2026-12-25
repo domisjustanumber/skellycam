@@ -288,7 +288,8 @@ def on_ac_power() -> bool | None:
 
 @contextlib.contextmanager
 def stay_awake(screen_on: bool = True):
-    """The product keeps the screen on in a recording too. With `screen_on` False, only the system stays awake, and the screen goes off by the
+    """The desktop app of the product (Electron) also keeps the screen on in a recording. The Python part, which this suite runs, does not.
+    With `screen_on` False, only the system stays awake, and the screen goes off by the
     setting of the user. The state belongs to the thread that calls. It does not stop a person who closes the lid.
     https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate"""
     continuous, system, display = 0x80000000, 0x1, 0x2
@@ -403,6 +404,9 @@ def _guid(text: str) -> _Guid:
     return _Guid((ctypes.c_ubyte * 16)(*uuid.UUID(text).bytes_le))
 
 
+TELLS_SCREEN_TIME = True
+
+
 def screen_off_after() -> int | None:
     """It reads the setting of the active power plan and changes nothing. A program can keep the screen on longer.
     https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powergetactivescheme
@@ -438,7 +442,8 @@ class SystemLook:
 
 class ClockData(ClockRows):
     """One row for each image that Media Foundation gives: its number, its arrival and the time of the sample as the source gives it, also
-    when the product does not use that time. The number counts the images that came, so a lost image makes no gap in it. The bit `FLAGGED`
+    when the product does not use that time. The number counts the images that came, so a lost image makes no gap in it: `late_images.py`
+    corrects it. The bit `FLAGGED`
     is the check of the JPEG marks, which the product makes for each image anyway. The file `.json` also has the number of images that came
     after a gap, as Media Foundation tells it (`MFSampleExtension_Discontinuity`).
 

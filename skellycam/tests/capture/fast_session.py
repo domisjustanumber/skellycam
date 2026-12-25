@@ -8,7 +8,8 @@ Each start does this:
 
 1. It checks that the worktree is clean and at the commit `--commit`, and that no other session and no step of a dead session runs on this
    computer. It also checks that `<folder>` has no results of another system, machine, commit or camera profile.
-2. P0: it lists the cameras with their places and speeds, the disk, the power and the heat stop. P0 opens no camera.
+2. P0: it lists the cameras with their places and speeds, the disk, the power, the heat stop, and the length of each long run whose trial is
+   in the folder. P0 opens no camera.
 3. It sets the controls back that a dead run left changed (`restore_run.py`), and a line in the log tells it. No step runs before that.
 4. It runs each step that is not finished in `<folder>`. So a second start goes on after the last finished step. For a new run of a
    finished step, use a new folder. The computer does not sleep in this time.
@@ -20,8 +21,9 @@ Each start does this:
 
 **`--dark`** is for a run with the screen off: images came late on this laptop under Linux while its screen was off. The suite then keeps the
 computer awake and does not keep the screen on. It changes no setting: the screen goes off by the setting of the user, after some minutes with no
-mouse and no keyboard. With no step, the steps are `DARK_STEPS`. The session does not start when that setting is "never", or when the system does
-not tell if the screen is on. It needs a folder of its own. The results tell for each recording if the screen was on. With no `--dark`, Windows
+mouse and no keyboard. With no step, the steps are `DARK_STEPS`. The session does not start when that setting is "never" or over 15 minutes, when
+Windows does not tell the setting, or when the system does not tell if the screen is on. It needs a folder of its own. The results tell for each
+recording if the screen was on. With no `--dark`, Windows
 keeps the screen on. The Linux part has never promised that.
 
 The laptop of the user under Linux needs no such file. A camera of `EXCLUDED`, for example the Razer Kiyo Pro, is never in a profile.
@@ -79,6 +81,7 @@ RUN_KEYS = ("system", "machine", "commit", "profile", "mode")
 DARK_STEPS = ("T2", "T5", "T4", "F2", "F5", "F4")  # the trials first: the screen can go off in them
 LIMIT_S = {"T": 900.0, "F": 4500.0, "r": 300.0, "C": 10800.0}  # r: the restore. C4 and C5: 8 parts of 12 minutes, and the checks of 4 recordings
 END_S, COOL_S = 240.0, 60.0  # F5A waits for the other app at its end; the processor cools down between two steps
+DARK_AFTER_S = 900  # the screen must be off before the first long run of a dark session
 ALONE_S = 30.0  # the time that a process gets to close its camera and end after its step ended
 LAST_LINE = {"T": "trial", "F": "long run", "C": "cause run"}  # the line of a step that did its work
 
@@ -167,6 +170,20 @@ def plug_text(system) -> list[str]:
     return lines or ["  no camera"]
 
 
+def lengths(folder: Path) -> list[str]:
+    """How long each long run with a good trial in `folder` is with the free space of now."""
+    from skellycam.tests.capture import fast_run
+
+    results, out = folder / "results.jsonl", []
+    for step in dict.fromkeys(name[:2] for name in fast_run.STEPS if name[0] == "F"):
+        trials = [fast_run.trial_of(file_of(results, part), part) for part in parts_of(step)]
+        if None in trials:
+            continue
+        parts, seconds = fast_run.parts_and_seconds(sum(trial["mb_s"] for trial in trials), fast_run.free_of(folder) / fast_run.GB)
+        out.append(f"{step}: " + (f"{'2 x ' if parts == 2 else ''}{seconds / 60:.0f} min" if parts else "it does not start: too little free space"))
+    return out
+
+
 def p0(system, folder: Path, places, dark: bool = False) -> list[str]:
     """Print what is there. Gives why no step can start. `places`: of the profile, or None."""
     from skellycam.core.certify.disk import disk_kind
@@ -185,11 +202,17 @@ def p0(system, folder: Path, places, dark: bool = False) -> list[str]:
     if part.NOT_MEASURED:
         print(f"This system does not measure: {', '.join(part.NOT_MEASURED.values())}. It also does not tell which program uses a "
               "camera: close each other program that can use one.")
+    if long := lengths(folder):
+        print("\n".join(["The long runs with the free space of now:", *(f"  {text}" for text in long)]))
     if power is False:
         wrong.append("the computer runs on its battery")
     if dark:
         after = part.screen_off_after()
         print(f"The screen may go off: {'at a time that is not known' if after is None else f'after {after / 60:g} min with no input'}")
+        if after is None and part.TELLS_SCREEN_TIME:
+            wrong.append("the system does not tell when it turns the screen off")
+        if after is not None and after > DARK_AFTER_S:
+            wrong.append(f"the screen goes off only after {after / 60:g} min with no input: ask the user to set {DARK_AFTER_S / 60:g} min or less")
         if after == 0:
             wrong.append("the setting of this computer never turns the screen off. The suite does not change it: ask the user")
         if part.screen_on() is None:
@@ -301,31 +324,37 @@ def end_by_force(children: dict, limit_s: float = 30.0) -> tuple[list[str], list
     return parts, [f"process {process.pid}" for process in found if not gone(process)]
 
 
-def of_this_session() -> list[psutil.Process]:
-    """Each process of the steps of this session, also after its step crashed: the environment that `start` gives goes on to each process
+def of_this_session() -> tuple[list[psutil.Process], int]:
+    """(the processes, how many Python processes started after this session and the system does not show their environment).
+    Each process of the steps of this session, also after its step crashed: the environment that `start` gives goes on to each process
     that a step starts, and holds the number of this session. The environment of a process of another user can be closed to us: it is not ours
     (https://psutil.readthedocs.io/en/latest/#psutil.Process.environ). No other program has this mark."""
-    found = []
+    found, hidden = [], 0
     for process in psutil.process_iter():
-        with contextlib.suppress(psutil.Error, OSError):
-            if process.pid != os.getpid() and process.environ().get(SESSION) == str(os.getpid()) and not gone(process):
-                found.append(process)
-    return found
+        with contextlib.suppress(psutil.NoSuchProcess):
+            try:
+                if process.pid != os.getpid() and process.environ().get(SESSION) == str(os.getpid()) and not gone(process):
+                    found.append(process)
+            except (psutil.AccessDenied, OSError):
+                with contextlib.suppress(psutil.Error, OSError):
+                    hidden += "python" in process.name().lower() and process.create_time() >= psutil.Process().create_time()
+    return found, hidden
 
 
-def end_what_is_alone(wait_s: float, limit_s: float = 30.0) -> tuple[list[str], list[str]]:
+def end_what_is_alone(wait_s: float, limit_s: float = 30.0) -> tuple[list[str], list[str], int]:
     """After the step processes ended: wait for the processes that they started, then end them by force. Gives (those that it had to end,
-    those that still run)."""
+    those that still run, how many Python processes the system does not show)."""
     end = time.monotonic() + wait_s
-    while (found := of_this_session()) and time.monotonic() < end:
+    while (seen := of_this_session())[0] and time.monotonic() < end:
         time.sleep(0.1)
+    found, hidden = seen
     for process in found:
         with contextlib.suppress(psutil.Error):
             process.kill()
     end = time.monotonic() + limit_s
     while any(not gone(process) for process in found) and time.monotonic() < end:
         time.sleep(0.02)
-    return [f"process {process.pid}" for process in found], [f"process {process.pid}" for process in found if not gone(process)]
+    return [f"process {process.pid}" for process in found], [f"process {process.pid}" for process in found if not gone(process)], hidden
 
 
 class Session:
@@ -423,7 +452,9 @@ class Session:
                 while any(child.poll() is None for child in children.values()) and time.monotonic() < end:
                     time.sleep(self.tick_s)
             forced, left = end_by_force(children)
-            alone, stay = end_what_is_alone(ALONE_S)
+            alone, stay, hidden = end_what_is_alone(ALONE_S)
+            if hidden:
+                self.say(f"the system does not show {hidden} Python processes, so a process of {step} can still run among them")
             left = sorted({*left, *stay})
             for name in left:
                 self.say(f"{name} of {step} still runs")

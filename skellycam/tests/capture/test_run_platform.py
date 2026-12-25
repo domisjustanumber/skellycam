@@ -14,10 +14,11 @@ import sys
 from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy
 import pytest
 
 from skellycam.core.camera_group.camera_group import CameraGroup
-from skellycam.tests.capture import fast_run, run_linux, run_platform, run_windows
+from skellycam.tests.capture import fast_run, late_images, run_linux, run_platform, run_windows
 from skellycam.tests.capture.camera_guard import KIYO_PRO
 from skellycam.tests.capture.fake_source import synthetic_jpeg
 from skellycam.tests.capture.hub_corrupt_run import paths_of_step
@@ -31,7 +32,7 @@ from skellycam.tests.take_recorder import sidecar_check
 
 ON_LINUX = pytest.mark.skipif(sys.platform != "linux", reason="it reads a fake sysfs, or it runs the Linux part")
 SHARED = ("run_platform", "machine_profile", "hub_run", "hub_corrupt_run", "night_run", "fast_run", "corrupt_cause_run", "restore_run",
-          "disk_writer")
+          "disk_writer", "late_images")
 V4L2_ONLY = ("fcntl", "skellycam.tests.capture.run_linux", "skellycam.tests.capture.camera_guard", *(
     f"skellycam.core.camera.capture.v4l2.{name}" for name in ("abi", "clock", "detect", "device", "meta", "source", "stamps")))
 UNKNOWN = {key: f"the value {key}" for key in CAN_BE_MISSING}
@@ -207,6 +208,48 @@ def test_t_unx_229_the_warnings_of_the_decoder(tmp_path):
     assert set(found) == {1} and found[1], found
 
 
+# ----- T-UNX-254: the images that came late -----
+
+def clock_of(count=7200, late=(), lost=(), seen=False, jitter_ms=0.2, stamps=True, extra_ms=0.0, extra_from=0):
+    """Rows of the clock data of a camera at 120 fps. `late`: {image: ms}. `seen`: the number shows a lost image, as on Linux."""
+    noise, late, rows = random.Random(3), dict(late), []
+    for number in range(count):
+        if number in lost:
+            continue
+        at = round((number * 1000 / 119.97 + noise.uniform(0, jitter_ms) + late.get(number, 0) + (extra_ms if number >= extra_from else 0)) * 1e6)
+        rows.append((number if seen else len(rows), at + 5_000_000, at if stamps else -1, -1, -1, -1, 0))
+    return rows
+
+
+@pytest.mark.parametrize("lost", [(), (3000,), (3000, 3001, 3002, 3003, 3004), (900, 905, 4000), tuple(range(500, 6500, 97))])
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.parametrize("jitter_ms", [0.2, 3.0])
+def test_t_unx_254_a_lost_image_makes_no_late_image(lost, seen, jitter_ms):
+    late = {2000: 13.0, 2001: 9.0, 5000: 7.0}
+    rows = clock_of(late=late, lost=lost, seen=seen, jitter_ms=jitter_ms)
+    numbers, stamps = (numpy.array([row[index] for row in rows]) for index in (0, 2))
+    assert late_images.true_numbers(numbers, stamps).tolist() == [number for number in range(7200) if number not in lost]
+    found = late_images.late_of(rows)
+    assert {name: len(times) for name, times in found.items()} == dict(stamp=3, arrival=3), "only the images that came late"
+    if lost and not seen:
+        assert (late_images.lateness_ms(numbers, stamps) > late_images.LATE_MS).sum() > 9, "without the true numbers, good images look late"
+
+
+def test_t_unx_254_what_is_not_certain_is_left_out():
+    assert late_images.late_of(clock_of(extra_ms=4.0, extra_from=3000)) is None, "half a period is no lost image"
+    assert late_images.late_of(clock_of(count=40)) is None and late_images.late_of([]) is None and late_images.late_of(clock_of(extra_ms=-8.34, extra_from=3000)) is None
+    found = late_images.late_of(clock_of(late={2000: 9.0}, lost=(4000,), stamps=False))
+    assert found["stamp"] is None and len(found["arrival"]) == 1, "with no stamps the arrivals tell it"
+
+
+def test_t_unx_254_the_time_on_and_off():
+    assert late_images.moments(dict(a=[10**9], b=[10**9 + 10**7], c=[10**9 + 3 * 10**7, 5 * 10**9])) == [10**9]
+    assert late_images.moments(dict(a=[10**9], b=[10**9 + 10**7])) == [], "two cameras are no moment"
+    parts = late_images.parts_of
+    assert parts(fast_run.screen_facts([[0.3, True], [100.0, False]]), 160.0) == [("on", 0.0, 100.0), ("off", 100.0, 160.0)]
+    assert parts(fast_run.screen_facts([[0.3, False], [9.0, None]]), 60.0) == [("not known", 0.0, 60.0)]
+
+
 # ----- T-UNX-253: the state of the screen -----
 
 @pytest.mark.parametrize("seen, state, text", [
@@ -262,6 +305,9 @@ def test_t_unx_253_the_screen_goes_off_in_a_recording(monkeypatch, tmp_path):
     assert problems == [] and fast["screen"]["state"] == "changed", fast["screen"]
     (first, on), (then, off) = fast["screen"]["seen"]
     assert (on, off) == (True, False) and first < 1 and first < then < 4, fast["screen"]
+    text = late_images.table(tmp_path / "r.jsonl")
+    assert re.findall(r"^\| (\S+) \| (\w+) \|", text, re.MULTILINE)[1:] == [(fast["folder"], "on"), (fast["folder"], "off")], text
+    assert "is not certain: " in text, text
     log = paths_of_step(tmp_path / "r.jsonl", "T1")[0].read_text()
     assert "GB free, screen on; " in log and "GB free, screen off; " in log, log
 
@@ -317,6 +363,7 @@ def test_t_unx_229_a_trial_on_a_system_that_measures_less(monkeypatch, tmp_path)
     text = fast_run.markdown(good)
     assert "- T1, screen on: NO FAULT FOUND (not measured: the value sequence_lost, " in text and ", by the time gaps |" in text, text
     text = fast_run.compare(tmp_path / "r.jsonl", good, "T1")
+    assert text.count("| time between two arrivals, ms: middle, 99 % and most |") == text.count("| arrivals after more than 1.5 periods |") == 4, text
     assert text.count("| rows |") == 4 and "| verdict |" in text and "NO FAULT FOUND" in text, text
     assert text.count("| corrupt, by the error flag of the driver |") == 4 and "not comparable" not in text, text
     lines[lines.index(next(line for line in lines if line["kind"] == "fast take"))]["measures"] = run_windows.MEASURES

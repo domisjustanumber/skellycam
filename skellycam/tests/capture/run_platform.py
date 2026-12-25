@@ -36,7 +36,7 @@ function of a shared file that only a Linux run calls, for example the hub test,
 | `guarded_app(monkeypatch, system, allowed)` | the app of the product with the real cameras. It opens only the cameras of `allowed`, {port: USB id} |
 | `stay_awake(screen_on)` | nothing (`with stay_awake(True):`). The computer does not sleep in it. True: Windows keeps the screen on too. False: nothing of the suite keeps it on |
 | `screen_on()` | if the screen is on, or None when the system does not tell it. A dimmed screen is on |
-| `screen_off_after()` | the seconds with no input after which the system turns the screen off on mains power, by the setting of the user. 0: never. None: not known |
+| `screen_off_after()` | the seconds with no input after which the system turns the screen off on mains power, by the setting of the user. 0: never. None: not known. `TELLS_SCREEN_TIME`: if the part reads this setting |
 
 `NOT_MEASURED` of each module names what this system cannot measure: a key of `CAN_BE_MISSING`, and a text for the summary. Such a value is
 null in the results and is never a fault. A null value with a key that is not in it stays a fault. `MEASURES` tells how each system

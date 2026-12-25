@@ -208,6 +208,12 @@ def length_of(mb_s: float, free_gb: float) -> float:
     return min(LONG_S, max(0.0, (free_gb - KEEP_GB) * GB / (mb_s * MARGIN * MB)))
 
 
+def parts_and_seconds(mb_s: float, free_gb: float) -> tuple[int, float]:
+    """(how many recordings, the length of each one) of a step F. 0: it does not start."""
+    seconds = float(round(length_of(mb_s, free_gb)))
+    return 1 if seconds >= LEAST_S else 2 if seconds * 2 >= LEAST_S else 0, seconds
+
+
 def free_of(folder: Path) -> int:
     return shutil.disk_usage(folder).free
 
@@ -269,10 +275,11 @@ def check_step(system, results: Path, step: str, proc: str = "/proc", free=free_
             raise Refused(f"step {step} needs a good trial of the other app, in {peer.name}")
         mb_s = trial["mb_s"] + (beside["mb_s"] if beside else 0)
         labels = [label for label in labels if label in trial["cameras"]]
-        facts |= dict(seconds=float(round(length_of(mb_s, free_gb))), mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
+        parts, seconds = parts_and_seconds(mb_s, free_gb)
+        facts |= dict(seconds=seconds, mb_s=mb_s, disk_mb_s=trial["disk_mb_s"])
         if step[0] == "C":
             facts |= dict(seconds=min(PART_S, facts["seconds"]), parts=PARTS)
-        elif facts["seconds"] < LEAST_S:
+        elif parts != 1:
             facts["parts"] = 2
         if facts["seconds"] * 2 < LEAST_S:
             raise Refused(f"step {step} writes {mb_s:.0f} MB/s, and {free_gb:.0f} GB are free: with {KEEP_GB:g} GB kept, that is only "
@@ -1282,6 +1289,10 @@ def verdict_text(entry: dict) -> str:
     return "".join([text, *(f", without {label} ({why})" for label, why in entry.get("without", {}).items())])
 
 
+def arrivals(fast: dict, label: str, *names) -> str:
+    return ", ".join(str((fast["intervals"][label]["arrival"] or {}).get(name)) for name in names)
+
+
 def compare(results: Path, other: Path, step: str) -> str:
     """The last recording of `step` in two results files, side by side, for example of one machine under Linux and under Windows. A value that
     each system measures in its own way has its kind in the row, and two kinds are not comparable (`MEASURES`)."""
@@ -1318,6 +1329,8 @@ def compare(results: Path, other: Path, step: str) -> str:
         "no time": lambda fast, cameras, label: fast["intervals"][label]["no_time"],
         "rate": lambda fast, cameras, label: fast["losses"][label]["rate"],
         "longest time between two images, [s, ms]": lambda fast, cameras, label: fast["losses"][label].get("stalls", {}).get("longest"),
+        "time between two arrivals, ms: middle, 99 % and most": lambda fast, cameras, label: arrivals(fast, label, "median_ms", "p99_ms", "most_ms"),
+        "arrivals after more than 1.5 periods": lambda fast, cameras, label: arrivals(fast, label, "long"),
         "KB of an image": lambda fast, cameras, label: fast["image_kb"].get(label)}
     kinds = {"lost by the driver": "lost", "corrupt": "corrupt", "rate": "rate", "longest time between two images, [s, ms]": "still"}
     for label in dict.fromkeys(label for fast, _, _ in sides for label in fast["cameras"]):

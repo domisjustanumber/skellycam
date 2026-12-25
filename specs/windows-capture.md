@@ -3774,7 +3774,7 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
       with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` and without `ES_DISPLAY_REQUIRED`. On Linux it holds only the lock `sleep` of
       `systemd-inhibit`.
     - The suite changes no power plan and no time of the screen. The screen goes off by the setting of the user. P0 reads
-      this setting on Windows. The session does not start when the setting is "never".
+      this setting on Windows. The session does not start when the setting is "never", not known, or over 15 minutes.
     - With no step, the steps are T2, T5, T4, F2, F5 and F4. The session needs a folder of its own.
     - Each recording of each session has the state of the screen: on, off, changed with its times, or not known. On Windows
       the state is the notification
@@ -3783,9 +3783,13 @@ for the same tests in Windows on the same laptop, and then on a Windows desktop
     - A state that the system did not tell in the whole recording is "not known", and never "off". `--dark` does not start
       when the system tells no state.
     - The summary has one table for each state. A long run with two recordings names the state of each one.
-    - The verdict does not count images that are only some ms late. `decisions/scripts/long_runs_and_the_screen.py` counts
-      them from the folder `kept`, as for the Linux result
-      ([ADR-Y9XC](../decisions/entries/Y9XC-the-long-fast-runs.md)). [NV] Its limit of 3 ms fits the times of Windows.
+    - The verdict does not count images that are only some ms late. `late_images.py` counts them, apart for each state of the
+      screen. It is the measure of the Linux result ([ADR-Y9XC](../decisions/entries/Y9XC-the-long-fast-runs.md)), with one
+      change. Windows gives no number to a lost image, so the tool first corrects the numbers of the images. When this is not
+      certain, it leaves the camera out and names it.
+    - It counts by the stamp and by the arrival. [NV] If the stamp of Windows shows an image that came late. A stamp of the
+      clock of the camera does not show it. So a dark night with no late image by the stamp proves nothing alone. Compare
+      also the times between two arrivals of both nights (`compare`).
 
 The first steps on a Windows computer, before the first long run. `fast_session.py` runs P0 and the trials:
 
@@ -3809,7 +3813,7 @@ The first steps on a Windows computer, before the first long run. `fast_session.
 9. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
    `decode_warnings`. A good trial with a value other than 0 in one of the last two shows an error of the estimate.
 
-The tests are T-UNX-226 to T-UNX-229, T-UNX-242 to T-UNX-249 and T-UNX-253 of [`unix-capture.md`](unix-capture.md) 6.3.
+The tests are T-UNX-226 to T-UNX-229, T-UNX-242 to T-UNX-249, T-UNX-253 and T-UNX-254 of [`unix-capture.md`](unix-capture.md) 6.3.
 
 Not verified:
 
