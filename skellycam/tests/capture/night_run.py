@@ -32,14 +32,11 @@ from itertools import permutations
 from pathlib import Path
 
 from skellycam.core.camera.capture.failure_codes import CUT_CODES, WEDGE_CODES
-from skellycam.core.camera.capture.v4l2 import detect
-from skellycam.core.camera.capture.v4l2.clock import _signed
-from skellycam.tests.capture.camera_guard import EXCLUDED, MODELS, Refused, held_by_name, port_and_id
 from skellycam.tests.capture.hub_corrupt_run import (
     MAIN, CorruptRun, lines_of, merged, name_of, paths_of_step, recorded_source)
 from skellycam.tests.capture.hub_run import (
-    RATE, EndedByPerson, HubCamera, HubSet, Stopped, _alt_paths, _hubs_of, _reserved_mbit_s, refuse_after_a_stop,
-    refuse_when_in_use, run_part)
+    RATE, EndedByPerson, HubCamera, HubSet, Stopped, _hubs_of, refuse_after_a_stop, run_part)
+from skellycam.tests.capture.run_platform import EXCLUDED, MODELS, Refused, here
 from skellycam.tests.take_recorder import sidecar_check
 
 TEST = "T-UNX-170"
@@ -52,7 +49,6 @@ WINDOW_NS = 200_000_000  # recorder.md 7.8: a `sample_ns` is at most this long b
 TIME_LIMIT_MS = 2.0  # of a camera time near a corrupt image
 MEMORY_LIMIT_MB = 100.0
 HOT_C, HOT_S = 97.0, 20.0
-NEAR_A_TRIP_C = 5.0  # another thermal zone this near its critical trip is hot too: there the computer turns itself off
 ARMS = {"alone": 0, "small reads": 4096, "large reads": 65536}  # bytes of one read of the stick each `READ_EACH_S`
 READ_EACH_S = 0.002
 
@@ -109,13 +105,16 @@ def out_of_the_night(results: Path) -> dict:
 def set_of_night(system, step: str, held_names=(), out=None) -> tuple[HubSet, dict]:
     """(the cameras that the step opens, {port: why a camera stays closed}). `out`: of `out_of_the_night`. Raises `Refused`.
     It opens no node."""
-    wanted, found, left, cameras = STEPS[step].cameras, [], {}, detect.scan(system, probe=False).cameras
+    from skellycam.tests.capture.camera_guard import held_by_name
+    from skellycam.tests.capture.run_linux import alt_paths, port_and_id, reserved_mbit_s, scan, speed_of
+
+    wanted, found, left, cameras = STEPS[step].cameras, [], {}, scan(system)
     held = held_by_name(cameras, held_names)
     for camera in cameras:
         port, usb_id = port_and_id(camera)
         if not port:
             continue
-        model, paths = KNOWN.get(usb_id), _alt_paths(system, camera)
+        model, paths = KNOWN.get(usb_id), alt_paths(system, camera)
         name = name_of(camera)
         label = model
         if model == "AR0234":  # two cameras of one model with one serial text: only the name tells them apart
@@ -135,16 +134,16 @@ def set_of_night(system, step: str, held_names=(), out=None) -> tuple[HubSet, di
         seen[label] += 1
         name = label if twice[label] == 1 else f"{label}-{seen[label]}"
         ours.append(HubCamera(label=name, camera_id=camera.camera_id, usb_id=usb_id, port=port,
-                              usb3=float(system.read_text(f"{camera.usb_dir}/speed") or 0) >= 5000, path=camera.path,
+                              usb3=speed_of(system, camera) >= 5000, path=camera.path,
                               meta_path=camera.meta_path, alt_path=path,
-                              reserved=_reserved_mbit_s(system, camera.usb_dir, path, f"{name} at {port}")))
+                              reserved=reserved_mbit_s(system, camera.usb_dir, path, f"{name} at {port}")))
     labels = {camera.label: camera for camera in ours}
     missing = [] if wanted == "all" else [label for label in wanted.split() if label not in labels]
     if missing or not ours:
         raise Refused(f"step {step} needs {', '.join(missing) or 'a camera'}. The cameras that stay closed: {left}")
     if MAIN in labels and step in ("N2", "N5") and not (labels[MAIN].usb3 and _hubs_of(labels[MAIN].port)):
         raise Refused(f"step {step} needs {MAIN} at USB 3 speed behind a hub, and it is at {labels[MAIN].port}")
-    others = {port_and_id(camera)[0]: _alt_paths(system, camera) for camera in cameras if port_and_id(camera)[0] in left}
+    others = {port_and_id(camera)[0]: alt_paths(system, camera) for camera in cameras if port_and_id(camera)[0] in left}
     main = labels.get(MAIN)
     return HubSet(_hubs_of(main.port)[0] if main and _hubs_of(main.port) else "none", ours, others), left
 
@@ -175,44 +174,22 @@ def check_step(system, results: Path, step: str, held_names=(), proc: str = "/pr
         raise Refused(f"{step!r} is no step; the steps are {', '.join(STEPS)}")
     refuse_after_a_stop(results, TEST)
     found, left = set_of_night(system, step, held_names, out_of_the_night(results))
-    refuse_when_in_use(system, found, proc)
-    if STEPS[step].load and package_temperature() is None:
+    here().refuse_when_in_use(system, found, proc)
+    if STEPS[step].load and here().package_temperature() is None:
         raise Refused(f"step {step} needs the temperature of the processor, and sysfs does not give it")
     return found, dict(closed_cameras=left, most_gb=refuse_with_no_room(results.parent, step, len(found.cameras), **options))
 
 
 # ----- the load and the heat -----
 
-def package_temperature(root: str = "/sys/class/thermal") -> float | None:
-    for zone in Path(root).glob("thermal_zone*"):
-        with suppress(OSError, ValueError):
-            if (zone / "type").read_text().strip() == "x86_pkg_temp":
-                return int((zone / "temp").read_text()) / 1000
-    return None
-
-
-def zones_near_a_trip(root: str = "/sys/class/thermal") -> list[str]:
-    """Each thermal zone, for example a sensor of the board, that is within `NEAR_A_TRIP_C` of its critical trip."""
-    found = []
-    for trip in sorted(Path(root).glob("thermal_zone*/trip_point_*_type")):
-        with suppress(OSError, ValueError):
-            if trip.read_text().strip() == "critical":
-                limit = int(trip.with_name(trip.name.replace("_type", "_temp")).read_text()) / 1000
-                now = int((trip.parent / "temp").read_text()) / 1000
-                if 0 < limit <= now + NEAR_A_TRIP_C:
-                    found.append(f"the zone {(trip.parent / 'type').read_text().strip()} at {now:g} C (critical at {limit:g} C)")
-    return found
-
-
 class Load:
     """One busy process for each processor, until `end`, until the parent ends, or until the package is at `hot_c` or another
     zone is near its critical trip for `hot_s`. A temperature of the package that cannot be read counts as hot."""
     BUSY = "import os, sys\nwhile os.getppid() == int(sys.argv[1]):\n    for _ in range(1_000_000): pass\n"
 
-    def __init__(self, files, temperature=package_temperature, count=None, hot_c=HOT_C, hot_s=HOT_S, period_s=1.0,
-                 zones=zones_near_a_trip):
-        self.files, self.temperature, self.count = files, temperature, count or os.cpu_count()
-        self.hot_c, self.hot_s, self.period_s, self.zones = hot_c, hot_s, period_s, zones
+    def __init__(self, files, temperature=None, count=None, hot_c=HOT_C, hot_s=HOT_S, period_s=1.0, zones=None):
+        self.files, self.temperature, self.count = files, temperature or here().package_temperature, count or os.cpu_count()
+        self.hot_c, self.hot_s, self.period_s, self.zones = hot_c, hot_s, period_s, zones or here().zones_near_a_trip
         self.processes, self.hottest, self.too_hot = [], None, None  # `too_hot`: what ended the load
         self._stop, self._thread = threading.Event(), None
 
@@ -444,6 +421,8 @@ def camera_time_errors(lines: list[dict], rows, start_ns: int) -> dict:
     """The camera times of the good images near a corrupt one, against a straight line of the time of the driver over the
     clock of the camera (its PTS). `lines`: of the buffers of one start; they hold the 3 images on each side of a corrupt
     one. The line comes from the driver times, so an error of the clock model is not in it."""
+    from skellycam.core.camera.capture.v4l2.clock import _signed
+
     good = [line for line in lines if line["part_of"] == "image" and not line["flag"] and line["start_mark"] and line["end_mark"]
             and line["pts"]]
     rates = [(b["driver_ns"] - a["driver_ns"]) / _signed(b["pts"][-1] - a["pts"][-1]) for a, b in zip(good, good[1:])
@@ -485,9 +464,11 @@ def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: s
     marks = Counter("camera" if row.time_kind == 32 else "driver" if row.time_kind == 64 else "none" if not row.time_kind else "both"
                     for row in rows)
     delays = sorted((row.arrival_ns - row.sample_ns) / 1e6 for row in rows if row.sample_ns is not None)
+    unknown = here().NOT_MEASURED
+    ts_kind = "driver" if "ts_kind" in unknown else data.get("ts_kind")  # the source of Media Foundation says it only in the rows
     wrong_flags = sum(row.flags != sidecar_check.expected_flags(
         before.source_frame_number if before else None, row.source_frame_number, row.missing,
-        None if row.sample_ns is None else data.get("ts_kind") if data.get("ts_kind") in sidecar_check.TIME_KINDS else None)
+        None if row.sample_ns is None else ts_kind if ts_kind in sidecar_check.TIME_KINDS else None)
         for before, row in zip([None, *rows], rows))
     with video.open("rb") as file:
         def block(row, size):
@@ -506,7 +487,7 @@ def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: s
         and end["missing"] == len(lost),
         "it is `recording` to the stop": states == {"recording"},
         f"rows for 90 % of the time at {rate:g} fps": len(rows) >= 0.9 * rate * seconds,
-        "a time in the flags of each row, of one kind": not wrong_flags and data.get("ts_kind") in (
+        "a time in the flags of each row, of one kind": not wrong_flags and ts_kind in (
             (kind,) if kind else tuple(sidecar_check.TIME_KINDS)),
         # near a corrupt image the source can give no time
         "a `sample_ns` in 9 of 10 rows (with corrupt images: in half)": len(delays) >= (0.5 if corrupt else 0.9) * len(rows),
@@ -514,11 +495,11 @@ def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: s
         "each lost row is a corrupt image and a black frame": len(lost) == len(corrupt) and not not_black,
         "a JPEG in each row": not no_jpeg,
         "the count of the stop answer is that of the rows": count == len(corrupt),
-        "the driver lost no buffer": (data.get("sequence_gaps"), data.get("sequence_lost")) == (0, 0),
+        "the driver lost no buffer": "sequence_lost" in unknown or (data.get("sequence_gaps"), data.get("sequence_lost")) == (0, 0),
         "each skipped image is a replaced one, with a warning": live.get("replaced_count") is not None
         and skipped <= live["replaced_count"] and bool(gap_warnings) == bool(skipped),
         "the controls are back": data.get("restore_ok") is True,
-        "no USB reservation after the close": data.get("usb_alt_left") == 0}
+        "no USB reservation after the close": "usb_alt" in unknown or data.get("usb_alt_left") == 0}
     if lines is not None:
         bad = {line["number"] for line in lines if line["part_of"] in ("image", "piece")
                and (line["flag"] or line["start_mark"] is False or line["end_mark"] is False)}
@@ -532,22 +513,6 @@ def check_camera(video: Path, timing: Path, *, data: dict, live: dict, states: s
             checks[f"each camera time near a corrupt image is right within {TIME_LIMIT_MS:g} ms"] = (
                 not facts["camera_time"]["wrong"] and abs(facts["camera_time"]["driver_minus_camera_ms"]) <= 1000 / RATE)  # it is constant: when the camera takes its PTS
     return facts, [what for what, good in checks.items() if not good]
-
-
-def memory_mb(names: dict, skip=()) -> dict:
-    """{the name of a process: its part of the memory in MB} of this process and its children. Shared memory counts in parts."""
-    import psutil
-
-    found = {}
-    for process in [psutil.Process(), *psutil.Process().children(recursive=True)]:
-        if process.pid in skip:
-            continue
-        with suppress(OSError, psutil.Error, StopIteration):
-            text = Path(f"/proc/{process.pid}/smaps_rollup").read_text()
-            kb = next(int(line.split()[1]) for line in text.splitlines() if line.startswith("Pss:"))
-            name = "main" if process.pid == os.getpid() else names.get(process.pid, "other")
-            found[name] = round(found.get(name, 0) + kb / 1024, 1)
-    return found
 
 
 def memory_change(samples: list[tuple], window_s: float = 300.0) -> dict | None:
@@ -573,6 +538,8 @@ def arms_of_block(number: int) -> tuple:
 
 def with_no_meta(make, config):
     """A `source_factory` for a camera process: the source finds no metadata node."""
+    from skellycam.core.camera.capture.v4l2 import detect
+
     detect._meta_path = lambda *_: None
     return make(config)
 
@@ -674,8 +641,10 @@ class NightRun(CorruptRun):
         for label in names:
             if (state := self._state(label)) != "ready":
                 failure = self.app.status(self.by_label[label].camera_id).get("failure") or {}
-                down[label] = dict(state=state, code=failure.get("code"), reason=self.files.named(failure.get("reason") or ""),
-                                   bus=self._refused_by_the_bus(label, facts[label]["code"]))
+                bus, code = self._refused_by_the_bus(label, facts[label]["code"]), failure.get("code")
+                down[label] = dict(state=state, code=code, reason=self.files.named(failure.get("reason") or ""), bus=bus)
+                if bus and code == "camera-in-use":
+                    down[label]["reason"] += ", or the USB bus has no bandwidth for it"
         return down
 
     def _make(self):
@@ -741,11 +710,11 @@ class NightRun(CorruptRun):
                     self.problems.append(f"the recording ended after {now:.0f} s, because a camera failed")
                     break
                 if not samples or now - samples[-1][0] >= self.sample_s:
-                    samples.append((now, memory_mb(self._processes(), skip)))
+                    samples.append((now, here().memory_mb(self._processes(), skip)))
                 if now >= logged:
                     logged += 60
                     self.files.log(f"recording: {now:.0f} s, {sum(samples[-1][1].values()):.0f} MB of memory, "
-                                   f"{package_temperature()} C, {self.free(self.folder) / GB:.0f} GB free")
+                                   f"{here().package_temperature()} C, {self.free(self.folder) / GB:.0f} GB free")
                 if self.free(self.folder) < KEEP_GB * GB:
                     self.problems.append(f"the recording ended after {now:.0f} s: less than {KEEP_GB:g} GB are free")
                     break

@@ -3701,6 +3701,108 @@ T-CAP-279 and T-CAP-282; D44 by T-CAP-74 and T-CAP-78; D49 by T-CAP-77; U14 by T
 ADR-GXE9 changes it by T-CAP-269, T-CAP-270, T-CAP-276, T-CAP-279, T-CAP-287, T-CAP-303 to T-CAP-309 and T-CAP-289 to T-CAP-293; ADR-4RBJ rule 4 by T-CAP-288 and T-REQ-161 to
 T-REQ-169 and T-REQ-178 to T-REQ-180.
 
+### 16.9 The hardware suite on the computers of the user [U]
+
+The hardware suite is the fast runs T-UNX-221 of [`unix-capture.md`](unix-capture.md) 6.3, with the steps C4 and C5 on Linux only. The user asked
+for the same tests in Windows on the same laptop, and then on a Windows desktop
+([ADR-25WH](../decisions/entries/25WH-the-hardware-suite-also-runs-on-the-two-windows-computers-of-the-user.md)).
+
+1. The suite can run on the laptop of the user in Windows and on the Windows desktop of the user. This is an exception to
+   the rule "Other systems only through certify" of `AGENTS.md`. Each other computer gets only the certify run.
+2. A result is a fact about that computer only. Mark it `[NV]` for each other computer.
+3. The suite must also start with one command, with no agent. `fast_session.py` is this command, on Linux and on Windows.
+   Its docstring gives the use:
+   - It checks that the worktree is clean and at the expected commit, and that no other session runs on the computer. Each
+     step process holds a lock of its own, so a step that lives longer than its session also stops a new session.
+   - Each start writes a line `session` with the system, the name of the machine, the commit and the hash of the camera
+     profile. The name is not the host name. A folder with other values is refused, and the text names a folder to use. A
+     folder with older results and no such line stays readable, but no step can run in it.
+   - The step P0 lists the cameras, the disk, the power and the heat stop. P0 opens no camera.
+   - It runs the steps one after the other, each with a time limit and with a pause of 60 s after it. The computer does not
+     sleep in this time.
+   - Ctrl-C or a file `STOP` in the results folder closes the cameras and sets the controls back. A step does the same when
+     its session is gone, for example because a person closed the console.
+   - The product keeps the values that each control had before
+     ([`unix-capture.md`](unix-capture.md) 4.7.1), here in the folder `hardware_suite_restore` beside the folder of the app. All results
+     folders of the machine use this one folder. After an end by force of the step, a logoff, a restart or a loss of power,
+     nothing can set the controls back at that time. The next start does it before its first step, and tells it. A camera
+     that cannot open then stays closed in each step until a later start sets its controls back.
+   - A second start goes on after the last finished step.
+   - The exit code is 1 when a step was refused or ended with an error.
+4. The suite tests only modes of 1280x720 and more at 30 fps and more.
+5. The suite never opens the Razer Kiyo Pro.
+6. The set of cameras is not fixed. `machine_profile.py` holds the cameras of the laptop under Linux.
+   `SKELLYCAM_HARDWARE_CAMERAS` names a JSON file with the cameras of another machine or system. The file stays outside
+   the repository. For each camera it gives the label, the USB ID, the port and the speed. It can also give the product
+   text, the size in the 1080p steps, the rate in the second app of step 5 and the automatic exposure. On Windows, P0
+   proposes this file from the cameras that it finds. A person or the session on that computer must confirm it one time.
+   The field `lacks` names the modes of the steps that a camera does not have, for example `1280x720@120`. The camera is
+   then not in these steps, and the verdict names it. A mode that is missing and that `lacks` does not name is a reason
+   against the run.
+7. The shared files must import with no V4L2 module and with no `fcntl`. The parts that depend on the system are in
+   `run_linux.py` and `run_windows.py`. The docstring of `run_platform.py` states each function of that interface.
+8. `NOT_MEASURED` of the part of a system names each value that the system cannot measure. Such a value is null in the
+   results. The line of the recording lists it in `not_measured`, and it is never a fault. A null value that is not in
+   `NOT_MEASURED` stays a fault.
+9. A run with no fault and with such a value has the verdict "NO FAULT FOUND", with the names of these values. It is not
+   "RELIABLE".
+10. When the driver gives no number of lost images, the stamps give an estimate: the images that the time asks for, less
+    the images that came. It is taken over blocks of 31 images, because the stamps can come in steps of some ms. An
+    estimate of one or more images is a reason against the run. A loss in the first 15 or the last 15 images does not show.
+11. When the driver gives no mark of a corrupt image, OpenCV decodes one image of each second again in a child process.
+    Each image with a warning of libjpeg is a reason against the run.
+12. `fast_run.py <results>.jsonl compare <other results>.jsonl <step>` prints the last recording of one step of the two
+    files side by side. Each system measures the lost images, the corrupt images, the rate, the longest time between two
+    images and the heat in its own way. The row names the way, and says "not comparable" when the two ways differ.
+13. No long run starts without a heat stop. When the system gives no sign of the heat, only the trials of 60 s run, and P0
+    says so. Windows gives no temperature of the processor. There, a thermal zone of the firmware or a limit of the
+    processor clock that shows a throttled processor for 60 s ends the recording. A thermal zone whose temperature did not
+    change in the trial is no heat stop. On each system, sensors that give nothing for 60 s end a long run.
+14. The steps C4 and C5 do not run on Windows. They count the corrupt images, and Windows gives no mark of the driver on
+    them. The Linux driver marked 39 images as corrupt in C5. The check of the product for a source with no such mark found 7 of
+    them, libjpeg gave a warning for 8, and no check found 24 (one night, this laptop). Thus most corrupt images of this kind
+    are not seen on Windows, and the verdict of each run there says so.
+15. On Windows, `0xC00D3704` can mean that another program uses the camera, or that the bus has no bandwidth. Windows does
+    not tell which program uses a camera. So while another camera of the run streams, the suite handles it as a refusal for
+    bandwidth: a smaller set of cameras starts, and the next trial tries the camera again.
+
+The first steps on a Windows computer, before the first long run. `fast_session.py` runs P0 and the trials:
+
+1. Run `uv run pytest skellycam/tests/capture/test_run_platform.py skellycam/tests/capture/test_run_windows.py
+   skellycam/tests/capture/test_fast_session.py`. T-UNX-243 makes the calls of Windows, and opens no camera.
+2. Run `p0`. Check the ports and the speeds. Check that the two AR0234 have different names (`DCXIN Camera` and `DECXIN
+   Camera`), and that each OV9281 has its own port. Check that the text calls the Razer Kiyo Pro a camera that the suite
+   never opens. Then confirm the profile.
+3. Run `p0` when the computer is idle, and again after some minutes of load. Check that the heat moves, and that no thermal
+   zone lets the processor run at less than 100 % when it is idle.
+4. Run T1. Make the file `STOP` in the recording. Check that the results have `restore_ok` for each camera, that the folder
+   `hardware_suite_restore` has no `.json` file, and that no process of the suite still runs.
+5. Run T1 in a new folder. Pull the plug of one camera in the recording. Check that each other camera closes and that the
+   next start is refused with a text. This step needs a person.
+6. Run T1 in a new folder. Close the console in the recording. Check that the step ends and that the controls are back.
+7. Run T2 in a new folder. When a camera is refused, read its `errno` in the line `request`: it is the HRESULT of a refused
+   bandwidth, or of another cause.
+8. Before F1, read in the results of T1 the spread of the time between two stamps (`intervals`), `lost_by_time` and
+   `decode_warnings`. A good trial with a value other than 0 in one of the last two shows an error of the estimate.
+
+The tests are T-UNX-226 to T-UNX-229 and T-UNX-242 to T-UNX-249 of [`unix-capture.md`](unix-capture.md) 6.3.
+
+Not verified:
+
+- [NV] The shared files import on Windows. T-UNX-226 blocks the modules, but it ran only on Linux.
+- [NV] The warnings of libjpeg reach the pipe of the child process on Windows, where the OpenCV wheel has its own C runtime.
+- [NV] The estimate of the lost images with the stamps of Media Foundation.
+- [NV] The HRESULT of a camera that gets no bandwidth, and if it is `0xC00D3704`.
+- [NV] A step goes on and closes its cameras when the console of its session closes. A program that ends all processes of a
+  job, for example a terminal, can end the step too. Then the next start sets the controls back.
+- [NV] Each run of the suite on a Windows computer with cameras, with the hold of the other cameras and the start of Media
+  Foundation in the camera processes.
+- [NV] If a thermal zone or the clock limit shows a throttled processor on the two computers. A processor that slows itself
+  down without Windows shows in neither one.
+- [NV] The events that Windows writes for a USB fault.
+- [NV] The share of the corrupt images that the JPEG marks and libjpeg find on another computer or with another kind of
+  damage. Item 14 has only 39 images of one night.
+
 ## 17. Measurements, open points, weak points
 
 ### 17.1 Measurements still to make
