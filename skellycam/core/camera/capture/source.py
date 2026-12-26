@@ -159,26 +159,32 @@ _MISSING = object()
 
 
 class CaptureWaitingPlace:
-    """The waiting place of 4.3: at most one frame, and the newest frame wins.
+    """The waiting place of 4.3: the newest frame wins. It replaces each frame that arrived more than `delivery_ns`
+    before the newest one. Thus one frame waits with 0, and otherwise the frames of one delivery of the system.
 
-    A replaced frame counts in `replaced`, and its discontinuity moves to the frame that replaces
-    it. An error marker waits behind a frame that waits: `take` gives the frame, and each later
+    A replaced frame counts in `replaced`, and its discontinuity moves to the next frame. An error marker waits behind a frame that waits: `take` gives the frame, and each later
     `take` raises the failure. A put waits only for the lock.
     """
 
-    def __init__(self):
+    def __init__(self, delivery_ns: int = 0):
+        self._delivery_ns = delivery_ns
         self._condition = threading.Condition()
-        self._frame: CapturedFrame | None = None
+        self._frames: deque[CapturedFrame] = deque()
         self._error: CaptureFailure | None = None
         self.replaced = 0
 
     def put(self, frame: CapturedFrame) -> None:
         with self._condition:
-            if self._frame is not None:
+            replaced = None
+            while self._frames and frame.arrival_ns - self._frames[0].arrival_ns >= self._delivery_ns:
+                replaced = self._frames.popleft()
                 self.replaced += 1
-                if self._frame.discontinuity and not frame.discontinuity:
-                    frame = dataclasses.replace(frame, discontinuity=True)
-            self._frame = frame
+                if replaced.discontinuity:
+                    if not self._frames:
+                        frame = dataclasses.replace(frame, discontinuity=True)
+                    else:
+                        self._frames[0] = dataclasses.replace(self._frames[0], discontinuity=True)
+            self._frames.append(frame)
             self._condition.notify()
 
     def put_error(self, failure: CaptureFailure) -> None:
@@ -189,11 +195,12 @@ class CaptureWaitingPlace:
     def take(self, timeout_s: float) -> CapturedFrame | None:
         """The frame that waits, or None after `timeout_s`. Raises the failure of an error marker."""
         with self._condition:
-            self._condition.wait_for(lambda: self._frame is not None or self._error is not None, timeout_s)
-            frame, self._frame = self._frame, None
-            if frame is None and self._error is not None:
+            self._condition.wait_for(lambda: self._frames or self._error is not None, timeout_s)
+            if self._frames:
+                return self._frames.popleft()
+            if self._error is not None:
                 raise self._error
-            return frame
+            return None
 
 
 # ----- diagnostics (specs/unix-capture.md 4.6) -----

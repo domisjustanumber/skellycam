@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 FIRST = com.MF_SOURCE_READER_FIRST_VIDEO_STREAM
 FLAGS_AUTO, FLAGS_MANUAL = 1, 2  # CameraControl_Flags_Auto, CameraControl_Flags_Manual
 READERF_CURRENTMEDIATYPECHANGED = 0x20  # mfreadwrite.h: `format_changes` (unix-capture.md D-3)
+# 4.3 [ADR-0DNG]: Windows gives the images of a USB camera about each 16 ms. At 120 fps two of them arrive less than 2 ms apart, at
+# 200 fps about three. Half of the 16 ms tells the images of one delivery from those of the one before
+DELIVERY_NS = 8_000_000
 SAMPLE_TIME_LIMIT_NS = 200_000_000  # 4.2: a sample time more than 200 ms before its arrival is not used
 
 # The controls of step 3a (11.4): name: (index into the control interfaces (0 IAMCameraControl,
@@ -270,7 +273,7 @@ class MediaFoundationSource:
     # ----- open (6.2 to 6.4) -----
 
     def _open(self, request):
-        self._place = CaptureWaitingPlace()
+        self._place = CaptureWaitingPlace(DELIVERY_NS)
         self._first.clear()
         self._closing, self._error, self._count, self._sample_time_ok = False, None, 0, True
         self._format = request.capture_fourcc
