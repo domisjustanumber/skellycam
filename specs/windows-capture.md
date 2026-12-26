@@ -324,7 +324,7 @@ the cameras.
 | Thread | Rule |
 |---|---|
 | Media Foundation callback thread (a work-queue thread of Media Foundation) | `OnReadSample` takes `arrival_ns` first. It copies the buffer into one `bytes` object, puts the frame in the waiting place, and issues the next `ReadSample` [proto mf.py `ReaderCallback`]. It does no file I/O, no logging per frame, no decode and no wait other than the waiting-place lock. It never raises into Media Foundation. |
-| Waiting place | One place per source, at most one frame. A new frame replaces a waiting frame, and the replaced frame counts in `replaced_count` [D26]. When the replaced frame carried a discontinuity, the frame that replaces it carries it too. Thus the next taken frame has the flag [D34] [agent 46]. A source error puts an error marker in the place. The marker wakes the loop at once, and `read_frame` raises `CaptureFailure` [agent 50]. When a frame waits, the marker waits behind it: `read_frame` gives the frame, and the next call raises at once. The marker never replaces a frame [agent 66]. The source uses the rules of `WaitingPlace` of the decode stage (`skellycam/core/camera/capture/decode.py`), with these two additions [agent 4]. The put never waits longer than the time to take the lock [ring 8.3]. |
+| Waiting place | One place per source. A new frame replaces a waiting frame, and the replaced frame counts in `replaced_count` [D26]. At most one frame waits, but `MediaFoundationSource` keeps the frames of one delivery of Windows: a new frame replaces only a frame that arrived 8 ms or more before it (`DELIVERY_NS`), and the loop takes the oldest frame first ([ADR-0DNG](../decisions/entries/0DNG-the-waiting-place-keeps-one-delivery-of-windows.md)). When the replaced frame carried a discontinuity, the frame that replaces it carries it too. Thus the next taken frame has the flag [D34] [agent 46]. A source error puts an error marker in the place. The marker wakes the loop at once, and `read_frame` raises `CaptureFailure` [agent 50]. When a frame waits, the marker waits behind it: `read_frame` gives the frame, and the next call raises at once. The marker never replaces a frame [agent 66]. The source uses the rules of `WaitingPlace` of the decode stage (`skellycam/core/camera/capture/decode.py`), with these two additions [agent 4]. The put never waits longer than the time to take the lock [ring 8.3]. |
 | Camera loop thread | Waits only in `read_frame`, on the condition of the waiting place, with a timeout [ring 8.10]. It never polls in a loop without a block or a sleep of at least 1 ms. After the start-up, it never calls `set_controls` [U16]. |
 | Control thread | One thread for each camera process [U16]. From the end of the start-up, it reads the controls one time per second with `set_controls({})` (11.4), also during a take (21.6, Q811; it pauses during a take only for a camera model that certify shows it harms), and it applies each live control change (11.2). It sleeps between the reads, with no spin [ring 8.10]. It never waits on the gate. A hung control call blocks only this thread; the loop thread keeps taking frames until the camera process ends (6.6). During an exposure search, it does each set of the search, and it holds its read each second ([`camera-requests.md`](camera-requests.md) 1.3). |
 | Bounded-call workers | One short-lived thread per bounded call [proto bounded.py]. Each joins the multithreaded apartment (MTA) first [agent 43]. |
@@ -405,7 +405,8 @@ A failing ring write does not stop capture or recording, as in the 2a loop [ring
 - When the gate opens for a camera, the loop takes the newest frame that it has not taken yet. If
   there is none, it waits for the next one [D26].
 - Frames that arrive while the gate is closed are replaced by newer frames and counted in
-  `replaced_count` [D26].
+  `replaced_count` [D26]. The frames of one delivery of Windows do not replace each other (4.3). The loop then takes the oldest
+  of them first. The matching stays by count (5.3) ([ADR-0DNG](../decisions/entries/0DNG-the-waiting-place-keeps-one-delivery-of-windows.md)).
 - At stop, the loop logs one line per camera with the number of frames replaced since the first frame
   that the camera took in the gate [D27] [agent 49]. Thus this count and the gaps of
   `source_frame_number` between taken frames cover the same span.
@@ -2957,6 +2958,7 @@ T-CAP-36) are [agent 41]. They can be changed when the tests are written.
 | T-CAP-364 | 3a | fake | A guard: it also passes with no log thread. Two fakes in PROCESS workers record with a console that takes 100 ms for each line; the control read of one hangs; then the stop of the recording. | The process of that camera ends with exit code 1. The main process completes its rows to the stop with `missing` rows, and writes the `# end` line. The other camera records on. |
 | T-CAP-365 | 3a | process | A process with a console that stops for good. It writes a result that is larger than its pipe, and its target returns. The main process reads the result 3 s later. | The process still runs then. The result arrives whole, and the process ends by itself with exit code 0 (4.5 item 5e). |
 | T-CAP-366 | 3a | unit | The end of a process on a test clock: the messages take 0, 0.3, 0.8 and 5 s; and no flush. | The wait for the log lines is 1.0, 0.7, 0.2 and 0.2 s: what is left of the one deadline, at least 0.2 s. With no flush it is 1.0 s (4.5 item 5). |
+| T-CAP-367 | 3a | unit | Frames go into a waiting place with the delivery time of `MediaFoundationSource`, in deliveries 16 ms apart: two frames 1 ms apart, three frames 2 ms apart, and one frame. Then three frames go into a waiting place with no delivery time. An open of `MediaFoundationSource` (Windows only). | Each frame of the newest delivery comes out, oldest first. The frames before it count in `replaced`, and their discontinuity goes to the oldest frame that waits. With no delivery time, only the newest frame comes out. The open makes its waiting place with `DELIVERY_NS`. |
 
 The test under load of `skellycam/tests/capture/test_stall_watch.py` has no T-CAP number
 ([ADR-ETS3](../decisions/entries/ETS3-the-pause-of-the-loop-passes-under-load-is-a-measuring-effect.md), Q59, Q60):
@@ -2992,6 +2994,8 @@ T-CAP-350 to T-CAP-352 come with the corrupt images at the ends of a rate window
 T-CAP-353 to T-CAP-366 come with the log thread of 4.5 on 2026-12-24
 ([ADR-M1X6](../decisions/entries/M1X6-log-lines-off-the-camera-loop.md)); their file is
 `skellycam/tests/capture/test_log_thread.py`, and their step is 3a.
+T-CAP-367 comes with the waiting place of 4.3 on 2026-12-25
+([ADR-0DNG](../decisions/entries/0DNG-the-waiting-place-keeps-one-delivery-of-windows.md)); its step is 3a.
 T-CAP-346 to T-CAP-349 come with the stop of a slow camera of 10.3 on 2026-12-21 ([ADR-02B9](../decisions/entries/02B9-a-camera-that-goes-slow-during-a-recording-is-stopped.md)); their step is 3a.
 T-CAP-345 comes with the line of 10.8 on 2026-12-21 ([ADR-6TF1](../decisions/entries/6TF1-the-recording-stays-after-the-gate-and-each-dropped-frame-is-in-the-log.md)); its step is 3a.
 T-CAP-343 comes with the quiet control calls of 6.6 on 2026-12-16
@@ -3139,10 +3143,10 @@ By step and kind. A cell gives the tests on Windows / Linux / macOS (16.1, 16.7)
 
 | Step | fake | fake child | child | process | unit | UI unit | windows | hardware | CI | local | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3a | 209 (209 / 180 / 180) | 0 | 0 | 3 (3 / 3 / 3) | 7 (7 / 7 / 7) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 234 (234 / 191 / 191) |
+| 3a | 209 (209 / 180 / 180) | 0 | 0 | 3 (3 / 3 / 3) | 8 (8 / 8 / 8) | 0 | 0 | 11 (11 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 235 (235 / 192 / 192) |
 | 3b | 21 (20 / 21 / 21) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 1 (1 / 1 / 1) | 0 | 1 (1 / 1 / 1) | 0 | 2 (2 / 0 / 0) | 0 | 0 | 34 (33 / 32 / 32) |
 | 3c | 39 (39 / 38 / 38) | 0 | 0 | 0 | 1 (1 / 1 / 1) | 0 | 1 (1 / 0 / 0) | 5 (5 / 0 / 0) | 0 | 0 | 46 (46 / 39 / 39) |
-| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 4 (4 / 4 / 4) | 8 (8 / 8 / 8) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 314 (313 / 262 / 262) |
+| All | 269 (268 / 239 / 239) | 7 (7 / 7 / 7) | 2 (2 / 2 / 2) | 4 (4 / 4 / 4) | 9 (9 / 9 / 9) | 1 (1 / 1 / 1) | 1 (1 / 0 / 0) | 18 (18 / 0 / 0) | 2 (2 / 1 / 1) | 2 (2 / 0 / 0) | 315 (314 / 263 / 263) |
 
 The counts come from the rows of 16.2, 16.8, 21.10, 22.3, 22.7 and 16.7 (2026-12-08). A test counts on a system when its
 cell of 16.7 starts with "runs". The tests of 16.2 from T-CAP-80 are at the end of its table. T-CAP-269 to T-CAP-301, T-CAP-303 and T-CAP-304 are
@@ -3527,8 +3531,9 @@ Reasons:
 | T-CAP-364 | runs | runs | runs |
 | T-CAP-365 | runs | runs | runs |
 | T-CAP-366 | runs | runs | runs |
+| T-CAP-367 | runs | runs | runs |
 
-Short form: Windows runs 313 tests, Linux 262 and macOS 262 (16.6). 7 Windows hardware tests have a counterpart
+Short form: Windows runs 314 tests, Linux 263 and macOS 263 (16.6). 7 Windows hardware tests have a counterpart
 on Linux and macOS. 33 tests have no counterpart there until phase 7 (reasons a, b, d, e, i), and 12 tests
 are not applicable there (reasons c, f, g, h). 1 test, T-CAP-151, runs on Linux and macOS only.
 

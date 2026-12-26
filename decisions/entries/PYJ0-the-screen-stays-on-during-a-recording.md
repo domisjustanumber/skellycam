@@ -60,7 +60,10 @@ The rules in full are in [`specs/recorder.md`](../../specs/recorder.md) 9.5.
 - **macOS:** the block
   ["prevents the display from dimming automatically"](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMLib.h#L295-L314).
   A closed lid still turns it off.
-- `[NV]`: Windows and macOS. Other Linux desktops.
+- **Windows 11, one run, 2026-12-25:** `createKeepScreenOn` with the real `powerSaveBlocker` of Electron 45.3.4. A second process
+  read the execution state of the system with `CallNtPowerInformation`. The display request came at `true` and went at `false`. The run
+  did not wait for the screen time-out.
+- `[NV]`: the automatic lock of Windows. macOS. Other Linux desktops.
 - T-APP-07 to T-APP-11, with fake blockers.
 
 ## Alternatives rejected

@@ -159,11 +159,11 @@ _MISSING = object()
 
 
 class CaptureWaitingPlace:
-    """The waiting place of 4.3: the newest frame wins. It replaces each frame that arrived more than `delivery_ns`
-    before the newest one. Thus one frame waits with 0, and otherwise the frames of one delivery of the system.
+    """The waiting place of 4.3: the newest frame wins. A new frame replaces each frame that arrived `delivery_ns` or more
+    before it. Thus with 0 at most one frame waits; otherwise the frames of one delivery of the system wait, oldest first.
 
-    A replaced frame counts in `replaced`, and its discontinuity moves to the next frame. An error marker waits behind a frame that waits: `take` gives the frame, and each later
-    `take` raises the failure. A put waits only for the lock.
+    A replaced frame counts in `replaced`, and its discontinuity moves to the next frame. An error marker waits behind
+    the frames that wait: `take` gives them, and each later `take` raises the failure. A put waits only for the lock.
     """
 
     def __init__(self, delivery_ns: int = 0):
@@ -175,15 +175,13 @@ class CaptureWaitingPlace:
 
     def put(self, frame: CapturedFrame) -> None:
         with self._condition:
-            replaced = None
             while self._frames and frame.arrival_ns - self._frames[0].arrival_ns >= self._delivery_ns:
-                replaced = self._frames.popleft()
                 self.replaced += 1
-                if replaced.discontinuity:
-                    if not self._frames:
-                        frame = dataclasses.replace(frame, discontinuity=True)
-                    else:
+                if self._frames.popleft().discontinuity:
+                    if self._frames:
                         self._frames[0] = dataclasses.replace(self._frames[0], discontinuity=True)
+                    else:
+                        frame = dataclasses.replace(frame, discontinuity=True)
             self._frames.append(frame)
             self._condition.notify()
 

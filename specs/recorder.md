@@ -1454,8 +1454,10 @@ The rules:
    - When the server freezes and its socket stays open, the page gets no message and no close. The block stays until the
      server goes on, its process ends, or the window closes.
 9. **Systems.** On GNOME 50.1, the block stops the dimming, the switch-off and the automatic lock (one run and code
-   reading, ADR-PYJ0), and the automatic sleep (code reading). After the block, GNOME counts the idle time from zero. [NV] Windows and macOS:
-   the screen stays on by their documents. No document says that the block stops the automatic lock. [NV] Other Linux
+   reading, ADR-PYJ0), and the automatic sleep (code reading). After the block, GNOME counts the idle time from zero. On Windows 11,
+   `createKeepScreenOn` with the real `powerSaveBlocker` of Electron 45.3.4 sets the display request of the system at the start and
+   clears it at the end (one run, `CallNtPowerInformation`, 2026-12-25). [NV] Windows: that the block stops the automatic lock. [NV]
+   macOS: the screen stays on by its documents. [NV] Other Linux
    desktops.
 10. **Tests.** No test uses the real `powerSaveBlocker`, a real screen or the session bus.
     - T-APP-07 (unit, `packages/cameras/tests/unit/keep-screen-on.test.ts`): at most one block; each "off" ends it; an

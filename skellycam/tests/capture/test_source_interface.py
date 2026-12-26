@@ -1,10 +1,11 @@
-"""T-CAP-01 to T-CAP-04: the capture interface and its waiting place (specs/windows-capture.md, 4.1 to 4.3).
+"""T-CAP-01 to T-CAP-04 and T-CAP-367: the capture interface and its waiting place (specs/windows-capture.md, 4.1 to 4.3).
 
 The fake source puts each frame into `CaptureWaitingPlace` of the product (ADR-HP7D). Thus these
 tests check the product rules of 4.3, through the calls of 4.1.
 """
 
 import dataclasses
+import sys
 import threading
 import time
 
@@ -61,6 +62,60 @@ def test_t_cap_02_newest_frame_wins_and_replaced_frames_count():
     frame = fake.read_frame(1.0)
     assert frame.source_frame_number == 5
     assert clock.now_ns() == frame.arrival_ns > frame_4_arrival, "the second read waited for frame 5"
+
+
+DELIVERY_OF_WINDOWS_NS = 8_000_000  # `DELIVERY_NS` of `MediaFoundationSource`, which only Windows can import
+
+
+def _place_with(delivery_ns, arrivals_ms, marked=()):
+    """A waiting place after a put of one frame at each time; a frame in `marked` has a discontinuity."""
+    source_module = product(SOURCE_MODULE)
+    place = source_module.CaptureWaitingPlace(delivery_ns)
+    for number, at_ms in enumerate(arrivals_ms):
+        place.put(source_module.CapturedFrame(
+            payload=b"", format="MJPG", arrival_ns=round(at_ms * 1e6), sample_ns=0, delivered_len=0, driver_error=False,
+            source_frame_number=number, discontinuity=number in marked))
+    return place
+
+
+def _taken(place):
+    frames = iter(lambda: place.take(0.0), None)
+    return [(frame.source_frame_number, frame.discontinuity) for frame in frames]
+
+
+@pytest.mark.parametrize("arrivals_ms, first_kept", [((0, 1, 16, 17), 2), ((0, 2, 4, 16, 18, 20), 3), ((0, 16.7, 33.3), 2)],
+                         ids=["120 fps", "200 fps", "60 fps"])
+def test_t_cap_367_the_frames_of_one_delivery_of_windows_all_wait(arrivals_ms, first_kept):
+    """T-CAP-367, section 4.3 [ADR-0DNG]: Windows delivers each 16 ms. The frames of the newest delivery come out, oldest
+    first. The ones before count as replaced, and a discontinuity of them goes to the oldest frame that waits."""
+    place = _place_with(DELIVERY_OF_WINDOWS_NS, arrivals_ms, marked=(0,))
+    assert place.replaced == first_kept
+    assert _taken(place) == [(number, number == first_kept) for number in range(first_kept, len(arrivals_ms))]
+
+
+def test_t_cap_367_one_frame_waits_with_no_delivery_time():
+    """T-CAP-367, section 4.3 [D26]: the other sources keep only the newest frame, also when two come at the same time."""
+    place = _place_with(0, (0, 1, 1), marked=(0,))
+    assert place.replaced == 2
+    assert _taken(place) == [(2, True)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the source of Windows")
+def test_t_cap_367_the_source_of_windows_keeps_one_delivery(monkeypatch):
+    """T-CAP-367: each open of `MediaFoundationSource` makes its waiting place with `DELIVERY_NS`."""
+    from skellycam.core.camera.capture.media_foundation import source as media_foundation
+
+    class Made(Exception):
+        pass
+
+    def make(*arguments):
+        raise Made(*arguments)
+
+    source = media_foundation.MediaFoundationSource()
+    monkeypatch.setattr(media_foundation, "CaptureWaitingPlace", make)
+    with pytest.raises(Made) as made:
+        source._open(_request(product(SOURCE_MODULE)))
+    assert made.value.args == (media_foundation.DELIVERY_NS,) == (DELIVERY_OF_WINDOWS_NS,)
 
 
 @pytest.mark.alone  # Q1584: a put p99 of 1 ms of real time

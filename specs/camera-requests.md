@@ -3137,8 +3137,9 @@ is [`recorder.md`](recorder.md) 8.4: the live state gets `take_state` `"ended_wi
 - The UI has no field for another rate. That comes with the trigger support.
 - Weak point: the check after a search starts at the start of the last set (10.2 of `windows-capture.md`). It skips 15 frames,
   which is 75 ms at 200 fps. A camera whose set takes longer can give frames of an old exposure to the check.
-- Weak point: the waiting place of a camera holds one frame (4.3 of `windows-capture.md`). At 120 fps Windows can give the
-  frames in groups of two. In some runs with two cameras, the gate then loses frames of both cameras, also in a take. Each
+- Weak point: at 120 fps Windows gives the frames in groups of two. Since 2026-12-25 the waiting place keeps the frames of one
+  delivery (4.3 of `windows-capture.md`, [ADR-0DNG](../decisions/entries/0DNG-the-waiting-place-keeps-one-delivery-of-windows.md)).
+  The gate still loses a frame when a camera is behind by a full delivery, also in a take. Each
   such row has the flag `gap`, and the UI shows the count of dropped frames. The matching stays by count until it gets a session of
   its own ([cap 5.3]). A proposed design pairs by time ([ADR-00WR](../decisions/entries/00WR-pair-the-waiting-frames-by-time.md)).
 - The user looks again at two rules after tests with real cameras: a camera that becomes slow after its opening check and
